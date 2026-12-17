@@ -99,14 +99,20 @@ pub fn is_live_docker_record(rel_key: &str) -> bool {
     !lower.contains('/') && lower.starts_with(WORKER_DOCKER_RECORD_PREFIX)
 }
 
+/// For a `-wal`, `-shm` or `-journal` sidecar of a known database name, that database's name.
+fn known_sqlite_sidecar_main(rel_key: &str) -> Option<&str> {
+    ["-wal", "-shm", "-journal"].iter().find_map(|suffix| {
+        let cut = rel_key.len().checked_sub(suffix.len()).filter(|&n| n > 0)?;
+        (rel_key.is_char_boundary(cut)
+            && rel_key[cut..].eq_ignore_ascii_case(suffix)
+            && is_known_sqlite_name(&rel_key[..cut]))
+        .then(|| &rel_key[..cut])
+    })
+}
+
 /// True for a `-wal`, `-shm` or `-journal` sidecar of a known database name.
 fn is_known_sqlite_sidecar(rel_key: &str) -> bool {
-    ["-wal", "-shm", "-journal"].iter().any(|suffix| {
-        rel_key.len() > suffix.len()
-            && rel_key.is_char_boundary(rel_key.len() - suffix.len())
-            && rel_key[rel_key.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
-            && is_known_sqlite_name(&rel_key[..rel_key.len() - suffix.len()])
-    })
+    known_sqlite_sidecar_main(rel_key).is_some()
 }
 
 /// What [`restore_backup_keeping_live`] did.
@@ -291,7 +297,10 @@ pub enum BackupFault {
 pub enum PreUpgradeError {
     LockHeld,
     RestoreInProgress(PathBuf),
-    InsufficientSpace { required: u64, available: u64 },
+    InsufficientSpace {
+        required: u64,
+        available: u64,
+    },
     MissingBackup(String),
     CorruptBackup(String),
     InvalidBackupName(String),
@@ -299,6 +308,10 @@ pub enum PreUpgradeError {
     Io(io::Error),
     Sqlite(rusqlite::Error),
     Json(serde_json::Error),
+    /// A database file SQLite might not read correctly has recovery data beside it (`-wal`,
+    /// `-journal`, `-shm`). The backup refuses before any SQLite open, which could delete that
+    /// data, and changes nothing.
+    UnsafeDatabase(String),
 }
 
 impl fmt::Debug for PreUpgradeError {
@@ -327,6 +340,7 @@ impl fmt::Debug for PreUpgradeError {
                 .field(&e.sqlite_error_code())
                 .finish(),
             Self::Json(e) => f.debug_tuple("Json").field(&e.classify()).finish(),
+            Self::UnsafeDatabase(reason) => f.debug_tuple("UnsafeDatabase").field(reason).finish(),
         }
     }
 }
@@ -360,6 +374,9 @@ impl fmt::Display for PreUpgradeError {
                 None => f.write_str("SQLite backup error"),
             },
             Self::Json(_) => f.write_str("manifest JSON error"),
+            Self::UnsafeDatabase(reason) => {
+                write!(f, "refusing to take the pre-upgrade backup: {reason}")
+            }
         }
     }
 }
@@ -1134,6 +1151,16 @@ fn create_pre_upgrade_backup_inner(
     let backups_root = spec.root.join("backups");
     let backup_dir = backups_root.join(&spec.label);
 
+    // Before any SQLite open: an open can delete a WAL that SQLite does not tie to a readable
+    // database, so a database it might not read with recovery data beside it is refused.
+    for kind in &spec.entries {
+        if let EntryKind::SqliteFile(rel) = kind {
+            validate_relative_key(rel)?;
+            ensure_source_parents_safe(&spec.root, rel)?;
+            check_database_recoverable(&spec.root.join(rel))?;
+        }
+    }
+
     // Inspect source SQLite DB version first (refuses symlinked/non-regular DBs before any mutation).
     let (source_db_present, source_user_version) = inspect_source_sqlite_version(spec)?;
 
@@ -1200,6 +1227,12 @@ fn create_pre_upgrade_backup_inner(
 
     // Collect and validate all source entries BEFORE creating directories or copying files (A3, A5).
     let entries = collect_spec_entries(spec)?;
+    // The same check for every other known database, before anything moves or is opened.
+    for entry in &entries {
+        if !entry.is_sqlite && is_known_sqlite_name(&entry.rel_key) {
+            check_database_recoverable(&entry.abs_path)?;
+        }
+    }
 
     // Preflight free-space check before writing anything (§5.1 item 2).
     let required = estimate_backup_bytes(spec)?;
@@ -2036,8 +2069,16 @@ fn collect_folder(
         let raw_name = item.file_name();
         if let Some(name) = raw_name.to_str() {
             // A database's sidecars are never payload: each known database is copied through
-            // SQLite, which reads its WAL, and restore removes the live sidecars.
-            if name.ends_with(RESTORE_TMP_SUFFIX) || is_known_sqlite_sidecar(name) {
+            // SQLite, which reads its WAL, and restore removes the live sidecars. A sidecar whose
+            // database is missing would be left out of the backup: refuse if it holds data.
+            if let Some(main_name) = known_sqlite_sidecar_main(name) {
+                let main = dir.join(main_name);
+                if fs::symlink_metadata(&main).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+                    check_database_recoverable(&main)?;
+                }
+                continue;
+            }
+            if name.ends_with(RESTORE_TMP_SUFFIX) {
                 continue;
             }
             let name_lower = name.to_ascii_lowercase();
@@ -2154,6 +2195,78 @@ fn sqlite_backup_file_synced(src: &Path, dest: &Path) -> Result<(), PreUpgradeEr
     set_unix_mode(dest, 0o600)?;
     // N2: Open write(true) so FlushFileBuffers succeeds on Windows as well as Unix.
     fs::OpenOptions::new().write(true).open(dest)?.sync_all()?;
+    Ok(())
+}
+
+/// Refuse a known database that SQLite might not read correctly while recovery data sits beside
+/// it: a non-empty `-wal` or `-journal`, or a `-shm`. SQLite deletes a WAL when it opens a main
+/// file with no whole page, and a damaged main cannot be copied with its WAL. So the main must
+/// be a regular file with SQLite's header, a valid page size, and at least one page. Only plain
+/// file reads happen here; nothing is opened through SQLite and nothing changes.
+fn check_database_recoverable(main: &Path) -> Result<(), PreUpgradeError> {
+    let leaf = main
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let holds_data = |suffix: &str, any_size: bool| -> Result<bool, PreUpgradeError> {
+        match fs::symlink_metadata(path_with_suffix(main, suffix)) {
+            Ok(m) => Ok(any_size || m.len() > 0),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(PreUpgradeError::Io(e)),
+        }
+    };
+    let mut recovery = Vec::new();
+    for (suffix, any_size) in [("-wal", false), ("-journal", false), ("-shm", true)] {
+        if holds_data(suffix, any_size)? {
+            recovery.push(format!("{leaf}{suffix}"));
+        }
+    }
+    if recovery.is_empty() {
+        return Ok(());
+    }
+    let refuse = |why: &str| {
+        Err(PreUpgradeError::UnsafeDatabase(format!(
+            "the database file {leaf} {why}, but {} beside it may hold committed data that SQLite could delete on open. Nothing was changed. Repair or restore {leaf} so SQLite opens it, or move it together with {} out of the data folder, then start again",
+            recovery.join(" and "),
+            recovery.join(" and ")
+        )))
+    };
+    let meta = match fs::symlink_metadata(main) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return refuse("is missing"),
+        Err(e) => return Err(PreUpgradeError::Io(e)),
+    };
+    if is_symlink_or_reparse(&meta) || !meta.is_file() {
+        // Refused later as a symlinked or non-regular database, before any SQLite open.
+        return Ok(());
+    }
+    let mut header = [0u8; 100];
+    let mut len = 0;
+    let mut file = File::open(main)?;
+    while len < header.len() {
+        let n = file.read(&mut header[len..])?;
+        if n == 0 {
+            break;
+        }
+        len += n;
+    }
+    if len < header.len() || &header[..16] != b"SQLite format 3\0" {
+        return refuse(if meta.len() == 0 {
+            "is empty"
+        } else {
+            "does not start with a SQLite header"
+        });
+    }
+    let page_size = match u16::from_be_bytes([header[16], header[17]]) {
+        1 => 65536u64,
+        n => u64::from(n),
+    };
+    if !(512..=65536).contains(&page_size) || !page_size.is_power_of_two() {
+        return refuse("has an invalid page size");
+    }
+    if meta.len() < page_size {
+        return refuse("is shorter than one page");
+    }
     Ok(())
 }
 
@@ -3459,5 +3572,172 @@ mod tests {
         fs::write(root.join(".node-accounts.db-wal"), vec![0u8; 1 << 20]).unwrap();
         let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
         assert!(estimate_backup_bytes(&spec).unwrap() >= SAFETY_MARGIN_BYTES + (1 << 20));
+    }
+
+    /// Copy a WAL database pair into `dir` as `name` while its writer is still open, so the
+    /// committed row exists only in the copied `-wal`. With `checkpoint_table`, the table is
+    /// checkpointed into the main file first and only the row stays in the WAL.
+    fn copy_wal_pair(dir: &Path, name: &str, checkpoint_table: bool) {
+        let scratch = tempfile::tempdir().unwrap();
+        let src = scratch.path().join("src.db");
+        let c = Connection::open(&src).unwrap();
+        c.pragma_update(None, "journal_mode", "WAL").unwrap();
+        c.execute_batch("PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (v TEXT);")
+            .unwrap();
+        if checkpoint_table {
+            c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+        }
+        c.execute("INSERT INTO t VALUES ('committed')", []).unwrap();
+        fs::copy(&src, dir.join(name)).unwrap();
+        fs::copy(
+            path_with_suffix(&src, "-wal"),
+            path_with_suffix(&dir.join(name), "-wal"),
+        )
+        .unwrap();
+        drop(c);
+    }
+
+    fn assert_refused_untouched(root: &Path, spec: &BackupSpec, wal: &Path) {
+        let before = fs::read(wal).unwrap();
+        assert!(!before.is_empty());
+        let result = {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            create_pre_upgrade_backup(spec, &lock)
+        };
+        assert!(
+            matches!(result, Err(PreUpgradeError::UnsafeDatabase(_))),
+            "got {result:?}"
+        );
+        assert_eq!(
+            fs::read(wal).unwrap(),
+            before,
+            "the WAL must stay as it was"
+        );
+        assert!(
+            !root
+                .join("backups")
+                .join(&spec.label)
+                .join(MANIFEST_FILENAME)
+                .exists(),
+            "no backup may be published"
+        );
+    }
+
+    /// Round 3b review (blocker 1): a second known database whose header is damaged, with its
+    /// committed row only in the WAL, was copied as a plain file that verified and lost the
+    /// row on restore. The backup now refuses and leaves the WAL as it was, whether SQLite
+    /// would report NotADatabase (read-only main) or CannotOpen (unreadable WAL).
+    #[cfg(unix)]
+    #[test]
+    fn r3b_damaged_secondary_database_with_wal_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        for unreadable_wal in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            {
+                let c = Connection::open(root.join("cashpilot.db")).unwrap();
+                c.pragma_update(None, "user_version", 22).unwrap();
+            }
+            copy_wal_pair(root, ".node-accounts.db", true);
+            let main = root.join(".node-accounts.db");
+            let wal = root.join(".node-accounts.db-wal");
+            let mut bytes = fs::read(&main).unwrap();
+            bytes[0] = b'X';
+            fs::write(&main, bytes).unwrap();
+            let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+            if unreadable_wal {
+                // The check reads only the main file; the WAL's size is enough.
+                fs::set_permissions(&wal, fs::Permissions::from_mode(0o000)).unwrap();
+                let result = {
+                    let lock = MigrateLock::try_acquire(root).unwrap();
+                    create_pre_upgrade_backup(&spec, &lock)
+                };
+                fs::set_permissions(&wal, fs::Permissions::from_mode(0o600)).unwrap();
+                assert!(
+                    matches!(result, Err(PreUpgradeError::UnsafeDatabase(_))),
+                    "got {result:?}"
+                );
+                assert!(
+                    !root
+                        .join("backups")
+                        .join(PRE_4_0_BACKUP_NAME)
+                        .join(MANIFEST_FILENAME)
+                        .exists()
+                );
+            } else {
+                fs::set_permissions(&main, fs::Permissions::from_mode(0o400)).unwrap();
+                assert_refused_untouched(root, &spec, &wal);
+            }
+        }
+    }
+
+    /// Round 3b review (blocker 2): a zero-byte main file with a recoverable WAL. SQLite deletes
+    /// the WAL of a main file without a whole page when it opens it, so the backup used to
+    /// destroy the only copy of the data and publish an empty database. It now refuses before
+    /// any SQLite open, for a second known database and for the worker's own database.
+    #[test]
+    fn r3b_zero_byte_database_with_wal_is_refused_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        {
+            let c = Connection::open(root.join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+        }
+        copy_wal_pair(root, ".node-accounts.db", false);
+        fs::write(root.join(".node-accounts.db"), b"").unwrap();
+        let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+        assert_refused_untouched(root, &spec, &root.join(".node-accounts.db-wal"));
+
+        let worker = tempfile::tempdir().unwrap();
+        copy_wal_pair(worker.path(), ".node-accounts.db", false);
+        fs::write(worker.path().join(".node-accounts.db"), b"").unwrap();
+        let spec = BackupSpec::worker(worker.path(), PRE_4_0_BACKUP_NAME);
+        assert_refused_untouched(
+            worker.path(),
+            &spec,
+            &worker.path().join(".node-accounts.db-wal"),
+        );
+        assert_eq!(
+            fs::read(worker.path().join(".node-accounts.db")).unwrap(),
+            b""
+        );
+    }
+
+    /// A known database's WAL whose main file is missing would be left out of the backup: the
+    /// backup refuses. Control: a healthy pair is backed up with its WAL row.
+    #[test]
+    fn r3b_orphan_wal_is_refused_and_a_healthy_pair_is_captured() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        {
+            let c = Connection::open(root.join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+        }
+        copy_wal_pair(root, ".node-accounts.db", false);
+        fs::remove_file(root.join(".node-accounts.db")).unwrap();
+        let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+        assert_refused_untouched(root, &spec, &root.join(".node-accounts.db-wal"));
+
+        let ok = tempfile::tempdir().unwrap();
+        {
+            let c = Connection::open(ok.path().join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+        }
+        copy_wal_pair(ok.path(), ".node-accounts.db", true);
+        let spec = BackupSpec::server(ok.path(), PRE_4_0_BACKUP_NAME);
+        {
+            let lock = MigrateLock::try_acquire(ok.path()).unwrap();
+            create_pre_upgrade_backup(&spec, &lock).unwrap();
+        }
+        let rows: i64 = Connection::open(
+            ok.path()
+                .join("backups")
+                .join(PRE_4_0_BACKUP_NAME)
+                .join(".node-accounts.db"),
+        )
+        .unwrap()
+        .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
+        .unwrap();
+        assert_eq!(rows, 1);
     }
 }
