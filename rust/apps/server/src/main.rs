@@ -6,7 +6,11 @@ use axum::Router;
 use cashpilot_config::{Env, Redacted, ServerSettings, check};
 use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server, run_disposable, version_routes};
-use cashpilot_store_server::{FERNET_KEY_FILENAME, FernetKey, restore_backup_keeping_live};
+use cashpilot_store_server::{
+    FERNET_KEY_FILENAME, FernetKey, KEY_POLICY_FILENAME, RecordedKeyPolicy,
+    file_matches_fernet_key, is_live_docker_record, read_recorded_key_policy,
+    restore_backup_keeping_live_where,
+};
 use ipnet::IpNet;
 use std::path::Path;
 use std::process::ExitCode;
@@ -67,18 +71,35 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
     }
     let data_dir = ServerSettings::read(env).data_dir;
     let display_dir = data_dir.display().to_string();
-    let policy = key_policy(
-        std::env::var_os("CASHPILOT_ENCRYPTION_KEY_FILE").as_deref(),
-        std::env::var("CASHPILOT_ENCRYPTION_KEY").ok().as_deref(),
-        &data_dir,
-    );
+    let key_file_env = std::env::var_os("CASHPILOT_ENCRYPTION_KEY_FILE");
+    let key_env = std::env::var("CASHPILOT_ENCRYPTION_KEY").ok();
+    let had_live_key = std::fs::symlink_metadata(data_dir.join(FERNET_KEY_FILENAME)).is_ok();
+    let policy = key_policy(key_file_env.as_deref(), key_env.as_deref(), &data_dir);
+    let active_key = active_key_for_policy(policy, key_file_env.as_deref(), key_env.as_deref());
     let keep_live: &[&str] = if policy.is_some() {
         &[FERNET_KEY_FILENAME]
     } else {
         &[]
     };
-    match restore_backup_keeping_live(&data_dir, &name, keep_live) {
+    match restore_backup_keeping_live_where(&data_dir, &name, keep_live, |_rel, backup_file| {
+        active_key
+            .as_ref()
+            .is_some_and(|key| file_matches_fernet_key(backup_file, key))
+    }) {
         Ok(report) => {
+            if policy.is_some()
+                && !had_live_key
+                && !matches!(
+                    std::fs::symlink_metadata(data_dir.join(FERNET_KEY_FILENAME)),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound
+                )
+            {
+                eprintln!(
+                    "restore-backup failed: {} is present after restore even though key separation policy requires it to remain absent",
+                    FERNET_KEY_FILENAME
+                );
+                return Some(ExitCode::FAILURE);
+            }
             let manifest = &report.manifest;
             println!(
                 "Restored backup '{}' ({} files) into {}",
@@ -87,14 +108,18 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
                 Redacted(&display_dir)
             );
             for kept in &report.kept_live {
-                if kept.eq_ignore_ascii_case(FERNET_KEY_FILENAME) {
+                if !is_live_docker_record(kept) {
                     match policy {
                         Some(KeyPolicy::ExternalFile) => println!(
                             "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY_FILE points outside the data directory, so the key stays there; the backup still holds its copy"
                         ),
-                        _ => println!(
+                        Some(KeyPolicy::EnvironmentOnly) => println!(
                             "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY supplies the key and the data directory has no copy, so restore does not add one; the backup still holds its copy"
                         ),
+                        Some(KeyPolicy::Recorded(_)) => println!(
+                            "Skipped {kept}: backups/{KEY_POLICY_FILENAME} records that this server keeps its encryption key outside the data directory, so restore does not add a copy; the backup still holds its copy"
+                        ),
+                        None => println!("Kept the live {kept}"),
                     }
                 } else {
                     println!("Kept the live {kept}");
@@ -120,15 +145,18 @@ enum KeyPolicy {
     ExternalFile,
     /// `CASHPILOT_ENCRYPTION_KEY` holds a valid key and the data directory has no copy.
     EnvironmentOnly,
+    /// No key env vars were passed to `restore-backup`, `<data_dir>/.fernet_key` is absent, and
+    /// `backups/.key_policy` records that the server runs with its key outside the data folder.
+    Recorded(RecordedKeyPolicy),
 }
 
 /// The key policy restore must keep, if any. A restore must not write the snapshot's
-/// `.fernet_key` back when the operator moved the key out of the data directory on purpose,
-/// either to an external file or to the environment variable alone (a restored file would
-/// outrank the variable and put a key copy next to the database again). Values are read the
-/// way the key resolver reads them: trimmed, and blank means unset. An environment value that
-/// is not a valid key does not count, and neither does one beside a key file setting:
-/// restoring the key is then the safe default.
+/// `.fernet_key` (or any custom-named copy of the active key) back when the operator moved the
+/// key out of the data directory on purpose, either to an external file or to the environment
+/// variable alone (a restored file would outrank the variable and put a key copy next to the
+/// database again). When `restore-backup` runs offline without the service's environment
+/// variables, `backups/.key_policy` carries the service's separation policy forward while
+/// `<data_dir>/.fernet_key` is absent.
 fn key_policy(
     key_file_env: Option<&std::ffi::OsStr>,
     key_env: Option<&str>,
@@ -146,11 +174,42 @@ fn key_policy(
     if let Some(path) = key_file {
         return is_outside_data_dir(&path, data_dir).then_some(KeyPolicy::ExternalFile);
     }
-    let env_key = key_env
-        .map(str::trim)
-        .is_some_and(|k| !k.is_empty() && FernetKey::from_base64(k).is_ok());
     let live_copy = std::fs::symlink_metadata(data_dir.join(FERNET_KEY_FILENAME)).is_ok();
-    (env_key && !live_copy).then_some(KeyPolicy::EnvironmentOnly)
+    let trimmed_key_env = key_env.map(str::trim).filter(|k| !k.is_empty());
+    if let Some(raw) = trimmed_key_env {
+        return (FernetKey::from_base64(raw).is_ok() && !live_copy)
+            .then_some(KeyPolicy::EnvironmentOnly);
+    }
+    if !live_copy && let Some(recorded) = read_recorded_key_policy(data_dir) {
+        return Some(KeyPolicy::Recorded(recorded));
+    }
+    None
+}
+
+/// Resolve the active key bytes for content-based key copy skipping during restore, when
+/// available in the restore process's environment.
+fn active_key_for_policy(
+    policy: Option<KeyPolicy>,
+    key_file_env: Option<&std::ffi::OsStr>,
+    key_env: Option<&str>,
+) -> Option<FernetKey> {
+    match policy? {
+        KeyPolicy::ExternalFile => {
+            let path = key_file_env
+                .map(|raw| match raw.to_str() {
+                    Some(text) => std::path::PathBuf::from(text.trim()),
+                    None => std::path::PathBuf::from(raw),
+                })
+                .filter(|path| !path.as_os_str().is_empty())?;
+            let raw = cashpilot_config::secrets::read_key_file(&path).ok()?;
+            FernetKey::from_base64(raw.trim()).ok()
+        }
+        KeyPolicy::EnvironmentOnly => key_env
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+            .and_then(|k| FernetKey::from_base64(k).ok()),
+        KeyPolicy::Recorded(_) => None,
+    }
 }
 
 /// True only when `key_file` provably resolves outside `data_dir`. The key resolver reads a

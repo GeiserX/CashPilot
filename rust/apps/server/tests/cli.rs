@@ -325,3 +325,111 @@ fn restore_backup_keeps_an_environment_only_key_out_of_the_data_dir() {
     assert!(!stdout.contains("Skipped .fernet_key"), "{stdout}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn r5_offline_restore_preserves_env_only_key_separation() {
+    let root = std::env::temp_dir().join(format!("cashpilot-r5-offline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let env_key = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+
+    // Start 4.0 with a local `.fernet_key` so `backups/pre-4.0.0/` captures it.
+    std::fs::write(data_dir.join(".fernet_key"), &env_key).unwrap();
+    let (store, _) = cashpilot_store_server::ServerStore::open(
+        &data_dir,
+        cashpilot_store_server::OpenOptions::default(),
+    )
+    .unwrap();
+    drop(store);
+    assert!(
+        data_dir
+            .join("backups")
+            .join("pre-4.0.0")
+            .join(".fernet_key")
+            .is_file()
+    );
+
+    // Operator moves the key to CASHPILOT_ENCRYPTION_KEY and removes `/data/.fernet_key`.
+    std::fs::remove_file(data_dir.join(".fernet_key")).unwrap();
+    let (store, _) = cashpilot_store_server::ServerStore::open(
+        &data_dir,
+        cashpilot_store_server::OpenOptions {
+            key_env: Some(&env_key),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    drop(store);
+
+    // Offline rollback outside `infisical run` (no key env vars passed to `restore-backup`).
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stdout={stdout}\nstderr={stderr}");
+    assert!(
+        !data_dir.join(".fernet_key").exists(),
+        "offline restore must keep .fernet_key absent under recorded env-only policy: {stdout}"
+    );
+    assert!(stdout.contains("Skipped .fernet_key"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn r5_restore_skips_custom_named_key_copy() {
+    let root = std::env::temp_dir().join(format!("cashpilot-r5-custom-key-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let key = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+
+    // Snapshot holds `key.txt` (from an upgrade where CASHPILOT_ENCRYPTION_KEY_FILE=/data/key.txt)
+    // and a non-key file `note.txt`.
+    std::fs::write(data_dir.join("key.txt"), &key).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v3-note").unwrap();
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(&data_dir).unwrap();
+    cashpilot_store_server::create_pre_upgrade_backup(
+        &cashpilot_store_server::BackupSpec::server(&data_dir, "pre-4.0.0"),
+        &lock,
+    )
+    .unwrap();
+    drop(lock);
+
+    // Operator moves the key outside `/data` and removes `/data/key.txt`.
+    let external_key = root.join("external.key");
+    std::fs::write(&external_key, &key).unwrap();
+    std::fs::remove_file(data_dir.join("key.txt")).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v4-note").unwrap();
+
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_ENCRYPTION_KEY_FILE", &external_key)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stdout={stdout}\nstderr={stderr}");
+    assert!(
+        !data_dir.join("key.txt").exists(),
+        "restore must not write custom-named key copy back into /data: {stdout}"
+    );
+    assert!(stdout.contains("Skipped key.txt"), "{stdout}");
+    assert_eq!(
+        std::fs::read(data_dir.join("note.txt")).unwrap(),
+        b"v3-note"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
