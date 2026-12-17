@@ -303,5 +303,25 @@ fn restore_backup_keeps_an_environment_only_key_out_of_the_data_dir() {
         .unwrap();
     assert!(out.status.success());
     assert_eq!(std::fs::read(data_dir.join(".fernet_key")).unwrap(), b"");
+
+    // Round 3 review (blocker 3): a key file setting that names the data folder's own key,
+    // beside the same valid key in the environment, selects that file: the key is restored,
+    // or the next start would refuse on the missing file.
+    let data_dir = setup("file-and-env");
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env(
+            "CASHPILOT_ENCRYPTION_KEY_FILE",
+            data_dir.join(".fernet_key"),
+        )
+        .env("CASHPILOT_ENCRYPTION_KEY", &env_key)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}");
+    assert!(data_dir.join(".fernet_key").is_file(), "{stdout}");
+    assert!(!stdout.contains("Skipped .fernet_key"), "{stdout}");
     let _ = std::fs::remove_dir_all(&root);
 }

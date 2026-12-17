@@ -81,7 +81,7 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
             let manifest = &report.manifest;
             println!(
                 "Restored backup '{}' ({} files) into {}",
-                manifest.name,
+                name,
                 manifest.files.len() - report.kept_live.len(),
                 Redacted(&display_dir)
             );
@@ -126,21 +126,24 @@ enum KeyPolicy {
 /// either to an external file or to the environment variable alone (a restored file would
 /// outrank the variable and put a key copy next to the database again). Values are read the
 /// way the key resolver reads them: trimmed, and blank means unset. An environment value that
-/// is not a valid key does not count: restoring the key is then the safe default.
+/// is not a valid key does not count, and neither does one beside a key file setting:
+/// restoring the key is then the safe default.
 fn key_policy(
     key_file_env: Option<&std::ffi::OsStr>,
     key_env: Option<&str>,
     data_dir: &Path,
 ) -> Option<KeyPolicy> {
-    let external_file = key_file_env.is_some_and(|raw| {
-        let path = match raw.to_str() {
+    let key_file = key_file_env
+        .map(|raw| match raw.to_str() {
             Some(text) => std::path::PathBuf::from(text.trim()),
             None => std::path::PathBuf::from(raw),
-        };
-        is_outside_data_dir(&path, data_dir)
-    });
-    if external_file {
-        return Some(KeyPolicy::ExternalFile);
+        })
+        .filter(|path| !path.as_os_str().is_empty());
+    // A key file setting is explicit: the resolver reads that file and nothing else, so the
+    // environment-only policy never applies beside it. One inside the data directory (or one
+    // that cannot be resolved) gets its key restored.
+    if let Some(path) = key_file {
+        return is_outside_data_dir(&path, data_dir).then_some(KeyPolicy::ExternalFile);
     }
     let env_key = key_env
         .map(str::trim)
@@ -334,6 +337,33 @@ mod tests {
         assert_eq!(
             key_policy(Some(external.as_os_str()), Some(&key), &data),
             Some(KeyPolicy::ExternalFile)
+        );
+    }
+
+    /// Round 3 review (blocker 3): a key file setting inside the data directory beside a valid
+    /// CASHPILOT_ENCRYPTION_KEY still selects that file, which the resolver then requires, so
+    /// restore must put the key back. The same holds for a dangling link to the internal key.
+    /// A blank file setting counts as unset.
+    #[cfg(unix)]
+    #[test]
+    fn key_file_setting_beside_the_environment_key_restores_the_key() {
+        let base = tempfile::tempdir().unwrap();
+        let data = base.path().join("data");
+        let secrets = base.path().join("secrets");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&secrets).unwrap();
+        let key = "A".repeat(43) + "=";
+        let internal = data.join(".fernet_key");
+        assert_eq!(
+            key_policy(Some(internal.as_os_str()), Some(&key), &data),
+            None
+        );
+        let link = secrets.join("key");
+        std::os::unix::fs::symlink(&internal, &link).unwrap();
+        assert_eq!(key_policy(Some(link.as_os_str()), Some(&key), &data), None);
+        assert_eq!(
+            key_policy(Some(std::ffi::OsStr::new("  ")), Some(&key), &data),
+            Some(KeyPolicy::EnvironmentOnly)
         );
     }
 }

@@ -261,11 +261,41 @@ fn restore_backup_keeps_docker_records_and_marks_the_snapshot_restored() {
         fs::read(data_dir.join(".fence_gated_stopped")).unwrap(),
         b"node-b\n"
     );
+    assert!(data_dir.join("backups").join(".restored").is_file());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Round 3 review (finding 6): restoring a numbered archive names the folder the operator
+/// chose, not the base label its unchanged manifest still carries.
+#[test]
+fn restore_backup_names_the_restored_archive_folder() {
+    let root =
+        std::env::temp_dir().join(format!("cashpilot-worker-archive-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    let backup_dir = data_dir.join("backups").join("pre-4.0.0-1");
+    fs::create_dir_all(&backup_dir).unwrap();
+    fs::write(backup_dir.join("note.txt"), b"hello-v3").unwrap();
+    let note_sha = "0005f12a6ca8277ba63364ad9a8a21e43bedea6f209373e27b662fcb7a93b11a";
+    let manifest = format!(
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{note_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+    );
+    fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0-1"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        data_dir
-            .join("backups")
-            .join(".restored-pre-4.0.0")
-            .is_file()
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        stdout.contains("Restored worker backup 'pre-4.0.0-1'"),
+        "{stdout}"
     );
     let _ = fs::remove_dir_all(&root);
 }

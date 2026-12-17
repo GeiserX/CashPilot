@@ -64,7 +64,7 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
             let manifest = &report.manifest;
             println!(
                 "Restored worker backup '{}' ({} files) into {}",
-                manifest.name,
+                name,
                 manifest.files.len() - report.kept_live.len(),
                 Redacted(&display_dir)
             );
