@@ -6062,7 +6062,10 @@ fn r8_cleanup_waits_for_a_running_takeover_and_changes_nothing() {
     assert!(a.join("config.json").exists(), "the folder is kept");
     assert!(kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
 
+    // The takeover finishes: it releases the lock and closes its handle. Windows refuses
+    // to rename a folder while a file inside it is open, so the erase needs both.
     held.unlock().unwrap();
+    drop(held);
     let after = run_uninstall(
         &a,
         &UninstallOptions {
