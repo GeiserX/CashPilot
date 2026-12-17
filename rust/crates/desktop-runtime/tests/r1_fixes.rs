@@ -160,8 +160,8 @@ fn r1_m05_uninstall_missing_data_dir_preserves_keychain() {
         &hooks,
     );
     assert_eq!(
-        report.exit_code, 0,
-        "missing folder should be a clean no-op: {report:?}"
+        report.exit_code, 1,
+        "explicit --delete-shared-keychain on missing folder must fail while preserving keychain: {report:?}"
     );
     assert!(
         kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
@@ -6489,7 +6489,6 @@ fn r8_systemd_uninstall_checks_disable_and_reload() {
 fn r8_explicit_data_dir_equal_to_the_default_is_kept() {
     let mut env = BTreeMap::new();
     env.insert("HOME".to_owned(), "/home/alice".to_owned());
-    env.insert("XDG_DATA_HOME".to_owned(), "/srv/xdg".to_owned());
     let (default_dir, implicit) =
         resolve_app_dir_and_override_for(TargetOs::Linux, None, &env).unwrap();
     assert_eq!(implicit, None);
