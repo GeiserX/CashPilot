@@ -268,10 +268,26 @@ impl Reference {
         Ok(())
     }
 
-    /// Like `validate`, but allows additive columns on already-known Desktop tables
-    /// while still rejecting non-zero `application_id`/`user_version`, unknown tables,
-    /// triggers, views, and unknown indexes.
+    /// Like `validate`, but also accepts columns appended to a known Desktop table with
+    /// `ALTER TABLE ... ADD COLUMN`, as a later 3.x release may add on a migrated
+    /// install. SQLite keeps the table's `CREATE TABLE` text and inserts
+    /// `, <column-def>` before its closing parenthesis, so a table is accepted only when
+    /// its text is the reference text with plain column definitions appended: no change
+    /// to an existing column, type, constraint, `CHECK`, `REFERENCES`, `STRICT` or other
+    /// table option, and no constraint (`CHECK`, `REFERENCES`, `UNIQUE`, `PRIMARY KEY`,
+    /// `COLLATE`, generated `AS`, ...) on an appended column. Every reference table must
+    /// exist (checked first, so an empty schema is refused too), and non-zero `application_id`/`user_version`, unknown tables,
+    /// indexes, triggers and views are refused as in `validate`.
     pub(crate) fn validate_allowing_additive_columns(&self, db: &Connection) -> Result<()> {
+        // A migrated install created every Desktop table; a missing one means the
+        // database is not that install's, even where `validate` (which also accepts a
+        // fresh, still empty file) would pass.
+        let actual = objects(db)?;
+        for key in self.objects.keys() {
+            if key.0 == "table" && !actual.contains_key(key) {
+                return Err(Error::Unsupported(format!("missing {}", key.1)));
+            }
+        }
         if self.validate(db).is_ok() {
             return Ok(());
         }
@@ -281,7 +297,7 @@ impl Reference {
                 return Err(Error::Unsupported(format!("{pragma}={value}")));
             }
         }
-        for (key, sql) in objects(db)? {
+        for (key, sql) in actual {
             let (kind, name) = (&key.0, &key.1);
             let Some(original) = self.objects.get(&key) else {
                 return Err(Error::Unsupported(name.clone()));
@@ -289,12 +305,47 @@ impl Reference {
             if original == &sql {
                 continue;
             }
-            if kind != "table" || !sql.to_ascii_uppercase().starts_with("CREATE TABLE ") {
+            if kind != "table" {
+                return Err(Error::Unsupported(name.clone()));
+            }
+            let Some(appended) = appended_columns(original, &sql) else {
+                return Err(Error::Unsupported(name.clone()));
+            };
+            const CONSTRAINT_WORDS: [&str; 12] = [
+                "CHECK",
+                "REFERENCES",
+                "UNIQUE",
+                "PRIMARY",
+                "COLLATE",
+                "GENERATED",
+                "AS",
+                "CONSTRAINT",
+                "FOREIGN",
+                "AUTOINCREMENT",
+                "CONFLICT",
+                "STRICT",
+            ];
+            let upper = appended.to_ascii_uppercase();
+            if upper
+                .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
+                .any(|token| CONSTRAINT_WORDS.contains(&token))
+            {
                 return Err(Error::Unsupported(name.clone()));
             }
         }
         Ok(())
     }
+}
+
+/// The column definitions that `ALTER TABLE ... ADD COLUMN` appended to `original` to
+/// give `actual`: `actual` must be `original` up to (not including) its final `)`, then
+/// `,`, the definitions, and `)`. `None` when `actual` differs in any other way, or when
+/// `original` ends in a table option rather than `)`.
+fn appended_columns<'a>(original: &str, actual: &'a str) -> Option<&'a str> {
+    let body = original.trim_end().strip_suffix(')')?.trim_end();
+    let rest = actual.strip_prefix(body)?.trim_start();
+    let inner = rest.strip_prefix(',')?.trim_end().strip_suffix(')')?;
+    (!inner.trim().is_empty()).then_some(inner)
 }
 
 #[cfg(test)]
