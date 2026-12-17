@@ -1447,40 +1447,37 @@ fn registration_folder_match(
     if reg_exe.is_none() {
         return Ok(TargetFolderMatch::ThisFolder);
     }
-    let decided = (|| -> Result<TargetFolderMatch, String> {
-        if ctx.custom_data_dir.is_some()
-            && ctx
-                .registrar
-                .registered_args_match(&helper_args(ctx.custom_data_dir))?
-        {
-            return Ok(TargetFolderMatch::ThisFolder);
-        }
-        if !ctx.registrar.registered_args_match(&helper_args(None))? {
-            return Ok(TargetFolderMatch::AnotherFolder);
-        }
-        if let Some(env) = ctx.registrar.registered_helper_env()? {
-            return Ok(match crate::paths::helper_env_app_dir_for(ctx.os, &env) {
-                Ok(dir) => folder_match_of(compare_folders(&dir, ctx.app_dir, ctx.os)),
-                Err(err) => TargetFolderMatch::Unknown(format!(
-                    "the registered helper's environment does not decide its data folder ({err})"
-                )),
-            });
-        }
-        if let Some(env_dir) = ctx.registrar.registered_env_data_dir()? {
-            if !crate::paths::is_absolute_for(ctx.os, &env_dir) {
-                return Ok(TargetFolderMatch::Unknown(format!(
-                    "the registration sets CASHPILOT_DESKTOP_DATA_DIR to a relative path ({env_dir})"
-                )));
-            }
-            return Ok(folder_match_of(compare_folders(
-                Path::new(&env_dir),
-                ctx.app_dir,
-                ctx.os,
+    if ctx.custom_data_dir.is_some()
+        && ctx
+            .registrar
+            .registered_args_match(&helper_args(ctx.custom_data_dir))?
+    {
+        return Ok(TargetFolderMatch::ThisFolder);
+    }
+    if !ctx.registrar.registered_args_match(&helper_args(None))? {
+        return Ok(TargetFolderMatch::AnotherFolder);
+    }
+    if let Some(env) = ctx.registrar.registered_helper_env()? {
+        return Ok(match crate::paths::helper_env_app_dir_for(ctx.os, &env) {
+            Ok(dir) => folder_match_of(compare_folders(&dir, ctx.app_dir, ctx.os)),
+            Err(err) => TargetFolderMatch::Unknown(format!(
+                "the registered helper's environment does not decide its data folder ({err})"
+            )),
+        });
+    }
+    if let Some(env_dir) = ctx.registrar.registered_env_data_dir()? {
+        if !crate::paths::is_absolute_for(ctx.os, &env_dir) {
+            return Ok(TargetFolderMatch::Unknown(format!(
+                "the registration sets CASHPILOT_DESKTOP_DATA_DIR to a relative path ({env_dir})"
             )));
         }
-        Ok(bare_registration_folder_match(ctx))
-    })();
-    decided
+        return Ok(folder_match_of(compare_folders(
+            Path::new(&env_dir),
+            ctx.app_dir,
+            ctx.os,
+        )));
+    }
+    Ok(bare_registration_folder_match(ctx))
 }
 
 /// Whether the registration is proven to serve another data folder. Returns `Err` when
