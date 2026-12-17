@@ -2459,12 +2459,11 @@ fn slot_holds_revision(
         Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => false,
         Err(_) => true,
     };
-    let in_fallback = match std::fs::read(app_dir.join(fallback)) {
-        Ok(raw) => match std::str::from_utf8(&raw) {
-            Ok(text) => !text.trim().is_empty() && matches(text.trim()),
-            Err(_) => true,
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+    // The bounded secret reader: an oversized or irregular file counts as unreadable
+    // (holding the revision), never as missing, and is never read in full.
+    let in_fallback = match read_secret(&FallbackOnly, app_dir, account, fallback) {
+        Ok(Some(secret)) => matches(secret.expose()),
+        Ok(None) => false,
         Err(_) => true,
     };
     in_keychain || in_fallback
@@ -2530,7 +2529,9 @@ fn complete_interrupted_publication_locked(
     // only in this folder's fallback file (a headless Linux install). Each store is
     // checked on its own; an unreadable store counts as a match, so recovery never
     // deletes a credential it could not see.
-    let new_slot_matches = slot_holds_revision(backend, app_dir, alternate, &cfg.pairing_revision);
+    // Only a Leave retires the new slot, so only a Leave reads it.
+    let retire_new = cfg.upstream_url.is_empty()
+        && !slot_holds_revision(backend, app_dir, alternate, &cfg.pairing_revision);
     retire_after_publication(
         &account_lock,
         backend,
@@ -2538,7 +2539,7 @@ fn complete_interrupted_publication_locked(
         prev.as_ref().is_some_and(|p| p.alternate),
         prev.as_ref().map(|p| p.revision.as_str()).unwrap_or(""),
         alternate,
-        cfg.upstream_url.is_empty() && !new_slot_matches,
+        retire_new,
         &owner,
     );
     Ok(Some(RecoveredPublication {
@@ -4487,5 +4488,36 @@ mod tests {
         drop(holder);
         assert!(quit.is_ok(), "Quit waited for the account lock");
         assert!(save.join().unwrap().is_err(), "the save was not stopped");
+    }
+
+    /// Recovery reads a fallback file with the bounded secret reader: a FIFO in its
+    /// place counts as unreadable (holding the revision) instead of blocking startup.
+    #[cfg(unix)]
+    #[test]
+    fn r6_recovery_never_blocks_on_a_fifo_fallback() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let made = std::process::Command::new("mkfifo")
+            .arg(dir.path().join(FALLBACK_PAIRING))
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let kc = SharedSlots::default();
+        let path = dir.path().to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(slot_holds_revision(&kc, &path, false, "rev-1"));
+        });
+        let held = rx.recv_timeout(std::time::Duration::from_secs(3));
+        if held.is_err() {
+            // Release the blocked reader so the test process can exit.
+            let _ = std::fs::OpenOptions::new()
+                .write(true)
+                .open(dir.path().join(FALLBACK_PAIRING));
+        }
+        assert_eq!(
+            held,
+            Ok(true),
+            "the fallback read blocked or counted as missing"
+        );
     }
 }
