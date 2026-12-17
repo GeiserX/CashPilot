@@ -1869,11 +1869,12 @@ fn plan_settings_pairing(
                         ACCOUNT_PAIRING
                     };
                     match backend.get(KEYRING_SERVICE, account) {
+                        Ok(secret) if secret.expose().trim().is_empty() => {}
                         Ok(secret) => {
                             // If the store recovered between `read_pairing` and this check,
                             // recover the matching credential rather than discarding it and
-                            // publishing an empty worker. An unparseable payload is a read
-                            // error (matching `read_pairing`), not a confirmed absence.
+                            // publishing an empty worker. A blank value counts as absent and
+                            // an unparseable payload is a read error (matching `read_pairing`).
                             match serde_json::from_str::<PairingCredential>(secret.expose()) {
                                 Ok(parsed) if parsed.revision == stored.revision => {
                                     stored_cred = Some(parsed);
@@ -2295,9 +2296,11 @@ impl cashpilot_desktop_runtime::keychain::KeychainBackend for FallbackOnly {
 ///
 /// The caller holds the account lock so no other folder writes in between. Once tagged,
 /// this folder owns the slot for retirement and future publications, while any copy made
-/// after the tag sees `NotProvenOurs`. Residual risk: a copy taken before the upgrade
-/// that starts before the original adopts the entry first; that is no worse than Go 2.4,
-/// which recorded no folder path and cleared shared slots unconditionally.
+/// after the tag sees `NotProvenOurs`. Residual risk: a copy made before the upgrade is
+/// byte-identical to the original, and Go 2.4 recorded no folder path, so the two cannot
+/// be told apart. Whichever starts first adopts the entry. If the copy wins, the copy can
+/// later delete that entry, as Go 2.4 always could, and the original cannot replace or
+/// retire it: its second pairing change after that is refused until the entry is removed.
 fn adopt_legacy_slot(
     _account_lock: &AccountKeychainGuard,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
@@ -2470,6 +2473,17 @@ fn publish_pairing_locked_with(
     // change account-wide keychain entries; another data folder must not change them
     // in between. The caller holds this folder's config lock (lock order).
     let account_lock = lock_account_keychain(keychain_lock)?;
+    // Adopt an untagged legacy Go 2.4 entry in the current slot before anything is
+    // written, so a crash after pairing.json moves cannot leave the old slot untagged.
+    if let Some(ref prev) = current_pairing {
+        adopt_legacy_slot(
+            &account_lock,
+            backend,
+            prev.alternate,
+            &prev.revision,
+            &owner,
+        );
+    }
     // A shared entry this publication wrote, with what it replaced, until the config
     // marker commits it. A known failure before the marker puts the old entry back.
     let mut staged: Option<StagedSlot> = None;
@@ -2604,15 +2618,6 @@ fn publish_pairing_locked_with(
     }
 
     let prev_alt = current_pairing.as_ref().is_some_and(|p| p.alternate);
-    if let Some(ref prev) = current_pairing {
-        adopt_legacy_slot(
-            &account_lock,
-            backend,
-            prev.alternate,
-            &prev.revision,
-            &owner,
-        );
-    }
     retire_after_publication(
         &account_lock,
         backend,
@@ -2650,11 +2655,14 @@ fn write_staged_marker(
         revision: revision.to_owned(),
         owner: owner.to_owned(),
     };
-    let bytes = serde_json::to_vec(&record)
+    let json = serde_json::to_string(&record)
         .map_err(|e| format!("failed to serialize staged pairing marker: {e}"))?;
-    cashpilot_desktop_runtime::crypto::write_private_atomic(
-        &app_dir.join(STAGED_PAIRING_FILE),
-        &bytes,
+    write_secret(
+        &FallbackOnly,
+        app_dir,
+        STAGED_PAIRING_FILE,
+        STAGED_PAIRING_FILE,
+        &Secret::new(json),
     )
     .map_err(|e| format!("failed to write staged pairing marker: {e}"))
 }
@@ -2856,7 +2864,11 @@ fn complete_interrupted_publication_locked(
             keychain_lock,
             &[cfg.pairing_revision.as_str()],
         )?;
-        adopt_legacy_slot_locked(app_dir, backend, keychain_lock, p)?;
+        // Startup adoption is best effort: if the account lock cannot be taken right now,
+        // continue starting; the next pairing change adopts under its own lock first.
+        if let Err(err) = adopt_legacy_slot_locked(app_dir, backend, keychain_lock, p) {
+            eprintln!("CashPilotClub Desktop: skipping startup pairing slot adoption: {err}");
+        }
         return Ok(None);
     }
 
@@ -2884,6 +2896,11 @@ fn complete_interrupted_publication_locked(
     // it takes its own lock.
     let owner = pairing_owner_id(app_dir);
     let account_lock = lock_account_keychain(keychain_lock)?;
+    // Adopt an untagged legacy Go 2.4 entry before pairing.json moves to the new revision,
+    // so a crash after the write cannot strand the old slot untagged.
+    if let Some(ref p) = prev {
+        adopt_legacy_slot(&account_lock, backend, p.alternate, &p.revision, &owner);
+    }
     write_file_atomic(&app_dir.join(PAIRING_FILE), &bytes)
         .map_err(|e| format!("failed to complete the interrupted pairing change: {e}"))?;
     // A credential for the recovered revision may sit in the shared keychain entry or
@@ -2893,9 +2910,6 @@ fn complete_interrupted_publication_locked(
     // Only a Leave retires the new slot, so only a Leave reads it.
     let retire_new = cfg.upstream_url.is_empty()
         && !slot_holds_revision(backend, app_dir, alternate, &cfg.pairing_revision);
-    if let Some(ref p) = prev {
-        adopt_legacy_slot(&account_lock, backend, p.alternate, &p.revision, &owner);
-    }
     retire_after_publication(
         &account_lock,
         backend,
@@ -5794,6 +5808,318 @@ mod tests {
         assert!(
             rejoin.is_ok(),
             "rejoin after upgrade + Leave refused: {rejoin:?}"
+        );
+    }
+
+    /// REVIEW r7b repro (M1'): a crash after pairing.json names the new revision but before
+    /// the old slot is retired must not leave the Go entry untagged in the slot the next
+    /// publication needs. Adoption runs right after taking the account lock, before any write.
+    #[test]
+    fn review_r7b_crash_after_pairing_write_before_adoption() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", true);
+        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged_credential("rev-go"));
+        let crashed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = publish_pairing_locked_with(
+                dir.path(),
+                &kc,
+                &Ok(None),
+                false,
+                &mut cfg,
+                "rev-go",
+                "https://b.example.test:8443",
+                "en-b",
+                "",
+                false,
+                |path: &Path, bytes: &[u8]| {
+                    write_file_atomic(path, bytes).map_err(|e| e.to_string())?;
+                    panic!("simulated crash after pairing.json");
+                },
+            );
+        }));
+        assert!(crashed.is_err());
+        complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false).unwrap();
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        let rev1 = cfg.pairing_revision.clone();
+        let next = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            &rev1,
+            "https://c.example.test:8443",
+            "en-c",
+            "",
+            false,
+            write_file_atomic,
+        );
+        assert!(
+            next.is_ok(),
+            "publication after the crash refused: {next:?}"
+        );
+    }
+
+    /// REVIEW r7b repro (m1'): startup of an upgraded folder whose account lock cannot be
+    /// taken must still succeed; pairing changes adopt under the lock later.
+    #[test]
+    fn review_r7b_startup_adoption_lock_failure_is_not_fatal() {
+        let dir = tempfile::TempDir::new().unwrap();
+        seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", true);
+        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged_credential("rev-go"));
+        let res = complete_interrupted_publication_locked(
+            dir.path(),
+            &kc,
+            &Err("cannot find the folder of this OS account".to_owned()),
+            false,
+        );
+        assert!(res.is_ok(), "startup failed on adoption: {:?}", res.err());
+    }
+
+    /// REVIEW r7b probe: Leave is not blocked by an unparseable second read.
+    #[test]
+    fn review_r7b_unparseable_second_read_does_not_block_leave() {
+        struct SecondReadGarbage(std::sync::atomic::AtomicUsize);
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for SecondReadGarbage {
+            fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+                if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(KeychainError::Unavailable("timed out".to_owned()))
+                } else {
+                    Ok(Secret::new("not json".to_owned()))
+                }
+            }
+            fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+                Ok(())
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+                Ok(())
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+        }
+        let dir = tempfile::TempDir::new().unwrap();
+        let cfg = seed_pairing(dir.path(), "rev-1", "https://hub.example.test:8443", false);
+        let kc = SecondReadGarbage(std::sync::atomic::AtomicUsize::new(0));
+        let plan = plan_settings_pairing("en", dir.path(), &kc, &cfg, "", true, "", false);
+        assert!(
+            matches!(plan, Ok(PairingPlan::Publish { left: true, .. })),
+            "Leave was blocked: {:?}",
+            plan.as_ref().err()
+        );
+    }
+
+    /// REVIEW r7b probe: two pre-upgrade copies start one after the other. Only the
+    /// first adopts; the second sees the first's tag and its Leave keeps the entry.
+    /// A copy made after adoption is NotProvenOurs.
+    #[test]
+    fn review_r7b_second_folder_never_readopts() {
+        let dir_a = tempfile::TempDir::new().unwrap();
+        seed_pairing(dir_a.path(), "rev-go", "https://a.example.test:8443", false);
+        let dir_b = tempfile::TempDir::new().unwrap();
+        copy_tree(dir_a.path(), dir_b.path());
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-go"));
+        complete_interrupted_publication_locked(dir_a.path(), &kc, &Ok(None), false).unwrap();
+        let tagged = kc.entry(ACCOUNT_PAIRING).unwrap();
+        complete_interrupted_publication_locked(dir_b.path(), &kc, &Ok(None), false).unwrap();
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING),
+            Some(tagged.clone()),
+            "B re-adopted"
+        );
+        let dir_c = tempfile::TempDir::new().unwrap();
+        copy_tree(dir_a.path(), dir_c.path());
+        assert_eq!(
+            slot_ownership(&kc, false, &pairing_owner_id(dir_c.path())),
+            SlotOwnership::NotProvenOurs
+        );
+        assert!(matches!(
+            slot_ownership(&kc, false, &pairing_owner_id(dir_a.path())),
+            SlotOwnership::Ours(_)
+        ));
+        let (mut cfg_b, _) = load_config(dir_b.path()).unwrap();
+        publish_pairing_locked_with(
+            dir_b.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg_b,
+            "rev-go",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .unwrap();
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING),
+            Some(tagged),
+            "B's Leave deleted A's entry"
+        );
+    }
+
+    /// REVIEW r7b probe: an untagged entry whose revision is not this folder's is
+    /// never adopted, at startup or on publication.
+    #[test]
+    fn review_r7b_no_adoption_on_revision_mismatch() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-mine", "https://a.example.test:8443", false);
+        let other = untagged_credential("rev-other");
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &other);
+        complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false).unwrap();
+        assert_eq!(kc.entry(ACCOUNT_PAIRING), Some(other.clone()));
+        publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-mine",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .unwrap();
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING),
+            Some(other),
+            "foreign untagged entry touched"
+        );
+    }
+
+    /// REVIEW r7b documented residual risk (m2'): a copy made before the upgrade starts
+    /// first and adopts the Go entry. The original keeps working and its first pairing
+    /// change writes the free slot, but it cannot retire or replace the copy-adopted slot,
+    /// so its second pairing change is refused until the entry is removed.
+    #[test]
+    fn review_r7b_original_after_preupgrade_copy_adopted_first() {
+        let dir_a = tempfile::TempDir::new().unwrap();
+        seed_pairing(dir_a.path(), "rev-go", "https://a.example.test:8443", true);
+        let dir_b = tempfile::TempDir::new().unwrap();
+        copy_tree(dir_a.path(), dir_b.path());
+        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged_credential("rev-go"));
+        complete_interrupted_publication_locked(dir_b.path(), &kc, &Ok(None), false).unwrap();
+        complete_interrupted_publication_locked(dir_a.path(), &kc, &Ok(None), false).unwrap();
+        let (mut cfg, _) = load_config(dir_a.path()).unwrap();
+        let rev1 = publish_pairing_locked_with(
+            dir_a.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-go",
+            "https://b.example.test:8443",
+            "en-b",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .expect("first change of the original");
+        let second = publish_pairing_locked_with(
+            dir_a.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            &rev1,
+            "https://c.example.test:8443",
+            "en-c",
+            "",
+            false,
+            write_file_atomic,
+        );
+        let err =
+            second.expect_err("documented residual risk: original's second change is refused");
+        assert!(
+            err.contains("not proven to belong to this data folder"),
+            "unexpected refusal reason: {err}"
+        );
+    }
+
+    /// REVIEW r7c (n1'): on the interrupted-publication recovery path
+    /// (`recover_staged_slot_with_lock`), a staged marker copied from another folder must
+    /// be cleared locally without deleting that folder's shared keychain entry.
+    #[test]
+    fn r7c_interrupted_publication_recovery_ignores_foreign_staged_marker() {
+        let dir_a = tempfile::TempDir::new().unwrap();
+        seed_pairing(
+            dir_a.path(),
+            "rev-b-old",
+            "https://a.example.test:8443",
+            true,
+        );
+        let owner_a = pairing_owner_id(dir_a.path());
+        write_staged_marker(dir_a.path(), ACCOUNT_PAIRING_ALT, "rev-a-staged", &owner_a).unwrap();
+
+        let dir_b = tempfile::TempDir::new().unwrap();
+        copy_tree(dir_a.path(), dir_b.path());
+        // Simulate an interrupted publication in B: config.json already moved to rev-b-new
+        // while pairing.json still names rev-b-old.
+        let (mut cfg_b, _) = load_config(dir_b.path()).unwrap();
+        cfg_b.pairing_revision = "rev-b-new".to_owned();
+        cfg_b.upstream_url = "https://b.example.test:8443".to_owned();
+        write_config_atomic(dir_b.path(), &cfg_b).unwrap();
+
+        let a_entry = serde_json::json!({
+            "revision": "rev-a-staged",
+            "worker": "wk-a",
+            "enrolment": "en-a",
+            "owner": owner_a,
+        })
+        .to_string();
+        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &a_entry);
+
+        let recovered =
+            complete_interrupted_publication_locked(dir_b.path(), &kc, &Ok(None), false).unwrap();
+        assert!(
+            recovered.is_some(),
+            "expected interrupted-publication recovery branch"
+        );
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT),
+            Some(a_entry),
+            "B's interrupted-publication recovery deleted A's staged entry"
+        );
+        assert!(
+            !dir_b.path().join(STAGED_PAIRING_FILE).exists(),
+            "B must still remove its own copied staged marker"
+        );
+    }
+
+    /// REVIEW r7c (n2'): a blank/whitespace value returned by the second `backend.get` in
+    /// `plan_settings_pairing` counts as absent (matching `read_pairing`), not invalid JSON.
+    #[test]
+    fn r7c_blank_second_read_counts_as_absent() {
+        struct SecondReadBlank(std::sync::atomic::AtomicUsize);
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for SecondReadBlank {
+            fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+                if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(KeychainError::Unavailable("timed out".to_owned()))
+                } else {
+                    Ok(Secret::new("   \n\t ".to_owned()))
+                }
+            }
+            fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+                Ok(())
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+                Ok(())
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+        }
+        let dir = tempfile::TempDir::new().unwrap();
+        let cfg = seed_pairing(dir.path(), "rev-1", "https://hub.example.test:8443", false);
+        let kc = SecondReadBlank(std::sync::atomic::AtomicUsize::new(0));
+        let plan = plan_settings_pairing("en", dir.path(), &kc, &cfg, "", false, "", true);
+        assert!(
+            matches!(plan, Ok(PairingPlan::Publish { ref worker, left: false, .. }) if worker.is_empty()),
+            "blank second read should count as absent, got err: {:?}",
+            plan.as_ref().err()
         );
     }
 }
