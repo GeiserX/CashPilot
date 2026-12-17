@@ -788,8 +788,10 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
 /// The fleet key's keychain entry is shared by every data folder of the OS account, so
 /// the read, the mint and the write run under the account-wide keychain lock
 /// ([`Keychain::account_lock_path`], the lock the desktop app takes for the same entry).
-/// Two first callers then return the same key. When the lock cannot be located, no
-/// key is minted.
+/// Two first callers then return the same key. When the lock cannot be located
+/// (`Err`), no key is minted. A keychain that reports `Ok(None)` is private to this
+/// process (an in-memory fake, per the trait), so its key is minted without a lock;
+/// the OS keychain always reports `Some`.
 pub fn ensure_fleet_api_key(app_dir: &Path, keychain: &dyn Keychain) -> Result<Secret, String> {
     fs::create_dir_all(app_dir).map_err(|e| format!("create app_dir: {e}"))?;
     let account_lock = match keychain.account_lock_path() {
