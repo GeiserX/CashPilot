@@ -722,10 +722,12 @@ fn n3_restore_in_progress_blocks_open_until_restore_completes() {
         "expected RestoreInProgress, got {err:?}"
     );
     let err_msg = err.to_string();
+    let canonical_marker = fs::canonicalize(&marker).unwrap_or_else(|_| marker.clone());
     assert!(
         err_msg.contains("never delete")
             && err_msg.contains("re-run restore-backup with the same backup")
-            && err_msg.contains(&marker.display().to_string()),
+            && (err_msg.contains(&marker.display().to_string())
+                || err_msg.contains(&canonical_marker.display().to_string())),
         "RestoreInProgress message must explain manual escape hatch naming marker path, got: {err_msg}"
     );
 
@@ -917,10 +919,12 @@ fn k3_commit_phase_fault_writes_restore_marker_and_blocks_open() {
         "open must refuse while .restore-in-progress exists, got {open_err:?}"
     );
     let msg = open_err.to_string();
+    let canonical_marker = fs::canonicalize(&marker).unwrap_or_else(|_| marker.clone());
     assert!(
         msg.contains("never delete")
             && msg.contains("re-run restore-backup with the same backup")
-            && msg.contains(&marker.display().to_string()),
+            && (msg.contains(&marker.display().to_string())
+                || msg.contains(&canonical_marker.display().to_string())),
         "marker refusal must include manual delete instructions, got: {msg}"
     );
 
