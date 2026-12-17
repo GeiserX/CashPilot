@@ -240,3 +240,108 @@ fn receive_v4_uses_only_top_level_protocol_and_never_refuses_skew() {
         assert_eq!(reg.body.status, "ok");
     }
 }
+
+fn empty_account() -> Account {
+    Account {
+        measured_usd: Default::default(),
+        shared: Default::default(),
+    }
+}
+
+fn beat(value: Value) -> Heartbeat {
+    serde_json::from_value(value).unwrap()
+}
+
+const UUID: &str = "0123456789abcdef0123456789abcdef";
+
+#[test]
+fn accepted_typed_heartbeat_refreshes_the_recorded_type() {
+    let mut registry = Registry::new(1);
+    let account = empty_account();
+    let docker =
+        beat(json!({"name": "box", "client_id": "box", "system_info": {"device_type": "docker"}}));
+    registry.receive_v4(&docker, &account).unwrap();
+    let desktop =
+        beat(json!({"name": "box", "client_id": "box", "system_info": {"device_type": "desktop"}}));
+    registry.receive_v4(&desktop, &account).unwrap();
+    // A report without a type keeps the recorded desktop type.
+    let untyped = beat(json!({"name": "box", "client_id": "box"}));
+    registry.receive_v4(&untyped, &account).unwrap();
+    let merge = beat(json!({
+        "name": "box", "client_id": "box", "new_client_id": UUID,
+        "system_info": {"device_type": "desktop"}
+    }));
+    let reg = registry.receive_v4(&merge, &account).unwrap();
+    assert_eq!(reg.body.warning, None);
+    assert_eq!(reg.client_id, UUID);
+}
+
+#[test]
+fn legacy_receive_records_the_desktop_type_for_a_later_merge() {
+    let mut registry = Registry::new(1);
+    let account = empty_account();
+    let legacy =
+        beat(json!({"name": "box", "client_id": "box", "system_info": {"device_type": "desktop"}}));
+    let first = registry.receive(&legacy, "4.0.0", &account).unwrap();
+    let merge = beat(json!({
+        "name": "box", "client_id": "box", "new_client_id": UUID,
+        "system_info": {"device_type": "desktop"}
+    }));
+    let reg = registry.receive_v4(&merge, &account).unwrap();
+    assert_eq!(reg.body.warning, None);
+    assert_eq!(reg.client_id, UUID);
+    assert_eq!(reg.body.worker_id, first.body.worker_id);
+}
+
+#[test]
+fn merge_from_the_reserved_server_id_is_refused() {
+    let mut registry = Registry::new(1);
+    let account = empty_account();
+    let server = beat(
+        json!({"name": "server", "client_id": "server", "system_info": {"device_type": "desktop"}}),
+    );
+    registry.receive_v4(&server, &account).unwrap();
+    let merge = beat(json!({
+        "name": "server", "client_id": "server", "new_client_id": UUID,
+        "system_info": {"device_type": "desktop"}
+    }));
+    let reg = registry.receive_v4(&merge, &account).unwrap();
+    assert_eq!(reg.client_id, "server");
+    assert!(reg.body.warning.is_some());
+    assert!(registry.has_worker("server"));
+    assert!(!registry.has_worker(UUID));
+}
+
+#[test]
+fn known_android_worker_without_system_info_gets_no_desktop_commands() {
+    let mut registry = Registry::new(1);
+    let account = empty_account();
+    let phone = beat(json!({"name": "phone", "system_info": {"os": "Android"}}));
+    assert!(
+        registry
+            .receive_v4(&phone, &account)
+            .unwrap()
+            .body
+            .features
+            .is_empty()
+    );
+    let bare = beat(json!({"name": "phone"}));
+    assert!(
+        registry
+            .receive_v4(&bare, &account)
+            .unwrap()
+            .body
+            .features
+            .is_empty()
+    );
+    // A typed non-Android worker keeps the command feature.
+    let docker = beat(json!({"name": "box", "system_info": {"device_type": "docker"}}));
+    assert!(
+        !registry
+            .receive_v4(&docker, &account)
+            .unwrap()
+            .body
+            .features
+            .is_empty()
+    );
+}

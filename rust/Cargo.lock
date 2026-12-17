@@ -1268,10 +1268,14 @@ name = "cashpilot-enrollment-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "chrono",
  "form_urlencoded",
+ "getrandom 0.3.4",
+ "hex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tower",
 ]
@@ -1363,10 +1367,14 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-fleet",
+ "cashpilot-fleet-tls",
  "cashpilot-heartbeat",
+ "rustls",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
+ "tokio-rustls",
  "tower",
 ]
 

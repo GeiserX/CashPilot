@@ -14,7 +14,8 @@ pub use fernet::{
     verify_encryption_key_matches,
 };
 pub use store::{
-    MigrationRecord, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore, StoreError,
+    MigrationRecord, MoveWorkerOutcome, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore,
+    StoreError,
 };
 #[cfg(feature = "fault-injection")]
 pub use upgrade::UpgradeFault;

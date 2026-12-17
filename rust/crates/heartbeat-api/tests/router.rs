@@ -31,6 +31,7 @@ async fn post(app: &Router, id: Option<&str>, body: &Value) -> Response {
         request.extensions_mut().insert(Caller {
             client_id: id.into(),
             activity: ActivityMode::Disabled,
+            key_kind: cashpilot_heartbeat_api::AuthKeyKind::OwnKey,
         });
     }
     app.clone().oneshot(request).await.unwrap()
@@ -131,6 +132,7 @@ async fn rejected_and_cancelled_reports_never_allocate_ids() {
     let caller = Caller {
         client_id: "cancelled".into(),
         activity: ActivityMode::Disabled,
+        key_kind: cashpilot_heartbeat_api::AuthKeyKind::OwnKey,
     };
     deliver(&app, Some(caller), Attempt { report, respond }).await;
     let valid = post(&app, Some("fresh"), &json!({"name":"fresh"})).await;

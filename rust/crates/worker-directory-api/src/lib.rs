@@ -47,6 +47,10 @@ impl Error {
         Self(StatusCode::BAD_REQUEST, json!(msg))
     }
 
+    fn conflict(msg: &str) -> Self {
+        Self(StatusCode::CONFLICT, json!(msg))
+    }
+
     fn forbidden(msg: &str) -> Self {
         Self(StatusCode::FORBIDDEN, json!(msg))
     }

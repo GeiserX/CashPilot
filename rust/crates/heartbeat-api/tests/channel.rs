@@ -33,6 +33,7 @@ fn caller(id: &str, activity: ActivityMode) -> Option<Caller> {
     Some(Caller {
         client_id: id.into(),
         activity,
+        key_kind: cashpilot_heartbeat_api::AuthKeyKind::OwnKey,
     })
 }
 
