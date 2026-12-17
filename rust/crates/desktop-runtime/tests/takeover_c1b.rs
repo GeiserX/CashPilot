@@ -4401,13 +4401,14 @@ fn r8_done_fast_path_with_no_registration_waits_for_a_held_takeover_lock() {
         TakeoverState::Done
     );
 
-    // No lock file means no holder: the fast path stays read-only and creates none.
+    // Every Done decision is made under the lock, so a missing lock file is created
+    // and taken; with no holder the result is still Done.
     fs::remove_file(&lock_path).unwrap();
     assert_eq!(
         takeover::run(&make_ctx(103)).unwrap().state,
         TakeoverState::Done
     );
-    assert!(!lock_path.exists());
+    assert!(lock_path.exists());
 }
 
 /// NF-R8-3: a loaded program that names our executable through another spelling (a
@@ -7530,4 +7531,318 @@ fn r12_fence_verifies_a_loaded_job_of_this_executable_too() {
     );
     let missing = Ok((false, String::new(), "Could not find service".to_owned()));
     assert!(!loaded_job_fence_needs_bootout(missing, own, &refuse).unwrap());
+}
+
+// ---------------------------------------------------------------------------
+// Round 13
+// ---------------------------------------------------------------------------
+
+fn set_user_version(db: &Path, v: i64) {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    conn.execute_batch(&format!("PRAGMA user_version = {v};"))
+        .unwrap();
+}
+
+fn user_version(db: &Path) -> i64 {
+    let conn = rusqlite::Connection::open(db).unwrap();
+    conn.query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap()
+}
+
+/// A registrar that changes the database's `user_version` on its first registration
+/// read, then behaves as `inner`.
+struct VersionBumpOnRead<'a> {
+    inner: &'a FakeRegistrar,
+    db: PathBuf,
+    armed: std::sync::atomic::AtomicBool,
+}
+
+impl HelperRegistrar for VersionBumpOnRead<'_> {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        if self.armed.swap(false, Ordering::SeqCst) {
+            set_user_version(&self.db, 99);
+        }
+        self.inner.registered_exe()
+    }
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        self.inner.registered_args_match(args)
+    }
+    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
+        self.inner.registered_env_data_dir()
+    }
+    fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+        self.inner.registered_helper_env()
+    }
+    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
+        self.inner.fence_unregistered_launch_authority(exec_path)
+    }
+    fn fence_launch_authority(
+        &self,
+        exec_path: &str,
+        args: &[String],
+    ) -> Result<RewriteResult, String> {
+        self.inner.fence_launch_authority(exec_path, args)
+    }
+    fn rewrite_in_place(
+        &self,
+        exec_path: &str,
+        args: &[String],
+        force_reload: bool,
+    ) -> Result<RewriteResult, String> {
+        self.inner.rewrite_in_place(exec_path, args, force_reload)
+    }
+}
+
+/// A clock whose first sleep changes the database's `user_version` and then releases a
+/// held `.takeover.lock`: another holder changed the folder while this run waited.
+struct BumpThenReleaseClock {
+    inner: FakeClock,
+    db: PathBuf,
+    held: Mutex<Option<fs::File>>,
+}
+
+impl Clock for BumpThenReleaseClock {
+    fn now_rfc3339(&self) -> String {
+        self.inner.now_rfc3339()
+    }
+    fn now_ms(&self) -> u64 {
+        self.inner.now_ms()
+    }
+    fn sleep(&self, dur: Duration) {
+        if let Some(f) = self.held.lock().unwrap().take() {
+            set_user_version(&self.db, 99);
+            f.unlock().unwrap();
+        }
+        self.inner.sleep(dur);
+    }
+}
+
+/// R13 item 1: a migrated Done record is decided under `.takeover.lock` every time. A
+/// database whose `user_version` changes after the unlocked check (here during the
+/// first registration read) is not returned as Done.
+#[test]
+fn r13_done_decision_rechecks_the_generation_under_the_lock() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let home = TempDir::new().unwrap();
+    let app = home
+        .path()
+        .join("Library")
+        .join("Application Support")
+        .join("com.cashpilot.desktop");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let procs = FakeProcessTable::serving(&app);
+    let reg = FakeRegistrar::with_2x(exe);
+    *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([(
+        "HOME".to_owned(),
+        home.path().to_string_lossy().into_owned(),
+    )]));
+    let kc = FakeKeychain::with_master_key(&key);
+    let env = BTreeMap::new();
+    let run_with = |reg: &dyn HelperRegistrar, clock: &dyn Clock| {
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &app,
+            None,
+            &env,
+            4000,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            reg,
+            &kc,
+            clock,
+        );
+        takeover::run(&ctx).unwrap()
+    };
+    let clock = FakeClock::instant();
+    let first = run_with(&reg, &clock);
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert!(first.migrated, "{first:?}");
+    let db = app.join("data").join(DATABASE_NAME);
+    let good = user_version(&db);
+    let record = read_takeover_record(&app).unwrap();
+    assert_eq!(run_with(&reg, &clock).state, TakeoverState::Done);
+
+    // The database changes during the first registration read after the unlocked check.
+    let bumping = VersionBumpOnRead {
+        inner: &reg,
+        db: db.clone(),
+        armed: std::sync::atomic::AtomicBool::new(true),
+    };
+    let out = run_with(&bumping, &clock);
+    assert!(!bumping.armed.load(Ordering::SeqCst), "the change ran");
+    assert_eq!(user_version(&db), 99);
+    assert_ne!(
+        out.state,
+        TakeoverState::Done,
+        "a database changed after the unlocked check must not return Done: {out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
+    set_user_version(&db, good);
+    fs::write(
+        app.join(TAKEOVER_STATE_REL),
+        serde_json::to_vec_pretty(&record).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(run_with(&reg, &clock).state, TakeoverState::Done);
+}
+
+/// R13 item 1: a database that another holder of `.takeover.lock` changes while this
+/// run waits for the lock is checked again once the lock is taken, not returned as Done.
+#[test]
+fn r13_done_decision_rechecks_after_waiting_for_the_lock() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let home = TempDir::new().unwrap();
+    let app = home
+        .path()
+        .join("Library")
+        .join("Application Support")
+        .join("com.cashpilot.desktop");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let procs = FakeProcessTable::serving(&app);
+    let reg = FakeRegistrar::with_2x(exe);
+    *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([(
+        "HOME".to_owned(),
+        home.path().to_string_lossy().into_owned(),
+    )]));
+    let kc = FakeKeychain::with_master_key(&key);
+    let env = BTreeMap::new();
+    let run_with = |reg: &dyn HelperRegistrar, clock: &dyn Clock| {
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &app,
+            None,
+            &env,
+            4000,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            reg,
+            &kc,
+            clock,
+        );
+        takeover::run(&ctx).unwrap()
+    };
+    let clock = FakeClock::instant();
+    let first = run_with(&reg, &clock);
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert!(first.migrated, "{first:?}");
+    let db = app.join("data").join(DATABASE_NAME);
+    assert_eq!(run_with(&reg, &clock).state, TakeoverState::Done);
+
+    // Another holder changes the database while this run waits for the lock.
+    let lock_path = app.join(TAKEOVER_LOCK_FILE);
+    let held = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    held.try_lock().unwrap();
+    let waiting = BumpThenReleaseClock {
+        inner: FakeClock::instant(),
+        db: db.clone(),
+        held: Mutex::new(Some(held)),
+    };
+    let out = run_with(&reg, &waiting);
+    assert!(
+        waiting.held.lock().unwrap().is_none(),
+        "the holder released"
+    );
+    assert_eq!(user_version(&db), 99);
+    assert_ne!(
+        out.state,
+        TakeoverState::Done,
+        "a database changed by the lock holder must not return Done: {out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
+}
+
+/// R13 item 2: a window that times out on the account-wide registration lock leaves
+/// `takeover.json` as it was (no `Pending` record). The only record it leaves is its own
+/// live entry in `3x-processes.json`, which every launch writes. A record another run
+/// writes meanwhile is never cleared.
+#[test]
+fn r13_account_lock_timeout_publishes_no_pending_record() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let locks = TempDir::new().unwrap();
+    let lock_path = locks.path().join("registration.lock");
+    let home = TempDir::new().unwrap();
+    let app = home
+        .path()
+        .join("Library")
+        .join("Application Support")
+        .join("com.cashpilot.desktop");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let procs = FakeProcessTable::serving(&app);
+    let inner = FakeRegistrar::with_2x(exe);
+    *inner.helper_env.lock().unwrap() = Some(BTreeMap::from([(
+        "HOME".to_owned(),
+        home.path().to_string_lossy().into_owned(),
+    )]));
+    let reg = LockingRegistrar::new(inner, lock_path.clone());
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let env = BTreeMap::new();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        &app,
+        None,
+        &env,
+        4000,
+        Some(1),
+        exe,
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let state_path = app.join(TAKEOVER_STATE_REL);
+    let held = cashpilot_desktop_runtime::helper::try_lock_registration_at(&lock_path)
+        .unwrap()
+        .unwrap();
+
+    // No record before: none after.
+    assert!(!state_path.exists());
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.reason, "lock_timeout", "{out:?}");
+    assert!(
+        !state_path.exists(),
+        "a lock timeout must not publish a Pending record"
+    );
+    let list = fs::read_to_string(app.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE)).unwrap();
+    assert!(list.contains("4000"), "this process's live entry: {list}");
+
+    // A record already there (here, another run's Pending) stays exactly as it was.
+    let other = TakeoverRecord {
+        state: TakeoverState::Pending,
+        reason: "in_progress".to_owned(),
+        detail: String::new(),
+        at: "2026-01-01T00:00:00Z".to_owned(),
+        at_ms: Some(1),
+        registration: RegistrationStatus::Unchanged,
+        generation: None,
+        undecryptable_rows: 0,
+    };
+    let bytes = serde_json::to_vec_pretty(&other).unwrap();
+    fs::write(&state_path, &bytes).unwrap();
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.reason, "lock_timeout", "{out:?}");
+    assert_eq!(fs::read(&state_path).unwrap(), bytes);
+    assert_eq!(reg.inner.fences.load(Ordering::SeqCst), 0);
+    assert_eq!(reg.inner.write_count(), 0);
+    assert!(procs.signalled_pids().is_empty());
+    drop(held);
 }
