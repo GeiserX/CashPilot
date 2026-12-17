@@ -980,6 +980,18 @@ pub fn run_uninstall(
             );
         } else if let Err(err) = safe_data_dir(app_dir, home.as_deref())
             .and_then(|()| check_not_containing_protected_vm_dir(app_dir, vm_dir.as_deref()))
+            .and_then(|()| {
+                // `--delete-data` alone removes native earners only as part of the
+                // erase, so it must first pass the erase check of step 5. A folder
+                // step 5 will refuse keeps its native state. An explicit
+                // `--remove-earners` keeps its own, wider rule.
+                if opts.delete_data && !opts.remove_earners && fs::symlink_metadata(app_dir).is_ok()
+                {
+                    safe_data_dir_for_delete(app_dir, home.as_deref())
+                } else {
+                    Ok(())
+                }
+            })
         {
             native_removal_failed = true;
             report.failures.push(format!(

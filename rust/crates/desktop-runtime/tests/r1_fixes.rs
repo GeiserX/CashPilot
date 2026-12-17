@@ -6861,3 +6861,37 @@ fn r9_exec_after_sigterm_is_not_an_exit() {
     assert!(still_alive, "the child execs and keeps running");
     assert!(res.is_err(), "an exec is not an exit: {res:?}");
 }
+
+/// uninstall.rs:972: `--delete-data` alone validates the erase target before it
+/// touches native earners, so a folder it will refuse to erase keeps its native state.
+#[test]
+fn r9_delete_data_refuses_before_native_cleanup_on_a_folder_it_cannot_erase() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("not-desktop");
+    fs::create_dir_all(app.join("native").join("demo")).unwrap();
+    fs::write(app.join("native").join("demo").join("bin"), b"x").unwrap();
+    fs::write(
+        app.join("native").join("state.json"),
+        r#"{"entries":{"demo":{"slug":"demo","pid":0,"binPath":"","exePath":"","createTime":0}}}"#,
+    )
+    .unwrap();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let report = run_uninstall(
+        &app,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert!(app.join("native").join("state.json").exists(), "{report:?}");
+    assert!(
+        app.join("native").join("demo").join("bin").exists(),
+        "{report:?}"
+    );
+}
