@@ -45,7 +45,7 @@ This starts three long-running containers. Before them, a one-shot
 | Container | Port | Purpose |
 |-----------|------|---------|
 | **cashpilot-migrate** | none | Runs once and exits. It moves data an older release made onto volumes the socket proxy accepts, and finds nothing to do on a new install |
-| **cashpilot-ui** | 8080 | Web dashboard, earnings collection, service catalog |
+| **cashpilot-ui** | 8080, 8443 | Web dashboard, earnings collection, service catalog. 8443 is the [fleet port](fleet.md#the-fleet-port): TLS only, for boxes to report to, never the dashboard |
 | **cashpilot-worker** | 8081 | Docker agent that deploys and monitors service containers |
 | **cashpilot-socket-proxy** | none | Holds the Docker socket and gives the worker a filtered copy ([Security defaults](security-defaults.md)) |
 
@@ -72,6 +72,10 @@ On a headless server, the dashboard listens on the server's loopback only. Open 
     `${CASHPILOT_UI_PORT:-8080}:8080`. The file from v1.61 and older hard-codes
     `8080:8080` and ignores it. Download the current file, or
     keep your own edited port mapping: the in-app update accepts that too.
+
+For another device on your network, see [Bind the dashboard to a LAN
+address](configuration.md#bind-the-dashboard-to-a-lan-address) or
+[Dashboard HTTPS with Caddy or nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
 
 !!! warning "First-run setup token required"
     On first start, CashPilotClub generates a one-time setup token and prints it to the **cashpilot-ui** container logs:
@@ -217,8 +221,8 @@ both), and remove `pull_policy: always`. Browse tags on
 
 To move to a newer series, edit both tags: on the UI host first, then on
 every worker host. Read
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
-first, because a major release such as 3.0 has its own steps.
+[the release steps in UPGRADING.md](upgrading.md) first. Even a minor
+upgrade can require changes to your compose file.
 
 ### Automating updates (optional)
 

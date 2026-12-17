@@ -216,7 +216,7 @@ keduanya), lalu hapus `pull_policy: always`. Telusuri tag di
 
 Untuk pindah ke seri yang lebih baru, edit kedua tag: pertama di host UI, lalu di
 setiap host worker. Baca
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
+[UPGRADING.md](upgrading.md)
 terlebih dahulu, karena rilis major seperti 3.0 punya langkahnya sendiri.
 
 ### Mengotomatiskan pembaruan (opsional) { #automating-updates-optional }

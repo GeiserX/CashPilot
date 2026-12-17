@@ -139,3 +139,29 @@ def test_a_plain_question_starts_on_ok(page, demo_url):  # noqa: F811
     shot(page, "confirm-plain-redeploy")
     page.keyboard.press("Enter")
     assert page.evaluate("window._asked") is True
+
+
+def test_worker_uninstall_link_is_only_shown_for_remote_workers(page, demo_url):  # noqa: F811
+    page.goto(f"{demo_url}/fleet")
+    button = page.locator(".btn-remove-worker").first
+    dialog = page.locator(DIALOG)
+    link = dialog.locator(".ask-text a")
+    for name, client_id in [("remote", "w1"), ("local", "w2"), ("renamed", "local")]:
+        # Exercise the same dialog repeatedly. A remote link must not survive reuse.
+        button.evaluate(
+            """(btn, [name, id]) => {
+                btn.dataset.workerName = name;
+                btn.dataset.workerClient = id;
+                btn.click();
+            }""",
+            [name, client_id],
+        )
+        dialog.wait_for(state="visible")
+        if name == "remote":
+            assert link.is_visible()
+            assert link.get_attribute("href").endswith("/uninstall/#a-fleet-every-machine-runs-its-own-uninstall")
+            assert "uninstall the worker" in link.inner_text()
+        else:
+            assert link.count() == 0
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")

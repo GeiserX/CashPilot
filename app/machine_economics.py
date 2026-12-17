@@ -89,6 +89,18 @@ def break_even_price(monthly_gross: float, watts: float) -> float | None:
     return monthly_gross / ((watts / 1000.0) * HOURS_PER_MONTH)
 
 
+def _missing_input(price_per_kwh: float | None, watts: float | None, price_unpriced: bool) -> str:
+    """Which input the sentence says is missing: price, rate or power_draw.
+
+    A saved price with no exchange rate is not an absent price: the owner
+    already typed it. The draw comes first then, because it is the one thing
+    the owner can still add on this screen.
+    """
+    if price_unpriced:
+        return "rate" if watts is not None and watts > 0 else "power_draw"
+    return "price" if not price_per_kwh else "power_draw"
+
+
 def assess_machine(
     *,
     name: str,
@@ -102,6 +114,7 @@ def assess_machine(
     heating_share: float = 0.0,
     rent: float | None = None,
     rent_unpriced: bool = False,
+    price_unpriced: bool = False,
 ) -> dict[str, Any]:
     """Should this machine stay powered on for what it earns?
 
@@ -126,6 +139,11 @@ def assess_machine(
     figure assumes electricity is the only cost. ``rent_unpriced`` means a
     rent was typed but cannot be expressed in that currency right now, so the
     cost is unknown rather than zero.
+
+    ``price_unpriced`` is the same for the electricity tariff: a price is
+    saved, but its currency has no rate to the earnings currency, so
+    ``price_per_kwh`` arrives as None. The sentence then names the missing
+    rate, not a missing price, once the draw is known.
     """
     # None means CashPilot could not READ this machine's earnings — an offline
     # worker, not a machine that earned nothing. The two were indistinguishable,
@@ -167,7 +185,7 @@ def assess_machine(
         # The rent is known even when the electricity is not. A fixed-price box
         # has no electricity to add. A per-kWh box with no price or draw has
         # some, of unknown size, so the rent is counted and the rest is said.
-        missing = "price" if not price_per_kwh else "power_draw"
+        missing = _missing_input(price_per_kwh, watts, price_unpriced)
         out = {
             "machine": name,
             "monthly_gross": round(gross, 4),
@@ -231,7 +249,7 @@ def assess_machine(
 
     if no_power_price:
         # A select, not a pasted phrase, so a language with cases can inflect it.
-        missing = "price" if not price_per_kwh else "power_draw"
+        missing = _missing_input(price_per_kwh, watts, price_unpriced)
         out: dict[str, Any] = {
             "machine": name,
             "verdict": UNKNOWN,
@@ -239,15 +257,10 @@ def assess_machine(
             "monthly_cost": None,
             "monthly_net": None,
             "break_even_watts": None,
-            "summary": (
-                t(
-                    "machine_economics.earned_last_month_without_cashpilot",
-                    name=name,
-                    gross=decimal(gross, 2),
-                    missing=missing,
-                )
-            ),
         }
+        out["summary"], out["summary_i18n"] = _said(
+            "machine_economics.earned_last_month_without_cashpilot", {"gross": gross}, name=name, missing=missing
+        )
         # The break-even TARIFF needs only the gross and the draw, not a price:
         # it is the price this machine could stand. Withholding it until a
         # tariff is typed hid the one number a user can check against a bill
@@ -257,6 +270,7 @@ def assess_machine(
             out["quality"] = "estimated"
             if gross <= 0:
                 out["summary"] = t("machine_economics.earned_nothing_measurable", name=name)
+                del out["summary_i18n"]
             if heat is not None:
                 out.update(_heat_break_even(gross, watts, heat))
         if heat is not None:
@@ -289,8 +303,10 @@ def assess_machine(
         "break_even_price_per_kwh": (
             round(break_even_price(gross, watts) or 0.0, 4) if gross_measured and rent is None else None
         ),
-        "summary": _summary(name, gross, cost, net, verdict, dedicated, credit) if rent is None else "",
+        "summary": "",
     }
+    if rent is None:
+        result["summary"], result["summary_i18n"] = _summary(name, gross, cost, net, verdict, dedicated, credit)
     if rent is not None:
         result["monthly_rent"] = round(rent, 4)
         if gross_measured:
@@ -338,26 +354,24 @@ def _summary(
     verdict: str,
     dedicated: bool,
     credit: float = 0.0,
-) -> str:
+) -> tuple[str, dict[str, Any]]:
     # With a heat credit, gross minus cost is no longer the net, so the
     # sentence names the credit rather than leave its figures not adding up.
-    # "none" picks the select branch without the heat clause.
-    amounts = {
-        "name": name,
-        "gross": decimal(gross, 2),
-        "cost": decimal(cost, 2),
-        "heat": decimal(credit, 2) if credit > 0 else "none",
-    }
+    # "none" picks the select branch without the heat clause. Said through
+    # _said like a rent row, so the page shows these amounts in the same
+    # currency as the fleet total beside them, not as bare USD.
+    money = {"gross": gross, "cost": cost}
+    words = {"name": name}
+    if credit > 0:
+        money["heat"] = credit
+    else:
+        words["heat"] = "none"
     if verdict == LOSING_MONEY:
-        return t(
-            "machine_economics.losing_money",
-            net=decimal(abs(net), 2),
-            dedicated="yes" if dedicated else "no",
-            **amounts,
-        )
+        money["net"] = abs(net)
+        return _said("machine_economics.losing_money", money, dedicated="yes" if dedicated else "no", **words)
     if verdict == MARGINAL:
-        return t("machine_economics.marginal", **amounts)
-    return t("machine_economics.earns_against", **amounts)
+        return _said("machine_economics.marginal", money, **words)
+    return _said("machine_economics.earns_against", money, **words)
 
 
 def _said(key: str, money: Mapping[str, float], **words: str) -> tuple[str, dict[str, Any]]:
@@ -368,7 +382,7 @@ def _said(key: str, money: Mapping[str, float], **words: str) -> tuple[str, dict
     viewer's display currency, so a rent typed in EUR is never shown as a bare
     USD figure.
     """
-    text = t(  # i18n-keys: machine_economics.rent_no_earnings_read, machine_economics.rent_power_unknown, machine_economics.rent_losing_money, machine_economics.rent_marginal, machine_economics.rent_earns_against
+    text = t(  # i18n-keys: machine_economics.rent_no_earnings_read, machine_economics.rent_power_unknown, machine_economics.rent_losing_money, machine_economics.rent_marginal, machine_economics.rent_earns_against, machine_economics.losing_money, machine_economics.marginal, machine_economics.earns_against
         key, **{k: decimal(v, 2) for k, v in money.items()}, **words
     )
     params: dict[str, Any] = {k: round(float(v), 4) for k, v in money.items()}

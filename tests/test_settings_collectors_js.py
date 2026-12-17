@@ -224,6 +224,8 @@ const body = `
   ${render}
   ${collectors}
   const closeModal = () => {};
+  let accountLinksRefreshes = 0;
+  const refreshAccountLinks = async () => { accountLinksRefreshes++; };
   ${clearCreds}
   ${update}
   ${runUpdate}
@@ -250,6 +252,7 @@ const loadOtherChecks = () => Object.assign(cp.settings, {
 const attention = () => ({
   clear: el('settings-attn-clear').hidden ? '' : el('settings-attn-clear').textContent,
   rows: el('settings-attn-list').innerHTML,
+  keys: cp.settingsOverview(cp.settings).rows.map(r => r.key),
   bell: el('notify-list').innerHTML,
 });
 
@@ -408,6 +411,34 @@ const scenarios = {
     await newer;
     return { mid, end: attention() };
   },
+  async a_cleared_login_leaves_the_bell_before_the_next_poll() {
+    loadOtherChecks();
+    meta = [{ slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] }];
+    config = { alpha_email: 'a@example.com' };
+    alertsPayload = { collected: true, last_run_age_seconds: 30, collection_stale: false,
+      alerts: [{ kind: 'collector', category: 'auth', platform: 'alpha', error: 'HTTP 401 from alpha' }] };
+    cp.renderCollectors(meta, config);
+    await cp.loadCollectorAlerts();
+    const before = attention();
+    // A poll already on its way when the owner clears the login answers last,
+    // with the alert the server still held when it was asked.
+    let resolvePoll;
+    alertsWait = new Promise(resolve => { resolvePoll = resolve; });
+    const poll = cp.loadCollectorAlerts({ poll: true });
+    alertsWait = null;
+    const stale = JSON.parse(JSON.stringify(alertsPayload));
+    // The DELETE drops alpha's login and its alerts on the server.
+    alertsPayload = { ...alertsPayload, alerts: [] };
+    global.answerAsk = () => true;
+    await cp.clearServiceCredentials('alpha', 'Alpha');
+    await settle();
+    // The bell is opened now, before any poll: what does it hold?
+    const opened = attention();
+    resolvePoll(stale);
+    await poll;
+    await settle();
+    return { before, opened, after: attention(), deleted, toasts };
+  },
   async older_bell_response_rejected_after_newer_dashboard_draw() {
     loadOtherChecks();
     let resolveOld;
@@ -478,7 +509,7 @@ const scenarios = {
     await older;
     return { card: el('update-card-container').innerHTML, update: cp.settings.update };
   },
-  async an_unknown_release_is_a_failed_check() {
+  async an_unknown_release_is_inconclusive() {
     loadOtherChecks();
     await cp.loadCredentialHealth();
     await cp.loadCollectorAlerts();
@@ -486,7 +517,10 @@ const scenarios = {
     await settle();
     deferred['/api/update-info?worker_id=1']({ known: false, current_display: 'v3.1.0' });
     await read;
-    return { ...attention(), status: idxEls[1].textContent };
+    const unknown = { ...attention(), status: idxEls[1].textContent, idx: idxEls[0].textContent };
+    cp.settings.key = { source: 'data', outside: false, removable: false };
+    cp.renderSettingsOverview();
+    return { ...unknown, withRows: attention() };
   },
   async a_failed_save_keeps_what_was_typed() {
     meta = [
@@ -565,6 +599,14 @@ const scenarios = {
     cp.renderCollectors(meta, config);
     return { storjInFold: !!field('storj_api_url').closest('#collectors-more'),
       betaInFold: !!field('beta_email').closest('#collectors-more'), html: container.innerHTML };
+  },
+  async an_imported_login_says_when_collection_starts() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', waiting: true, fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
+      { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_email', label: 'Email', required: true }] },
+    ];
+    cp.renderCollectors(meta, { alpha_email: 'a@example.com', beta_email: 'b@example.com' });
+    return { html: container.innerHTML };
   },
   async missing_required_value_with_optional_value_set() {
     meta = [{ slug: 'alpha', name: 'Alpha', fields: [
@@ -1239,9 +1281,24 @@ class TestTheUpdateCheck:
         assert out["update"] is None and "502" in out["card"]
 
     def test_an_unknown_release_cannot_give_an_all_clear(self):
-        out = _run("an_unknown_release_is_a_failed_check")
+        out = _run("an_unknown_release_is_inconclusive")
         assert out["status"] == "Latest release not known"
-        assert "Some checks could not load" in out["clear"]
+        assert out["clear"] == out["status"] == out["idx"]
+        assert out["withRows"]["rows"]
+        assert not out["withRows"]["clear"]
+
+
+class TestAClearedLogin:
+    def test_its_alert_leaves_the_bell_and_the_overview_before_the_next_poll(self):
+        """F65: Settings reread only the cards after a clear, so the bell kept "Fix credential" until a poll."""
+        out = _run("a_cleared_login_leaves_the_bell_before_the_next_poll")
+        assert out["deleted"] == ["alpha"]
+        assert not [t for t in out["toasts"] if t[1] == "error"], out["toasts"]
+        assert "HTTP 401 from alpha" in out["before"]["bell"]
+        assert ["collector-problem", "alpha"] in out["before"]["keys"]
+        for state in ("opened", "after"):
+            assert "HTTP 401 from alpha" not in out[state]["bell"], state
+            assert ["collector-problem", "alpha"] not in out[state]["keys"], state
 
 
 class TestAFailedSave:
@@ -1282,6 +1339,15 @@ class TestTheFold:
         assert out["betaInFold"]
         assert '<span class="badge badge-deployed">Configured</span>' in out["html"]
         assert 'data-action="clearServiceCredentials" data-a1="storj"' in out["html"]
+
+    def test_an_imported_login_says_it_waits_and_when_collection_starts(self):
+        html = _run("an_imported_login_says_when_collection_starts")["html"]
+        alpha, beta = html.split('id="collector-beta"')
+        assert '<span class="badge badge-warning">Imported, waiting</span>' in alpha
+        assert "Configured" not in alpha
+        assert "Collection starts when you deploy Alpha or press Save here." in alpha
+        assert '<span class="badge badge-deployed">Configured</span>' in beta
+        assert "Collection starts" not in beta
 
     def test_an_optional_value_cannot_replace_a_required_one(self):
         out = _run("missing_required_value_with_optional_value_set")
@@ -1361,13 +1427,13 @@ class TestAFailedCheck:
         out = _run("a_failed_check_is_never_all_clear")
         alone = out["no_rows"]
         assert not alone["clearHidden"]
-        assert alone["clear"] == "Some checks could not load. Reload the page to try again."
+        assert alone["clear"] == "Some checks could not load (Credential encryption key). Reload the page to try again."
         assert alone["partialMark"]
         assert alone["idx"] == "Some checks failed" and "warn" in alone["idxClass"]
         assert alone["bar"] == "Some checks failed"
         beside = out["rows"]
         assert not beside["clearHidden"], "a failed check is said beside the rows too"
-        assert beside["clear"] == "Some checks could not load. Reload the page to try again."
+        assert beside["clear"] == "Some checks could not load (Device ids). Reload the page to try again."
 
 
 class TestAnImportThatStoresLogins:

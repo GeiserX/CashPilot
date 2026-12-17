@@ -216,7 +216,7 @@ cả hai), và xóa `pull_policy: always`. Xem các tag trên
 
 Để chuyển sang một dòng phiên bản mới hơn, hãy sửa cả hai tag: trên máy chủ UI trước, rồi trên
 mọi máy chủ worker. Hãy đọc
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
+[UPGRADING.md](upgrading.md)
 trước, vì một bản phát hành lớn như 3.0 có các bước riêng.
 
 ### Tự động cập nhật (tùy chọn) { #automating-updates-optional }

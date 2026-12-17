@@ -37,7 +37,7 @@ starts with every setting.
     If you run `docker-compose.fleet.yml`, put that name in the URL. Merge
     its settings into your own compose file, and keep the image tags of the
     series you run. The
-    [upgrade note](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#after-301-the-read-only-key-and-metrics-work-from-env)
+    [upgrade note](../upgrading.md#after-301-the-read-only-key-and-metrics-work-from-env)
     has the details.
 
 3. Recreate the UI with your own compose file:

@@ -306,10 +306,12 @@ class TestDocs:
         # leaked key back and started the UI with it.
         assert "rotate-session-key" in restore
         # Put in place, then drop the key, then start: dropped earlier, the restore brings it back.
-        copy = restore.index('mv "$stage/.secret_key" /data/.secret_key')
-        drop = restore.index("rm -f /data/.secret_key")
+        blocks = re.findall(r"^```bash\n(.*?)^```$", restore, re.MULTILINE | re.DOTALL)
+        script = next(block for block in blocks if 'mv "$stage/.secret_key"' in block)
+        copy = script.index('mv "$stage/.secret_key" /data/.secret_key')
+        drop = script.index("rm -f /data/.secret_key")
         # The restore block runs in a subshell, so the line is indented.
-        start = re.search(r"\n\s*docker compose up -d\n", restore).start()
+        start = re.search(r"\n\s*docker compose up -d\n", script).start()
         assert copy < drop < start
         # A restored database brings back old accounts and passwords too.
         assert "account check" in restore

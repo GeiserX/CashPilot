@@ -1107,6 +1107,22 @@
     "text": "Inserisci la passphrase con cui è stato creato il backup.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Chiave API di amministrazione",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Token Bearer per l'accesso all'API senza sessione. Concede i diritti del proprietario",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "Chiave API di sola lettura",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Token Bearer solo per i report, su pochi endpoint di sola lettura",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Atteso un ID container o 'none'.",
     "source": "aad676738705"
@@ -1438,6 +1454,10 @@
   "api.pick_months_you_heat": {
     "text": "Scegli i mesi in cui riscaldi.",
     "source": "a345dbafb09c"
+  },
+  "api.power_currency_invalid": {
+    "text": "\"{value}\" non è una valuta che CashPilotClub può convertire. Scrivi il suo codice di tre lettere, ad esempio EUR, USD o GBP.",
+    "source": "7cc986b9b41b"
   },
   "api.proxied_copy_stopped": {
     "text": "La copia via proxy è arrestata.",
@@ -1996,12 +2016,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "Niente richiede la tua attenzione.",
-    "source": "40a7b35b9aae"
+    "text": "Nessun avviso sui servizi o pagamento in sospeso.",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "Niente richiede la tua attenzione. {online} macchine su {total} fanno rapporto.",
-    "source": "f2eb6922b73e"
+    "text": "Nessun avviso sui servizi o pagamento in sospeso. {online} macchine su {total} fanno rapporto.",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "Contatta {name}",
@@ -2751,6 +2771,14 @@
     "text": "Raccolta avviata",
     "source": "9e734981a23c"
   },
+  "app.coll.waiting": {
+    "text": "Importato, in attesa",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "Login importato, non ancora verificato. La raccolta inizia quando distribuisci {name} o premi Salva qui.",
+    "source": "b0afd184d7a1"
+  },
   "app.copied": {
     "text": "Copiato",
     "source": "8d525e5f158b"
@@ -3179,6 +3207,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Architetture CPU",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Categoria",
     "source": "292c06f0045a"
@@ -3198,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Già presente su ogni worker disponibile.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Pagamento",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Impossibile caricare il servizio: {error}",
@@ -4280,8 +4316,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "funziona fuori dalla flotta (app o browser)",
-    "source": "0a99252807ba"
+    "text": "solo il saldo è monitorato; CashPilotClub non lo esegue, quindi non si sa dove gira",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "Impossibile leggere i worker, quindi la collocazione è sconosciuta.",
@@ -4676,8 +4712,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "App / Browser",
-    "source": "c20ff1163b70"
+    "text": "Non distribuito da CashPilotClub",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "Media su {n, plural, one {# istanza} other {# istanze}}",
@@ -5080,8 +5116,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "Non è stato possibile caricare alcuni controlli. Ricarica la pagina per riprovare.",
-    "source": "d10c7e6d8f1a"
+    "text": "Impossibile caricare alcuni controlli ({checks}). Ricarica la pagina per riprovare.",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "L'ultima raccolta non è riuscita",
@@ -5288,8 +5324,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "Esterno",
-    "source": "68c114ea9c8c"
+    "text": "Solo monitoraggio",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "Mancante",
@@ -5951,6 +5987,10 @@
     "text": "Esiste già un account su questa istanza. Accedi.",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "Troppi tentativi di accesso. Attendi {minutes, plural, one {# minuto} other {# minuti}}, poi riprova.",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "Nome utente o password non validi",
     "source": "87703d685945"
@@ -5984,8 +6024,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilotClub non offre il ripristino via e-mail. Chi gestisce il server può farlo dalla console del container della UI di CashPilotClub: <code>python -m app.users list</code> mostra gli account, poi <code>python -m app.users reset-password USERNAME</code> imposta una nuova password. I tuoi servizi, guadagni e credenziali salvate non vengono toccati. Non eliminare il volume dei dati: cancellerebbe le tue credenziali salvate. Tutti i passaggi: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "Sostituisci CONTAINER con il nome del container dell’interfaccia (<code>cashpilot-ui</code> con Compose) e USERNAME con il tuo nome utente.<br><strong>Console del container dell’interfaccia</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Host Docker</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>Non eliminare il volume dei dati. Perderesti le credenziali salvate.<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">Tutti i passaggi</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "Hai già un account? <a href=\"{base}/login\">Accedi</a>",
@@ -6154,6 +6194,10 @@
   "base.pw.new_ph": {
     "text": "Almeno 10 caratteri",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "Dopo la modifica resterai connesso qui. Tutte le altre sessioni di questo account verranno chiuse.",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "proprietario",
@@ -6951,6 +6995,10 @@
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} non è un fornitore che CashPilotClub conosce. Impostalo su uno tra {providers}, oppure rimuovilo per disattivare il CAPTCHA di accesso.",
     "source": "c32a7252ecde"
   },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER è {name}, ma {vars} {n, plural, =1 {contiene ancora} one {contiene ancora} other {contengono ancora}} l'esempio della documentazione, non una chiave reale. {n, plural, =1 {Impostala} one {Impostala} other {Impostale}} con le chiavi del tuo fornitore di CAPTCHA, oppure rimuovi CASHPILOT_CAPTCHA_PROVIDER per disattivare il CAPTCHA di accesso.",
+    "source": "9d9a0ab03c36"
+  },
   "err.catalog.not_ipv4_address": {
     "text": "{address} non è un indirizzo IPv4",
     "source": "c4d80d144aa2"
@@ -7150,6 +7198,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} non è un JSON valido.",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} non è un JSON valido alla riga {line}, colonna {column}. Il file potrebbe essere troncato: copia di nuovo l'intero file dal vecchio strumento, poi controllalo di nuovo.",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "Questi file provengono da strumenti diversi. Importa uno strumento alla volta.",
@@ -8952,8 +9004,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "La tua tariffa, come appare in bolletta. Le cifre qui sotto sono convertite in USD.",
-    "source": "cb6d9ae5bb2c"
+    "text": "Inserisci la tariffa come appare in bolletta. Gli importi mensili usano la tua valuta di visualizzazione quando è disponibile un tasso di cambio, altrimenti USD. I prezzi per kWh restano nella valuta della tariffa.",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "Impossibile caricare i costi di esercizio. Le cifre torneranno al prossimo aggiornamento.",
@@ -10395,6 +10447,10 @@
     "text": "Id: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "Per rimuovere definitivamente questa macchina, disinstalla il worker sulla macchina stessa.",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "Attività",
     "source": "38da1505ca83"
@@ -10932,8 +10988,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "anche il monitoraggio dei guadagni userà questo login",
-    "source": "98addf78a73d"
+    "text": "login dei guadagni salvato; la raccolta inizia quando distribuisci questo servizio o salvi il login in Impostazioni",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "importato",
@@ -10968,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Dimenticare le impostazioni importate per {slug}? I container in esecuzione non vengono toccati.",
-    "source": "0f1dd6a34618"
+    "text": "Dimenticare le impostazioni importate per {slug}? I container in esecuzione non vengono toccati. Importando di nuovo lo stesso file tornano indietro.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "Impostazioni importate per {slug} dimenticate. Importa di nuovo lo stesso file per recuperarle.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Questi file non configurano alcun servizio che CashPilotClub possa trasferire.",
@@ -11652,8 +11712,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} ha guadagnato {gross} il mese scorso. Senza {missing, select, price {il tuo prezzo dell'elettricità} other {il consumo elettrico di questa macchina}} CashPilotClub non può dire se copre l'elettricità, e tirare a indovinare sarebbe peggio che non dire nulla.",
-    "source": "e078c9d7e526"
+    "text": "{name} ha guadagnato {gross} il mese scorso. Senza {missing, select, price {il tuo prezzo dell'elettricità} rate {un tasso di cambio per la valuta della tua tariffa} other {il consumo elettrico di questa macchina}} CashPilotClub non può dire se copre l'elettricità, e tirare a indovinare sarebbe peggio che non dire nulla.",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} non ha guadagnato nulla di misurabile negli ultimi 30 giorni, quindi perde denaro a qualsiasi prezzo dell'elettricità.",
@@ -11724,8 +11784,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} guadagna circa {gross} al mese a fronte di {rent} di affitto. Senza {missing, select, price {il tuo prezzo dell'elettricità} other {il consumo di questa macchina}}, CashPilotClub non può aggiungere l'elettricità. {losing, select, yes {Il solo affitto costa già {net} al mese più di quanto guadagna.} other {Quindi non può ancora dire se la macchina si ripaga.}}",
-    "source": "65efc8d21ee9"
+    "text": "{name} guadagna circa {gross} al mese a fronte di {rent} di affitto. Senza {missing, select, price {il tuo prezzo dell'elettricità} rate {un tasso di cambio per la valuta della tua tariffa} other {il consumo di questa macchina}}, CashPilotClub non può aggiungere l'elettricità. {losing, select, yes {Il solo affitto costa già {net} al mese più di quanto guadagna.} other {Quindi non può ancora dire se la macchina si ripaga.}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "Dopo",
@@ -12080,16 +12140,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "Passaggio 1 di 3",
-    "source": "a56fdaed4612"
+    "text": "Passaggio 1 di 4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "Passaggio 2 di 3",
-    "source": "a239df1b9493"
+    "text": "Passaggio 2 di 4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "Passaggio 3 di 3",
-    "source": "6ebbc7b1007b"
+    "text": "Passaggio 3 di 4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "Passaggio 4 di 4",
@@ -12418,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: pagamenti (principio di cassa)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "Questo file ha una riga per ogni pagamento confermato in questo intervallo. Se non ce n'è nessuno confermato, contiene solo i nomi delle colonne.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Esclusi: {months} (non ancora terminati).",
@@ -12984,8 +13048,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "Questo host non ha KVM, quindi non può eseguire una Secure VM. gVisor e la barriera LAN funzionano comunque qui.",
-    "source": "858c23823fbd"
+    "text": "Questo host non ha KVM, quindi non può eseguire una Secure VM. gVisor e la barriera LAN non richiedono KVM.",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "Rimuovi la Secure VM",
@@ -13758,6 +13822,10 @@
   "settings.notify.saved": {
     "text": "Salvato alle {time}. Già in vigore.",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "Accedi di nuovo in una nuova scheda, poi salva qui. Le tue modifiche restano.",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "Parti da",

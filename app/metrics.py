@@ -17,7 +17,6 @@ Metrics exposed:
 from __future__ import annotations
 
 import contextlib
-import hmac
 import logging
 import os
 import re
@@ -25,7 +24,7 @@ import time
 
 from fastapi import FastAPI, Request
 
-from app import base_path
+from app import base_path, bearer
 
 logger = logging.getLogger(__name__)
 
@@ -343,10 +342,8 @@ def setup(app: FastAPI) -> None:
 
     @app.get("/metrics", include_in_schema=False)
     async def prometheus_metrics(request: Request):
-        if METRICS_TOKEN and not hmac.compare_digest(
-            request.headers.get("Authorization", "").encode(), f"Bearer {METRICS_TOKEN}".encode()
-        ):
-            return Response(status_code=401, content="Unauthorized")
+        if METRICS_TOKEN and not bearer.matches(request.headers.get("Authorization"), METRICS_TOKEN):
+            return Response(status_code=401, content="Unauthorized", headers={"WWW-Authenticate": "Bearer"})
         _metrics["uptime_seconds"].set(time.time() - _start_time)
         await _refresh_gauges()
         return Response(

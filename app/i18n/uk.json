@@ -1107,6 +1107,22 @@
     "text": "Введіть парольну фразу, з якою створено резервну копію.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Адміністративний API-ключ",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Bearer-токен для доступу до API без сеансу. Надає права власника",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "API-ключ лише для читання",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Bearer-токен лише для звітів, на кількох кінцевих точках лише для читання",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Очікується ID контейнера або 'none'.",
     "source": "aad676738705"
@@ -1438,6 +1454,10 @@
   "api.pick_months_you_heat": {
     "text": "Виберіть місяці, коли ви опалюєте приміщення.",
     "source": "a345dbafb09c"
+  },
+  "api.power_currency_invalid": {
+    "text": "«{value}» — не валюта, яку CashPilotClub може перерахувати. Введіть її трилітерний код, наприклад EUR, USD або GBP.",
+    "source": "7cc986b9b41b"
   },
   "api.proxied_copy_stopped": {
     "text": "Копію через проксі зупинено.",
@@ -1996,12 +2016,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "Ваших дій ніщо не потребує.",
-    "source": "40a7b35b9aae"
+    "text": "Немає сповіщень про сервіси чи виплат в очікуванні.",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "Ваших дій ніщо не потребує. Звітують машин: {online} з {total}.",
-    "source": "f2eb6922b73e"
+    "text": "Немає сповіщень про сервіси чи виплат в очікуванні. Звітують машин: {online} з {total}.",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "Звернутися до {name}",
@@ -2751,6 +2771,14 @@
     "text": "Збирання ініційовано",
     "source": "9e734981a23c"
   },
+  "app.coll.waiting": {
+    "text": "Імпортовано, очікує",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "Імпортований логін, ще не перевірено. Збір почнеться, коли ви розгорнете {name} або натиснете тут «Зберегти».",
+    "source": "b0afd184d7a1"
+  },
   "app.copied": {
     "text": "Скопійовано",
     "source": "8d525e5f158b"
@@ -3179,6 +3207,10 @@
     "text": "воркер {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Архітектури процесора",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Категорія",
     "source": "292c06f0045a"
@@ -3198,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Уже є на кожному доступному воркері.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Виплата",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Не вдалося завантажити сервіс: {error}",
@@ -4280,8 +4316,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "працює поза парком (застосунок або браузер)",
-    "source": "0a99252807ba"
+    "text": "відстежується лише баланс; CashPilotClub його не запускає, тож невідомо, де він працює",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "Не вдалося прочитати воркери, тому розміщення невідоме.",
@@ -4676,8 +4712,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "Застосунок / браузер",
-    "source": "c20ff1163b70"
+    "text": "Не розгорнуто через CashPilotClub",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "Середнє значення для {n, plural, one {# екземпляра} few {# екземплярів} many {# екземплярів} other {# екземпляра}}",
@@ -5080,8 +5116,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "Деякі перевірки не завантажилися. Перезавантажте сторінку, щоб спробувати ще раз.",
-    "source": "d10c7e6d8f1a"
+    "text": "Не вдалося завантажити деякі перевірки ({checks}). Перезавантажте сторінку, щоб спробувати ще раз.",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "Останній запуск збору завершився помилкою",
@@ -5288,8 +5324,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "Зовнішній",
-    "source": "68c114ea9c8c"
+    "text": "Лише відстеження",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "Відсутній",
@@ -5951,6 +5987,10 @@
     "text": "На цьому екземплярі вже є акаунт. Будь ласка, увійдіть.",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "Забагато спроб входу. Зачекайте {minutes, plural, one {# хвилину} few {# хвилини} many {# хвилин} other {# хвилини}} і спробуйте знову.",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "Неправильне ім'я користувача або пароль",
     "source": "87703d685945"
@@ -5984,8 +6024,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "У CashPilotClub немає скидання через e-mail. Той, хто керує сервером, може зробити це з консолі контейнера CashPilotClub UI: <code>python -m app.users list</code> показує акаунти, а потім <code>python -m app.users reset-password USERNAME</code> задає новий пароль. Ваші сервіси, заробіток і збережені облікові дані це не зачіпає. Не видаляйте том даних: це зітре ваші збережені облікові дані. Усі кроки: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "Замініть CONTAINER назвою контейнера інтерфейсу (<code>cashpilot-ui</code> для Compose), а USERNAME — своїм іменем користувача.<br><strong>Консоль контейнера інтерфейсу</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Хост Docker</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>Не видаляйте том даних. Інакше ви втратите збережені облікові дані.<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">Усі кроки</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "Уже маєте акаунт? <a href=\"{base}/login\">Увійти</a>",
@@ -6154,6 +6194,10 @@
   "base.pw.new_ph": {
     "text": "Щонайменше 10 символів",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "Після зміни пароля ви залишитеся в системі тут. Усі інші сеанси цього облікового запису завершаться.",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "власник",
@@ -6951,6 +6995,10 @@
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} — це не провайдер, відомий CashPilotClub. Задайте одне зі значень {providers} або вилучіть цю змінну, щоб вимкнути CAPTCHA під час входу.",
     "source": "c32a7252ecde"
   },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER має значення {name}, але {vars} досі містить приклад із документації, а не справжній ключ. Задайте {n, plural, =1 {її} one {# змінну} few {# змінні} many {# змінних} other {# змінної}} ключами від вашого постачальника CAPTCHA або вилучіть CASHPILOT_CAPTCHA_PROVIDER, щоб вимкнути CAPTCHA під час входу.",
+    "source": "9d9a0ab03c36"
+  },
   "err.catalog.not_ipv4_address": {
     "text": "{address} не є адресою IPv4",
     "source": "c4d80d144aa2"
@@ -7150,6 +7198,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} не є дійсним JSON.",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} — недійсний JSON у рядку {line}, стовпці {column}. Можливо, файл обрізано: скопіюйте весь файл знову зі старого інструмента й перевірте його ще раз.",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "Ці файли створено різними інструментами. Імпортуйте файли одного інструмента за раз.",
@@ -8952,8 +9004,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "Ваш тариф, як він указаний у рахунку. Суми нижче переведено в USD.",
-    "source": "cb6d9ae5bb2c"
+    "text": "Введіть тариф так, як він указаний у рахунку. Місячні суми показано у вашій валюті відображення, якщо доступний курс, інакше в USD. Ціни за кВт·год лишаються у валюті тарифу.",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "Не вдалося завантажити витрати на роботу. Цифри повернуться під час наступного оновлення.",
@@ -10395,6 +10447,10 @@
     "text": "Id: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "Щоб назавжди прибрати цю машину зі списку, видаліть із неї воркер.",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "Активність",
     "source": "38da1505ca83"
@@ -10932,8 +10988,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "відстеження заробітку теж використовуватиме ці дані входу",
-    "source": "98addf78a73d"
+    "text": "логін для заробітку збережено; збір почнеться, коли ви розгорнете цей сервіс або збережете логін у налаштуваннях",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "імпортовано",
@@ -10968,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Забути імпортовані налаштування для {slug}? Запущені контейнери не буде змінено.",
-    "source": "0f1dd6a34618"
+    "text": "Забути імпортовані налаштування для {slug}? Запущені контейнери не буде змінено. Повторний імпорт того самого файлу поверне їх.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "Імпортовані налаштування для {slug} забуто. Імпортуйте той самий файл знову, щоб повернути їх.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Ці файли не налаштовують жодного сервісу, який CashPilotClub може перенести.",
@@ -11652,8 +11712,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "Машина {name} заробила {gross} за минулий місяць. Без {missing, select, price {вашої ціни на електроенергію} other {споживаної потужності цієї машини}} CashPilotClub не може сказати, чи покриває це витрати на електроенергію, а вгадувати було б гірше, ніж промовчати.",
-    "source": "e078c9d7e526"
+    "text": "Машина {name} заробила {gross} за минулий місяць. Без {missing, select, price {вашої ціни на електроенергію} rate {курсу обміну для валюти вашого тарифу} other {споживаної потужності цієї машини}} CashPilotClub не може сказати, чи покриває це витрати на електроенергію, а вгадувати було б гірше, ніж промовчати.",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "Машина {name} не заробила нічого вимірного за останні 30 днів, тож вона збиткова за будь-якої ціни на електроенергію.",
@@ -11724,8 +11784,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} заробляє близько {gross} на місяць при оренді {rent}. Без {missing, select, price {вашої ціни на електроенергію} other {споживаної потужності цієї машини}} CashPilotClub не може врахувати електроенергію. {losing, select, yes {Сама лише оренда вже коштує на {net} на місяць більше, ніж машина заробляє.} other {Тож поки неможливо сказати, чи окуповує машина себе.}}",
-    "source": "65efc8d21ee9"
+    "text": "{name} заробляє близько {gross} на місяць при оренді {rent}. Без {missing, select, price {вашої ціни на електроенергію} rate {курсу обміну для валюти вашого тарифу} other {споживаної потужності цієї машини}} CashPilotClub не може врахувати електроенергію. {losing, select, yes {Сама лише оренда вже коштує на {net} на місяць більше, ніж машина заробляє.} other {Тож поки неможливо сказати, чи окуповує машина себе.}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "Після",
@@ -12080,16 +12140,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "Крок 1 з 3",
-    "source": "a56fdaed4612"
+    "text": "Крок 1 з 4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "Крок 2 з 3",
-    "source": "a239df1b9493"
+    "text": "Крок 2 з 4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "Крок 3 з 3",
-    "source": "6ebbc7b1007b"
+    "text": "Крок 3 з 4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "Крок 4 із 4",
@@ -12418,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: виплати (касовий метод)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "У цьому файлі по одному рядку на кожну підтверджену виплату за цей період. Якщо підтверджених виплат немає, у ньому лише назви стовпців.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Не включено: {months} (ще не завершилися).",
@@ -12984,8 +13048,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "На цьому хості немає KVM, тому він не може запускати Secure VM. gVisor і бар'єр локальної мережі тут усе одно працюють.",
-    "source": "858c23823fbd"
+    "text": "На цьому хості немає KVM, тому він не може запускати Secure VM. gVisor і бар'єру локальної мережі KVM не потрібен.",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "Видалити Secure VM",
@@ -13758,6 +13822,10 @@
   "settings.notify.saved": {
     "text": "Збережено о {time}. Уже діє.",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "Увійдіть знову в новій вкладці, потім збережіть тут. Ваші зміни збережуться.",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "Почати з",

@@ -20,8 +20,8 @@ from app import auth, database, main, setup_token
 from app import login_rate_limit as rl
 from app.main import app
 
-OWNER_PW = "owner-password-1"
-VIEWER_PW = "viewer-password-1"
+OWNER_PW = "-".join(("owner", "password", "1"))
+VIEWER_PW = "-".join(("viewer", "password", "1"))
 
 
 @pytest.fixture
@@ -46,8 +46,12 @@ def _client() -> TestClient:
     return TestClient(app, raise_server_exceptions=False, follow_redirects=False)
 
 
+def _post_login(c: TestClient, username: str, pw: str, **extra: str):
+    return c.post("/login", data={"username": username, "password": pw, **extra})
+
+
 def _login(c: TestClient, username: str, password: str) -> int:
-    return c.post("/login", data={"username": username, "password": password}).status_code
+    return _post_login(c, username, password).status_code
 
 
 class TestPerUserBuckets:
@@ -78,6 +82,97 @@ class TestPerUserBuckets:
         # The per-IP budget keeps every attempt, the success included: clearing it
         # would let any valid account reset the budget and spray other usernames.
         assert len(rl._login_attempts[rl.ip_key("testclient")]) == 3
+
+
+class TestLockedOutPage:
+    """F94: a locked-out sign-in replaced the whole page with raw JSON."""
+
+    def test_the_lockout_keeps_the_sign_in_form_and_says_how_long_to_wait(self, db):
+        c = _client()
+        for _ in range(rl.MAX_ATTEMPTS):
+            assert _login(c, "owner1", "wrong") == 401
+        res = _post_login(c, "owner1", OWNER_PW)
+        assert res.status_code == 429
+        assert res.headers["content-type"].startswith("text/html")
+        assert 'action="/login"' in res.text and 'name="password"' in res.text
+        assert 'value="owner1"' in res.text.split('id="username"', 1)[1].split(">", 1)[0]
+        assert "autofocus" in res.text.split('id="password"', 1)[1].split(">", 1)[0]
+        assert OWNER_PW not in res.text
+        assert "Too many sign-in attempts. Wait 5 minutes, then try again." in res.text
+        assert 240 < int(res.headers["Retry-After"]) <= rl.WINDOW_SECONDS  # the bcrypt runs take real time
+
+    def test_the_wait_counts_down_from_the_oldest_attempt(self, db):
+        c = _client()
+        start = float(int(monotonic()))
+        with patch.object(rl, "monotonic", return_value=start):
+            for _ in range(rl.MAX_ATTEMPTS):
+                _login(c, "owner1", "wrong")
+        with patch.object(rl, "monotonic", return_value=start + 200):
+            res = _post_login(c, "owner1", OWNER_PW)
+        assert res.status_code == 429
+        assert res.headers["Retry-After"] == "100"
+        assert "Wait 2 minutes, then try again." in res.text
+
+    def test_when_both_buckets_are_full_the_longer_wait_is_given(self, db):
+        """F94 review: the per-IP budget can open before the account's own bucket.
+
+        Answering with the first full bucket's wait sent the owner back too
+        early, into a second 429.
+        """
+        c = _client()
+        start = float(int(monotonic()))
+        spare = rl.MAX_ATTEMPTS_PER_IP - rl.MAX_ATTEMPTS
+        with patch.object(rl, "monotonic", return_value=start):
+            for i in range(spare):
+                rl.reserve_attempt(rl.key_for("testclient", f"someone{i}"), ip="testclient")
+        with patch.object(rl, "monotonic", return_value=start + 200):
+            for _ in range(rl.MAX_ATTEMPTS):
+                rl.reserve_attempt(rl.key_for("testclient", "owner1"), ip="testclient")
+        with patch.object(rl, "monotonic", return_value=start + 210):
+            with pytest.raises(HTTPException) as exc:
+                rl.reserve_attempt(rl.key_for("testclient", "owner1"), ip="testclient")
+            # The IP budget opens at +300 (90 s), the account's bucket at +500.
+            assert exc.value.headers["Retry-After"] == "290"
+            res = _post_login(c, "owner1", OWNER_PW)
+        assert res.status_code == 429
+        assert res.headers["Retry-After"] == "290"
+        assert "Wait 5 minutes, then try again." in res.text
+        # At the shorter wait the account is still locked: the longer one was right.
+        with patch.object(rl, "monotonic", return_value=start + 301):
+            assert _post_login(c, "owner1", OWNER_PW).status_code == 429
+        with patch.object(rl, "monotonic", return_value=start + 501):
+            assert _post_login(c, "owner1", OWNER_PW).status_code == 303
+
+    def test_a_locked_out_bookmark_waits_then_returns_there(self, db):
+        """F94 x F100: the 429 page dropped the page the sign-in was for."""
+        c = _client()
+        start = float(int(monotonic()))
+        res = c.get("/fleet")
+        assert res.headers["location"] == "/login?next=%2Ffleet"
+        with patch.object(rl, "monotonic", return_value=start):
+            for _ in range(rl.MAX_ATTEMPTS):
+                assert _post_login(c, "owner1", "wrong", next="/fleet").status_code == 401
+        with patch.object(rl, "monotonic", return_value=start + 10):
+            locked = _post_login(c, "owner1", OWNER_PW, next="/fleet")
+        assert locked.status_code == 429
+        assert '<input type="hidden" name="next" value="/fleet">' in locked.text
+        # Only a path on this server is carried, on this page too.
+        with patch.object(rl, "monotonic", return_value=start + 10):
+            evil = _post_login(c, "owner1", OWNER_PW, next="//evil.example")
+        assert evil.status_code == 429 and 'name="next"' not in evil.text
+        with patch.object(rl, "monotonic", return_value=start + int(locked.headers["Retry-After"]) + 11):
+            back = _post_login(c, "owner1", OWNER_PW, next="/fleet")
+        assert back.status_code == 303
+        assert back.headers["location"] == "/fleet"
+
+    def test_either_bucket_alone_still_gives_its_own_wait(self, db):
+        start = float(int(monotonic()))
+        with patch.object(rl, "monotonic", return_value=start):
+            for i in range(rl.MAX_ATTEMPTS_PER_IP):
+                rl.reserve_attempt(rl.key_for("testclient", f"someone{i}"), ip="testclient")
+        with patch.object(rl, "monotonic", return_value=start + 100), pytest.raises(HTTPException) as exc:
+            rl.reserve_attempt(rl.key_for("testclient", "owner1"), ip="testclient")
+        assert exc.value.headers["Retry-After"] == "200"
 
 
 class TestConcurrentBurst:

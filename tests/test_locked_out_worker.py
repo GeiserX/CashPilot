@@ -272,7 +272,8 @@ console.log(JSON.stringify({ lockedHtml, offlineHtml }));
         assert "LOCKED OUT" in locked
         assert "flag-fail" in locked
         assert "worker-locked-out" in locked
-        assert 'aria-label="locked out"' in locked
+        # Said in words, not by the square's colour alone (F98).
+        assert '<div class="cell-sub w-state text-fail">locked out</div>' in locked
         act_cell = locked[locked.index('class="w-act"') :]
         assert "1.0.0 or later" in act_cell
         assert "make sure /data is writable and persistent. Then remove it" in act_cell
@@ -282,7 +283,7 @@ console.log(JSON.stringify({ lockedHtml, offlineHtml }));
         assert "LOCKED OUT" not in offline
         assert "remove it so it can enroll again" not in offline.lower()
         assert "worker-off" in offline
-        assert 'aria-label="not reporting"' in offline
+        assert '<div class="cell-sub w-state text-fail">not reporting</div>' in offline
 
     def test_fleet_summary_note_distinguishes_locked_out_from_unreachable(self):
         script = r"""

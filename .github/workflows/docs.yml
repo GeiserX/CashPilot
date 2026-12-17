@@ -32,6 +32,7 @@ on:
       # getting-started.md includes docker-compose.yml word for word
       # with pymdownx.snippets: a change to it must rebuild the site.
       - 'docker-compose.yml'
+      - 'UPGRADING.md'
       # Add every file a page includes with pymdownx.snippets (for example
       # docker-compose.yml, .env.example): a change to it must rebuild the
       # site, and a rename must fail the build.

@@ -214,7 +214,7 @@ CashPilot を起動したシェルは読みません。たとえば `CASHPILOT_U
 
 新しいシリーズに移るには、両方のタグを編集します。まず UI のホストで、次に
 すべてのワーカーのホストで行います。先に
-[UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
+[UPGRADING.md](upgrading.md)
 を読んでください。3.0 のようなメジャーリリースには独自の手順があるからです。
 
 ### 更新の自動化(任意) { #automating-updates-optional }

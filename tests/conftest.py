@@ -423,6 +423,10 @@ def _reset_process_wide_caches():
     main._worker_last_offline_push.clear()
     main._docker_first_seen.clear()
     main._docker_bell.clear()
+    # An asyncio.Lock binds to the loop of the first call that waits on it, and
+    # each test runs its own loop.
+    main._login_clear_lock = asyncio.Lock()
+    main._login_clears.clear()
     credential_test._last_attempt.clear()
     with contextlib.suppress(Exception):
         from app import orchestrator

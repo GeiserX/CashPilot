@@ -213,7 +213,7 @@ docker compose up -d
 
 더 새로운 시리즈로 옮기려면 두 태그를 모두 편집합니다. UI 호스트에서 먼저, 그다음
 모든 워커 호스트에서 합니다. 3.0 같은 메이저 릴리스에는 자체 단계가 있으므로
-먼저 [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)를
+먼저 [UPGRADING.md](upgrading.md)를
 읽으십시오.
 
 ### 업데이트 자동화(선택 사항) { #automating-updates-optional }

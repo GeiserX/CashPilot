@@ -1107,6 +1107,22 @@
     "text": "Hãy nhập cụm mật khẩu đã dùng để tạo bản sao lưu.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Khóa API quản trị",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Token Bearer để truy cập API không cần phiên. Cấp quyền chủ sở hữu",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "Khóa API chỉ đọc",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Token Bearer chỉ để báo cáo, trên một số endpoint chỉ đọc",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Cần một ID container hoặc 'none'.",
     "source": "aad676738705"
@@ -1438,6 +1454,10 @@
   "api.pick_months_you_heat": {
     "text": "Hãy chọn các tháng bạn sưởi ấm.",
     "source": "a345dbafb09c"
+  },
+  "api.power_currency_invalid": {
+    "text": "\"{value}\" không phải là loại tiền CashPilotClub có thể quy đổi. Hãy nhập mã ba chữ cái của nó, chẳng hạn EUR, USD hoặc GBP.",
+    "source": "7cc986b9b41b"
   },
   "api.proxied_copy_stopped": {
     "text": "Bản sao qua proxy đang dừng.",
@@ -1996,12 +2016,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "Không có gì cần bạn xử lý.",
-    "source": "40a7b35b9aae"
+    "text": "Không có cảnh báo dịch vụ hoặc khoản thanh toán đang chờ.",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "Không có gì cần bạn xử lý. {online}/{total} máy đang báo cáo.",
-    "source": "f2eb6922b73e"
+    "text": "Không có cảnh báo dịch vụ hoặc khoản thanh toán đang chờ. {online}/{total} máy đang báo cáo.",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "Liên hệ {name}",
@@ -2751,6 +2771,14 @@
     "text": "Đã kích hoạt thu thập",
     "source": "9e734981a23c"
   },
+  "app.coll.waiting": {
+    "text": "Đã nhập, đang chờ",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "Thông tin đăng nhập đã nhập, chưa được kiểm tra. Việc thu thập bắt đầu khi bạn triển khai {name} hoặc bấm Lưu tại đây.",
+    "source": "b0afd184d7a1"
+  },
   "app.copied": {
     "text": "Đã sao chép",
     "source": "8d525e5f158b"
@@ -3179,6 +3207,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "Kiến trúc CPU",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Thể loại",
     "source": "292c06f0045a"
@@ -3198,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Đã có trên mọi worker khả dụng.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Thời điểm trả",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Không thể tải dịch vụ: {error}",
@@ -4280,8 +4316,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "chạy bên ngoài đội máy (ứng dụng hoặc trình duyệt)",
-    "source": "0a99252807ba"
+    "text": "chỉ theo dõi số dư; CashPilotClub không chạy dịch vụ này nên không rõ nó chạy ở đâu",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "Không thể đọc các worker, nên chưa biết vị trí đặt.",
@@ -4676,8 +4712,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "Ứng dụng / Trình duyệt",
-    "source": "c20ff1163b70"
+    "text": "Không do CashPilotClub triển khai",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "Trung bình trên {n, plural, one {# phiên bản} other {# phiên bản}}",
@@ -5080,8 +5116,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "Không tải được một số mục kiểm tra. Hãy tải lại trang để thử lại.",
-    "source": "d10c7e6d8f1a"
+    "text": "Không tải được một số mục kiểm tra ({checks}). Hãy tải lại trang để thử lại.",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "Lần thu thập gần nhất đã thất bại",
@@ -5288,8 +5324,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "Bên ngoài",
-    "source": "68c114ea9c8c"
+    "text": "Chỉ theo dõi",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "Bị thiếu",
@@ -5951,6 +5987,10 @@
     "text": "Bản cài đặt này đã có một tài khoản. Vui lòng đăng nhập.",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "Quá nhiều lần đăng nhập. Hãy đợi {minutes, plural, other {# phút}} rồi thử lại.",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "Tên người dùng hoặc mật khẩu không hợp lệ",
     "source": "87703d685945"
@@ -5984,8 +6024,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilotClub không có tính năng đặt lại qua e-mail. Người chạy máy chủ có thể làm việc này từ console của container CashPilotClub UI: <code>python -m app.users list</code> liệt kê các tài khoản, sau đó <code>python -m app.users reset-password USERNAME</code> đặt mật khẩu mới. Dịch vụ, thu nhập và thông tin đăng nhập đã lưu của bạn không bị ảnh hưởng. Đừng xóa volume dữ liệu: làm vậy sẽ xóa thông tin đăng nhập đã lưu của bạn. Các bước đầy đủ: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "Thay CONTAINER bằng tên container giao diện (<code>cashpilot-ui</code> nếu dùng Compose) và USERNAME bằng tên người dùng của bạn.<br><strong>Bảng điều khiển container giao diện</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Máy chủ Docker</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>Đừng xóa volume dữ liệu. Bạn sẽ mất thông tin đăng nhập đã lưu.<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">Các bước đầy đủ</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "Đã có tài khoản? <a href=\"{base}/login\">Đăng nhập</a>",
@@ -6154,6 +6194,10 @@
   "base.pw.new_ph": {
     "text": "Ít nhất 10 ký tự",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "Bạn vẫn đăng nhập tại đây. Khi đổi mật khẩu, mọi phiên khác của tài khoản này sẽ đăng xuất.",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "chủ sở hữu",
@@ -6951,6 +6995,10 @@
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} không phải là nhà cung cấp mà CashPilotClub biết. Hãy đặt nó thành một trong {providers}, hoặc xóa nó để tắt CAPTCHA khi đăng nhập.",
     "source": "c32a7252ecde"
   },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER là {name}, nhưng {vars} {n, plural, =1 {vẫn là} one {đều vẫn là} other {đều vẫn là}} giá trị ví dụ trong tài liệu, không phải khóa thật. Hãy đặt {n, plural, =1 {biến đó} one {các biến đó} other {các biến đó}} thành các khóa mà nhà cung cấp CAPTCHA đã cấp, hoặc xóa CASHPILOT_CAPTCHA_PROVIDER để tắt CAPTCHA khi đăng nhập.",
+    "source": "9d9a0ab03c36"
+  },
   "err.catalog.not_ipv4_address": {
     "text": "{address} không phải là địa chỉ IPv4",
     "source": "c4d80d144aa2"
@@ -7150,6 +7198,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} không phải là JSON hợp lệ.",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} không phải JSON hợp lệ ở dòng {line}, cột {column}. Tệp có thể bị cắt: hãy sao chép lại toàn bộ tệp từ công cụ cũ, rồi kiểm tra lại.",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "Các file này đến từ những công cụ khác nhau. Hãy nhập từng công cụ một.",
@@ -8952,8 +9004,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "Biểu giá của bạn, như ghi trên hóa đơn. Các số liệu bên dưới được quy đổi sang USD.",
-    "source": "cb6d9ae5bb2c"
+    "text": "Nhập biểu giá như ghi trên hóa đơn. Các khoản hằng tháng dùng đơn vị tiền tệ hiển thị của bạn khi có tỷ giá, nếu không thì dùng USD. Giá mỗi kWh giữ nguyên đơn vị tiền tệ của biểu giá.",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "Không thể tải chi phí vận hành. Các số liệu sẽ trở lại ở lần làm mới tiếp theo.",
@@ -10395,6 +10447,10 @@
     "text": "Id: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "Để xóa vĩnh viễn máy này, hãy gỡ cài đặt worker trên máy đó.",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "Hoạt động",
     "source": "38da1505ca83"
@@ -10932,8 +10988,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "việc theo dõi thu nhập cũng sẽ dùng thông tin đăng nhập này",
-    "source": "98addf78a73d"
+    "text": "đã lưu thông tin đăng nhập thu nhập; việc thu thập bắt đầu khi bạn triển khai dịch vụ này hoặc lưu thông tin đăng nhập trong Cài đặt",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "đã nhập",
@@ -10968,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Bỏ các thiết lập đã nhập cho {slug}? Các container đang chạy không bị động đến.",
-    "source": "0f1dd6a34618"
+    "text": "Bỏ các thiết lập đã nhập cho {slug}? Các container đang chạy không bị động đến. Nhập lại cùng tệp sẽ khôi phục chúng.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "Đã bỏ các thiết lập đã nhập cho {slug}. Nhập lại cùng tệp để khôi phục chúng.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Các file này không thiết lập dịch vụ nào mà CashPilotClub có thể chuyển sang.",
@@ -11652,8 +11712,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} đã kiếm được {gross} trong tháng trước. Nếu không có {missing, select, price {giá điện của bạn} other {mức tiêu thụ điện của máy này}}, CashPilotClub không thể biết số đó có đủ bù tiền điện hay không, và đoán thì còn tệ hơn là không nói.",
-    "source": "e078c9d7e526"
+    "text": "{name} đã kiếm được {gross} trong tháng trước. Nếu không có {missing, select, price {giá điện của bạn} rate {tỷ giá cho loại tiền của biểu giá điện} other {mức tiêu thụ điện của máy này}}, CashPilotClub không thể biết số đó có đủ bù tiền điện hay không, và đoán thì còn tệ hơn là không nói.",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} không kiếm được gì đo lường được trong 30 ngày qua, nên nó lỗ tiền ở bất kỳ mức giá điện nào.",
@@ -11724,8 +11784,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} kiếm được khoảng {gross} mỗi tháng so với {rent} tiền thuê. Nếu không có {missing, select, price {giá điện của bạn} other {mức tiêu thụ điện của máy này}}, CashPilotClub không thể cộng thêm tiền điện. {losing, select, yes {Riêng tiền thuê đã tốn hơn số tiền máy kiếm được {net} mỗi tháng.} other {Vì vậy chưa thể biết máy này có tự bù được chi phí hay không.}}",
-    "source": "65efc8d21ee9"
+    "text": "{name} kiếm được khoảng {gross} mỗi tháng so với {rent} tiền thuê. Nếu không có {missing, select, price {giá điện của bạn} rate {tỷ giá cho loại tiền của biểu giá điện} other {mức tiêu thụ điện của máy này}}, CashPilotClub không thể cộng thêm tiền điện. {losing, select, yes {Riêng tiền thuê đã tốn hơn số tiền máy kiếm được {net} mỗi tháng.} other {Vì vậy chưa thể biết máy này có tự bù được chi phí hay không.}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "Sau",
@@ -12080,16 +12140,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "Bước 1 trên 3",
-    "source": "a56fdaed4612"
+    "text": "Bước 1 trên 4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "Bước 2 trên 3",
-    "source": "a239df1b9493"
+    "text": "Bước 2 trên 4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "Bước 3 trên 3",
-    "source": "6ebbc7b1007b"
+    "text": "Bước 3 trên 4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "Bước 4 / 4",
@@ -12418,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: khoản thanh toán (cơ sở tiền mặt)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "Tệp này có một dòng cho mỗi khoản thanh toán đã xác nhận trong khoảng này. Nếu không có khoản nào được xác nhận, tệp chỉ có tên cột.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Không bao gồm: {months} (chưa kết thúc).",
@@ -12984,8 +13048,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "Máy chủ này không có KVM, nên không thể chạy Secure VM. gVisor và hàng rào LAN vẫn hoạt động ở đây.",
-    "source": "858c23823fbd"
+    "text": "Máy chủ này không có KVM, nên không thể chạy Secure VM. gVisor và hàng rào LAN không cần KVM.",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "Gỡ Secure VM",
@@ -13758,6 +13822,10 @@
   "settings.notify.saved": {
     "text": "Đã lưu lúc {time}. Có hiệu lực ngay.",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "Đăng nhập lại trong một thẻ mới, rồi lưu tại đây. Các thay đổi của bạn vẫn được giữ.",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "Bắt đầu từ",
