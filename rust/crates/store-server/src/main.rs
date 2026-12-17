@@ -1,9 +1,9 @@
 use std::{env, path::Path, process::ExitCode};
 
 use cashpilot_store_server::{
-    CredentialMigration, MigrateLock, OpenOptions, ServerStore, check_no_restore_in_progress,
-    migrate, resolve_fernet_key_for_db, upgrade_existing_to_v4, validate_existing_db_readonly,
-    verify_encryption_key_matches,
+    BackupSpec, CredentialMigration, MigrateLock, OpenOptions, PRE_4_0_BACKUP_NAME, ServerStore,
+    check_no_restore_in_progress, create_pre_upgrade_backup, migrate, resolve_fernet_key_for_db,
+    upgrade_existing_to_v4, validate_existing_db_readonly, verify_encryption_key_matches,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -24,6 +24,9 @@ fn db_data_dir(db_path: &Path) -> &Path {
         .unwrap_or_else(|| Path::new("."))
 }
 
+/// Why `upgrade --database` needs the key even when only the schema is behind.
+const KEY_PREREQUISITE: &str = "upgrade --database also encrypts the stored credentials, so it needs the encryption key the server runs with (CASHPILOT_ENCRYPTION_KEY_FILE, CASHPILOT_ENCRYPTION_KEY or the data folder's .fernet_key)";
+
 /// An error message as logs show it: the data directory it names goes through redaction, so a
 /// credential in that path (`/srv/u:secret@host-data`) never reaches stderr.
 fn shown_error(error: &str, data_dir: &Path) -> String {
@@ -35,12 +38,25 @@ fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
     // Hold `.migrate.lock` from validation through credential conversion, so a concurrent
     // `restore-backup` cannot swap the DB or `.fernet_key` underneath, and refuse to upgrade
     // a data directory whose last restore did not finish.
-    let _lock = MigrateLock::try_acquire(data_dir).map_err(|e| e.to_string())?;
+    let lock = MigrateLock::try_acquire(data_dir).map_err(|e| e.to_string())?;
     check_no_restore_in_progress(data_dir).map_err(|e| e.to_string())?;
 
     // Validate existing regular DB + CashPilot schema layout read-only BEFORE resolving or
     // minting any key, so foreign or missing DBs never cause `.fernet_key` to be created.
     validate_existing_db_readonly(db_path).map_err(|e| e.to_string())?;
+
+    // The recovery point a guarded start takes, before anything here writes and before a key
+    // is minted. The schema commits before the credential conversion, so a conversion that
+    // fails leaves schema 23, and a later start sees nothing left to snapshot.
+    let db_name = db_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "database file name must be valid UTF-8".to_owned())?;
+    create_pre_upgrade_backup(
+        &BackupSpec::server_database(data_dir, db_name, PRE_4_0_BACKUP_NAME),
+        &lock,
+    )
+    .map_err(|e| e.to_string())?;
 
     let key_file_env = env::var("CASHPILOT_ENCRYPTION_KEY_FILE").ok();
     let key_env = env::var("CASHPILOT_ENCRYPTION_KEY").ok();
@@ -62,9 +78,9 @@ fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
         allow_ephemeral,
         accept_unreadable,
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| format!("{e}; {KEY_PREREQUISITE}"))?;
     verify_encryption_key_matches(db_path, &resolved, accept_unreadable)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("{e}; {KEY_PREREQUISITE}"))?;
 
     upgrade_existing_to_v4(db_path).map_err(|e| e.to_string())?;
 

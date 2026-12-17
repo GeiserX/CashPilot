@@ -2762,3 +2762,92 @@ fn r3_interrupted_restore_records_a_non_empty_kept_list() {
         b"node-a\n"
     );
 }
+
+/// CodeRabbit (#1451, round 3): `upgrade --database` commits the schema before it converts the
+/// stored credentials. When that conversion then fails, the next start sees schema 23 and takes
+/// no snapshot, so the command itself must have taken the `pre-4.0.0` snapshot before it wrote.
+#[test]
+fn cr_upgrade_database_cli_snapshots_before_a_conversion_that_fails() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    let plaintext = |db: &Path| -> String {
+        Connection::open(db)
+            .unwrap()
+            .query_row(
+                "SELECT value FROM config WHERE key = 'earnapp_token'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let before = plaintext(&db);
+    assert!(!before.starts_with("enc:"), "fixture token must be plaintext");
+    // A trigger that refuses only the conversion's write: the schema upgrade still commits.
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER cr1451_block_enc BEFORE UPDATE ON config
+             WHEN NEW.value LIKE 'enc:%' BEGIN SELECT RAISE(ABORT, 'conversion blocked'); END;",
+        )
+        .unwrap();
+
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", db.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "the conversion must fail: {stderr}");
+    let version: i32 = Connection::open(&db)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, SCHEMA_VERSION, "the schema commits before the conversion");
+
+    let manifest_path = dir
+        .path()
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(MANIFEST_FILENAME);
+    assert!(
+        manifest_path.is_file(),
+        "a failed conversion after the schema commit must leave a recovery point"
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest["source_user_version"], 22);
+
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).expect("the snapshot restores");
+    let restored: i32 = Connection::open(&db)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(restored, 22);
+    assert_eq!(plaintext(&db), before);
+}
+
+/// CodeRabbit (#1451, round 3): `upgrade --database` now also converts credentials, so it needs
+/// the runtime key even when only the schema is behind. A refusal for the key must say so.
+#[test]
+fn cr_upgrade_database_cli_names_the_key_prerequisite() {
+    let dir = tempdir().unwrap();
+    let db = dir.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db).unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
+        .args(["upgrade", "--database", db.to_str().unwrap()])
+        .env_remove("CASHPILOT_ENCRYPTION_KEY")
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "a missing key must refuse: {stderr}");
+    assert!(
+        stderr.contains("also encrypts the stored credentials")
+            && stderr.contains("CASHPILOT_ENCRYPTION_KEY_FILE"),
+        "the refusal must name the key prerequisite: {stderr}"
+    );
+}

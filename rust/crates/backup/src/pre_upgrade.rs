@@ -161,13 +161,23 @@ pub struct BackupSpec {
 impl BackupSpec {
     /// Standard server `/data` spec (§1.8, §5.1 item 3).
     pub fn server(data_dir: impl Into<PathBuf>, label: impl Into<String>) -> Self {
+        Self::server_database(data_dir, "cashpilot.db", label)
+    }
+
+    /// The server spec for a database file named `db_name` in `data_dir`: what the explicit
+    /// `upgrade --database <path>` command protects, whatever the file is called.
+    pub fn server_database(
+        data_dir: impl Into<PathBuf>,
+        db_name: &str,
+        label: impl Into<String>,
+    ) -> Self {
         Self {
             root: data_dir.into(),
             label: label.into(),
             skip_if_user_version_at_least: Some(23),
             source_app_version: None,
             entries: vec![
-                EntryKind::SqliteFile("cashpilot.db".into()),
+                EntryKind::SqliteFile(db_name.into()),
                 EntryKind::Folder {
                     rel_path: String::new(),
                     recursive: false,
@@ -175,10 +185,10 @@ impl BackupSpec {
                         MIGRATE_LOCK_FILENAME.into(),
                         RESTORE_IN_PROGRESS_FILENAME.into(),
                         "backups".into(),
-                        "cashpilot.db".into(),
-                        "cashpilot.db-wal".into(),
-                        "cashpilot.db-shm".into(),
-                        "cashpilot.db-journal".into(),
+                        db_name.into(),
+                        db_name.to_owned() + "-wal",
+                        db_name.to_owned() + "-shm",
+                        db_name.to_owned() + "-journal",
                         ".fleet_tls.lock".into(),
                         ".fernet_key.lock".into(),
                     ],
