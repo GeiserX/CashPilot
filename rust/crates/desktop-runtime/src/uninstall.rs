@@ -840,7 +840,7 @@ pub fn run_uninstall(
     } else {
         Ok(None)
     };
-    let _installation_lock = match lock_res {
+    let mut installation_lock = match lock_res {
         Ok(lock) => lock,
         Err(err) => {
             report.failures.push(err);
@@ -1044,14 +1044,14 @@ pub fn run_uninstall(
                             "Kept the shared keychain entries: other CashPilot Desktop data folders of this account may use them. Add --delete-shared-keychain to remove them too."
                                 .to_owned(),
                         );
-                        delete_data_folder(app_dir, hooks, &mut report);
+                        delete_data_folder(app_dir, hooks, &mut installation_lock, &mut report);
                     }
                     Ok(()) => match delete_all_keychain_secrets(keychain) {
                         Ok(()) => {
                             report.lines.push(
                                 "Removed the shared keychain entries of this account.".to_owned(),
                             );
-                            delete_data_folder(app_dir, hooks, &mut report);
+                            delete_data_folder(app_dir, hooks, &mut installation_lock, &mut report);
                         }
                         // Keep the folder: it is the marker that makes a retry delete the
                         // keychain entries again. Without it, a retry takes the
@@ -1136,8 +1136,13 @@ fn lock_installation(
     Ok(Some(file))
 }
 
-fn delete_data_folder(app_dir: &Path, hooks: &dyn UninstallHooks, report: &mut UninstallReport) {
-    match erase_data_folder(app_dir, hooks) {
+fn delete_data_folder(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+    installation_lock: &mut Option<fs::File>,
+    report: &mut UninstallReport,
+) {
+    match erase_data_folder(app_dir, hooks, installation_lock) {
         Ok(()) => report
             .lines
             .push(format!("Deleted data folder: {}", app_dir.display())),
@@ -1151,7 +1156,11 @@ fn delete_data_folder(app_dir: &Path, hooks: &dyn UninstallHooks, report: &mut U
 /// Erase a validated data folder so that a retry can always finish: the erase marker
 /// is written first and removed last, together with `.takeover.lock`, which this
 /// process holds until it returns.
-fn erase_data_folder(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), String> {
+fn erase_data_folder(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+    installation_lock: &mut Option<fs::File>,
+) -> Result<(), String> {
     match fs::symlink_metadata(app_dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.to_string()),
@@ -1177,7 +1186,18 @@ fn erase_data_folder(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), S
             fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         }
     }
-    hooks.remove_dir_all(app_dir)
+    // Without POSIX delete semantics (FAT32, exFAT, SMB, Windows before 1903) the open
+    // lock file keeps the folder from being removed. Only the marker and the lock are
+    // left, so close the lock and remove them.
+    hooks
+        .remove_dir_all(app_dir)
+        .or_else(|first| match installation_lock.take() {
+            Some(lock) => {
+                drop(lock);
+                hooks.remove_dir_all(app_dir)
+            }
+            None => Err(first),
+        })
 }
 
 #[cfg(target_os = "windows")]

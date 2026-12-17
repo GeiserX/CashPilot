@@ -6560,3 +6560,65 @@ fn r8_hard_linked_backup_entry_is_refused_on_every_os() {
         "a hard-linked backup entry must be refused"
     );
 }
+
+/// Removes a folder the way Windows does without POSIX delete semantics (FAT32, exFAT,
+/// SMB, Windows before 1903): a folder that still holds an open, locked file is not
+/// empty, so it cannot be removed.
+struct PrePosixDeleteHooks(DummyHooks);
+impl UninstallHooks for PrePosixDeleteHooks {
+    fn disarm_run_once(&self) -> Result<(), String> {
+        self.0.disarm_run_once()
+    }
+    fn remove_containers(&self) -> Result<Vec<String>, String> {
+        self.0.remove_containers()
+    }
+    fn process_identity(&self, pid: i32) -> ProcessProbe {
+        self.0.process_identity(pid)
+    }
+    fn process_alive(&self, pid: i32) -> bool {
+        self.0.process_alive(pid)
+    }
+    fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String> {
+        self.0.stop_native_process(slug, pid)
+    }
+    fn remove_native_firewall(&self, slug: &str, bin: &str) -> Result<FirewallRemoval, String> {
+        self.0.remove_native_firewall(slug, bin)
+    }
+    fn user_home(&self) -> Option<PathBuf> {
+        self.0.user_home()
+    }
+    fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
+        use cashpilot_desktop_runtime::takeover::TAKEOVER_LOCK_FILE;
+        if let Ok(f) = fs::OpenOptions::new()
+            .write(true)
+            .open(dir.join(TAKEOVER_LOCK_FILE))
+        {
+            match f.try_lock() {
+                Ok(()) => f.unlock().unwrap(),
+                Err(_) => return Err("The directory is not empty. (os error 145)".to_owned()),
+            }
+        }
+        fs::remove_dir_all(dir).map_err(|e| e.to_string())
+    }
+}
+
+/// NF-R8-2: the erase must finish where an open `.takeover.lock` keeps its folder.
+#[test]
+fn r8_erase_finishes_where_the_held_lock_blocks_folder_removal() {
+    let (tmp, a, _b, kc) = r8_two_folders_sharing_one_key();
+    let hooks = PrePosixDeleteHooks(DummyHooks {
+        home: tmp.path().to_path_buf(),
+    });
+    let report = run_uninstall(
+        &a,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!a.exists(), "{report:?}");
+}
