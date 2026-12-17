@@ -5808,9 +5808,8 @@ mod tests {
         }
 
         // Server restore must not classify `.routed` as a worker Docker record.
-        let report =
-            restore_server_backup_keeping_live_where(root, &spec.label, &[], |_, _| false)
-                .expect("server restore of custom DB named .routed must succeed");
+        let report = restore_server_backup_keeping_live_where(root, &spec.label, &[], |_, _| false)
+            .expect("server restore of custom DB named .routed must succeed");
         assert!(
             report.kept_live.is_empty(),
             "server restore must not keep .routed live as a worker record, got {:?}",
