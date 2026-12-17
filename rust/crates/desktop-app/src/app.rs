@@ -486,8 +486,9 @@ impl DesktopApp {
         // Go reads MasterKey inside store.Open, so a master-key failure uses scope "store".
         // The key is accepted when any stored value decrypts; the full scan also counts
         // the values it cannot read, and startup reports that partial result.
-        let (resolved_key, key_stats) = match resolve_master_key_verified_with_stats(
+        let (resolved_key, key_stats) = match resolve_startup_master_key(
             &kc_adapter,
+            &kc_lock,
             &opts.app_dir,
             Some(store.connection()),
             opts.allow_mint_master_key,
@@ -2528,6 +2529,27 @@ fn verify_enrolled_pairing_locked(
     }
 }
 
+/// Resolve the master key under the account keychain lock, so two data folders
+/// starting together never both mint a key into the shared entry. Without the lock no
+/// key is read or minted.
+fn resolve_startup_master_key(
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    keychain_lock: &KeychainLockPath,
+    app_dir: &Path,
+    db: Option<&rusqlite::Connection>,
+    allow_mint: bool,
+) -> Result<
+    (
+        cashpilot_desktop_runtime::keychain::ResolvedMasterKey,
+        cashpilot_desktop_runtime::keychain::CiphertextScanStats,
+    ),
+    VerifyKeyError,
+> {
+    let _account_lock = lock_account_keychain(keychain_lock)
+        .map_err(|e| VerifyKeyError::Key(MasterKeyError::KeychainLocked(e)))?;
+    resolve_master_key_verified_with_stats(backend, app_dir, db, allow_mint)
+}
+
 fn ensure_fleet_api_key(
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     keychain_lock: &KeychainLockPath,
@@ -3524,6 +3546,49 @@ mod tests {
             AFTER_SHARED_SLOT_READ.with(|h| h.borrow_mut().take());
             (a, other.join().unwrap())
         })
+    }
+
+    /// A backend that runs the shared-slot read hook after each master-key read.
+    struct PauseAfterMasterKeyRead<'a>(&'a SharedSlots);
+
+    impl cashpilot_desktop_runtime::keychain::KeychainBackend for PauseAfterMasterKeyRead<'_> {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            let res = self.0.get(service, account);
+            if account == cashpilot_desktop_runtime::keychain::ACCOUNT_MASTER_KEY {
+                run_after_shared_slot_read_hook();
+            }
+            res
+        }
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            self.0.set(service, account, value)
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            self.0.delete(service, account)
+        }
+        fn is_always_present(&self) -> bool {
+            self.0.is_always_present()
+        }
+    }
+
+    /// Two empty data folders start at once. Folder A reads no master key, then folder
+    /// B starts. Under the account lock B waits and reads the key A minted; without it
+    /// both mint, and the shared entry keeps only one of the two keys.
+    #[test]
+    fn r6_two_folders_starting_together_share_one_master_key() {
+        let kc = SharedSlots::default();
+        let backend = PauseAfterMasterKeyRead(&kc);
+        let lock_dir = tempfile::TempDir::new().unwrap();
+        let lock: KeychainLockPath = Ok(Some(lock_dir.path().join("keychain.lock")));
+        let dir_a = tempfile::TempDir::new().unwrap();
+        let dir_b = tempfile::TempDir::new().unwrap();
+        let (a, b) = interleave_after_shared_read(
+            || resolve_startup_master_key(&backend, &lock, dir_a.path(), None, true).unwrap(),
+            || resolve_startup_master_key(&backend, &lock, dir_b.path(), None, true).unwrap(),
+        );
+        assert!(
+            a.0.key == b.0.key,
+            "the two folders minted different master keys"
+        );
     }
 
     /// Two data folders publish their first pairing into the same shared slot at once.
