@@ -2123,8 +2123,9 @@ pub fn restore_backup(root: &Path, backup_name: &str) -> Result<BackupManifest, 
         .map(|r| r.manifest)
 }
 
-/// Restore like [`restore_backup`], but leave each manifest file named in `keep_live` (and
-/// always [`WORKER_RESTORE_RECORD_FILENAME`]) as it is in the live data directory.
+/// Restore like [`restore_backup`], but leave each manifest file named in `keep_live` (and,
+/// for worker-role manifests only, [`WORKER_RESTORE_RECORD_FILENAME`] and the live Docker-state
+/// records) as it is in the live data directory.
 pub fn restore_backup_keeping_live(
     root: &Path,
     backup_name: &str,
@@ -2327,7 +2328,7 @@ fn restore_backup_inner(
 
     // A server restore promises to restore every verified SQLite database entry in the manifest;
     // refuse fail-closed if any keep-live rule would skip one.
-    if expected_role == Some(BackupRole::Server)
+    if manifest.role == Some(BackupRole::Server)
         && let Some(skipped_db) = manifest
             .sqlite_files
             .iter()
@@ -5831,6 +5832,15 @@ mod tests {
         let err =
             restore_server_backup_keeping_live_where(root, &spec.label, &[db_name], |_, _| false)
                 .expect_err("server restore must refuse when a sqlite_files entry is skipped");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(db_name)),
+            "expected CorruptBackup naming {db_name}, got {err:?}"
+        );
+
+        // The generic role-less API must refuse too: the guard follows the manifest role.
+        let err = restore_backup_keeping_live(root, &spec.label, &[db_name]).expect_err(
+            "role-less restore must refuse when a server sqlite_files entry is skipped",
+        );
         assert!(
             matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(db_name)),
             "expected CorruptBackup naming {db_name}, got {err:?}"
