@@ -53,7 +53,7 @@ Ethash miners keep the whole DAG in GPU memory, and the DAG grows with every epo
 
 ## Login notes
 
-Kryptex's account-mining table lists ETC with the mining username (`krxXXXXXX`), and says that not every miner accepts an email as the login. If your worker does not appear under **Pool Workers** within a few minutes, check the miner's log on the dashboard. The login may be the cause.
+Kryptex's account-mining table lists ETC with the mining username (`krxXXXXXX`), and says that not every miner accepts an email as the login. The [Ergo](kryptex-ergo.md) entry uses the same email/worker login, and it has not been tested there either. If your worker does not appear under **Pool Workers** within a few minutes, check the miner's log on the dashboard. The login may be the cause.
 
 The deployment uses the same SRBMiner-Multi image as the [SRBMiner-Multi](srbminer-multi.md) entry. The first start downloads the pinned SRBMiner-Multi release and checks its SHA-256. The worker needs outbound HTTPS to GitHub and its release asset host. Keep the cache volume to reuse the download. SRBMiner-Multi is closed source, and antivirus tools can flag mining executables.
 
