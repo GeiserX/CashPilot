@@ -11,6 +11,9 @@ use tower::ServiceExt;
 
 use super::{Failure, Intent, Shared, release, workers};
 
+/// Shown when the owner triggers a server-side update against a Desktop worker (§7 #30).
+pub const DESKTOP_UPDATE_REFUSAL: &str = "CashPilotClub Desktop is updated from its own installer, not from the dashboard. Pick a Docker worker here.";
+
 pub fn upgrade_mode(config: &Value, client_id: &str) -> &'static str {
     if !client_id.is_empty()
         && config[format!("worker_{client_id}_upgrade_mode")]
@@ -95,10 +98,7 @@ pub(super) async fn handle(
         Some(first)
     };
     if worker.is_some_and(|w| w.desktop()) {
-        return Err(Failure(
-            StatusCode::CONFLICT,
-            json!("CashPilot Desktop updates itself from its own app. Pick a Docker worker here."),
-        ));
+        return Err(Failure(StatusCode::CONFLICT, json!(DESKTOP_UPDATE_REFUSAL)));
     }
     let client_id = worker
         .and_then(|w| w.row["client_id"].as_str())
