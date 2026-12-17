@@ -2230,6 +2230,14 @@ fn folder_path(dir: &Path) -> Option<String> {
     path.to_str().map(str::to_owned)
 }
 
+fn unreadable_owner_remediation(app_dir: &Path) -> &'static str {
+    if folder_path(app_dir).is_none() {
+        "the data folder path is not valid UTF-8; move the data folder to a valid UTF-8 path and retry"
+    } else {
+        "check or remove data/.client_id so a fresh client ID can be generated, then retry"
+    }
+}
+
 /// Whether `tag` names this folder's client ID under another path that no longer
 /// holds that client ID: this folder was moved, and the folder that wrote the tag is
 /// gone. A live copy at the old path still holds the client ID, so it keeps its
@@ -2424,7 +2432,9 @@ fn adopt_legacy_slot(
     }
     if owner.is_empty() {
         return LegacyAdoption::WriteFailed(
-            "cannot tag legacy pairing credential while this data folder's client ID is unreadable"
+            "cannot tag legacy pairing credential while this data folder's owner ID is unreadable \
+             (check or remove data/.client_id so a fresh client ID can be generated, or move the \
+             data folder to a valid UTF-8 path)"
                 .to_owned(),
         );
     }
@@ -2631,7 +2641,8 @@ fn publish_pairing_locked_with(
                 if !prev.revision.is_empty() && read_legacy_retire_marker(app_dir)?.is_none() {
                     if owner.is_empty() {
                         return Err(format!(
-                            "cannot record legacy pairing retirement while this data folder's client ID is unreadable: {err}"
+                            "cannot record legacy pairing retirement while this data folder's owner ID is unreadable ({}): {err}",
+                            unreadable_owner_remediation(app_dir)
                         ));
                     }
                     let (prev_account, _) = pairing_slot(prev.alternate);
@@ -2648,10 +2659,10 @@ fn publish_pairing_locked_with(
                     && read_legacy_retire_marker(app_dir)?.is_none()
                 {
                     if owner.is_empty() {
-                        return Err(
-                            "cannot record legacy pairing retirement while the keychain and this data folder's client ID are both unreadable"
-                                .to_owned(),
-                        );
+                        return Err(format!(
+                            "cannot record legacy pairing retirement while the keychain and this data folder's owner ID are unreadable ({})",
+                            unreadable_owner_remediation(app_dir)
+                        ));
                     }
                     let (prev_account, _) = pairing_slot(prev.alternate);
                     write_legacy_retire_marker(app_dir, prev_account, &prev.revision, &owner)?;
@@ -2950,6 +2961,10 @@ fn write_legacy_retire_marker(
     revision: &str,
     owner: &str,
 ) -> Result<(), String> {
+    #[cfg(test)]
+    if tests::should_fail_legacy_retire_write() {
+        return Err("failed to write legacy retirement marker: injected test I/O error".to_owned());
+    }
     let record = PendingLegacyRetire {
         account: account.to_owned(),
         revision: revision.to_owned(),
@@ -3119,6 +3134,12 @@ fn write_firewall_retire_marker(
     revision: &str,
     rule_id: &str,
 ) -> Result<(), String> {
+    #[cfg(test)]
+    if tests::should_fail_firewall_retire_write() {
+        return Err(
+            "failed to write firewall retirement marker: injected test I/O error".to_owned(),
+        );
+    }
     let record = PendingFirewallRetirement {
         revision: revision.to_owned(),
         rule_id: rule_id.to_owned(),
@@ -3414,8 +3435,14 @@ fn complete_interrupted_publication_locked(
             } else if firewall_needed {
                 // Still unpaired, but the revision advanced past the marker's revision:
                 // carry the marker forward to the current unpaired revision so removal
-                // remains guarded against a future rejoin.
-                write_firewall_retire_marker(app_dir, &p.revision, &fw.rule_id)?;
+                // remains guarded against a future rejoin. Startup carry is best effort:
+                // on write error, log and keep the existing marker so a later start retries.
+                if let Err(err) = write_firewall_retire_marker(app_dir, &p.revision, &fw.rule_id) {
+                    eprintln!(
+                        "CashPilotClub Desktop: deferring startup firewall retirement carry: {err}"
+                    );
+                    return Ok(None);
+                }
                 return Ok(Some(RecoveredPublication {
                     revision: p.revision.clone(),
                     left: true,
@@ -3483,10 +3510,10 @@ fn complete_interrupted_publication_locked(
         && read_legacy_retire_marker(app_dir)?.is_none()
     {
         if owner.is_empty() {
-            return Err(
-                "cannot record legacy pairing retirement while completing interrupted publication with an unreadable client ID"
-                    .to_owned(),
-            );
+            return Err(format!(
+                "cannot record legacy pairing retirement while completing interrupted publication with an unreadable owner ID ({})",
+                unreadable_owner_remediation(app_dir)
+            ));
         }
         let (prev_account, _) = pairing_slot(p.alternate);
         write_legacy_retire_marker(app_dir, prev_account, &p.revision, &owner)?;
@@ -3881,6 +3908,45 @@ mod tests {
             upstream: Arc::clone(&upstream) as Arc<dyn UpstreamProvider>,
         };
         (engines, keychain, upstream)
+    }
+
+    thread_local! {
+        static FAIL_LEGACY_RETIRE_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        static FAIL_FIREWALL_RETIRE_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    pub(super) fn should_fail_legacy_retire_write() -> bool {
+        FAIL_LEGACY_RETIRE_WRITE.with(|f| f.get())
+    }
+
+    pub(super) fn should_fail_firewall_retire_write() -> bool {
+        FAIL_FIREWALL_RETIRE_WRITE.with(|f| f.get())
+    }
+
+    struct FailLegacyRetireWriteGuard;
+    impl FailLegacyRetireWriteGuard {
+        fn enable() -> Self {
+            FAIL_LEGACY_RETIRE_WRITE.with(|f| f.set(true));
+            Self
+        }
+    }
+    impl Drop for FailLegacyRetireWriteGuard {
+        fn drop(&mut self) {
+            FAIL_LEGACY_RETIRE_WRITE.with(|f| f.set(false));
+        }
+    }
+
+    struct FailFirewallRetireWriteGuard;
+    impl FailFirewallRetireWriteGuard {
+        fn enable() -> Self {
+            FAIL_FIREWALL_RETIRE_WRITE.with(|f| f.set(true));
+            Self
+        }
+    }
+    impl Drop for FailFirewallRetireWriteGuard {
+        fn drop(&mut self) {
+            FAIL_FIREWALL_RETIRE_WRITE.with(|f| f.set(false));
+        }
     }
 
     fn live_config(app: &DesktopApp) -> DesktopConfig {
@@ -7838,7 +7904,7 @@ mod tests {
     }
 
     #[test]
-    fn r9_leave_refuses_to_advance_when_legacy_retire_marker_write_fails() {
+    fn r9_leave_refuses_to_advance_when_owner_unreadable_and_keychain_unavailable() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut cfg = seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", false);
         // Keychain returns Unavailable so legacy adoption cannot tag the Go-era entry.
@@ -7864,10 +7930,10 @@ mod tests {
             true,
             write_file_atomic,
         )
-        .expect_err("Leave must refuse to advance when legacy-retire marker cannot be written");
+        .expect_err("Leave must refuse to advance when owner ID cannot be read");
         assert!(
-            err.contains("legacy"),
-            "error must explain legacy retirement marker failure: {err}"
+            err.contains("legacy") && err.contains("data/.client_id"),
+            "error must name data/.client_id and next step: {err}"
         );
         assert_eq!(
             read_pairing_file(dir.path()).unwrap().unwrap().revision,
@@ -7972,5 +8038,177 @@ mod tests {
             dir.path().join(STAGED_PAIRING_FILE).exists(),
             "staged marker must be preserved when account lock fails"
         );
+    }
+
+    #[test]
+    fn r9b_startup_unpaired_firewall_carry_and_best_effort_on_write_error() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // Unpaired folder: config.json and pairing.json both at rev-b (server_url empty),
+        // while the persisted firewall marker names an older unpaired revision rev-a.
+        let mut cfg = seed_pairing(dir.path(), "rev-b", "", false);
+        cfg.first_run_complete = true;
+        write_config_atomic(dir.path(), &cfg).unwrap();
+        write_firewall_retire_marker(dir.path(), "rev-a", SERVER_COMMANDS_FIREWALL_RULE_ID)
+            .unwrap();
+        let kc = SharedSlots::default();
+
+        // 1. F1: if carrying the marker forward fails to write on startup/save, log and
+        //    return Ok(None) while preserving the old marker (never fail startup or save).
+        {
+            let _fail = FailFirewallRetireWriteGuard::enable();
+            let rec = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), true)
+                .expect("unpaired startup firewall carry write error must not fail startup");
+            assert!(
+                rec.is_none(),
+                "failed carry write must defer recovery instead of returning a half-carried rev"
+            );
+            let still = read_firewall_retire_marker(dir.path())
+                .unwrap()
+                .expect("failed carry write must preserve the existing marker");
+            assert_eq!(still.revision, "rev-a");
+        }
+
+        // 2. F3c (M10): once writable, startup carries the marker forward to rev-b and
+        //    returns a firewall_only recovery bound to rev-b.
+        let rec = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), true)
+            .unwrap()
+            .expect("unpaired startup must carry older firewall marker forward to rev-b");
+        assert!(rec.firewall_only);
+        assert!(rec.retire_firewall);
+        assert_eq!(rec.revision, "rev-b");
+        let carried = read_firewall_retire_marker(dir.path())
+            .unwrap()
+            .expect("carried firewall marker must be on disk");
+        assert_eq!(carried.revision, "rev-b");
+    }
+
+    #[test]
+    fn r9b_leave_refuses_to_advance_on_legacy_retire_marker_write_error() {
+        struct ReadOnlyLegacyKeychain(String);
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for ReadOnlyLegacyKeychain {
+            fn get(&self, _: &str, account: &str) -> Result<Secret, KeychainError> {
+                if account == ACCOUNT_PAIRING {
+                    Ok(Secret::new(self.0.clone()))
+                } else {
+                    Err(KeychainError::NotFound)
+                }
+            }
+            fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+                Err(KeychainError::Unavailable("read-only keychain".to_owned()))
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+                Err(KeychainError::Unavailable("read-only keychain".to_owned()))
+            }
+            fn is_always_present(&self) -> bool {
+                true
+            }
+        }
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", false);
+        // Readable owner, untagged Go-era entry in read-only keychain -> WriteFailed arm.
+        assert!(!pairing_owner_id(dir.path()).is_empty());
+        let kc = ReadOnlyLegacyKeychain(untagged_credential("rev-go"));
+
+        // F3a (M6): if writing .pairing-legacy-retire.json fails, Leave MUST refuse to advance.
+        {
+            let _fail = FailLegacyRetireWriteGuard::enable();
+            let err = publish_pairing_locked_with(
+                dir.path(),
+                &kc,
+                &Ok(None),
+                false,
+                &mut cfg,
+                "rev-go",
+                "",
+                "",
+                "",
+                true,
+                write_file_atomic,
+            )
+            .expect_err("Leave must refuse to advance when legacy-retire marker write fails");
+            assert!(
+                err.contains("legacy retirement marker"),
+                "unexpected error: {err}"
+            );
+            assert_eq!(
+                read_pairing_file(dir.path()).unwrap().unwrap().revision,
+                "rev-go",
+                "pairing.json must not advance when marker write fails"
+            );
+            let (cfg_after, _) = load_config(dir.path()).unwrap();
+            assert_eq!(cfg_after.pairing_revision, "rev-go");
+        }
+
+        // Once the marker path is writable, Leave succeeds and records the retirement marker.
+        let rev = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-go",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .expect("Leave must succeed once legacy-retire marker is writable");
+        assert_ne!(rev, "rev-go");
+        let marker = read_legacy_retire_marker(dir.path())
+            .unwrap()
+            .expect("Leave must persist legacy-retire marker");
+        assert_eq!(marker.revision, "rev-go");
+    }
+
+    #[test]
+    fn r9b_completion_refuses_to_advance_on_legacy_retire_marker_write_error() {
+        let dir = tempfile::TempDir::new().unwrap();
+        seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", false);
+        assert!(!pairing_owner_id(dir.path()).is_empty());
+        // Simulate interrupted Leave: config.json already moved to rev-next, pairing.json still rev-go.
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        cfg.pairing_revision = "rev-next".to_owned();
+        cfg.upstream_url.clear();
+        cfg.mode = "lead".to_owned();
+        write_config_atomic(dir.path(), &cfg).unwrap();
+
+        let kc = FallbackOnly;
+
+        // F3b (M9): completion MUST fail closed when legacy-retire marker write fails.
+        {
+            let _fail = FailLegacyRetireWriteGuard::enable();
+            let Err(err) =
+                complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false)
+            else {
+                panic!(
+                    "interrupted completion must refuse to advance when legacy-retire marker write fails"
+                );
+            };
+            assert!(
+                err.contains("legacy retirement marker"),
+                "unexpected error: {err}"
+            );
+            assert_eq!(
+                read_pairing_file(dir.path()).unwrap().unwrap().revision,
+                "rev-go",
+                "pairing.json must not advance when completion marker write fails"
+            );
+        }
+
+        // Once writable, completion advances pairing.json and persists the legacy marker.
+        let rec = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false)
+            .unwrap()
+            .expect("completion must recover once legacy-retire marker is writable");
+        assert_eq!(rec.revision, "rev-next");
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            "rev-next"
+        );
+        let marker = read_legacy_retire_marker(dir.path())
+            .unwrap()
+            .expect("completion must persist legacy-retire marker");
+        assert_eq!(marker.revision, "rev-go");
     }
 }
