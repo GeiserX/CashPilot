@@ -338,7 +338,9 @@ fn systemd_install_locked(
     mut systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
 ) -> Result<(), String> {
     write_private_atomic(marker, b"pending\n").map_err(|e| e.to_string())?;
-    fs::write(unit, content).map_err(|e| e.to_string())?;
+    // Replace the unit atomically, as the takeover rewrite does: a failed write leaves
+    // the previous unit whole, never a truncated one.
+    write_private_atomic(unit, content.as_bytes()).map_err(|e| e.to_string())?;
     let (reloaded, stderr) = systemctl(&["daemon-reload"])?;
     if !reloaded {
         return Err(format!(
@@ -874,10 +876,7 @@ fn skip_xml_trivia(mut s: &str) -> Result<&str, String> {
     loop {
         s = s.trim_start();
         if let Some(rest) = s.strip_prefix("<!--") {
-            let end = rest
-                .find("-->")
-                .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
-            s = &rest[end + 3..];
+            s = &rest[xml_comment_len(rest)?..];
         } else if let Some(rest) = s.strip_prefix("<?") {
             let end = rest
                 .find("?>")
@@ -891,6 +890,22 @@ fn skip_xml_trivia(mut s: &str) -> Result<&str, String> {
             return Ok(s);
         }
     }
+}
+
+/// Length of an XML comment's body and its closing `-->`, given the text right after
+/// `<!--`. XML 1.0 (§2.5) forbids `--` inside a comment and a comment ending in `--->`,
+/// so either is malformed, as an XML or plist parser reads it.
+fn xml_comment_len(after_open: &str) -> Result<usize, String> {
+    let end = after_open
+        .find("--")
+        .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
+    if !after_open[end..].starts_with("-->") {
+        return Err("'--' inside an XML comment in plist".to_owned());
+    }
+    if after_open[..end].ends_with('-') {
+        return Err("XML comment ending in '--->' in plist".to_owned());
+    }
+    Ok(end + 3)
 }
 
 /// Find the byte offset of the closing `>` of an XML tag, respecting quoted attributes
@@ -939,10 +954,7 @@ fn parse_xml_element(input: &str) -> Result<(&str, &str, &str), String> {
     while pos < s.len() {
         let rem = &s[pos..];
         if let Some(after_comment) = rem.strip_prefix("<!--") {
-            let end = after_comment
-                .find("-->")
-                .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
-            pos += 4 + end + 3;
+            pos += 4 + xml_comment_len(after_comment)?;
         } else if let Some(after_cdata) = rem.strip_prefix("<![CDATA[") {
             let end = after_cdata
                 .find("]]>")
@@ -976,10 +988,23 @@ fn parse_xml_element(input: &str) -> Result<(&str, &str, &str), String> {
     Err(format!("unclosed <{tag_name}> element in plist"))
 }
 
+/// How deep plist arrays and dictionaries may nest. The deepest plist a LaunchAgent
+/// needs is a few levels; the bound keeps validation linear and the recursion short.
+const MAX_PLIST_DEPTH: usize = 32;
+
 /// Validate one complete plist value element (as returned by [`parse_xml_element`]):
 /// a known plist element with no attributes, text-only content for scalars, and a
 /// strictly alternating `<key>`/value sequence for every nested `<dict>`.
 fn validate_plist_value(elem: &str) -> Result<(), String> {
+    validate_plist_value_at(elem, 0)
+}
+
+fn validate_plist_value_at(elem: &str, depth: usize) -> Result<(), String> {
+    if depth > MAX_PLIST_DEPTH {
+        return Err(format!(
+            "plist values nest deeper than {MAX_PLIST_DEPTH} levels"
+        ));
+    }
     let close_idx = find_tag_close(elem).ok_or_else(|| "unterminated XML tag".to_owned())?;
     let open_tag = &elem[1..close_idx];
     let self_closing = open_tag.trim_end().ends_with('/');
@@ -1010,7 +1035,7 @@ fn validate_plist_value(elem: &str) -> Result<(), String> {
             let mut rest = skip_xml_trivia(inner)?;
             while !rest.is_empty() {
                 let (_, value, after) = parse_xml_element(rest)?;
-                validate_plist_value(value)?;
+                validate_plist_value_at(value, depth + 1)?;
                 rest = skip_xml_trivia(after)?;
             }
         }
@@ -1030,7 +1055,7 @@ fn validate_plist_value(elem: &str) -> Result<(), String> {
                     return Err("plist <key> without a value".to_owned());
                 }
                 let (_, value, after_value) = parse_xml_element(after_key)?;
-                validate_plist_value(value)?;
+                validate_plist_value_at(value, depth + 1)?;
                 rest = skip_xml_trivia(after_value)?;
             }
         }

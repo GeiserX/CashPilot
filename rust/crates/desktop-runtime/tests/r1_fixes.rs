@@ -8168,3 +8168,83 @@ fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
         );
     }
 }
+
+/// helper.rs:341: standalone install replaces the systemd unit atomically (a new file
+/// renamed over the old one), never by truncating and rewriting it in place, so a
+/// failed write cannot leave a partial unit. A hard link to the old unit keeps the old
+/// bytes only when the unit was replaced, not rewritten.
+#[cfg(unix)]
+#[test]
+fn r11_systemd_install_replaces_the_unit_atomically() {
+    use cashpilot_desktop_runtime::helper::{LINUX_UNIT_NAME, systemd_install_with};
+    let tmp = TempDir::new().unwrap();
+    let unit = tmp.path().join(LINUX_UNIT_NAME);
+    fs::write(&unit, "[Unit]\nDescription=old\n").unwrap();
+    let old_link = tmp.path().join("old-unit-link");
+    fs::hard_link(&unit, &old_link).unwrap();
+    systemd_install_with(&unit, "[Unit]\nDescription=new\n", |_| {
+        Ok((true, String::new()))
+    })
+    .expect("install succeeds");
+    assert_eq!(
+        fs::read_to_string(&unit).unwrap(),
+        "[Unit]\nDescription=new\n"
+    );
+    assert_eq!(
+        fs::read_to_string(&old_link).unwrap(),
+        "[Unit]\nDescription=old\n",
+        "the old unit file was rewritten in place instead of replaced"
+    );
+}
+
+/// helper.rs:876 and :1013: the plist parser reads comments and nesting as an XML
+/// plist parser does. `--` inside a comment, or a comment ending in `--->`, is not
+/// well-formed XML and is refused anywhere in the plist; values nested deeper than the
+/// bound are refused before the parser descends further, while ordinary nesting passes.
+#[test]
+fn r11_plist_parser_refuses_bad_comments_and_deep_nesting() {
+    use cashpilot_desktop_runtime::helper::try_render_launch_agent_plist_preserving_env;
+    let render = |inner: &str| {
+        let plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>x</string>{inner}</dict></plist>"#
+        );
+        try_render_launch_agent_plist_preserving_env(
+            "cloud.cashpilot.desktop.helper",
+            "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+            &["--daemon".to_owned()],
+            "/tmp/out.log",
+            "/tmp/err.log",
+            Some(&plist),
+        )
+    };
+    let env = |value: &str| {
+        format!("<key>EnvironmentVariables</key><dict><key>A</key>{value}</dict>")
+    };
+    assert!(render(&env("<!-- fine - comment --><string>1</string>")).is_ok());
+    for (label, inner) in [
+        (
+            "double hyphen inside a comment in the environment",
+            env("<!-- a -- b --><string>1</string>"),
+        ),
+        (
+            "comment ending in --->",
+            env("<!-- a ---><string>1</string>"),
+        ),
+        (
+            "double hyphen inside a top-level comment",
+            "<!-- x -- y --><key>K</key><string>v</string>".to_owned(),
+        ),
+    ] {
+        assert!(render(&inner).is_err(), "{label} must be refused");
+    }
+    let nested = |levels: usize| {
+        env(&format!(
+            "{}<string>1</string>{}",
+            "<array>".repeat(levels),
+            "</array>".repeat(levels)
+        ))
+    };
+    assert!(render(&nested(8)).is_ok(), "ordinary nesting is accepted");
+    let err = render(&nested(200)).expect_err("deep nesting must be refused");
+    assert!(err.contains("nest deeper"), "{err}");
+}
