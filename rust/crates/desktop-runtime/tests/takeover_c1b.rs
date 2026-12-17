@@ -4403,6 +4403,61 @@ fn r9_takeover_never_rebinds_a_registration_serving_another_folder() {
     );
 }
 
+/// The same rule across two app copies. Go 2.x only ever registers `[exe, --daemon]`,
+/// so a registration that names another folder with `--data-dir` belongs to another
+/// 3.x install, wherever its binary lives. A takeover from a different binary takes
+/// the 2.x form but never that binding.
+#[test]
+fn r9_takeover_from_another_binary_never_rebinds_a_registration_serving_another_folder() {
+    let own_exe = "/Applications/CashPilot-3.0.0.app/Contents/MacOS/CashPilotClub";
+    let other_exe = "/Users/me/Apps/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let run_with = |content: String| {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        let reg = FakeRegistrar::with_2x(other_exe);
+        *reg.current_content.lock().unwrap() = Some(content);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            1000,
+            Some(1),
+            own_exe,
+            10000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+        (
+            reg.write_count(),
+            reg.current_content.lock().unwrap().clone(),
+        )
+    };
+
+    let other = format!("3x:{other_exe} --daemon --data-dir /Users/me/folder-a");
+    let (writes, content) = run_with(other.clone());
+    assert_eq!(
+        writes, 0,
+        "another install's --data-dir binding was rebound"
+    );
+    assert_eq!(content.as_deref(), Some(other.as_str()));
+
+    // The 2.x form at another path is still taken over (C1B step 8).
+    let (writes, content) = run_with(format!("2x:{other_exe} --daemon"));
+    assert_eq!(writes, 1);
+    assert_eq!(content, Some(format!("3x:{own_exe} --daemon")));
+}
+
 /// Architecture review (#1434 r8): on macOS launchd can keep a legacy job loaded
 /// after its plist is gone. With no registration on disk and no helper record,
 /// takeover still fences the loaded job before it stops anything.

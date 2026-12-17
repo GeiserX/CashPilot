@@ -1116,20 +1116,18 @@ fn lock_timeout_outcome() -> TakeoverOutcome {
     }
 }
 
-/// Whether the registration starts this executable for another data folder. The OS
-/// keeps one registration per account, so a folder only rewrites the one that serves
-/// it. A completed folder (`done_path`) leaves any other arguments alone. A takeover
-/// may still take the 2.x form `[exe, --daemon]` (C1B step 8), but never a binding
-/// that names another folder with `--data-dir`.
+/// Whether the registration serves another data folder. The OS keeps one
+/// registration per account, so a folder only rewrites the one that serves it. The
+/// arguments decide, not the executable: Go 2.x only ever registers `[exe, --daemon]`,
+/// so a binding that names another folder with `--data-dir` belongs to another 3.x
+/// install wherever its binary lives. A completed folder (`done_path`) leaves any other
+/// arguments alone. A takeover may still take the 2.x form (C1B step 8).
 fn registration_serves_another_folder(
     ctx: &TakeoverContext<'_>,
     reg_exe: Option<&str>,
     done_path: bool,
 ) -> Result<bool, String> {
-    let Some(exe) = reg_exe else {
-        return Ok(false);
-    };
-    if !same_path(exe, ctx.own_exe, ctx.os)
+    if reg_exe.is_none()
         || ctx
             .registrar
             .registered_args_match(&helper_args(ctx.custom_data_dir))?
