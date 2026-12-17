@@ -553,7 +553,11 @@ mod windows_dacl {
     }
 
     fn check_dacl(sd: PSECURITY_DESCRIPTOR, dacl: *mut ACL, user: &[u8]) -> Option<String> {
-        let user_sid = unsafe { (*(user.as_ptr().cast::<TOKEN_USER>())).User.Sid };
+        // A `Vec<u8>` is only byte aligned, and `TOKEN_USER` holds a pointer: read it
+        // unaligned. The SID it points at lives later in the same buffer.
+        let user_sid = unsafe { ptr::read_unaligned(user.as_ptr().cast::<TOKEN_USER>()) }
+            .User
+            .Sid;
         let mut control = 0u16;
         let mut revision = 0u32;
         if unsafe { GetSecurityDescriptorControl(sd, &mut control, &mut revision) } == 0 {
