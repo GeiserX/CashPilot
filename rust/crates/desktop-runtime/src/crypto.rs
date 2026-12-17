@@ -313,18 +313,126 @@ pub fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
     Ok(text)
 }
 
+/// Open a lock file for advisory locking without blocking on Unix non-regular files
+/// (such as a FIFO with no reader), and reject any handle that is not a regular file.
+pub fn open_regular_lock_file(path: &Path, create: bool) -> std::io::Result<fs::File> {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(create).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = opts.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
 /// Load `<appDir>/native/state.json` in Go's real `{"entries": {...}}` format.
+/// Opens `state.json` relative to the validated `native/` directory without following
+/// symlinks on either component so a symlink cannot supply another install's entries.
 pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, String> {
-    let path = app_dir.join("native").join("state.json");
-    let raw = match read_regular_file_nonblocking(&path) {
-        Ok(s) => s,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+    let raw = match read_native_state_no_follow(app_dir) {
+        Ok(Some(s)) => s,
+        Ok(None) => return Ok(None),
         Err(e) => return Err(format!("failed to read native/state.json: {e}")),
     };
     let reg: NativeRegistry = serde_json::from_str(&raw).map_err(|_| {
         "failed to parse native/state.json: invalid JSON format or field type".to_owned()
     })?;
     Ok(Some(reg))
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>> {
+    use std::ffi::CString;
+    use std::io::Read;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::FromRawFd;
+
+    let native_dir = app_dir.join("native");
+    let c_dir = CString::new(native_dir.as_os_str().as_bytes()).map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "path contains NUL byte")
+    })?;
+    let dir_fd = unsafe {
+        libc::open(
+            c_dir.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if dir_fd < 0 {
+        let err = std::io::Error::last_os_error();
+        if err.kind() == std::io::ErrorKind::NotFound {
+            return Ok(None);
+        }
+        return Err(err);
+    }
+    // Wrap dir_fd in a File so it is always closed on every return path.
+    let _dir_guard = unsafe { fs::File::from_raw_fd(dir_fd) };
+    let c_file = CString::new("state.json").expect("static filename has no NUL");
+    let file_fd = unsafe {
+        libc::openat(
+            dir_fd,
+            c_file.as_ptr(),
+            libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if file_fd < 0 {
+        let err = std::io::Error::last_os_error();
+        if err.kind() == std::io::ErrorKind::NotFound {
+            return Ok(None);
+        }
+        return Err(err);
+    }
+    let mut file = unsafe { fs::File::from_raw_fd(file_fd) };
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(Some(text))
+}
+
+#[cfg(not(unix))]
+fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>> {
+    let native_dir = app_dir.join("native");
+    match fs::symlink_metadata(&native_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "native/ must be a real directory, not a symlink",
+            ));
+        }
+        Ok(_) => {}
+    }
+    let path = native_dir.join("state.json");
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+        Ok(m) if m.file_type().is_symlink() => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "native/state.json must not be a symlink",
+            ));
+        }
+        Ok(_) => {}
+    }
+    match read_regular_file_nonblocking(&path) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// Load `<appDir>/native/state.json`, treating missing OR corrupt JSON as an empty
@@ -587,11 +695,21 @@ fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
 /// - fsyncs the file and (on Unix) its parent directory;
 /// - on Windows, retries `fs::rename` briefly on sharing violations (matching Go `renameReplacing`).
 pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    write_private_atomic_report_published(path, data).map_err(|(_, e)| e)
+}
+
+/// Like [`write_private_atomic`], but on error returns `(published, err)` where
+/// `published == true` means the rename succeeded and the new file is already visible
+/// on disk even though the post-rename parent directory sync failed.
+pub(crate) fn write_private_atomic_report_published(
+    path: &Path,
+    data: &[u8],
+) -> Result<(), (bool, std::io::Error)> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        fs::create_dir_all(parent).map_err(|e| (false, e))?;
     }
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let file_name = path
@@ -611,33 +729,38 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(&tmp)?;
+            .open(&tmp)
+            .map_err(|e| (false, e))?;
         let mut guard = StagingFileGuard::new(tmp.clone());
-        f.set_permissions(fs::Permissions::from_mode(0o600))?;
-        f.write_all(data)?;
-        f.sync_all()?;
+        f.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| (false, e))?;
+        f.write_all(data).map_err(|e| (false, e))?;
+        f.sync_all().map_err(|e| (false, e))?;
         drop(f);
         // Open the parent before the rename so a missing or unreadable directory fails
-        // with nothing published. A sync failure after the rename is still returned,
-        // although the new file may already be visible; callers such as
-        // `write_takeover_record` treat that as a failed write.
-        let dir = path.parent().map(fs::File::open).transpose()?;
-        fs::rename(&tmp, path)?;
+        // with nothing published. A sync failure after the rename is still returned
+        // with `published = true` so callers can reconcile live in-memory state.
+        let dir = path
+            .parent()
+            .map(fs::File::open)
+            .transpose()
+            .map_err(|e| (false, e))?;
+        fs::rename(&tmp, path).map_err(|e| (false, e))?;
         guard.disarm();
         if let Some(dir) = dir {
-            dir.sync_all()?;
+            dir.sync_all().map_err(|e| (true, e))?;
         }
     }
 
     #[cfg(windows)]
     {
         use std::io::Write;
-        let f = create_private_windows_file(&tmp)?;
+        let f = create_private_windows_file(&tmp).map_err(|e| (false, e))?;
         let mut guard = StagingFileGuard::new(tmp.clone());
         {
             let mut f = f;
-            f.write_all(data)?;
-            f.sync_all()?;
+            f.write_all(data).map_err(|e| (false, e))?;
+            f.sync_all().map_err(|e| (false, e))?;
         }
         let mut last_err = None;
         for attempt in 0..8 {
@@ -656,7 +779,7 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
             }
         }
         if let Some(err) = last_err {
-            return Err(err);
+            return Err((false, err));
         }
         guard.disarm();
     }
@@ -667,14 +790,15 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
         let f = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&tmp)?;
+            .open(&tmp)
+            .map_err(|e| (false, e))?;
         let mut guard = StagingFileGuard::new(tmp.clone());
         {
             let mut f = f;
-            f.write_all(data)?;
-            f.sync_all()?;
+            f.write_all(data).map_err(|e| (false, e))?;
+            f.sync_all().map_err(|e| (false, e))?;
         }
-        fs::rename(&tmp, path)?;
+        fs::rename(&tmp, path).map_err(|e| (false, e))?;
         guard.disarm();
     }
 
@@ -722,14 +846,24 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn r7_write_private_atomic_handles_long_staging_paths() {
+        use std::os::windows::ffi::OsStrExt;
         let tmp = tempfile::TempDir::new().unwrap();
         let mut dir = tmp.path().to_path_buf();
-        // Grow the directory with std (which handles long paths) until the staging
-        // name pushes the full path past the legacy limit, while the destination
-        // directory itself stays under MAX_PATH.
-        while dir.as_os_str().len() < 215 {
+        let pid = std::process::id();
+        // Grow the directory until the actual staging path exceeds
+        // WINDOWS_LEGACY_PATH_LIMIT in UTF-16 code units regardless of PID/counter length.
+        loop {
+            let sample_staging = dir.join(format!(".config.json.{pid}.0.tmp"));
+            if sample_staging.as_os_str().encode_wide().count() > WINDOWS_LEGACY_PATH_LIMIT {
+                break;
+            }
             dir.push("cashpilot-long-dir");
         }
+        let sample_staging = dir.join(format!(".config.json.{pid}.0.tmp"));
+        assert!(
+            sample_staging.as_os_str().encode_wide().count() > WINDOWS_LEGACY_PATH_LIMIT,
+            "staging path must exceed WINDOWS_LEGACY_PATH_LIMIT ({WINDOWS_LEGACY_PATH_LIMIT} UTF-16 units)"
+        );
         fs::create_dir_all(&dir).unwrap();
         let dest = dir.join("config.json");
         write_private_atomic(&dest, b"{}").expect("long staging path must be created");

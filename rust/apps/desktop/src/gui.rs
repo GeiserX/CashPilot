@@ -560,7 +560,7 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
             };
         }
     };
-    let env = match cashpilot_desktop_runtime::config::current_env_map() {
+    let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
         Ok(env) => env,
         Err(err) => {
             return TakeoverUiStatus {

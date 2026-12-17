@@ -692,3 +692,83 @@ fn go_240_mutated_obligation_anchors_and_late_sweep_are_refused() {
         );
     }
 }
+
+/// The migrated-install check (`..._allowing_additive_columns`) accepts only plain
+/// columns appended by `ALTER TABLE ... ADD COLUMN`. A redefined table (columns,
+/// types, constraints, `CHECK`, `REFERENCES`, `STRICT`), a constrained appended column,
+/// a missing table and an empty schema are all refused.
+#[test]
+fn r10d_migrated_check_accepts_only_plain_appended_columns() {
+    // Returns (strict ok, lax ok) for a full Desktop database after `mutation`.
+    let check = |mutation: &str| -> (bool, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Store::open_with_accounts(dir.path()).unwrap());
+        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+        db.execute_batch(mutation).unwrap();
+        (
+            Store::validate_accounts_readonly(&db).is_ok(),
+            Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok(),
+        )
+    };
+
+    assert_eq!(check(""), (true, true), "untouched database");
+    assert_eq!(
+        check("ALTER TABLE credentials ADD COLUMN future_note TEXT DEFAULT '';"),
+        (false, true),
+        "a plain appended column is the one change the migrated check accepts"
+    );
+    assert_eq!(
+        check(
+            "ALTER TABLE credentials ADD COLUMN a INTEGER; ALTER TABLE credentials ADD COLUMN b TEXT NOT NULL DEFAULT 'x';"
+        ),
+        (false, true),
+        "several plain appended columns"
+    );
+    for (label, mutation) in [
+        (
+            "appended REFERENCES",
+            "ALTER TABLE credentials ADD COLUMN e INTEGER REFERENCES earnings ON DELETE CASCADE;",
+        ),
+        (
+            "appended CHECK",
+            "ALTER TABLE credentials ADD COLUMN c INTEGER CHECK (c > 0);",
+        ),
+        (
+            "appended COLLATE",
+            "ALTER TABLE credentials ADD COLUMN n TEXT COLLATE NOCASE;",
+        ),
+        (
+            "appended generated column",
+            "ALTER TABLE credentials ADD COLUMN g INTEGER AS (1) VIRTUAL;",
+        ),
+        (
+            "redefined with one column",
+            "DROP TABLE credentials; CREATE TABLE credentials (x TEXT);",
+        ),
+        (
+            "redefined with REFERENCES",
+            "DROP TABLE credentials; CREATE TABLE credentials (x TEXT REFERENCES earnings ON DELETE CASCADE);",
+        ),
+        (
+            "redefined with CHECK and STRICT",
+            "DROP TABLE credentials; CREATE TABLE credentials (x TEXT CHECK (0)) STRICT;",
+        ),
+        ("missing table", "DROP TABLE credentials;"),
+    ] {
+        let (strict, lax) = check(mutation);
+        assert!(!lax, "{label}: the migrated check must refuse it");
+        if label == "missing table" {
+            assert!(
+                strict,
+                "{label}: the fresh-install check accepts a missing table"
+            );
+        }
+    }
+
+    // An empty schema passes the fresh-install check but not the migrated one.
+    let dir = tempfile::tempdir().unwrap();
+    let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    db.execute_batch("PRAGMA user_version = 0;").unwrap();
+    assert!(Store::validate_accounts_readonly(&db).is_ok());
+    assert!(Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err());
+}

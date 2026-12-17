@@ -51,6 +51,41 @@ func Open(dataDir string) {
         two_refs = sample + b"\nfunc extra() { _ = config.AppDataDir() }\n"
         self.assertEqual(count_refs(two_refs, "config"), 2)
 
+    def test_desktop_240_generator_disables_replace_objects_and_copies_atomically(self):
+        ns = runpy.run_path(str(HERE / "fixtures/desktop-240/generate.py"))
+        git_cmd = ns["git_cmd"]
+        atomic_copyfile = ns["atomic_copyfile"]
+
+        cmd = git_cmd(Path("/tmp/repo"), "archive", "--format=tar", "deadbeef")
+        self.assertIn("--no-replace-objects", cmd)
+        self.assertIn("--no-optional-locks", cmd)
+
+        with tempfile.TemporaryDirectory() as root:
+            root_path = Path(root)
+            src = root_path / "src.db"
+            dst = root_path / "out.db"
+            src.write_bytes(b"new-fixture-bytes")
+            dst.write_bytes(b"old-fixture-bytes")
+            # A mid-copy failure must preserve the previous destination untouched.
+            orig_copyfileobj = ns["shutil"].copyfileobj
+
+            def failing_copy(f_in, f_out, *_a, **_kw):
+                f_out.write(f_in.read(4))
+                raise OSError("simulated mid-copy write failure")
+
+            ns["shutil"].copyfileobj = failing_copy
+            try:
+                with self.assertRaisesRegex(OSError, "simulated mid-copy"):
+                    atomic_copyfile(src, dst)
+            finally:
+                ns["shutil"].copyfileobj = orig_copyfileobj
+            self.assertEqual(dst.read_bytes(), b"old-fixture-bytes")
+            self.assertEqual(list(root_path.glob(".*.tmp")), [])
+
+            atomic_copyfile(src, dst)
+            self.assertEqual(dst.read_bytes(), b"new-fixture-bytes")
+            self.assertEqual(list(root_path.glob(".*.tmp")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -45,7 +45,7 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let env = match cashpilot_desktop_runtime::config::current_env_map() {
+    let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
         Ok(env) => env,
         Err(err) => {
             eprintln!("CashPilotClub Desktop: {err}");
@@ -98,7 +98,7 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let env = match cashpilot_desktop_runtime::config::current_env_map() {
+    let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
         Ok(env) => env,
         Err(err) => {
             eprintln!("CashPilotClub Desktop: {err}");
@@ -112,42 +112,55 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
 
     let _ = takeover::run_daemon_with_backoff(
         || {
-            let own_start_time_ms = procs.current_start_time_ms()?;
-            let ctx = TakeoverContext::new(
-                CallerRole::Daemon,
-                TargetOs::current(),
-                &app_dir,
-                custom_data_dir.as_deref(),
-                &env,
-                std::process::id(),
-                OsProcessTable::current_parent_pid(),
-                &exe,
-                own_start_time_ms,
-                &procs,
-                &registrar,
-                &OsKeychain,
-                &clock,
-            );
-            // Log an error (an unreadable takeover.json, say) before the backoff loop
-            // retries it, so the daemon never waits silently.
-            let out = takeover::run(&ctx).inspect_err(|err| {
-                eprintln!(
-                    "CashPilotClub Desktop daemon takeover failed: {err} — idling with backoff"
-                );
-            })?;
-            if out.state != TakeoverState::Done {
-                eprintln!(
-                    "CashPilotClub Desktop daemon takeover refused ({}): {} — idling with backoff",
-                    out.reason, out.detail
-                );
-            }
-            Ok(out)
+            run_daemon_attempt(
+                || {
+                    let own_start_time_ms = procs.current_start_time_ms()?;
+                    let ctx = TakeoverContext::new(
+                        CallerRole::Daemon,
+                        TargetOs::current(),
+                        &app_dir,
+                        custom_data_dir.as_deref(),
+                        &env,
+                        std::process::id(),
+                        OsProcessTable::current_parent_pid(),
+                        &exe,
+                        own_start_time_ms,
+                        &procs,
+                        &registrar,
+                        &OsKeychain,
+                        &clock,
+                    );
+                    takeover::run(&ctx)
+                },
+                |msg| eprintln!("{msg}"),
+            )
         },
         std::thread::sleep,
         None,
     );
 
     run_background_workload()
+}
+
+/// Run one daemon takeover attempt, logging any error (including `current_start_time_ms`
+/// failures) or refusal before the backoff loop sleeps and retries.
+fn run_daemon_attempt<F, L>(attempt: F, mut log_err: L) -> Result<takeover::TakeoverOutcome, String>
+where
+    F: FnOnce() -> Result<takeover::TakeoverOutcome, String>,
+    L: FnMut(&str),
+{
+    let out = attempt().inspect_err(|err| {
+        log_err(&format!(
+            "CashPilotClub Desktop daemon takeover failed: {err} — idling with backoff"
+        ));
+    })?;
+    if out.state != TakeoverState::Done {
+        log_err(&format!(
+            "CashPilotClub Desktop daemon takeover refused ({}): {} — idling with backoff",
+            out.reason, out.detail
+        ));
+    }
+    Ok(out)
 }
 
 /// The continuation of the 4.0 daemon after takeover. The background workload (earner
@@ -321,5 +334,25 @@ fn main() -> ExitCode {
         let _ = launch;
         eprintln!("CashPilotClub Desktop requires the gui feature and the built web client");
         ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn r10_daemon_attempt_logs_start_time_error_before_backoff() {
+        let mut logged = Vec::new();
+        let res = run_daemon_attempt(
+            || Err("cannot read process start time".to_owned()),
+            |msg| logged.push(msg.to_owned()),
+        );
+        assert!(res.is_err());
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert!(
+            logged[0].contains("cannot read process start time"),
+            "{logged:?}"
+        );
     }
 }

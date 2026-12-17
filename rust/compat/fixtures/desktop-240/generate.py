@@ -82,6 +82,27 @@ func main() {
 """
 
 
+def git_cmd(repo: Path, *args: str) -> list[str]:
+    """Build a Git invocation pinned to real objects (never local replace refs)."""
+    return ["git", "--no-replace-objects", "--no-optional-locks", "-C", str(repo), *args]
+
+
+def atomic_copyfile(src: Path, dst: Path) -> None:
+    """Copy src into a temp file in dst.parent, then atomically replace dst on success."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dst.name}.", suffix=".tmp", dir=dst.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with open(src, "rb") as f_in, os.fdopen(fd, "wb") as f_out:
+            shutil.copyfileobj(f_in, f_out)
+            f_out.flush()
+            os.fsync(f_out.fileno())
+        os.replace(tmp_path, dst)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("desktop_repo", type=Path, help="Local CashPilot-Desktop checkout containing 25918aaf")
@@ -96,7 +117,7 @@ def main() -> None:
 
     repo = args.desktop_repo.resolve()
     sha = subprocess.check_output(
-        ["git", "--no-optional-locks", "-C", str(repo), "rev-parse", "--verify", f"{PINNED_GO_COMMIT}^{{commit}}"],
+        git_cmd(repo, "rev-parse", "--verify", f"{PINNED_GO_COMMIT}^{{commit}}"),
         text=True,
     ).strip()
     if sha != PINNED_GO_COMMIT:
@@ -104,20 +125,7 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="gen-desktop-240-", dir=os.environ.get("TMPDIR")) as tmp:
         root = Path(tmp).resolve()
-        raw = subprocess.check_output(
-            [
-                "git",
-                "--no-optional-locks",
-                "-C",
-                str(repo),
-                "archive",
-                "--format=tar",
-                sha,
-                "go.mod",
-                "go.sum",
-                "internal",
-            ]
-        )
+        raw = subprocess.check_output(git_cmd(repo, "archive", "--format=tar", sha, "go.mod", "go.sum", "internal"))
         with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
             tf.extractall(root, filter="data")
 
@@ -224,8 +232,7 @@ def main() -> None:
         finally:
             conn.close()
 
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(db_path, args.output)
+        atomic_copyfile(db_path, args.output)
         print(f"Wrote {args.output} ({args.output.stat().st_size} bytes)")
 
 

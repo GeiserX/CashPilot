@@ -5,6 +5,8 @@
 //! - Linux: `/proc/<pid>/exe` (handling `" (deleted)"`) + `/proc/<pid>/stat` starttime + `/proc/stat` btime
 //! - Windows: `CreateToolhelp32Snapshot` basename hints + `QueryFullProcessImageNameW` + `GetProcessTimes`
 
+use std::collections::BTreeMap;
+
 /// Observed role of a live process sharing the Desktop executable path, derived
 /// from its OS command line (`argv`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +145,76 @@ pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
     }
 }
 
+/// Extract an explicit `--data-dir` / `-data-dir` value from a process's OS command line
+/// (`argv[1..]`), if present. Preserves exact argument text (including trailing spaces).
+pub fn extract_process_data_dir<S: AsRef<str>>(argv: &[S]) -> Option<String> {
+    if argv.len() <= 1 {
+        return None;
+    }
+    let tail = &argv[1..];
+    let mut idx = 0usize;
+    let mut found = None;
+    while idx < tail.len() {
+        let arg = tail[idx].as_ref();
+        idx += 1;
+        if arg == "--" {
+            break;
+        }
+        if arg == "--data-dir" || arg == "-data-dir" {
+            if idx < tail.len() {
+                let val = tail[idx].as_ref();
+                idx += 1;
+                if !val.is_empty() {
+                    found = Some(val.to_owned());
+                }
+            }
+            continue;
+        }
+        if let Some(val) = arg
+            .strip_prefix("--data-dir=")
+            .or_else(|| arg.strip_prefix("-data-dir="))
+            && !val.is_empty()
+        {
+            found = Some(val.to_owned());
+        }
+    }
+    found
+}
+
+/// The environment variables Go 2.4.0 `appDataDir` (and the 3.x resolver) read to
+/// choose a data folder. A helper's copy of these decides which folder it serves.
+pub const FOLDER_ENV_KEYS: [&str; 5] = [
+    crate::paths::DATA_DIR_ENV,
+    "HOME",
+    "XDG_DATA_HOME",
+    "APPDATA",
+    "USERPROFILE",
+];
+
+/// Extract the folder-locating variables ([`FOLDER_ENV_KEYS`]) from a process's
+/// `KEY=VALUE` environment list. Values are kept verbatim (never trimmed), and the
+/// first entry for a key wins, as Go's `syscall.Getenv` (`copyenv`) resolves duplicates.
+pub fn extract_folder_env<S: AsRef<str>>(envp: &[S]) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    for entry in envp {
+        let Some((key, val)) = entry.as_ref().split_once('=') else {
+            continue;
+        };
+        if FOLDER_ENV_KEYS.contains(&key) && !found.contains_key(key) {
+            found.insert(key.to_owned(), val.to_owned());
+        }
+    }
+    found
+}
+
+/// Extract `CASHPILOT_DESKTOP_DATA_DIR` from a process's `KEY=VALUE` environment list,
+/// verbatim, first entry wins; `None` when absent or empty (Go ignores an empty value).
+pub fn extract_env_data_dir<S: AsRef<str>>(envp: &[S]) -> Option<String> {
+    extract_folder_env(envp)
+        .remove(crate::paths::DATA_DIR_ENV)
+        .filter(|v| !v.is_empty())
+}
+
 /// Split a Windows command-line string into `argv` tokens following standard
 /// Windows `CommandLineToArgvW` quoting and backslash-escaping rules.
 pub fn parse_windows_command_line(cmdline: &str) -> Vec<String> {
@@ -237,6 +309,14 @@ pub fn resolve_windows_process_role(
 /// Rejects truncated buffers where any of the `argc` strings (including the last)
 /// is missing its terminating NUL byte, returning `None` (-> `Unknown`).
 pub fn parse_macos_procargs2(buf: &[u8]) -> Option<Vec<String>> {
+    parse_macos_procargs2_with_env(buf).map(|(args, _)| args)
+}
+
+/// Parse a macOS `KERN_PROCARGS2` buffer into `(argv, envp)` strings.
+///
+/// Rejects truncated buffers where any of the `argc` strings (including the last)
+/// is missing its terminating NUL byte, returning `None` (-> `Unknown`).
+pub fn parse_macos_procargs2_with_env(buf: &[u8]) -> Option<(Vec<String>, Vec<String>)> {
     if buf.len() < 4 {
         return None;
     }
@@ -269,7 +349,65 @@ pub fn parse_macos_procargs2(buf: &[u8]) -> Option<Vec<String>> {
         args.push(String::from_utf8_lossy(&buf[start..pos]).into_owned());
         pos += 1;
     }
-    Some(args)
+    let mut envp = Vec::new();
+    while pos < buf.len() {
+        if buf[pos] == 0 {
+            break;
+        }
+        let start = pos;
+        while pos < buf.len() && buf[pos] != 0 {
+            pos += 1;
+        }
+        if pos < buf.len() {
+            envp.push(String::from_utf8_lossy(&buf[start..pos]).into_owned());
+            pos += 1;
+        } else {
+            break;
+        }
+    }
+    Some((args, envp))
+}
+
+/// The folder-locating variables read from a process environment ([`FOLDER_ENV_KEYS`]).
+pub type FolderEnv = BTreeMap<String, String>;
+
+/// Parse a macOS `KERN_PROCARGS2` buffer into `argv` and the folder-locating
+/// environment ([`extract_folder_env`]). The environment list ends at its first empty
+/// string, so an empty entry inside `envp` hides every entry after it; when a later
+/// string still names a folder variable the environment is reported unknown (`None`)
+/// rather than read short.
+pub fn parse_macos_procargs2_argv_and_folder_env(
+    buf: &[u8],
+) -> Option<(Vec<String>, Option<FolderEnv>)> {
+    let (argv, envp) = parse_macos_procargs2_with_env(buf)?;
+    // Locate the end of the parsed environment, then scan the rest of the buffer.
+    let mut pos = 4usize;
+    while pos < buf.len() && buf[pos] != 0 {
+        pos += 1;
+    }
+    while pos < buf.len() && buf[pos] == 0 {
+        pos += 1;
+    }
+    let mut skip = argv.len() + envp.len();
+    while skip > 0 && pos < buf.len() {
+        while pos < buf.len() && buf[pos] != 0 {
+            pos += 1;
+        }
+        pos += 1;
+        skip -= 1;
+    }
+    let rest = buf.get(pos..).unwrap_or_default();
+    let hidden = rest.split(|&b| b == 0).any(|part| {
+        let part = String::from_utf8_lossy(part);
+        FOLDER_ENV_KEYS.iter().any(|k| {
+            part.strip_prefix(k)
+                .is_some_and(|tail| tail.starts_with('='))
+        })
+    });
+    if hidden {
+        return Some((argv, None));
+    }
+    Some((argv, Some(extract_folder_env(&envp))))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,6 +418,15 @@ pub struct LiveProcessIdentity {
     pub deleted_exe: bool,
     /// Observed role from the process's OS command line (`argv`).
     pub role: ObservedProcessRole,
+    /// True when the process's OS command line (`argv`) was actually read.
+    pub argv_known: bool,
+    /// Explicit `--data-dir` / `-data-dir` binding parsed from `argv`, if any.
+    pub data_dir: Option<String>,
+    /// True when the process's OS environment (`envp`) was read in full, so `env_vars` is authoritative.
+    pub env_known: bool,
+    /// The folder-locating variables ([`FOLDER_ENV_KEYS`]) from the process's OS
+    /// environment, verbatim. Authoritative only when `env_known` is true.
+    pub env_vars: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -546,10 +693,14 @@ fn macos_stop_verified_pid(
 ) -> Result<(), String> {
     match probe_pid(pid) {
         LiveProcessProbe::NotFound => return Ok(()),
-        LiveProcessProbe::Alive(id)
-            if id.exe_path != expected_exe || id.create_time_ms != expected_create_time_ms =>
-        {
+        LiveProcessProbe::Alive(id) if id.create_time_ms != expected_create_time_ms => {
             return Ok(());
+        }
+        LiveProcessProbe::Alive(id) if id.exe_path != expected_exe => {
+            return Err(format!(
+                "pid {pid} kept creation time {expected_create_time_ms} but changed executable from {expected_exe} to {}; refusing to signal or treat as exited",
+                id.exe_path
+            ));
         }
         LiveProcessProbe::Alive(_) => {}
         LiveProcessProbe::Unreadable { reason, .. } => {
@@ -594,11 +745,11 @@ fn linux_stop_verified_pid(
 
     let verify_res = match probe_pid(pid) {
         LiveProcessProbe::NotFound => Ok(false),
-        LiveProcessProbe::Alive(id)
-            if id.exe_path != expected_exe || id.create_time_ms != expected_create_time_ms =>
-        {
-            Ok(false)
-        }
+        LiveProcessProbe::Alive(id) if id.create_time_ms != expected_create_time_ms => Ok(false),
+        LiveProcessProbe::Alive(id) if id.exe_path != expected_exe => Err(format!(
+            "pid {pid} kept creation time {expected_create_time_ms} but changed executable from {expected_exe} to {}; refusing to signal or treat as exited",
+            id.exe_path
+        )),
         LiveProcessProbe::Alive(_) => Ok(true),
         LiveProcessProbe::Unreadable { reason, .. } => Err(format!(
             "cannot re-verify pid {pid} before stopping: {reason}"
@@ -912,11 +1063,11 @@ fn macos_sysctl_create_time_ms(pid: i32) -> Result<Option<i64>, String> {
     Ok(Some(create_time_ms))
 }
 
-/// Read macOS process `argv` via `sysctl KERN_PROCARGS2` so takeover can tell
-/// a `--daemon` helper from a GUI window on the same executable path.
+/// Read macOS process `(argv, envp)` via `sysctl KERN_PROCARGS2` so takeover can tell
+/// a `--daemon` helper from a GUI window and identify its data folder.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-fn macos_proc_argv(pid: i32) -> Option<Vec<String>> {
+fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Option<FolderEnv>)> {
     let mut mib: [libc::c_int; 3] = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let rc = unsafe {
@@ -947,7 +1098,7 @@ fn macos_proc_argv(pid: i32) -> Option<Vec<String>> {
         return None;
     }
     buf.truncate(size);
-    parse_macos_procargs2(&buf)
+    parse_macos_procargs2_argv_and_folder_env(&buf)
 }
 
 #[cfg(target_os = "macos")]
@@ -988,15 +1139,30 @@ fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
         };
     }
     let exe_path = String::from_utf8_lossy(&path_buf[..path_len as usize]).into_owned();
-    let role = macos_proc_argv(pid)
-        .map(|args| classify_process_argv(&args))
+    let argv_and_env = macos_proc_argv_and_env(pid);
+    let argv_known = argv_and_env.is_some();
+    let env_known = argv_and_env.as_ref().is_some_and(|(_, env)| env.is_some());
+    let role = argv_and_env
+        .as_ref()
+        .map(|(argv, _)| classify_process_argv(argv))
         .unwrap_or(ObservedProcessRole::Unknown);
+    let data_dir = argv_and_env
+        .as_ref()
+        .and_then(|(argv, _)| extract_process_data_dir(argv));
+    let env_vars = argv_and_env
+        .as_ref()
+        .and_then(|(_, env)| env.clone())
+        .unwrap_or_default();
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe: false,
         role,
+        argv_known,
+        data_dir,
+        env_known,
+        env_vars,
     })
 }
 
@@ -1167,7 +1333,7 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
         };
     }
     let exe_path = stripped.to_owned();
-    let role = std::fs::read(proc_dir.join("cmdline"))
+    let argv: Option<Vec<String>> = std::fs::read(proc_dir.join("cmdline"))
         .ok()
         .filter(|bytes| !bytes.is_empty())
         .map(|bytes| {
@@ -1175,19 +1341,36 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
                 Some(end) => &bytes[..=end],
                 None => &bytes[..0],
             };
-            let args: Vec<String> = trimmed
+            trimmed
                 .split(|&b| b == 0)
                 .map(|part| String::from_utf8_lossy(part).into_owned())
-                .collect();
-            classify_process_argv(&args)
-        })
+                .collect()
+        });
+    let argv_known = argv.is_some();
+    let role = argv
+        .as_deref()
+        .map(classify_process_argv)
         .unwrap_or(ObservedProcessRole::Unknown);
+    let data_dir = argv.as_deref().and_then(extract_process_data_dir);
+    let envp: Option<Vec<String>> = std::fs::read(proc_dir.join("environ")).ok().map(|bytes| {
+        bytes
+            .split(|&b| b == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect()
+    });
+    let env_known = envp.is_some();
+    let env_vars = envp.as_deref().map(extract_folder_env).unwrap_or_default();
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe,
         role,
+        argv_known,
+        data_dir,
+        env_known,
+        env_vars,
     })
 }
 
@@ -1440,10 +1623,12 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
             reason: format!("GetProcessTimes(pid={pid}) failed with Win32 error {times_err}"),
         };
     };
+    let argv = cmdline.as_deref().map(parse_windows_command_line);
+    let argv_known = argv.is_some();
     let role = {
-        let from_cmd = cmdline
+        let from_cmd = argv
             .as_deref()
-            .map(|c| classify_process_argv(&parse_windows_command_line(c)))
+            .map(classify_process_argv)
             .unwrap_or(ObservedProcessRole::Unknown);
         if from_cmd != ObservedProcessRole::Unknown {
             from_cmd
@@ -1451,11 +1636,16 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
             resolve_windows_process_role(cmdline.as_deref(), windows_wails_window_mutex_exists())
         }
     };
+    let data_dir = argv.as_deref().and_then(extract_process_data_dir);
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe: false,
         role,
+        argv_known,
+        data_dir,
+        env_known: false,
+        env_vars: BTreeMap::new(),
     })
 }
 
@@ -1765,13 +1955,23 @@ mod r4_probe_unit_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn r7_linux_verified_stop_returns_only_after_the_process_exits() {
+        struct ChildGuard(Option<std::process::Child>);
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                if let Some(mut c) = self.0.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+            }
+        }
         // The shell needs about a second to exit after SIGTERM.
-        let mut child = std::process::Command::new("/bin/sh")
+        let child = std::process::Command::new("/bin/sh")
             .arg("-c")
             .arg("trap 'sleep 1; exit 0' TERM; while :; do sleep 0.05; done")
             .spawn()
             .unwrap();
-        let pid = child.id() as i32;
+        let mut guard = ChildGuard(Some(child));
+        let pid = guard.0.as_ref().unwrap().id() as i32;
         std::thread::sleep(std::time::Duration::from_millis(200));
         let id = match probe_pid(pid) {
             LiveProcessProbe::Alive(id) => id,
@@ -1797,7 +1997,9 @@ mod r4_probe_unit_tests {
             state, "Z",
             "stop returned while the process was still running"
         );
-        let _ = child.wait();
+        if let Some(mut c) = guard.0.take() {
+            let _ = c.wait();
+        }
     }
 
     /// Windows: the verified stop returns only after the process has exited.

@@ -248,11 +248,7 @@ pub fn systemd_uninstall_with(
     if let Some(parent) = lock_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
     lock.lock()
         .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
@@ -309,6 +305,60 @@ fn systemd_uninstall_locked(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!("failed to clear {}: {e}", marker.display())),
     }
+}
+
+/// Write the systemd user unit, reload systemd, and enable the unit while holding
+/// the shared per-unit `<unit>.reload-pending.lock` so standalone install cannot
+/// interleave with takeover rewrite or uninstall removal.
+pub fn systemd_install_with(
+    unit: &Path,
+    content: &str,
+    systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+) -> Result<(), String> {
+    let marker = systemd_reload_marker(unit);
+    let mut lock_name = marker.file_name().unwrap_or_default().to_os_string();
+    lock_name.push(".lock");
+    let lock_path = marker.with_file_name(lock_name);
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let lock = crate::crypto::open_regular_lock_file(&lock_path, true)
+        .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
+    lock.lock()
+        .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
+    let res = systemd_install_locked(unit, &marker, content, systemctl);
+    let _ = lock.unlock();
+    res
+}
+
+fn systemd_install_locked(
+    unit: &Path,
+    marker: &Path,
+    content: &str,
+    mut systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+) -> Result<(), String> {
+    write_private_atomic(marker, b"pending\n").map_err(|e| e.to_string())?;
+    fs::write(unit, content).map_err(|e| e.to_string())?;
+    let (reloaded, stderr) = systemctl(&["daemon-reload"])?;
+    if !reloaded {
+        return Err(format!(
+            "systemctl --user daemon-reload failed: {}",
+            stderr.trim()
+        ));
+    }
+    match fs::remove_file(marker) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("failed to clear {}: {e}", marker.display())),
+    }
+    let (enabled, stderr) = systemctl(&["enable", "--now", LINUX_UNIT_NAME])?;
+    if !enabled {
+        return Err(format!(
+            "systemctl --user enable --now failed: {}",
+            stderr.trim()
+        ));
+    }
+    Ok(())
 }
 
 /// Who owns the LaunchAgent job that launchd has loaded right now.
@@ -563,9 +613,22 @@ pub fn xml_unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// XML 1.0 (Fifth Edition, §2.2) `Char` production:
+/// `#x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]`.
+fn is_valid_xml10_char(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x09 | 0x0A | 0x0D | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x10000..=0x10FFFF
+    )
+}
+
 /// Decode XML character data: the five named entities and decimal or hex character
-/// references, as a plist parser reads a `<key>`. `None` for a malformed reference.
+/// references, as a plist parser reads a `<key>`. `None` for a malformed reference,
+/// a character forbidden by XML 1.0 (raw or via reference), or bare `]]>` in text.
 fn decode_xml_text(s: &str) -> Option<String> {
+    if !s.chars().all(is_valid_xml10_char) {
+        return None;
+    }
     // A CDATA section is literal text, as Apple's plist parser reads it. Any other
     // markup in a text node is not decoded here: the caller refuses it.
     let mut out = String::with_capacity(s.len());
@@ -582,7 +645,7 @@ fn decode_xml_text(s: &str) -> Option<String> {
 }
 
 fn decode_xml_entities(s: &str) -> Option<String> {
-    if s.contains('<') {
+    if s.contains('<') || s.contains("]]>") || !s.chars().all(is_valid_xml10_char) {
         return None;
     }
     let mut out = String::with_capacity(s.len());
@@ -599,15 +662,24 @@ fn decode_xml_entities(s: &str) -> Option<String> {
             "quot" => '"',
             "apos" => '\'',
             _ => {
-                let code = if let Some(hex) = entity
-                    .strip_prefix("#x")
-                    .or_else(|| entity.strip_prefix("#X"))
-                {
+                // XML 1.0 `CharRef` allows only a lowercase `x` for hex references.
+                let code = if let Some(hex) = entity.strip_prefix("#x") {
+                    if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return None;
+                    }
                     u32::from_str_radix(hex, 16).ok()?
                 } else {
-                    entity.strip_prefix('#')?.parse::<u32>().ok()?
+                    let dec = entity.strip_prefix('#')?;
+                    if dec.is_empty() || !dec.bytes().all(|b| b.is_ascii_digit()) {
+                        return None;
+                    }
+                    dec.parse::<u32>().ok()?
                 };
-                char::from_u32(code)?
+                let ch = char::from_u32(code)?;
+                if !is_valid_xml10_char(ch) {
+                    return None;
+                }
+                ch
             }
         };
         out.push(ch);
@@ -970,6 +1042,9 @@ fn validate_plist_value(elem: &str) -> Result<(), String> {
 /// Extract the top-level `<key>EnvironmentVariables</key>` + `<dict>...</dict>` block
 /// from an XML plist by parsing the top-level `<plist><dict>` key-value pairs.
 fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
+    if !plist.chars().all(is_valid_xml10_char) {
+        return Err("plist contains characters forbidden by XML 1.0".to_owned());
+    }
     const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
     let s = skip_xml_trivia(plist)?;
     let (root_tag, root_elem, after_root) = parse_xml_element(s)?;
@@ -1004,10 +1079,11 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
         .strip_suffix("</dict>")
         .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
 
+    let mut found = None;
     loop {
         cursor = skip_xml_trivia(cursor)?;
         if cursor.is_empty() {
-            return Ok(None);
+            break;
         }
         let (key_tag, key_elem, after_key) = parse_xml_element(cursor)?;
         if key_tag != "key" {
@@ -1031,9 +1107,77 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
                     "expected <dict> for EnvironmentVariables, found <{val_tag}>"
                 ));
             }
-            return Ok(Some(format!("\t{KEY_TAG}\n\t{val_elem}\n")));
+            if found.is_some() {
+                return Err("plist has more than one EnvironmentVariables key".to_owned());
+            }
+            found = Some(format!("\t{KEY_TAG}\n\t{val_elem}\n"));
         }
         cursor = after_val;
+    }
+    Ok(found)
+}
+
+/// Read `key` from the LaunchAgent's `EnvironmentVariables`, through the validated
+/// plist parser. The value is returned verbatim (`None` when absent or empty, which Go
+/// treats as unset). Fails, so takeover refuses, on any form it does not read exactly:
+/// a malformed plist, a duplicate key, a value that is not a `<string>`, or another
+/// variable that decides the helper's data folder (`HOME`, `XDG_DATA_HOME`, `APPDATA`,
+/// `USERPROFILE`).
+pub fn try_extract_plist_env_var(plist: &str, key: &str) -> Result<Option<String>, String> {
+    let Some(block) = try_extract_plist_env_block(plist)? else {
+        return Ok(None);
+    };
+    let after_key = block
+        .trim_start()
+        .strip_prefix("<key>EnvironmentVariables</key>")
+        .ok_or_else(|| "malformed EnvironmentVariables block".to_owned())?;
+    let (_, dict_elem, _) = parse_xml_element(after_key)?;
+    let open_end =
+        find_tag_close(dict_elem).ok_or_else(|| "malformed <dict> opening tag".to_owned())?;
+    if dict_elem[1..open_end].trim_end().ends_with('/') {
+        return Ok(None);
+    }
+    let mut cursor = dict_elem[open_end + 1..]
+        .strip_suffix("</dict>")
+        .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
+    let mut found: Option<Option<String>> = None;
+    loop {
+        cursor = skip_xml_trivia(cursor)?;
+        if cursor.is_empty() {
+            return Ok(found.flatten());
+        }
+        let (_, key_elem, after_key) = parse_xml_element(cursor)?;
+        let name = key_elem
+            .strip_prefix("<key>")
+            .and_then(|k| k.strip_suffix("</key>"))
+            .and_then(decode_xml_text)
+            .ok_or_else(|| "unsupported markup in an EnvironmentVariables <key>".to_owned())?;
+        let (val_tag, val_elem, after_val) = parse_xml_element(after_key)?;
+        cursor = after_val;
+        if !crate::process_probe::FOLDER_ENV_KEYS.contains(&name.as_str()) {
+            continue;
+        }
+        if name != key {
+            return Err(format!(
+                "the LaunchAgent sets {name}, which decides the helper's data folder"
+            ));
+        }
+        if found.is_some() {
+            return Err(format!("the LaunchAgent sets {name} more than once"));
+        }
+        if val_tag != "string" {
+            return Err(format!("the LaunchAgent sets {name} to a <{val_tag}>"));
+        }
+        let close = find_tag_close(val_elem).ok_or_else(|| "malformed <string>".to_owned())?;
+        let value = if val_elem[1..close].trim_end().ends_with('/') {
+            String::new()
+        } else {
+            val_elem[close + 1..]
+                .strip_suffix("</string>")
+                .and_then(decode_xml_text)
+                .ok_or_else(|| format!("unsupported markup in the LaunchAgent's {name}"))?
+        };
+        found = Some((!value.is_empty()).then_some(value));
     }
 }
 
@@ -1415,25 +1559,18 @@ impl HelperManager for OsHelperManager {
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
-            if let Some(parent) = unit.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
             let content = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
-            fs::write(&unit, content).map_err(|e| e.to_string())?;
-            let _ = Command::new("systemctl")
-                .args(["--user", "daemon-reload"])
-                .output();
-            let out = Command::new("systemctl")
-                .args(["--user", "enable", "--now", LINUX_UNIT_NAME])
-                .output()
-                .map_err(|e| e.to_string())?;
-            if !out.status.success() {
-                return Err(format!(
-                    "systemctl --user enable --now failed: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
-            }
-            Ok(())
+            systemd_install_with(&unit, &content, |sc_args| {
+                let out = Command::new("systemctl")
+                    .arg("--user")
+                    .args(sc_args)
+                    .output()
+                    .map_err(|e| format!("failed to run systemctl: {e}"))?;
+                Ok((
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+                ))
+            })
         }
     }
 }
