@@ -2,7 +2,7 @@
 //! dead settings removal (§7 #28), plain Settings labels (§7 #27), and Desktop 1.x
 //! refusal (D5, matrix row 27).
 
-use crate::crypto::write_private_atomic;
+use crate::crypto::write_private_atomic_report_published;
 use crate::keychain::{
     FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KeychainBackend, Secret, read_secret,
 };
@@ -613,13 +613,25 @@ pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
     Ok((cfg, true))
 }
 
+/// Like [`write_config_unlocked`], but on error returns `(published, err)` where
+/// `published == true` means `config.json` was already renamed into place on disk
+/// before a post-rename durability step (such as parent directory fsync) failed.
+/// Caller must already hold `config.json.lock`.
+pub fn write_config_unlocked_report_published(
+    app_dir: &Path,
+    cfg: &DesktopConfig,
+) -> Result<(), (bool, String)> {
+    let path = app_dir.join(CONFIG_FILE);
+    let bytes = serde_json::to_vec_pretty(cfg)
+        .map_err(|e| (false, format!("failed to serialize config.json: {e}")))?;
+    write_private_atomic_report_published(&path, &bytes)
+        .map_err(|(published, e)| (published, format!("failed to write config.json: {e}")))
+}
+
 /// Write `config.json` atomically with owner-only permissions (0600 on Unix, protected
 /// owner-only DACL on Windows). Caller must already hold `config.json.lock`.
 pub fn write_config_unlocked(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
-    let path = app_dir.join(CONFIG_FILE);
-    let bytes = serde_json::to_vec_pretty(cfg)
-        .map_err(|e| format!("failed to serialize config.json: {e}"))?;
-    write_private_atomic(&path, &bytes).map_err(|e| format!("failed to write config.json: {e}"))
+    write_config_unlocked_report_published(app_dir, cfg).map_err(|(_, e)| e)
 }
 
 /// Save `config.json` atomically while holding `config.json.lock` (matching Go `config.go:496`).
