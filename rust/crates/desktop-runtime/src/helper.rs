@@ -566,6 +566,25 @@ pub fn xml_unescape(s: &str) -> String {
 /// Decode XML character data: the five named entities and decimal or hex character
 /// references, as a plist parser reads a `<key>`. `None` for a malformed reference.
 fn decode_xml_text(s: &str) -> Option<String> {
+    // A CDATA section is literal text, as Apple's plist parser reads it. Any other
+    // markup in a text node is not decoded here: the caller refuses it.
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find("<![CDATA[") {
+        out.push_str(&decode_xml_entities(&rest[..start])?);
+        let body = &rest[start + 9..];
+        let end = body.find("]]>")?;
+        out.push_str(&body[..end]);
+        rest = &body[end + 3..];
+    }
+    out.push_str(&decode_xml_entities(rest)?);
+    Some(out)
+}
+
+fn decode_xml_entities(s: &str) -> Option<String> {
+    if s.contains('<') {
+        return None;
+    }
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(amp) = rest.find('&') {
@@ -931,6 +950,11 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
             .strip_prefix("<key>")
             .and_then(|k| k.strip_suffix("</key>"))
             .and_then(decode_xml_text);
+        // A key we cannot decode might be EnvironmentVariables; refusing is safer
+        // than rewriting the plist without the user's environment.
+        if key_text.is_none() {
+            return Err("unsupported markup in a top-level plist <key>".to_owned());
+        }
         if key_text.as_deref() == Some("EnvironmentVariables") {
             if val_tag != "dict" {
                 return Err(format!(

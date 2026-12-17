@@ -6960,3 +6960,37 @@ fn r9_fifo_in_place_of_desktop_json_fails_without_blocking() {
         drop(tmp);
     }
 }
+
+/// helper.rs:885: the environment block is found under a CDATA or numeric-reference
+/// spelling of its key, as Apple's plist parser reads it.
+#[test]
+fn r9_plist_env_key_in_cdata_or_numeric_reference_is_preserved() {
+    use cashpilot_desktop_runtime::helper::try_render_launch_agent_plist_preserving_env;
+    for key in [
+        "<![CDATA[EnvironmentVariables]]>",
+        "Environment&#86;ariables",
+        "Env<![CDATA[ironment]]>Variables",
+    ] {
+        let plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>x</string><key>{key}</key><dict><key>CASHPILOT_PROXIED_ONLY</key><string>1</string></dict></dict></plist>"#
+        );
+        let rendered = try_render_launch_agent_plist_preserving_env(
+            "cloud.cashpilot.desktop.helper",
+            "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+            &["--daemon".to_owned()],
+            "/tmp/out.log",
+            "/tmp/err.log",
+            Some(&plist),
+        )
+        .unwrap();
+        assert!(
+            rendered.contains("<key>CASHPILOT_PROXIED_ONLY</key><string>1</string>"),
+            "{key}: {rendered}"
+        );
+    }
+    let commented = r#"<plist version="1.0"><dict><key>Env<!-- x -->ironmentVariables</key><dict/></dict></plist>"#;
+    assert!(
+        try_render_launch_agent_plist_preserving_env("l", "/x", &[], "/o", "/e", Some(commented))
+            .is_err()
+    );
+}
