@@ -27,6 +27,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
+use cashpilot_desktop_runtime::config::Pairing;
 use chrono::Utc;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
@@ -1004,6 +1005,52 @@ pub async fn other_process_serves(addr: SocketAddr, expected_worker_key: &str) -
         .is_some_and(|id| id == expected)
 }
 
+/// Go's `net.Listen` error text for a failed bind on `sock` (`listen tcp <addr>: bind:
+/// <errno text>`), which `syncWorkerAPI` puts in `go.app.commands.listenFailed`
+/// (`worker_api.go:228,233`). Go's Unix errno texts are the C library's with a lower-case
+/// first letter; on Windows Go keeps the system message as it is.
+pub fn go_listen_error(sock: SocketAddr, err: &std::io::Error) -> String {
+    let mut text = err.to_string();
+    if let Some(at) = text.rfind(" (os error ") {
+        text.truncate(at);
+    }
+    if cfg!(unix) {
+        let mut chars = text.chars();
+        if let Some(first) = chars.next() {
+            text = first.to_lowercase().chain(chars).collect();
+        }
+    }
+    format!("listen tcp {sock}: bind: {text}")
+}
+
+/// Bind a listening socket the way Go's `net.Listen("tcp", addr)` does (the seam Go's
+/// tests replace through `listenTCP`, `worker_api.go:63`).
+pub type WorkerApiBindFn =
+    dyn Fn(SocketAddr) -> std::io::Result<std::net::TcpListener> + Send + Sync;
+
+fn bind_tcp(sock: SocketAddr) -> std::io::Result<std::net::TcpListener> {
+    let l = std::net::TcpListener::bind(sock)?;
+    l.set_nonblocking(true)?;
+    Ok(l)
+}
+
+/// What one [`WorkerApiListener::sync`] reads besides the machine's addresses (Go
+/// `syncWorkerAPI`'s `a.cfg`, `workerAPIWanted`, `firewallStatusFor`, `i18n.T`).
+pub struct WorkerApiSyncContext<'a> {
+    /// The saved pairing and its credential (Go `a.cfg`).
+    pub store: &'a crate::pairing::PairingStore<'a>,
+    /// Go `workerAPIWanted`: joined and the server-commands switch on. Read again
+    /// under the pairing lock before each bind.
+    pub wanted: &'a (dyn Fn() -> bool + Send + Sync),
+    /// Go `firewallStatusFor(p)` where a firewall rule is needed (Windows,
+    /// `firewallRuleNeeded`); `None` where none is.
+    pub firewall_status: Option<&'a (dyn Fn(&Pairing) -> String + Send + Sync)>,
+    /// Go `a.window`: the window promotes a fallback credential when it reads the key.
+    pub window: bool,
+    /// The locale Go's `i18n.T` renders the problem text in.
+    pub locale: &'a str,
+}
+
 struct ActiveBinding {
     addr: IpAddr,
     cancel: CancellationToken,
@@ -1011,15 +1058,23 @@ struct ActiveBinding {
 }
 
 /// Production listener manager for the server-commands worker API (F08, matches Go
-/// `syncWorkerAPI`, `listenWorkerAPI`, and `workerAPIURL`).
+/// `syncWorkerAPI`, `listenWorkerAPI`, `closeWorkerListeners` and `workerAPIURL`,
+/// `worker_api.go:164-355`).
 ///
 /// - Binds ONLY on private/Tailscale addresses returned by [`listen_addrs`] (never `0.0.0.0`).
-/// - Refuses to bind on Windows unless `firewall_ready` is `true`.
-/// - Serves [`worker_api_router`] with `into_make_service_with_connect_info::<SocketAddr>()`
-///   so the fail-closed source guard receives the real peer IP.
+/// - Binds only while the pairing it read is still the saved one: each bind runs under
+///   the pairing lock through [`crate::pairing::PairingStore::update_pairing`].
+/// - A port the other CashPilot process of this computer already serves (same key
+///   identity, [`other_process_serves`]) counts as served "elsewhere", not as a failure.
+/// - Serves [`worker_api_router`] with Go's server deadlines
+///   ([`crate::go_http::WORKER_API_TIMEOUTS`]) and `ConnectInfo<SocketAddr>` on every
+///   request, so the fail-closed source guard receives the real peer IP.
 pub struct WorkerApiListener {
     port: u16,
     bindings: Vec<ActiveBinding>,
+    elsewhere: Vec<IpAddr>,
+    problem: String,
+    bind: Arc<WorkerApiBindFn>,
 }
 
 impl WorkerApiListener {
@@ -1027,101 +1082,218 @@ impl WorkerApiListener {
         Self {
             port,
             bindings: Vec::new(),
+            elsewhere: Vec::new(),
+            problem: String::new(),
+            bind: Arc::new(bind_tcp),
         }
     }
 
-    /// Currently bound private IP addresses.
+    /// Replace how a listening socket is opened (Go tests swap `listenTCP`).
+    pub fn with_bind_fn(mut self, bind: Arc<WorkerApiBindFn>) -> Self {
+        self.bind = bind;
+        self
+    }
+
+    /// Addresses this process serves.
     pub fn bound_addrs(&self) -> Vec<IpAddr> {
         self.bindings.iter().map(|b| b.addr).collect()
     }
 
-    /// Best URL to advertise in heartbeats, preferring the route to `to_server`.
-    pub fn worker_api_url(&self, to_server: Option<IpAddr>) -> Option<String> {
-        let addrs = self.bound_addrs();
-        pick_url_addr(&addrs, to_server).map(|ip| format_worker_api_url(ip, self.port))
+    /// Addresses the other CashPilot process of this computer serves (Go
+    /// `workerAPI.elsewhere`).
+    pub fn elsewhere_addrs(&self) -> Vec<IpAddr> {
+        self.elsewhere.clone()
     }
 
-    /// Stop all active listeners.
+    /// Go `ServerCommandsState.Listening`: served here or in the other process
+    /// (`worker_api.go:982`).
+    pub fn listening(&self) -> bool {
+        !self.bindings.is_empty() || !self.elsewhere.is_empty()
+    }
+
+    /// Go `workerAPI.problem`, already rendered in the sync's locale; empty when none.
+    pub fn problem(&self) -> &str {
+        &self.problem
+    }
+
+    /// Best URL to advertise in heartbeats, preferring the route to `to_server` (Go
+    /// `workerAPIURL`, `worker_api.go:333-355`: addresses served here and elsewhere,
+    /// sorted).
+    pub fn worker_api_url(&self, to_server: Option<IpAddr>) -> Option<String> {
+        let mut serving = self.bound_addrs();
+        serving.extend(self.elsewhere.iter().copied());
+        serving.sort();
+        pick_url_addr(&serving, to_server).map(|ip| format_worker_api_url(ip, self.port))
+    }
+
+    /// Stop all active listeners. Each closes its socket at once; open connections
+    /// finish their request (Go `closeWorkerListeners` → `Shutdown`).
     pub fn stop(&mut self) {
         for b in self.bindings.drain(..) {
             b.cancel.cancel();
-            b.handle.abort();
         }
     }
 
-    /// Synchronize active listeners with the desired state (`wanted`, `firewall_ready`)
-    /// and the current machine's private interfaces (matches Go `syncWorkerAPI`).
-    pub async fn sync(
-        &mut self,
-        wanted: bool,
-        firewall_ready: bool,
-        state: Arc<WorkerApiState>,
-    ) -> Result<Vec<IpAddr>, String> {
-        let should_listen = wanted && (!cfg!(target_os = "windows") || firewall_ready);
-        if !should_listen {
-            self.stop();
-            return Ok(Vec::new());
-        }
-        let desired = listen_addrs(&machine_addrs());
-        self.sync_addrs(&desired, state).await
+    /// Go `syncWorkerAPI` on this machine's private and Tailscale addresses.
+    pub async fn sync(&mut self, ctx: &WorkerApiSyncContext<'_>, state: Arc<WorkerApiState>) {
+        let addrs = listen_addrs(&machine_addrs());
+        self.sync_with_addrs(ctx, &addrs, state).await;
     }
 
-    /// Bind exactly the private addresses in `desired` (testable with explicit addresses).
-    pub async fn sync_addrs(
+    /// Go `syncWorkerAPI` (`worker_api.go:164-236`) with the listen addresses given.
+    pub async fn sync_with_addrs(
         &mut self,
-        desired: &[IpAddr],
+        ctx: &WorkerApiSyncContext<'_>,
+        addrs: &[IpAddr],
         state: Arc<WorkerApiState>,
-    ) -> Result<Vec<IpAddr>, String> {
-        // Stop any binding no longer in desired.
-        let mut keep = Vec::new();
-        for b in self.bindings.drain(..) {
-            if desired.contains(&b.addr) {
-                keep.push(b);
-            } else {
-                b.cancel.cancel();
-                b.handle.abort();
+    ) {
+        let read = ctx.store.read_pairing_credential(false);
+        let (p, wanted) = match read {
+            Ok((p, key)) => {
+                let wanted = (ctx.wanted)()
+                    && !p.suspended
+                    && !p.server_url.is_empty()
+                    && !key.worker.is_empty();
+                (p, wanted)
             }
+            Err(_) => (Pairing::default(), false),
+        };
+        let firewall_status = match ctx.firewall_status {
+            Some(status_for) if wanted => status_for(&p),
+            _ => String::new(),
+        };
+        let waiting_for_rule =
+            wanted && ctx.firewall_status.is_some() && firewall_status != "ready";
+        let want: Vec<IpAddr> = if wanted && !waiting_for_rule {
+            addrs.to_vec()
+        } else {
+            Vec::new()
+        };
+        self.close_except(&want).await;
+        if want.is_empty() {
+            self.elsewhere.clear();
+            self.problem = if firewall_status == "unknown" {
+                self.text(ctx, "go.app.commands.firewallUnknown", None)
+            } else if waiting_for_rule {
+                self.text(ctx, "go.app.commands.firewallWaiting", None)
+            } else if wanted {
+                self.text(ctx, "go.app.commands.noAddress", None)
+            } else {
+                String::new()
+            };
+            return;
         }
-        self.bindings = keep;
 
-        let mut last_err = None;
-        for &ip in desired {
+        let mut elsewhere = Vec::new();
+        let mut failures: Vec<String> = Vec::new();
+        for &ip in &want {
             if self.bindings.iter().any(|b| b.addr == ip) {
                 continue;
             }
             let sock = SocketAddr::new(ip, self.port);
-            match TcpListener::bind(sock).await {
-                Ok(listener) => {
-                    let cancel = CancellationToken::new();
-                    let stop_tok = cancel.clone();
-                    let router = worker_api_router(Arc::clone(&state));
-                    let handle = tokio::spawn(async move {
-                        let _ = axum::serve(
-                            listener,
-                            router.into_make_service_with_connect_info::<SocketAddr>(),
-                        )
-                        .with_graceful_shutdown(async move {
-                            stop_tok.cancelled().await;
-                        })
-                        .await;
-                    });
-                    self.bindings.push(ActiveBinding {
-                        addr: ip,
-                        cancel,
-                        handle,
-                    });
+            let bind = Arc::clone(&self.bind);
+            let mut bound = None;
+            let mut changed = false;
+            let res = ctx.store.update_pairing(&p.revision, |current| {
+                if *current != p || !(ctx.wanted)() {
+                    changed = true;
+                    return Err(String::new());
                 }
-                Err(e) => {
-                    last_err = Some(format!("failed to bind {sock}: {e}"));
+                match bind(sock) {
+                    Ok(l) => {
+                        bound = Some(l);
+                        Ok(())
+                    }
+                    Err(e) => Err(go_listen_error(sock, &e)),
+                }
+            });
+            if changed || matches!(res, Err(crate::pairing::PairingStoreError::Changed)) {
+                // Go: the pairing changed under this sync; the next one starts over.
+                return;
+            }
+            match (res, bound) {
+                (Ok(_), Some(l)) => match TcpListener::from_std(l) {
+                    Ok(listener) => self.serve(ip, listener, Arc::clone(&state)),
+                    Err(e) => failures.push(go_listen_error(sock, &e)),
+                },
+                (Ok(_), None) => {}
+                (Err(err), _) => {
+                    let key = self.current_worker_key(ctx);
+                    if other_process_serves(sock, &key).await {
+                        elsewhere.push(ip);
+                        continue;
+                    }
+                    failures.push(match err {
+                        crate::pairing::PairingStoreError::Io(msg) => msg,
+                        other => other.to_string(),
+                    });
                 }
             }
         }
+        self.elsewhere = elsewhere;
+        self.problem = String::new();
         if self.bindings.is_empty()
-            && let Some(err) = last_err
+            && self.elsewhere.is_empty()
+            && let Some(first) = failures.first()
         {
-            return Err(err);
+            self.problem = self.text(ctx, "go.app.commands.listenFailed", Some(first));
         }
-        Ok(self.bound_addrs())
+    }
+
+    /// Go `i18n.T(key)`, or `i18n.T(key, "port", workerAPIPort, "error", err)`.
+    fn text(&self, ctx: &WorkerApiSyncContext<'_>, key: &str, error: Option<&str>) -> String {
+        let params = match error {
+            Some(err) => json!({"port": self.port, "error": err}),
+            None => json!({}),
+        };
+        cashpilot_desktop_app::i18n::t_params(ctx.locale, key, &params)
+    }
+
+    /// Go `currentWorkerKey` (`worker_api.go:318-329`).
+    fn current_worker_key(&self, ctx: &WorkerApiSyncContext<'_>) -> String {
+        match ctx.store.read_pairing_credential(ctx.window) {
+            Ok((p, key)) if !p.suspended && !p.server_url.is_empty() => {
+                key.worker.trim().to_owned()
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// Go `closeWorkerListeners(keep)`: close every listener whose address is not kept.
+    async fn close_except(&mut self, keep: &[IpAddr]) {
+        let mut kept = Vec::new();
+        let mut closing = Vec::new();
+        for b in self.bindings.drain(..) {
+            if keep.contains(&b.addr) {
+                kept.push(b);
+            } else {
+                b.cancel.cancel();
+                closing.push(b.handle);
+            }
+        }
+        self.bindings = kept;
+        // The accept loop returns at once on cancel, so its socket is closed before a
+        // later bind of the same address.
+        for handle in closing {
+            let _ = handle.await;
+        }
+    }
+
+    /// Go `listenWorkerAPI`'s serve half.
+    fn serve(&mut self, ip: IpAddr, listener: TcpListener, state: Arc<WorkerApiState>) {
+        let cancel = CancellationToken::new();
+        let router = worker_api_router(state);
+        let handle = tokio::spawn(crate::go_http::serve_go_style(
+            listener,
+            router,
+            crate::go_http::WORKER_API_TIMEOUTS,
+            cancel.clone(),
+        ));
+        self.bindings.push(ActiveBinding {
+            addr: ip,
+            cancel,
+            handle,
+        });
     }
 }
 

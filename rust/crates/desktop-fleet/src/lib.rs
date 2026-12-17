@@ -23,6 +23,7 @@
 pub mod catalog_spec;
 pub mod device_links;
 pub mod fleet_state;
+pub mod go_http;
 pub mod hub;
 pub mod lead_workers;
 pub mod miners;
@@ -58,10 +59,12 @@ pub use fleet_state::{
     FleetState, FleetStateInputs, WorkerCommandsView, add_fleet_device, get_fleet_state,
     remove_fleet_device,
 };
+pub use go_http::{FLEET_API_TIMEOUTS, GoServerTimeouts, WORKER_API_TIMEOUTS, serve_go_style};
 pub use hub::{
     FleetAuthAction, FleetRateLimiter, HubState, LEGACY_DESKTOP_MARKER, WorkerApp,
     WorkerContainerEntry, WorkerHeartbeatBody, WorkerSystemInfoBody, classify_fleet_auth,
     heartbeat_kind, heartbeat_report, heartbeat_services, hub_router, reject_desktop_spoke,
+    serve_hub,
 };
 pub use lead_workers::{
     ACTION_CUSTOM_IMAGE, APPROVAL_TTL_SECS, ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP,
@@ -110,11 +113,11 @@ pub use upstream::{
 };
 pub use worker_api::{
     DeployTargetError, MAX_INSTANCES, NO_CONTAINER, RemovalVolumeInfo, ServerCommand,
-    ServerCommandsState, WorkerActionError, WorkerApiBackend, WorkerApiContainer,
-    WorkerApiListener, WorkerApiState, WorkerCatalogEntry, WorkerDeployError, WorkerRemovalPlan,
-    catalog_image_matches, format_worker_api_url, image_repository, key_matches,
-    other_process_serves, read_last_command, record_last_command, worker_api_identity,
-    worker_api_router,
+    ServerCommandsState, WorkerActionError, WorkerApiBackend, WorkerApiBindFn, WorkerApiContainer,
+    WorkerApiListener, WorkerApiState, WorkerApiSyncContext, WorkerCatalogEntry, WorkerDeployError,
+    WorkerRemovalPlan, catalog_image_matches, format_worker_api_url, go_listen_error,
+    image_repository, key_matches, other_process_serves, read_last_command, record_last_command,
+    worker_api_identity, worker_api_router,
 };
 pub use worker_net::{
     IfaceAddr, is_private_addr, listen_addrs, machine_addrs, pick_url_addr, route_addr,

@@ -22,6 +22,9 @@ chrono = { version = "0.4", features = ["serde"] }
 getrandom = "0.3"
 hex = "0.4"
 hmac = "0.12"
+http-body = "1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 if-addrs = "0.16"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -31,6 +34,7 @@ sha2 = "0.10"
 subtle = "2.6"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7"
+tower-service = "0.3"
 regex = "1"
 url = "2"
 
