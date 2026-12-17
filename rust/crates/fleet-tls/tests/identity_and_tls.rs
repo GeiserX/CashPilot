@@ -793,6 +793,8 @@ async fn read_http_response<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> 
     }
 }
 
+// load_identity refuses before minting off Unix (no ACL hardening).
+#[cfg(unix)]
 #[test]
 fn damaged_chain_pem_block_is_repaired_on_next_load() {
     let tmp = tempfile::tempdir().unwrap();
@@ -813,6 +815,8 @@ fn damaged_chain_pem_block_is_repaired_on_next_load() {
         .expect("repaired pair must build a TLS config");
 }
 
+// load_identity refuses before minting off Unix (no ACL hardening).
+#[cfg(unix)]
 #[test]
 fn clean_chain_is_not_rewritten() {
     let tmp = tempfile::tempdir().unwrap();
@@ -823,6 +827,8 @@ fn clean_chain_is_not_rewritten() {
     assert_eq!(fs::read(&chain_path).unwrap(), before);
 }
 
+// load_identity refuses before minting off Unix (no ACL hardening).
+#[cfg(unix)]
 #[test]
 fn tls_config_uses_the_pair_checked_at_load_not_the_files_later() {
     let tmp = tempfile::tempdir().unwrap();
