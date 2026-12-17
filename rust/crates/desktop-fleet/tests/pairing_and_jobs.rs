@@ -995,3 +995,108 @@ async fn f28_a_silent_provider_call_runs_out_after_20s() {
     assert_eq!(rows[0].attempts, 1);
     assert_eq!(rows[0].next_at, now + 12 * 60);
 }
+
+/// Engines for a `DesktopApp` whose pairing engine is B19e's real enroller, on the
+/// same keychain the app verifies the committed pairing through.
+fn app_with_enroller(
+    dir: &std::path::Path,
+    wrap: impl FnOnce(DesktopPairingEnroller) -> Arc<dyn PairingEnroller>,
+) -> cashpilot_desktop_app::DesktopApp {
+    use cashpilot_desktop_app::traits::{
+        FakeCatalogProvider, FakeContainerRuntime, FakeLanFence, FakeSchedulerProvider,
+        FakeServiceRegistrar, FakeUpstreamProvider, Keychain,
+    };
+    let kc = Arc::new(FakeKeychain::default());
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let enroller = DesktopPairingEnroller::new(
+        dir,
+        Arc::clone(&kc) as Arc<dyn Keychain>,
+        transport,
+        "my-pc",
+        "cid-1",
+    );
+    let engines = cashpilot_desktop_app::Engines {
+        runtime: Arc::new(FakeContainerRuntime::default()),
+        lan_fence: Arc::new(FakeLanFence::default()),
+        keychain: kc,
+        registrar: Arc::new(FakeServiceRegistrar::default()),
+        firewall: Arc::new(FakeFirewall::default()),
+        pairing: wrap(enroller),
+        catalog: Arc::new(FakeCatalogProvider::default()),
+        scheduler: Arc::new(FakeSchedulerProvider::default()),
+        upstream: Arc::new(FakeUpstreamProvider::default()),
+    };
+    let app = cashpilot_desktop_app::DesktopApp::new(
+        engines,
+        Arc::new(cashpilot_desktop_app::NoopEventSink),
+    );
+    app.startup(cashpilot_desktop_app::StartupOptions::new(dir))
+        .unwrap();
+    app
+}
+
+fn join_values() -> BTreeMap<String, String> {
+    let mut vals = BTreeMap::new();
+    vals.insert(
+        "upstreamUrl".to_owned(),
+        "http://192.168.1.10:8080".to_owned(),
+    );
+    vals.insert("upstreamKey".to_owned(), "enrol-secret-1".to_owned());
+    vals
+}
+
+/// A Settings save with an address and key enrols through B19e's enroller. The app
+/// accepts it because the enroller reports the revision it published, which is the
+/// revision pairing.json and config.json carry.
+#[tokio::test]
+async fn f17_settings_enrolment_through_the_desktop_enroller_is_accepted() {
+    let dir = TempDir::new().unwrap();
+    let app = app_with_enroller(dir.path(), |e| Arc::new(e));
+    app.save_settings(&join_values())
+        .await
+        .expect("the enrolment the enroller committed is accepted");
+
+    let pairing: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("pairing.json")).unwrap())
+            .unwrap();
+    let cfg: DesktopConfig =
+        serde_json::from_str(&fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap()).unwrap();
+    let revision = pairing["revision"].as_str().unwrap();
+    assert!(!revision.is_empty());
+    assert_eq!(cfg.pairing_revision, revision);
+    assert_eq!(cfg.upstream_url, "http://192.168.1.10:8080");
+}
+
+/// The enroller's receipt must name the revision it committed. A receipt for any
+/// other revision is refused, even though a matching pairing for the server is on disk.
+#[tokio::test]
+async fn f17_settings_enrolment_with_a_mismatched_revision_is_refused() {
+    struct WrongReceipt(DesktopPairingEnroller);
+    impl PairingEnroller for WrongReceipt {
+        fn enrol<'a>(
+            &'a self,
+            req: &'a JoinRequest,
+            current: Option<&'a cashpilot_desktop_runtime::config::Pairing>,
+            worker: Option<&'a str>,
+            cancel: CancellationToken,
+        ) -> BoxFuture<
+            'a,
+            Result<cashpilot_desktop_app::JoinResult, cashpilot_desktop_app::PairingError>,
+        > {
+            Box::pin(async move {
+                let mut res = self.0.enrol(req, current, worker, cancel).await?;
+                assert!(res.ok && !res.revision.is_empty());
+                res.revision.push_str("-other");
+                Ok(res)
+            })
+        }
+    }
+
+    let dir = TempDir::new().unwrap();
+    let app = app_with_enroller(dir.path(), |e| Arc::new(WrongReceipt(e)));
+    let err = app
+        .save_settings(&join_values())
+        .await
+        .expect_err("a receipt for another revision is not this enrolment's");
+    assert!(err.contains("no matching pairing was published"), "{err}");
+}

@@ -370,7 +370,7 @@ pub async fn enrol_pairing(
     }
 
     let pairing_store = PairingStore::new(app_dir, keychain);
-    pairing_store
+    let published = pairing_store
         .publish_pairing(
             &current.revision,
             &target.url,
@@ -385,6 +385,9 @@ pub async fn enrol_pairing(
 
     let final_cfg = load_config(app_dir)?;
     out.ok = true;
+    // The commit receipt: the revision this publication minted. The caller accepts the
+    // enrolment only while pairing.json still carries exactly this revision.
+    out.revision = published.revision;
     out.worker_id = resp.worker_id;
     out.server_commands_on = !final_cfg.server_commands_off;
     Ok(out)
