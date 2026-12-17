@@ -1,4 +1,4 @@
-use cashpilot_backup::restore_backup_keeping_live;
+use cashpilot_backup::{WORKER_RESTORE_RECORD_FILENAME, restore_worker_backup};
 use cashpilot_config::{Env, Redacted, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
 use std::process::ExitCode;
@@ -59,7 +59,7 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
     }
     let data_dir = WorkerSettings::read(env, hostname).data_dir;
     let display_dir = data_dir.display().to_string();
-    match restore_backup_keeping_live(&data_dir, &name, &[]) {
+    match restore_worker_backup(&data_dir, &name) {
         Ok(report) => {
             let manifest = &report.manifest;
             println!(
@@ -69,13 +69,24 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                 Redacted(&display_dir)
             );
             for kept in &report.kept_live {
-                if data_dir.join(kept).exists() {
+                let live = data_dir.join(kept).exists();
+                if kept.eq_ignore_ascii_case(WORKER_RESTORE_RECORD_FILENAME) {
+                    if live {
+                        println!(
+                            "Kept the live {kept}: it holds services whose volume restore did not finish, and restoring /data does not roll volumes back"
+                        );
+                    } else {
+                        println!(
+                            "Did not restore {kept}: there is no live copy, so no volume restore is unfinished now, and restoring /data does not roll volumes back"
+                        );
+                    }
+                } else if live {
                     println!(
-                        "Kept the live {kept}: it holds services whose volume restore did not finish, and restoring /data does not roll volumes back"
+                        "Kept the live {kept}: it records the current Docker containers, and restoring /data does not roll containers back"
                     );
                 } else {
                     println!(
-                        "Did not restore {kept}: there is no live copy, so no volume restore is unfinished now, and restoring /data does not roll volumes back"
+                        "Did not restore {kept}: there is no live copy, so the current Docker containers have no such record, and restoring /data does not roll containers back"
                     );
                 }
             }

@@ -1333,7 +1333,8 @@ fn a23_p1_3_symlinked_database_is_refused_before_mutation() {
 fn a23_p1_4_restore_validates_intermediate_symlinks_and_never_escapes_root() {
     let dir = tempdir().unwrap();
     let outside = tempdir().unwrap();
-    let sub = dir.path().join(".fence_gated_identity");
+    // Any subfolder the restore writes; not a Docker record folder, which restore keeps live.
+    let sub = dir.path().join("nested");
     fs::create_dir_all(&sub).unwrap();
     fs::write(sub.join("node1.id"), b"orig-id").unwrap();
 

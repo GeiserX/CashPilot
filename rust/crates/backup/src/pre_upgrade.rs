@@ -58,6 +58,55 @@ pub const RESTORE_IN_PROGRESS_FILENAME: &str = ".restore-in-progress";
 /// (`app/orchestrator.py` `RESTORE_MARKER`). It describes Docker volumes, which a `/data` restore
 /// never rolls back, so restore always keeps the live record and never writes the snapshot's copy.
 pub const WORKER_RESTORE_RECORD_FILENAME: &str = ".restore_unfinished";
+/// The Python worker's other records of Docker state (`app/orchestrator.py` `STOPPED_MARKER`,
+/// `FAILED_MARKER`, `IDENTITY_DIR`; `app/proxy_tunnel.py` `.proxied_*`, the copy-move and
+/// tunnel-promotion journals included). Each describes containers that a `/data` restore never
+/// rolls back, so restore keeps the live copy like [`WORKER_RESTORE_RECORD_FILENAME`] and never
+/// writes the snapshot's: an older copy would drop a later stop or pending move, and revive a
+/// mark or a promotion that Docker has since moved past.
+pub const WORKER_DOCKER_RECORD_FILENAMES: [&str; 2] =
+    [".fence_gated_stopped", ".fence_gated_failed"];
+/// Folder of per-container records (see [`WORKER_DOCKER_RECORD_FILENAMES`]).
+pub const WORKER_DOCKER_RECORD_DIR: &str = ".fence_gated_identity";
+/// Prefix of the top-level proxy and tunnel records (see [`WORKER_DOCKER_RECORD_FILENAMES`]).
+pub const WORKER_DOCKER_RECORD_PREFIX: &str = ".proxied_";
+/// `backups/.restored-<label>` is written once a worker restore of `<label>` began
+/// ([`restore_worker_backup`]). The worker's next start then takes a fresh snapshot, because
+/// the old one can be older than what ran after the rollback. It sits beside the snapshot, never
+/// in it, so a restore leaves the snapshot folder unchanged.
+pub const RESTORED_STAMP_PREFIX: &str = ".restored-";
+
+fn restored_stamp_path(backups_root: &Path, label: &str) -> PathBuf {
+    backups_root.join(format!("{RESTORED_STAMP_PREFIX}{label}"))
+}
+
+/// True for a manifest key that a `/data` restore keeps live: the worker's record of unfinished
+/// volume restores and its other records of Docker state.
+pub fn is_live_docker_record(rel_key: &str) -> bool {
+    let lower = rel_key.to_ascii_lowercase();
+    if lower == WORKER_RESTORE_RECORD_FILENAME
+        || WORKER_DOCKER_RECORD_FILENAMES.contains(&lower.as_str())
+    {
+        return true;
+    }
+    if lower
+        .strip_prefix(WORKER_DOCKER_RECORD_DIR)
+        .is_some_and(|rest| rest.starts_with('/'))
+    {
+        return true;
+    }
+    !lower.contains('/') && lower.starts_with(WORKER_DOCKER_RECORD_PREFIX)
+}
+
+/// True for a `-wal`, `-shm` or `-journal` sidecar of a known database name.
+fn is_known_sqlite_sidecar(rel_key: &str) -> bool {
+    ["-wal", "-shm", "-journal"].iter().any(|suffix| {
+        rel_key.len() > suffix.len()
+            && rel_key.is_char_boundary(rel_key.len() - suffix.len())
+            && rel_key[rel_key.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+            && is_known_sqlite_name(&rel_key[..rel_key.len() - suffix.len()])
+    })
+}
 
 /// What [`restore_backup_keeping_live`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -287,7 +336,7 @@ impl fmt::Display for PreUpgradeError {
             Self::LockHeld => f.write_str("another CashPilot process holds .migrate.lock"),
             Self::RestoreInProgress(marker) => write!(
                 f,
-                "a previous restore-backup did not finish (.restore-in-progress exists); re-run restore-backup with the same backup to complete it and clear {}; never delete that marker by hand, because the data may be half restored",
+                "a previous restore-backup did not finish (.restore-in-progress exists); re-run restore-backup with the same backup and the same key settings to complete it and clear {}; never delete that marker by hand, because the data may be half restored",
                 marker.display()
             ),
             Self::InsufficientSpace {
@@ -1106,10 +1155,17 @@ fn create_pre_upgrade_backup_inner(
     //   snapshot read-only, enforce the empty-manifest guard (A2/N1), and if the live DB
     //   differs from the snapshot (e.g. re-upgrade after rollback + new 3.x writes, N4),
     //   archive the old snapshot under `<label>-<n>` and take a fresh snapshot.
-    let mut stale_manifest_to_archive: Option<BackupManifest> = None;
+    let mut archive_stale = false;
     if spec.skip_if_user_version_at_least.is_none() {
         if inspect_existing_backup_manifest_only(&spec.root, &spec.label)?.is_some() {
-            return Ok(BackupOutcome::AlreadyExists);
+            // Without a schema version there is no telling a new upgrade attempt from a
+            // restart, except this: once the snapshot was restored, what ran after the
+            // rollback may have written newer files (a new worker key, new account IDs), so
+            // this attempt needs its own snapshot. The old one is kept under `<label>-<n>`.
+            if !restored_stamp_path(&backups_root, &spec.label).exists() {
+                return Ok(BackupOutcome::AlreadyExists);
+            }
+            archive_stale = true;
         }
     } else if let ExistingBackupState::Valid(existing_manifest) =
         inspect_existing_backup_readonly(&spec.root, &spec.label)?
@@ -1120,6 +1176,11 @@ fn create_pre_upgrade_backup_inner(
             && !existing_manifest.source_db_present
             && source_db_present
         {
+            // A blank database holds nothing to protect: it is what a first start leaves when
+            // it stops before its schema commits, and the retry must not fail on it.
+            if source_user_version == Some(0) && !source_db_has_tables(spec)? {
+                return Ok(BackupOutcome::AlreadyExists);
+            }
             return Err(PreUpgradeError::CorruptBackup(format!(
                 "existing backup manifest '{}' is empty and cannot protect an existing database; delete the empty backups/{} folder and retry",
                 spec.label, spec.label
@@ -1129,7 +1190,7 @@ fn create_pre_upgrade_backup_inner(
         // rollback followed by new 3.x writes), preserve the old snapshot under a new label
         // and take a fresh snapshot so the new rows are protected.
         if source_db_present && !live_db_matches_snapshot(spec, &backup_dir, &existing_manifest)? {
-            stale_manifest_to_archive = Some(existing_manifest);
+            archive_stale = true;
         } else {
             return Ok(BackupOutcome::AlreadyExists);
         }
@@ -1142,8 +1203,8 @@ fn create_pre_upgrade_backup_inner(
     let required = estimate_backup_bytes(spec)?;
     check_free_space(&spec.root, required, available_space_override)?;
 
-    if let Some(stale_manifest) = stale_manifest_to_archive {
-        archive_stale_backup(&backups_root, &backup_dir, &spec.label, stale_manifest)?;
+    if archive_stale {
+        archive_stale_backup(&backups_root, &backup_dir, &spec.label)?;
     } else if backup_dir.exists() {
         // Clean any incomplete backup left without a manifest.
         fs::remove_dir_all(&backup_dir)?;
@@ -1191,13 +1252,22 @@ fn create_pre_upgrade_backup_inner(
             }
             sqlite_backup_file_synced(&entry.abs_path, &dest)?;
             sqlite_files.push(entry.rel_key.clone());
+        } else if is_known_sqlite_name(&entry.rel_key) {
+            // A second file with a known database name, found by a folder walk. The walk
+            // skips its sidecars, so copy it through SQLite to take any committed WAL frames
+            // with it, and list it so restore removes its sidecars too. A file SQLite cannot
+            // read as a database is copied as it is.
+            if let Err(err) = sqlite_backup_file_synced(&entry.abs_path, &dest) {
+                eprintln!(
+                    "cashpilot-backup: warning: '{}' is not a readable database ({err}); copying it as a plain file",
+                    entry.rel_key
+                );
+                let _ = fs::remove_file(&dest);
+                copy_file_synced(&entry.abs_path, &dest, Some(0o600))?;
+            }
+            sqlite_files.push(entry.rel_key.clone());
         } else {
             copy_file_synced(&entry.abs_path, &dest, Some(0o600))?;
-            // A second file with a known database name, found by a folder walk: copied as a
-            // plain file, but listed so restore removes its sidecars too.
-            if is_known_sqlite_name(&entry.rel_key) {
-                sqlite_files.push(entry.rel_key.clone());
-            }
         }
         let (digest, len) = sha256_file(&dest)?;
         total_bytes = total_bytes.saturating_add(len);
@@ -1225,6 +1295,8 @@ fn create_pre_upgrade_backup_inner(
         source_db_sha256,
     };
     write_manifest(&backup_dir, &manifest)?;
+    // Only once the fresh snapshot is published: a crash before this archives it once more.
+    remove_sidecar_strict(&restored_stamp_path(&backups_root, &spec.label))?;
     sync_dir(&backups_root)?;
     sync_dir(&spec.root)?;
 
@@ -1330,20 +1402,19 @@ fn live_db_matches_snapshot(
     Ok(live_norm_sha == backup_norm_sha)
 }
 
+/// Move the old snapshot to `<label>-<n>` with its manifest unchanged: the reader accepts
+/// `<label>` inside a numbered folder, and rewriting would apply the current writer's rules to
+/// a manifest an older build wrote.
 fn archive_stale_backup(
     backups_root: &Path,
     backup_dir: &Path,
     label: &str,
-    mut manifest: BackupManifest,
 ) -> Result<(), PreUpgradeError> {
     for n in 1u64.. {
-        let archived_label = format!("{label}-{n}");
-        let archived_dir = backups_root.join(&archived_label);
+        let archived_dir = backups_root.join(format!("{label}-{n}"));
         match fs::symlink_metadata(&archived_dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 fs::rename(backup_dir, &archived_dir)?;
-                manifest.name = archived_label;
-                write_manifest(&archived_dir, &manifest)?;
                 sync_dir(backups_root)?;
                 return Ok(());
             }
@@ -1448,10 +1519,33 @@ fn inspect_source_sqlite_version(
     Ok((false, None))
 }
 
+/// True when the spec's primary database has at least one table. Called only once
+/// [`inspect_source_sqlite_version`] found it as a regular file.
+fn source_db_has_tables(spec: &BackupSpec) -> Result<bool, PreUpgradeError> {
+    let Some(rel) = spec.entries.iter().find_map(|kind| match kind {
+        EntryKind::SqliteFile(rel) => Some(rel),
+        _ => None,
+    }) else {
+        return Ok(false);
+    };
+    let conn = Connection::open_with_flags(spec.root.join(rel), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    let tables: i64 = conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table'",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(tables > 0)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct RestoreInProgressMarker {
     backup_name: String,
     manifest_sha256: String,
+    /// The manifest files this restore leaves live. A retry must keep the same ones, or a file
+    /// the first attempt already wrote (such as `.fernet_key`) would stay behind unreported.
+    #[serde(default)]
+    kept_live: Vec<String>,
 }
 
 /// Restore `<root>/backups/<backup_name>` back into `<root>`.
@@ -1459,7 +1553,7 @@ struct RestoreInProgressMarker {
 /// Uses tmp -> fsync -> remove SQLite sidecars -> rename -> fsync dir so a copy failure
 /// never deletes the live WAL or corrupts live files (M2, M3).
 pub fn restore_backup(root: &Path, backup_name: &str) -> Result<BackupManifest, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, &[], None).map(|r| r.manifest)
+    restore_backup_inner(root, backup_name, &[], false, None).map(|r| r.manifest)
 }
 
 /// Restore like [`restore_backup`], but leave each manifest file named in `keep_live` (and
@@ -1469,7 +1563,17 @@ pub fn restore_backup_keeping_live(
     backup_name: &str,
     keep_live: &[&str],
 ) -> Result<RestoreReport, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, keep_live, None)
+    restore_backup_inner(root, backup_name, keep_live, false, None)
+}
+
+/// Restore a worker backup like [`restore_backup`]. It also marks the snapshot as restored, so
+/// the worker's next start takes a fresh snapshot instead of trusting this one: the worker has
+/// no schema version that would tell a new upgrade attempt from a restart.
+pub fn restore_worker_backup(
+    root: &Path,
+    backup_name: &str,
+) -> Result<RestoreReport, PreUpgradeError> {
+    restore_backup_inner(root, backup_name, &[], true, None)
 }
 
 /// Fault-injection test entry point for restore (`fault-injection` feature only).
@@ -1479,13 +1583,14 @@ pub fn restore_backup_with_fault(
     backup_name: &str,
     fault: Option<BackupFault>,
 ) -> Result<BackupManifest, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, &[], fault).map(|r| r.manifest)
+    restore_backup_inner(root, backup_name, &[], false, fault).map(|r| r.manifest)
 }
 
 fn restore_backup_inner(
     root: &Path,
     backup_name: &str,
     keep_live: &[&str],
+    stamp_restored: bool,
     #[cfg(feature = "fault-injection")] fault: Option<BackupFault>,
     #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
 ) -> Result<RestoreReport, PreUpgradeError> {
@@ -1502,8 +1607,39 @@ fn restore_backup_inner(
     let manifest_path = backup_dir.join(MANIFEST_FILENAME);
     let (manifest_sha256, _) = sha256_file(&manifest_path)?;
 
+    // A sidecar is never restored as an ordinary file: it would land next to a database it
+    // was not captured with. Writers never list one; refuse a manifest that does.
+    if let Some(sidecar) = manifest.files.keys().find(|k| is_known_sqlite_sidecar(k)) {
+        return Err(PreUpgradeError::CorruptBackup(format!(
+            "backup lists the database sidecar '{sidecar}' as a file; restore never writes a sidecar"
+        )));
+    }
+
+    // The live record is the only hold on a half-written Docker volume, and a `/data` restore
+    // never rolls volumes back: it is always kept, whether or not the snapshot has one. Fail
+    // closed when it cannot be kept as a plain file.
+    match fs::symlink_metadata(root.join(WORKER_RESTORE_RECORD_FILENAME)) {
+        Ok(m) if !is_symlink_or_reparse(&m) && m.is_file() => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Ok(_) | Err(_) => {
+            return Err(PreUpgradeError::CorruptBackup(format!(
+                "the live {WORKER_RESTORE_RECORD_FILENAME} is not a readable regular file, so restore cannot keep the worker's holds on unfinished volume restores; make it a regular file (or remove it only after every service it lists is cleaned up) and retry"
+            )));
+        }
+    }
+
+    // The manifest files left live: the worker's records of Docker state, and what the caller
+    // asked to keep. Neither is ever written from the snapshot.
+    let kept_live: Vec<String> = manifest
+        .files
+        .keys()
+        .filter(|k| is_live_docker_record(k) || keep_live.iter().any(|w| k.eq_ignore_ascii_case(w)))
+        .cloned()
+        .collect();
+
     // A10: If an earlier restore left `.restore-in-progress`, refuse any different backup
-    // label or manifest generation so we never clear an interrupted restore's marker.
+    // label, manifest generation, or set of kept files, so we never clear an interrupted
+    // restore's marker and never leave a file the first attempt wrote but this one would skip.
     let marker_path = root.join(RESTORE_IN_PROGRESS_FILENAME);
     match fs::symlink_metadata(&marker_path) {
         Ok(meta) => {
@@ -1512,7 +1648,9 @@ fn restore_backup_inner(
             }
             let raw = fs::read(&marker_path)?;
             let matches = serde_json::from_slice::<RestoreInProgressMarker>(&raw).is_ok_and(|m| {
-                m.backup_name == backup_name && m.manifest_sha256 == manifest_sha256
+                m.backup_name == backup_name
+                    && m.manifest_sha256 == manifest_sha256
+                    && m.kept_live == kept_live
             });
             if !matches {
                 return Err(PreUpgradeError::RestoreInProgress(marker_path));
@@ -1530,27 +1668,8 @@ fn restore_backup_inner(
     let mut created_ancestor_dirs = BTreeSet::new();
     let mut targets: Vec<(String, PathBuf, PathBuf, Option<FileIdentity>, bool)> =
         Vec::with_capacity(manifest.files.len());
-    let mut kept_live = Vec::new();
     for rel_key in manifest.files.keys() {
-        if rel_key.eq_ignore_ascii_case(WORKER_RESTORE_RECORD_FILENAME) {
-            // The live record is the only hold on a half-written Docker volume, and a `/data`
-            // restore never rolls volumes back: keep it. Fail closed when it cannot be kept
-            // as a plain file.
-            let live = root.join(rel_key);
-            match fs::symlink_metadata(&live) {
-                Ok(m) if !is_symlink_or_reparse(&m) && m.is_file() => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Ok(_) | Err(_) => {
-                    return Err(PreUpgradeError::CorruptBackup(format!(
-                        "the live {WORKER_RESTORE_RECORD_FILENAME} is not a readable regular file, so restore cannot keep the worker's holds on unfinished volume restores; make it a regular file (or remove it only after every service it lists is cleaned up) and retry"
-                    )));
-                }
-            }
-            kept_live.push(rel_key.clone());
-            continue;
-        }
-        if keep_live.iter().any(|k| rel_key.eq_ignore_ascii_case(k)) {
-            kept_live.push(rel_key.clone());
+        if kept_live.contains(rel_key) {
             continue;
         }
         let src = validate_existing_file_under(&backup_dir, rel_key)?;
@@ -1631,8 +1750,18 @@ fn restore_backup_inner(
     let marker_payload = serde_json::to_vec(&RestoreInProgressMarker {
         backup_name: backup_name.to_owned(),
         manifest_sha256,
+        kept_live: kept_live.clone(),
     })?;
     atomic_write_synced(&marker_path, &marker_payload, 0o600)?;
+    // From here the live data may differ from what ran before, so the worker's next start takes
+    // a fresh snapshot instead of trusting this one.
+    if stamp_restored {
+        atomic_write_synced(
+            &restored_stamp_path(&root.join("backups"), backup_name),
+            b"",
+            0o600,
+        )?;
+    }
 
     // N1 + N3: Remove SQLite sidecars (-wal, -shm, -journal) strictly (any error except NotFound
     // is fatal BEFORE renaming!), then fsync their parent dirs before the renames.
@@ -1903,7 +2032,9 @@ fn collect_folder(
         }
         let raw_name = item.file_name();
         if let Some(name) = raw_name.to_str() {
-            if name.ends_with(RESTORE_TMP_SUFFIX) {
+            // A database's sidecars are never payload: each known database is copied through
+            // SQLite, which reads its WAL, and restore removes the live sidecars.
+            if name.ends_with(RESTORE_TMP_SUFFIX) || is_known_sqlite_sidecar(name) {
                 continue;
             }
             let name_lower = name.to_ascii_lowercase();
@@ -2855,5 +2986,346 @@ mod tests {
         fs::write(dir.path().join(".node-accounts.db-wal"), b"stale wal").unwrap();
         restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
         assert!(!dir.path().join(".node-accounts.db-wal").exists());
+    }
+
+    fn worker_snapshot(dir: &Path) {
+        let spec = BackupSpec::worker(dir, PRE_4_0_BACKUP_NAME);
+        let lock = MigrateLock::try_acquire(dir).unwrap();
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+    }
+
+    /// CodeRabbit (#1451, round 2 architecture Major): the LAN-fence guard's stop and
+    /// failed-deploy records, and the per-container identity records, govern containers a
+    /// `/data` restore never rolls back. Restore keeps the live copies: a later stop survives,
+    /// and a mark that a start or redeploy cleared does not come back from the snapshot.
+    #[test]
+    fn cr_worker_restore_keeps_live_fence_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join(".fence_gated_stopped"), b"node-a\n").unwrap();
+        fs::write(root.join(".fence_gated_failed"), b"node-x\n").unwrap();
+        fs::create_dir(root.join(".fence_gated_identity")).unwrap();
+        fs::write(root.join(".fence_gated_identity/node-a"), b"id-old").unwrap();
+        fs::write(root.join("settings.json"), b"old").unwrap();
+        worker_snapshot(root);
+
+        // After the snapshot: the owner stopped node-b, a redeploy cleared node-x's mark, and
+        // node-a now runs on a new identity.
+        fs::write(root.join(".fence_gated_stopped"), b"node-a\nnode-b\n").unwrap();
+        fs::remove_file(root.join(".fence_gated_failed")).unwrap();
+        fs::write(root.join(".fence_gated_identity/node-a"), b"id-new").unwrap();
+        fs::write(root.join("settings.json"), b"new").unwrap();
+
+        let report = restore_backup_keeping_live(root, PRE_4_0_BACKUP_NAME, &[]).unwrap();
+        assert_eq!(fs::read(root.join("settings.json")).unwrap(), b"old");
+        assert_eq!(
+            fs::read(root.join(".fence_gated_stopped")).unwrap(),
+            b"node-a\nnode-b\n",
+            "a later stop must survive"
+        );
+        assert!(
+            !root.join(".fence_gated_failed").exists(),
+            "a cleared failed-deploy mark must not come back"
+        );
+        assert_eq!(
+            fs::read(root.join(".fence_gated_identity/node-a")).unwrap(),
+            b"id-new"
+        );
+        for key in [
+            ".fence_gated_failed",
+            ".fence_gated_identity/node-a",
+            ".fence_gated_stopped",
+        ] {
+            assert!(report.kept_live.contains(&key.to_owned()), "{key}");
+        }
+    }
+
+    /// CodeRabbit (#1451, round 2 architecture Major): the proxy copy-move and tunnel-promotion
+    /// journals record Docker operations a `/data` restore never rewinds. A later pending move
+    /// (its record is its only trace) survives, and a stale promotion is not revived.
+    #[test]
+    fn cr_worker_restore_keeps_live_proxy_journals() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join(".proxied_moves"), b"move-1\n").unwrap();
+        fs::write(root.join(".proxied_tunnel_promotions"), b"promo-1 id-1\n").unwrap();
+        fs::write(root.join(".worker_id"), b"client-1").unwrap();
+        worker_snapshot(root);
+
+        fs::write(root.join(".proxied_moves"), b"move-1\nmove-2\n").unwrap();
+        fs::remove_file(root.join(".proxied_tunnel_promotions")).unwrap();
+        fs::write(root.join(".worker_id"), b"client-2").unwrap();
+
+        restore_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+        assert_eq!(fs::read(root.join(".worker_id")).unwrap(), b"client-1");
+        assert_eq!(
+            fs::read(root.join(".proxied_moves")).unwrap(),
+            b"move-1\nmove-2\n",
+            "a later pending move must survive"
+        );
+        assert!(
+            !root.join(".proxied_tunnel_promotions").exists(),
+            "a stale promotion record must not be revived"
+        );
+    }
+
+    /// CodeRabbit (#1451, round 2 architecture Minor): once a worker snapshot was restored,
+    /// what ran after the rollback can write a newer worker key. The next start archives the
+    /// old snapshot and takes a fresh one, so a later restore cannot bring the old key back.
+    #[test]
+    fn cr_worker_takes_a_fresh_snapshot_after_a_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join(".worker_key"), b"key-1").unwrap();
+        worker_snapshot(root);
+        let spec = BackupSpec::worker(root, PRE_4_0_BACKUP_NAME);
+        // Control: a restart without a restore reuses the snapshot.
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            assert_eq!(
+                create_pre_upgrade_backup(&spec, &lock).unwrap(),
+                BackupOutcome::AlreadyExists
+            );
+        }
+
+        restore_worker_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+        // The rolled-back 3.x worker re-enrolled and saved a new key.
+        fs::write(root.join(".worker_key"), b"key-2").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            assert!(matches!(
+                create_pre_upgrade_backup(&spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+            assert_eq!(
+                create_pre_upgrade_backup(&spec, &lock).unwrap(),
+                BackupOutcome::AlreadyExists,
+                "the fresh snapshot is reused until it is restored"
+            );
+        }
+        let backups = root.join("backups");
+        assert_eq!(
+            fs::read(backups.join(PRE_4_0_BACKUP_NAME).join(".worker_key")).unwrap(),
+            b"key-2"
+        );
+        assert_eq!(
+            fs::read(backups.join("pre-4.0.0-1").join(".worker_key")).unwrap(),
+            b"key-1"
+        );
+        restore_worker_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+        assert_eq!(fs::read(root.join(".worker_key")).unwrap(), b"key-2");
+    }
+
+    fn empty_manifest() -> BackupManifest {
+        BackupManifest {
+            version: BACKUP_MANIFEST_VERSION,
+            name: PRE_4_0_BACKUP_NAME.to_owned(),
+            source_app_version: None,
+            files: BTreeMap::new(),
+            sqlite_files: Vec::new(),
+            source_db_present: false,
+            source_user_version: None,
+            source_db_sha256: None,
+        }
+    }
+
+    /// CodeRabbit (#1451, pre_upgrade.rs:1121): a first start that stopped after creating
+    /// `cashpilot.db` and before its schema committed left a blank database next to an empty
+    /// snapshot. The retry passes; a database with tables still refuses.
+    #[test]
+    fn cr_retry_after_interrupted_first_start_passes_on_a_blank_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let backup_dir = root.join("backups").join(PRE_4_0_BACKUP_NAME);
+        fs::create_dir_all(&backup_dir).unwrap();
+        write_manifest(&backup_dir, &empty_manifest()).unwrap();
+        {
+            let c = Connection::open(root.join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "journal_mode", "WAL").unwrap();
+        }
+        assert!(root.join("cashpilot.db").exists());
+        let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+        let lock = MigrateLock::try_acquire(root).unwrap();
+        assert_eq!(
+            create_pre_upgrade_backup(&spec, &lock).unwrap(),
+            BackupOutcome::AlreadyExists
+        );
+
+        // Control: once the database holds a table, the empty snapshot cannot protect it.
+        Connection::open(root.join("cashpilot.db"))
+            .unwrap()
+            .execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+            .unwrap();
+        let err = create_pre_upgrade_backup(&spec, &lock).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains("delete the empty")),
+            "got {err:?}"
+        );
+    }
+
+    /// CodeRabbit (#1451, pre_upgrade.rs:1199): a secondary database's sidecars are never
+    /// payload. The backup takes its committed WAL frames through SQLite instead, and restore
+    /// refuses a manifest that lists a sidecar.
+    #[test]
+    fn cr_secondary_database_sidecars_are_never_payload() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        {
+            let c = Connection::open(root.join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+        }
+        // A second known database with a committed row still only in its WAL.
+        let holder = Connection::open(root.join(".node-accounts.db")).unwrap();
+        holder.pragma_update(None, "journal_mode", "WAL").unwrap();
+        holder
+            .execute_batch(
+                "PRAGMA wal_autocheckpoint = 0;
+                 CREATE TABLE accounts (slug TEXT, account_id TEXT);
+                 INSERT INTO accounts VALUES ('s', 'a-1');",
+            )
+            .unwrap();
+        assert!(root.join(".node-accounts.db-wal").exists());
+
+        let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            create_pre_upgrade_backup(&spec, &lock).unwrap();
+        }
+        drop(holder);
+        let backup_dir = root.join("backups").join(PRE_4_0_BACKUP_NAME);
+        let manifest = read_manifest(&backup_dir, PRE_4_0_BACKUP_NAME).unwrap();
+        let sidecars: Vec<&String> = manifest
+            .files
+            .keys()
+            .filter(|k| is_known_sqlite_sidecar(k))
+            .collect();
+        assert!(
+            sidecars.is_empty(),
+            "sidecars stored as payload: {sidecars:?}"
+        );
+        let rows: i64 = Connection::open(backup_dir.join(".node-accounts.db"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM accounts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "the copy must hold the row committed to the WAL");
+
+        // Restore refuses a manifest that lists a sidecar, before touching anything.
+        let mut bad = manifest.clone();
+        fs::write(backup_dir.join("cashpilot.db-wal"), b"wal").unwrap();
+        bad.files.insert(
+            "cashpilot.db-wal".to_owned(),
+            sha256_file(&backup_dir.join("cashpilot.db-wal")).unwrap().0,
+        );
+        write_manifest(&backup_dir, &bad).unwrap();
+        fs::write(root.join("cashpilot.db-wal"), b"live").unwrap();
+        let err = restore_backup(root, PRE_4_0_BACKUP_NAME).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains("sidecar")),
+            "got {err:?}"
+        );
+        assert_eq!(fs::read(root.join("cashpilot.db-wal")).unwrap(), b"live");
+    }
+
+    /// CodeRabbit (#1451, pre_upgrade.rs:1346): an older manifest that the reader accepts but
+    /// the current writer would refuse is archived as it is, and the fresh snapshot follows.
+    #[test]
+    fn cr_archive_keeps_a_legacy_manifest_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        {
+            let c = Connection::open(root.join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+            c.execute_batch(
+                "CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);
+                 INSERT INTO config VALUES ('k', 'orig');",
+            )
+            .unwrap();
+        }
+        fs::write(root.join(".node-accounts.db"), b"stray").unwrap();
+        let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+        let lock = MigrateLock::try_acquire(root).unwrap();
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+        let backup_dir = root.join("backups").join(PRE_4_0_BACKUP_NAME);
+        let mut legacy = read_manifest(&backup_dir, PRE_4_0_BACKUP_NAME).unwrap();
+        legacy.sqlite_files.retain(|k| k != ".node-accounts.db");
+        let legacy_json = serde_json::to_vec_pretty(&legacy).unwrap();
+        fs::write(backup_dir.join(MANIFEST_FILENAME), &legacy_json).unwrap();
+        read_manifest(&backup_dir, PRE_4_0_BACKUP_NAME).unwrap();
+
+        Connection::open(root.join("cashpilot.db"))
+            .unwrap()
+            .execute("INSERT INTO config VALUES ('new', 'row')", [])
+            .unwrap();
+        assert!(matches!(
+            create_pre_upgrade_backup(&spec, &lock).unwrap(),
+            BackupOutcome::Created { .. }
+        ));
+        let archived = root.join("backups").join("pre-4.0.0-1");
+        assert_eq!(
+            fs::read(archived.join(MANIFEST_FILENAME)).unwrap(),
+            legacy_json
+        );
+        verify_backup_readonly(root, "pre-4.0.0-1", true).unwrap();
+    }
+
+    /// CodeRabbit (#1451, pre_upgrade.rs:1516, security): a first attempt that wrote
+    /// `.fernet_key` and then failed leaves a marker; a retry that would now keep the key live
+    /// would leave that copy behind while reporting it skipped. The retry must use the same
+    /// set of kept files; the unchanged plan resumes.
+    #[test]
+    fn cr_restore_retry_must_keep_the_same_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join(".fernet_key"), b"snapshot-key").unwrap();
+        fs::write(root.join("a.txt"), b"old").unwrap();
+        worker_snapshot(root);
+        let backup_dir = root.join("backups").join(PRE_4_0_BACKUP_NAME);
+        let (manifest_sha256, _) = sha256_file(&backup_dir.join(MANIFEST_FILENAME)).unwrap();
+
+        // The first attempt kept nothing, wrote the key and stopped before finishing.
+        let marker = RestoreInProgressMarker {
+            backup_name: PRE_4_0_BACKUP_NAME.to_owned(),
+            manifest_sha256,
+            kept_live: Vec::new(),
+        };
+        let marker_path = root.join(RESTORE_IN_PROGRESS_FILENAME);
+        fs::write(&marker_path, serde_json::to_vec(&marker).unwrap()).unwrap();
+        fs::write(root.join("a.txt"), b"new").unwrap();
+
+        let err =
+            restore_backup_keeping_live(root, PRE_4_0_BACKUP_NAME, &[".fernet_key"]).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::RestoreInProgress(_)),
+            "got {err:?}"
+        );
+        assert!(marker_path.exists(), "the marker must stay");
+        assert_eq!(fs::read(root.join("a.txt")).unwrap(), b"new");
+
+        // The unchanged plan resumes and clears the marker.
+        restore_backup_keeping_live(root, PRE_4_0_BACKUP_NAME, &[]).unwrap();
+        assert!(!marker_path.exists());
+        assert_eq!(fs::read(root.join("a.txt")).unwrap(), b"old");
+    }
+
+    /// CodeRabbit (#1451, pre_upgrade.rs:1539): the live `.restore_unfinished` is checked even
+    /// when the snapshot has none, so a live path restore cannot keep refuses the restore.
+    #[test]
+    fn cr_live_worker_hold_is_checked_without_a_snapshot_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("settings.json"), b"old").unwrap();
+        worker_snapshot(root);
+        fs::write(root.join("settings.json"), b"new").unwrap();
+        fs::create_dir(root.join(WORKER_RESTORE_RECORD_FILENAME)).unwrap();
+        let err = restore_backup(root, PRE_4_0_BACKUP_NAME).unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(WORKER_RESTORE_RECORD_FILENAME)),
+            "got {err:?}"
+        );
+        assert_eq!(fs::read(root.join("settings.json")).unwrap(), b"new");
+        // Control: a regular live hold, or none, restores.
+        fs::remove_dir(root.join(WORKER_RESTORE_RECORD_FILENAME)).unwrap();
+        restore_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+        assert_eq!(fs::read(root.join("settings.json")).unwrap(), b"old");
     }
 }
