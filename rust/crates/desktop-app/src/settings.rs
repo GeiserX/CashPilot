@@ -934,7 +934,9 @@ pub fn build_env_settings(
             help: i18n::t(locale, "go.app.settings.tunnelImage.help", &[]),
         },
         // Collector override keys are write-only in the settings bridge: never serialize
-        // persisted values back to the renderer.
+        // persisted values back to the renderer. Blank/omitted values on save keep the
+        // stored key; clearing requires `clearEarnfmSupabaseAnonKey=true` or
+        // `clearRepocketFirebaseKey=true`.
         EnvSetting {
             key: "earnfmSupabaseAnonKey".to_owned(),
             label: i18n::t(locale, "go.app.settings.earnfmSupabaseAnonKey.label", &[]),
@@ -1129,21 +1131,31 @@ pub fn apply_settings(
             Some(trimmed.to_owned())
         };
     }
-    if let Some(raw) = values.get("earnfmSupabaseAnonKey") {
-        let trimmed = raw.trim();
-        next.collector_keys.earnfm_supabase_anon_key = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_owned())
-        };
+    // Collector override keys are write-only: `build_env_settings` blanks their rows so
+    // persisted keys never reach the renderer. A blank or omitted value therefore keeps
+    // the stored key; clearing requires an explicit `clearEarnfmSupabaseAnonKey=true`
+    // or `clearRepocketFirebaseKey=true` flag.
+    if values
+        .get("clearEarnfmSupabaseAnonKey")
+        .is_some_and(|raw| raw.trim().eq_ignore_ascii_case("true"))
+    {
+        next.collector_keys.earnfm_supabase_anon_key = None;
     }
-    if let Some(raw) = values.get("repocketFirebaseKey") {
-        let trimmed = raw.trim();
-        next.collector_keys.repocket_firebase_key = if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_owned())
-        };
+    if let Some(raw) = values.get("earnfmSupabaseAnonKey").map(|s| s.trim())
+        && !raw.is_empty()
+    {
+        next.collector_keys.earnfm_supabase_anon_key = Some(raw.to_owned());
+    }
+    if values
+        .get("clearRepocketFirebaseKey")
+        .is_some_and(|raw| raw.trim().eq_ignore_ascii_case("true"))
+    {
+        next.collector_keys.repocket_firebase_key = None;
+    }
+    if let Some(raw) = values.get("repocketFirebaseKey").map(|s| s.trim())
+        && !raw.is_empty()
+    {
+        next.collector_keys.repocket_firebase_key = Some(raw.to_owned());
     }
 
     let outcome = SaveSettingsOutcome {
