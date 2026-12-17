@@ -183,7 +183,7 @@ fn restore_backup_reports_the_true_restore_record_state() {
     fs::write(backup_dir.join(".restore_unfinished"), b"hello-v3").unwrap();
     let record_sha = "0005f12a6ca8277ba63364ad9a8a21e43bedea6f209373e27b662fcb7a93b11a";
     let manifest = format!(
-        r#"{{"version":1,"name":"pre-4.0.0","files":{{".restore_unfinished":"{record_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{".restore_unfinished":"{record_sha}"}},"sqlite_files":[],"source_db_present":false,"role":"worker"}}"#
     );
     fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
     let restore = || {
@@ -234,7 +234,7 @@ fn restore_backup_keeps_docker_records_and_marks_the_snapshot_restored() {
     fs::write(backup_dir.join(".fence_gated_stopped"), b"hello-v3").unwrap();
     let record_sha = "0005f12a6ca8277ba63364ad9a8a21e43bedea6f209373e27b662fcb7a93b11a";
     let manifest = format!(
-        r#"{{"version":1,"name":"pre-4.0.0","files":{{".fence_gated_stopped":"{record_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{".fence_gated_stopped":"{record_sha}"}},"sqlite_files":[],"source_db_present":false,"role":"worker"}}"#
     );
     fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
     fs::write(data_dir.join(".fence_gated_stopped"), b"node-b\n").unwrap();

@@ -179,7 +179,7 @@ fn restore_backup_skips_fernet_key_when_key_file_is_external() {
         let empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
         let key_name = ".fernet_key";
         let manifest = format!(
-            r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{note_sha}","{key_name}":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+            r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{note_sha}","{key_name}":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false,"role":"server"}}"#
         );
         std::fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
         data_dir
@@ -260,7 +260,7 @@ fn restore_backup_keeps_an_environment_only_key_out_of_the_data_dir() {
         let empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
         let key_name = ".fernet_key";
         let manifest = format!(
-            r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{note_sha}","{key_name}":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+            r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{note_sha}","{key_name}":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false,"role":"server"}}"#
         );
         std::fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
         data_dir

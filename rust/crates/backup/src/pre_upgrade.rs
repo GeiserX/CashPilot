@@ -461,6 +461,11 @@ pub enum PreUpgradeError {
     },
     MissingBackup(String),
     CorruptBackup(String),
+    /// Snapshot belongs to a different service role or records no role; refused fail-closed.
+    WrongRole(String),
+    /// Conversion retry after schema 23 switched backup scope (`data-dir` <-> `database-only`);
+    /// refused so the original pre-23 rollback snapshot stays at `spec.label`.
+    ScopeSwitchRefused(String),
     InvalidBackupName(String),
     Interrupted,
     Io(io::Error),
@@ -487,6 +492,10 @@ impl fmt::Debug for PreUpgradeError {
                 .finish(),
             Self::MissingBackup(name) => f.debug_tuple("MissingBackup").field(name).finish(),
             Self::CorruptBackup(reason) => f.debug_tuple("CorruptBackup").field(reason).finish(),
+            Self::WrongRole(reason) => f.debug_tuple("WrongRole").field(reason).finish(),
+            Self::ScopeSwitchRefused(reason) => {
+                f.debug_tuple("ScopeSwitchRefused").field(reason).finish()
+            }
             Self::InvalidBackupName(name) => {
                 f.debug_tuple("InvalidBackupName").field(name).finish()
             }
@@ -523,6 +532,10 @@ impl fmt::Display for PreUpgradeError {
                 write!(f, "backup '{name}' does not exist or is incomplete")
             }
             Self::CorruptBackup(reason) => write!(f, "backup integrity check failed: {reason}"),
+            Self::WrongRole(reason) => write!(f, "backup role mismatch: {reason}"),
+            Self::ScopeSwitchRefused(reason) => {
+                write!(f, "backup scope switch refused: {reason}")
+            }
             Self::InvalidBackupName(name) => write!(f, "invalid backup name '{name}'"),
             Self::Interrupted => f.write_str("backup or restore interrupted"),
             Self::Io(e) => write!(f, "I/O error: {e}"),
@@ -1338,7 +1351,15 @@ pub fn create_pre_upgrade_backup(
     spec: &BackupSpec,
     lock: &MigrateLock,
 ) -> Result<BackupOutcome, PreUpgradeError> {
-    create_pre_upgrade_backup_inner(spec, lock, None, None)
+    create_pre_upgrade_backup_inner(
+        spec,
+        lock,
+        None,
+        None,
+        SQLITE_BACKUP_CONTENTION_TIMEOUT,
+        #[cfg(test)]
+        None,
+    )
 }
 
 /// Fault-injection test entry point (`fault-injection` feature only).
@@ -1349,7 +1370,15 @@ pub fn create_pre_upgrade_backup_with_hooks(
     fault: Option<BackupFault>,
     available_space_override: Option<u64>,
 ) -> Result<BackupOutcome, PreUpgradeError> {
-    create_pre_upgrade_backup_inner(spec, lock, fault, available_space_override)
+    create_pre_upgrade_backup_inner(
+        spec,
+        lock,
+        fault,
+        available_space_override,
+        SQLITE_BACKUP_CONTENTION_TIMEOUT,
+        #[cfg(test)]
+        None,
+    )
 }
 
 fn validate_backup_name(name: &str) -> Result<(), PreUpgradeError> {
@@ -1365,12 +1394,27 @@ fn validate_backup_name(name: &str) -> Result<(), PreUpgradeError> {
     Ok(())
 }
 
+fn check_free_space_at(
+    path: &Path,
+    required: u64,
+    available_space_override: Option<u64>,
+    #[cfg(test)] observed_space_probe: Option<&mut PathBuf>,
+) -> Result<(), PreUpgradeError> {
+    #[cfg(test)]
+    if let Some(slot) = observed_space_probe {
+        *slot = path.to_path_buf();
+    }
+    check_free_space(path, required, available_space_override)
+}
+
 fn create_pre_upgrade_backup_inner(
     spec: &BackupSpec,
     lock: &MigrateLock,
     #[cfg(feature = "fault-injection")] fault: Option<BackupFault>,
     #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
     available_space_override: Option<u64>,
+    sqlite_contention_timeout: Duration,
+    #[cfg(test)] observed_space_probe: Option<&mut PathBuf>,
 ) -> Result<BackupOutcome, PreUpgradeError> {
     validate_backup_name(&spec.label)?;
     let canonical_root = resolve_data_root(&spec.root)?;
@@ -1483,11 +1527,24 @@ fn create_pre_upgrade_backup_inner(
         // scope.
         if !manifest_matches_scope(spec, &existing_manifest) {
             if is_pre_upgrade_conversion_retry {
-                return Err(PreUpgradeError::CorruptBackup(format!(
-                    "cannot switch backup scope to '{}' while retrying a partial upgrade: existing backups/{} holds the verified pre-upgrade (schema v{}) rollback snapshot; retry in the original upgrade mode or restore '{}' first",
-                    spec.scope().as_str(),
+                let existing_scope = existing_manifest.scope.unwrap_or(match spec.scope() {
+                    BackupScope::DataDir => BackupScope::DatabaseOnly,
+                    BackupScope::DatabaseOnly => BackupScope::DataDir,
+                });
+                let retry_hint = match existing_scope {
+                    BackupScope::DataDir => {
+                        "normal server startup or 'cashpilot-store-server compat upgrade --data-dir <dir>'"
+                    }
+                    BackupScope::DatabaseOnly => {
+                        "'cashpilot-store-server upgrade --database <path>'"
+                    }
+                };
+                return Err(PreUpgradeError::ScopeSwitchRefused(format!(
+                    "existing backups/{} holds the verified pre-upgrade (schema v{}) '{}' rollback snapshot; cannot switch to '{}' while retrying a partial upgrade — retry with {retry_hint}, or restore '{}' first",
                     spec.label,
                     existing_manifest.source_user_version.unwrap_or_default(),
+                    existing_scope.as_str(),
+                    spec.scope().as_str(),
                     spec.label
                 )));
             }
@@ -1518,7 +1575,13 @@ fn create_pre_upgrade_backup_inner(
     // Preflight free-space check on the filesystem where the backup will be written (§5.1 item 2).
     let required = estimate_backup_bytes(spec)?;
     let space_probe = free_space_probe_path(&backup_dir, &backups_root, &spec.root);
-    check_free_space(space_probe, required, available_space_override)?;
+    check_free_space_at(
+        space_probe,
+        required,
+        available_space_override,
+        #[cfg(test)]
+        observed_space_probe,
+    )?;
 
     if archive_stale {
         archive_stale_backup(&backups_root, &backup_dir, &spec.label)?;
@@ -1567,7 +1630,11 @@ fn create_pre_upgrade_backup_inner(
                 source_db_sha256 = checkpoint_and_hash_sqlite(&entry.abs_path)?
                     .map(|(live_raw_sha, _)| live_raw_sha);
             }
-            sqlite_backup_file_synced(&entry.abs_path, &dest)?;
+            sqlite_backup_file_synced_with_timeout(
+                &entry.abs_path,
+                &dest,
+                sqlite_contention_timeout,
+            )?;
             sqlite_files.push(entry.rel_key.clone());
         } else if is_known_sqlite_name(&entry.rel_key) {
             // A second file with a known database name, found by a folder walk. The walk
@@ -1576,7 +1643,11 @@ fn create_pre_upgrade_backup_inner(
             // read as a database, because its header is not SQLite's, is copied as it is. Any
             // other failure (an unreadable WAL, I/O, corruption) stops the backup: a plain copy
             // would drop the committed rows in the WAL and still verify.
-            if let Err(err) = sqlite_backup_file_synced(&entry.abs_path, &dest) {
+            if let Err(err) = sqlite_backup_file_synced_with_timeout(
+                &entry.abs_path,
+                &dest,
+                sqlite_contention_timeout,
+            ) {
                 let _ = fs::remove_file(&dest);
                 if has_sqlite_header(&entry.abs_path)? {
                     return Err(err);
@@ -2020,51 +2091,23 @@ fn free_space_probe_path<'a>(
     }
 }
 
-/// Verify that `manifest` belongs to `expected` service role before any restore mutation.
-/// Recorded `manifest.role` is authoritative; legacy manifests without `role` must prove their
-/// role unambiguously from their contents, failing closed otherwise.
+/// Verify that `manifest` records `expected` service role before any restore mutation.
+/// Every role-less manifest is refused fail-closed.
 fn verify_manifest_role(
     manifest: &BackupManifest,
     expected: BackupRole,
 ) -> Result<(), PreUpgradeError> {
-    if let Some(recorded) = manifest.role {
-        if recorded == expected {
-            return Ok(());
-        }
-        return Err(PreUpgradeError::CorruptBackup(format!(
-            "backup '{}' belongs to '{}' and cannot be restored by '{}'; run the matching binary",
+    match manifest.role {
+        Some(recorded) if recorded == expected => Ok(()),
+        Some(recorded) => Err(PreUpgradeError::WrongRole(format!(
+            "backup '{}' belongs to '{}' and cannot be restored by '{}'; run the matching cashpilot-{} binary",
             manifest.name,
             recorded.as_str(),
-            expected.as_str()
-        )));
-    }
-    let has_server_marker = manifest.source_user_version.is_some()
-        || manifest.files.keys().any(|k| {
-            k.eq_ignore_ascii_case("cashpilot.db") || k.eq_ignore_ascii_case(".fernet_key")
-        });
-    let has_worker_marker = manifest.files.keys().any(|k| {
-        WORKER_IDENTITY_FILENAMES
-            .iter()
-            .any(|w| k.eq_ignore_ascii_case(w))
-            || is_live_docker_record(k)
-    });
-    let inferred = if has_server_marker && !has_worker_marker {
-        Some(BackupRole::Server)
-    } else if has_worker_marker && !has_server_marker && manifest.source_user_version.is_none() {
-        Some(BackupRole::Worker)
-    } else {
-        None
-    };
-    match inferred {
-        Some(role) if role == expected => Ok(()),
-        Some(other) => Err(PreUpgradeError::CorruptBackup(format!(
-            "backup '{}' belongs to '{}' and cannot be restored by '{}'; run the matching binary",
-            manifest.name,
-            other.as_str(),
-            expected.as_str()
+            expected.as_str(),
+            recorded.as_str()
         ))),
-        None => Err(PreUpgradeError::CorruptBackup(format!(
-            "backup '{}' does not record a service role and its role cannot be proven; refusing to restore as '{}'",
+        None => Err(PreUpgradeError::WrongRole(format!(
+            "backup '{}' does not record a service role and cannot be restored by '{}'; refusing fail-closed",
             manifest.name,
             expected.as_str()
         ))),
@@ -2834,14 +2877,10 @@ fn collect_folder(
     Ok(())
 }
 
-/// Maximum time `sqlite_backup_file_synced` waits on `SQLITE_BUSY` / `SQLITE_LOCKED`
-/// contention before failing closed without publishing a manifest (bounds startup wait while
-/// holding `.migrate.lock`).
+/// Maximum time `sqlite_backup_file_synced_with_timeout` waits on `SQLITE_BUSY` /
+/// `SQLITE_LOCKED` contention before failing closed without publishing a manifest (bounds
+/// startup wait while holding `.migrate.lock`).
 const SQLITE_BACKUP_CONTENTION_TIMEOUT: Duration = Duration::from_secs(5);
-
-fn sqlite_backup_file_synced(src: &Path, dest: &Path) -> Result<(), PreUpgradeError> {
-    sqlite_backup_file_synced_with_timeout(src, dest, SQLITE_BACKUP_CONTENTION_TIMEOUT)
-}
 
 fn sqlite_backup_file_synced_with_timeout(
     src: &Path,
@@ -5185,8 +5224,17 @@ mod tests {
             let err = create_pre_upgrade_backup(&file_spec, &lock)
                 .expect_err("scope switch on v23 conversion retry must refuse");
             assert!(
-                matches!(err, PreUpgradeError::CorruptBackup(_)),
-                "unexpected error: {err:?}"
+                matches!(err, PreUpgradeError::ScopeSwitchRefused(_)),
+                "expected ScopeSwitchRefused, got {err:?}"
+            );
+            let msg = err.to_string();
+            assert!(
+                !msg.contains("backup integrity check failed"),
+                "scope switch refusal must not say backup integrity check failed: {msg}"
+            );
+            assert!(
+                msg.contains("data-dir") && msg.contains("compat upgrade --data-dir"),
+                "scope switch refusal must name existing data-dir scope and retry command: {msg}"
             );
         }
         let m1 = read_manifest(
@@ -5231,8 +5279,17 @@ mod tests {
             let err = create_pre_upgrade_backup(&dir_spec, &lock)
                 .expect_err("scope switch from database-only to data-dir on v23 retry must refuse");
             assert!(
-                matches!(err, PreUpgradeError::CorruptBackup(_)),
-                "unexpected error: {err:?}"
+                matches!(err, PreUpgradeError::ScopeSwitchRefused(_)),
+                "expected ScopeSwitchRefused, got {err:?}"
+            );
+            let msg = err.to_string();
+            assert!(
+                !msg.contains("backup integrity check failed"),
+                "scope switch refusal must not say backup integrity check failed: {msg}"
+            );
+            assert!(
+                msg.contains("database-only") && msg.contains("upgrade --database"),
+                "scope switch refusal must name existing database-only scope and retry command: {msg}"
             );
         }
         let m2 = read_manifest(
@@ -5320,8 +5377,17 @@ mod tests {
         let err = restore_worker_backup(root, PRE_4_0_BACKUP_NAME)
             .expect_err("worker restore must refuse a server snapshot");
         assert!(
-            matches!(err, PreUpgradeError::CorruptBackup(_)),
-            "unexpected error: {err:?}"
+            matches!(err, PreUpgradeError::WrongRole(_)),
+            "expected WrongRole, got {err:?}"
+        );
+        let msg = err.to_string();
+        assert!(
+            !msg.contains("backup integrity check failed"),
+            "role refusal must not say backup integrity check failed: {msg}"
+        );
+        assert!(
+            msg.contains("server") && msg.contains("cashpilot-server"),
+            "role refusal must name the snapshot role and matching binary: {msg}"
         );
         assert!(
             !root.join(".fernet_key").exists(),
@@ -5330,8 +5396,8 @@ mod tests {
     }
 
     /// Round 9 (Arch Major): `restore_server_backup_keeping_live_where` must refuse a worker
-    /// snapshot, refuse a legacy manifest whose service role cannot be proven, and bind
-    /// `.restore-in-progress` to the role so the other binary cannot resume it.
+    /// snapshot, refuse a role-less manifest, and bind `.restore-in-progress` to the role so the
+    /// other binary cannot resume it.
     #[test]
     fn r9_server_restore_refuses_worker_and_unproven_snapshots() {
         // 1. Worker snapshot refused by server restore.
@@ -5349,9 +5415,15 @@ mod tests {
             |_, _| false,
         )
         .expect_err("server restore must refuse a worker snapshot");
-        assert!(matches!(err, PreUpgradeError::CorruptBackup(_)));
+        assert!(matches!(err, PreUpgradeError::WrongRole(_)));
+        let msg = err.to_string();
+        assert!(!msg.contains("backup integrity check failed"), "{msg}");
+        assert!(
+            msg.contains("worker") && msg.contains("cashpilot-worker"),
+            "{msg}"
+        );
 
-        // 2. Legacy role-less manifest with only an ambiguous file refused by both roles.
+        // 2. Role-less manifest refused by both roles.
         let adir = tempfile::tempdir().unwrap();
         let bdir = adir.path().join("backups").join(PRE_4_0_BACKUP_NAME);
         fs::create_dir_all(&bdir).unwrap();
@@ -5379,11 +5451,11 @@ mod tests {
                 &[],
                 |_, _| false
             ),
-            Err(PreUpgradeError::CorruptBackup(_))
+            Err(PreUpgradeError::WrongRole(_))
         ));
         assert!(matches!(
             restore_worker_backup(adir.path(), PRE_4_0_BACKUP_NAME),
-            Err(PreUpgradeError::CorruptBackup(_))
+            Err(PreUpgradeError::WrongRole(_))
         ));
 
         // 3. `.restore-in-progress` written by server role cannot be resumed by worker role.
@@ -5465,24 +5537,31 @@ mod tests {
         }
 
         // 1. Exclusive lock held past the deadline -> returns Sqlite busy error promptly.
+        // Run on a background thread with `recv_timeout` so an unbounded retry fails instead of hanging.
         let locker = Connection::open(&src).unwrap();
         locker.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let src_for_fail = src.clone();
         let dest_fail = dir.path().join("dest_fail.db");
-        let started = Instant::now();
-        let err =
-            sqlite_backup_file_synced_with_timeout(&src, &dest_fail, Duration::from_millis(120))
-                .expect_err("persistent exclusive lock must time out");
+        let (fail_tx, fail_rx) = std::sync::mpsc::channel();
+        let fail_handle = std::thread::spawn(move || {
+            let res = sqlite_backup_file_synced_with_timeout(
+                &src_for_fail,
+                &dest_fail,
+                Duration::from_millis(120),
+            );
+            let _ = fail_tx.send(res);
+        });
+        let err = fail_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("bounded retry must time out promptly instead of hanging")
+            .expect_err("persistent exclusive lock must time out");
         assert!(
             matches!(err, PreUpgradeError::Sqlite(_)),
             "unexpected error: {err:?}"
         );
-        assert!(
-            started.elapsed() < Duration::from_secs(3),
-            "bounded retry must not hang: elapsed {:?}",
-            started.elapsed()
-        );
         locker.execute_batch("ROLLBACK").unwrap();
         drop(locker);
+        fail_handle.join().unwrap();
 
         // 2. Transient exclusive lock released before the deadline -> backup finishes cleanly.
         let src_clone = src.clone();
@@ -5504,5 +5583,173 @@ mod tests {
             .query_row("SELECT count(*) FROM t", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 1);
+    }
+
+    /// Round 9b (F1 + F2): every role-less manifest (even one containing `cashpilot.db` or
+    /// `.worker_key`) must be refused outright without using "backup integrity check failed".
+    #[test]
+    fn r9b_roleless_manifest_with_db_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("cashpilot.db");
+        {
+            let conn = Connection::open(&db).unwrap();
+            conn.execute_batch("CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT);")
+                .unwrap();
+            conn.pragma_update(None, "user_version", 22).unwrap();
+        }
+        {
+            let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+            create_pre_upgrade_backup(&BackupSpec::server(dir.path(), PRE_4_0_BACKUP_NAME), &lock)
+                .unwrap();
+        }
+        let manifest_path = dir
+            .path()
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join(MANIFEST_FILENAME);
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        raw.as_object_mut().unwrap().remove("role");
+        fs::write(&manifest_path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            dir.path(),
+            PRE_4_0_BACKUP_NAME,
+            &[],
+            |_, _| false,
+        )
+        .expect_err("role-less manifest must be refused outright");
+        let msg = err.to_string();
+        assert!(
+            !msg.contains("backup integrity check failed"),
+            "role refusal must not say backup integrity check failed: {msg}"
+        );
+        assert!(
+            msg.contains("server") && msg.contains("role"),
+            "role refusal must name the expected role: {msg}"
+        );
+        assert!(matches!(err, PreUpgradeError::WrongRole(_)));
+    }
+
+    /// Round 9b (F5): `create_pre_upgrade_backup_inner` must pass the nearest existing backup
+    /// ancestor (`backups/` or `backups/<label>`) to `check_free_space_at`, not `&spec.root`.
+    #[test]
+    fn r9b_create_backup_probes_existing_backup_ancestor() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = resolve_data_root(dir.path()).unwrap();
+        fs::write(root.join(".worker_key"), b"wkey").unwrap();
+
+        // When `backups/` exists (e.g. a separate mount), free-space preflight must probe `backups/`.
+        let backups_root = root.join("backups");
+        fs::create_dir_all(&backups_root).unwrap();
+        let mut probed = PathBuf::new();
+        {
+            let lock = MigrateLock::try_acquire(&root).unwrap();
+            let spec = BackupSpec::worker(&root, PRE_4_0_BACKUP_NAME);
+            create_pre_upgrade_backup_inner(
+                &spec,
+                &lock,
+                None,
+                None,
+                SQLITE_BACKUP_CONTENTION_TIMEOUT,
+                Some(&mut probed),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            probed, backups_root,
+            "create_pre_upgrade_backup must probe backups/ when it exists, not spec.root"
+        );
+
+        // When `backups/<label>` already exists (incomplete manifest-less dir), probe `backups/<label>`.
+        let incomplete_dir = backups_root.join("pre-4.0.0-retry");
+        fs::create_dir_all(&incomplete_dir).unwrap();
+        let mut probed2 = PathBuf::new();
+        {
+            let lock = MigrateLock::try_acquire(&root).unwrap();
+            let spec = BackupSpec::worker(&root, "pre-4.0.0-retry");
+            create_pre_upgrade_backup_inner(
+                &spec,
+                &lock,
+                None,
+                None,
+                SQLITE_BACKUP_CONTENTION_TIMEOUT,
+                Some(&mut probed2),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            probed2, incomplete_dir,
+            "create_pre_upgrade_backup must probe backups/<label> when it exists"
+        );
+    }
+
+    /// Round 9b (F6): a timed-out SQLite backup during `create_pre_upgrade_backup` must leave no
+    /// `manifest.json` (so `inspect_existing_backup_readonly` reports `Missing`), and a retry
+    /// after the lock releases must wipe the incomplete directory and publish a valid manifest.
+    #[test]
+    fn r9b_sqlite_backup_timeout_publishes_no_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // Secondary known SQLite DB discovered by the folder walk (not the spec's primary DB,
+        // so folder scan and header checks pass and contention hits `sqlite_backup_file_synced_with_timeout`).
+        let secondary = root.join("cashpilot.db");
+        {
+            let conn = Connection::open(&secondary).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE accounts (id TEXT); INSERT INTO accounts VALUES ('a');",
+            )
+            .unwrap();
+        }
+
+        let locker = Connection::open(&secondary).unwrap();
+        locker.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+        let root_buf = root.to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            let lock = MigrateLock::try_acquire(&root_buf).unwrap();
+            let spec = BackupSpec::worker(&root_buf, PRE_4_0_BACKUP_NAME);
+            let res = create_pre_upgrade_backup_inner(
+                &spec,
+                &lock,
+                None,
+                None,
+                Duration::from_millis(120),
+                None,
+            );
+            let _ = tx.send(res);
+        });
+        let err = rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("create_pre_upgrade_backup must time out promptly")
+            .expect_err("locked SQLite DB must fail backup creation");
+        assert!(
+            matches!(err, PreUpgradeError::Sqlite(_)),
+            "expected Sqlite timeout error, got {err:?}"
+        );
+        locker.execute_batch("ROLLBACK").unwrap();
+        drop(locker);
+        handle.join().unwrap();
+
+        let backup_dir = root.join("backups").join(PRE_4_0_BACKUP_NAME);
+        assert!(
+            !backup_dir.join(MANIFEST_FILENAME).exists(),
+            "timed-out backup must never publish manifest.json"
+        );
+        assert_eq!(
+            inspect_existing_backup_readonly(root, PRE_4_0_BACKUP_NAME).unwrap(),
+            ExistingBackupState::Missing,
+            "manifest-less directory after timeout must not be treated as valid"
+        );
+
+        // Retry after the lock is released succeeds cleanly and publishes manifest.json.
+        let lock = MigrateLock::try_acquire(root).unwrap();
+        let spec = BackupSpec::worker(root, PRE_4_0_BACKUP_NAME);
+        assert!(matches!(
+            create_pre_upgrade_backup(&spec, &lock).unwrap(),
+            BackupOutcome::Created { .. }
+        ));
+        assert!(backup_dir.join(MANIFEST_FILENAME).is_file());
     }
 }
