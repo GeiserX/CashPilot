@@ -2218,7 +2218,7 @@ fn check_database_recoverable(main: &Path) -> Result<(), PreUpgradeError> {
     let mut recovery = Vec::new();
     for (suffix, any_size) in [("-wal", false), ("-journal", false), ("-shm", true)] {
         if holds_data(suffix, any_size)? {
-            recovery.push(format!("{leaf}{suffix}"));
+            recovery.push(leaf.clone() + suffix);
         }
     }
     if recovery.is_empty() {
