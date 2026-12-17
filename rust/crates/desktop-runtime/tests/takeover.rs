@@ -1065,7 +1065,11 @@ fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_crede
     let tmp = TempDir::new().unwrap();
     let (master_key, keychain, expected_cred) = build_go_230_fixture(tmp.path());
     add_complete_pre300_backup(tmp.path());
-    let env = BTreeMap::new();
+    let mut env = BTreeMap::new();
+    env.insert(
+        cashpilot_desktop_runtime::paths::DATA_DIR_ENV.to_owned(),
+        tmp.path().display().to_string(),
+    );
     let procs = EmptyProcs;
     let reg = LegacyRegistrar {
         exe: Mutex::new(Some("/old/2.3/cashpilot-desktop".to_owned())),

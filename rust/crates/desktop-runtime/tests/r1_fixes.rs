@@ -7312,7 +7312,9 @@ fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
     use cashpilot_desktop_runtime::helper::{
         LINUX_UNIT_NAME, systemd_install_with, systemd_reload_marker, systemd_removal_pending,
     };
-    use std::sync::{Arc, Mutex};
+    use std::fs::TryLockError;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Barrier, Mutex};
 
     let tmp = TempDir::new().unwrap();
     let unit = tmp.path().join(LINUX_UNIT_NAME);
@@ -7322,7 +7324,11 @@ fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
         marker.file_name().unwrap().to_string_lossy()
     ));
 
-    // While another operation holds the per-unit lock, install must wait and not write.
+    // Hold the per-unit lock before spawning install, synchronize with a barrier
+    // (no sleep), and prove deterministically inside every systemctl call that:
+    //   1. install did not enter systemctl until we released the lock, and
+    //   2. install itself holds the exclusive per-unit lock across write,
+    //      daemon-reload, and enable --now (a fresh try_lock returns WouldBlock).
     let held = fs::OpenOptions::new()
         .create(true)
         .write(true)
@@ -7331,11 +7337,37 @@ fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
         .unwrap();
     held.lock().unwrap();
 
+    let started = Arc::new(Barrier::new(2));
+    let started_bg = Arc::clone(&started);
+    let released = Arc::new(AtomicBool::new(false));
+    let released_bg = Arc::clone(&released);
     let calls = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
     let calls_bg = Arc::clone(&calls);
     let unit_bg = unit.clone();
+    let lock_path_bg = lock_path.clone();
     let handle = std::thread::spawn(move || {
+        started_bg.wait();
         systemd_install_with(&unit_bg, "[Unit]\nDescription=test\n", |args| {
+            assert!(
+                released_bg.load(Ordering::SeqCst),
+                "install invoked systemctl before the pre-held per-unit lock was released"
+            );
+            let probe = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&lock_path_bg)
+                .expect("per-unit lock file must exist during systemctl");
+            let lock_res = probe.try_lock();
+            assert!(
+                matches!(lock_res, Err(TryLockError::WouldBlock)),
+                "per-unit lock must be held during systemctl {args:?}, got {lock_res:?}"
+            );
+            if args == ["daemon-reload"] {
+                assert!(
+                    unit_bg.exists(),
+                    "unit file must be written before daemon-reload"
+                );
+            }
             calls_bg
                 .lock()
                 .unwrap()
@@ -7344,19 +7376,25 @@ fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
         })
     });
 
-    std::thread::sleep(std::time::Duration::from_millis(80));
-    assert!(
-        !unit.exists(),
-        "install wrote the unit while the per-unit lock was held"
-    );
-    assert!(calls.lock().unwrap().is_empty());
-
+    started.wait();
+    released.store(true, Ordering::SeqCst);
     held.unlock().unwrap();
     drop(held);
+
     handle
         .join()
         .unwrap()
         .expect("install succeeds after lock release");
+    // After install finishes, the per-unit lock must be released.
+    let post_probe = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .unwrap();
+    post_probe
+        .try_lock()
+        .expect("per-unit lock must be released after systemd_install_with returns");
+    post_probe.unlock().unwrap();
     assert_eq!(
         fs::read_to_string(&unit).unwrap(),
         "[Unit]\nDescription=test\n"
@@ -7620,5 +7658,215 @@ fn r10_windows_delete_data_removes_directory_symlink() {
     assert!(
         target.join("keep.txt").exists(),
         "symlink target must not be deleted"
+    );
+}
+
+/// R10b J3 (PRRT_kwDORwZVOM7FRiru follow-up): the plist validator must reject characters
+/// forbidden by XML 1.0 (both raw and as numeric character references such as `&#0;`,
+/// `&#x1;`, `&#xFFFE;`) as well as bare `]]>` in character data.
+#[test]
+fn r10b_plist_validator_rejects_xml10_forbidden_chars_and_bare_cdata_end() {
+    use cashpilot_desktop_runtime::helper::{
+        DEFAULT_LABEL, try_render_launch_agent_plist_preserving_env,
+    };
+
+    let render = |val: &str| {
+        let plist = format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <plist version=\"1.0\"><dict>\n\
+             <key>Label</key><string>{DEFAULT_LABEL}</string>\n\
+             <key>EnvironmentVariables</key><dict><key>FOO</key><string>{val}</string></dict>\n\
+             </dict></plist>\n"
+        );
+        try_render_launch_agent_plist_preserving_env(
+            DEFAULT_LABEL,
+            "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub",
+            &["--daemon".to_owned()],
+            "/tmp/out.log",
+            "/tmp/err.log",
+            Some(&plist),
+        )
+    };
+
+    for (label, bad_val) in [
+        ("nul_char_ref", "&#0;"),
+        ("soh_hex_ref", "&#x1;"),
+        ("soh_raw", "a\u{0001}b"),
+        ("soh_in_cdata", "<![CDATA[a\u{0001}b]]>"),
+        ("bare_cdata_end", "a]]>b"),
+        ("nonchar_fffe_ref", "&#xFFFE;"),
+    ] {
+        let res = render(bad_val);
+        assert!(
+            res.is_err(),
+            "{label}: invalid XML 1.0 value {bad_val:?} must be refused, got {res:?}"
+        );
+    }
+
+    // Positive control: valid XML 1.0 char refs (tab, LF, BMP, astral) and valid CDATA pass.
+    let ok = render("&#9;&#xA;&#x20;&#x1F600;<![CDATA[ok]]>").expect("valid XML 1.0 plist passes");
+    assert!(ok.contains("<key>FOO</key>"));
+}
+
+/// R10b J4 (PRRT_kwDORwZVOM7FRkdI follow-up): when `erase_data_folder`'s first
+/// `remove_dir_all` fails and it drops `.takeover.lock` to retry, a takeover starting
+/// between lock release and final removal must see `.cashpilot-erasing` and refuse
+/// (`reason == "erasing"`) without recreating `takeover.json` or `data/.client_id`.
+#[test]
+fn r10b_takeover_refuses_during_uninstall_erase_retry_window() {
+    use cashpilot_desktop_runtime::paths::TargetOs;
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverState,
+    };
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct NoProcs;
+    impl ProcessTable for NoProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(Vec::new())
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoReg;
+    impl HelperRegistrar for NoReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-17T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_797_465_600_000
+        }
+        fn monotonic_ms(&self) -> u64 {
+            0
+        }
+        fn sleep(&self, _: Duration) {}
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+
+    struct RaceRetryHooks {
+        app: PathBuf,
+        attempts: AtomicUsize,
+        takeover_outcome: Mutex<Option<takeover::TakeoverOutcome>>,
+    }
+    impl UninstallHooks for RaceRetryHooks {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_identity(&self, _: i32) -> ProcessProbe {
+            ProcessProbe::NotFound
+        }
+        fn process_alive(&self, _: i32) -> bool {
+            false
+        }
+        fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::Removed(String::new()))
+        }
+        fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
+            if path == self.app {
+                let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
+                if attempt == 0 {
+                    // Simulate Windows/SMB refusing removal while `.takeover.lock` is open.
+                    return Err("simulated sharing violation while lock is open".to_owned());
+                }
+                // Attempt 2: `.takeover.lock` has just been dropped before the retry.
+                // Start a competing takeover right in this window.
+                let env = BTreeMap::new();
+                let procs = NoProcs;
+                let reg = NoReg;
+                let kc = MemKeychain::default();
+                let clock = StaticClock;
+                let ctx = TakeoverContext::new(
+                    CallerRole::Window,
+                    TargetOs::current(),
+                    &self.app,
+                    None,
+                    &env,
+                    7777,
+                    Some(1),
+                    "/opt/cashpilot/cashpilot-desktop",
+                    5000,
+                    &procs,
+                    &reg,
+                    &kc,
+                    &clock,
+                );
+                let out = takeover::run(&ctx).expect("takeover returns refused outcome");
+                assert!(
+                    !self.app.join("data").join("takeover.json").exists(),
+                    "refused takeover must not write takeover.json during erase retry"
+                );
+                assert!(
+                    !self.app.join("data").join(".client_id").exists(),
+                    "refused takeover must not write .client_id during erase retry"
+                );
+                *self.takeover_outcome.lock().unwrap() = Some(out);
+            }
+            fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))
+        }
+    }
+
+    let hooks = RaceRetryHooks {
+        app: app.clone(),
+        attempts: AtomicUsize::new(0),
+        takeover_outcome: Mutex::new(None),
+    };
+    let report = run_uninstall(
+        &app,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!app.exists(), "uninstall retry must remove the folder");
+    assert_eq!(hooks.attempts.load(Ordering::SeqCst), 2);
+    let out = hooks
+        .takeover_outcome
+        .lock()
+        .unwrap()
+        .take()
+        .expect("competing takeover must have run during retry window");
+    assert_eq!(
+        out.state,
+        TakeoverState::Refused,
+        "takeover during erase retry window must be refused: {out:?}"
+    );
+    assert_eq!(
+        out.reason, "erasing",
+        "takeover during erase retry window must report reason=erasing: {out:?}"
     );
 }

@@ -31,8 +31,8 @@ use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
-    BackupState, MigrationParams, inspect_pre_300_backup, open_db_readonly_without_sidecars,
-    run_migration_locked,
+    BackupState, MigrationParams, check_db_compatible_no_copy, inspect_pre_300_backup,
+    open_db_readonly_without_sidecars, run_migration_locked,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
@@ -963,7 +963,15 @@ fn check_done_record_generation(
                             ));
                         }
                     }
-                } else if !db_exists && generation.db_present {
+                } else if db_exists {
+                    // Cheap zero-copy read-only check so an incompatible database swapped
+                    // in after the first recorded launch is still caught without snapshotting.
+                    match check_db_compatible_no_copy(&db_path) {
+                        Ok(true) => {}
+                        Ok(false) => return DoneGenerationCheck::Changed,
+                        Err(e) => return DoneGenerationCheck::Unknown(e),
+                    }
+                } else if generation.db_present {
                     return DoneGenerationCheck::Changed;
                 }
             }
@@ -985,8 +993,14 @@ fn check_done_record_generation(
         if generation.db_present != db_exists {
             return DoneGenerationCheck::Changed;
         }
-        // No snapshot here: a restore or replacement changes `.client_id` or the
-        // database's presence, and an open failure could only have warned.
+        if db_exists {
+            // Cheap zero-copy read-only check so a later incompatible DB swap is still caught.
+            match check_db_compatible_no_copy(&db_path) {
+                Ok(true) => {}
+                Ok(false) => return DoneGenerationCheck::Changed,
+                Err(e) => return DoneGenerationCheck::Unknown(e),
+            }
+        }
         return DoneGenerationCheck::Matches;
     }
 
@@ -1066,6 +1080,9 @@ fn verify_registration_when_done_locked(
     prev: &TakeoverRecord,
     refresh_generation: bool,
 ) -> Result<TakeoverOutcome, String> {
+    if erase_marker_present(ctx.app_dir) {
+        return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
     // Fast read-only check before taking the lock: if no registration points at our exe,
     // and we do not need to backfill `generation`, no disk write is needed.
     let reg_exe = ctx.registrar.registered_exe()?;
@@ -1112,6 +1129,10 @@ fn verify_registration_when_done_locked(
         let _ = lock_file.unlock();
         return Err(lost_lock_error());
     }
+    if erase_marker_present(ctx.app_dir) {
+        let _ = lock_file.unlock();
+        return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
     let res = match read_takeover_record_strict(ctx.app_dir) {
         Ok(Some(rec)) if rec.state == TakeoverState::Done => {
             if refresh_generation
@@ -1147,6 +1168,26 @@ fn takeover_lock_is_held(app_dir: &Path) -> Result<bool, String> {
     Ok(!acquired)
 }
 
+fn erase_marker_present(app_dir: &Path) -> bool {
+    fs::symlink_metadata(app_dir.join(crate::paths::ERASE_MARKER_FILE)).is_ok()
+}
+
+fn erasing_refusal_outcome(app_dir: &Path) -> TakeoverOutcome {
+    TakeoverOutcome {
+        state: TakeoverState::Refused,
+        reason: "erasing".to_owned(),
+        detail: format!(
+            "data folder {} is being erased by an uninstall ({}); finish uninstall cleanup or remove the folder before reopening CashPilot",
+            app_dir.display(),
+            crate::paths::ERASE_MARKER_FILE
+        ),
+        registration: RegistrationStatus::Unchanged,
+        migrated: false,
+        stopped_pids: Vec::new(),
+        undecryptable_rows: 0,
+    }
+}
+
 fn lock_timeout_outcome() -> TakeoverOutcome {
     TakeoverOutcome {
         state: TakeoverState::Refused,
@@ -1159,12 +1200,31 @@ fn lock_timeout_outcome() -> TakeoverOutcome {
     }
 }
 
+/// Whether a helper or registration without `--data-dir` (serving the folder
+/// resolved per Go 2.4.0 `ResolveAppDir` with no CLI flag) serves this takeover's
+/// `ctx.app_dir`.
+fn default_helper_serves_this_folder(ctx: &TakeoverContext<'_>) -> bool {
+    if let Ok(default_dir) = crate::paths::resolve_app_dir_for(ctx.os, None, ctx.env) {
+        return same_path(
+            &default_dir.to_string_lossy(),
+            &ctx.app_dir.to_string_lossy(),
+            ctx.os,
+        );
+    }
+    // When the environment has no HOME/APPDATA (e.g. isolated unit tests),
+    // a bare helper serves this folder only when this takeover itself has no
+    // explicit `--data-dir` override.
+    ctx.custom_data_dir.is_none()
+}
+
 /// Whether the registration serves another data folder. The OS keeps one
 /// registration per account, so a folder only rewrites the one that serves it. The
-/// arguments decide, not the executable: Go 2.x only ever registers `[exe, --daemon]`,
-/// so a binding that names another folder with `--data-dir` belongs to another 3.x
-/// install wherever its binary lives. A completed folder (`done_path`) leaves any other
-/// arguments alone. A takeover may still take the 2.x form (C1B step 8).
+/// arguments decide, not the executable: a binding that names another folder with
+/// `--data-dir` belongs to that install, and a bare `[exe, --daemon]` serves the OS
+/// default folder (resolved per Go 2.4.0) so an explicit-folder takeover for a
+/// different folder leaves it untouched. A completed folder (`done_path`) leaves any
+/// other arguments alone. A takeover for the default folder (including Linux XDG
+/// whose default resolves to `ctx.app_dir`) may still take the 2.x form (C1B step 8).
 fn registration_serves_another_folder(
     ctx: &TakeoverContext<'_>,
     reg_exe: Option<&str>,
@@ -1177,7 +1237,11 @@ fn registration_serves_another_folder(
     {
         return Ok(false);
     }
-    Ok(done_path || !ctx.registrar.registered_args_match(&helper_args(None))?)
+    if done_path {
+        return Ok(true);
+    }
+    let is_bare_default_reg = ctx.registrar.registered_args_match(&helper_args(None))?;
+    Ok(!(is_bare_default_reg && default_helper_serves_this_folder(ctx)))
 }
 
 fn verify_registration_when_done(
@@ -1350,6 +1414,9 @@ where
 
 /// Execute the unified Desktop 3.0 takeover (`C1B-SPEC.md` steps 0–9).
 pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
+    if erase_marker_present(ctx.app_dir) {
+        return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
     // Step 1 (checked first per N2): if takeover is already `done`, a self-record
     // error is only a warning and must NEVER overwrite `takeover.json`.
     // Propagate I/O or JSON parse errors on an existing `takeover.json` so a
@@ -1534,6 +1601,9 @@ fn wait_for_lock_holder(
 }
 
 fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
+    if erase_marker_present(ctx.app_dir) {
+        return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
     // Re-check state now that we hold the lock (in case the previous holder just finished).
     let mut helper_or_daemon_only_demotion = false;
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
@@ -2016,10 +2086,10 @@ fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -
 }
 
 fn process_serves_another_folder(ctx: &TakeoverContext<'_>, id: &ProcIdentity) -> bool {
-    let Some(proc_dir) = id.data_dir.as_deref() else {
-        return false;
-    };
-    !same_path(proc_dir, &ctx.app_dir.to_string_lossy(), ctx.os)
+    match id.data_dir.as_deref() {
+        Some(proc_dir) => !same_path(proc_dir, &ctx.app_dir.to_string_lossy(), ctx.os),
+        None => !default_helper_serves_this_folder(ctx),
+    }
 }
 
 /// The pre-stop scan: refuse when any unrecorded Window, Unknown, Other, deleted-exe

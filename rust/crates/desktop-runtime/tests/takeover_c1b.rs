@@ -4940,6 +4940,129 @@ fn r10_fresh_and_legacy_done_launches_stop_repeating_db_snapshots() {
     }
 }
 
+/// R10b J2: after the first launch records `generation.db_present = true`, swapping an
+/// incompatible SQLite database (`user_version=99`, or unknown table) into `data/` while
+/// keeping `data/.client_id` must still be caught and refused with `database_incompatible`,
+/// while valid launches continue to run without staging a DB copy.
+#[test]
+fn r10b_incompatible_db_swapped_after_recorded_launch_is_still_refused() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let clock = FakeClock::instant();
+
+    // Case A: user_version=99 swapped in after fresh_install generation refresh.
+    {
+        let tmp = TempDir::new().unwrap();
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let make_ctx = |pid: u32| {
+            TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                tmp.path(),
+                None,
+                &env,
+                pid,
+                Some(1),
+                exe,
+                20000 + i64::from(pid),
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            )
+        };
+        let fresh = takeover::run(&make_ctx(1)).unwrap();
+        assert_eq!(fresh.state, TakeoverState::Done);
+        assert_eq!(fresh.reason, "fresh_install");
+
+        // Create a valid 3.x DB and launch once so generation.db_present = true is recorded.
+        let store =
+            cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
+        drop(store);
+        let first_recorded = takeover::run(&make_ctx(2)).unwrap();
+        assert_eq!(first_recorded.state, TakeoverState::Done);
+        assert_eq!(first_recorded.reason, "fresh_install");
+
+        // Replace cashpilot-desktop.db with an incompatible DB (user_version=99),
+        // keeping data/.client_id intact.
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_file(db_path.with_file_name(format!("{DATABASE_NAME}-wal")));
+        let _ = fs::remove_file(db_path.with_file_name(format!("{DATABASE_NAME}-shm")));
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch("PRAGMA user_version = 99;").unwrap();
+        drop(conn);
+
+        let after_swap = takeover::run(&make_ctx(3)).unwrap();
+        assert_eq!(
+            after_swap.state,
+            TakeoverState::Refused,
+            "incompatible DB swapped after generation refresh must be refused: {after_swap:?}"
+        );
+        assert_eq!(
+            after_swap.reason, "database_incompatible",
+            "expected database_incompatible refusal: {after_swap:?}"
+        );
+    }
+
+    // Case B: unknown-table SQLite DB (user_version=0, application_id=0) swapped in after refresh.
+    {
+        let tmp = TempDir::new().unwrap();
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let make_ctx = |pid: u32| {
+            TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                tmp.path(),
+                None,
+                &env,
+                pid,
+                Some(1),
+                exe,
+                30000 + i64::from(pid),
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            )
+        };
+        assert_eq!(
+            takeover::run(&make_ctx(1)).unwrap().state,
+            TakeoverState::Done
+        );
+        let store =
+            cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
+        drop(store);
+        assert_eq!(
+            takeover::run(&make_ctx(2)).unwrap().state,
+            TakeoverState::Done
+        );
+
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_file(db_path.with_file_name(format!("{DATABASE_NAME}-wal")));
+        let _ = fs::remove_file(db_path.with_file_name(format!("{DATABASE_NAME}-shm")));
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch("CREATE TABLE foreign_app_table (id INTEGER PRIMARY KEY);")
+            .unwrap();
+        drop(conn);
+
+        let after_swap = takeover::run(&make_ctx(3)).unwrap();
+        assert_eq!(
+            after_swap.state,
+            TakeoverState::Refused,
+            "foreign-schema DB swapped after generation refresh must be refused: {after_swap:?}"
+        );
+        assert_eq!(
+            after_swap.reason, "database_incompatible",
+            "expected database_incompatible refusal: {after_swap:?}"
+        );
+    }
+}
+
 /// PRRT_kwDORwZVOM7FbxaJ: on Linux, when the data folder comes from `XDG_DATA_HOME`
 /// rather than `--data-dir`, takeover binds the rewritten unit explicitly with
 /// `--data-dir` so a systemd user manager lacking `XDG_DATA_HOME` opens the migrated folder.
@@ -5099,4 +5222,104 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
         extract_process_data_dir(&[exe, "--daemon", "--data-dir=/tmp/A "]).as_deref(),
         Some("/tmp/A ")
     );
+}
+
+/// R10b J1: a default-folder 3.x helper running `exe --daemon` with no `--data-dir`
+/// serves the default folder resolved per Go 2.4.0. A takeover for an explicit folder B
+/// from the same exe must neither signal that sibling helper nor rewrite the default
+/// folder's registration to `--data-dir B`.
+#[test]
+fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registration_alone() {
+    struct DefaultFolderDaemonProcs {
+        exe: String,
+        signals: Mutex<Vec<(u32, StopSignal)>>,
+    }
+    impl ProcessTable for DefaultFolderDaemonProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![5501])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 5501 {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: self.exe.clone(),
+                    start_time_ms: 1000,
+                    role: ObservedProcessRole::Daemon,
+                    data_dir: None,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
+            self.signals.lock().unwrap().push((pid, sig));
+            Ok(())
+        }
+    }
+
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    for (label, env) in [
+        ("with_home", {
+            let mut m = BTreeMap::new();
+            m.insert("HOME".to_owned(), "/Users/alice".to_owned());
+            m
+        }),
+        ("empty_env", BTreeMap::new()),
+    ] {
+        let tmp_b = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+        let procs = DefaultFolderDaemonProcs {
+            exe: exe.to_owned(),
+            signals: Mutex::new(Vec::new()),
+        };
+        let initial_reg = format!("3x:{exe} --daemon");
+        let reg = FakeRegistrar {
+            registered_exe: Mutex::new(Some(exe.to_owned())),
+            registered_exe_err: Mutex::new(None),
+            current_content: Mutex::new(Some(initial_reg.clone())),
+            writes: Mutex::new(Vec::new()),
+            reloads: AtomicUsize::new(0),
+            unregistered_fences: AtomicUsize::new(0),
+            fences: AtomicUsize::new(0),
+        };
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp_b.path(),
+            Some(tmp_b.path()),
+            &env,
+            5600,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Done, "{label}: {out:?}");
+        assert_eq!(
+            out.registration,
+            RegistrationStatus::Unchanged,
+            "{label}: default folder's registration must not be rewritten to folder B"
+        );
+        assert!(
+            procs.signals.lock().unwrap().is_empty(),
+            "{label}: folder B takeover must not signal the default-folder helper: {:?}",
+            procs.signals.lock().unwrap()
+        );
+        assert!(
+            reg.writes.lock().unwrap().is_empty(),
+            "{label}: default folder's registration must have zero writes: {:?}",
+            reg.writes.lock().unwrap()
+        );
+        assert_eq!(
+            reg.current_content.lock().unwrap().as_deref(),
+            Some(initial_reg.as_str()),
+            "{label}: default folder's registration content must stay unchanged"
+        );
+    }
 }

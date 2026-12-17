@@ -1248,12 +1248,19 @@ fn erase_data_folder(
     }
     // Without POSIX delete semantics (FAT32, exFAT, SMB, Windows before 1903) the open
     // lock file keeps the folder from being removed. Only the marker and the lock are
-    // left, so close the lock and remove them.
+    // left, so ensure the erase marker is still on disk before releasing the lock (any
+    // takeover that acquires the lock during the retry sees `.cashpilot-erasing` and
+    // refuses without touching the folder), unlink `.takeover.lock`, and retry removal.
     let res = hooks
         .remove_dir_all(app_dir)
         .or_else(|first| match installation_lock.take() {
             Some(lock) => {
+                if fs::symlink_metadata(app_dir).is_ok() {
+                    let _ =
+                        write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n");
+                }
                 drop(lock);
+                let _ = fs::remove_file(app_dir.join(TAKEOVER_LOCK_FILE));
                 hooks.remove_dir_all(app_dir)
             }
             None => Err(first),

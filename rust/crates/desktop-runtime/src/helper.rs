@@ -613,9 +613,22 @@ pub fn xml_unescape(s: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// XML 1.0 (Fifth Edition, §2.2) `Char` production:
+/// `#x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]`.
+fn is_valid_xml10_char(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x09 | 0x0A | 0x0D | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x10000..=0x10FFFF
+    )
+}
+
 /// Decode XML character data: the five named entities and decimal or hex character
-/// references, as a plist parser reads a `<key>`. `None` for a malformed reference.
+/// references, as a plist parser reads a `<key>`. `None` for a malformed reference,
+/// a character forbidden by XML 1.0 (raw or via reference), or bare `]]>` in text.
 fn decode_xml_text(s: &str) -> Option<String> {
+    if !s.chars().all(is_valid_xml10_char) {
+        return None;
+    }
     // A CDATA section is literal text, as Apple's plist parser reads it. Any other
     // markup in a text node is not decoded here: the caller refuses it.
     let mut out = String::with_capacity(s.len());
@@ -632,7 +645,7 @@ fn decode_xml_text(s: &str) -> Option<String> {
 }
 
 fn decode_xml_entities(s: &str) -> Option<String> {
-    if s.contains('<') {
+    if s.contains('<') || s.contains("]]>") || !s.chars().all(is_valid_xml10_char) {
         return None;
     }
     let mut out = String::with_capacity(s.len());
@@ -657,7 +670,11 @@ fn decode_xml_entities(s: &str) -> Option<String> {
                 } else {
                     entity.strip_prefix('#')?.parse::<u32>().ok()?
                 };
-                char::from_u32(code)?
+                let ch = char::from_u32(code)?;
+                if !is_valid_xml10_char(ch) {
+                    return None;
+                }
+                ch
             }
         };
         out.push(ch);
@@ -1020,6 +1037,9 @@ fn validate_plist_value(elem: &str) -> Result<(), String> {
 /// Extract the top-level `<key>EnvironmentVariables</key>` + `<dict>...</dict>` block
 /// from an XML plist by parsing the top-level `<plist><dict>` key-value pairs.
 fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
+    if !plist.chars().all(is_valid_xml10_char) {
+        return Err("plist contains characters forbidden by XML 1.0".to_owned());
+    }
     const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
     let s = skip_xml_trivia(plist)?;
     let (root_tag, root_elem, after_root) = parse_xml_element(s)?;

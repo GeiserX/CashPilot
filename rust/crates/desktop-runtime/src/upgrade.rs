@@ -948,6 +948,117 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
     ))
 }
 
+/// Cheap, zero-copy, sidecar-free database compatibility check for the `Done` fast path.
+///
+/// Reads the 100-byte SQLite header directly (`user_version` and `application_id` must
+/// both be 0 for the pinned Desktop schema) and, whenever SQLite can open the database
+/// read-only without creating `-shm` (`immutable=1` when no `-wal`/`-journal` exists, or
+/// `readonly_shm=1` when `-wal` and `-shm` both exist), verifies `PRAGMA user_version`,
+/// `PRAGMA application_id`, and that the required Desktop tables are present without
+/// rejecting future additive 3.x columns. Never copies the database or touches `TMPDIR`.
+///
+/// Returns `Ok(true)` if compatible, `Ok(false)` if incompatible, or `Err` on transient
+/// read/open errors.
+pub(crate) fn check_db_compatible_no_copy(db_path: &Path) -> Result<bool, String> {
+    use std::io::Read;
+    const REQUIRED_DESKTOP_TABLES: &[&str] =
+        &["credentials", "deployments", "earnings", "fleet_devices"];
+
+    let mut file =
+        fs::File::open(db_path).map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
+    let mut header = [0u8; 100];
+    let mut read_total = 0usize;
+    while read_total < header.len() {
+        let n = file
+            .read(&mut header[read_total..])
+            .map_err(|e| format!("cannot read {}: {e}", db_path.display()))?;
+        if n == 0 {
+            break;
+        }
+        read_total += n;
+    }
+    if read_total == 0 {
+        return Ok(true);
+    }
+    if read_total < 100 || &header[..16] != b"SQLite format 3\0" {
+        return Ok(false);
+    }
+    let user_version = u32::from_be_bytes([header[60], header[61], header[62], header[63]]);
+    let application_id = u32::from_be_bytes([header[68], header[69], header[70], header[71]]);
+    if user_version != 0 || application_id != 0 {
+        return Ok(false);
+    }
+    drop(file);
+
+    let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
+    let shm_path = db_path.with_file_name(format!("{DATABASE_NAME}-shm"));
+    let journal_path = db_path.with_file_name(format!("{DATABASE_NAME}-journal"));
+    let uri = if !wal_path.exists() && !journal_path.exists() {
+        Some(sqlite_uri(db_path, "mode=ro&immutable=1"))
+    } else if wal_path.exists() && shm_path.exists() {
+        Some(sqlite_uri(db_path, "mode=ro&readonly_shm=1"))
+    } else {
+        None
+    };
+    let Some(uri) = uri else {
+        return Ok(true);
+    };
+    let conn = Connection::open_with_flags(
+        uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )
+    .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
+
+    let classify_sqlite_err = |e: rusqlite::Error| -> Result<bool, String> {
+        if matches!(
+            e,
+            rusqlite::Error::SqliteFailure(err, _)
+                if matches!(
+                    err.code,
+                    rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+                )
+        ) {
+            Ok(false)
+        } else {
+            Err(format!("cannot validate {}: {e}", db_path.display()))
+        }
+    };
+
+    for pragma in ["application_id", "user_version"] {
+        match conn.pragma_query_value(None, pragma, |row| row.get::<_, i64>(0)) {
+            Ok(0) => {}
+            Ok(_) => return Ok(false),
+            Err(e) => return classify_sqlite_err(e),
+        }
+    }
+
+    let mut stmt = match conn
+        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    {
+        Ok(s) => s,
+        Err(e) => return classify_sqlite_err(e),
+    };
+    let rows = match stmt.query_map([], |row| row.get::<_, String>(0)) {
+        Ok(r) => r,
+        Err(e) => return classify_sqlite_err(e),
+    };
+    let mut tables = std::collections::BTreeSet::new();
+    for row in rows {
+        match row {
+            Ok(name) => {
+                tables.insert(name);
+            }
+            Err(e) => return classify_sqlite_err(e),
+        }
+    }
+    if tables.is_empty() {
+        return Ok(true);
+    }
+    Ok(REQUIRED_DESKTOP_TABLES
+        .iter()
+        .all(|required| tables.contains(*required)))
+}
+
 fn sqlite_uri(path: &Path, params: &str) -> String {
     format!(
         "file:{}?{params}",
