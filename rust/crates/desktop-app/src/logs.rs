@@ -183,11 +183,16 @@ impl Write for &RotatingLogWriter {
             st.file = Some(fresh);
             st.size = 0;
         }
+        // The whole record lands in the generation the cap check chose. Every byte the
+        // file accepted counts toward its size, even when a later write fails, so the
+        // next cap check sees the real file length.
         let f = st.file.as_mut().expect("log file opened");
-        // The whole record lands in the generation the cap check chose.
-        f.write_all(buf)?;
-        st.size = st.size.saturating_add(buf.len() as u64);
-        Ok(buf.len())
+        let (written, failure) = write_counted(f, buf);
+        st.size = st.size.saturating_add(written as u64);
+        match failure {
+            Some(err) if written == 0 => Err(err),
+            _ => Ok(written),
+        }
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -239,4 +244,53 @@ fn read_tail_bytes(path: &Path, max_bytes: u64) -> io::Result<String> {
     let mut buf = Vec::new();
     f.read_to_end(&mut buf)?;
     Ok(String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Write `buf` in full, returning how many bytes the writer accepted and the error
+/// that stopped it early, if any.
+fn write_counted(w: &mut impl Write, buf: &[u8]) -> (usize, Option<io::Error>) {
+    let mut written = 0;
+    while written < buf.len() {
+        match w.write(&buf[written..]) {
+            Ok(0) => return (written, Some(io::Error::from(io::ErrorKind::WriteZero))),
+            Ok(n) => written += n,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err) => return (written, Some(err)),
+        }
+    }
+    (written, None)
+}
+
+#[cfg(test)]
+mod write_counted_tests {
+    use super::*;
+
+    /// Accepts `room` bytes, then fails.
+    struct Short {
+        room: usize,
+    }
+
+    impl Write for Short {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.room == 0 {
+                return Err(io::Error::other("disk full"));
+            }
+            let n = buf.len().min(self.room);
+            self.room -= n;
+            Ok(n)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A write that fails after a prefix landed still reports that prefix.
+    #[test]
+    fn r6_partial_write_keeps_its_progress() {
+        let (n, err) = write_counted(&mut Short { room: 3 }, b"abcdef");
+        assert_eq!(n, 3, "the accepted prefix was lost");
+        assert!(err.is_some());
+        let (n, err) = write_counted(&mut Short { room: 10 }, b"abcdef");
+        assert_eq!((n, err.is_none()), (6, true));
+    }
 }
