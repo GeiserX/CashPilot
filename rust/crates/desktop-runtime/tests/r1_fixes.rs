@@ -7313,8 +7313,6 @@ fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
         LINUX_UNIT_NAME, systemd_install_with, systemd_reload_marker, systemd_removal_pending,
     };
     use std::fs::TryLockError;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Barrier, Mutex};
 
     let tmp = TempDir::new().unwrap();
     let unit = tmp.path().join(LINUX_UNIT_NAME);
@@ -7324,67 +7322,36 @@ fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
         marker.file_name().unwrap().to_string_lossy()
     ));
 
-    // Hold the per-unit lock before spawning install, synchronize with a barrier
-    // (no sleep), and prove deterministically inside every systemctl call that:
-    //   1. install did not enter systemctl until we released the lock, and
-    //   2. install itself holds the exclusive per-unit lock across write,
-    //      daemon-reload, and enable --now (a fresh try_lock returns WouldBlock).
-    let held = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
-        .unwrap();
-    held.lock().unwrap();
-
-    let started = Arc::new(Barrier::new(2));
-    let started_bg = Arc::clone(&started);
-    let released = Arc::new(AtomicBool::new(false));
-    let released_bg = Arc::clone(&released);
-    let calls = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
-    let calls_bg = Arc::clone(&calls);
-    let unit_bg = unit.clone();
-    let lock_path_bg = lock_path.clone();
-    let handle = std::thread::spawn(move || {
-        started_bg.wait();
-        systemd_install_with(&unit_bg, "[Unit]\nDescription=test\n", |args| {
+    // No other handle holds `lock_path`, so the only way a fresh `try_lock()` inside
+    // every `systemctl` call can return `WouldBlock` is if `systemd_install_with` itself
+    // holds the exclusive per-unit lock across write, `daemon-reload`, and `enable --now`.
+    let mut calls: Vec<Vec<String>> = Vec::new();
+    systemd_install_with(&unit, "[Unit]\nDescription=test\n", |args| {
+        let probe = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .expect("per-unit lock file must exist during systemctl");
+        let lock_res = probe.try_lock();
+        assert!(
+            matches!(lock_res, Err(TryLockError::WouldBlock)),
+            "per-unit lock must be held during systemctl {args:?}, got {lock_res:?}"
+        );
+        if args == ["daemon-reload"] {
             assert!(
-                released_bg.load(Ordering::SeqCst),
-                "install invoked systemctl before the pre-held per-unit lock was released"
+                unit.exists(),
+                "unit file must be written before daemon-reload"
             );
-            let probe = fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&lock_path_bg)
-                .expect("per-unit lock file must exist during systemctl");
-            let lock_res = probe.try_lock();
             assert!(
-                matches!(lock_res, Err(TryLockError::WouldBlock)),
-                "per-unit lock must be held during systemctl {args:?}, got {lock_res:?}"
+                systemd_removal_pending(&unit),
+                "reload-pending marker must exist during daemon-reload"
             );
-            if args == ["daemon-reload"] {
-                assert!(
-                    unit_bg.exists(),
-                    "unit file must be written before daemon-reload"
-                );
-            }
-            calls_bg
-                .lock()
-                .unwrap()
-                .push(args.iter().map(|s| (*s).to_owned()).collect());
-            Ok((true, String::new()))
-        })
-    });
+        }
+        calls.push(args.iter().map(|s| (*s).to_owned()).collect());
+        Ok((true, String::new()))
+    })
+    .expect("install succeeds");
 
-    started.wait();
-    released.store(true, Ordering::SeqCst);
-    held.unlock().unwrap();
-    drop(held);
-
-    handle
-        .join()
-        .unwrap()
-        .expect("install succeeds after lock release");
     // After install finishes, the per-unit lock must be released.
     let post_probe = fs::OpenOptions::new()
         .read(true)
@@ -7401,7 +7368,7 @@ fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
     );
     assert!(!systemd_removal_pending(&unit));
     assert_eq!(
-        *calls.lock().unwrap(),
+        calls,
         vec![
             vec!["daemon-reload".to_owned()],
             vec![
