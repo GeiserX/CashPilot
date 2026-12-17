@@ -95,22 +95,45 @@ Without the dashboard, read the key with
 key from outside.
 
 `restore-backup` keeps this choice. A restore does not write the backup's
-`.fernet_key` back into the data folder in two cases:
+`.fernet_key` (or any custom-named copy of the active key) back into the data
+folder in three cases:
 
 - `CASHPILOT_ENCRYPTION_KEY_FILE` points outside the data folder.
 - `CASHPILOT_ENCRYPTION_KEY` holds a valid key, `CASHPILOT_ENCRYPTION_KEY_FILE` is
   unset or blank, and the data folder has no copy.
+- Neither variable is set in the `restore-backup` process, the data folder has no
+  `.fernet_key`, and `/data/backups/.key_policy` records that the server ran with
+  an external or environment-only key.
 
-It says so in its output: `Skipped .fernet_key`. The backup itself still holds
-its copy of the key.
+It says so in its output (`Skipped .fernet_key` or `Skipped <filename>`), and
+verifies that `/data/.fernet_key` stays absent after restore. The backup itself
+still holds its copy of the key.
 
-To roll back to 3.x, stop CashPilot, run `restore-backup`, then start the 3.x
-image. After a worker restore, the next 4.0 worker start takes a fresh
-`pre-4.0.0` backup. If you start the 3.x worker without `restore-backup`, the
-next 4.0 worker start checks whether 3.x changed the worker key, the worker ID
-or the account IDs. If it did, the start keeps the old backup as
-`pre-4.0.0-<n>` and takes a fresh `pre-4.0.0` backup, so a later restore does
-not bring back an older worker key.
+To roll back to 3.x:
+
+1. Stop CashPilot.
+2. Run `restore-backup` with the same key environment the service uses (for
+   example, under `infisical run` when Infisical injects `CASHPILOT_ENCRYPTION_KEY`,
+   or with `CASHPILOT_ENCRYPTION_KEY_FILE` set).
+3. If you keep the key outside `/data`, verify `/data/.fernet_key` is still absent
+   before starting 3.x (so the returning service does not prefer a restored file
+   over its environment key).
+4. Start the 3.x image.
+
+For the worker, `restore-backup` returns worker identity files (`.worker_key`,
+`.worker_id`, and `.node-accounts.db` with its SQLite sidecars) to the snapshot's
+file set: files present in the snapshot are restored, and any of those files that
+4.0 created when the snapshot did not hold them are removed. Live Docker state
+records (such as `.restore-unfinished`, `.isolation_on`, `.routed`, `.proxied_*`,
+and `.fence_gated_*`) stay live because restoring `/data` does not roll containers
+or volumes back.
+
+After a worker restore, the next 4.0 worker start takes a fresh `pre-4.0.0`
+backup. If you start the 3.x worker without `restore-backup`, the next 4.0 worker
+start checks whether 3.x changed the worker key, the worker ID or the account
+IDs. If it did, the start keeps the old backup as `pre-4.0.0-<n>` and takes a
+fresh `pre-4.0.0` backup, so a later restore does not bring back an older worker
+key.
 
 ## Recipe: Docker secrets with Compose
 
@@ -243,6 +266,17 @@ Then delete the copy in the data folder from the dashboard: the card offers it
 once the variable holds the same key. Docker keeps the variable in the UI
 container's settings, so `docker inspect cashpilot-ui` shows it. The file way
 above does not have that problem.
+
+When rolling back an `infisical run` install, run `restore-backup` through
+`infisical run` too so the service's key policy carries into the restore, then
+check that `/data/.fernet_key` is absent before starting 3.x:
+
+```bash
+docker compose stop cashpilot-ui
+infisical run --projectId <project id> --env prod -- \
+  docker compose run --rm cashpilot-ui restore-backup pre-4.0.0
+docker compose run --rm --entrypoint sh cashpilot-ui -c 'test ! -e /data/.fernet_key'
+```
 
 ## Other secret managers
 

@@ -33,12 +33,18 @@ cashpilot-store-server upgrade --database /data/cashpilot.db
 cashpilot-store-server compat upgrade --data-dir /data
 ```
 
-Both commands take the `backups/pre-4.0.0` snapshot of the database's folder
-before they write, as the server's first 4.0 start does. Then they upgrade the
-schema to 23 and encrypt any credential still stored as plaintext. Because of
-that second step, both need the encryption key the server runs with:
-`CASHPILOT_ENCRYPTION_KEY_FILE`, `CASHPILOT_ENCRYPTION_KEY` or the folder's
-`.fernet_key`. A missing or wrong key stops them before the schema changes.
+Both commands take a pre-upgrade snapshot before they write, as the server's
+first 4.0 start does. For the canonical `cashpilot.db`, that snapshot is
+`backups/pre-4.0.0` of the database's folder; `upgrade --database` on any other
+filename takes a separate single-file snapshot under `backups/pre-4.0.0-db-*` so
+it never overwrites the server's `pre-4.0.0` rollback target. If a version-23
+database still holds plaintext credentials (for example from an earlier
+schema-only upgrade), both commands still take a pre-conversion snapshot before
+encrypting them. Then they upgrade the schema to 23 and encrypt any credential
+still stored as plaintext. Because of that second step, both need the encryption
+key the server runs with: `CASHPILOT_ENCRYPTION_KEY_FILE`,
+`CASHPILOT_ENCRYPTION_KEY` or the folder's `.fernet_key`. A missing or wrong key
+stops them before the schema changes.
 
 ## Verification
 
