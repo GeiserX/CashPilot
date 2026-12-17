@@ -49,6 +49,14 @@ pub fn resolve_app_dir(cli_data_dir: Option<&Path>) -> Result<PathBuf, String> {
 pub fn resolve_app_dir_and_override(
     cli_data_dir: Option<&Path>,
 ) -> Result<(PathBuf, Option<PathBuf>), String> {
+    // An override that is set but cannot be decoded is refused, never read as unset:
+    // cleanup would otherwise act on a separate default install.
+    let cli_given = cli_data_dir.is_some_and(|d| !d.to_string_lossy().trim().is_empty());
+    if !cli_given && std::env::var_os(DATA_DIR_ENV).is_some_and(|v| v.to_str().is_none()) {
+        return Err(format!(
+            "{DATA_DIR_ENV} is not valid Unicode; pass the folder with --data-dir instead"
+        ));
+    }
     let mut env = BTreeMap::new();
     for key in [
         DATA_DIR_ENV,

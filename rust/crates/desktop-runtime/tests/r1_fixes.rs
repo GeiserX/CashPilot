@@ -6783,3 +6783,46 @@ fn r9_systemd_removal_shares_the_unit_lock_and_keeps_a_failed_reload_pending() {
     worker.join().unwrap().unwrap();
     assert!(!unit.exists());
 }
+
+/// paths.rs:60: a data-folder override that is set but cannot be decoded is refused,
+/// never read as unset, so cleanup cannot fall back to a separate default install.
+/// The check runs in a child copy of this test binary, so the process environment of
+/// the other tests is never changed.
+#[cfg(unix)]
+#[test]
+fn r9_undecodable_data_dir_override_is_refused() {
+    use cashpilot_desktop_runtime::paths::{DATA_DIR_ENV, resolve_app_dir};
+    use std::os::unix::ffi::OsStrExt;
+    if std::env::var_os("CASHPILOT_R9_CHILD").is_some() {
+        assert!(
+            resolve_app_dir(None).is_err(),
+            "an undecodable override is refused"
+        );
+        let explicit = Path::new("/tmp/cashpilot-r9-explicit");
+        assert_eq!(
+            resolve_app_dir(Some(explicit)).unwrap(),
+            explicit,
+            "--data-dir wins"
+        );
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "r9_undecodable_data_dir_override_is_refused",
+            "--nocapture",
+        ])
+        .env("CASHPILOT_R9_CHILD", "1")
+        .env(
+            DATA_DIR_ENV,
+            std::ffi::OsStr::from_bytes(b"/tmp/cashpilot-\xff"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
+}
