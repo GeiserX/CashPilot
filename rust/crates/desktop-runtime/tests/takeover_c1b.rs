@@ -4582,3 +4582,94 @@ fn r9_open_legacy_window_refuses_before_the_fence() {
     );
     assert_eq!(reg.write_count(), 0);
 }
+
+/// A clock whose first sleep releases a held lock, so the next poll would find it free.
+struct ReleasingClock {
+    inner: FakeClock,
+    held: Mutex<Option<fs::File>>,
+}
+
+impl Clock for ReleasingClock {
+    fn now_rfc3339(&self) -> String {
+        self.inner.now_rfc3339()
+    }
+    fn now_ms(&self) -> u64 {
+        self.inner.now_ms()
+    }
+    fn sleep(&self, dur: Duration) {
+        if let Some(f) = self.held.lock().unwrap().take() {
+            f.unlock().unwrap();
+        }
+        self.inner.sleep(dur);
+    }
+}
+
+/// takeover.rs:1048/1368/1405: a window whose lock deadline passes during a poll sleep
+/// returns `lock_timeout`; it never acts on the poll after its deadline. Both wait
+/// loops: the fresh-start waiter and the Done-path repair waiter.
+#[test]
+fn r9_window_never_acts_on_a_poll_after_its_lock_deadline() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    for done_first in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        if done_first {
+            let clock = FakeClock::instant();
+            let ctx = TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                tmp.path(),
+                None,
+                &env,
+                100,
+                Some(1),
+                exe,
+                1100,
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            );
+            assert_eq!(takeover::run(&ctx).unwrap().state, TakeoverState::Done);
+        }
+        let held = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(tmp.path().join(TAKEOVER_LOCK_FILE))
+            .unwrap();
+        held.try_lock().unwrap();
+        let clock = ReleasingClock {
+            inner: FakeClock::instant(),
+            held: Mutex::new(Some(held)),
+        };
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            101,
+            Some(1),
+            exe,
+            1101,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+        .with_timeouts(
+            Duration::from_millis(50),
+            Duration::from_millis(50),
+            Duration::from_millis(1000),
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(
+            out.reason, "lock_timeout",
+            "done_first={done_first}: {out:?}"
+        );
+    }
+}

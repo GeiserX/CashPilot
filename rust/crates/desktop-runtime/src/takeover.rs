@@ -1067,7 +1067,9 @@ fn verify_registration_when_done_locked(
         if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
             return Ok(lock_timeout_outcome());
         }
-        ctx.clock.sleep(ctx.poll_interval);
+        if sleep_until_next_poll(ctx, wait_started_mono_ms, timeout_ms) {
+            return Ok(lock_timeout_outcome());
+        }
     }
     if !lock_file_still_linked(&lock_file, &lock_path)? {
         let _ = lock_file.unlock();
@@ -1385,6 +1387,31 @@ fn record_is_fresh_for_waiter(
     }
 }
 
+/// Sleep one poll interval before the next lock attempt. A window caps the sleep at
+/// its remaining budget and returns `true` once the deadline has passed, so it never
+/// acts on a poll taken after its deadline (Go `filelock.Wait` selects on the
+/// deadline before it tries again). A daemon waits without a deadline.
+fn sleep_until_next_poll(
+    ctx: &TakeoverContext<'_>,
+    wait_started_mono_ms: u64,
+    timeout_ms: u64,
+) -> bool {
+    if ctx.role != CallerRole::Window {
+        ctx.clock.sleep(ctx.poll_interval);
+        return false;
+    }
+    let elapsed = ctx
+        .clock
+        .monotonic_ms()
+        .saturating_sub(wait_started_mono_ms);
+    let remaining = Duration::from_millis(timeout_ms.saturating_sub(elapsed));
+    ctx.clock.sleep(ctx.poll_interval.min(remaining));
+    ctx.clock
+        .monotonic_ms()
+        .saturating_sub(wait_started_mono_ms)
+        >= timeout_ms
+}
+
 /// Classify one non-blocking lock attempt in `wait_for_lock_holder`:
 /// - `Ok(())` -> `Ok(true)` (acquired)
 /// - `Err(TryLockError::WouldBlock)` -> `Ok(false)` (contention; keep waiting)
@@ -1461,7 +1488,9 @@ fn wait_for_lock_holder(
         if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
             return Ok(lock_timeout_outcome());
         }
-        ctx.clock.sleep(ctx.poll_interval);
+        if sleep_until_next_poll(ctx, wait_started_mono_ms, timeout_ms) {
+            return Ok(lock_timeout_outcome());
+        }
     }
 }
 
