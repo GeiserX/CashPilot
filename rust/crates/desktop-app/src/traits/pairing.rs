@@ -74,6 +74,11 @@ pub struct JoinResult {
     pub hub_devices: Vec<String>,
     #[serde(default)]
     pub server_commands_on: bool,
+    /// The pairing revision this enrolment committed: its commit receipt. A success
+    /// counts only when the committed pairing on disk carries exactly this revision, so
+    /// a concurrent enrolment for the same server is never taken as this one's.
+    #[serde(default)]
+    pub revision: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

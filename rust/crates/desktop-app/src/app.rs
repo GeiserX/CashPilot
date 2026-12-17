@@ -1046,7 +1046,13 @@ impl DesktopApp {
             // a new revision for the requested server; then apply the non-pairing settings.
             let (outcome, collect_interval, seq, incomplete) = with_config_lock(&app_dir, || {
                 let _admitted = self.admit_commit()?;
-                verify_enrolled_pairing_locked(&app_dir, &kc_adapter, &req, current.as_ref())?;
+                verify_enrolled_pairing_locked(
+                    &app_dir,
+                    &kc_adapter,
+                    &req,
+                    current.as_ref(),
+                    &res.revision,
+                )?;
                 // The enroller's pairing is committed from here on. If the other settings
                 // fail to save, the committed config is still installed and its effects
                 // delivered, as on the direct publication path; the caller gets the error.
@@ -2497,12 +2503,17 @@ fn verify_enrolled_pairing_locked(
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     req: &JoinRequest,
     previous: Option<&Pairing>,
+    receipt: &str,
 ) -> Result<(), String> {
     let (cfg, _) = load_config(app_dir)?;
     let committed = match read_pairing(app_dir, backend)? {
         Some((p, Some(cred))) => {
             let server = p.server_url.trim_end_matches('/');
-            p.revision == cfg.pairing_revision
+            // The enroller's receipt binds the success to the generation this request
+            // committed, not to whichever enrolment published last for the server.
+            !receipt.is_empty()
+                && p.revision == receipt
+                && p.revision == cfg.pairing_revision
                 && previous.is_none_or(|prev| prev.revision != p.revision)
                 && server == req.url.trim_end_matches('/')
                 && cfg.upstream_url.trim_end_matches('/') == server
@@ -4150,6 +4161,8 @@ mod tests {
     struct CommittingEnroller {
         dir: std::path::PathBuf,
         kc: Arc<FakeKeychain>,
+        lock_folder: bool,
+        concurrent_worker: Option<&'static str>,
     }
 
     #[cfg(unix)]
@@ -4167,7 +4180,7 @@ mod tests {
             Box::pin(async move {
                 use std::os::unix::fs::PermissionsExt;
                 let backend = KeychainBackendAdapter(self.kc.as_ref());
-                with_config_lock(&self.dir, || {
+                let revision = with_config_lock(&self.dir, || {
                     let (mut cfg, _) = load_config(&self.dir)?;
                     let expected = current.map(|p| p.revision.clone()).unwrap_or_default();
                     publish_pairing_locked_with(
@@ -4185,10 +4198,34 @@ mod tests {
                     )
                 })
                 .map_err(crate::traits::PairingError::Failed)?;
-                std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o500))
-                    .unwrap();
+                if self.lock_folder {
+                    std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o500))
+                        .unwrap();
+                }
+                if let Some(other_worker) = self.concurrent_worker {
+                    // A second enrolment for the same server commits after this one.
+                    with_config_lock(&self.dir, || {
+                        let (mut cfg, _) = load_config(&self.dir)?;
+                        let current = read_pairing_file(&self.dir)?.map(|p| p.revision);
+                        publish_pairing_locked_with(
+                            &self.dir,
+                            &backend,
+                            &Ok(None),
+                            false,
+                            &mut cfg,
+                            &current.unwrap_or_default(),
+                            &req.url,
+                            "en-other",
+                            other_worker,
+                            false,
+                            write_file_atomic,
+                        )
+                    })
+                    .map_err(crate::traits::PairingError::Failed)?;
+                }
                 Ok(crate::traits::JoinResult {
                     ok: true,
+                    revision,
                     ..Default::default()
                 })
             })
@@ -4213,6 +4250,8 @@ mod tests {
         engines.pairing = Arc::new(CommittingEnroller {
             dir: dir.path().to_path_buf(),
             kc: Arc::clone(&kc),
+            lock_folder: true,
+            concurrent_worker: None,
         });
         let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
         app.startup(StartupOptions::new(dir.path())).unwrap();
@@ -4234,5 +4273,34 @@ mod tests {
         assert!(!on_disk.pairing_revision.is_empty());
         assert_eq!(live.pairing_revision, on_disk.pairing_revision);
         assert_eq!(live.upstream_url, "https://hub.example.test:8443");
+    }
+
+    /// A second enrolment for the same server commits before the first caller checks
+    /// its own. The first caller must not take that pairing as its success.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn r6_enrolment_success_needs_its_own_commit_receipt() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (mut engines, kc, _) = test_engines();
+        engines.pairing = Arc::new(CommittingEnroller {
+            dir: dir.path().to_path_buf(),
+            kc: Arc::clone(&kc),
+            lock_folder: false,
+            concurrent_worker: Some("wk-other"),
+        });
+        let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+
+        let mut vals = BTreeMap::new();
+        vals.insert(
+            "upstreamUrl".to_owned(),
+            "https://hub.example.test:8443".to_owned(),
+        );
+        vals.insert("upstreamKey".to_owned(), "en-join".to_owned());
+        let err = app
+            .save_settings(&vals)
+            .await
+            .expect_err("another enrolment's pairing was taken as this one's");
+        assert!(err.contains("no matching pairing was published"), "{err}");
     }
 }
