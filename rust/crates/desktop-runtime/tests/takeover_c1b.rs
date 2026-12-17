@@ -4853,7 +4853,8 @@ fn r10_fresh_and_legacy_done_launches_stop_repeating_db_snapshots() {
         assert_eq!(fresh.state, TakeoverState::Done);
         assert_eq!(fresh.reason, "fresh_install");
         // App creates its 3.0 DB.
-        let store = cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
+        let store =
+            cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
         drop(store);
         // Launch 1 validates the DB once and records db_present=true.
         let after_db = takeover::run(&make_ctx(1001)).unwrap();
@@ -4867,9 +4868,12 @@ fn r10_fresh_and_legacy_done_launches_stop_repeating_db_snapshots() {
     // generation -> second launch with broken TMPDIR stages NO database copy.
     {
         let tmp = TempDir::new().unwrap();
-        let store = cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
+        let store =
+            cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
         drop(store);
-        let _ = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(tmp.path(), None).unwrap();
+        let _ =
+            cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(tmp.path(), None)
+                .unwrap();
         fs::write(
             tmp.path().join("data").join("takeover.json"),
             r#"{"state":"done","reason":"migrated","detail":"","at":"2026-01-01T00:00:00Z","registration":"unchanged"}"#,
@@ -4977,7 +4981,11 @@ fn r10_launch_agent_plist_reader_preserves_whitespace() {
     };
 
     let exe = "/Applications/CashPilot .app/Contents/MacOS/CashPilot ";
-    let args = vec!["--daemon".to_owned(), "--data-dir".to_owned(), "/tmp/CashPilot ".to_owned()];
+    let args = vec![
+        "--daemon".to_owned(),
+        "--data-dir".to_owned(),
+        "/tmp/CashPilot ".to_owned(),
+    ];
     let plist = render_launch_agent_plist(
         "cloud.cashpilot.desktop.helper",
         exe,

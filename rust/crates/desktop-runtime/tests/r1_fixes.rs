@@ -7284,10 +7284,7 @@ fn r10_nonregular_lock_files_fail_without_blocking() {
     );
     assert_eq!(report.exit_code, 1, "{report:?}");
     assert!(
-        report
-            .failures
-            .iter()
-            .any(|f| f.contains(".takeover.lock")),
+        report.failures.iter().any(|f| f.contains(".takeover.lock")),
         "{report:?}"
     );
 }
@@ -7357,8 +7354,14 @@ fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
 
     held.unlock().unwrap();
     drop(held);
-    handle.join().unwrap().expect("install succeeds after lock release");
-    assert_eq!(fs::read_to_string(&unit).unwrap(), "[Unit]\nDescription=test\n");
+    handle
+        .join()
+        .unwrap()
+        .expect("install succeeds after lock release");
+    assert_eq!(
+        fs::read_to_string(&unit).unwrap(),
+        "[Unit]\nDescription=test\n"
+    );
     assert!(!systemd_removal_pending(&unit));
     assert_eq!(
         *calls.lock().unwrap(),
@@ -7383,7 +7386,10 @@ fn r10_startup_recorder_does_not_recreate_erased_app_dir() {
     let erased = tmp.path().join("erased-install");
     assert!(!erased.exists());
     let err = record_current_process_at_startup(&erased).unwrap_err();
-    assert!(!erased.exists(), "erased folder must not be recreated: {err}");
+    assert!(
+        !erased.exists(),
+        "erased folder must not be recreated: {err}"
+    );
 }
 
 /// M12: when `--data-dir` is supplied explicitly, an undecodable `CASHPILOT_DESKTOP_DATA_DIR`
@@ -7513,7 +7519,10 @@ fn r10_same_create_time_changed_exe_is_unknown_and_preserves_native_state() {
         ..Default::default()
     };
     assert!(
-        matches!(check_entry_ownership(&entry, &hooks), EntryOwnership::Unknown(_)),
+        matches!(
+            check_entry_ownership(&entry, &hooks),
+            EntryOwnership::Unknown(_)
+        ),
         "same creation time with changed exe must be Unknown, not NotOurs"
     );
 }
@@ -7609,5 +7618,8 @@ fn r10_windows_delete_data_removes_directory_symlink() {
     );
     assert_eq!(report.exit_code, 0, "{report:?}");
     assert!(!app.exists());
-    assert!(target.join("keep.txt").exists(), "symlink target must not be deleted");
+    assert!(
+        target.join("keep.txt").exists(),
+        "symlink target must not be deleted"
+    );
 }

@@ -130,7 +130,8 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
 
 #[test]
 fn rust_ci_workflow_runs_release_gate_when_any_workflow_changes() {
-    let rust_yml = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows/rust.yml");
+    let rust_yml =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows/rust.yml");
     let text = std::fs::read_to_string(&rust_yml).expect("read .github/workflows/rust.yml");
     assert!(
         text.contains("\".github/workflows/**\"") || text.contains("'.github/workflows/**'"),

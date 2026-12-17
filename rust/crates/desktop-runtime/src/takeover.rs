@@ -1478,7 +1478,9 @@ fn wait_for_lock_holder(
             match rec.state {
                 TakeoverState::Done => {
                     return match ctx.role {
-                        CallerRole::Daemon => verify_registration_when_done_locked(ctx, &rec, false),
+                        CallerRole::Daemon => {
+                            verify_registration_when_done_locked(ctx, &rec, false)
+                        }
                         CallerRole::Window => Ok(TakeoverOutcome {
                             state: TakeoverState::Done,
                             reason: rec.reason,
@@ -1951,8 +1953,9 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
 fn read_fenced_from(app_dir: &Path) -> Result<Vec<String>, String> {
     let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE);
     match crate::crypto::read_regular_file_nonblocking(&path) {
-        Ok(raw) => serde_json::from_str(&raw)
-            .map_err(|e| format!("cannot parse {}: {e}", path.display())),
+        Ok(raw) => {
+            serde_json::from_str(&raw).map_err(|e| format!("cannot parse {}: {e}", path.display()))
+        }
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(format!("cannot read {}: {e}", path.display())),
     }

@@ -1036,9 +1036,7 @@ fn m4_device_hostname_and_db_without_config_json() {
 
 #[test]
 fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_credentials() {
-    use cashpilot_desktop_runtime::takeover::{
-        HelperRegistrar, RegistrationStatus, RewriteResult,
-    };
+    use cashpilot_desktop_runtime::takeover::{HelperRegistrar, RegistrationStatus, RewriteResult};
     use std::sync::Mutex;
 
     struct LegacyRegistrar {

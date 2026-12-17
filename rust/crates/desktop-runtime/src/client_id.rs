@@ -137,7 +137,10 @@ impl ClientIdentity {
     /// Mark the merge as confirmed by the server and persist `.client_id`.
     /// Call this ONLY after the server acknowledges a heartbeat carrying `new_client_id`.
     pub fn confirm_merge(&mut self, app_dir: &Path) -> Result<(), String> {
-        self.confirm_merge_with(app_dir, crate::crypto::write_private_atomic_report_published)
+        self.confirm_merge_with(
+            app_dir,
+            crate::crypto::write_private_atomic_report_published,
+        )
     }
 
     fn confirm_merge_with<F>(&mut self, app_dir: &Path, writer: F) -> Result<(), String>
