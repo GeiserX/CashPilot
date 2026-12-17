@@ -29,6 +29,11 @@ pub struct ClientIdentity {
     /// (or on a fresh 3.0 install that never reported under a hostname).
     #[serde(default)]
     pub merged: bool,
+    /// The confirmed record was renamed into place, but syncing its folder failed, so
+    /// the confirmation may not survive a crash yet. Kept in memory only: a retry of
+    /// `confirm_merge` writes and syncs again until it succeeds.
+    #[serde(skip)]
+    pending_dir_sync: bool,
 }
 
 /// The `(client_id, new_client_id)` pair to put on the next heartbeat.
@@ -113,6 +118,7 @@ impl ClientIdentity {
             id: Uuid::new_v4().to_string(),
             merged: legacy.is_none(),
             legacy_hostname: legacy,
+            pending_dir_sync: false,
         };
         identity.save(app_dir)?;
         Ok(identity)
@@ -147,25 +153,29 @@ impl ClientIdentity {
     where
         F: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
     {
-        if self.merged {
+        if self.merged && !self.pending_dir_sync {
             return Ok(());
         }
         let mut confirmed = self.clone();
         confirmed.merged = true;
+        confirmed.pending_dir_sync = false;
         let path = Self::file_path(app_dir);
         let bytes = serde_json::to_vec_pretty(&confirmed)
             .map_err(|e| format!("failed to serialize .client_id: {e}"))?;
         match writer(&path, &bytes) {
             Ok(()) => {
                 self.merged = true;
+                self.pending_dir_sync = false;
                 Ok(())
             }
             Err((published, e)) => {
                 if published {
                     // Rename succeeded, so `.client_id` on disk already carries `merged: true`.
-                    // Reconcile in-memory state with the published record while still surfacing
-                    // the parent-directory sync error.
+                    // Reconcile in-memory state with the published record (the heartbeat
+                    // sends only the UUID from now on) while still surfacing the
+                    // parent-directory sync error, and keep the sync owed for a retry.
                     self.merged = true;
+                    self.pending_dir_sync = true;
                 }
                 Err(format!("failed to write data/.client_id: {e}"))
             }
@@ -271,5 +281,36 @@ mod tests {
         );
         assert_eq!(id.heartbeat_identity().client_id, id.id);
         assert!(id.heartbeat_identity().new_client_id.is_none());
+    }
+
+    /// client_id.rs:170: after a rename whose folder sync failed, a retry of
+    /// `confirm_merge` writes and syncs again; only a successful sync clears the debt,
+    /// and later calls are no-ops. The heartbeat stays UUID-only throughout.
+    #[test]
+    fn r11_confirm_merge_retries_the_owed_folder_sync() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut id = ClientIdentity::load_or_init(tmp.path(), Some("legacy-host")).unwrap();
+        let calls = std::cell::Cell::new(0usize);
+        let failing = |_: &Path, _: &[u8]| {
+            calls.set(calls.get() + 1);
+            Err((true, std::io::Error::other("parent dir fsync failed")))
+        };
+        assert!(id.confirm_merge_with(tmp.path(), failing).is_err());
+        assert!(id.merged);
+        assert!(id.heartbeat_identity().new_client_id.is_none());
+        assert_eq!(calls.get(), 1);
+
+        let ok = |path: &Path, bytes: &[u8]| {
+            calls.set(calls.get() + 1);
+            crate::crypto::write_private_atomic_report_published(path, bytes)
+        };
+        assert!(id.confirm_merge_with(tmp.path(), ok).is_ok());
+        assert_eq!(calls.get(), 2, "the retry must write and sync again");
+        let on_disk = ClientIdentity::load_or_init(tmp.path(), None).unwrap();
+        assert!(on_disk.merged);
+        assert_eq!(on_disk.id, id.id);
+
+        assert!(id.confirm_merge_with(tmp.path(), ok).is_ok());
+        assert_eq!(calls.get(), 2, "nothing is owed after a successful sync");
     }
 }
