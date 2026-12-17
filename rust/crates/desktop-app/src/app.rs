@@ -1869,7 +1869,18 @@ fn plan_settings_pairing(
                         ACCOUNT_PAIRING
                     };
                     match backend.get(KEYRING_SERVICE, account) {
-                        Ok(_) | Err(KeychainError::NotFound) => {}
+                        Ok(secret) => {
+                            // If the store recovered between `read_pairing` and this check,
+                            // recover the matching credential rather than discarding it and
+                            // publishing an empty worker.
+                            if let Ok(parsed) =
+                                serde_json::from_str::<PairingCredential>(secret.expose())
+                                && parsed.revision == stored.revision
+                            {
+                                stored_cred = Some(parsed);
+                            }
+                        }
+                        Err(KeychainError::NotFound) => {}
                         Err(err) => {
                             key_err = Some(format!("failed to read pairing credential: {err}"));
                         }
@@ -4194,6 +4205,77 @@ mod tests {
         assert!(
             matches!(plan, Ok(PairingPlan::Publish { left: false, .. })),
             "a confirmed absence still plans the publication"
+        );
+    }
+
+    /// If the optional keychain is unavailable during `read_pairing` and recovers by
+    /// the follow-up `backend.get`, the matching credential must be recovered rather
+    /// than discarded (which would publish an empty worker). Leave stays independent.
+    #[test]
+    fn r7_store_recovering_between_reads_preserves_worker() {
+        struct RecoverOnSecondRead {
+            calls: std::sync::atomic::AtomicUsize,
+            payload: String,
+        }
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for RecoverOnSecondRead {
+            fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+                if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err(KeychainError::Unavailable(
+                        "Secret Service timed out".to_owned(),
+                    ))
+                } else {
+                    Ok(Secret::new(self.payload.clone()))
+                }
+            }
+            fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+                Ok(())
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+                Ok(())
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+        }
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let cfg = seed_pairing(dir.path(), "rev-1", "https://hub.example.test:8443", false);
+        let payload = serde_json::json!({
+            "revision": "rev-1",
+            "worker": "wk-live",
+            "enrolment": "en-old",
+        })
+        .to_string();
+
+        let backend = RecoverOnSecondRead {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+            payload: payload.clone(),
+        };
+        let plan = plan_settings_pairing("en", dir.path(), &backend, &cfg, "", false, "", true)
+            .expect("clearing the key after store recovery should plan a publication");
+        match plan {
+            PairingPlan::Publish {
+                worker,
+                left: false,
+                ..
+            } => {
+                assert_eq!(
+                    worker, "wk-live",
+                    "recovered credential worker was discarded between reads"
+                );
+            }
+            _ => panic!("expected Publish preserving worker"),
+        }
+
+        let leave_backend = RecoverOnSecondRead {
+            calls: std::sync::atomic::AtomicUsize::new(0),
+            payload,
+        };
+        let leave =
+            plan_settings_pairing("en", dir.path(), &leave_backend, &cfg, "", true, "", true);
+        assert!(
+            matches!(leave, Ok(PairingPlan::Publish { left: true, ref worker, .. }) if worker.is_empty()),
+            "Leave must stay independent of the credential read"
         );
     }
 
