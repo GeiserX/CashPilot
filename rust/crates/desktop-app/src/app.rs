@@ -1167,17 +1167,10 @@ impl DesktopApp {
         new_pairing_rev: Option<&str>,
     ) {
         let mut delivered = self.effects_delivered.lock().await;
-        if seq < *delivered {
-            // A newer commit superseded this one's pairing effects and hooks, but not its
-            // isolation change: the newer commit may not have changed isolation, so it
-            // never reconciled. Reconcile takes no input and converges on the live
-            // config, so running it late is safe.
-            if outcome.isolation_changed {
-                self.reconcile_isolation().await;
-            }
-            return;
-        }
-        *delivered = seq;
+        // A committed Leave's firewall retirement is not a notification a newer save
+        // can replace: that save may not touch pairing at all. It always runs, and the
+        // guard names the Leave's revision, so the provider removes nothing once a
+        // newer pairing revision (a re-join) is on disk.
         if outcome.pairing_left && self.engines.firewall.rule_needed() {
             let cancel = self.cancellation_token();
             let guard = new_pairing_rev.map(|rev| FirewallRuleGuard {
@@ -1193,6 +1186,17 @@ impl DesktopApp {
                 self.emit_notice("server-commands", &err.to_string());
             }
         }
+        if seq < *delivered {
+            // A newer commit superseded this one's pairing effects and hooks, but not its
+            // isolation change: the newer commit may not have changed isolation, so it
+            // never reconciled. Reconcile takes no input and converges on the live
+            // config, so running it late is safe.
+            if outcome.isolation_changed {
+                self.reconcile_isolation().await;
+            }
+            return;
+        }
+        *delivered = seq;
 
         if outcome.fleet_restart_needed {
             self.emit_notice(
@@ -4688,5 +4692,40 @@ mod tests {
             "the staged entry stayed"
         );
         assert_eq!(kc.entry(ACCOUNT_PAIRING), None);
+    }
+
+    /// A newer unrelated save delivers its effects before an older committed Leave.
+    /// The Leave's firewall retirement still runs, guarded by the Leave's revision.
+    #[tokio::test]
+    async fn r6_a_newer_save_never_drops_a_leave_firewall_retirement() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let firewall = Arc::new(crate::traits::FakeFirewall::new(true));
+        let engines = engines_with(
+            Arc::new(crate::traits::FakeLanFence::default()),
+            Arc::clone(&firewall),
+        );
+        let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+        let unrelated = crate::settings::SaveSettingsOutcome {
+            interval_changed: true,
+            ..Default::default()
+        };
+        app.run_post_save_effects(1_000, "en", dir.path(), &unrelated, 15, None)
+            .await;
+        let leave = crate::settings::SaveSettingsOutcome {
+            pairing_left: true,
+            ..Default::default()
+        };
+        // The Leave's revision is on disk: nothing re-joined since.
+        seed_pairing(dir.path(), "rev-left", "", false);
+        app.run_post_save_effects(999, "en", dir.path(), &leave, 15, Some("rev-left"))
+            .await;
+        let calls = firewall.calls();
+        assert!(
+            calls
+                .iter()
+                .any(|c| c == "remove_rule:CashPilot.Desktop.ServerCommands:rev=rev-left"),
+            "the Leave's firewall retirement was skipped: {calls:?}"
+        );
     }
 }
