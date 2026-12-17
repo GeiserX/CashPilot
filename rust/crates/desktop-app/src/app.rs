@@ -32,7 +32,7 @@ use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cashpilot_desktop_runtime::config::{
-    CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+    CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
     carry_over_env_into_config, detect_desktop_1x, load_config, read_pairing, save_config,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
@@ -758,6 +758,10 @@ impl DesktopApp {
                 .await;
             return;
         }
+        if rec.retire_firewall && !rec.left {
+            self.deliver_firewall_retirement(&app_dir, &rec.revision)
+                .await;
+        }
         // Commit 0 is the config startup installed; any later save supersedes it.
         self.run_post_save_effects(
             0,
@@ -1004,6 +1008,10 @@ impl DesktopApp {
                 self.deliver_firewall_retirement(&app_dir, &rec.revision)
                     .await;
             } else {
+                if rec.retire_firewall && !rec.left {
+                    self.deliver_firewall_retirement(&app_dir, &rec.revision)
+                        .await;
+                }
                 let outcome = crate::settings::SaveSettingsOutcome {
                     pairing_left: rec.left,
                     ..Default::default()
@@ -1684,11 +1692,7 @@ fn require_ready_mut(lifecycle: &mut Lifecycle) -> Result<&mut RunningCore, Stri
 fn with_config_lock<T>(app_dir: &Path, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     std::fs::create_dir_all(app_dir).map_err(|e| format!("failed to create app dir: {e}"))?;
     let lock_path = app_dir.join(CONFIG_LOCK_FILE);
-    let lock_file = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock_file = cashpilot_desktop_runtime::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
     lock_file
         .lock()
@@ -1842,10 +1846,7 @@ fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn write_config_atomic(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
-    let bytes = serde_json::to_vec_pretty(cfg)
-        .map_err(|e| format!("failed to serialize config.json: {e}"))?;
-    write_file_atomic(&app_dir.join(CONFIG_FILE), &bytes)
-        .map_err(|e| format!("failed to write config.json: {e}"))
+    cashpilot_desktop_runtime::config::write_config_unlocked(app_dir, cfg)
 }
 
 enum PairingPlan {
@@ -2252,6 +2253,44 @@ fn tag_folder_left(tag: &str, owner: &str) -> bool {
     }
 }
 
+/// Ownership classification for a local recovery marker (`PendingLegacyRetire` or
+/// `PendingStagedSlot`) against this data folder's current owner tag.
+enum MarkerOwnership {
+    /// Exact match or verified folder move (old path no longer holds the same client ID).
+    Ours,
+    /// Current owner could not be resolved right now, or same client ID under another
+    /// path that still holds that client ID or cannot be read. Fail closed: preserve
+    /// the marker and do not mutate any shared keychain slot.
+    Preserve,
+    /// Malformed or belongs to a different client ID. Safe to clear our local marker.
+    Foreign,
+}
+
+fn classify_marker_owner(record_owner: &str, current_owner: &str) -> MarkerOwnership {
+    if record_owner.is_empty() {
+        return MarkerOwnership::Foreign;
+    }
+    if current_owner.is_empty() {
+        return MarkerOwnership::Preserve;
+    }
+    if record_owner == current_owner {
+        return MarkerOwnership::Ours;
+    }
+    let (Some((rec_id, rec_dir)), Some((own_id, own_dir))) =
+        (record_owner.split_once('@'), current_owner.split_once('@'))
+    else {
+        return MarkerOwnership::Foreign;
+    };
+    if rec_id.is_empty() || rec_id != own_id || rec_dir == own_dir || rec_dir.contains('\u{FFFD}') {
+        return MarkerOwnership::Foreign;
+    }
+    if tag_folder_left(record_owner, current_owner) {
+        MarkerOwnership::Ours
+    } else {
+        MarkerOwnership::Preserve
+    }
+}
+
 /// Who holds a pairing slot, as far as this data folder can prove it.
 ///
 /// The keychain slots are shared by every data folder of one OS account, and only
@@ -2371,9 +2410,6 @@ fn adopt_legacy_slot(
     if expected_revision.is_empty() {
         return LegacyAdoption::NotNeeded;
     }
-    if owner.is_empty() {
-        return LegacyAdoption::Unavailable;
-    }
     let (account, _) = pairing_slot(alternate);
     let secret = match backend.get(KEYRING_SERVICE, account) {
         Ok(secret) => secret,
@@ -2385,6 +2421,12 @@ fn adopt_legacy_slot(
     };
     if !parsed.owner.is_empty() || parsed.revision != expected_revision {
         return LegacyAdoption::NotNeeded;
+    }
+    if owner.is_empty() {
+        return LegacyAdoption::WriteFailed(
+            "cannot tag legacy pairing credential while this data folder's client ID is unreadable"
+                .to_owned(),
+        );
     }
     let Ok(tagged) = serde_json::to_string(&OwnedPairingCredential {
         revision: &parsed.revision,
@@ -2584,37 +2626,36 @@ fn publish_pairing_locked_with(
                 }
                 // Single-marker invariant: only the Go-era revision can be untagged and it
                 // is always the first revision Rust advances past, so at most one pending
-                // legacy-retirement marker is ever needed.
-                if !owner.is_empty()
-                    && !prev.revision.is_empty()
-                    && read_legacy_retire_marker(app_dir)?.is_none()
-                {
-                    let (prev_account, _) = pairing_slot(prev.alternate);
-                    if write_legacy_retire_marker(app_dir, prev_account, &prev.revision, &owner)
-                        .is_ok()
-                    {
-                        legacy_retire_written = true;
+                // legacy-retirement marker is ever needed. Require a durable retirement
+                // record before advancing Leave so the untagged Go slot cannot be stranded.
+                if !prev.revision.is_empty() && read_legacy_retire_marker(app_dir)?.is_none() {
+                    if owner.is_empty() {
+                        return Err(format!(
+                            "cannot record legacy pairing retirement while this data folder's client ID is unreadable: {err}"
+                        ));
                     }
+                    let (prev_account, _) = pairing_slot(prev.alternate);
+                    write_legacy_retire_marker(app_dir, prev_account, &prev.revision, &owner)?;
+                    legacy_retire_written = true;
                 }
             }
             LegacyAdoption::Unavailable => {
-                // Single-marker invariant: see WriteFailed arm above.
-                if !owner.is_empty()
-                    && !prev.revision.is_empty()
+                // Single-marker invariant: see WriteFailed arm above. Require a durable
+                // retirement record before advancing (including Leave) so an untagged Go
+                // slot cannot be stranded if the keychain later recovers.
+                if !prev.revision.is_empty()
                     && !prev.server_url.is_empty()
                     && read_legacy_retire_marker(app_dir)?.is_none()
                 {
-                    let (prev_account, _) = pairing_slot(prev.alternate);
-                    if left {
-                        if write_legacy_retire_marker(app_dir, prev_account, &prev.revision, &owner)
-                            .is_ok()
-                        {
-                            legacy_retire_written = true;
-                        }
-                    } else {
-                        write_legacy_retire_marker(app_dir, prev_account, &prev.revision, &owner)?;
-                        legacy_retire_written = true;
+                    if owner.is_empty() {
+                        return Err(
+                            "cannot record legacy pairing retirement while the keychain and this data folder's client ID are both unreadable"
+                                .to_owned(),
+                        );
                     }
+                    let (prev_account, _) = pairing_slot(prev.alternate);
+                    write_legacy_retire_marker(app_dir, prev_account, &prev.revision, &owner)?;
+                    legacy_retire_written = true;
                 }
             }
         }
@@ -2706,13 +2747,26 @@ fn publish_pairing_locked_with(
     let pairing_bytes = serde_json::to_vec_pretty(&pairing)
         .map_err(|e| format!("failed to serialize pairing.json: {e}"))?;
 
-    // Persist the Leave firewall-retirement obligation before config.json or pairing.json
-    // commits so a crash cannot lose the removal obligation; if the marker cannot be
-    // written, refuse the Leave before mutating either file.
-    let firewall_retire_written = if left && firewall_needed {
-        if let Err(err) =
-            write_firewall_retire_marker(app_dir, &next_rev, SERVER_COMMANDS_FIREWALL_RULE_ID)
-        {
+    // Persist the Leave firewall-retirement obligation (or carry an existing pending
+    // obligation forward across an unpaired publication such as a key-only save) before
+    // config.json or pairing.json commits so a crash cannot lose the removal obligation;
+    // if the marker cannot be written, refuse the save before mutating either file.
+    let prev_firewall_retire = if firewall_needed && !left {
+        read_firewall_retire_marker(app_dir)?
+    } else {
+        None
+    };
+    let carry_firewall_retire = server_url.is_empty()
+        && prev_firewall_retire
+            .as_ref()
+            .is_some_and(|m| m.revision == disk_rev);
+    let firewall_retire_written = if firewall_needed && (left || carry_firewall_retire) {
+        let rule_id = prev_firewall_retire
+            .as_ref()
+            .filter(|_| carry_firewall_retire)
+            .map(|m| m.rule_id.as_str())
+            .unwrap_or(SERVER_COMMANDS_FIREWALL_RULE_ID);
+        if let Err(err) = write_firewall_retire_marker(app_dir, &next_rev, rule_id) {
             if let Some(slot) = staged.take() {
                 slot.roll_back(app_dir, backend);
             }
@@ -2724,6 +2778,16 @@ fn publish_pairing_locked_with(
         true
     } else {
         false
+    };
+
+    let restore_firewall_marker = || {
+        if firewall_retire_written {
+            if let Some(ref prev_fw) = prev_firewall_retire {
+                let _ = write_firewall_retire_marker(app_dir, &prev_fw.revision, &prev_fw.rule_id);
+            } else {
+                clear_firewall_retire_marker_if_matching(app_dir, &next_rev);
+            }
+        }
     };
 
     // P2-3: Write config.json marker FIRST (Go pairing.go:102-113), then pairing.json,
@@ -2749,9 +2813,7 @@ fn publish_pairing_locked_with(
         if legacy_retire_written {
             clear_legacy_retire_marker(app_dir);
         }
-        if firewall_retire_written {
-            clear_firewall_retire_marker_if_matching(app_dir, &next_rev);
-        }
+        restore_firewall_marker();
         return Err(err);
     }
 
@@ -2770,9 +2832,7 @@ fn publish_pairing_locked_with(
                 if legacy_retire_written {
                     clear_legacy_retire_marker(app_dir);
                 }
-                if firewall_retire_written {
-                    clear_firewall_retire_marker_if_matching(app_dir, &next_rev);
-                }
+                restore_firewall_marker();
                 format!("failed to write pairing.json: {err}")
             }
             // The marker for the new revision stays on disk. The next save or startup
@@ -2782,6 +2842,12 @@ fn publish_pairing_locked_with(
                  {restore_err}; the pairing change will be completed on the next save or start"
             ),
         });
+    }
+
+    // A committed rejoin (non-empty server URL) supersedes any pending Leave firewall
+    // retirement marker from an earlier unpaired revision.
+    if !server_url.is_empty() && prev_firewall_retire.is_some() {
+        clear_firewall_retire_marker(app_dir);
     }
 
     let prev_alt = current_pairing.as_ref().is_some_and(|p| p.alternate);
@@ -2936,21 +3002,23 @@ fn recover_legacy_retirement_with_lock(
     committed_revs: &[&str],
 ) {
     if record.revision.is_empty()
-        || record.owner.is_empty()
         || committed_revs.contains(&record.revision.as_str())
         || (record.account != ACCOUNT_PAIRING && record.account != ACCOUNT_PAIRING_ALT)
     {
         clear_legacy_retire_marker(app_dir);
         return;
     }
-    if owner.is_empty() {
-        // Owner ID could not be resolved right now (e.g. transient client-id failure
-        // or non-UTF-8 path). Fail closed: keep the marker so a later run retries.
-        return;
-    }
-    if record.owner != owner {
-        clear_legacy_retire_marker(app_dir);
-        return;
+    match classify_marker_owner(&record.owner, owner) {
+        MarkerOwnership::Ours => {}
+        MarkerOwnership::Preserve => {
+            // Owner ID could not be resolved right now, or the original path still holds
+            // the same client ID or cannot be read. Fail closed: keep the marker.
+            return;
+        }
+        MarkerOwnership::Foreign => {
+            clear_legacy_retire_marker(app_dir);
+            return;
+        }
     }
     match backend.get(KEYRING_SERVICE, &record.account) {
         Ok(secret) => {
@@ -2990,21 +3058,23 @@ fn recover_legacy_retirement_locked(
     };
     let owner = pairing_owner_id(app_dir);
     if record.revision.is_empty()
-        || record.owner.is_empty()
         || committed_revs.contains(&record.revision.as_str())
         || (record.account != ACCOUNT_PAIRING && record.account != ACCOUNT_PAIRING_ALT)
     {
         clear_legacy_retire_marker(app_dir);
         return Ok(());
     }
-    if owner.is_empty() {
-        // Owner ID could not be resolved right now; fail closed and keep the marker
-        // so a later start or save can retry retirement once the owner is known.
-        return Ok(());
-    }
-    if record.owner != owner {
-        clear_legacy_retire_marker(app_dir);
-        return Ok(());
+    match classify_marker_owner(&record.owner, &owner) {
+        MarkerOwnership::Ours => {}
+        MarkerOwnership::Preserve => {
+            // Owner ID could not be resolved right now, or the original path still holds
+            // the same client ID or cannot be read. Fail closed: keep the marker.
+            return Ok(());
+        }
+        MarkerOwnership::Foreign => {
+            clear_legacy_retire_marker(app_dir);
+            return Ok(());
+        }
     }
     // Startup legacy retirement is best effort on account-lock failure: log a warning
     // and keep the marker so the next pairing save or startup retries once the lock is
@@ -3111,10 +3181,18 @@ fn recover_staged_slot_with_lock(
 ) {
     if record.revision.is_empty()
         || record.owner.is_empty()
-        || record.owner != owner
         || committed_revs.contains(&record.revision.as_str())
         || (record.account != ACCOUNT_PAIRING && record.account != ACCOUNT_PAIRING_ALT)
     {
+        clear_staged_marker(app_dir);
+        return;
+    }
+    if owner.is_empty() {
+        // Owner ID could not be resolved right now (e.g. transient client-id failure).
+        // Fail closed: keep the marker so a later start or save retries cleanup.
+        return;
+    }
+    if record.owner != owner {
         clear_staged_marker(app_dir);
         return;
     }
@@ -3160,14 +3238,32 @@ fn recover_staged_slot_locked(
     let owner = pairing_owner_id(app_dir);
     if record.revision.is_empty()
         || record.owner.is_empty()
-        || record.owner != owner
         || committed_revs.contains(&record.revision.as_str())
         || (record.account != ACCOUNT_PAIRING && record.account != ACCOUNT_PAIRING_ALT)
     {
         clear_staged_marker(app_dir);
         return Ok(());
     }
-    let account_lock = lock_account_keychain(keychain_lock)?;
+    if owner.is_empty() {
+        // Owner ID could not be resolved right now; fail closed and keep the marker.
+        return Ok(());
+    }
+    if record.owner != owner {
+        clear_staged_marker(app_dir);
+        return Ok(());
+    }
+    // Startup staged-slot cleanup is best effort on account-lock failure: log a warning
+    // and keep the marker so the next pairing save or startup retries once the lock is
+    // available.
+    let account_lock = match lock_account_keychain(keychain_lock) {
+        Ok(lock) => lock,
+        Err(err) => {
+            eprintln!(
+                "CashPilotClub Desktop: deferring startup staged pairing slot cleanup: {err}"
+            );
+            return Ok(());
+        }
+    };
     recover_staged_slot_with_lock(
         &account_lock,
         app_dir,
@@ -3254,6 +3350,9 @@ fn slot_holds_revision(
 struct RecoveredPublication {
     revision: String,
     left: bool,
+    /// True when a Leave or carried-forward unpaired firewall retirement must be
+    /// delivered against `revision`.
+    retire_firewall: bool,
     /// True when config and pairing already matched, and only a persisted Leave
     /// firewall retirement still awaits OS acknowledgement.
     firewall_only: bool,
@@ -3300,17 +3399,29 @@ fn complete_interrupted_publication_locked(
             eprintln!("CashPilotClub Desktop: skipping startup pairing slot adoption: {err}");
         }
         if let Some(fw) = read_firewall_retire_marker(app_dir)? {
-            if fw.revision == p.revision {
+            if !p.server_url.is_empty() {
+                // A paired revision (rejoin) supersedes any pending Leave firewall retirement.
+                clear_firewall_retire_marker(app_dir);
+            } else if fw.revision == p.revision {
                 if firewall_needed {
                     return Ok(Some(RecoveredPublication {
                         revision: fw.revision,
                         left: true,
+                        retire_firewall: true,
                         firewall_only: true,
                     }));
                 }
-            } else {
-                // A newer pairing revision already superseded this Leave.
-                clear_firewall_retire_marker(app_dir);
+            } else if firewall_needed {
+                // Still unpaired, but the revision advanced past the marker's revision:
+                // carry the marker forward to the current unpaired revision so removal
+                // remains guarded against a future rejoin.
+                write_firewall_retire_marker(app_dir, &p.revision, &fw.rule_id)?;
+                return Ok(Some(RecoveredPublication {
+                    revision: p.revision.clone(),
+                    left: true,
+                    retire_firewall: true,
+                    firewall_only: true,
+                }));
             }
         }
         return Ok(None);
@@ -3361,31 +3472,48 @@ fn complete_interrupted_publication_locked(
     }
     // Adopt an untagged legacy Go 2.4 entry before pairing.json moves to the new revision,
     // so a crash after the write cannot strand the old slot untagged. If adoption cannot
-    // complete now, persist the legacy-retirement marker so it remains recoverable once
-    // the keychain recovers (single-marker invariant: only the Go-era revision can be
-    // untagged, and it is always the first revision Rust advances past).
+    // complete now, persist the legacy-retirement marker durably before advancing pairing.json.
     if let Some(ref p) = prev
         && matches!(
             adopt_legacy_slot(&account_lock, backend, p.alternate, &p.revision, &owner),
             LegacyAdoption::WriteFailed(_) | LegacyAdoption::Unavailable
         )
-        && !owner.is_empty()
         && !p.revision.is_empty()
         && !p.server_url.is_empty()
         && read_legacy_retire_marker(app_dir)?.is_none()
     {
+        if owner.is_empty() {
+            return Err(
+                "cannot record legacy pairing retirement while completing interrupted publication with an unreadable client ID"
+                    .to_owned(),
+            );
+        }
         let (prev_account, _) = pairing_slot(p.alternate);
-        let _ = write_legacy_retire_marker(app_dir, prev_account, &p.revision, &owner);
+        write_legacy_retire_marker(app_dir, prev_account, &p.revision, &owner)?;
     }
-    if left && firewall_needed {
-        write_firewall_retire_marker(
-            app_dir,
-            &cfg.pairing_revision,
-            SERVER_COMMANDS_FIREWALL_RULE_ID,
-        )?;
+    let prev_fw_retire = if firewall_needed && !left {
+        read_firewall_retire_marker(app_dir)?
+    } else {
+        None
+    };
+    let carry_fw_retire = cfg.upstream_url.is_empty()
+        && prev_fw_retire.as_ref().is_some_and(|m| {
+            m.revision == cfg.pairing_revision
+                || prev.as_ref().is_some_and(|p| m.revision == p.revision)
+        });
+    if firewall_needed && (left || carry_fw_retire) {
+        let rule_id = prev_fw_retire
+            .as_ref()
+            .filter(|_| carry_fw_retire)
+            .map(|m| m.rule_id.as_str())
+            .unwrap_or(SERVER_COMMANDS_FIREWALL_RULE_ID);
+        write_firewall_retire_marker(app_dir, &cfg.pairing_revision, rule_id)?;
     }
     write_file_atomic(&app_dir.join(PAIRING_FILE), &bytes)
         .map_err(|e| format!("failed to complete the interrupted pairing change: {e}"))?;
+    if !cfg.upstream_url.is_empty() && prev_fw_retire.is_some() {
+        clear_firewall_retire_marker(app_dir);
+    }
     // A credential for the recovered revision may sit in the shared keychain entry or
     // only in this folder's fallback file (a headless Linux install). Each store is
     // checked on its own; an unreadable store counts as a match, so recovery never
@@ -3415,6 +3543,7 @@ fn complete_interrupted_publication_locked(
     Ok(Some(RecoveredPublication {
         revision: cfg.pairing_revision,
         left,
+        retire_firewall: left || carry_fw_retire,
         firewall_only: false,
     }))
 }
@@ -3699,6 +3828,7 @@ fn query_pending_device_links(store: &Store) -> Result<Vec<PendingDeviceLink>, S
 mod tests {
     use super::*;
     use crate::traits::FakeKeychain;
+    use cashpilot_desktop_runtime::config::CONFIG_FILE;
 
     thread_local! {
         static AFTER_CONFIG_COMMIT: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) };
@@ -6039,10 +6169,18 @@ mod tests {
     #[test]
     fn r6c_an_unreadable_local_owner_never_mutates_a_shared_entry() {
         let dir = tempfile::TempDir::new().unwrap();
-        // Folder state: paired on the primary slot at rev-old, whose untagged entry
-        // (an older build) is in the shared keychain.
+        // Folder state: paired on the primary slot at rev-old, while a tagged shared
+        // entry sits in the keychain (an untagged matching Go-era entry is instead
+        // refused fail-closed in `r9_owner_unknown_refuses_to_strand_untagged_go_entry`).
         seed_pairing(dir.path(), "rev-old", "https://a.example.test:8443", false);
-        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-old"));
+        let tagged = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-old",
+            worker: "wk-old",
+            enrolment: "",
+            owner: "other-id@/other/folder",
+        })
+        .unwrap();
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &tagged);
         let id_file = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path());
         std::fs::create_dir_all(id_file.parent().unwrap()).unwrap();
         std::fs::write(&id_file, "not json").unwrap();
@@ -6063,7 +6201,7 @@ mod tests {
         );
         assert_eq!(
             kc.entry(ACCOUNT_PAIRING),
-            Some(untagged_credential("rev-old")),
+            Some(tagged),
             "the shared entry was deleted by revision"
         );
         let (p, cred) = read_pairing(dir.path(), &kc).unwrap().unwrap();
@@ -7172,7 +7310,7 @@ mod tests {
         let (after_clear_one, _) = load_config(dir.path()).unwrap();
         assert_eq!(
             after_clear_one.collector_keys.earnfm_supabase_anon_key,
-            None
+            Some(String::new())
         );
         assert_eq!(
             after_clear_one
@@ -7186,7 +7324,10 @@ mod tests {
         clear_repocket.insert("clearRepocketFirebaseKey".to_owned(), "true".to_owned());
         app.save_settings(&clear_repocket).await.unwrap();
         let (after_clear_both, _) = load_config(dir.path()).unwrap();
-        assert_eq!(after_clear_both.collector_keys.repocket_firebase_key, None);
+        assert_eq!(
+            after_clear_both.collector_keys.repocket_firebase_key,
+            Some(String::new())
+        );
     }
 
     /// R8b (m1): a transient failure to read this folder's owner ID must keep the
@@ -7376,5 +7517,460 @@ mod tests {
             "rev-leave"
         );
         assert!(fw_marker2.is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn r9_with_config_lock_rejects_fifo_without_blocking() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let lock_path = dir.path().join(CONFIG_LOCK_FILE);
+        let status = std::process::Command::new("mkfifo")
+            .arg(&lock_path)
+            .status()
+            .expect("mkfifo must succeed");
+        assert!(status.success(), "mkfifo exited with {status}");
+
+        let path_clone = dir.path().to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let res = with_config_lock(&path_clone, || Ok(()));
+            let _ = tx.send(res);
+        });
+        let res = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("with_config_lock blocked on a FIFO instead of rejecting it");
+        assert!(
+            res.is_err(),
+            "with_config_lock must reject a FIFO lock file, got {res:?}"
+        );
+
+        // Regular file lock still works normally.
+        std::fs::remove_file(&lock_path).unwrap();
+        with_config_lock(dir.path(), || Ok(())).expect("regular config lock must succeed");
+    }
+
+    #[test]
+    fn r9_write_config_atomic_uses_private_runtime_writer() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = DesktopConfig::default();
+        cfg.collector_keys.earnfm_supabase_anon_key = Some("earnfm-secret".to_owned());
+        write_config_atomic(dir.path(), &cfg).unwrap();
+        let (loaded, existed) = load_config(dir.path()).unwrap();
+        assert!(existed);
+        assert_eq!(
+            loaded.collector_keys.earnfm_supabase_anon_key.as_deref(),
+            Some("earnfm-secret")
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join(CONFIG_FILE))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o600, "config.json must be mode 0600");
+
+            // `write_private_atomic` opens the parent directory before renaming so it can
+            // fsync the directory entry; a 0300 (non-readable) parent fails cleanly with
+            // nothing published, whereas `app.rs::write_file_atomic` did not.
+            let sub = dir.path().join("unreadable-parent");
+            std::fs::create_dir(&sub).unwrap();
+            std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o300)).unwrap();
+            let res = write_config_atomic(&sub, &cfg);
+            std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o700)).unwrap();
+            assert!(
+                res.is_err(),
+                "write_config_atomic must delegate to desktop_runtime's private atomic writer"
+            );
+            assert!(
+                !sub.join(CONFIG_FILE).exists(),
+                "failed private atomic write must not publish config.json"
+            );
+        }
+    }
+
+    #[test]
+    fn r9_legacy_retirement_survives_verified_move_and_preserves_unverified_copy() {
+        use cashpilot_desktop_runtime::keychain::KeychainBackend;
+        let old_dir = tempfile::TempDir::new().unwrap();
+        let old_owner = pairing_owner_id(old_dir.path());
+        assert!(!old_owner.is_empty());
+        write_legacy_retire_marker(old_dir.path(), ACCOUNT_PAIRING, "rev-go", &old_owner).unwrap();
+
+        // Copy the entire folder (including client ID and legacy marker) to a new path.
+        let new_dir = tempfile::TempDir::new().unwrap();
+        let old_cid =
+            cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(old_dir.path());
+        let new_cid =
+            cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(new_dir.path());
+        if let Some(parent) = new_cid.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::copy(&old_cid, &new_cid).unwrap();
+        std::fs::copy(
+            old_dir.path().join(LEGACY_RETIRE_FILE),
+            new_dir.path().join(LEGACY_RETIRE_FILE),
+        )
+        .unwrap();
+
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-go"));
+
+        // 1. Live copy: old_dir still holds the same client ID. Recovery from new_dir must
+        //    NOT retire the slot and must PRESERVE the marker.
+        recover_legacy_retirement_locked(new_dir.path(), &kc, &Ok(None), &[]).unwrap();
+        assert!(
+            new_dir.path().join(LEGACY_RETIRE_FILE).exists(),
+            "live copy must preserve legacy-retire marker instead of deleting it"
+        );
+        assert!(
+            kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING).is_ok(),
+            "live copy must not retire the original folder's legacy slot"
+        );
+
+        // 2. Unreadable old path: proves nothing, so must preserve marker and not retire.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(old_dir.path(), std::fs::Permissions::from_mode(0o000))
+                .unwrap();
+            recover_legacy_retirement_locked(new_dir.path(), &kc, &Ok(None), &[]).unwrap();
+            std::fs::set_permissions(old_dir.path(), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+            assert!(
+                new_dir.path().join(LEGACY_RETIRE_FILE).exists(),
+                "unreadable old path must preserve legacy-retire marker"
+            );
+            assert!(
+                kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING).is_ok(),
+                "unreadable old path must not retire the legacy slot"
+            );
+        }
+
+        // 3. Verified move: remove client ID from old_dir so old path no longer holds it.
+        //    Recovery from new_dir MUST retire the untagged slot and clear the marker.
+        std::fs::remove_file(&old_cid).unwrap();
+        recover_legacy_retirement_locked(new_dir.path(), &kc, &Ok(None), &[]).unwrap();
+        assert!(
+            matches!(
+                kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING),
+                Err(KeychainError::NotFound)
+            ),
+            "verified move must retire the untagged Go-era legacy slot"
+        );
+        assert!(
+            !new_dir.path().join(LEGACY_RETIRE_FILE).exists(),
+            "marker must be cleared after verified-move retirement completes"
+        );
+    }
+
+    #[tokio::test]
+    async fn r9_pending_firewall_retirement_survives_key_only_save_and_clears_on_rejoin() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(
+            dir.path(),
+            "rev-initial",
+            "https://hub.example.test:8443",
+            false,
+        );
+        cfg.first_run_complete = true;
+        write_config_atomic(dir.path(), &cfg).unwrap();
+
+        let fw1 = Arc::new(crate::traits::FakeFirewall::new(true));
+        fw1.set_failure(Some(crate::traits::FirewallError::ElevationCancelled(
+            "elevation cancelled".to_owned(),
+        )));
+        let mut engines1 = test_engines().0;
+        engines1.firewall = Arc::clone(&fw1) as Arc<dyn Firewall>;
+        let app = DesktopApp::new(engines1, Arc::new(crate::events::NoopEventSink));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+
+        // 1. Leave while firewall provider fails -> marker persists for rev A.
+        let mut leave_vals = BTreeMap::new();
+        leave_vals.insert("upstreamUrl".to_owned(), String::new());
+        app.save_settings(&leave_vals).await.unwrap();
+        let rev_a = read_pairing_file(dir.path()).unwrap().unwrap().revision;
+        let marker_a = read_firewall_retire_marker(dir.path())
+            .unwrap()
+            .expect("Leave must persist firewall retirement marker");
+        assert_eq!(marker_a.revision, rev_a);
+
+        // 2. Key-only save while firewall provider still fails -> advances to rev B,
+        //    stays unpaired, and MUST carry the pending firewall marker forward to rev B.
+        let mut key_only = BTreeMap::new();
+        key_only.insert("upstreamKey".to_owned(), "enrol-key-only".to_owned());
+        app.save_settings(&key_only).await.unwrap();
+        let p_b = read_pairing_file(dir.path()).unwrap().unwrap();
+        assert!(p_b.server_url.is_empty(), "key-only save stays unpaired");
+        assert_ne!(p_b.revision, rev_a, "key-only save advances revision");
+        let marker_b = read_firewall_retire_marker(dir.path())
+            .unwrap()
+            .expect("pending firewall retirement marker must survive key-only save");
+        assert_eq!(
+            marker_b.revision, p_b.revision,
+            "marker must track the current unpaired revision"
+        );
+        app.shutdown().unwrap();
+
+        // 3. Next startup recovers the pending removal guarded against rev B and clears it
+        //    once the firewall provider succeeds.
+        let fw2 = Arc::new(crate::traits::FakeFirewall::new(true));
+        let mut engines2 = test_engines().0;
+        engines2.firewall = Arc::clone(&fw2) as Arc<dyn Firewall>;
+        let app2 = DesktopApp::new(engines2, Arc::new(crate::events::NoopEventSink));
+        app2.startup(StartupOptions::new(dir.path())).unwrap();
+        app2.deliver_startup_effects().await;
+        assert!(
+            read_firewall_retire_marker(dir.path()).unwrap().is_none(),
+            "firewall retirement marker must be cleared after provider acknowledges removal"
+        );
+        assert_eq!(
+            fw2.calls(),
+            vec![format!(
+                "remove_rule:{SERVER_COMMANDS_FIREWALL_RULE_ID}:rev={}",
+                p_b.revision
+            )],
+            "firewall rule must be removed on recovery after key-only save, guarded against rev B"
+        );
+        app2.shutdown().unwrap();
+
+        // 4. Rejoin supersedes a pending marker without removing the rule.
+        let dir2 = tempfile::TempDir::new().unwrap();
+        let mut cfg2 = seed_pairing(
+            dir2.path(),
+            "rev-rejoined",
+            "https://hub.example.test:8443",
+            false,
+        );
+        cfg2.first_run_complete = true;
+        write_config_atomic(dir2.path(), &cfg2).unwrap();
+        write_firewall_retire_marker(
+            dir2.path(),
+            "rev-older-leave",
+            SERVER_COMMANDS_FIREWALL_RULE_ID,
+        )
+        .unwrap();
+        let kc = SharedSlots::default();
+        let rec =
+            complete_interrupted_publication_locked(dir2.path(), &kc, &Ok(None), true).unwrap();
+        assert!(
+            rec.is_none(),
+            "rejoin must not schedule stale firewall removal"
+        );
+        assert!(
+            read_firewall_retire_marker(dir2.path()).unwrap().is_none(),
+            "rejoin must clear stale firewall retirement marker"
+        );
+    }
+
+    #[tokio::test]
+    async fn r9_cleared_collector_keys_stay_cleared_across_restart_with_env_set() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut env = BTreeMap::new();
+        env.insert(
+            "CASHPILOT_EARNFM_SUPABASE_ANON_KEY".to_owned(),
+            "env-earnfm-key".to_owned(),
+        );
+        env.insert(
+            "CASHPILOT_REPOCKET_FIREBASE_KEY".to_owned(),
+            "env-repocket-key".to_owned(),
+        );
+
+        // 1. First start imports both keys from environment.
+        let app1 = DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink));
+        let mut opts1 = StartupOptions::new(dir.path());
+        opts1.env = env.clone();
+        app1.startup(opts1).unwrap();
+        let (cfg1, _) = load_config(dir.path()).unwrap();
+        assert_eq!(
+            cfg1.collector_keys.earnfm_supabase_anon_key.as_deref(),
+            Some("env-earnfm-key")
+        );
+        assert_eq!(
+            cfg1.collector_keys.repocket_firebase_key.as_deref(),
+            Some("env-repocket-key")
+        );
+
+        // 2. Explicitly clear both keys.
+        let mut clear_vals = BTreeMap::new();
+        clear_vals.insert("clearEarnfmSupabaseAnonKey".to_owned(), "true".to_owned());
+        clear_vals.insert("clearRepocketFirebaseKey".to_owned(), "true".to_owned());
+        app1.save_settings(&clear_vals).await.unwrap();
+        app1.shutdown().unwrap();
+
+        // 3. Restart with the same env vars still set -> neither key may be re-imported!
+        let app2 = DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink));
+        let mut opts2 = StartupOptions::new(dir.path());
+        opts2.env = env.clone();
+        app2.startup(opts2).unwrap();
+        let (cfg2, _) = load_config(dir.path()).unwrap();
+        assert!(
+            cfg2.collector_keys
+                .earnfm_supabase_anon_key
+                .as_deref()
+                .is_none_or(|s| s.is_empty()),
+            "cleared EarnFM key must not be re-imported from env on restart, got {:?}",
+            cfg2.collector_keys.earnfm_supabase_anon_key
+        );
+        assert!(
+            cfg2.collector_keys
+                .repocket_firebase_key
+                .as_deref()
+                .is_none_or(|s| s.is_empty()),
+            "cleared Repocket key must not be re-imported from env on restart, got {:?}",
+            cfg2.collector_keys.repocket_firebase_key
+        );
+
+        // 4. A later non-blank replacement overrides the cleared state.
+        let mut replace_vals = BTreeMap::new();
+        replace_vals.insert(
+            "earnfmSupabaseAnonKey".to_owned(),
+            "new-earnfm-key".to_owned(),
+        );
+        app2.save_settings(&replace_vals).await.unwrap();
+        let (cfg3, _) = load_config(dir.path()).unwrap();
+        assert_eq!(
+            cfg3.collector_keys.earnfm_supabase_anon_key.as_deref(),
+            Some("new-earnfm-key")
+        );
+        app2.shutdown().unwrap();
+    }
+
+    #[test]
+    fn r9_leave_refuses_to_advance_when_legacy_retire_marker_write_fails() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", false);
+        // Keychain returns Unavailable so legacy adoption cannot tag the Go-era entry.
+        let kc = FallbackOnly;
+        // Simulate client ID unreadable (owner == "") so no valid legacy retirement
+        // marker can be written while config.json and pairing.json remain writable.
+        let client_id_path =
+            cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path());
+        let _ = std::fs::remove_file(&client_id_path);
+        std::fs::create_dir_all(&client_id_path).unwrap();
+        std::fs::write(client_id_path.join("block"), "x").unwrap();
+
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-go",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .expect_err("Leave must refuse to advance when legacy-retire marker cannot be written");
+        assert!(
+            err.contains("legacy"),
+            "error must explain legacy retirement marker failure: {err}"
+        );
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            "rev-go",
+            "pairing.json must not advance without a durable legacy retirement record"
+        );
+        let (cfg_after, _) = load_config(dir.path()).unwrap();
+        assert_eq!(
+            cfg_after.pairing_revision, "rev-go",
+            "config.json must not advance without a durable legacy retirement record"
+        );
+    }
+
+    #[test]
+    fn r9_owner_unknown_refuses_to_strand_untagged_go_entry() {
+        use cashpilot_desktop_runtime::keychain::KeychainBackend;
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", false);
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-go"));
+        assert!(!pairing_owner_id(dir.path()).is_empty());
+        let client_id_path =
+            cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path());
+        let saved = std::fs::read(&client_id_path).unwrap();
+        std::fs::remove_file(&client_id_path).unwrap();
+        std::fs::create_dir(&client_id_path).unwrap();
+        std::fs::write(client_id_path.join("block"), "x").unwrap();
+        assert!(pairing_owner_id(dir.path()).is_empty());
+
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-go",
+            "https://a.example.test:8443",
+            "",
+            "wk-1",
+            false,
+            write_file_atomic,
+        )
+        .expect_err("owner-unknown non-Leave must refuse to advance past an untagged Go entry");
+        assert!(
+            err.contains("legacy"),
+            "unexpected error for owner-unknown non-Leave: {err}"
+        );
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            "rev-go"
+        );
+
+        // Once client ID is restored, publication adopts the Go entry and succeeds.
+        std::fs::remove_dir_all(&client_id_path).unwrap();
+        std::fs::write(&client_id_path, saved).unwrap();
+        let rev1 = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-go",
+            "https://a.example.test:8443",
+            "",
+            "wk-1",
+            false,
+            write_file_atomic,
+        )
+        .expect("publication must succeed once owner ID is readable");
+        assert_ne!(rev1, "rev-go");
+        assert!(
+            matches!(
+                kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING),
+                Err(KeychainError::NotFound)
+            ),
+            "adopted Go entry must be retired after advancing"
+        );
+    }
+
+    #[test]
+    fn r9_staged_marker_preserves_on_empty_owner_and_startup_lock_failure() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        assert!(!owner.is_empty());
+        write_staged_marker(dir.path(), ACCOUNT_PAIRING, "rev-staged", &owner).unwrap();
+        let kc = SharedSlots::default();
+
+        // 1. Transient empty owner in recover_staged_slot_with_lock preserves the marker.
+        let lock = AccountKeychainGuard { file: None };
+        let record = read_staged_marker(dir.path()).unwrap().unwrap();
+        recover_staged_slot_with_lock(&lock, dir.path(), &kc, &record, "", &[]);
+        assert!(
+            dir.path().join(STAGED_PAIRING_FILE).exists(),
+            "empty owner must preserve staged marker"
+        );
+
+        // 2. Startup recover_staged_slot_locked returns Ok(()) and preserves marker on
+        //    account-lock failure.
+        let bad_lock: KeychainLockPath = Err("simulated account lock failure".to_owned());
+        recover_staged_slot_locked(dir.path(), &kc, &bad_lock, &[])
+            .expect("startup staged recovery must defer on account lock failure");
+        assert!(
+            dir.path().join(STAGED_PAIRING_FILE).exists(),
+            "staged marker must be preserved when account lock fails"
+        );
     }
 }
