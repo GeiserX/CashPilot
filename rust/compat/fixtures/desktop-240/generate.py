@@ -105,7 +105,18 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="gen-desktop-240-", dir=os.environ.get("TMPDIR")) as tmp:
         root = Path(tmp).resolve()
         raw = subprocess.check_output(
-            ["git", "--no-optional-locks", "-C", str(repo), "archive", "--format=tar", sha, "go.mod", "go.sum", "internal"]
+            [
+                "git",
+                "--no-optional-locks",
+                "-C",
+                str(repo),
+                "archive",
+                "--format=tar",
+                sha,
+                "go.mod",
+                "go.sum",
+                "internal",
+            ]
         )
         with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
             tf.extractall(root, filter="data")
@@ -141,7 +152,19 @@ def main() -> None:
         )
         exe = root / "gen240-bin"
         subprocess.run(
-            ["go", "build", "-v", "-p", "2", "-mod=readonly", "-buildvcs=false", "-ldflags=-w", "-o", str(exe), "./gen240"],
+            [
+                "go",
+                "build",
+                "-v",
+                "-p",
+                "2",
+                "-mod=readonly",
+                "-buildvcs=false",
+                "-ldflags=-w",
+                "-o",
+                str(exe),
+                "./gen240",
+            ],
             cwd=root,
             env=env,
             check=True,
@@ -164,12 +187,8 @@ def main() -> None:
         pin_conn = sqlite3.connect(db_path)
         try:
             pin_conn.execute("PRAGMA journal_mode=DELETE")
-            pin_conn.execute(
-                "UPDATE obligation_anchors SET updated_at = '2026-01-01 00:00:00'"
-            )
-            pin_conn.execute(
-                "UPDATE service_details SET updated_at = '2026-01-01 00:00:00'"
-            )
+            pin_conn.execute("UPDATE obligation_anchors SET updated_at = '2026-01-01 00:00:00'")
+            pin_conn.execute("UPDATE service_details SET updated_at = '2026-01-01 00:00:00'")
             pin_conn.commit()
             pin_conn.execute("VACUUM")
         finally:
@@ -192,9 +211,7 @@ def main() -> None:
                 ("alpha-service", "monthly-checkin", "acct-beta", "2026-02-14", 1),
             ]:
                 raise RuntimeError(f"unexpected obligation_anchors rows: {anchors}")
-            sweeps = conn.execute(
-                "SELECT install_id, done, late FROM securevm_sweeps ORDER BY install_id"
-            ).fetchall()
+            sweeps = conn.execute("SELECT install_id, done, late FROM securevm_sweeps ORDER BY install_id").fetchall()
             if sweeps != [("install-240-fixture", 1, '["late-earner"]')]:
                 raise RuntimeError(f"unexpected securevm_sweeps rows: {sweeps}")
             if args.dump_schema:
