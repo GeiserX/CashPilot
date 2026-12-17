@@ -119,7 +119,10 @@ still holds its copy of the key.
   empty or invalid, or the path cannot be resolved at all (for example, when
   `/run/secrets/...` is not mounted). Mount the secret file or unset the
   variable, then run `restore-backup` again. A missing `/data/.fernet_key` is
-  not refused: it comes back from the backup.
+  not refused: it comes back from the backup only when the snapshot contains
+  `.fernet_key` and restore does not skip it (a database-only snapshot does not
+  contain `.fernet_key`, and an external-key or recorded separation policy skips
+  it, so restore can succeed with `/data/.fernet_key` still absent).
 - `CASHPILOT_ENCRYPTION_KEY` holds an invalid value while `/data/.fernet_key` is
   absent and `/data/backups/.key_policy` exists. Fix the variable or unset it,
   then run `restore-backup` again.
@@ -287,14 +290,17 @@ once the variable holds the same key. Docker keeps the variable in the UI
 container's settings, so `docker inspect cashpilot-ui` shows it. The file way
 above does not have that problem.
 
-When rolling back an `infisical run` install, run `restore-backup` through
-`infisical run` too so the service's key policy carries into the restore, then
-check that `/data/.fernet_key` is absent before starting 3.x:
+When rolling back an `infisical run` install, run `restore-backup` with the 4.0
+Rust image (overriding its entrypoint with `/app/cashpilot-server`, because the
+3.7 image has no `restore-backup` command and the 4.0 image's default entrypoint
+prepends `--disposable`) through `infisical run` so the service's key policy
+carries into the restore, then check that `/data/.fernet_key` is absent before
+starting 3.x:
 
 ```bash
 docker compose stop cashpilot-ui
 infisical run --projectId <project id> --env prod -- \
-  docker compose run --rm cashpilot-ui restore-backup pre-4.0.0
+  docker compose run --rm --entrypoint /app/cashpilot-server cashpilot-ui restore-backup pre-4.0.0
 docker compose run --rm --entrypoint sh cashpilot-ui -c 'test ! -e /data/.fernet_key'
 ```
 

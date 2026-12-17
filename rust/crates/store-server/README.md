@@ -46,14 +46,18 @@ created by the other mode, it preserves that snapshot under
 `backups/pre-4.0.0-<n>` and writes a fresh snapshot matching its own scope under
 `backups/pre-4.0.0`.
 
-If you pass a separate hard-linked alias of `cashpilot.db` to
-`upgrade --database`, it shares filesystem identity with `cashpilot.db`, so the
-snapshot is stored under `backups/pre-4.0.0` as `cashpilot.db` while the
-upgrade modifies the shared inode. Running `restore-backup pre-4.0.0` then
-atomically replaces the `cashpilot.db` directory entry (rolling back what the
-server opens), while the separate hard-linked alias name still points to the
-upgraded inode until you remove or replace that link. Pass `cashpilot.db`
-directly if you want the upgraded and restored pathnames to be identical.
+Do not pass a separate hard-linked alias of `cashpilot.db` to
+`upgrade --database` whenever SQLite recovery sidecars (`-wal`, `-shm`,
+`-journal`) may exist: a hard link shares the main database inode but not the
+WAL/journal sidecar names, and the CLI validates, checks credentials, and
+upgrades through the alias path while selecting the backup from `cashpilot.db`.
+Committed WAL frames sitting beside `cashpilot.db` would not be read through
+the alias. Always pass the canonical `cashpilot.db` path when recovery sidecars
+may exist, even if matching the upgrade and restore pathnames is not a concern.
+Even without sidecars, restoring `pre-4.0.0` atomically replaces the
+`cashpilot.db` directory entry (rolling back what the server opens), while any
+separate hard-linked alias still points to the upgraded inode until removed or
+replaced.
 
 When a custom database backup is created, `upgrade --database` prints its label;
 restore it with:
@@ -64,8 +68,15 @@ CASHPILOT_DATA_DIR=/path/to/folder cashpilot-server restore-backup pre-4.0.0-db-
 
 If a version-23 database still holds plaintext credentials (for example from an
 earlier schema-only upgrade), both commands still take a pre-conversion snapshot
-before encrypting them (unless a verified pre-4.0.0 snapshot from a schema
-below 23 already exists, in which case that original 3.x snapshot is kept).
+before encrypting them. A verified `pre-4.0.0` snapshot from a schema below 23
+stays at `pre-4.0.0` when it matches the requested scope and protects the
+selected database. If a conversion retry switches scope (between
+`database-only` and `data-dir`) while a verified pre-23 `pre-4.0.0` snapshot
+already exists, the command refuses the scope switch so `pre-4.0.0` remains the
+original 3.x rollback point; retry in the original mode or restore `pre-4.0.0`
+first. (For a pre-23 database that has not yet upgraded, a scope mismatch
+archives the earlier snapshot under `backups/pre-4.0.0-<n>` — restorable with
+`restore-backup pre-4.0.0-<n>` — and takes a fresh snapshot at `pre-4.0.0`.)
 Then they upgrade the schema to 23 and encrypt any credential still stored as
 plaintext.
 
@@ -76,6 +87,11 @@ folder, or `CASHPILOT_ENCRYPTION_KEY`) before changing the schema:
 - If the database already holds encrypted credentials (`enc:`), a missing or
   non-matching key stops the command before the schema changes, unless
   `CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true` explicitly permits proceeding.
+  A whitespace-only (empty) `.fernet_key` is still refused even when
+  `CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true` is set, because the empty-file
+  guard runs before the override: restore the original key, or if you intend to
+  abandon those credentials, remove the empty `.fernet_key` file as well as
+  setting the override.
 - If no key is configured and the database holds only plaintext credentials (no
   existing `enc:` rows), both commands generate `.fernet_key` in the data
   folder and proceed.
