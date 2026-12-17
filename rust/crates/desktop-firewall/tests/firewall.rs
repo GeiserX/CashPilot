@@ -842,6 +842,50 @@ fn concurrent_cleanup_probes_do_not_block_the_executor() {
     );
 }
 
+/// A probe holds pairing.json.lock across its firewall read while Allow, on the same
+/// current-thread runtime, writes its install marker. Allow must wait for the lock on
+/// the async timer, or it blocks the thread the probe needs to let go, and fails with
+/// a lock error after 10 s.
+#[test]
+fn allow_waits_for_a_probe_without_blocking_the_executor() {
+    let dir = TempDir::new().unwrap();
+    write_pairing(
+        dir.path(),
+        &Pairing {
+            revision: "r1".to_owned(),
+            server_url: "https://hub.example".to_owned(),
+            ..Pairing::default()
+        },
+    );
+    let path = dir.path().to_path_buf();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let results = rt.block_on(async {
+            let fw = ServerCommandsFirewall::new(&path, &YieldingFirewall, "C:\\cp.exe");
+            tokio::join!(fw.probe_removal("r1", CancellationToken::new()), async {
+                // The probe now holds the lock inside its 200 ms firewall read.
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                fw.allow_through_firewall(true, CancellationToken::new())
+                    .await
+            })
+        });
+        let _ = tx.send(results);
+    });
+    let (probe, allow) = rx
+        .recv_timeout(std::time::Duration::from_secs(15))
+        .expect("Allow blocked the executor while the probe held the lock");
+    // The probe finds no removal pending; only a lock failure matters here.
+    for (what, res) in [("probe", probe.map(|_| ())), ("Allow", allow)] {
+        if let Err(e) = res {
+            assert!(!e.contains("lock"), "{what} could not take the lock: {e}");
+        }
+    }
+}
+
 /// The install never deletes an inbound Block rule CashPilot did not make. Only the
 /// rules Windows makes from its own prompt (`TCP Query User{...}`) go, as Go removes
 /// them; any other Block rule covering the port stops the install before anything is
@@ -1057,7 +1101,7 @@ async fn pairing_writes_wait_for_the_config_lock() {
         dir.path(),
         &Pairing {
             revision: "rev-1".to_owned(),
-            remove_firewall: true,
+            server_url: "https://hub.example".to_owned(),
             ..Pairing::default()
         },
     );
@@ -1072,10 +1116,11 @@ async fn pairing_writes_wait_for_the_config_lock() {
     let before = file_lock::contested::count(&lock_path);
     let path = dir.path().to_path_buf();
     let task = tokio::spawn(async move {
-        // The rule is gone, so the probe clears the pending removal.
+        // Allow writes the install marker into pairing.json before it installs.
         let fake = FakeFirewall::new(true);
         let fw = ServerCommandsFirewall::new(&path, &fake, "C:\\cp.exe");
-        fw.probe_removal("rev-1", CancellationToken::new()).await
+        fw.allow_through_firewall(true, CancellationToken::new())
+            .await
     });
     let waited = std::time::Instant::now();
     while file_lock::contested::count(&lock_path) == before {
@@ -1085,11 +1130,12 @@ async fn pairing_writes_wait_for_the_config_lock() {
         );
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert!(
-        read_pairing(dir.path()).remove_firewall,
+    assert_eq!(
+        read_pairing(dir.path()).firewall_program,
+        "",
         "pairing.json changed while config.json.lock was held"
     );
     lock.unlock().unwrap();
-    assert_eq!(task.await.unwrap(), Ok(false));
-    assert!(!read_pairing(dir.path()).remove_firewall);
+    assert_eq!(task.await.unwrap(), Ok(()));
+    assert_eq!(read_pairing(dir.path()).firewall_program, "C:\\cp.exe");
 }

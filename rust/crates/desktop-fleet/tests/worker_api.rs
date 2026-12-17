@@ -1045,9 +1045,23 @@ mod listener_sync {
         l.sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
             .await;
         assert_eq!(l.bound_addrs(), vec![ip], "{}", l.problem());
-        // On this one-thread runtime the accept loop cannot run before the timeout.
-        let _ = tokio::time::timeout(Duration::ZERO, l.shutdown()).await;
+        // Poll the shutdown once and drop it. On this one-thread runtime the accept
+        // loop has not run since it was told to stop, so its socket is still open.
+        tokio::select! {
+            biased;
+            _ = l.shutdown() => panic!("the accept loop returned before it could run"),
+            _ = std::future::ready(()) => {}
+        }
         l.shutdown().await;
+        // A socket still listening would accept this connection from its backlog.
+        let connect = std::net::TcpStream::connect_timeout(
+            &SocketAddr::new(ip, port),
+            Duration::from_secs(1),
+        );
+        assert!(
+            connect.is_err(),
+            "the listener still accepted connections after the second shutdown"
+        );
         let again = std::net::TcpListener::bind((ip, port));
         assert!(
             again.is_ok(),
