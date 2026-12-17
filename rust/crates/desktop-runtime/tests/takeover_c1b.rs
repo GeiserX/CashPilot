@@ -7258,7 +7258,8 @@ impl HelperRegistrar for LockingRegistrar {
 /// R12 item 1: the account-wide registration lock is held from the ownership decision
 /// through the fence and the Step 8 rewrite, so a sibling folder's takeover cannot
 /// replace the registration in between. While another process holds it, a window
-/// refuses and touches nothing.
+/// refuses before any registration, process, fence or migration change, and leaves
+/// `takeover.json` as it was (see `r13_account_lock_timeout_publishes_no_pending_record`).
 #[test]
 fn r12_registration_lock_covers_fence_and_rewrite() {
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
@@ -7301,7 +7302,8 @@ fn r12_registration_lock_covers_fence_and_rewrite() {
         )
     };
 
-    // Another process holds the registration: the window refuses, nothing changes.
+    // Another process holds the registration: the window refuses before any change to
+    // the registration, processes or data.
     {
         let held = cashpilot_desktop_runtime::helper::try_lock_registration_at(&lock_path)
             .unwrap()
