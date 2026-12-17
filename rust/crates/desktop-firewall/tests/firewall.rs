@@ -475,3 +475,146 @@ async fn mf_unreadable_config_stops_the_removal_publish() {
     );
     assert!(!dir.path().join(PAIRING_FILE).exists());
 }
+
+/// m-i: on Windows, read back the DACL that `write_private_atomic` leaves on the file:
+/// protected (no inherited ACEs), one ACE, which allows FILE_ALL_ACCESS to the current
+/// user only (`D:P(A;;FA;;;<SID>)`). Overwriting a file another writer left with an
+/// inherited DACL gives the same result. A plain `fs::write` in the same folder is the
+/// control: the check must refuse its inherited DACL.
+#[cfg(windows)]
+mod windows_dacl {
+    use std::fs;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use std::ptr;
+    use tempfile::TempDir;
+    use windows_sys::Win32::Foundation::{CloseHandle, LocalFree};
+    use windows_sys::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
+    use windows_sys::Win32::Security::{
+        ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
+        DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation,
+        GetSecurityDescriptorControl, GetTokenInformation, PSECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
+        TOKEN_QUERY, TOKEN_USER, TokenUser,
+    };
+    use windows_sys::Win32::Storage::FileSystem::FILE_ALL_ACCESS;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    /// `ACCESS_ALLOWED_ACE_TYPE` (winnt.h); windows-sys keeps it in a module this crate
+    /// does not enable.
+    const ACCESS_ALLOWED_ACE_TYPE: u8 = 0;
+
+    /// The current process's user SID, as the `TOKEN_USER` buffer that holds it.
+    fn token_user() -> Vec<u8> {
+        unsafe {
+            let mut token = ptr::null_mut();
+            assert_ne!(
+                OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token),
+                0
+            );
+            let mut needed = 0u32;
+            GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut needed);
+            assert!(needed > 0);
+            let mut buf = vec![0u8; needed as usize];
+            let ok = GetTokenInformation(
+                token,
+                TokenUser,
+                buf.as_mut_ptr().cast(),
+                needed,
+                &mut needed,
+            );
+            CloseHandle(token);
+            assert_ne!(ok, 0);
+            buf
+        }
+    }
+
+    /// Why the DACL of `path` is not `D:P(A;;FA;;;<current user>)`, or `None` when it is.
+    fn dacl_problem(path: &Path) -> Option<String> {
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let user = token_user();
+        let mut dacl: *mut ACL = ptr::null_mut();
+        let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+        let err = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut dacl,
+                ptr::null_mut(),
+                &mut sd,
+            )
+        };
+        assert_eq!(err, 0, "GetNamedSecurityInfoW failed with {err}");
+        let problem = check_dacl(sd, dacl, &user);
+        unsafe { LocalFree(sd.cast()) };
+        problem
+    }
+
+    fn check_dacl(sd: PSECURITY_DESCRIPTOR, dacl: *mut ACL, user: &[u8]) -> Option<String> {
+        let user_sid = unsafe { (*(user.as_ptr().cast::<TOKEN_USER>())).User.Sid };
+        let mut control = 0u16;
+        let mut revision = 0u32;
+        if unsafe { GetSecurityDescriptorControl(sd, &mut control, &mut revision) } == 0 {
+            return Some("no security descriptor control".to_owned());
+        }
+        if control & SE_DACL_PROTECTED == 0 {
+            return Some("the DACL is not protected: it inherits ACEs".to_owned());
+        }
+        if dacl.is_null() {
+            return Some("no DACL: everyone has full access".to_owned());
+        }
+        let mut info = ACL_SIZE_INFORMATION::default();
+        let ok = unsafe {
+            GetAclInformation(
+                dacl,
+                (&mut info as *mut ACL_SIZE_INFORMATION).cast(),
+                std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+                AclSizeInformation,
+            )
+        };
+        if ok == 0 {
+            return Some("GetAclInformation failed".to_owned());
+        }
+        if info.AceCount != 1 {
+            return Some(format!("{} ACEs, not 1", info.AceCount));
+        }
+        let mut ace: *mut core::ffi::c_void = ptr::null_mut();
+        if unsafe { GetAce(dacl, 0, &mut ace) } == 0 {
+            return Some("GetAce failed".to_owned());
+        }
+        let ace = unsafe { &*(ace.cast::<ACCESS_ALLOWED_ACE>()) };
+        if ace.Header.AceType != ACCESS_ALLOWED_ACE_TYPE {
+            return Some(format!("ACE type {}, not allowed", ace.Header.AceType));
+        }
+        if ace.Mask != FILE_ALL_ACCESS {
+            return Some(format!("mask {:#x}, not FILE_ALL_ACCESS", ace.Mask));
+        }
+        let ace_sid = (&ace.SidStart as *const u32).cast_mut().cast();
+        if unsafe { EqualSid(ace_sid, user_sid) } == 0 {
+            return Some("the ACE is not for the current user".to_owned());
+        }
+        None
+    }
+
+    #[test]
+    fn mi_private_file_dacl_is_owner_only_and_protected() {
+        let dir = TempDir::new().unwrap();
+        let target = dir.path().join("secret.json");
+        cashpilot_desktop_firewall::fs_atomic::write_private_atomic(&target, b"{}").unwrap();
+        assert_eq!(dacl_problem(&target), None);
+
+        // A file another writer left behind, with the folder's inherited DACL.
+        let loose = dir.path().join("loose.json");
+        fs::write(&loose, b"{}").unwrap();
+        assert!(
+            dacl_problem(&loose).is_some(),
+            "control: an inherited DACL must fail the check"
+        );
+        cashpilot_desktop_firewall::fs_atomic::write_private_atomic(&loose, b"{\"new\":1}")
+            .unwrap();
+        assert_eq!(fs::read(&loose).unwrap(), b"{\"new\":1}");
+        assert_eq!(dacl_problem(&loose), None);
+    }
+}
