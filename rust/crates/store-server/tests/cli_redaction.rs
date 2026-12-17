@@ -1,4 +1,6 @@
 //! The upgrade commands never print a credential that sits in the data directory's path.
+//! Unix only: the test's data directory name holds `:`, which Windows does not allow.
+#![cfg(unix)]
 
 use std::fs;
 use std::process::Command;
@@ -6,7 +8,6 @@ use std::process::Command;
 /// CodeRabbit (#1451, store-server main.rs:28): a data directory whose last restore did not
 /// finish is refused by both upgrade paths, and the refusal names the marker path. A
 /// credential in that path must not reach stderr; the refusal and the failure exit stay.
-#[cfg(unix)]
 #[test]
 fn upgrade_refusals_redact_a_credential_in_the_data_dir() {
     let base = tempfile::tempdir().unwrap();
