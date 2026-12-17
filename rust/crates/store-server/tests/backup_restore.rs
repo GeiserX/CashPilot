@@ -3931,3 +3931,48 @@ fn r9_key_policy_writer_replaces_symlink_and_rejects_fifo() {
         "expected KeyPolicySyncFailed for FIFO, got {res:?}"
     );
 }
+
+/// Round 9b (F4): an unreadable leftover `.fernet_key` beside an external key file must fail
+/// closed with an error naming `.fernet_key`, not `backups/.key_policy`.
+#[cfg(unix)]
+#[test]
+fn r9b_unreadable_data_key_error_names_fernet_key() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let backups_dir = dir.path().join("backups");
+    fs::create_dir_all(&backups_dir).unwrap();
+    let ext_dir = tempdir().unwrap();
+    let ext_key = ext_dir.path().join("ext.key");
+    let key = fixture_key();
+    fs::write(&ext_key, key).unwrap();
+
+    let data_key = dir.path().join(FERNET_KEY_FILENAME);
+    fs::write(&data_key, key).unwrap();
+
+    let resolved = cashpilot_store_server::resolve_fernet_key_for_db(
+        dir.path(),
+        &dir.path().join(SERVER_DB_FILENAME),
+        Some(&ext_key),
+        None,
+        false,
+        false,
+    )
+    .unwrap();
+
+    fs::set_permissions(&data_key, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read(&data_key).is_err() {
+        let err = cashpilot_store_server::sync_recorded_key_policy(dir.path(), &resolved)
+            .expect_err("unreadable .fernet_key must fail closed");
+        let msg = err.to_string();
+        assert!(
+            msg.contains(FERNET_KEY_FILENAME),
+            "error must name .fernet_key, got: {msg}"
+        );
+        assert!(
+            !msg.contains(cashpilot_store_server::KEY_POLICY_FILENAME),
+            "error must not misblame backups/.key_policy, got: {msg}"
+        );
+    }
+    let _ = fs::set_permissions(&data_key, fs::Permissions::from_mode(0o600));
+}

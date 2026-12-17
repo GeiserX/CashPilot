@@ -119,6 +119,9 @@ pub enum FernetError {
     DataKeyUnusable {
         reason: String,
     },
+    DataKeyUnreadable {
+        reason: String,
+    },
     KeyPersistFailed {
         reason: String,
     },
@@ -161,6 +164,10 @@ impl fmt::Display for FernetError {
             Self::DataKeyUnusable { reason } => write!(
                 f,
                 "existing {FERNET_KEY_FILENAME} is unusable ({reason}); refusing to overwrite"
+            ),
+            Self::DataKeyUnreadable { reason } => write!(
+                f,
+                "{FERNET_KEY_FILENAME} could not be read ({reason}); fix its permissions or remove it"
             ),
             Self::KeyPersistFailed { reason } => write!(
                 f,
@@ -760,25 +767,11 @@ pub fn read_recorded_key_policy(data_dir: &Path) -> Option<RecordedKeyPolicy> {
     read_recorded_key_policy_strict(data_dir).ok().flatten()
 }
 
-/// Bounded read of a regular policy marker file (<= 64 bytes). Caller must have verified via
-/// `symlink_metadata` that `path` is a regular non-symlink file before opening (so FIFOs are
-/// never opened); we re-check `file.metadata()?.is_file()` after opening as well.
+/// Bounded read of a regular non-symlink policy marker file (<= 64 bytes) using
+/// `O_NONBLOCK | O_NOFOLLOW` on Unix and handle-level `is_file()` verification so a FIFO or
+/// symlink swapped in after `symlink_metadata` can never block under `.migrate.lock`.
 fn read_regular_policy_string(path: &Path) -> Result<String, String> {
-    use std::io::Read as _;
-
-    let file = fs::File::open(path).map_err(|e| e.kind().to_string())?;
-    let fmeta = file.metadata().map_err(|e| e.kind().to_string())?;
-    if !fmeta.is_file() {
-        return Err("not a regular file".to_owned());
-    }
-    let mut buf = Vec::with_capacity(65);
-    file.take(65)
-        .read_to_end(&mut buf)
-        .map_err(|e| e.kind().to_string())?;
-    if buf.len() > 64 {
-        return Err("policy marker exceeds 64 bytes".to_owned());
-    }
-    String::from_utf8(buf).map_err(|_| "invalid UTF-8".to_owned())
+    cashpilot_config::secrets::read_regular_file_bounded(path, 64).map_err(|e| e.to_string())
 }
 
 /// True when `data_key_path` holds a non-empty (usable) local key file.
@@ -808,7 +801,7 @@ pub fn sync_recorded_key_policy(
     resolved: &ResolvedKey,
 ) -> Result<(), FernetError> {
     let live_copy = data_key_has_usable_copy(&resolved.data_key_path)
-        .map_err(|reason| FernetError::KeyPolicySyncFailed { reason })?;
+        .map_err(|reason| FernetError::DataKeyUnreadable { reason })?;
     sync_recorded_key_policy_with_live_copy(data_dir, resolved, live_copy)
 }
 
