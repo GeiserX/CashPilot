@@ -423,7 +423,7 @@ pub fn read_takeover_record(app_dir: &Path) -> Option<TakeoverRecord> {
 /// overwritten with `Pending`.
 pub fn read_takeover_record_strict(app_dir: &Path) -> Result<Option<TakeoverRecord>, String> {
     let path = app_dir.join(TAKEOVER_STATE_REL);
-    let raw = match fs::read_to_string(&path) {
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => {
@@ -723,7 +723,7 @@ pub fn invalidate_takeover_marker(app_dir: &Path) -> Result<(), String> {
 
 fn read_existing_client_id(app_dir: &Path) -> Result<Option<String>, String> {
     let path = ClientIdentity::file_path(app_dir);
-    let raw = match fs::read_to_string(&path) {
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("failed to read data/.client_id: {e}")),

@@ -48,7 +48,7 @@ impl ClientIdentity {
     /// Returns `Err` if the file is unreadable, invalid JSON, or contains an invalid UUID.
     pub fn validate_existing(app_dir: &Path) -> Result<Option<Self>, String> {
         let path = Self::file_path(app_dir);
-        match fs::read_to_string(&path) {
+        match crate::crypto::read_regular_file_nonblocking(&path) {
             Ok(raw) => {
                 let parsed: Self = serde_json::from_str(&raw)
                     .map_err(|e| format!("failed to parse data/.client_id: {e}"))?;
@@ -96,7 +96,7 @@ impl ClientIdentity {
 
     fn load_or_init_locked(app_dir: &Path, legacy_hostname: Option<&str>) -> Result<Self, String> {
         let path = Self::file_path(app_dir);
-        match fs::read_to_string(&path) {
+        match crate::crypto::read_regular_file_nonblocking(&path) {
             Ok(raw) => {
                 let parsed: Self = serde_json::from_str(&raw)
                     .map_err(|e| format!("failed to parse data/.client_id: {e}"))?;
