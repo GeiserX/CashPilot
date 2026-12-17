@@ -368,6 +368,9 @@ pub fn parse_macos_procargs2_with_env(buf: &[u8]) -> Option<(Vec<String>, Vec<St
     Some((args, envp))
 }
 
+/// The folder-locating variables read from a process environment ([`FOLDER_ENV_KEYS`]).
+pub type FolderEnv = BTreeMap<String, String>;
+
 /// Parse a macOS `KERN_PROCARGS2` buffer into `argv` and the folder-locating
 /// environment ([`extract_folder_env`]). The environment list ends at its first empty
 /// string, so an empty entry inside `envp` hides every entry after it; when a later
@@ -375,7 +378,7 @@ pub fn parse_macos_procargs2_with_env(buf: &[u8]) -> Option<(Vec<String>, Vec<St
 /// rather than read short.
 pub fn parse_macos_procargs2_argv_and_folder_env(
     buf: &[u8],
-) -> Option<(Vec<String>, Option<BTreeMap<String, String>>)> {
+) -> Option<(Vec<String>, Option<FolderEnv>)> {
     let (argv, envp) = parse_macos_procargs2_with_env(buf)?;
     // Locate the end of the parsed environment, then scan the rest of the buffer.
     let mut pos = 4usize;
@@ -1064,7 +1067,7 @@ fn macos_sysctl_create_time_ms(pid: i32) -> Result<Option<i64>, String> {
 /// a `--daemon` helper from a GUI window and identify its data folder.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Option<BTreeMap<String, String>>)> {
+fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Option<FolderEnv>)> {
     let mut mib: [libc::c_int; 3] = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let rc = unsafe {
