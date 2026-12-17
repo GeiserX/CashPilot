@@ -1244,3 +1244,167 @@ async fn a_word_in_the_address_does_not_change_the_failure_kind() {
         "{got:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Round 3: issued worker keys, lockless re-checks
+
+fn issuing(key: &str) -> HeartbeatResponse {
+    HeartbeatResponse {
+        status: "ok".to_owned(),
+        worker_id: 7,
+        worker_key: key.to_owned(),
+        ..HeartbeatResponse::default()
+    }
+}
+
+/// A pairing saved without a worker key (the join reply had none) keeps the key a
+/// later heartbeat issues, so the next heartbeat authenticates with it.
+#[tokio::test]
+async fn a_worker_key_issued_after_the_join_is_saved() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let p = PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred(""))
+        .unwrap();
+    let transport = Arc::new(FakeUpstreamTransport::ok(issuing("wk-issued")));
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport.clone());
+    mgr.send_once(SERVER, CancellationToken::new()).await;
+    let (after, got) = PairingStore::new(dir.path(), kc.as_ref())
+        .read_pairing_credential(false)
+        .unwrap();
+    assert_eq!(after.revision, p.revision);
+    assert_eq!(got.worker, "wk-issued", "the issued key was dropped");
+    assert_eq!(got.enrolment, "enr");
+}
+
+/// A stored worker key is never replaced by a key from a heartbeat reply.
+#[tokio::test]
+async fn a_stored_worker_key_is_never_replaced() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let transport = Arc::new(FakeUpstreamTransport::ok(issuing("wk-other")));
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport.clone());
+    mgr.send_once(SERVER, CancellationToken::new()).await;
+    let (_, got) = PairingStore::new(dir.path(), kc.as_ref())
+        .read_pairing_credential(false)
+        .unwrap();
+    assert_eq!(got.worker, "wk-1");
+}
+
+/// The key is saved only for the revision that sent the request, only while no worker
+/// key is stored, and never when it is the enrolment key.
+#[tokio::test]
+async fn an_issued_key_is_saved_only_for_its_own_revision() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let store = PairingStore::new(dir.path(), kc.as_ref());
+    let first = store.publish_pairing("", SERVER, false, cred("")).unwrap();
+    let second = store
+        .publish_pairing(&first.revision, SERVER, false, cred(""))
+        .unwrap();
+    let cancel = CancellationToken::new();
+    assert_eq!(
+        store
+            .save_issued_worker_key_async(&first.revision, "wk-stale", &cancel)
+            .await,
+        Ok(false),
+        "a key for a replaced revision was saved"
+    );
+    assert_eq!(
+        store
+            .save_issued_worker_key_async(&second.revision, "enr", &cancel)
+            .await,
+        Ok(false),
+        "the enrolment key was saved as the worker key"
+    );
+    assert_eq!(store.read_pairing_credential(false).unwrap().1.worker, "");
+    assert_eq!(
+        store
+            .save_issued_worker_key_async(&second.revision, "wk-new", &cancel)
+            .await,
+        Ok(true)
+    );
+    assert_eq!(
+        store
+            .save_issued_worker_key_async(&second.revision, "wk-later", &cancel)
+            .await,
+        Ok(false)
+    );
+    assert_eq!(
+        store.read_pairing_credential(false).unwrap().1.worker,
+        "wk-new"
+    );
+}
+
+/// A transport that takes pairing.json.lock while the request is in flight and lets
+/// go of it only from a task on the same runtime, after the reply.
+struct HoldsThePairingLock {
+    lock_path: PathBuf,
+}
+
+impl UpstreamTransport for HoldsThePairingLock {
+    fn send_heartbeat<'a>(
+        &'a self,
+        _server_url: &'a str,
+        _token: &'a str,
+        _payload: &'a HeartbeatPayload,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>> {
+        Box::pin(async move {
+            let held = file_lock::acquire_blocking(&self.lock_path, file_lock::LOCK_WAIT).unwrap();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let _ = held.unlock();
+            });
+            Ok(HeartbeatResponse {
+                status: "ok".to_owned(),
+                worker_id: 7,
+                features: vec!["desktop_commands".to_owned()],
+                ..HeartbeatResponse::default()
+            })
+        })
+    }
+}
+
+/// The heartbeat's revision re-checks read pairing.json without its lock (it is only
+/// ever replaced whole, by rename). With the lock held by a task on the same
+/// current-thread runtime, a re-check that waited for the lock on the thread would
+/// stop that task from letting go, and the heartbeat would give up after 10 s.
+#[test]
+fn the_heartbeat_rechecks_do_not_wait_for_the_pairing_lock() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let path = dir.path().to_path_buf();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let known = rt.block_on(async {
+            let transport = Arc::new(HoldsThePairingLock {
+                lock_path: path.join("pairing.json.lock"),
+            });
+            let mgr = DesktopUpstreamManager::new(&path, "my-pc", kc, transport);
+            mgr.send_once(SERVER, CancellationToken::new()).await;
+            mgr.snapshot().commands_known
+        });
+        let _ = tx.send(known);
+    });
+    let started = Instant::now();
+    let known = rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the heartbeat never finished");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "a re-check waited for the pairing lock on the executor thread: {:?}",
+        started.elapsed()
+    );
+    assert!(known, "the reply was dropped by a failed re-check");
+}

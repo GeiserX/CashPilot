@@ -329,6 +329,16 @@ impl DesktopUpstreamManager {
             _ => return false,
         }
 
+        // A worker key issued after the join (the join reply had none) is saved for this
+        // revision only, and only while no worker key is stored; see
+        // `PairingStore::save_issued_worker_key_async`. A failed save is retried on the
+        // next heartbeat, which carries the key again.
+        if cred.worker.trim().is_empty() && !resp.worker_key.trim().is_empty() {
+            let _ = pairing_store
+                .save_issued_worker_key_async(&pairing.revision, &resp.worker_key, &cancel)
+                .await;
+        }
+
         if hb_id.new_client_id.is_some() && resp.client_id_merged {
             let _ = client_identity.confirm_merge(&self.app_dir);
         }

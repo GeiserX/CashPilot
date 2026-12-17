@@ -487,6 +487,43 @@ impl<'a> PairingStore<'a> {
         self.update_locked(&locks, revision, change)
     }
 
+    /// Save the worker key a heartbeat reply issued for `revision`, when the pairing
+    /// joined without one. Go stores the key only from the join reply (`mode.go:270-274`);
+    /// the server re-sends it on every heartbeat until the worker uses it
+    /// (`internal/upstream/upstream.go:157-165`), so a key it issues after the join is
+    /// kept here instead of being dropped.
+    ///
+    /// Under both locks: nothing is written unless `pairing.json` still carries
+    /// `revision`, the pairing is not suspended, its credential has no worker key yet,
+    /// and `key` is not the enrolment key. An existing worker key is never replaced.
+    /// Returns whether the key was saved. The key goes only to this folder's own
+    /// fallback file, as every credential write here does.
+    pub async fn save_issued_worker_key_async(
+        &self,
+        revision: &str,
+        key: &str,
+        cancel: &CancellationToken,
+    ) -> Result<bool, PairingStoreError> {
+        let key = key.trim();
+        if key.is_empty() || revision.is_empty() {
+            return Ok(false);
+        }
+        let locks = self.lock_both_async(cancel).await?;
+        let (p, mut cred) = self.read_credential_locked(&locks, false)?;
+        if p.revision != revision
+            || p.suspended
+            || p.server_url.is_empty()
+            || cred.revision != revision
+            || !cred.worker.trim().is_empty()
+            || key == cred.enrolment.trim()
+        {
+            return Ok(false);
+        }
+        cred.worker = key.to_owned();
+        self.save_credential(&p, &cred)?;
+        Ok(true)
+    }
+
     /// [`Self::update_pairing`] with the lock waits on the async timer.
     pub async fn update_pairing_async(
         &self,
