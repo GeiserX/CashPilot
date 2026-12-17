@@ -1165,3 +1165,43 @@ pub fn command_timeout(command: &str, catalog_stop_timeout: i64, fence_gated: bo
     }
     timeout
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{GpuGrant, same_gpu_grant};
+    use serde_json::json;
+
+    /// Go `sameGPUGrant` (`client_spec.go:210-225`): a `count: "all"` grant matches only
+    /// the string `"all"`, and `rocm` must be the same boolean.
+    #[test]
+    fn an_all_gpus_rocm_grant_matches_only_itself() {
+        let want = GpuGrant {
+            vendor: "amd".to_owned(),
+            all: true,
+            rocm: true,
+        };
+        let same = json!({"vendor": "amd", "count": "all", "rocm": true});
+        assert!(same_gpu_grant(Some(&same), &want));
+        for other in [
+            json!({"vendor": "amd", "count": 1, "rocm": true}),
+            json!({"vendor": "amd", "count": "all", "rocm": false}),
+            json!({"vendor": "amd", "count": "all", "rocm": "true"}),
+            json!({"vendor": "nvidia", "count": "all", "rocm": true}),
+            json!({"vendor": "amd", "count": "all", "rocm": true, "extra": 1}),
+        ] {
+            assert!(!same_gpu_grant(Some(&other), &want), "{other}");
+        }
+        assert!(!same_gpu_grant(None, &want));
+
+        let one = GpuGrant {
+            vendor: "amd".to_owned(),
+            all: false,
+            rocm: true,
+        };
+        assert!(same_gpu_grant(
+            Some(&json!({"vendor": "amd", "count": 1, "rocm": true})),
+            &one
+        ));
+        assert!(!same_gpu_grant(Some(&same), &one));
+    }
+}

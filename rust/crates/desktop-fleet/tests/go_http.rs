@@ -258,6 +258,24 @@ async fn go_http_unread_response_stops_at_write_timeout() {
     );
 }
 
+/// WriteTimeout with a client that reads all the time: the response ends at the write
+/// deadline (600 ms after the request was read), not at some later point that only
+/// the socket buffers decide.
+#[tokio::test(flavor = "multi_thread")]
+async fn go_http_read_response_ends_at_the_write_deadline() {
+    let (addr, _cancel) = start(SHORT).await;
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    s.write_all(b"GET /endless HTTP/1.1\r\nhost: x\r\n\r\n")
+        .await
+        .unwrap();
+    let sent = Instant::now();
+    let took = closed_after(&mut s, sent, Duration::from_secs(5)).await;
+    assert!(
+        took >= Duration::from_millis(500) && took < Duration::from_millis(1000),
+        "the response ended {took:?} after the request, not at the 600 ms deadline"
+    );
+}
+
 /// Shutdown: the listener closes at once on cancel.
 #[tokio::test(flavor = "multi_thread")]
 async fn go_http_cancel_closes_the_listener() {

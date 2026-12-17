@@ -5,13 +5,12 @@ use cashpilot_desktop_fleet::{
     ACTION_CUSTOM_IMAGE, ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP, ASK_WORKER_CHANGED, CMD_REMOVE,
     CMD_STOP, FleetAuthAction, FleetCopies, FleetDevice, FleetStateInputs, HubState, KeptMount,
     LEGACY_DESKTOP_MARKER, LeadDeployHost, LeadServiceMeta, MountSpec, RemoteDeployAnswer,
-    RemoteDeploySpec, RemoteDeployState, SpecInput, WorkerClientError, WorkerCommandTransport,
+    RemoteDeploySpec, RemoteDeployState, WorkerClientError, WorkerCommandTransport,
     WorkerDeployRequest, WorkerDeployResult, add_fleet_device, after_remote_remove,
-    build_deploy_spec, classify_fleet_auth, command_worker_copy, copies_left, deploy_to_worker,
-    drop_fleet_service, ensure_fleet_api_key, fleet_reach, fleet_reports, fleet_url_for,
-    get_fleet_state, hash_fleet_key, hub_router, list_fleet_devices, mark_fleet_copy,
-    remove_fleet_device, sign_step_up_with_nonce, step_up_deploy_target, upsert_fleet_device,
-    valid_worker_base_url,
+    classify_fleet_auth, command_worker_copy, copies_left, deploy_to_worker, drop_fleet_service,
+    ensure_fleet_api_key, fleet_reach, fleet_reports, fleet_url_for, get_fleet_state,
+    hash_fleet_key, hub_router, list_fleet_devices, mark_fleet_copy, remove_fleet_device,
+    sign_step_up_with_nonce, step_up_deploy_target, upsert_fleet_device, valid_worker_base_url,
 };
 use cashpilot_desktop_runtime::keychain::{FALLBACK_FLEET_KEY, Secret};
 use cashpilot_store_desktop::Store;
@@ -368,6 +367,9 @@ fn catalog_service(slug: &str) -> LeadServiceMeta {
 #[derive(Default)]
 struct FakeWorkerTransport {
     state: Mutex<RemoteDeployState>,
+    /// What `deploy_state` answers after each lookup, in turn; `state` stays once
+    /// these run out.
+    later_states: Mutex<Vec<RemoteDeployState>>,
     legacy_exists: Mutex<bool>,
     legacy_error: Mutex<Option<WorkerClientError>>,
     deploy_error: Mutex<Option<WorkerClientError>>,
@@ -383,7 +385,15 @@ impl WorkerCommandTransport for FakeWorkerTransport {
         _slug: &'a str,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemoteDeployState, WorkerClientError>> {
-        Box::pin(async move { Ok(self.state.lock().unwrap().clone()) })
+        Box::pin(async move {
+            let mut state = self.state.lock().unwrap();
+            let reply = state.clone();
+            let mut later = self.later_states.lock().unwrap();
+            if !later.is_empty() {
+                *state = later.remove(0);
+            }
+            Ok(reply)
+        })
     }
 
     fn legacy_deploy_target_exists<'a>(
@@ -880,8 +890,7 @@ async fn ma_deploy_sends_go_spec_for_worker_arch_prefix_and_stored_token() {
     .await
     .unwrap();
     assert!(r.ask.is_empty(), "{r:?}");
-    let deployed = transport.deployed.lock().unwrap();
-    let mut sent = serde_json::to_value(&deployed[0].1).unwrap();
+    let mut sent = serde_json::to_value(&transport.deployed.lock().unwrap()[0].1).unwrap();
     // Go sends `expected_container: "none"` for an absent named container (:410-412);
     // the vector is BuildDeploySpec's output before that step.
     assert_eq!(sent["expected_container"], "none");
@@ -889,32 +898,54 @@ async fn ma_deploy_sends_go_spec_for_worker_arch_prefix_and_stored_token() {
     assert_eq!(sent, case["spec"]);
 
     // M-A: a token only in this Desktop's store reaches the worker (Go
-    // `tm_token_only_in_store`), with the same prefix and arch logic.
+    // `tm_token_only_in_store`), through `deploy` with nothing typed, with the same
+    // prefix and arch logic.
     let case = cases
         .iter()
         .find(|c| c["name"] == "tm_token_only_in_store")
         .unwrap();
+    let (_dir, conn, worker_id) = seed_worker(
+        case["client_id"].as_str().unwrap(),
+        case["worker_arch"].as_str().unwrap(),
+    )
+    .await;
     let stored: BTreeMap<String, String> = serde_json::from_value(case["stored"].clone()).unwrap();
-    let host = FakeHost::new("my-mac", "cashpilot");
+    let host = FakeHost::new(
+        case["local_hostname"].as_str().unwrap(),
+        case["prefix"].as_str().unwrap(),
+    );
     host.stored
         .lock()
         .unwrap()
         .insert("traffmonetizer".to_owned(), stored);
-    let spec = build_deploy_spec(
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: false,
+            container: "none".to_owned(),
+        }),
+        ..FakeWorkerTransport::default()
+    };
+    let r = deploy(
+        &conn,
         &svc,
-        &SpecInput {
-            typed: &BTreeMap::new(),
-            stored: &host.stored_credentials("traffmonetizer").unwrap(),
-            local_hostname: "my-mac",
-            device_name: case["device_name"].as_str().unwrap(),
-            worker_arch: case["worker_arch"].as_str().unwrap(),
-            worker_features: &[],
-            worker_gpu_grants: None,
-            custom_image: "",
+        WorkerDeployRequest {
+            worker_id,
+            values: BTreeMap::new(),
+            ..WorkerDeployRequest::default()
         },
+        &host,
+        &transport,
     )
+    .await
     .unwrap();
-    assert_eq!(serde_json::to_value(&spec).unwrap(), case["spec"]);
+    assert!(r.ask.is_empty(), "{r:?}");
+    let mut sent = serde_json::to_value(&transport.deployed.lock().unwrap()[0].1).unwrap();
+    sent.as_object_mut().unwrap().remove("expected_container");
+    assert_eq!(
+        sent, case["spec"],
+        "the stored token did not reach the worker"
+    );
 }
 
 /// M-G: a credential save that fails still deploys and returns Go's warning
@@ -1012,14 +1043,20 @@ async fn mh_legacy_lookup_and_refusal_follow_go() {
         "Redeploy Traffmonetizer on worker-1? The existing container will be replaced, but its volumes are kept. Update CashPilotClub on worker-1 so it can confirm the exact container before replacing it."
     );
 
-    // The worker refuses with replace_existing and now names a container -> the refusal
-    // text and `ask.replaceNamed` about the current container.
+    // The worker refuses with replace_existing -> the refusal text and
+    // `ask.replaceNamed` about the container a second lookup finds (Go
+    // lead_workers.go:421-440), not the first lookup's answer or the refusal's.
     let transport = FakeWorkerTransport {
         state: Mutex::new(RemoteDeployState {
             checked: true,
             exists: false,
             container: "none".to_owned(),
         }),
+        later_states: Mutex::new(vec![RemoteDeployState {
+            checked: true,
+            exists: true,
+            container: "0123456789abcdef-second".to_owned(),
+        }]),
         deploy_error: Mutex::new(Some(WorkerClientError {
             status: 409,
             code: ASK_REPLACE.to_owned(),
@@ -1031,10 +1068,10 @@ async fn mh_legacy_lookup_and_refusal_follow_go() {
     };
     let r = deploy(&conn, &svc, req, &host, &transport).await.unwrap();
     assert_eq!(r.ask, ASK_REPLACE);
-    assert_eq!(r.expected_container, "none");
+    assert_eq!(r.expected_container, "0123456789abcdef-second");
     assert_eq!(
         r.message,
-        "worker-1 refused the deploy (replace_existing): a container appeared\n\nDeploy Traffmonetizer on worker-1? No Traffmonetizer container is there now."
+        "worker-1 refused the deploy (replace_existing): a container appeared\n\nRedeploy Traffmonetizer on worker-1? The existing container (0123456789ab) will be replaced, but its volumes are kept."
     );
 }
 

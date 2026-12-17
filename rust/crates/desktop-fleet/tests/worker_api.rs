@@ -567,18 +567,24 @@ async fn m1_m3_m6_source_guard_fail_closed_every_route_and_real_tcp() {
         }
     }
 
-    // 3. Real TcpListener with ConnectInfo<SocketAddr>: loopback 127.0.0.1 is NOT in private LAN,
-    // so connecting over real TCP exercises the ConnectInfo extractor and returns 403.
-    let real_app = worker_api_router(Arc::new(WorkerApiState::new(backend.clone(), dir.path())));
+    // 3. Real TCP through the production serving path (Go-style server with
+    // ConnectInfo<SocketAddr>). The state's fallback peer is an allowed LAN address,
+    // so the 403 proves the real loopback peer was used: a request served without
+    // peer information would take the fallback and get 200.
+    let real_app = worker_api_router(Arc::new(
+        WorkerApiState::new(backend.clone(), dir.path()).with_test_remote_addr("192.168.1.5:4321"),
+    ));
+    let (st, _) = call(&real_app, "GET", "/api/health", None, None).await;
+    assert_eq!(st, StatusCode::OK, "control: the fallback peer is allowed");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let local_addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        let _ = axum::serve(
-            listener,
-            real_app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-        )
-        .await;
-    });
+    let serving = CancellationToken::new();
+    let server = tokio::spawn(cashpilot_desktop_fleet::serve_go_style(
+        listener,
+        real_app,
+        cashpilot_desktop_fleet::WORKER_API_TIMEOUTS,
+        serving.clone(),
+    ));
     let resp = cashpilot_desktop_fleet::protocol::http_client_builder()
         .build()
         .unwrap()
@@ -587,7 +593,8 @@ async fn m1_m3_m6_source_guard_fail_closed_every_route_and_real_tcp() {
         .await
         .unwrap();
     assert_eq!(resp.status().as_u16(), 403);
-    server.abort();
+    serving.cancel();
+    let _ = server.await;
 
     // 4. m3: POST /api/containers/honeygain/logs -> 404 {"detail":"Not Found"}, and
     // deploy accepts explicit null env/image, and wallet refusal uses Go's exact wording.
