@@ -5873,22 +5873,56 @@ fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
         assert_eq!(recorded.state, TakeoverState::Done);
     };
 
-    // Case 1: WAL-mode DB copied with `-wal` (user_version=99) and NO `-shm`, while main header has 0.
+    // Case 1: a valid Desktop DB whose main file passes on its own, copied with a `-wal`
+    // that commits only `user_version=99` and NO `-shm`, while the main header has 0.
     {
         let tmp = TempDir::new().unwrap();
         setup_recorded(&tmp);
 
         let src = TempDir::new().unwrap();
         let src_db = src.path().join(DATABASE_NAME);
+        drop(cashpilot_store_desktop::Store::open_with_accounts(src.path()).unwrap());
         let conn = rusqlite::Connection::open(&src_db).unwrap();
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA wal_autocheckpoint = 0;
-             CREATE TABLE t(x INTEGER);
              PRAGMA wal_checkpoint(TRUNCATE);
              PRAGMA user_version = 99;",
         )
         .unwrap();
+        // Control: the same main file without the `-wal` is accepted.
+        {
+            let main_only = TempDir::new().unwrap();
+            setup_recorded(&main_only);
+            let main_db = main_only.path().join("data").join(DATABASE_NAME);
+            for side in ["", "-wal", "-shm"] {
+                let _ = fs::remove_file(main_db.with_file_name(format!("{DATABASE_NAME}{side}")));
+            }
+            fs::copy(&src_db, &main_db).unwrap();
+            let reg = FakeRegistrar::empty();
+            let kc = FakeKeychain::default();
+            let ctx = TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                main_only.path(),
+                None,
+                &env,
+                4,
+                Some(1),
+                exe,
+                30004,
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            );
+            let out = takeover::run(&ctx).unwrap();
+            assert_eq!(
+                out.state,
+                TakeoverState::Done,
+                "control: the main file alone is a compatible Desktop database: {out:?}"
+            );
+        }
         // Copy db + -wal while conn holds WAL uncheckpointed, WITHOUT copying -shm.
         let live_uv: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
