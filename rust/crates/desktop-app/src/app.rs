@@ -2127,56 +2127,68 @@ struct StoredSlot {
     owner: String,
 }
 
-/// Owner tag of this data folder's pairing credential: its client ID plus the
-/// identity of the folder itself. A copied folder keeps the client ID file but is a
-/// different folder, so it never proves the original's credential its own. Empty
-/// when either part cannot be read; an empty owner matches no tag.
+/// Owner tag of this data folder's pairing credential: `<client ID>@<folder path>`.
+/// A copy keeps the client ID file but lives at another path, so it never proves the
+/// original's credential its own. A folder restored from a backup to the same path
+/// keeps its tag. A folder moved to another path reclaims its old tag once no folder
+/// at the old path holds its client ID ([`tag_folder_left`]). Empty when either part
+/// cannot be read; an empty owner proves no shared entry its own and writes none
+/// ([`SlotOwnership::OwnerUnknown`]).
 fn pairing_owner_id(app_dir: &Path) -> String {
     let id = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(app_dir, None)
         .map(|id| id.id)
         .unwrap_or_default();
-    match folder_identity(app_dir) {
+    match folder_path(app_dir) {
         Some(folder) if !id.is_empty() => format!("{id}@{folder}"),
         _ => String::new(),
     }
 }
 
-/// The file-system identity of a folder: device and inode on Unix, which a rename on
-/// one volume keeps and a copy does not.
-#[cfg(unix)]
-fn folder_identity(dir: &Path) -> Option<String> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(dir).ok()?;
-    Some(format!("{:x}:{:x}", meta.dev(), meta.ino()))
+/// The canonical path of a folder, or its absolute path when it cannot be resolved.
+fn folder_path(dir: &Path) -> Option<String> {
+    let path = std::fs::canonicalize(dir)
+        .or_else(|_| std::path::absolute(dir))
+        .ok()?;
+    Some(path.to_string_lossy().into_owned())
 }
 
-/// The file-system identity of a folder: its creation time on Windows, which a rename
-/// keeps and a copy does not.
-#[cfg(windows)]
-fn folder_identity(dir: &Path) -> Option<String> {
-    use std::os::windows::fs::MetadataExt;
-    let meta = std::fs::metadata(dir).ok()?;
-    Some(format!("{:x}", meta.creation_time()))
-}
-
-#[cfg(not(any(unix, windows)))]
-fn folder_identity(_: &Path) -> Option<String> {
-    None
+/// Whether `tag` names this folder's client ID under another path that no longer
+/// holds that client ID: this folder was moved, and the folder that wrote the tag is
+/// gone. A live copy at the old path still holds the client ID, so it keeps its
+/// credential. A path that is not valid Unicode, or that cannot be read, proves
+/// nothing.
+fn tag_folder_left(tag: &str, owner: &str) -> bool {
+    let (Some((tag_id, tag_dir)), Some((own_id, own_dir))) =
+        (tag.split_once('@'), owner.split_once('@'))
+    else {
+        return false;
+    };
+    if tag_id.is_empty() || tag_id != own_id || tag_dir == own_dir || tag_dir.contains('\u{FFFD}') {
+        return false;
+    }
+    match cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(Path::new(
+        tag_dir,
+    )) {
+        Ok(None) => true,
+        Ok(Some(found)) => found.id != tag_id,
+        Err(_) => false,
+    }
 }
 
 /// Who holds a pairing slot, as far as this data folder can prove it.
 ///
 /// The keychain slots are shared by every data folder of one OS account, and only
 /// this folder's own fallback files are private to it. A shared entry is mutated only
-/// when it is confirmed empty or proven to be this folder's: tagged with its owner ID,
-/// or untagged (written by Go or an older build) with a revision this folder
-/// published. Anything else is kept, and a publication into it is refused.
+/// when it is confirmed empty or proven to be this folder's: tagged with its owner ID
+/// (or with its client ID under a path this folder left), or untagged (written by Go
+/// or an older build) with a revision this folder published. Anything else is kept,
+/// and a publication into it is refused.
 #[derive(Debug, PartialEq, Eq)]
 enum SlotOwnership {
     /// Confirmed empty.
     Absent,
-    /// Proven to be this folder's credential.
-    Ours,
+    /// Proven to be this folder's credential, with the entry as it was read.
+    Ours(Secret),
     /// Readable, but not proven to be this folder's: another folder's tag, or an
     /// untagged entry with a revision this folder cannot account for.
     NotProvenOurs,
@@ -2186,6 +2198,10 @@ enum SlotOwnership {
     /// transient Secret Service error). The entry may still be another folder's, so it
     /// is never written or deleted; only this folder's fallback file is.
     BackendUnavailable,
+    /// This folder's own owner tag could not be read (a damaged client ID file). It
+    /// can prove no entry its own and can tag none it writes, so the shared entry is
+    /// never written or deleted; only this folder's fallback file is.
+    OwnerUnknown,
 }
 
 fn slot_ownership(
@@ -2194,13 +2210,16 @@ fn slot_ownership(
     owner: &str,
     own_revisions: &[&str],
 ) -> SlotOwnership {
+    if owner.is_empty() {
+        return SlotOwnership::OwnerUnknown;
+    }
     let (account, _) = pairing_slot(alternate);
     match backend.get(KEYRING_SERVICE, account) {
         Ok(secret) if secret.expose().trim().is_empty() => SlotOwnership::Absent,
         Ok(secret) => match serde_json::from_str::<StoredSlot>(secret.expose()) {
             Ok(slot) if !slot.owner.is_empty() => {
-                if !owner.is_empty() && slot.owner == owner {
-                    SlotOwnership::Ours
+                if slot.owner == owner || tag_folder_left(&slot.owner, owner) {
+                    SlotOwnership::Ours(secret)
                 } else {
                     SlotOwnership::NotProvenOurs
                 }
@@ -2208,7 +2227,7 @@ fn slot_ownership(
             Ok(slot)
                 if !slot.revision.is_empty() && own_revisions.contains(&slot.revision.as_str()) =>
             {
-                SlotOwnership::Ours
+                SlotOwnership::Ours(secret)
             }
             _ => SlotOwnership::NotProvenOurs,
         },
@@ -2260,7 +2279,10 @@ fn clear_own_slot(
     own_revisions: &[&str],
 ) {
     let (account, fallback) = pairing_slot(alternate);
-    if slot_ownership(backend, alternate, owner, own_revisions) == SlotOwnership::Ours {
+    if matches!(
+        slot_ownership(backend, alternate, owner, own_revisions),
+        SlotOwnership::Ours(_)
+    ) {
         let _ = backend.delete(KEYRING_SERVICE, account);
     }
     let _ = std::fs::remove_file(app_dir.join(fallback));
@@ -2375,15 +2397,23 @@ fn publish_pairing_locked_with(
         let target: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend = match slot_ownership(
             backend, alternate, &owner, &own_revs,
         ) {
-            SlotOwnership::Absent | SlotOwnership::Ours => {
+            SlotOwnership::Absent => {
                 staged = Some(StagedSlot {
                     account,
-                    previous: backend.get(KEYRING_SERVICE, account).ok(),
+                    previous: None,
                     written: String::new(),
                 });
                 backend
             }
-            SlotOwnership::BackendUnavailable => &FallbackOnly,
+            SlotOwnership::Ours(previous) => {
+                staged = Some(StagedSlot {
+                    account,
+                    previous: Some(previous),
+                    written: String::new(),
+                });
+                backend
+            }
+            SlotOwnership::BackendUnavailable | SlotOwnership::OwnerUnknown => &FallbackOnly,
             SlotOwnership::NotProvenOurs => {
                 return Err(format!(
                     "the {account} keychain entry is not proven to belong to this data folder \
@@ -2469,7 +2499,14 @@ fn publish_pairing_locked_with(
         cfg.mode = prev_mode;
         cfg.fleet_server_enabled = prev_fleet_server_enabled;
         return Err(match write_config_atomic(app_dir, cfg) {
-            Ok(()) => format!("failed to write pairing.json: {err}"),
+            Ok(()) => {
+                // config.json no longer names the new revision, so nothing completes
+                // this publication later: put the shared entry back now.
+                if let Some(slot) = staged.take() {
+                    slot.roll_back(backend);
+                }
+                format!("failed to write pairing.json: {err}")
+            }
             // The marker for the new revision stays on disk. The next save or startup
             // completes this publication before it plans anything else.
             Err(restore_err) => format!(
@@ -3261,20 +3298,22 @@ mod tests {
         };
         save_config(dir.path(), &cfg).unwrap();
         // The crash: the marker and credential land, pairing.json never does, and the
-        // process dies before any rollback.
-        let _ = publish_pairing_locked_with(
-            dir.path(),
-            &backend,
-            &Ok(None),
-            false,
-            &mut cfg,
-            "",
-            "https://hub.example.test:8443",
-            "",
-            "",
-            false,
-            |_path, _bytes| Err("crash".to_owned()),
-        );
+        // process dies before any rollback: nothing after the pairing.json write runs.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            publish_pairing_locked_with(
+                dir.path(),
+                &backend,
+                &Ok(None),
+                false,
+                &mut cfg,
+                "",
+                "https://hub.example.test:8443",
+                "",
+                "",
+                false,
+                |_path, _bytes| panic!("crash"),
+            )
+        }));
         let marker = DesktopConfig {
             mode: "follower".to_owned(),
             upstream_url: "https://hub.example.test:8443".to_owned(),
@@ -4692,6 +4731,237 @@ mod tests {
             "the staged entry stayed"
         );
         assert_eq!(kc.entry(ACCOUNT_PAIRING), None);
+    }
+
+    /// One publication from `dir` through the shared keychain `kc`.
+    fn publish_from(
+        dir: &Path,
+        kc: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+        expected: &str,
+        server: &str,
+        worker: &str,
+    ) -> Result<String, String> {
+        let (mut cfg, _) = load_config(dir).unwrap();
+        publish_pairing_locked_with(
+            dir,
+            kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            expected,
+            server,
+            "",
+            worker,
+            false,
+            write_file_atomic,
+        )
+    }
+
+    /// A data folder restored from a backup to the same path is a new directory on
+    /// disk. It still owns its credentials: the next publications alternate between
+    /// both slots without refusing either.
+    #[test]
+    fn r6c_a_restored_folder_keeps_publishing() {
+        let parent = tempfile::TempDir::new().unwrap();
+        let dir = parent.path().join("data");
+        std::fs::create_dir_all(&dir).unwrap();
+        fresh_lead(&dir);
+        let kc = SharedSlots::default();
+        let rev1 = publish_from(&dir, &kc, "", "https://a.example.test:8443", "wk-1").unwrap();
+        // Back up, delete, and restore the folder in place.
+        let backup = parent.path().join("backup");
+        std::fs::create_dir_all(&backup).unwrap();
+        copy_tree(&dir, &backup);
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::rename(&backup, &dir).unwrap();
+        let rev2 = publish_from(&dir, &kc, &rev1, "https://a.example.test:8443", "wk-2")
+            .expect("the first publication after the restore");
+        let rev3 = publish_from(&dir, &kc, &rev2, "https://a.example.test:8443", "wk-3")
+            .expect("the second publication after the restore was refused");
+        let (p, cred) = read_pairing(&dir, &kc).unwrap().unwrap();
+        assert_eq!(p.revision, rev3);
+        assert_eq!(cred.expect("credential").worker, "wk-3");
+    }
+
+    /// A data folder moved to another path reclaims the credential it left under its
+    /// old path: the old folder is gone, so no other folder can own it.
+    #[test]
+    fn r6c_a_moved_folder_reclaims_its_old_credential() {
+        let parent = tempfile::TempDir::new().unwrap();
+        let old = parent.path().join("old");
+        std::fs::create_dir_all(&old).unwrap();
+        fresh_lead(&old);
+        let kc = SharedSlots::default();
+        let rev1 = publish_from(&old, &kc, "", "https://a.example.test:8443", "wk-1").unwrap();
+        let new = parent.path().join("new");
+        std::fs::rename(&old, &new).unwrap();
+        let rev2 = publish_from(&new, &kc, &rev1, "https://a.example.test:8443", "wk-2")
+            .expect("the first publication after the move");
+        let rev3 = publish_from(&new, &kc, &rev2, "https://a.example.test:8443", "wk-3")
+            .expect("the second publication after the move was refused");
+        let (p, cred) = read_pairing(&new, &kc).unwrap().unwrap();
+        assert_eq!(p.revision, rev3);
+        assert_eq!(cred.expect("credential").worker, "wk-3");
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING),
+            None,
+            "the credential under the old path stayed"
+        );
+    }
+
+    /// A copy of a joined data folder, with the original still in place, never
+    /// replaces or deletes the original's shared credential, however often it publishes.
+    #[test]
+    fn r6c_a_live_copy_never_takes_the_originals_slot() {
+        let parent = tempfile::TempDir::new().unwrap();
+        let orig = parent.path().join("orig");
+        let copy = parent.path().join("copy");
+        std::fs::create_dir_all(&orig).unwrap();
+        std::fs::create_dir_all(&copy).unwrap();
+        fresh_lead(&orig);
+        let kc = SharedSlots::default();
+        let rev_a = publish_from(&orig, &kc, "", "https://a.example.test:8443", "wk-a").unwrap();
+        copy_tree(&orig, &copy);
+        let rev_b = publish_from(&copy, &kc, &rev_a, "https://b.example.test:8443", "wk-b")
+            .expect("the copy's first publication uses the free slot");
+        let err = publish_from(&copy, &kc, &rev_b, "https://b.example.test:8443", "wk-b2")
+            .expect_err("the copy replaced the original's credential");
+        assert!(err.contains("not proven to belong"), "{err}");
+        let (_, cred_a) = read_pairing(&orig, &kc).unwrap().unwrap();
+        assert_eq!(cred_a.expect("original credential").worker, "wk-a");
+    }
+
+    /// A publication whose pairing.json write fails, with config.json restored, puts
+    /// the shared entry back as it found it.
+    #[test]
+    fn r6c_a_failed_pairing_write_rolls_back_the_shared_entry() {
+        let kc = SharedSlots::default();
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = fresh_lead(dir.path());
+        let res = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            "https://a.example.test:8443",
+            "en-key",
+            "",
+            false,
+            |_, _| Err("disk full".to_owned()),
+        );
+        assert!(res.is_err(), "the pairing write was expected to fail");
+        let (on_disk, _) = load_config(dir.path()).unwrap();
+        assert_eq!(on_disk.pairing_revision, "", "config.json was not restored");
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT),
+            None,
+            "the staged entry stayed"
+        );
+    }
+
+    /// Fails a read of the shared entry that directly follows another read, the way a
+    /// transient keychain error between two reads would.
+    struct FlakyRereads {
+        inner: SharedSlots,
+        last_was_get: Mutex<bool>,
+    }
+
+    impl cashpilot_desktop_runtime::keychain::KeychainBackend for FlakyRereads {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            let mut last = self.last_was_get.lock().unwrap();
+            if *last {
+                *last = false;
+                return Err(KeychainError::LockedOrDenied("transient".to_owned()));
+            }
+            *last = true;
+            self.inner.get(service, account)
+        }
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            *self.last_was_get.lock().unwrap() = false;
+            self.inner.set(service, account, value)
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            *self.last_was_get.lock().unwrap() = false;
+            self.inner.delete(service, account)
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    /// The rollback restores the entry the ownership check read, so a transient error
+    /// on a second read never turns the rollback into a delete.
+    #[test]
+    fn r6c_rollback_restores_the_entry_the_ownership_check_read() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-old", "https://a.example.test:8443", false);
+        let kc = FlakyRereads {
+            inner: SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged_credential("rev-old")),
+            last_was_get: Mutex::new(false),
+        };
+        let config = dir.path().join("config.json");
+        let _ = std::fs::remove_file(&config);
+        std::fs::create_dir_all(config.join("blocker")).unwrap();
+        let res = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-old",
+            "https://a.example.test:8443",
+            "en-key",
+            "",
+            false,
+            write_file_atomic,
+        );
+        assert!(res.is_err(), "the marker write was expected to fail");
+        assert_eq!(
+            kc.inner.entry(ACCOUNT_PAIRING_ALT),
+            Some(untagged_credential("rev-old")),
+            "the rollback did not restore the previous entry"
+        );
+    }
+
+    /// A folder whose own owner tag cannot be read (a damaged client ID file) proves
+    /// no shared entry its own: it never writes an untagged shared entry, and never
+    /// deletes one because its revision matches. Its credential goes to its own
+    /// fallback file.
+    #[test]
+    fn r6c_an_unreadable_local_owner_never_mutates_a_shared_entry() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // Folder state: paired on the primary slot at rev-old, whose untagged entry
+        // (an older build) is in the shared keychain.
+        seed_pairing(dir.path(), "rev-old", "https://a.example.test:8443", false);
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-old"));
+        let id_file = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path());
+        std::fs::create_dir_all(id_file.parent().unwrap()).unwrap();
+        std::fs::write(&id_file, "not json").unwrap();
+        assert_eq!(pairing_owner_id(dir.path()), "");
+
+        let rev = publish_from(
+            dir.path(),
+            &kc,
+            "rev-old",
+            "https://a.example.test:8443",
+            "wk-new",
+        )
+        .expect("the publication goes to the fallback file");
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT),
+            None,
+            "an untagged shared entry was written"
+        );
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING),
+            Some(untagged_credential("rev-old")),
+            "the shared entry was deleted by revision"
+        );
+        let (p, cred) = read_pairing(dir.path(), &kc).unwrap().unwrap();
+        assert_eq!(p.revision, rev);
+        assert_eq!(cred.expect("credential").worker, "wk-new");
     }
 
     /// A newer unrelated save delivers its effects before an older committed Leave.

@@ -65,6 +65,16 @@ pub const ENV_TUNNEL_IMAGE: &str = "CASHPILOT_TUNNEL_IMAGE";
 pub const ENV_EARNFM_KEY: &str = "CASHPILOT_EARNFM_SUPABASE_ANON_KEY";
 pub const ENV_REPOCKET_KEY: &str = "CASHPILOT_REPOCKET_FIREBASE_KEY";
 
+/// The variables [`carry_over_env_into_config`] reads.
+pub const CARRIED_OVER_ENV: [&str; 6] = [
+    ENV_PROXIED_ONLY,
+    ENV_EARNER_SECRETS,
+    ENV_PIDS_LIMIT,
+    ENV_TUNNEL_IMAGE,
+    ENV_EARNFM_KEY,
+    ENV_REPOCKET_KEY,
+];
+
 /// Collector keys carried over into `config.json` (`collectorKeys`).
 /// Never derives `Debug` so keys are never logged.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

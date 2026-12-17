@@ -171,26 +171,16 @@ struct StartupThreadHandle(Mutex<Option<std::thread::JoinHandle<()>>>);
 
 struct DesktopAppState(Arc<DesktopApp>);
 
-/// The `CASHPILOT_*` variables, read as raw OS strings so an unrelated variable that
-/// is not valid Unicode never aborts startup. A relevant entry that is not valid
-/// Unicode is an explicit error.
-fn allowlisted_startup_env(
-    vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
-) -> Result<BTreeMap<String, String>, String> {
-    let mut env = BTreeMap::new();
-    for (key, value) in vars {
-        if !key.as_encoded_bytes().starts_with(b"CASHPILOT_") {
-            continue;
-        }
-        let key = key
-            .into_string()
-            .map_err(|k| format!("environment variable {k:?} is not valid Unicode"))?;
-        let value = value
-            .into_string()
-            .map_err(|_| format!("environment variable {key} is not valid Unicode"))?;
-        env.insert(key, value);
-    }
-    Ok(env)
+/// The variables startup carries into config.json, read one by one the way Go's
+/// `os.Getenv` reads its own keys: no other variable is looked at, and a value that is
+/// not valid Unicode is taken lossily (as Go's JSON encoder stores it), never an error.
+fn startup_env(read: impl Fn(&str) -> Option<std::ffi::OsString>) -> BTreeMap<String, String> {
+    cashpilot_desktop_runtime::config::CARRIED_OVER_ENV
+        .iter()
+        .filter_map(|key| {
+            read(key).map(|value| ((*key).to_owned(), value.to_string_lossy().into_owned()))
+        })
+        .collect()
 }
 
 struct TauriEventSink(AppHandle);
@@ -451,12 +441,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                     }
                 } else {
                     match cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
-                        .and_then(|app_dir| {
-                            allowlisted_startup_env(std::env::vars_os()).map(|env| (app_dir, env))
-                        }) {
-                        Ok((app_dir, env)) => {
+                    {
+                        Ok(app_dir) => {
                             let mut opts = StartupOptions::new(app_dir);
-                            opts.env = env;
+                            opts.env = startup_env(|key| std::env::var_os(key));
                             opts.os_locales = sys_locale::get_locales().collect();
                             match desktop_app.startup(opts) {
                                 Ok(()) => {
@@ -636,29 +624,33 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
 mod tests {
     use super::*;
 
-    /// An unrelated variable that is not valid Unicode never aborts startup; a
-    /// relevant one is an explicit error.
+    /// Like Go's os.Getenv on its own keys, startup reads only the carried-over
+    /// variables and never aborts on a variable that is not valid Unicode.
     #[cfg(unix)]
     #[test]
-    fn startup_env_skips_unrelated_non_unicode_variables() {
+    fn startup_env_never_aborts_on_non_unicode_variables() {
         use std::ffi::OsString;
         use std::os::unix::ffi::OsStringExt;
         let bad = || OsString::from_vec(vec![0x66, 0x6f, 0xff]);
-        let env = allowlisted_startup_env(
-            vec![
-                (OsString::from("UNRELATED"), bad()),
-                (bad(), OsString::from("x")),
-                (OsString::from("CASHPILOT_MODE"), OsString::from("lead")),
-            ]
-            .into_iter(),
-        )
-        .unwrap();
-        assert_eq!(env.len(), 1);
-        assert_eq!(env["CASHPILOT_MODE"], "lead");
-        let err =
-            allowlisted_startup_env(vec![(OsString::from("CASHPILOT_MODE"), bad())].into_iter())
-                .unwrap_err();
-        assert!(err.contains("CASHPILOT_MODE"), "{err}");
+        let env = startup_env(|key| match key {
+            "CASHPILOT_PROXIED_ONLY" => Some(OsString::from("true")),
+            "CASHPILOT_TUNNEL_IMAGE" => Some(bad()),
+            _ => None,
+        });
+        assert_eq!(env.len(), 2, "{env:?}");
+        assert_eq!(env["CASHPILOT_PROXIED_ONLY"], "true");
+        assert_eq!(env["CASHPILOT_TUNNEL_IMAGE"], "fo\u{FFFD}");
+        // Only the carried-over keys are read.
+        let read = std::cell::RefCell::new(Vec::new());
+        startup_env(|key| {
+            read.borrow_mut().push(key.to_owned());
+            None
+        });
+        let mut keys = read.into_inner();
+        keys.sort();
+        let mut carried = cashpilot_desktop_runtime::config::CARRIED_OVER_ENV.to_vec();
+        carried.sort();
+        assert_eq!(keys, carried);
     }
 
     #[test]
