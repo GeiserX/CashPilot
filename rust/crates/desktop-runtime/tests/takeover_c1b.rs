@@ -6805,3 +6805,79 @@ fn r10d_j1a_role_check_runs_before_the_folder_check() {
     assert_eq!(out.state, TakeoverState::Refused, "post-stop: {out:?}");
     assert_eq!(out.reason, "old_helper_alive", "post-stop: {out:?}");
 }
+
+/// takeover.rs:1160: a compatible database that the unlocked Done check asked to record
+/// is replaced by an incompatible one before the lock is taken. The check under the lock
+/// sees the change and sends the launch back through preflight, which refuses, instead
+/// of returning Done.
+#[test]
+fn r11_changed_generation_under_the_lock_goes_back_through_preflight() {
+    struct SwapDbOnRegistrationRead {
+        db: PathBuf,
+        reads: AtomicUsize,
+    }
+    impl HelperRegistrar for SwapDbOnRegistrationRead {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            // The Done path reads the registration right before it takes the lock.
+            if self.reads.fetch_add(1, Ordering::SeqCst) == 0 {
+                let conn = rusqlite::Connection::open(&self.db).unwrap();
+                conn.execute_batch(
+                    "CREATE TABLE evil (id INTEGER PRIMARY KEY);
+                     PRAGMA wal_checkpoint(TRUNCATE);",
+                )
+                .unwrap();
+            }
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let clock = FakeClock::instant();
+    let kc = FakeKeychain::default();
+    let tmp = TempDir::new().unwrap();
+    let fresh_reg = FakeRegistrar::empty();
+    let ctx_for = |pid: u32, reg: &dyn HelperRegistrar| -> takeover::TakeoverOutcome {
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            pid,
+            Some(1),
+            exe,
+            40000 + i64::from(pid),
+            &procs,
+            reg,
+            &kc,
+            &clock,
+        );
+        takeover::run(&ctx).unwrap()
+    };
+    assert_eq!(ctx_for(1, &fresh_reg).state, TakeoverState::Done);
+    // A compatible database appears after the fresh-install record: the next launch
+    // validates it and asks to record it.
+    drop(Store::open_with_accounts(tmp.path().join("data")).unwrap());
+    let swapping = SwapDbOnRegistrationRead {
+        db: tmp.path().join("data").join(DATABASE_NAME),
+        reads: AtomicUsize::new(0),
+    };
+    let out = ctx_for(2, &swapping);
+    assert!(swapping.reads.load(Ordering::SeqCst) >= 1, "the swap ran");
+    assert_eq!(
+        out.state,
+        TakeoverState::Refused,
+        "a database swapped before the lock must not return Done: {out:?}"
+    );
+    assert_eq!(out.reason, "database_incompatible", "{out:?}");
+}

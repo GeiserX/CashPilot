@@ -1151,15 +1151,24 @@ fn verify_registration_when_done_locked(
     }
     let res = match read_takeover_record_strict(ctx.app_dir) {
         Ok(Some(rec)) if rec.state == TakeoverState::Done => {
-            if refresh_generation
-                && matches!(
-                    check_done_record_generation(ctx, &rec),
-                    DoneGenerationCheck::MatchesRefreshGeneration
-                )
-            {
-                persist_refreshed_done_generation(ctx, &rec);
+            // The unlocked check asked for a refresh; check again under the lock and act
+            // on what it says now, as `run_locked` does: a database or helper changed
+            // in between goes back through preflight instead of returning Done.
+            let recheck = if refresh_generation {
+                Some(check_done_record_generation(ctx, &rec))
+            } else {
+                None
+            };
+            match recheck {
+                Some(DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged) => {
+                    run_locked(ctx)
+                }
+                Some(DoneGenerationCheck::MatchesRefreshGeneration) => {
+                    persist_refreshed_done_generation(ctx, &rec);
+                    verify_registration_when_done(ctx, &rec)
+                }
+                _ => verify_registration_when_done(ctx, &rec),
             }
-            verify_registration_when_done(ctx, &rec)
         }
         Ok(_) => run_locked(ctx),
         Err(e) => Err(e),
