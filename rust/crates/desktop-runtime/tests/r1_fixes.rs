@@ -3243,13 +3243,19 @@ fn r1_minor47_manifest_rejects_windows_roots_and_drive_prefixes() {
             serde_json::to_vec(&manifest).unwrap(),
         )
         .unwrap();
-        assert!(
-            matches!(
-                inspect_pre_300_backup(tmp.path()),
-                BackupState::CorruptManifest(_)
+        // On Unix `C:relative.txt` is a plain file name: give it a real file, so only
+        // the path guard (not a missing file) can reject it.
+        #[cfg(unix)]
+        if bad_entry == r"C:relative.txt" {
+            fs::write(bdir.join(bad_entry), b"x").unwrap();
+        }
+        match inspect_pre_300_backup(tmp.path()) {
+            BackupState::CorruptManifest(msg) => assert!(
+                msg.contains("unsafe entry path"),
+                "manifest entry {bad_entry:?} must fail the path guard: {msg}"
             ),
-            "manifest entry {bad_entry:?} must be rejected as CorruptManifest"
-        );
+            other => panic!("manifest entry {bad_entry:?} must be rejected: {other:?}"),
+        }
     }
 }
 
