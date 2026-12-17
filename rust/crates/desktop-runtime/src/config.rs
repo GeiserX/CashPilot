@@ -10,7 +10,7 @@ use cashpilot_config::{Redacted, Shown};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const CONFIG_FILE: &str = "config.json";
@@ -558,11 +558,7 @@ pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
 pub fn save_config(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
     fs::create_dir_all(app_dir).map_err(|e| format!("failed to create app dir: {e}"))?;
     let lock_path = app_dir.join(CONFIG_LOCK_FILE);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
     lock_file
         .lock()

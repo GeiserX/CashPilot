@@ -248,11 +248,7 @@ pub fn systemd_uninstall_with(
     if let Some(parent) = lock_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
     lock.lock()
         .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;

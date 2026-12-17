@@ -37,7 +37,7 @@ use crate::upgrade::{
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions, TryLockError};
+use std::fs::{self, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -494,11 +494,7 @@ fn record_process_entry(
     fs::create_dir_all(&run_dir)
         .map_err(|e| format!("failed to create {}: {e}", run_dir.display()))?;
 
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(run_dir.join(PROCESSES_3X_LOCK))
+    let lock_file = crate::crypto::open_regular_lock_file(&run_dir.join(PROCESSES_3X_LOCK), true)
         .map_err(|e| format!("failed to open 3x-processes lock: {e}"))?;
     lock_file
         .lock()
@@ -567,7 +563,7 @@ fn read_recorded_3x_list(app_dir: &Path) -> Result<RecordedProcessList, String> 
 }
 
 fn read_recorded_3x_list_unlocked(list_path: &Path) -> Result<RecordedProcessList, String> {
-    match fs::read_to_string(list_path) {
+    match crate::crypto::read_regular_file_nonblocking(list_path) {
         Ok(raw) => serde_json::from_str::<RecordedProcessList>(&raw)
             .map_err(|e| format!("corrupt {}: {e}", list_path.display())),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(RecordedProcessList::default()),
@@ -1049,11 +1045,7 @@ fn verify_registration_when_done_locked(
     fs::create_dir_all(ctx.app_dir)
         .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
     let lock_path = ctx.app_dir.join(TAKEOVER_LOCK_FILE);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {TAKEOVER_LOCK_FILE}: {e}"))?;
     // CodeRabbit #1434 takeover.rs:1020: a window never blocks past its lock deadline,
     // and the completion record is read again under the lock before any repair.
@@ -1089,14 +1081,12 @@ fn verify_registration_when_done_locked(
 /// Whether another process holds `.takeover.lock`, probed without creating the file:
 /// a missing lock file has no holder.
 fn takeover_lock_is_held(app_dir: &Path) -> Result<bool, String> {
-    let lock_file = match OpenOptions::new()
-        .write(true)
-        .open(app_dir.join(TAKEOVER_LOCK_FILE))
-    {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(format!("failed to open {TAKEOVER_LOCK_FILE}: {e}")),
-    };
+    let lock_file =
+        match crate::crypto::open_regular_lock_file(&app_dir.join(TAKEOVER_LOCK_FILE), false) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(format!("failed to open {TAKEOVER_LOCK_FILE}: {e}")),
+        };
     let acquired = classify_wait_lock_attempt(lock_file.try_lock())?;
     if acquired {
         let _ = lock_file.unlock();
@@ -1348,11 +1338,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     fs::create_dir_all(ctx.app_dir)
         .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
     let lock_path = ctx.app_dir.join(TAKEOVER_LOCK_FILE);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {TAKEOVER_LOCK_FILE}: {e}"))?;
 
     match lock_file.try_lock() {
@@ -1907,8 +1893,8 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
 
 fn read_fenced_from(app_dir: &Path) -> Result<Vec<String>, String> {
     let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE);
-    match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
+    match crate::crypto::read_regular_file_nonblocking(&path) {
+        Ok(raw) => serde_json::from_str(&raw)
             .map_err(|e| format!("cannot parse {}: {e}", path.display())),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(format!("cannot read {}: {e}", path.display())),
@@ -3081,11 +3067,7 @@ where
         .unwrap_or_default();
     lock_name.push(".lock");
     let lock_path = reload_marker_path.with_file_name(lock_name);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
     lock_file
         .lock()

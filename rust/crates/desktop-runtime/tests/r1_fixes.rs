@@ -7151,3 +7151,79 @@ fn r9d_malformed_nested_plist_xml_is_refused_before_rewrite() {
         .expect("a valid environment must render");
     assert!(out.contains(env), "{out}");
 }
+
+#[cfg(unix)]
+fn mkfifo_for_test(path: &Path) {
+    let status = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .expect("mkfifo must exist on Unix");
+    assert!(status.success(), "mkfifo failed for {}", path.display());
+}
+
+/// M1 + M15: non-regular lock files (e.g. a FIFO with no reader) fail immediately
+/// instead of blocking in save_config, ClientIdentity::load_or_init, and uninstall.
+#[cfg(unix)]
+#[test]
+fn r10_nonregular_lock_files_fail_without_blocking() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use cashpilot_desktop_runtime::config::{DesktopConfig, save_config};
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+
+    // 1. config.json.lock FIFO
+    let cfg_lock = app.join("config.json.lock");
+    mkfifo_for_test(&cfg_lock);
+    let err = save_config(&app, &DesktopConfig::default()).unwrap_err();
+    assert!(err.contains("config.json.lock"), "{err}");
+
+    // 2. data/.client_id.lock FIFO
+    let cid_lock = app.join("data").join(".client_id.lock");
+    mkfifo_for_test(&cid_lock);
+    let err = ClientIdentity::load_or_init(&app, None).unwrap_err();
+    assert!(err.contains(".client_id.lock"), "{err}");
+
+    // 3. .takeover.lock FIFO during uninstall
+    let takeover_lock = app.join(".takeover.lock");
+    mkfifo_for_test(&takeover_lock);
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let report = run_uninstall(
+        &app,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert!(
+        report
+            .failures
+            .iter()
+            .any(|f| f.contains(".takeover.lock")),
+        "{report:?}"
+    );
+}
+
+/// M7: non-regular process metadata files (FIFO at 3x-processes.json or fenced-from.json)
+/// are rejected immediately without blocking.
+#[cfg(unix)]
+#[test]
+fn r10_nonregular_process_metadata_files_fail_without_blocking() {
+    use cashpilot_desktop_runtime::takeover::record_current_process_at_startup;
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    let run_dir = app.join(".takeover.run");
+    fs::create_dir_all(&run_dir).unwrap();
+    mkfifo_for_test(&run_dir.join("3x-processes.json"));
+
+    let err = record_current_process_at_startup(&app).unwrap_err();
+    assert!(err.contains("3x-processes.json"), "{err}");
+}

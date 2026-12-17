@@ -79,11 +79,7 @@ impl ClientIdentity {
         fs::create_dir_all(&data_dir)
             .map_err(|e| format!("failed to create data directory: {e}"))?;
         let lock_path = data_dir.join(".client_id.lock");
-        let lock_file = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&lock_path)
+        let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
             .map_err(|e| format!("failed to open data/.client_id.lock: {e}"))?;
         lock_file
             .lock()

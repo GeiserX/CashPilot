@@ -313,6 +313,26 @@ pub fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
     Ok(text)
 }
 
+/// Open a lock file for advisory locking without blocking on Unix non-regular files
+/// (such as a FIFO with no reader), and reject any handle that is not a regular file.
+pub fn open_regular_lock_file(path: &Path, create: bool) -> std::io::Result<fs::File> {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(create).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = opts.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
 /// Load `<appDir>/native/state.json` in Go's real `{"entries": {...}}` format.
 pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, String> {
     let path = app_dir.join("native").join("state.json");

@@ -1129,11 +1129,7 @@ fn lock_installation(
         }
     }
     let lock_path = app_dir.join(TAKEOVER_LOCK_FILE);
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
+    let file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("cannot open {}: {e}", lock_path.display()))?;
     let deadline = std::time::Instant::now() + wait;
     loop {
