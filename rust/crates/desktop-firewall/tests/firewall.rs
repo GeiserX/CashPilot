@@ -390,3 +390,88 @@ fn m4_linux_nft_builder_rejects_injection_tokens() {
     let args = linux::build_nft_rule_args(&v6_only).unwrap();
     assert!(args.contains(&"ip6".to_owned()));
 }
+
+/// M-F: without a publisher, the removal revision still marks config.json the way Go
+/// `markPairing` does (`internal/config/pairing.go:153-183`): it waits for
+/// `config.json.lock`, reloads the file, and keeps every field it does not own.
+#[tokio::test(flavor = "multi_thread")]
+async fn mf_removal_publish_waits_for_config_lock_and_keeps_other_fields() {
+    use std::fs::OpenOptions;
+    let dir = TempDir::new().unwrap();
+    let cfg_path = dir.path().join("config.json");
+    fs::write(&cfg_path, br#"{"mode":"lead","hostnamePrefix":"keep-me"}"#).unwrap();
+    let lock = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.path().join("config.json.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let path = dir.path().to_path_buf();
+    let task = tokio::spawn(async move {
+        let fake = FakeFirewall::new(true);
+        fake.ensure_rule(
+            &server_commands_rule_spec("C:\\cp.exe"),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        let fw = ServerCommandsFirewall::new(&path, &fake, "C:\\cp.exe");
+        fw.recover_at_start(true, CancellationToken::new()).await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // Another writer (the window) changes config.json while it holds the lock.
+    fs::write(
+        &cfg_path,
+        br#"{"mode":"lead","hostnamePrefix":"keep-me","language":"es"}"#,
+    )
+    .unwrap();
+    assert!(
+        !dir.path().join(PAIRING_FILE).exists(),
+        "nothing is published while config.json.lock is held"
+    );
+    lock.unlock().unwrap();
+    task.await.unwrap().unwrap();
+    let cfg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&cfg_path).unwrap()).unwrap();
+    let published = read_pairing(dir.path());
+    assert_eq!(cfg["pairingRevision"], published.revision.as_str());
+    assert!(
+        cfg.get("upstreamUrl").is_none(),
+        "Go omits an empty upstreamUrl"
+    );
+    assert_eq!(cfg["mode"], "lead");
+    assert_eq!(cfg["hostnamePrefix"], "keep-me");
+    assert_eq!(
+        cfg["language"], "es",
+        "the reload keeps the other writer's change"
+    );
+    assert!(published.alternate);
+    assert!(published.remove_firewall);
+}
+
+/// M-F: a config.json that cannot be parsed stops the publication before anything is
+/// written (Go `markPairing`: "A file that cannot be read or parsed stops the
+/// publication").
+#[tokio::test]
+async fn mf_unreadable_config_stops_the_removal_publish() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("config.json"), b"{not json").unwrap();
+    let fake = FakeFirewall::new(true);
+    let cancel = CancellationToken::new();
+    fake.ensure_rule(
+        &server_commands_rule_spec("C:\\cp.exe"),
+        None,
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    let fw = ServerCommandsFirewall::new(dir.path(), &fake, "C:\\cp.exe");
+    assert!(fw.recover_at_start(true, cancel).await.is_err());
+    assert_eq!(
+        fs::read(dir.path().join("config.json")).unwrap(),
+        b"{not json"
+    );
+    assert!(!dir.path().join(PAIRING_FILE).exists());
+}

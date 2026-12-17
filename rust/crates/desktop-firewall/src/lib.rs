@@ -20,7 +20,7 @@ use base64::Engine;
 use cashpilot_desktop_app::{
     BoxFuture, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState,
 };
-use cashpilot_desktop_runtime::config::{CONFIG_FILE, PAIRING_FILE, Pairing};
+use cashpilot_desktop_runtime::config::{CONFIG_FILE, CONFIG_LOCK_FILE, PAIRING_FILE, Pairing};
 use fs_atomic::write_private_atomic;
 use std::fs::{self, OpenOptions};
 use std::path::PathBuf;
@@ -232,11 +232,23 @@ impl FirewallCleanupStatus {
     }
 }
 
+/// Publishes the pairing revision that asks a leftover firewall rule to go (Go
+/// `a.cfg.PublishPairing("", "", true, config.PairingCredential{})`,
+/// `worker_api_firewall.go:267` and `:328`).
+///
+/// The pairing store that owns the keychain slots implements it (desktop-fleet's
+/// `PairingStore`), so this crate takes the same path as every other publication:
+/// both credential slots and the pre-revision credentials are cleared too.
+pub trait RemovalPublisher: Send + Sync {
+    fn publish_removal(&self) -> Result<(), String>;
+}
+
 /// Coordinator for the server-commands firewall lifecycle (F09, F10, F33).
 pub struct ServerCommandsFirewall<'a> {
     app_dir: PathBuf,
     firewall: &'a dyn Firewall,
     program_path: String,
+    publisher: Option<&'a dyn RemovalPublisher>,
 }
 
 impl<'a> ServerCommandsFirewall<'a> {
@@ -249,7 +261,14 @@ impl<'a> ServerCommandsFirewall<'a> {
             app_dir: app_dir.into(),
             firewall,
             program_path: program_path.into(),
+            publisher: None,
         }
+    }
+
+    /// Publish removal revisions through `publisher` (the keychain-owning pairing store).
+    pub fn with_publisher(mut self, publisher: &'a dyn RemovalPublisher) -> Self {
+        self.publisher = Some(publisher);
+        self
     }
 
     pub fn pairing_path(&self) -> PathBuf {
@@ -311,7 +330,17 @@ impl<'a> ServerCommandsFirewall<'a> {
         result
     }
 
+    /// Go `PublishPairing("", "", true, {})` (`internal/config/pairing.go:72-133`).
+    ///
+    /// Without a [`RemovalPublisher`], this crate publishes itself with Go's order and
+    /// locks, but cannot reach the keychain to clear credential slots.
     fn publish_removal_revision(&self) -> Result<Pairing, String> {
+        if let Some(publisher) = self.publisher {
+            publisher.publish_removal()?;
+            return self
+                .read_pairing_file()?
+                .ok_or_else(|| "the pairing changed".to_owned());
+        }
         let path = self.pairing_path();
         let lock_path = self.app_dir.join(format!("{PAIRING_FILE}.lock"));
         let lock_file = OpenOptions::new()
@@ -328,69 +357,31 @@ impl<'a> ServerCommandsFirewall<'a> {
             if self.read_pairing_file()?.is_some() {
                 return Err("the pairing changed".to_owned());
             }
-            let rev = random_revision()?;
+            // :84-88: `Alternate: !current.Alternate`, and there is no current pairing.
             let next = Pairing {
-                revision: rev.clone(),
+                revision: random_revision()?,
                 server_url: String::new(),
                 suspended: false,
                 alternate: true,
                 firewall_program: String::new(),
                 remove_firewall: true,
             };
-
-            // Mark config.json BEFORE writing pairing.json so PairingStore::is_superseded
-            // sees a matching pairingRevision marker (matching Go PublishPairing).
-            let cfg_path = self.app_dir.join(CONFIG_FILE);
-            let prev_cfg_bytes = match fs::read(&cfg_path) {
-                Ok(b) => Some(b),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(format!("failed to read config.json: {e}")),
-            };
-            let mut cfg_val: serde_json::Value = match &prev_cfg_bytes {
-                Some(b) => {
-                    serde_json::from_slice(b).map_err(|e| format!("invalid config.json: {e}"))?
-                }
-                None => serde_json::json!({}),
-            };
-            let obj = cfg_val
-                .as_object_mut()
-                .ok_or_else(|| "config.json is not a JSON object".to_owned())?;
-            obj.insert("pairingRevision".to_owned(), serde_json::Value::String(rev));
-            obj.insert(
-                "upstreamUrl".to_owned(),
-                serde_json::Value::String(String::new()),
-            );
-            obj.insert(
-                "mode".to_owned(),
-                serde_json::Value::String("lead".to_owned()),
-            );
-            let cfg_bytes = serde_json::to_vec_pretty(&cfg_val)
-                .map_err(|e| format!("failed to encode config.json: {e}"))?;
-            write_private_atomic(&cfg_path, &cfg_bytes)
-                .map_err(|e| format!("failed to write config.json: {e}"))?;
-
+            // :89-95: retire the legacy prompt state before anything is published.
+            let prompt_path = self.app_dir.join(FIREWALL_PROMPT_FILE);
+            if prompt_path.exists() {
+                write_private_atomic(&prompt_path, b"{}")
+                    .map_err(|e| format!("could not retire the firewall prompt: {e}"))?;
+            }
+            // :101-109: mark config.json first; on a failed pairing write, put back the
+            // three marker fields only.
+            let was = mark_config(&self.app_dir, &next.revision)?;
             let bytes = serde_json::to_vec(&next)
                 .map_err(|e| format!("failed to encode pairing.json: {e}"))?;
             if let Err(err) = write_private_atomic(&path, &bytes) {
-                // Roll back config.json so no half-published marker remains on disk.
-                match prev_cfg_bytes {
-                    Some(prev) => {
-                        let _ = write_private_atomic(&cfg_path, &prev);
-                    }
-                    None => {
-                        let _ = fs::remove_file(&cfg_path);
-                    }
-                }
+                unmark_config(&self.app_dir, was);
                 return Err(format!("failed to write pairing.json: {err}"));
             }
-
-            // Retire legacy server-commands-firewall.json if present (Go retireFirewallPrompt).
-            let prompt_path = self.app_dir.join(FIREWALL_PROMPT_FILE);
-            if prompt_path.exists() {
-                let _ = write_private_atomic(&prompt_path, b"{}");
-                let _ = fs::remove_file(&prompt_path);
-            }
-
+            let _ = fs::remove_file(&prompt_path);
             Ok(next)
         })();
 
@@ -398,7 +389,6 @@ impl<'a> ServerCommandsFirewall<'a> {
         result
     }
 
-    /// Compute the current firewall status for `pairing` (matches Go `firewallStatusFor`).
     pub async fn status_for(&self, pairing: &Pairing, cancel: CancellationToken) -> FirewallStatus {
         if !self.firewall.rule_needed() {
             return FirewallStatus::NotNeeded;
@@ -716,6 +706,84 @@ impl<'a> ServerCommandsFirewall<'a> {
             Err(_) => FirewallCleanupStatus::QueryFailed,
         }
     }
+}
+
+/// The three `config.json` fields `markPairing` sets, as they were (`None` = absent).
+type ConfigMarker = [(&'static str, Option<serde_json::Value>); 3];
+
+fn lock_config(app_dir: &std::path::Path) -> Result<fs::File, String> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(app_dir.join(CONFIG_LOCK_FILE))
+        .map_err(|e| format!("could not open config lock: {e}"))?;
+    lock.lock()
+        .map_err(|e| format!("could not lock config: {e}"))?;
+    Ok(lock)
+}
+
+fn read_config_object(
+    path: &std::path::Path,
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    match fs::read(path) {
+        Ok(raw) => match serde_json::from_slice(&raw) {
+            Ok(serde_json::Value::Object(obj)) => Ok(obj),
+            Ok(_) => Err("config.json is not a JSON object".to_owned()),
+            Err(e) => Err(format!("invalid config.json: {e}")),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(serde_json::Map::new()),
+        Err(e) => Err(format!("failed to read config.json: {e}")),
+    }
+}
+
+/// Go `markPairing` (`internal/config/pairing.go:153-183`) for a removal revision:
+/// under `config.json.lock`, reload the file (a file that cannot be read stops the
+/// publication before anything is written) and set `pairingRevision`, `upstreamUrl`
+/// and `mode`. Returns the three fields as they were.
+fn mark_config(app_dir: &std::path::Path, revision: &str) -> Result<ConfigMarker, String> {
+    let lock = lock_config(app_dir)?;
+    let result = (|| {
+        let path = app_dir.join(CONFIG_FILE);
+        let mut obj = read_config_object(&path)?;
+        let was = [
+            ("pairingRevision", obj.get("pairingRevision").cloned()),
+            ("upstreamUrl", obj.get("upstreamUrl").cloned()),
+            ("mode", obj.get("mode").cloned()),
+        ];
+        obj.insert("pairingRevision".into(), revision.into());
+        // Go `AppConfig.UpstreamURL` is `json:"upstreamUrl,omitempty"` (`config.go:91`).
+        obj.remove("upstreamUrl");
+        obj.insert("mode".into(), "lead".into());
+        let bytes = serde_json::to_vec_pretty(&obj)
+            .map_err(|e| format!("failed to encode config.json: {e}"))?;
+        write_private_atomic(&path, &bytes)
+            .map_err(|e| format!("failed to write config.json: {e}"))?;
+        Ok(was)
+    })();
+    let _ = lock.unlock();
+    result
+}
+
+/// Go `markPairing`'s `unmark`: put back the three fields only, over the file as it is
+/// now, under the lock (best effort, as Go's `m.Update`).
+fn unmark_config(app_dir: &std::path::Path, was: ConfigMarker) {
+    let Ok(lock) = lock_config(app_dir) else {
+        return;
+    };
+    let path = app_dir.join(CONFIG_FILE);
+    if let Ok(mut obj) = read_config_object(&path) {
+        for (key, value) in was {
+            match value {
+                Some(v) => obj.insert(key.to_owned(), v),
+                None => obj.remove(key),
+            };
+        }
+        if let Ok(bytes) = serde_json::to_vec_pretty(&obj) {
+            let _ = write_private_atomic(&path, &bytes);
+        }
+    }
+    let _ = lock.unlock();
 }
 
 fn random_revision() -> Result<String, String> {
