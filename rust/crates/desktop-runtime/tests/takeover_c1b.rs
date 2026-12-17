@@ -5741,6 +5741,7 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
 /// 1. a WAL-mode DB with `-wal` (holding `user_version = 99`) and no `-shm` (main header = 0),
 /// 2. a valid Desktop DB with an extra table (`evil`) and trigger on `earnings`, or
 /// 3. an unknown-table DB next to an empty 0-byte `-journal`,
+///
 /// must all be caught and refused with `database_incompatible`.
 #[test]
 fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
