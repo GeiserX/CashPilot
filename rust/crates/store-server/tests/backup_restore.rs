@@ -2782,7 +2782,10 @@ fn cr_upgrade_database_cli_snapshots_before_a_conversion_that_fails() {
             .unwrap()
     };
     let before = plaintext(&db);
-    assert!(!before.starts_with("enc:"), "fixture token must be plaintext");
+    assert!(
+        !before.starts_with("enc:"),
+        "fixture token must be plaintext"
+    );
     // A trigger that refuses only the conversion's write: the schema upgrade still commits.
     Connection::open(&db)
         .unwrap()
@@ -2805,7 +2808,10 @@ fn cr_upgrade_database_cli_snapshots_before_a_conversion_that_fails() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(version, SCHEMA_VERSION, "the schema commits before the conversion");
+    assert_eq!(
+        version, SCHEMA_VERSION,
+        "the schema commits before the conversion"
+    );
 
     let manifest_path = dir
         .path()

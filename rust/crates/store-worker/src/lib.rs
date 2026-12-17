@@ -259,8 +259,9 @@ impl WorkerStore {
     pub fn list_node_accounts(&self) -> Result<Vec<(String, i64, String)>, WorkerStoreError> {
         let rows = {
             let db = self.open_node_accounts_db()?;
-            let mut stmt = db
-                .prepare("SELECT slug, instance, account_id FROM accounts ORDER BY slug, instance")?;
+            let mut stmt = db.prepare(
+                "SELECT slug, instance, account_id FROM accounts ORDER BY slug, instance",
+            )?;
             stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()?
         };

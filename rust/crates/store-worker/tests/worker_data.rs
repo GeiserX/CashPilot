@@ -429,9 +429,8 @@ fn cr_fallback_writes_by_the_3x_worker_take_a_fresh_snapshot() {
     };
     add_mapping("first");
     let backups = data.join("backups");
-    let snapshot_key = |label: &str| {
-        fs::read_to_string(backups.join(label).join(WORKER_KEY_FILENAME)).unwrap()
-    };
+    let snapshot_key =
+        |label: &str| fs::read_to_string(backups.join(label).join(WORKER_KEY_FILENAME)).unwrap();
 
     let open = || WorkerStore::open(data, "worker", false).unwrap();
     let (mut store, report) = open();
@@ -440,11 +439,19 @@ fn cr_fallback_writes_by_the_3x_worker_take_a_fresh_snapshot() {
     store.save_worker_key("key-from-4").unwrap();
     drop(store);
     let (store, report) = open();
-    assert_eq!(report.backup, BackupOutcome::AlreadyExists, "after a key save");
+    assert_eq!(
+        report.backup,
+        BackupOutcome::AlreadyExists,
+        "after a key save"
+    );
     store.node_account_id("second", 1).unwrap();
     drop(store);
     let (store, report) = open();
-    assert_eq!(report.backup, BackupOutcome::AlreadyExists, "after a new account ID");
+    assert_eq!(
+        report.backup,
+        BackupOutcome::AlreadyExists,
+        "after a new account ID"
+    );
     drop(store);
     assert_eq!(snapshot_key(PRE_4_0_BACKUP_NAME), "key-before-4");
 
