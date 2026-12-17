@@ -20,7 +20,7 @@ pub mod traits;
 pub mod window_fit;
 
 pub use app::{
-    CatalogEntryMeta, DesktopApp, DeviceLinkMeta, Engines, StartupOptions,
+    CatalogEntryMeta, DesktopApp, DeviceLinkMeta, Engines, PairingSlotClearStatus, StartupOptions,
     clear_pairing_credential, device_hostname, image_outdated, pairing_slot_owner_id,
     publish_pairing_credential, split_image,
 };

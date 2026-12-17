@@ -2335,10 +2335,25 @@ pub fn pairing_slot_owner_id(app_dir: &Path) -> String {
     pairing_owner_id(app_dir)
 }
 
+/// Outcome of [`clear_pairing_credential`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PairingSlotClearStatus {
+    /// The slot's owned keychain entry and/or private fallback file was deleted.
+    Cleared,
+    /// The shared keychain entry was not proven to belong to this data folder, so it was
+    /// left untouched (any private fallback file for this folder was still removed).
+    NotOurs,
+    /// Neither the shared keychain entry nor the private fallback file existed.
+    Absent,
+}
+
 /// Write a pairing credential to `alternate`'s slot under the account-wide keychain lock
 /// with fail-closed owner verification. Refuses to overwrite a shared entry that is not
 /// proven empty or owned by this data folder, falling back to this folder's private file
 /// only when the optional backend or local owner ID is unavailable.
+///
+/// Caller must hold this folder's `pairing.json.lock` followed by `config.json.lock`;
+/// this function neither stages nor rolls back `pairing.json` or `config.json`.
 pub fn publish_pairing_credential(
     app_dir: &Path,
     keychain: &dyn Keychain,
@@ -2382,18 +2397,71 @@ pub fn publish_pairing_credential(
 }
 
 /// Clear `alternate`'s pairing slot under the account-wide keychain lock with owner
-/// verification: only deletes a shared keychain entry proven owned by this data folder,
-/// and removes this folder's private fallback file.
+/// verification: deletes a shared keychain entry only when proven owned by this data
+/// folder, removes this folder's private fallback file, and returns an explicit
+/// [`PairingSlotClearStatus`] or `Err` whenever a keychain read/delete or fallback
+/// removal fails (never silent `Ok` on a failed or unavailable delete).
+///
+/// Caller must hold this folder's `pairing.json.lock` followed by `config.json.lock`;
+/// this function neither stages nor rolls back `pairing.json` or `config.json`.
 pub fn clear_pairing_credential(
     app_dir: &Path,
     keychain: &dyn Keychain,
     alternate: bool,
-) -> Result<(), String> {
+) -> Result<PairingSlotClearStatus, String> {
     let owner = pairing_owner_id(app_dir);
     let backend = KeychainBackendAdapter(keychain);
-    let account_lock = lock_account_keychain(&keychain.account_lock_path())?;
-    clear_own_slot(&account_lock, &backend, app_dir, alternate, &owner);
-    Ok(())
+    let _account_lock = lock_account_keychain(&keychain.account_lock_path())?;
+    let (account, fallback) = pairing_slot(alternate);
+    let remove_fallback = || -> Result<bool, String> {
+        match std::fs::remove_file(app_dir.join(fallback)) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(format!("failed to remove fallback file {fallback}: {e}")),
+        }
+    };
+    match slot_ownership(&backend, alternate, &owner) {
+        SlotOwnership::Ours(_) => {
+            let deleted_kc = match cashpilot_desktop_runtime::keychain::KeychainBackend::delete(
+                &backend,
+                KEYRING_SERVICE,
+                account,
+            ) {
+                Ok(()) => true,
+                Err(KeychainError::NotFound) => false,
+                Err(err) => {
+                    return Err(format!("failed to delete {account} keychain entry: {err}"));
+                }
+            };
+            let deleted_fb = remove_fallback()?;
+            if deleted_kc || deleted_fb {
+                Ok(PairingSlotClearStatus::Cleared)
+            } else {
+                Ok(PairingSlotClearStatus::Absent)
+            }
+        }
+        SlotOwnership::Absent => {
+            if remove_fallback()? {
+                Ok(PairingSlotClearStatus::Cleared)
+            } else {
+                Ok(PairingSlotClearStatus::Absent)
+            }
+        }
+        SlotOwnership::NotProvenOurs => {
+            let _ = remove_fallback()?;
+            Ok(PairingSlotClearStatus::NotOurs)
+        }
+        SlotOwnership::Unknown => Err(format!(
+            "the {account} keychain entry cannot be read; cannot confirm retirement"
+        )),
+        SlotOwnership::BackendUnavailable => Err(format!(
+            "the {account} keychain backend is unavailable; cannot confirm retirement"
+        )),
+        SlotOwnership::OwnerUnknown => Err(format!(
+            "cannot verify ownership of the {account} keychain entry while this data folder's owner ID is unreadable ({})",
+            unreadable_owner_remediation(app_dir)
+        )),
+    }
 }
 
 /// Whether `tag` names this folder's client ID under another path that no longer
@@ -3431,8 +3499,11 @@ fn recover_owned_retirement_with_lock(
             }
         }
         Err(KeychainError::NotFound) => true,
-        Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => true,
-        Err(_) => false,
+        Err(_) => {
+            // Keep the marker (including when an optional Secret Service is temporarily
+            // unavailable) so a later start or save retries once the keychain recovers.
+            false
+        }
     };
 
     let fallback_done = match read_secret(&FallbackOnly, app_dir, &record.account, &record.fallback)
@@ -3894,7 +3965,7 @@ fn complete_interrupted_publication_locked(
                 && record.revision == p.revision
                 && matches!(
                     classify_marker_owner(&record.owner, &owner),
-                    MarkerOwnership::Ours
+                    MarkerOwnership::Ours | MarkerOwnership::Preserve
                 )
         });
         if matches_prev_slot {
@@ -8970,10 +9041,19 @@ mod tests {
         let req = JoinRequest::new("https://HUB.EXAMPLE.TEST/", "enrol-key");
         verify_enrolled_pairing_locked(dir.path(), &kc, &req, None, "rev-enrol")
             .expect("verify_enrolled_pairing_locked must compare canonical URLs");
+
+        // Negative cases (F4 / M4b): a different server or different port must be refused.
+        let other_host = JoinRequest::new("https://other.example.test/", "enrol-key");
+        verify_enrolled_pairing_locked(dir.path(), &kc, &other_host, None, "rev-enrol")
+            .expect_err("different server host after enrolment must be refused");
+        let other_port = JoinRequest::new("https://hub.example.test:8443/", "enrol-key");
+        verify_enrolled_pairing_locked(dir.path(), &kc, &other_port, None, "rev-enrol")
+            .expect_err("different server port after enrolment must be refused");
     }
 
     #[test]
     fn r10_pairing_publication_acquires_pairing_lock_before_config_lock() {
+        // Part 1 (guards M2): holding pairing.json.lock prevents Leave from advancing config.json.
         let dir = tempfile::TempDir::new().unwrap();
         let mut cfg = seed_pairing(dir.path(), "rev-1", "https://hub.example.test:8443", false);
         cfg.first_run_complete = true;
@@ -8985,14 +9065,14 @@ mod tests {
         ));
         app.startup(StartupOptions::new(dir.path())).unwrap();
 
-        // Hold pairing.json.lock externally -> a pairing Leave save MUST wait until it is released.
         let plock_path = dir.path().join("pairing.json.lock");
         let plock =
             cashpilot_desktop_runtime::crypto::open_regular_lock_file(&plock_path, true).unwrap();
         plock.lock().unwrap();
 
         let app_clone = Arc::clone(&app);
-        let (tx, rx) = std::sync::mpsc::channel();
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done_clone = Arc::clone(&done);
         let handle = std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .build()
@@ -9002,13 +9082,21 @@ mod tests {
                 vals.insert("upstreamUrl".to_owned(), String::new());
                 app_clone.save_settings(&vals).await
             });
-            let _ = tx.send(());
+            done_clone.store(true, std::sync::atomic::Ordering::SeqCst);
             res
         });
+
+        // Wait well past a normal uncontended Leave (~100-300ms) and verify disk state
+        // did NOT move while pairing.json.lock is held.
+        std::thread::sleep(std::time::Duration::from_millis(1200));
         assert!(
-            rx.recv_timeout(std::time::Duration::from_millis(120))
-                .is_err(),
-            "pairing Leave must wait for pairing.json.lock before committing"
+            !done.load(std::sync::atomic::Ordering::SeqCst),
+            "Leave must remain blocked while pairing.json.lock is held"
+        );
+        let (disk_while_locked, _) = load_config(dir.path()).unwrap();
+        assert_eq!(
+            disk_while_locked.pairing_revision, "rev-1",
+            "config.json must not advance while pairing.json.lock is held"
         );
         let _ = plock.unlock();
         drop(plock);
@@ -9016,7 +9104,70 @@ mod tests {
             .join()
             .unwrap()
             .expect("Leave must complete once pairing.json.lock is released");
+        let (disk_after, _) = load_config(dir.path()).unwrap();
+        assert_ne!(disk_after.pairing_revision, "rev-1");
         app.shutdown().unwrap();
+
+        // Part 2 (guards M2b): verify lock order is pairing.json.lock BEFORE config.json.lock.
+        // Hold config.json.lock externally, start Leave, and verify pairing.json.lock becomes
+        // contended (try_lock fails with WouldBlock) while the writer waits on config.json.lock.
+        let dir2 = tempfile::TempDir::new().unwrap();
+        let mut cfg2 = seed_pairing(dir2.path(), "rev-1", "https://hub.example.test:8443", false);
+        cfg2.first_run_complete = true;
+        write_config_atomic(dir2.path(), &cfg2).unwrap();
+
+        let app2 = Arc::new(DesktopApp::new(
+            test_engines().0,
+            Arc::new(crate::events::NoopEventSink),
+        ));
+        app2.startup(StartupOptions::new(dir2.path())).unwrap();
+
+        let clock_path = dir2.path().join(CONFIG_LOCK_FILE);
+        let clock =
+            cashpilot_desktop_runtime::crypto::open_regular_lock_file(&clock_path, true).unwrap();
+        clock.lock().unwrap();
+
+        let app2_clone = Arc::clone(&app2);
+        let handle2 = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let mut vals = BTreeMap::new();
+                vals.insert("upstreamUrl".to_owned(), String::new());
+                app2_clone.save_settings(&vals).await
+            })
+        });
+
+        let plock2_path = dir2.path().join("pairing.json.lock");
+        let plock2 =
+            cashpilot_desktop_runtime::crypto::open_regular_lock_file(&plock2_path, true).unwrap();
+        let mut pairing_held_while_waiting_on_config = false;
+        for _ in 0..100 {
+            match plock2.try_lock() {
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    pairing_held_while_waiting_on_config = true;
+                    break;
+                }
+                Ok(()) => {
+                    let _ = plock2.unlock();
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(std::fs::TryLockError::Error(e)) => panic!("unexpected try_lock error: {e}"),
+            }
+        }
+        let _ = clock.unlock();
+        drop(clock);
+        drop(plock2);
+        handle2
+            .join()
+            .unwrap()
+            .expect("Leave must complete once config.json.lock is released");
+        assert!(
+            pairing_held_while_waiting_on_config,
+            "writer must acquire pairing.json.lock BEFORE waiting on config.json.lock"
+        );
+        app2.shutdown().unwrap();
     }
 
     #[test]
@@ -9116,8 +9267,12 @@ mod tests {
             .expect_err("foreign folder must be refused from overwriting owned keychain slot");
         assert!(err.contains("not proven to belong"), "{err}");
 
-        // Folder B clearing slot 0 must NOT delete Folder A's keychain entry.
-        clear_pairing_credential(dir_b.path(), &kc, false).unwrap();
+        // Folder B clearing slot 0 must NOT delete Folder A's keychain entry and must report NotOurs.
+        assert_eq!(
+            clear_pairing_credential(dir_b.path(), &kc, false).unwrap(),
+            PairingSlotClearStatus::NotOurs,
+            "foreign folder clear must report NotOurs"
+        );
         let backend = KeychainBackendAdapter(&kc);
         assert!(
             cashpilot_desktop_runtime::keychain::KeychainBackend::get(
@@ -9129,8 +9284,16 @@ mod tests {
             "foreign folder clear must not delete Folder A's credential"
         );
 
-        // Folder A clearing slot 0 deletes its own entry cleanly.
-        clear_pairing_credential(dir_a.path(), &kc, false).unwrap();
+        // Folder A clearing slot 0 deletes its own entry cleanly and reports Cleared,
+        // and a second clear reports Absent.
+        assert_eq!(
+            clear_pairing_credential(dir_a.path(), &kc, false).unwrap(),
+            PairingSlotClearStatus::Cleared
+        );
+        assert_eq!(
+            clear_pairing_credential(dir_a.path(), &kc, false).unwrap(),
+            PairingSlotClearStatus::Absent
+        );
         assert!(
             matches!(
                 cashpilot_desktop_runtime::keychain::KeychainBackend::get(
@@ -9142,5 +9305,179 @@ mod tests {
             ),
             "owning folder clear must delete its own credential"
         );
+
+        // Unavailable keychain must return Err (never silent Ok on skipped/failed delete).
+        struct UnavailKeychain;
+        impl Keychain for UnavailKeychain {
+            fn get(&self, _: &str, _: &str) -> Result<Secret, crate::traits::KeychainError> {
+                Err(crate::traits::KeychainError::Unavailable(
+                    "locked".to_owned(),
+                ))
+            }
+            fn set(
+                &self,
+                _: &str,
+                _: &str,
+                _: &Secret,
+            ) -> Result<(), crate::traits::KeychainError> {
+                Err(crate::traits::KeychainError::Unavailable(
+                    "locked".to_owned(),
+                ))
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), crate::traits::KeychainError> {
+                Err(crate::traits::KeychainError::Unavailable(
+                    "locked".to_owned(),
+                ))
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+            fn account_lock_path(&self) -> Result<Option<PathBuf>, String> {
+                Ok(None)
+            }
+        }
+        clear_pairing_credential(dir_a.path(), &UnavailKeychain, false)
+            .expect_err("unavailable keychain clear must return Err");
+    }
+
+    #[test]
+    fn r10b_owned_retirement_keeps_marker_when_optional_keychain_unavailable() {
+        use cashpilot_desktop_runtime::keychain::KeychainBackend;
+        struct OptionalFlakySlots {
+            inner: SharedSlots,
+            unavailable: std::sync::atomic::AtomicBool,
+        }
+        impl KeychainBackend for OptionalFlakySlots {
+            fn get(&self, s: &str, a: &str) -> Result<Secret, KeychainError> {
+                if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(KeychainError::Unavailable(
+                        "secret service locked".to_owned(),
+                    ));
+                }
+                self.inner.get(s, a)
+            }
+            fn set(&self, s: &str, a: &str, v: &Secret) -> Result<(), KeychainError> {
+                if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(KeychainError::Unavailable(
+                        "secret service locked".to_owned(),
+                    ));
+                }
+                self.inner.set(s, a, v)
+            }
+            fn delete(&self, s: &str, a: &str) -> Result<(), KeychainError> {
+                if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(KeychainError::Unavailable(
+                        "secret service locked".to_owned(),
+                    ));
+                }
+                self.inner.delete(s, a)
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+        }
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-1", "https://hub.example.test:8443", false);
+        let owner = pairing_owner_id(dir.path());
+        let owned = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-1",
+            worker: "wk-1",
+            enrolment: "enrol-1",
+            owner: &owner,
+        })
+        .unwrap();
+        let kc = OptionalFlakySlots {
+            inner: SharedSlots::with(ACCOUNT_PAIRING, &owned),
+            unavailable: std::sync::atomic::AtomicBool::new(true),
+        };
+
+        // Leave while optional Secret Service is temporarily unavailable.
+        let rev2 = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-1",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .expect("Leave must commit when optional keychain is unavailable");
+        assert_ne!(rev2, "rev-1");
+        assert!(
+            dir.path().join(OWNED_RETIRE_FILE).exists(),
+            "owned-slot retirement marker must be kept when optional keychain is unavailable"
+        );
+
+        // Once Secret Service recovers, startup recovery must retire rev-1 and clear the marker.
+        kc.unavailable
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false).unwrap();
+        assert!(
+            matches!(
+                kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING),
+                Err(KeychainError::NotFound)
+            ),
+            "owned rev-1 credential must be retired once optional keychain recovers"
+        );
+        assert!(
+            !dir.path().join(OWNED_RETIRE_FILE).exists(),
+            "owned-slot retirement marker must be cleared after cleanup succeeds"
+        );
+    }
+
+    #[test]
+    fn r10b_interrupted_leave_preserves_legacy_marker_when_owner_unreadable() {
+        let dir = tempfile::TempDir::new().unwrap();
+        seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", false);
+        let owner = pairing_owner_id(dir.path());
+        assert!(!owner.is_empty());
+        // Live Leave persisted the valid legacy marker and wrote rev-next to config.json.
+        write_legacy_retire_marker(dir.path(), ACCOUNT_PAIRING, "rev-go", &owner).unwrap();
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        cfg.pairing_revision = "rev-next".to_owned();
+        cfg.upstream_url.clear();
+        cfg.mode = "lead".to_owned();
+        write_config_atomic(dir.path(), &cfg).unwrap();
+
+        // Now data/.client_id becomes unreadable while keychain is also unavailable.
+        let cid = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path());
+        let saved_cid = std::fs::read(&cid).unwrap();
+        std::fs::write(&cid, "not json").unwrap();
+        assert!(pairing_owner_id(dir.path()).is_empty());
+
+        let kc = FallbackOnly;
+        let rec = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false)
+            .expect(
+                "interrupted Leave must preserve existing legacy marker when owner is unreadable",
+            )
+            .expect("interrupted Leave must complete");
+        assert_eq!(rec.revision, "rev-next");
+        let marker = read_legacy_retire_marker(dir.path()).unwrap().expect(
+            "valid legacy marker must NOT be deleted during recovery with unreadable owner",
+        );
+        assert_eq!(marker.revision, "rev-go");
+
+        // Once client ID and keychain recover, startup retires the untagged Go entry.
+        std::fs::write(&cid, saved_cid).unwrap();
+        let kc_up = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-go"));
+        let _ =
+            complete_interrupted_publication_locked(dir.path(), &kc_up, &Ok(None), false).unwrap();
+        assert!(
+            matches!(
+                cashpilot_desktop_runtime::keychain::KeychainBackend::get(
+                    &kc_up,
+                    KEYRING_SERVICE,
+                    ACCOUNT_PAIRING,
+                ),
+                Err(KeychainError::NotFound)
+            ),
+            "untagged Go entry must be retired once owner and keychain recover"
+        );
+        assert!(!dir.path().join(LEGACY_RETIRE_FILE).exists());
     }
 }
