@@ -1610,6 +1610,12 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         }
     }
 
+    // Step 5b': run the pre-stop scan now, before Step 5c changes the registration, so
+    // an open legacy window refuses with the old install untouched. Step 6 scans again.
+    if let Err((reason, detail, pids)) = scan_old_helpers(ctx) {
+        return refuse(ctx, &reason, detail, pids);
+    }
+
     // Step 5c: Fence the OS supervisor. From here on a supervisor start (KeepAlive,
     // Restart=always, RestartOnFailure) runs our executable, which waits for this lock,
     // or nothing at all on macOS until Step 8 loads the rewritten plist. A failure here
@@ -1927,9 +1933,13 @@ fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -
     }
 }
 
-fn step_stop_old_helpers(
+/// The pre-stop scan: refuse when any unrecorded Window, Unknown, Other, deleted-exe
+/// or unreadable candidate process is alive, and return the daemon candidates. It
+/// signals nothing, so takeover also runs it before Step 5c changes the registration.
+#[allow(clippy::type_complexity)]
+fn scan_old_helpers(
     ctx: &TakeoverContext<'_>,
-) -> Result<Vec<u32>, (String, String, Vec<u32>)> {
+) -> Result<Vec<(u32, ProcIdentity)>, (String, String, Vec<u32>)> {
     let targets =
         collect_target_exes(ctx).map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
     let recorded = read_recorded_3x(ctx.app_dir)
@@ -1940,7 +1950,7 @@ fn step_stop_old_helpers(
         .list_pids()
         .map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
 
-    let mut stopped_pids = Vec::new();
+    let stopped_pids = Vec::new();
     let mut daemon_candidates: Vec<(u32, ProcIdentity)> = Vec::new();
 
     // M2: Pre-stop scan. If ANY unrecorded Window, Unknown, Other, deleted-exe, or
@@ -2018,6 +2028,17 @@ fn step_stop_old_helpers(
             }
         }
     }
+
+    Ok(daemon_candidates)
+}
+
+fn step_stop_old_helpers(
+    ctx: &TakeoverContext<'_>,
+) -> Result<Vec<u32>, (String, String, Vec<u32>)> {
+    let daemon_candidates = scan_old_helpers(ctx)?;
+    let targets =
+        collect_target_exes(ctx).map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
+    let mut stopped_pids = Vec::new();
 
     for (pid, id) in daemon_candidates {
         // Re-read exe path, start time, role, and 3x-processes.json immediately before signalling.

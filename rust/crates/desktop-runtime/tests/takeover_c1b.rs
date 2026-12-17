@@ -217,6 +217,7 @@ struct FakeRegistrar {
     writes: Mutex<Vec<(String, Vec<String>)>>,
     reloads: AtomicUsize,
     unregistered_fences: AtomicUsize,
+    fences: AtomicUsize,
 }
 
 impl FakeRegistrar {
@@ -228,6 +229,7 @@ impl FakeRegistrar {
             writes: Mutex::new(Vec::new()),
             reloads: AtomicUsize::new(0),
             unregistered_fences: AtomicUsize::new(0),
+            fences: AtomicUsize::new(0),
         }
     }
 
@@ -239,6 +241,7 @@ impl FakeRegistrar {
             writes: Mutex::new(Vec::new()),
             reloads: AtomicUsize::new(0),
             unregistered_fences: AtomicUsize::new(0),
+            fences: AtomicUsize::new(0),
         }
     }
 
@@ -250,6 +253,7 @@ impl FakeRegistrar {
             writes: Mutex::new(Vec::new()),
             reloads: AtomicUsize::new(0),
             unregistered_fences: AtomicUsize::new(0),
+            fences: AtomicUsize::new(0),
         }
     }
 
@@ -288,6 +292,15 @@ impl HelperRegistrar for FakeRegistrar {
     fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<(), String> {
         self.unregistered_fences.fetch_add(1, Ordering::SeqCst);
         Ok(())
+    }
+
+    fn fence_launch_authority(
+        &self,
+        _exec_path: &str,
+        _args: &[String],
+    ) -> Result<RewriteResult, String> {
+        self.fences.fetch_add(1, Ordering::SeqCst);
+        Ok(RewriteResult::Unchanged)
     }
 
     fn registered_exe(&self) -> Result<Option<String>, String> {
@@ -2534,11 +2547,12 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
     assert_eq!(out.state, TakeoverState::Done);
     // Neither 4001 nor 4002 was signalled (proves Guard B catches 4002!).
     assert!(procs.signals.lock().unwrap().is_empty());
-    // 4001 was probed: 1x during record_self_process prune + 1x in first scan + 1x in re-scan = 3 total
-    // (NOT 4x! If Guard A is mutated to false, first scan falls through to pre-signal re-probe -> 4x!).
+    // 4001 was probed: 1x during record_self_process prune + 1x in the pre-fence scan +
+    // 1x in the Step 6 scan + 1x in re-scan = 4 total (NOT 5x! If Guard A is mutated to
+    // false, the Step 6 scan falls through to the pre-signal re-probe -> 5x!).
     assert_eq!(
         procs.probes_4001.load(Ordering::SeqCst),
-        3,
+        4,
         "Guard A must skip already-recorded 4001 without pre-signal re-probe (kills M5)"
     );
 }
@@ -4489,4 +4503,44 @@ fn r9_migrated_done_launch_stages_no_database_copy() {
         !stderr.contains("could not verify Done generation"),
         "{stderr}"
     );
+}
+
+/// takeover.rs:1574: an open legacy window refuses the takeover before Step 5c changes
+/// the helper registration, so the refusal leaves the old install as it was.
+#[test]
+fn r9_open_legacy_window_refuses_before_the_fence() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive_with_role(900, exe, 5000, ObservedProcessRole::Window);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        1000,
+        Some(1),
+        exe,
+        10000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert_eq!(out.reason, "old_helper_alive");
+    assert_eq!(
+        reg.fences.load(Ordering::SeqCst),
+        0,
+        "the registration was not touched"
+    );
+    assert_eq!(reg.write_count(), 0);
 }
