@@ -253,6 +253,17 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(None)
     }
 
+    /// The folder-locating variables ([`process_probe::FOLDER_ENV_KEYS`]) that a bare
+    /// registered helper (`--daemon` alone) starts with: the OS supervisor's environment
+    /// for this user (launchd's user domain, the systemd user manager, the user's
+    /// Task Scheduler environment) with the registration's own settings on top. The OS
+    /// registrar always reads it or fails, so a bare registration's folder is decided by
+    /// the environment its helper really gets, never by this session's environment.
+    /// `Ok(None)` is for test doubles that do not model a supervisor.
+    fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+        Ok(None)
+    }
+
     /// Take the launch authority when no registration is on disk. On macOS launchd can
     /// keep a legacy job loaded after its plist is gone; that job must be unloaded
     /// before Step 6 as well. Other systems start nothing without a registration.
@@ -1441,6 +1452,14 @@ fn registration_folder_match(
         }
         if !ctx.registrar.registered_args_match(&helper_args(None))? {
             return Ok(TargetFolderMatch::AnotherFolder);
+        }
+        if let Some(env) = ctx.registrar.registered_helper_env()? {
+            return Ok(match crate::paths::helper_env_app_dir_for(ctx.os, &env) {
+                Ok(dir) => folder_match_of(compare_folders(&dir, ctx.app_dir, ctx.os)),
+                Err(err) => TargetFolderMatch::Unknown(format!(
+                    "the registered helper's environment does not decide its data folder ({err})"
+                )),
+            });
         }
         if let Some(env_dir) = ctx.registrar.registered_env_data_dir()? {
             if !crate::paths::is_absolute_for(ctx.os, &env_dir) {
@@ -2937,8 +2956,58 @@ pub fn systemd_dropin_for(home: &Path) -> Result<Option<PathBuf>, String> {
 /// folder (`HOME`, `XDG_DATA_HOME`, `APPDATA`, `USERPROFILE`). Drop-in files are
 /// checked by the caller.
 pub fn try_extract_systemd_env_var(unit: &str, key: &str) -> Result<Option<String>, String> {
-    use crate::process_probe::FOLDER_ENV_KEYS;
     let mut found: Option<String> = None;
+    for assignment in systemd_folder_env_assignments(unit)? {
+        let Some((var, value)) = assignment else {
+            found = None;
+            continue;
+        };
+        if var != key {
+            return Err(format!(
+                "the systemd unit sets {var}, which decides the helper's data folder"
+            ));
+        }
+        let value = systemd_unspecify(&var, &value)?;
+        found = (!value.is_empty()).then_some(value);
+    }
+    Ok(found)
+}
+
+/// Every folder-locating variable ([`process_probe::FOLDER_ENV_KEYS`]) that the unit's
+/// `[Service]` `Environment=` lines set, as systemd applies them: later assignments win,
+/// an empty `Environment=` clears the unit's earlier ones, and an empty value is kept
+/// (Go treats it as unset). Fails on the same forms as [`try_extract_systemd_env_var`],
+/// except that it reads `HOME`, `XDG_DATA_HOME` and the other folder variables instead
+/// of refusing them. Drop-in files are checked by the caller.
+pub fn try_extract_systemd_folder_env(unit: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut env = BTreeMap::new();
+    for assignment in systemd_folder_env_assignments(unit)? {
+        match assignment {
+            None => env.clear(),
+            Some((var, value)) => {
+                let value = systemd_unspecify(&var, &value)?;
+                env.insert(var, value);
+            }
+        }
+    }
+    Ok(env)
+}
+
+/// `%%` is a literal `%`; any other `%` specifier is not decoded, so it fails.
+fn systemd_unspecify(var: &str, value: &str) -> Result<String, String> {
+    if value.replace("%%", "").contains('%') {
+        return Err(format!("the systemd unit sets {var} with a % specifier"));
+    }
+    Ok(value.replace("%%", "%"))
+}
+
+/// The folder-variable assignments of a unit's `Environment=` lines, in order, with
+/// `None` for an empty `Environment=` (which clears the earlier ones). Values are raw
+/// (`%` specifiers not yet decoded).
+#[allow(clippy::type_complexity)]
+fn systemd_folder_env_assignments(unit: &str) -> Result<Vec<Option<(String, String)>>, String> {
+    use crate::process_probe::FOLDER_ENV_KEYS;
+    let mut out = Vec::new();
     let mut section = "";
     for raw_line in unit.lines() {
         let line = raw_line.trim();
@@ -2972,7 +3041,7 @@ pub fn try_extract_systemd_env_var(unit: &str, key: &str) -> Result<Option<Strin
         }
         let rest = rest.trim();
         if rest.is_empty() {
-            found = None;
+            out.push(None);
             continue;
         }
         let names_folder_key = FOLDER_ENV_KEYS.iter().any(|k| rest.contains(k));
@@ -3013,22 +3082,180 @@ pub fn try_extract_systemd_env_var(unit: &str, key: &str) -> Result<Option<Strin
             let Some((var, value)) = word.split_once('=') else {
                 continue;
             };
-            if !FOLDER_ENV_KEYS.contains(&var) {
-                continue;
+            if FOLDER_ENV_KEYS.contains(&var) {
+                out.push(Some((var.to_owned(), value.to_owned())));
             }
-            if var != key {
-                return Err(format!(
-                    "the systemd unit sets {var}, which decides the helper's data folder"
-                ));
-            }
-            if value.replace("%%", "").contains('%') {
-                return Err(format!("the systemd unit sets {var} with a % specifier"));
-            }
-            let value = value.replace("%%", "%");
-            found = (!value.is_empty()).then_some(value);
         }
     }
-    Ok(found)
+    Ok(out)
+}
+
+/// The folder-locating variables in `systemctl --user show-environment` output (the
+/// user manager's environment, which every user unit starts with). A value systemd
+/// prints in `$'...'` quoting is not decoded here, so it fails.
+pub fn parse_systemd_show_environment(out: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut env = BTreeMap::new();
+    for line in out.lines() {
+        let Some((var, value)) = line.split_once('=') else {
+            continue;
+        };
+        if !process_probe::FOLDER_ENV_KEYS.contains(&var) {
+            continue;
+        }
+        if value.starts_with("$'") {
+            return Err(format!(
+                "the systemd user manager sets {var} to a quoted value, which takeover does not read"
+            ));
+        }
+        env.insert(var.to_owned(), value.to_owned());
+    }
+    Ok(env)
+}
+
+/// The environment a supervised helper starts with: `supervisor` (the supervisor's own
+/// environment) with `registration` (the unit's or plist's own settings) on top, and the
+/// user's account home as `HOME` when neither sets it (launchd and systemd set `HOME`
+/// from the account for the jobs they start).
+pub fn supervised_helper_env(
+    supervisor: BTreeMap<String, String>,
+    registration: BTreeMap<String, String>,
+    account_home: Option<String>,
+) -> BTreeMap<String, String> {
+    let mut env = supervisor;
+    env.extend(registration);
+    if let Some(home) = account_home
+        && !env.contains_key("HOME")
+    {
+        env.insert("HOME".to_owned(), home);
+    }
+    env
+}
+
+/// The data folder a helper started with `args` (after the executable) and `env` opens:
+/// `--daemon --data-dir <dir>` names it, `--daemon` alone takes it from `env` the way
+/// Go 2.4.0 does ([`crate::paths::helper_env_app_dir_for`]). Any other argument list,
+/// or a relative or `..` folder, fails so callers refuse.
+pub fn helper_folder_for(
+    os: TargetOs,
+    args: &[String],
+    env: &BTreeMap<String, String>,
+) -> Result<PathBuf, String> {
+    match args {
+        [daemon] if daemon == "--daemon" => crate::paths::helper_env_app_dir_for(os, env),
+        [daemon, flag, dir] if daemon == "--daemon" && flag == "--data-dir" => {
+            if !crate::paths::is_absolute_for(os, dir) || dir.split(['/', '\\']).any(|c| c == "..")
+            {
+                return Err(format!(
+                    "the helper's --data-dir {dir} is not a plain absolute path"
+                ));
+            }
+            Ok(PathBuf::from(dir))
+        }
+        _ => Err(format!(
+            "the helper starts with arguments takeover does not read: {args:?}"
+        )),
+    }
+}
+
+/// What `launchctl print` says about a loaded job: its arguments (the executable first)
+/// and the folder-locating variables of its `environment` (the job's own) and
+/// `inherited environment` (the user domain's) blocks.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LoadedJobBinding {
+    pub args: Vec<String>,
+    pub env: BTreeMap<String, String>,
+    pub inherited_env: BTreeMap<String, String>,
+}
+
+/// Parse the job-level `program`, `arguments`, `environment` and `inherited
+/// environment` of `launchctl print gui/<uid>/<label>`. Fails on output it cannot read
+/// exactly: no arguments, an unterminated block, or a folder variable listed twice.
+pub fn parse_launchctl_print_job(out: &str) -> Result<LoadedJobBinding, String> {
+    let mut binding = LoadedJobBinding::default();
+    let mut program: Option<String> = None;
+    let mut saw_args = false;
+    let mut depth = 0usize;
+    let mut lines = out.lines();
+    while let Some(line) = lines.next() {
+        let trimmed = line.trim();
+        if trimmed == "}" {
+            depth = depth.saturating_sub(1);
+            continue;
+        }
+        if depth == 1 {
+            if let Some(p) = trimmed.strip_prefix("program = ") {
+                program = Some(p.to_owned());
+                continue;
+            }
+            let block = match trimmed {
+                "arguments = {" => Some(0),
+                "environment = {" => Some(1),
+                "inherited environment = {" => Some(2),
+                _ => None,
+            };
+            if let Some(kind) = block {
+                let mut closed = false;
+                for item in lines.by_ref() {
+                    if item.trim() == "}" {
+                        closed = true;
+                        break;
+                    }
+                    if kind == 0 {
+                        binding.args.push(item.trim_start_matches('\t').to_owned());
+                        continue;
+                    }
+                    let Some((var, value)) = item.trim_start_matches('\t').split_once(" => ")
+                    else {
+                        return Err(format!("launchctl print has an unreadable line: {item}"));
+                    };
+                    if !process_probe::FOLDER_ENV_KEYS.contains(&var) {
+                        continue;
+                    }
+                    let map = if kind == 1 {
+                        &mut binding.env
+                    } else {
+                        &mut binding.inherited_env
+                    };
+                    if map.insert(var.to_owned(), value.to_owned()).is_some() {
+                        return Err(format!("launchctl print lists {var} twice"));
+                    }
+                }
+                if !closed {
+                    return Err("launchctl print output ends inside a block".to_owned());
+                }
+                saw_args |= kind == 0;
+                continue;
+            }
+        }
+        if trimmed.ends_with(" = {") {
+            depth += 1;
+        }
+    }
+    if !saw_args || binding.args.is_empty() {
+        return Err("launchctl print lists no arguments for the loaded helper job".to_owned());
+    }
+    if let Some(p) = program
+        && p != binding.args[0]
+    {
+        return Err(format!(
+            "the loaded helper job runs {p} with arguments that name {}",
+            binding.args[0]
+        ));
+    }
+    Ok(binding)
+}
+
+/// The data folder the loaded launchd job serves, from its own `launchctl print`
+/// output, the user domain's variables (`launchctl getenv`) and the account home.
+pub fn loaded_job_folder(
+    binding: &LoadedJobBinding,
+    domain_env: BTreeMap<String, String>,
+    account_home: Option<String>,
+) -> Result<PathBuf, String> {
+    let mut supervisor = domain_env;
+    supervisor.extend(binding.inherited_env.clone());
+    let env = supervised_helper_env(supervisor, binding.env.clone(), account_home);
+    helper_folder_for(TargetOs::MacOs, &binding.args[1..], &env)
 }
 
 /// The executable and arguments of a systemd `ExecStart=` line, decoded the way
@@ -3277,14 +3504,177 @@ const LAUNCHCTL_TIMEOUT: Duration = Duration::from_secs(30);
 /// stopping, booting out, or restarting the running job (`C1B-SPEC.md` Step 8).
 pub struct OsHelperRegistrar {
     pub log_dir: PathBuf,
+    /// The data folder this takeover serves: a loaded launchd job is unloaded only when
+    /// it is proven to serve this folder.
+    pub app_dir: PathBuf,
 }
 
 impl OsHelperRegistrar {
     pub fn new(app_dir: &Path) -> Self {
         Self {
             log_dir: app_dir.join("logs"),
+            app_dir: app_dir.to_path_buf(),
         }
     }
+
+    /// Accept the `launchctl print` output of the loaded helper job only when the job is
+    /// proven to serve this data folder; anything else is refused and stays loaded.
+    #[cfg(target_os = "macos")]
+    fn verify_loaded_job_serves_this_folder(&self, print: &str) -> Result<(), String> {
+        let binding = parse_launchctl_print_job(print)?;
+        let domain = launchd_domain_folder_env(LAUNCHCTL_TIMEOUT)?;
+        let dir = loaded_job_folder(&binding, domain, account_home_dir())
+            .map_err(|e| format!("cannot tell which data folder the loaded helper job serves ({e}); it was left loaded"))?;
+        match folder_match_of(compare_folders(&dir, &self.app_dir, TargetOs::MacOs)) {
+            TargetFolderMatch::ThisFolder => Ok(()),
+            TargetFolderMatch::AnotherFolder => Err(format!(
+                "launchd has the helper job of {} loaded, not the one of {}; it was left loaded. Quit the CashPilot that uses {}, then reopen CashPilot 4.0",
+                dir.display(),
+                self.app_dir.display(),
+                dir.display()
+            )),
+            TargetFolderMatch::Unknown(e) => Err(format!(
+                "cannot tell which data folder the loaded helper job serves ({e}); it was left loaded"
+            )),
+        }
+    }
+}
+
+/// The home folder of this account from the user database (`getpwuid_r`), which launchd
+/// and the systemd user manager give the jobs they start as `HOME`.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn account_home_dir() -> Option<String> {
+    use std::ffi::CStr;
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut result: *mut libc::passwd = std::ptr::null_mut();
+    let mut buf = vec![0 as libc::c_char; 16 * 1024];
+    let rc = unsafe {
+        libc::getpwuid_r(
+            libc::geteuid(),
+            &mut pwd,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut result,
+        )
+    };
+    if rc != 0 || result.is_null() || pwd.pw_dir.is_null() {
+        return None;
+    }
+    let dir = unsafe { CStr::from_ptr(pwd.pw_dir) }.to_str().ok()?;
+    (!dir.is_empty()).then(|| dir.to_owned())
+}
+
+/// The folder variables set in this user's launchd domain (`launchctl setenv`), which
+/// every job the domain starts inherits.
+#[cfg(target_os = "macos")]
+fn launchd_domain_folder_env(timeout: Duration) -> Result<BTreeMap<String, String>, String> {
+    let mut env = BTreeMap::new();
+    for key in [crate::paths::DATA_DIR_ENV, "HOME"] {
+        let mut cmd = std::process::Command::new("launchctl");
+        cmd.args(["getenv", key]);
+        let out = crate::helper::run_command_with_timeout(cmd, timeout, "launchctl getenv")?;
+        if !out.status.success() {
+            return Err(format!(
+                "launchctl getenv {key} failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        let value = String::from_utf8(out.stdout)
+            .map_err(|_| format!("launchctl getenv {key} printed invalid UTF-8"))?;
+        let value = value.strip_suffix('\n').unwrap_or(&value);
+        if !value.is_empty() {
+            env.insert(key.to_owned(), value.to_owned());
+        }
+    }
+    Ok(env)
+}
+
+/// The folder variables of the systemd user manager's environment.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn systemd_manager_folder_env() -> Result<BTreeMap<String, String>, String> {
+    let mut cmd = std::process::Command::new("systemctl");
+    cmd.args(["--user", "show-environment"]);
+    let out = crate::helper::run_command_with_timeout(
+        cmd,
+        Duration::from_secs(30),
+        "systemctl --user show-environment",
+    )?;
+    if !out.status.success() {
+        return Err(format!(
+            "systemctl --user show-environment failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let text = String::from_utf8(out.stdout)
+        .map_err(|_| "systemctl --user show-environment printed invalid UTF-8".to_owned())?;
+    parse_systemd_show_environment(&text)
+}
+
+/// The folder variables of this user's default environment (`CreateEnvironmentBlock`),
+/// which Task Scheduler gives the helper task. Names compare case-insensitively.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_user_folder_env() -> Result<BTreeMap<String, String>, String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Security::{TOKEN_DUPLICATE, TOKEN_IMPERSONATE, TOKEN_QUERY};
+    use windows_sys::Win32::System::Environment::{
+        CreateEnvironmentBlock, DestroyEnvironmentBlock,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut token = std::ptr::null_mut();
+    let ok = unsafe {
+        OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_IMPERSONATE,
+            &mut token,
+        )
+    };
+    if ok == 0 {
+        return Err(format!(
+            "OpenProcessToken failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let mut block: *mut core::ffi::c_void = std::ptr::null_mut();
+    let ok = unsafe { CreateEnvironmentBlock(&mut block, token, 0) };
+    let err = std::io::Error::last_os_error();
+    unsafe { CloseHandle(token) };
+    if ok == 0 || block.is_null() {
+        return Err(format!("CreateEnvironmentBlock failed: {err}"));
+    }
+    let mut entries = Vec::new();
+    let mut cursor = block as *const u16;
+    loop {
+        let mut len = 0usize;
+        while unsafe { *cursor.add(len) } != 0 {
+            len += 1;
+        }
+        if len == 0 {
+            break;
+        }
+        entries.push(String::from_utf16(unsafe {
+            std::slice::from_raw_parts(cursor, len)
+        }));
+        cursor = unsafe { cursor.add(len + 1) };
+    }
+    unsafe { DestroyEnvironmentBlock(block) };
+    let mut env = BTreeMap::new();
+    for entry in entries {
+        let entry = entry.map_err(|_| "the user environment holds invalid UTF-16".to_owned())?;
+        let Some((name, value)) = entry.split_once('=') else {
+            continue;
+        };
+        if let Some(key) = process_probe::FOLDER_ENV_KEYS
+            .iter()
+            .find(|k| k.eq_ignore_ascii_case(name))
+        {
+            env.entry((*key).to_owned())
+                .or_insert_with(|| value.to_owned());
+        }
+    }
+    Ok(env)
 }
 
 impl HelperRegistrar for OsHelperRegistrar {
@@ -3360,6 +3750,55 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
+    fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading LaunchAgent plist".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            let raw = fs::read_to_string(&plist)
+                .map_err(|e| format!("cannot read LaunchAgent plist {}: {e}", plist.display()))?;
+            let own = crate::helper::try_extract_plist_folder_env(&raw)
+                .map_err(|e| format!("LaunchAgent plist {}: {e}", plist.display()))?;
+            let domain = launchd_domain_folder_env(LAUNCHCTL_TIMEOUT)?;
+            Ok(Some(supervised_helper_env(domain, own, account_home_dir())))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            // A scheduled task has no environment of its own.
+            Ok(Some(windows_user_folder_env()?))
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
+            let unit = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            let raw = fs::read_to_string(&unit)
+                .map_err(|e| format!("cannot read systemd user unit {}: {e}", unit.display()))?;
+            if let Some(dropin) = systemd_dropin_for(Path::new(&home))? {
+                return Err(format!(
+                    "systemd drop-in {} may change the helper's environment, which takeover does not read",
+                    dropin.display()
+                ));
+            }
+            let own = try_extract_systemd_folder_env(&raw)
+                .map_err(|e| format!("systemd user unit {}: {e}", unit.display()))?;
+            let manager = systemd_manager_folder_env()?;
+            Ok(Some(supervised_helper_env(
+                manager,
+                own,
+                account_home_dir(),
+            )))
+        }
+    }
+
     fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
         #[cfg(target_os = "macos")]
         {
@@ -3415,7 +3854,12 @@ impl HelperRegistrar for OsHelperRegistrar {
     fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         {
-            unload_foreign_launch_agent(exec_path, LAUNCHCTL_TIMEOUT).map(|_| ())
+            unload_foreign_launch_agent(
+                exec_path,
+                &|print| self.verify_loaded_job_serves_this_folder(print),
+                LAUNCHCTL_TIMEOUT,
+            )
+            .map(|_| ())
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -3477,7 +3921,11 @@ impl HelperRegistrar for OsHelperRegistrar {
         #[cfg(target_os = "macos")]
         {
             let _ = args;
-            unload_foreign_launch_agent(exec_path, LAUNCHCTL_TIMEOUT)?;
+            unload_foreign_launch_agent(
+                exec_path,
+                &|print| self.verify_loaded_job_serves_this_folder(print),
+                LAUNCHCTL_TIMEOUT,
+            )?;
             Ok(RewriteResult::Unchanged)
         }
         #[cfg(not(target_os = "macos"))]

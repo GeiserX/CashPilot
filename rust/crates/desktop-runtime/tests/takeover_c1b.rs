@@ -247,6 +247,8 @@ struct FakeRegistrar {
     reloads: AtomicUsize,
     unregistered_fences: AtomicUsize,
     fences: AtomicUsize,
+    /// What `registered_helper_env` reports (`None`: not modelled).
+    helper_env: Mutex<Option<BTreeMap<String, String>>>,
 }
 
 impl FakeRegistrar {
@@ -259,6 +261,7 @@ impl FakeRegistrar {
             reloads: AtomicUsize::new(0),
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
+            helper_env: Mutex::new(None),
         }
     }
 
@@ -271,6 +274,7 @@ impl FakeRegistrar {
             reloads: AtomicUsize::new(0),
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
+            helper_env: Mutex::new(None),
         }
     }
 
@@ -283,6 +287,7 @@ impl FakeRegistrar {
             reloads: AtomicUsize::new(0),
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
+            helper_env: Mutex::new(None),
         }
     }
 
@@ -335,6 +340,10 @@ impl HelperRegistrar for FakeRegistrar {
     ) -> Result<RewriteResult, String> {
         self.fences.fetch_add(1, Ordering::SeqCst);
         Ok(RewriteResult::Unchanged)
+    }
+
+    fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+        Ok(self.helper_env.lock().unwrap().clone())
     }
 
     fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
@@ -5311,6 +5320,7 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
         writes: Mutex::new(Vec::new()),
         reloads: AtomicUsize::new(0),
         unregistered_fences: AtomicUsize::new(0),
+        helper_env: Mutex::new(None),
         fences: AtomicUsize::new(0),
     };
     let kc = FakeKeychain::with_master_key(&key);
@@ -5417,6 +5427,7 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
             reloads: AtomicUsize::new(0),
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
+            helper_env: Mutex::new(None),
         };
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -5627,6 +5638,7 @@ fn r10c_j1_symlinked_data_dir_to_default_folder_stops_bare_helper_and_rewrites_r
         writes: Mutex::new(Vec::new()),
         reloads: AtomicUsize::new(0),
         unregistered_fences: AtomicUsize::new(0),
+        helper_env: Mutex::new(None),
         fences: AtomicUsize::new(0),
     };
     let kc = FakeKeychain::with_master_key(&key);
@@ -5748,6 +5760,7 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
             reloads: AtomicUsize::new(0),
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
+            helper_env: Mutex::new(None),
         };
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -6945,5 +6958,225 @@ fn r11_launch_agent_arguments_are_read_as_plist_strings() {
         "<plist><dict><key>ProgramArguments</key><array><string>/a</string></array><key>ProgramArguments</key><array><string>/b</string></array></dict></plist>".to_owned(),
     ] {
         assert_eq!(extract_plist_program_args(&bad), None, "{bad}");
+    }
+}
+
+/// R11 FpR-f / M1: a bare `--daemon` registration takes its folder from the environment
+/// its supervisor gives it, not from this session's. When that environment points at
+/// another folder, takeover of the default folder leaves the registration alone: no
+/// fence, no rewrite. When it resolves to this folder, the registration is taken over.
+#[test]
+fn r11_bare_registration_is_decided_by_the_supervisor_environment() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let run_with = |app: &Path, helper_env: BTreeMap<String, String>| {
+        let key = generate_master_key();
+        create_go_2x_fixture(app, true, Some(&key));
+        let procs = FakeProcessTable::serving(app);
+        let reg = FakeRegistrar::with_2x(exe);
+        *reg.helper_env.lock().unwrap() = Some(helper_env);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let env = BTreeMap::new();
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            app,
+            None,
+            &env,
+            4000,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        (out, reg.fences.load(Ordering::SeqCst), reg.write_count())
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    let (out, fences, writes) = run_with(
+        tmp.path(),
+        BTreeMap::from([(
+            DATA_DIR_ENV.to_owned(),
+            elsewhere.path().to_string_lossy().into_owned(),
+        )]),
+    );
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(
+        fences, 0,
+        "another folder's registration must not be fenced"
+    );
+    assert_eq!(
+        writes, 0,
+        "another folder's registration must not be rewritten"
+    );
+
+    // The same registration whose environment resolves to this folder is taken over.
+    let home = TempDir::new().unwrap();
+    let app = home
+        .path()
+        .join("Library")
+        .join("Application Support")
+        .join("com.cashpilot.desktop");
+    fs::create_dir_all(&app).unwrap();
+    let (out, fences, _) = run_with(
+        &app,
+        BTreeMap::from([(
+            "HOME".to_owned(),
+            home.path().to_string_lossy().into_owned(),
+        )]),
+    );
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(fences, 1, "this folder's registration is fenced");
+}
+
+/// R11 FpR-9: a legacy unit that sets a literal `XDG_DATA_HOME` (or `HOME`) is read and
+/// resolved, not refused; the unit's settings sit on top of the user manager's, and an
+/// empty `Environment=` clears the unit's earlier ones. Forms that cannot be read
+/// exactly still fail, and so does a quoted value from the manager.
+#[test]
+fn r11_systemd_folder_settings_are_resolved_not_refused() {
+    use cashpilot_desktop_runtime::takeover::{
+        helper_folder_for, parse_systemd_show_environment, supervised_helper_env,
+        try_extract_systemd_folder_env,
+    };
+    let daemon = ["--daemon".to_owned()];
+    let unit = "[Service]\nExecStart=/opt/cp --daemon\nEnvironment=XDG_DATA_HOME=/srv/cp OTHER=1\n";
+    let own = try_extract_systemd_folder_env(unit).unwrap();
+    assert_eq!(
+        own,
+        BTreeMap::from([("XDG_DATA_HOME".to_owned(), "/srv/cp".to_owned())])
+    );
+    let manager = parse_systemd_show_environment(
+        "LANG=C.UTF-8\nHOME=/home/u\nXDG_DATA_HOME=/home/u/.data\nPATH=/usr/bin\n",
+    )
+    .unwrap();
+    let env = supervised_helper_env(manager.clone(), own, None);
+    assert_eq!(
+        helper_folder_for(TargetOs::Linux, &daemon, &env).unwrap(),
+        PathBuf::from("/srv/cp/cashpilot-desktop")
+    );
+    // Without the unit's setting the manager's XDG_DATA_HOME decides.
+    let env = supervised_helper_env(manager, BTreeMap::new(), Some("/x".to_owned()));
+    assert_eq!(
+        helper_folder_for(TargetOs::Linux, &daemon, &env).unwrap(),
+        PathBuf::from("/home/u/.data/cashpilot-desktop")
+    );
+    // An empty Environment= clears the unit's earlier settings.
+    let cleared = try_extract_systemd_folder_env(
+        "[Service]\nEnvironment=HOME=/a\nEnvironment=\nEnvironment=CASHPILOT_DESKTOP_DATA_DIR=/d\n",
+    )
+    .unwrap();
+    assert_eq!(
+        cleared,
+        BTreeMap::from([("CASHPILOT_DESKTOP_DATA_DIR".to_owned(), "/d".to_owned())])
+    );
+    // The account home stands in only when nothing sets HOME.
+    let env = supervised_helper_env(BTreeMap::new(), BTreeMap::new(), Some("/home/v".to_owned()));
+    assert_eq!(
+        helper_folder_for(TargetOs::Linux, &daemon, &env).unwrap(),
+        PathBuf::from("/home/v/.local/share/cashpilot-desktop")
+    );
+    for bad in [
+        "[Service]\nEnvironment=XDG_DATA_HOME=%h/cp\n",
+        "[Service]\nEnvironmentFile=/etc/cp.env\n",
+        "[Service]\nEnvironment=\"XDG_DATA_HOME=/srv/c\\p\"\n",
+        "[Unit]\nEnvironment=HOME=/a\n",
+    ] {
+        assert!(try_extract_systemd_folder_env(bad).is_err(), "{bad}");
+    }
+    assert!(parse_systemd_show_environment("HOME=$'/home/\\nu'\n").is_err());
+    // Relative folders and unknown argument lists are not guessed.
+    let rel = BTreeMap::from([("XDG_DATA_HOME".to_owned(), "srv".to_owned())]);
+    assert!(helper_folder_for(TargetOs::Linux, &daemon, &rel).is_err());
+    assert!(helper_folder_for(TargetOs::Linux, &["--other".to_owned()], &env).is_err());
+}
+
+/// R11 FpR-k: the folder of the job launchd has loaded is read from `launchctl print`
+/// (its arguments, its own and inherited environment), with the user domain's
+/// variables and the account home underneath, before the fence may unload it.
+#[test]
+fn r11_loaded_launch_agent_folder_is_read_from_launchctl_print() {
+    use cashpilot_desktop_runtime::takeover::{loaded_job_folder, parse_launchctl_print_job};
+    let print = |args: &str, env: &str| {
+        format!(
+            "gui/501/cloud.geiser.cashpilot.desktop = {{\n\tactive count = 0\n\tpath = /Users/u/Library/LaunchAgents/x.plist\n\tstate = not running\n\n\tprogram = /Applications/Old.app/Contents/MacOS/Old\n\targuments = {{\n\t\t/Applications/Old.app/Contents/MacOS/Old\n{args}\t}}\n\n\tinherited environment = {{\n\t\tSSH_AUTH_SOCK => /tmp/s\n\t}}\n\n\tdefault environment = {{\n\t\tPATH => /usr/bin\n\t}}\n\n\tenvironment = {{\n{env}\t\tXPC_SERVICE_NAME => x\n\t}}\n\n\tspawn type = daemon (3)\n\tendpoints = {{\n\t\t\"x\" = {{\n\t\t\tport = 0\n\t\t}}\n\t}}\n}}\n"
+        )
+    };
+    let home = Some("/Users/u".to_owned());
+    // Bare job: the account home decides.
+    let b = parse_launchctl_print_job(&print("\t\t--daemon\n", "")).unwrap();
+    assert_eq!(
+        loaded_job_folder(&b, BTreeMap::new(), home.clone()).unwrap(),
+        PathBuf::from("/Users/u/Library/Application Support/com.cashpilot.desktop")
+    );
+    // The job's own CASHPILOT_DESKTOP_DATA_DIR wins over the domain's.
+    let b = parse_launchctl_print_job(&print(
+        "\t\t--daemon\n",
+        "\t\tCASHPILOT_DESKTOP_DATA_DIR => /Volumes/A/cp\n",
+    ))
+    .unwrap();
+    let domain = BTreeMap::from([(DATA_DIR_ENV.to_owned(), "/Volumes/B/cp".to_owned())]);
+    assert_eq!(
+        loaded_job_folder(&b, domain.clone(), home.clone()).unwrap(),
+        PathBuf::from("/Volumes/A/cp")
+    );
+    // A bare job in a domain with launchctl setenv serves the domain's folder.
+    let b = parse_launchctl_print_job(&print("\t\t--daemon\n", "")).unwrap();
+    assert_eq!(
+        loaded_job_folder(&b, domain, home.clone()).unwrap(),
+        PathBuf::from("/Volumes/B/cp")
+    );
+    // An explicit --data-dir names the folder.
+    let b = parse_launchctl_print_job(&print(
+        "\t\t--daemon\n\t\t--data-dir\n\t\t/Volumes/C/cp\n",
+        "",
+    ))
+    .unwrap();
+    assert_eq!(
+        loaded_job_folder(&b, BTreeMap::new(), home.clone()).unwrap(),
+        PathBuf::from("/Volumes/C/cp")
+    );
+    // Output that cannot be read exactly, or a folder that cannot be told, is refused.
+    assert!(parse_launchctl_print_job("gui/501/x = {\n\tprogram = /a\n}\n").is_err());
+    assert!(parse_launchctl_print_job("gui/501/x = {\n\targuments = {\n\t\t/a\n").is_err());
+    let b = parse_launchctl_print_job(&print("\t\t--weird\n", "")).unwrap();
+    assert!(loaded_job_folder(&b, BTreeMap::new(), home).is_err());
+    let b = parse_launchctl_print_job(&print("\t\t--daemon\n", "")).unwrap();
+    assert!(
+        loaded_job_folder(&b, BTreeMap::new(), None).is_err(),
+        "no HOME anywhere: the folder is unknown"
+    );
+}
+
+/// R11: the LaunchAgent's own folder settings are read through the validated plist
+/// reader; a duplicate or non-string setting fails.
+#[test]
+fn r11_launch_agent_folder_settings_are_read_structurally() {
+    use cashpilot_desktop_runtime::helper::try_extract_plist_folder_env;
+    let wrap = |env: &str| {
+        format!(
+            "<plist version=\"1.0\"><dict><key>ProgramArguments</key><array><string>/a</string><string>--daemon</string></array><key>EnvironmentVariables</key><dict>{env}</dict></dict></plist>"
+        )
+    };
+    assert_eq!(
+        try_extract_plist_folder_env(&wrap(
+            "<key>HOME</key><string>/Users/x</string><key>PATH</key><string>/bin</string><key>CASHPILOT_DESKTOP_DATA_DIR</key><string>/V&#32;A</string>"
+        ))
+        .unwrap(),
+        BTreeMap::from([
+            ("CASHPILOT_DESKTOP_DATA_DIR".to_owned(), "/V A".to_owned()),
+            ("HOME".to_owned(), "/Users/x".to_owned()),
+        ])
+    );
+    for bad in [
+        wrap("<key>HOME</key><string>/a</string><key>HOME</key><string>/b</string>"),
+        wrap("<key>HOME</key><integer>1</integer>"),
+    ] {
+        assert!(try_extract_plist_folder_env(&bad).is_err(), "{bad}");
     }
 }

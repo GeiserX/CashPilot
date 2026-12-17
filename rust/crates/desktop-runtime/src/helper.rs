@@ -145,7 +145,7 @@ pub fn stop_and_wait(
 /// writes more than one pipe buffer cannot block on a full pipe and look like a
 /// timeout. The same deadline also bounds collecting the output after the child
 /// exits (a grandchild may keep a pipe open). A spent budget never starts a command.
-fn run_command_with_timeout(
+pub(crate) fn run_command_with_timeout(
     mut cmd: Command,
     timeout: Duration,
     desc: &str,
@@ -420,37 +420,49 @@ fn same_file(a: &str, b: &str) -> bool {
     }
 }
 
+/// `launchctl print gui/<uid>/<label>`: `(success, stdout, stderr)`.
+#[cfg(target_os = "macos")]
+fn launchctl_print_helper(timeout: Duration) -> Result<(bool, String, String), String> {
+    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["print", &target]);
+    run_command_with_timeout(cmd, timeout, "launchctl print").map(|out| {
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    })
+}
+
 /// Read which program launchd has loaded for the helper label.
 #[cfg(target_os = "macos")]
 pub(crate) fn loaded_launch_agent(
     own_exe: &str,
     timeout: Duration,
 ) -> Result<LoadedLaunchAgent, String> {
-    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
-    let mut cmd = Command::new("launchctl");
-    cmd.args(["print", &target]);
-    let res = run_command_with_timeout(cmd, timeout, "launchctl print").map(|out| {
-        (
-            out.status.success(),
-            String::from_utf8_lossy(&out.stdout).into_owned(),
-            String::from_utf8_lossy(&out.stderr).into_owned(),
-        )
-    });
-    classify_loaded_launch_agent(res, own_exe)
+    classify_loaded_launch_agent(launchctl_print_helper(timeout), own_exe)
 }
 
 /// Unload a loaded helper job that starts another executable, so launchd cannot start
 /// the old program again while takeover migrates. Returns `true` when a job was
-/// unloaded. A job that stays loaded is an error.
+/// unloaded. A job that stays loaded is an error. `verify` gets the `launchctl print`
+/// output of that job and must accept it first: the plist on disk does not prove which
+/// data folder the loaded job serves, so a job whose folder is not proven to be the
+/// takeover's is refused and stays loaded.
 #[cfg(target_os = "macos")]
 pub(crate) fn unload_foreign_launch_agent(
     own_exe: &str,
+    verify: &dyn Fn(&str) -> Result<(), String>,
     timeout: Duration,
 ) -> Result<bool, String> {
     let deadline = Instant::now() + timeout;
-    let LoadedLaunchAgent::Foreign(_) = loaded_launch_agent(own_exe, timeout)? else {
+    let print = launchctl_print_helper(timeout)?;
+    let stdout = print.1.clone();
+    let LoadedLaunchAgent::Foreign(_) = classify_loaded_launch_agent(Ok(print), own_exe)? else {
         return Ok(false);
     };
+    verify(&stdout)?;
     let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
     let mut cmd = Command::new("launchctl");
     cmd.args(["bootout", &target]);
@@ -1200,6 +1212,66 @@ pub fn try_extract_plist_program_args(plist: &str) -> Result<Option<Vec<String>>
         };
         args.push(value);
         cursor = after;
+    }
+}
+
+/// The folder-locating variables ([`crate::process_probe::FOLDER_ENV_KEYS`]) that the
+/// LaunchAgent sets in `EnvironmentVariables`, read through the validated plist parser
+/// and kept verbatim (an empty value is kept: Go treats it as unset). Fails on any form
+/// it does not read exactly: a malformed plist, a duplicate key, a value that is not a
+/// `<string>`, or markup it does not decode.
+pub fn try_extract_plist_folder_env(
+    plist: &str,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some((tag, dict_elem)) = plist_top_level_value(plist, "EnvironmentVariables")? else {
+        return Ok(out);
+    };
+    if tag != "dict" {
+        return Err(format!(
+            "expected <dict> for EnvironmentVariables, found <{tag}>"
+        ));
+    }
+    let open_end =
+        find_tag_close(dict_elem).ok_or_else(|| "malformed <dict> opening tag".to_owned())?;
+    if dict_elem[1..open_end].trim_end().ends_with('/') {
+        return Ok(out);
+    }
+    let mut cursor = dict_elem[open_end + 1..]
+        .strip_suffix("</dict>")
+        .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
+    loop {
+        cursor = skip_xml_trivia(cursor)?;
+        if cursor.is_empty() {
+            return Ok(out);
+        }
+        let (_, key_elem, after_key) = parse_xml_element(cursor)?;
+        let name = key_elem
+            .strip_prefix("<key>")
+            .and_then(|k| k.strip_suffix("</key>"))
+            .and_then(decode_xml_text)
+            .ok_or_else(|| "unsupported markup in an EnvironmentVariables <key>".to_owned())?;
+        let (val_tag, val_elem, after_val) = parse_xml_element(after_key)?;
+        cursor = after_val;
+        if !crate::process_probe::FOLDER_ENV_KEYS.contains(&name.as_str()) {
+            continue;
+        }
+        if out.contains_key(&name) {
+            return Err(format!("the LaunchAgent sets {name} more than once"));
+        }
+        if val_tag != "string" {
+            return Err(format!("the LaunchAgent sets {name} to a <{val_tag}>"));
+        }
+        let close = find_tag_close(val_elem).ok_or_else(|| "malformed <string>".to_owned())?;
+        let value = if val_elem[1..close].trim_end().ends_with('/') {
+            String::new()
+        } else {
+            val_elem[close + 1..]
+                .strip_suffix("</string>")
+                .and_then(decode_xml_text)
+                .ok_or_else(|| format!("unsupported markup in the LaunchAgent's {name}"))?
+        };
+        out.insert(name, value);
     }
 }
 
