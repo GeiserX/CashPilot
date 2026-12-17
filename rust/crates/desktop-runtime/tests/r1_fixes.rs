@@ -6723,7 +6723,7 @@ fn r8_pairing_reader_takes_the_fallback_credential_whose_revision_matches() {
 /// be minted over encrypted earner settings.
 #[test]
 fn r9_native_registry_with_an_unknown_top_level_key_is_malformed() {
-    use cashpilot_desktop_runtime::crypto::native_state_has_ciphertext;
+    use cashpilot_desktop_runtime::crypto::{load_native_registry, native_state_has_ciphertext};
     let tmp = TempDir::new().unwrap();
     fs::create_dir_all(tmp.path().join("native")).unwrap();
     let state = tmp.path().join("native").join("state.json");
