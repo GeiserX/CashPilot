@@ -219,8 +219,9 @@ impl std::error::Error for CryptoError {}
 
 /// Real Go `<appDir>/native/state.json` top-level shape
 /// (Go `internal/runtime/native.go:1256-1285`): `{"entries": {slug: {...}}}`.
+/// Go writes no other top-level key, so another key marks a malformed file.
 #[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRegistry {
     #[serde(default)]
     pub entries: BTreeMap<String, NativeRegistryEntry>,
