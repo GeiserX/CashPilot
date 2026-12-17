@@ -4,8 +4,10 @@
 //! timeouts are Go's `DeployTimeout` (go_timeouts.json).
 
 use cashpilot_desktop_fleet::{
-    HttpWorkerCommandTransport, MinerProbe, MinerTarget, NetworkMinerProbe, RemoteDeploySpec,
-    WorkerCommandTransport, deploy_timeout, miner_addr_allowed,
+    HEARTBEAT_MAX_REPLY, HeartbeatPayload, HttpUpstreamTransport, HttpWorkerCommandTransport,
+    MinerProbe, MinerTarget, NetworkMinerProbe, RemoteDeploySpec, TransportError,
+    UpstreamTransport, WorkerCommandTransport, deploy_timeout, miner_addr_allowed,
+    other_process_serves, worker_api_identity,
 };
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
@@ -279,4 +281,163 @@ async fn md_miners_are_read_at_once() {
         assert_eq!(d.firmware.as_deref(), Some("cgminer 4.11.1"));
     }
     assert!(took < Duration::from_millis(4500), "took {took:?}");
+}
+
+/// Serve one reply whose body starts with `head` and then never ends.
+async fn serve_endless(status: &'static str, head: Vec<u8>) -> SocketAddr {
+    let listener = TcpListener::bind((lan_ip(), 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        read_request(&mut sock).await;
+        let start = format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\nconnection: close\r\n\r\n"
+        );
+        let _ = sock.write_all(start.as_bytes()).await;
+        let _ = sock.write_all(&head).await;
+        let chunk = vec![b' '; 65536];
+        while sock.write_all(&chunk).await.is_ok() {}
+    });
+    addr
+}
+
+fn go_r4_limits() -> serde_json::Value {
+    serde_json::from_str(include_str!("vectors/go_r4_limits.json")).unwrap()
+}
+
+/// N-1: the health probe reads at most 4096 bytes (Go `io.LimitReader(resp.Body, 4096)`,
+/// worker_api.go:313). Go's decoder stops at the end of the first value, so a reply
+/// that names the key identity and then never ends still answers at once.
+#[tokio::test]
+async fn n1_probe_reads_an_endless_health_reply_only_to_its_cap() {
+    let id = worker_api_identity("wk-1");
+    let addr = serve_endless("200 OK", format!(r#"{{"id":"{id}"}}"#).into_bytes()).await;
+    let started = Instant::now();
+    assert!(other_process_serves(addr, "wk-1").await);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// N-1: an identity that only ends past byte 4096 is not read (go_r4_limits.json
+/// `id_first_4097`), and Go decodes the reply whatever its status (worker_api.go:305-316).
+#[tokio::test]
+async fn n1_probe_keeps_go_cap_and_ignores_the_status() {
+    let id = worker_api_identity("wk-1");
+    let fixed = format!(r#"{{"id":"{id}","pad":""}}"#);
+    for (size, status, expected) in [
+        (4096, "200 OK", true),
+        (4097, "200 OK", false),
+        (64, "503 Service Unavailable", true),
+    ] {
+        let fill = "a".repeat(size.max(fixed.len()) - fixed.len());
+        let body = format!(r#"{{"id":"{id}","pad":"{fill}"}}"#);
+        let addr = serve_once(status, body.into_bytes(), Duration::ZERO).await;
+        assert_eq!(
+            other_process_serves(addr, "wk-1").await,
+            expected,
+            "{size} bytes, {status}"
+        );
+    }
+    let v = go_r4_limits();
+    let by_name = |n: &str| {
+        v["health"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == n)
+            .unwrap()["accepted"]
+            .as_bool()
+            .unwrap()
+    };
+    assert!(by_name("id_first_4096"));
+    assert!(!by_name("id_first_4097"));
+}
+
+fn status_line(code: u64) -> &'static str {
+    match code {
+        200 => "200 OK",
+        401 => "401 Unauthorized",
+        500 => "500 Internal Server Error",
+        other => panic!("no status line for {other}"),
+    }
+}
+
+/// N-3: a heartbeat reply is read to 1 MiB at most (Go `Client.Send`,
+/// internal/upstream/upstream.go:385). Go's results for replies of 1 MiB and more come
+/// from go_r4_limits.json: a 200 past the cap no longer decodes, and an error keeps
+/// exactly 1 MiB of the body.
+#[tokio::test]
+async fn n3_heartbeat_reply_limits_match_go() {
+    assert_eq!(HEARTBEAT_MAX_REPLY, 1 << 20);
+    let v = go_r4_limits();
+    let t = HttpUpstreamTransport::new();
+    for case in v["heartbeat"].as_array().unwrap() {
+        let size = case["size"].as_u64().unwrap() as usize;
+        let status = case["status"].as_u64().unwrap();
+        let (head, tail) = (r#"{"status":"ok","worker_id":7,"pad":""#, r#""}"#);
+        let body = format!("{head}{}{tail}", "a".repeat(size - head.len() - tail.len()));
+        assert_eq!(body.len(), size);
+        let addr = serve_once(status_line(status), body.into_bytes(), Duration::ZERO).await;
+        let got = t
+            .send_heartbeat(
+                &format!("http://{addr}"),
+                "token",
+                &HeartbeatPayload::default(),
+                CancellationToken::new(),
+            )
+            .await;
+        let name = &case["name"];
+        assert_eq!(
+            got.is_ok(),
+            case["decoded"].as_bool().unwrap(),
+            "{name}: {:?}",
+            got.as_ref()
+                .map(|r| r.worker_id)
+                .map_err(ToString::to_string)
+        );
+        match got {
+            Ok(r) => assert_eq!(r.worker_id, 7, "{name}"),
+            Err(TransportError::Status { body, code, .. }) => {
+                assert_eq!(u64::from(code), status, "{name}");
+                assert_eq!(
+                    body.len() as u64,
+                    case["error_body_len"].as_u64().unwrap(),
+                    "{name}"
+                );
+            }
+            Err(TransportError::NotCashPilot) => assert_eq!(status, 200, "{name}"),
+            Err(other) => panic!("{name}: {other:?}"),
+        }
+    }
+}
+
+/// N-3: a hub that streams its heartbeat reply without end is cut at 1 MiB at once,
+/// not read until the 30 s client timeout.
+#[tokio::test]
+async fn n3_endless_heartbeat_reply_stops_at_the_cap() {
+    let addr = serve_endless("200 OK", br#"{"status":"ok","pad":""#.to_vec()).await;
+    let started = Instant::now();
+    let got = HttpUpstreamTransport::new()
+        .send_heartbeat(
+            &format!("http://{addr}"),
+            "token",
+            &HeartbeatPayload::default(),
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(
+        matches!(got, Err(TransportError::NotCashPilot)),
+        "{:?}",
+        got.as_ref()
+            .map(|r| r.worker_id)
+            .map_err(ToString::to_string)
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
 }

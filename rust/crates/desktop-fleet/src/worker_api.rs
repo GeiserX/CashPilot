@@ -972,15 +972,24 @@ pub fn format_worker_api_url(ip: IpAddr, port: u16) -> String {
     }
 }
 
+/// Go `otherProcessServes` reads at most this much of the `/api/health` reply
+/// (`io.LimitReader(resp.Body, 4096)`, worker_api.go:313).
+pub const HEALTH_PROBE_MAX_BODY: usize = 4096;
+
 /// Probe `GET http://{addr}/api/health` to check whether another CashPilot Desktop
 /// process is already serving the worker API with the same key identity digest
-/// (matches Go `otherProcessServes`).
+/// (Go `otherProcessServes`, worker_api.go:299-316).
+///
+/// The probe goes straight to `addr`, never through a proxy from `HTTP_PROXY` or the
+/// system settings: the answer must come from this computer's own port. It never
+/// follows a redirect, and it reads at most [`HEALTH_PROBE_MAX_BODY`] bytes.
 pub async fn other_process_serves(addr: SocketAddr, expected_worker_key: &str) -> bool {
     let expected = worker_api_identity(expected_worker_key);
     if expected.is_empty() {
         return false;
     }
     let Ok(client) = reqwest::Client::builder()
+        .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(2))
         .build()
@@ -991,18 +1000,67 @@ pub async fn other_process_serves(addr: SocketAddr, expected_worker_key: &str) -
         "{}/api/health",
         format_worker_api_url(addr.ip(), addr.port())
     );
-    let Ok(resp) = client.get(&url).send().await else {
+    let Ok(mut resp) = client.get(&url).send().await else {
         return false;
     };
-    if !resp.status().is_success() {
+    // Go decodes whatever came back, whatever the status (worker_api.go:305-316).
+    let Ok(body) = crate::protocol::read_at_most(&mut resp, HEALTH_PROBE_MAX_BODY).await else {
         return false;
+    };
+    health_body_matches(&body, &expected)
+}
+
+/// Go's check of an `/api/health` reply in `otherProcessServes` (worker_api.go:309-316):
+/// decode the first JSON value of at most [`HEALTH_PROBE_MAX_BODY`] bytes into
+/// a struct whose one field `ID` carries the tag `json:"id"`, and compare `ID` with
+/// `want` in constant time.
+///
+/// It keeps Go's `encoding/json` rules: anything after the first value is ignored, the
+/// key matches without regard to case, the last `id` wins, a `null` keeps the earlier
+/// value, any other non-string `id` fails, and invalid UTF-8 is read as U+FFFD.
+pub fn health_body_matches(body: &[u8], want: &str) -> bool {
+    struct GoHealth(Option<String>);
+    impl<'de> Deserialize<'de> for GoHealth {
+        fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> serde::de::Visitor<'de> for V {
+                type Value = GoHealth;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("a JSON object or null")
+                }
+                fn visit_unit<E: serde::de::Error>(self) -> Result<GoHealth, E> {
+                    Ok(GoHealth(Some(String::new())))
+                }
+                fn visit_map<A: serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: A,
+                ) -> Result<GoHealth, A::Error> {
+                    let mut id = String::new();
+                    let mut bad = false;
+                    while let Some(key) = map.next_key::<String>()? {
+                        let value: Value = map.next_value()?;
+                        if !key.eq_ignore_ascii_case("id") {
+                            continue;
+                        }
+                        match value {
+                            Value::String(s) => id = s,
+                            Value::Null => {}
+                            _ => bad = true,
+                        }
+                    }
+                    Ok(GoHealth((!bad).then_some(id)))
+                }
+            }
+            de.deserialize_any(V)
+        }
     }
-    let Ok(val) = resp.json::<Value>().await else {
-        return false;
-    };
-    val.get("id")
-        .and_then(|v| v.as_str())
-        .is_some_and(|id| id == expected)
+
+    let text = String::from_utf8_lossy(&body[..body.len().min(HEALTH_PROBE_MAX_BODY)]);
+    let mut values = serde_json::Deserializer::from_str(&text).into_iter::<GoHealth>();
+    match values.next() {
+        Some(Ok(GoHealth(Some(id)))) => bool::from(id.as_bytes().ct_eq(want.as_bytes())),
+        _ => false,
+    }
 }
 
 /// Go's `net.Listen` error text for a failed bind on `sock` (`listen tcp <addr>: bind:

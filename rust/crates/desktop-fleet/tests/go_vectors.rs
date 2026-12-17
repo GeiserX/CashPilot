@@ -400,3 +400,27 @@ fn me_heartbeat_payload_matches_go() {
         serde_json::to_string(&want["full"]).unwrap()
     );
 }
+
+/// N-1: the `/api/health` body check decides as Go's `otherProcessServes` does
+/// (worker_api.go:309-316, `zz_b19e_r4_vectors_test.go`): the first JSON value of at
+/// most 4096 bytes, `encoding/json`'s key and type rules, and a constant-time compare.
+#[test]
+fn n1_health_body_check_matches_go() {
+    use base64::Engine;
+    let v = vector("go_r4_limits.json");
+    let want = v["want"].as_str().unwrap();
+    let cases = v["health"].as_array().unwrap();
+    assert!(cases.len() >= 20);
+    for case in cases {
+        let body = base64::engine::general_purpose::STANDARD
+            .decode(case["body_b64"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(
+            cashpilot_desktop_fleet::health_body_matches(&body, want),
+            case["accepted"].as_bool().unwrap(),
+            "{}",
+            case["name"]
+        );
+    }
+    assert_eq!(cashpilot_desktop_fleet::HEALTH_PROBE_MAX_BODY, 4096);
+}

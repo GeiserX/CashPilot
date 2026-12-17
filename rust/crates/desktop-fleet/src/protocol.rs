@@ -266,6 +266,10 @@ pub trait UpstreamTransport: Send + Sync {
 }
 
 /// Live HTTP/HTTPS implementation of [`UpstreamTransport`] with redirect refusal (SSRF guard).
+/// Go `Client.Send` reads at most this much of a heartbeat reply
+/// (`io.LimitReader(resp.Body, 1<<20)`, internal/upstream/upstream.go:385).
+pub const HEARTBEAT_MAX_REPLY: usize = 1 << 20;
+
 pub struct HttpUpstreamTransport {
     client: reqwest::Client,
 }
@@ -324,10 +328,12 @@ impl UpstreamTransport for HttpUpstreamTransport {
                 .get(reqwest::header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok())
                 .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
-            let body = resp
-                .text()
+            // Go reads at most 1 MiB of the reply and drops the rest (upstream.go:383-385).
+            let mut resp = resp;
+            let raw = read_at_most(&mut resp, HEARTBEAT_MAX_REPLY)
                 .await
                 .map_err(|e| TransportError::Unreachable(e.to_string()))?;
+            let body = String::from_utf8_lossy(&raw).into_owned();
 
             if !(200..300).contains(&status) {
                 return Err(TransportError::Status {
@@ -337,10 +343,28 @@ impl UpstreamTransport for HttpUpstreamTransport {
                 });
             }
             let parsed: HeartbeatResponse =
-                serde_json::from_str(&body).map_err(|_| TransportError::NotCashPilot)?;
+                serde_json::from_slice(&raw).map_err(|_| TransportError::NotCashPilot)?;
             Ok(parsed)
         })
     }
+}
+
+/// Read at most `max` bytes of a reply body and drop the rest, as Go
+/// `io.ReadAll(io.LimitReader(body, max))` does. It stops reading once `max` bytes
+/// came, so a peer cannot make this side buffer more.
+pub(crate) async fn read_at_most(
+    resp: &mut reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, reqwest::Error> {
+    let mut out = Vec::new();
+    while out.len() < max {
+        let Some(chunk) = resp.chunk().await? else {
+            break;
+        };
+        let room = max - out.len();
+        out.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    }
+    Ok(out)
 }
 
 fn classify_reqwest_error(err: reqwest::Error) -> TransportError {

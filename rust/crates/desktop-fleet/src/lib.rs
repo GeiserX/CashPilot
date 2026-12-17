@@ -88,8 +88,8 @@ pub use mode::{
 };
 pub use pairing::{MODE_FOLLOWER, MODE_LEAD, PairingStore, PairingStoreError};
 pub use protocol::{
-    COMMAND_FEATURE, FailureExplanation, FakeUpstreamTransport, HeartbeatContainer,
-    HeartbeatPayload, HeartbeatProxied, HeartbeatResponse, HeartbeatSystemInfo,
+    COMMAND_FEATURE, FailureExplanation, FakeUpstreamTransport, HEARTBEAT_MAX_REPLY,
+    HeartbeatContainer, HeartbeatPayload, HeartbeatProxied, HeartbeatResponse, HeartbeatSystemInfo,
     HttpUpstreamTransport, JoinTarget, TransportError, UpstreamTransport, auth_token,
     ensure_fleet_api_key, explain_address, explain_error, go_arch, go_os, is_confirmed,
     is_public_ipv4, mint_fleet_key, parse_fleet_exits, parse_join, server_host, takes_commands,
@@ -112,12 +112,13 @@ pub use upstream::{
     HeartbeatExtras, MAX_HEARTBEAT_FOLLOW_UPS, UpstreamSharedState,
 };
 pub use worker_api::{
-    DeployTargetError, MAX_INSTANCES, NO_CONTAINER, RemovalVolumeInfo, ServerCommand,
-    ServerCommandsState, WorkerActionError, WorkerApiBackend, WorkerApiBindFn, WorkerApiContainer,
-    WorkerApiListener, WorkerApiState, WorkerApiSyncContext, WorkerCatalogEntry, WorkerDeployError,
-    WorkerRemovalPlan, catalog_image_matches, format_worker_api_url, go_listen_error,
-    image_repository, key_matches, other_process_serves, read_last_command, record_last_command,
-    worker_api_identity, worker_api_router,
+    DeployTargetError, HEALTH_PROBE_MAX_BODY, MAX_INSTANCES, NO_CONTAINER, RemovalVolumeInfo,
+    ServerCommand, ServerCommandsState, WorkerActionError, WorkerApiBackend, WorkerApiBindFn,
+    WorkerApiContainer, WorkerApiListener, WorkerApiState, WorkerApiSyncContext,
+    WorkerCatalogEntry, WorkerDeployError, WorkerRemovalPlan, catalog_image_matches,
+    format_worker_api_url, go_listen_error, health_body_matches, image_repository, key_matches,
+    other_process_serves, read_last_command, record_last_command, worker_api_identity,
+    worker_api_router,
 };
 pub use worker_net::{
     IfaceAddr, is_private_addr, listen_addrs, machine_addrs, pick_url_addr, route_addr,
