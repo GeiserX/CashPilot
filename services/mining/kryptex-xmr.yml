@@ -1,7 +1,7 @@
 name: Kryptex Pool (Monero)
 slug: kryptex-xmr
 category: mining
-status: beta
+status: active
 website: https://pool.kryptex.com/en/xmr
 description: >-
   Mine Monero (XMR) with your CPU using XMRig pointed at Kryptex Pool. Mining

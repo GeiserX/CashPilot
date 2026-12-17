@@ -1,7 +1,7 @@
 name: Kryptex Pool (Xelis)
 slug: kryptex-xelis
 category: mining
-status: beta
+status: active
 website: https://pool.kryptex.com/en/xel
 description: >-
   Mine Xelis with SRBMiner-Multi on one NVIDIA GPU. Kryptex converts the

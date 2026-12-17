@@ -20,7 +20,7 @@ your Kryptex account and holds it until you request a withdrawal.
    as `email/worker`. Check **Pool Workers** in your Kryptex account after the
    miner starts.
 
-The deployment is beta. It uses the same SRBMiner-Multi image as the
+This entry uses the same SRBMiner-Multi image as the
 [SRBMiner-Multi](srbminer-multi.md) entry. The first start downloads the
 pinned SRBMiner-Multi release and checks its SHA-256. The worker needs
 outbound HTTPS to GitHub and its release asset host. Keep the cache volume to
