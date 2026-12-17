@@ -482,12 +482,9 @@ async fn dropping_listener_without_stop_releases_port_and_closes_existing_connec
     )
     .await
     .unwrap();
-    let mut first_buf = [0u8; 512];
-    let n = tokio::time::timeout(Duration::from_secs(2), tls.read(&mut first_buf))
+    let first_text = tokio::time::timeout(Duration::from_secs(2), read_http_response(&mut tls))
         .await
-        .expect("first response timeout")
-        .unwrap();
-    let first_text = String::from_utf8_lossy(&first_buf[..n]);
+        .expect("first response timeout");
     assert!(
         first_text.starts_with("HTTP/1.1 200 OK"),
         "unexpected first response: {first_text}"
@@ -727,13 +724,16 @@ async fn listener_refuses_tls12_client_hello() {
 
     let mut tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
     tcp.write_all(tls12_client_hello).await.unwrap();
-    let mut resp = [0u8; 16];
-    let n = tcp.read(&mut resp).await.unwrap();
+    // A whole alert record is 7 bytes: 5-byte header, then level and description.
+    let mut resp = [0u8; 7];
+    tokio::time::timeout(std::time::Duration::from_secs(5), tcp.read_exact(&mut resp))
+        .await
+        .expect("TLS alert timeout")
+        .unwrap();
     // Server must refuse TLS 1.2 specifically with fatal alert 70 (protocol_version).
     assert!(
-        n >= 7 && resp[0] == 0x15 && resp[5] == 2 && resp[6] == 70,
-        "expected fatal protocol_version(70) alert for TLS 1.2 ClientHello, got {n} bytes: {:?}",
-        &resp[..n]
+        resp[0] == 0x15 && resp[5] == 2 && resp[6] == 70,
+        "expected fatal protocol_version(70) alert for TLS 1.2 ClientHello, got {resp:?}"
     );
 
     listener.stop().await;
@@ -767,4 +767,28 @@ async fn listener_closes_idle_tcp_connection_after_handshake_timeout() {
     assert_eq!(read_res, 0, "expected EOF after handshake timeout");
 
     listener.stop().await;
+}
+
+/// Read one complete HTTP/1.1 response framed by `Content-Length`.
+#[cfg(unix)]
+async fn read_http_response<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> String {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 512];
+    loop {
+        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&buf[..end]).to_ascii_lowercase();
+            let len: usize = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .map(|v| v.trim().parse().unwrap())
+                .unwrap_or(0);
+            if buf.len() >= end + 4 + len {
+                assert_eq!(buf.len(), end + 4 + len, "extra bytes after the response");
+                return String::from_utf8_lossy(&buf).into_owned();
+            }
+        }
+        let n = stream.read(&mut chunk).await.unwrap();
+        assert!(n > 0, "connection closed mid-response");
+        buf.extend_from_slice(&chunk[..n]);
+    }
 }
