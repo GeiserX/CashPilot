@@ -1,7 +1,14 @@
-//! The `--daemon` of this build holds the helper slot but runs no background workload
-//! (`run_background_workload` in `src/main.rs`). A release that shipped it would replace
-//! a working 2.x helper with an idle one, so no release workflow may build or publish
-//! this crate until the workload lands. Delete this test in the change that adds it.
+//! This build is not releasable yet for two prerequisites:
+//! 1. The `--daemon` holds the helper slot but runs no background workload
+//!    (`run_background_workload` in `src/main.rs`), so shipping it would replace
+//!    a working 2.x helper with an idle one.
+//! 2. Desktop takeover refuses every stock 2.4 install with `backup_missing`
+//!    (`takeover.rs`) until the Desktop caller wires PR #1451's
+//!    `create_pre_upgrade_backup` into takeover.
+//!
+//! No release workflow may build or publish `cashpilot-desktop` until BOTH the
+//! background workload and the Desktop pre-upgrade backup caller have landed.
+//! Delete this test only once both prerequisites are wired in.
 
 use std::path::Path;
 
@@ -72,21 +79,61 @@ fn line_has_flag_value(tokens: &[String], flags: &[&str], value: &str) -> bool {
     false
 }
 
+/// Whether a shell-tokenized line invokes `cargo [+toolchain] (build|b|zigbuild)`
+/// or `cross (build|b)`.
+fn line_is_cargo_build(tokens: &[String]) -> bool {
+    for (i, tok) in tokens.iter().enumerate() {
+        if tok == "cargo" {
+            let sub_idx = if tokens.get(i + 1).is_some_and(|t| t.starts_with('+')) {
+                i + 2
+            } else {
+                i + 1
+            };
+            if tokens
+                .get(sub_idx)
+                .is_some_and(|sub| matches!(sub.as_str(), "build" | "b" | "zigbuild"))
+            {
+                return true;
+            }
+        } else if tok == "cross"
+            && tokens
+                .get(i + 1)
+                .is_some_and(|sub| matches!(sub.as_str(), "build" | "b"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn line_has_any_flag(tokens: &[String], flags: &[&str]) -> bool {
+    tokens.iter().any(|tok| {
+        flags.iter().any(|flag| {
+            tok == flag
+                || tok
+                    .strip_prefix(flag)
+                    .is_some_and(|rest| rest.starts_with('='))
+        })
+    })
+}
+
 /// Whether a workflow builds this crate. The package must match as a whole name after
 /// shell quoting is resolved, so `-p cashpilot-desktop-runtime` does not count while
-/// `-p "cashpilot-desktop"` and `-p cashpilot-desktop` both do.
+/// `-p "cashpilot-desktop"` and `-p cashpilot-desktop` both do. A `cargo build` / `cargo b`
+/// (with optional `+toolchain`) that does not restrict packages with `-p`/`--package`/`--bin`
+/// also builds the default workspace members, which include `cashpilot-desktop`, unless
+/// `--exclude cashpilot-desktop` is passed.
 fn builds_desktop(text: &str) -> bool {
     let mut any_line_builds = false;
     for line in text.lines() {
         let tokens = shell_tokens(line);
         let names_pkg = line_has_flag_value(&tokens, &["-p", "--package"], "cashpilot-desktop");
         let names_bin = line_has_flag_value(&tokens, &["--bin"], "cashpilot-desktop");
-        let builds = ["cargo build", "cargo zigbuild", "cross build"]
-            .iter()
-            .any(|cmd| line.contains(cmd));
+        let builds = line_is_cargo_build(&tokens);
         let all = tokens.iter().any(|w| w == "--workspace" || w == "--all");
+        let has_pkg_or_bin = line_has_any_flag(&tokens, &["-p", "--package", "--bin"]);
         let excludes = line_has_flag_value(&tokens, &["--exclude"], "cashpilot-desktop");
-        if (builds && all && !excludes) || names_pkg || names_bin {
+        if names_pkg || names_bin || (builds && !excludes && (all || !has_pkg_or_bin)) {
             any_line_builds = true;
             break;
         }
@@ -110,6 +157,12 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
         "cargo build --workspace --release --locked\n",
         "cargo build --all --release",
         "cargo build --workspace --exclude cashpilot-desktop-runtime --release",
+        "cargo build --release --locked",
+        "cargo +1.100.1 build --workspace --release",
+        "cargo +1.100.1 build --release",
+        "cargo b --workspace --release",
+        "cargo +1.100.1 b --release",
+        "cargo build --release --manifest-path rust/Cargo.toml",
     ] {
         assert!(builds_desktop(built), "{built:?}");
     }
@@ -117,6 +170,9 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
         "cargo test -p cashpilot-desktop-runtime\n",
         "cargo test -p \"cashpilot-desktop-runtime\"\n",
         "cargo test --package cashpilot-desktop-core --release",
+        "cargo build --release -p cashpilot-server",
+        "cargo build --release --bin cashpilot-server",
+        "cargo +1.100.1 b --release -p cashpilot-server",
         "cargo build --workspace --exclude cashpilot-desktop --release",
         "cargo build --workspace --exclude \"cashpilot-desktop\" --release",
         "cargo build --workspace --exclude=cashpilot-desktop",
