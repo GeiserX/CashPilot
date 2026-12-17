@@ -641,7 +641,7 @@ mod listener_sync {
     use cashpilot_desktop_app::FakeKeychain;
     use cashpilot_desktop_fleet::{
         PairingStore, WORKER_API_TIMEOUTS, WorkerApiListener, WorkerApiState, WorkerApiSyncContext,
-        go_listen_error, miner_addr_allowed,
+        miner_addr_allowed,
     };
     use cashpilot_desktop_runtime::config::{Pairing, PairingCredential};
     use serde_json::Value;
@@ -917,6 +917,7 @@ mod listener_sync {
     #[cfg(unix)]
     #[test]
     fn mb_listen_error_matches_go() {
+        use cashpilot_desktop_fleet::go_listen_error;
         let v = vectors();
         let sock: SocketAddr = "192.168.1.5:8086".parse().unwrap();
         let err = std::io::Error::from_raw_os_error(libc_eaddrinuse());
