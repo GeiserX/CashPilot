@@ -24,6 +24,12 @@ use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
+/// A LAN peer for requests driven through the router without a socket (the hub refuses
+/// a request with no peer address).
+fn lan_peer() -> std::net::SocketAddr {
+    "192.168.1.50:51000".parse().unwrap()
+}
+
 fn open_test_db() -> (TempDir, Connection) {
     let dir = TempDir::new().unwrap();
     let store = Store::open(dir.path()).unwrap();
@@ -62,7 +68,9 @@ async fn send_json(
 #[tokio::test]
 async fn f13_hub_health_route() {
     let (_dir, conn) = open_test_db();
-    let state = Arc::new(HubState::new(conn, [7u8; 32], false, false, None));
+    let state = Arc::new(
+        HubState::new(conn, [7u8; 32], false, false, None).with_test_remote_addr(lan_peer()),
+    );
     let app = hub_router(state);
 
     let (status, body) = send_json(&app, "GET", "/api/health", None, None).await;
@@ -80,7 +88,9 @@ async fn f13_hub_health_route() {
 #[tokio::test]
 async fn f14_hub_disabled_beats_unconfigured_key_and_rejects_desktop_spoke() {
     let (_dir, conn) = open_test_db();
-    let state = Arc::new(HubState::new(conn, [7u8; 32], false, false, None));
+    let state = Arc::new(
+        HubState::new(conn, [7u8; 32], false, false, None).with_test_remote_addr(lan_peer()),
+    );
     let app = hub_router(Arc::clone(&state));
 
     let (status, body) = send_json(
@@ -117,13 +127,16 @@ async fn f14_hub_disabled_beats_unconfigured_key_and_rejects_desktop_spoke() {
 #[tokio::test]
 async fn f14_d14_android_object_apps_and_per_worker_key_cutover() {
     let (_dir, conn) = open_test_db();
-    let state = Arc::new(HubState::new(
-        conn,
-        [9u8; 32],
-        true,
-        false,
-        Some(Secret::new("shared-secret-key".to_owned())),
-    ));
+    let state = Arc::new(
+        HubState::new(
+            conn,
+            [9u8; 32],
+            true,
+            false,
+            Some(Secret::new("shared-secret-key".to_owned())),
+        )
+        .with_test_remote_addr(lan_peer()),
+    );
     state.set_own_egress_ip("1.1.1.1");
     let app = hub_router(Arc::clone(&state));
 
@@ -494,13 +507,16 @@ impl LeadDeployHost for FakeHost {
 /// Seed one online worker with a confirmed per-worker key through the real hub.
 async fn seed_worker(client_id: &str, arch: &str) -> (TempDir, Connection, i64) {
     let (dir, conn) = open_test_db();
-    let hub = Arc::new(HubState::new(
-        conn,
-        [5u8; 32],
-        true,
-        false,
-        Some(Secret::new("shared-key".to_owned())),
-    ));
+    let hub = Arc::new(
+        HubState::new(
+            conn,
+            [5u8; 32],
+            true,
+            false,
+            Some(Secret::new("shared-key".to_owned())),
+        )
+        .with_test_remote_addr(lan_peer()),
+    );
     let app = hub_router(Arc::clone(&hub));
     let body = json!({
         "name": "worker-1",
@@ -1083,13 +1099,16 @@ fn m1_worker_url_validation() {
 #[tokio::test]
 async fn m3_hub_heartbeat_accepts_null_scalars_and_lists() {
     let (_dir, conn) = open_test_db();
-    let hub = Arc::new(HubState::new(
-        conn,
-        [8u8; 32],
-        true,
-        false,
-        Some(Secret::new("fleet-null-test".to_owned())),
-    ));
+    let hub = Arc::new(
+        HubState::new(
+            conn,
+            [8u8; 32],
+            true,
+            false,
+            Some(Secret::new("fleet-null-test".to_owned())),
+        )
+        .with_test_remote_addr(lan_peer()),
+    );
     let app = hub_router(hub);
     let (st, _) = send_json(
         &app,
@@ -1107,4 +1126,50 @@ async fn m3_hub_heartbeat_accepts_null_scalars_and_lists() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
+}
+
+/// m-g: Go keys the hub's rate limiter on `RemoteAddr`, which net/http always sets
+/// (fleet_server.go:265-273). A request without a peer address is refused, never put in
+/// a shared "unknown" bucket with every other such request.
+#[tokio::test]
+async fn mg_hub_refuses_a_request_without_a_peer_address() {
+    let (_dir, conn) = open_test_db();
+    let state = Arc::new(HubState::new(conn, [7u8; 32], true, false, None));
+    let app = hub_router(state);
+    let (status, body) = send_json(
+        &app,
+        "POST",
+        "/api/workers/heartbeat",
+        None,
+        Some(json!({"name": "w"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"], "the client address is unknown");
+}
+
+/// m-g: `serve_hub` always attaches the peer address, so the limiter keys each client
+/// by its own IP (the request reaches the fleet-key check instead of being refused).
+#[tokio::test(flavor = "multi_thread")]
+async fn mg_serve_hub_gives_every_request_its_peer_address() {
+    let (_dir, conn) = open_test_db();
+    let state = Arc::new(HubState::new(conn, [7u8; 32], true, false, None));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    tokio::spawn(cashpilot_desktop_fleet::serve_hub(
+        listener,
+        Arc::clone(&state),
+        cancel.clone(),
+    ));
+    let resp = reqwest::Client::new()
+        .post(format!("http://{addr}/api/workers/heartbeat"))
+        .json(&json!({"name": "w"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 503);
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["error"], "fleet key not configured");
+    cancel.cancel();
 }

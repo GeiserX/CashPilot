@@ -38,6 +38,8 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 
 /// Legacy marker included in refusal bodies so pre-rename Desktops recognise a Desktop hub.
 pub const LEGACY_DESKTOP_MARKER: &str = "CashPilot Desktop";
@@ -350,6 +352,9 @@ pub struct HubState {
     pub own_egress_ip: Mutex<String>,
     pub limiter: FleetRateLimiter,
     pub metrics_body: Arc<dyn Fn() -> String + Send + Sync>,
+    /// Test-only peer address for requests served without `ConnectInfo`.
+    #[cfg(any(test, feature = "fakes"))]
+    pub test_remote_addr: Option<SocketAddr>,
 }
 
 impl HubState {
@@ -369,6 +374,32 @@ impl HubState {
             own_egress_ip: Mutex::new(String::new()),
             limiter: FleetRateLimiter::new(60, Duration::from_secs(60)),
             metrics_body: Arc::new(|| "# CashPilot Desktop metrics\n".to_owned()),
+            #[cfg(any(test, feature = "fakes"))]
+            test_remote_addr: None,
+        }
+    }
+
+    /// Serve requests that carry no `ConnectInfo` as if they came from `addr` (tests
+    /// that drive [`hub_router`] without a socket).
+    #[cfg(any(test, feature = "fakes"))]
+    pub fn with_test_remote_addr(mut self, addr: SocketAddr) -> Self {
+        self.test_remote_addr = Some(addr);
+        self
+    }
+
+    /// The request's peer address. Go's `Request.RemoteAddr` is always set, so a
+    /// request without one is refused rather than counted in a shared bucket.
+    fn remote_addr(&self, extensions: &axum::http::Extensions) -> Option<SocketAddr> {
+        if let Some(ci) = extensions.get::<ConnectInfo<SocketAddr>>() {
+            return Some(ci.0);
+        }
+        #[cfg(any(test, feature = "fakes"))]
+        {
+            self.test_remote_addr
+        }
+        #[cfg(not(any(test, feature = "fakes")))]
+        {
+            None
         }
     }
 
@@ -408,11 +439,18 @@ async fn heartbeat_guard_middleware(
         )
             .into_response();
     }
-    let remote_ip = req
-        .extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|ci| ci.0.ip().to_string())
-        .unwrap_or_else(|| "unknown".to_owned());
+    // Go keys the limiter on `RemoteAddr`'s host (fleet_server.go:265-273), which
+    // net/http always sets. Without a peer address there is no per-client bucket, so
+    // the request is refused instead of sharing one bucket with every other such
+    // request ([`serve_hub`] always attaches it).
+    let Some(remote) = state.remote_addr(req.extensions()) else {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "the client address is unknown"})),
+        )
+            .into_response();
+    };
+    let remote_ip = remote.ip().to_string();
     if !state.limiter.allow(&remote_ip, Instant::now()) {
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -421,6 +459,19 @@ async fn heartbeat_guard_middleware(
             .into_response();
     }
     next.run(req).await
+}
+
+/// Serve the Desktop hub on `listener` until `cancel`, with Go's fleet server deadlines
+/// (`startFleetAPI`, fleet_server.go:164-190: read header 5 s, read 15 s, write 15 s,
+/// idle 60 s) and the peer address on every request.
+pub async fn serve_hub(listener: TcpListener, state: Arc<HubState>, cancel: CancellationToken) {
+    crate::go_http::serve_go_style(
+        listener,
+        hub_router(state),
+        crate::go_http::FLEET_API_TIMEOUTS,
+        cancel,
+    )
+    .await;
 }
 
 /// Build the Desktop hub Axum [`Router`] (F13, F14, D14, D01).
