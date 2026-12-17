@@ -886,49 +886,52 @@ fn allow_waits_for_a_probe_without_blocking_the_executor() {
     }
 }
 
-/// The install never deletes an inbound Block rule CashPilot did not make. Only the
-/// rules Windows makes from its own prompt (`TCP Query User{...}`) go, as Go removes
-/// them; any other Block rule covering the port stops the install before anything is
-/// changed, so an administrator's deny policy stays whole.
+/// The install never deletes an inbound Block rule CashPilot did not make. Only a rule
+/// Windows made from its own prompt, proven to cover only this program, goes; every
+/// check runs before the first change.
 #[test]
 fn windows_install_keeps_block_rules_it_did_not_make() {
     let spec = server_commands_rule_spec("C:\\Program Files\\CashPilot\\cashpilot.exe");
     let script = windows::add_rule_script(&spec);
+    assert!(script.contains("$fromPrompt = @($conflicts | Where-Object { Test-PromptRuleIsOurs $_ $program 8086 $ours })"), "{script}");
+    let pos = |needle: &str| {
+        script
+            .find(needle)
+            .unwrap_or_else(|| panic!("missing {needle}:\n{script}"))
+    };
+    let others = pos("if ($others.Count -gt 0) { throw");
+    let owner = pos("if ($existing.Count -gt 0 -and -not ");
+    let removal = pos("$fromPrompt | Remove-NetFirewallRule");
+    let change = pos("Set-NetFirewallRule");
     assert!(
-        !script.contains(") }) } | Remove-NetFirewallRule")
-            && !script.contains(") } | Remove-NetFirewallRule"),
-        "every covering Block rule is deleted:\n{script}"
-    );
-    assert!(script.contains("$fromPrompt | Remove-NetFirewallRule"));
-    assert!(script.contains("[string]$_.Name -like 'TCP Query User{*'"));
-    let others = script
-        .lines()
-        .position(|l| l.starts_with("if ($others.Count -gt 0) { throw"))
-        .expect("other Block rules must stop the install");
-    let removal = script
-        .lines()
-        .position(|l| l == "$fromPrompt | Remove-NetFirewallRule")
-        .unwrap();
-    let change = script
-        .lines()
-        .position(|l| l.contains("Set-NetFirewallRule"))
-        .unwrap();
-    assert!(
-        others < removal && removal < change,
-        "the check runs before any change"
+        others < owner && owner < removal && removal < change,
+        "{script}"
     );
 
     // Without the flag, not even the prompt's rules are removed.
     let mut keep = spec.clone();
     keep.remove_conflicting_blocks = false;
     let script = windows::add_rule_script(&keep);
-    assert!(!script.contains("Remove-NetFirewallRule"), "{script}");
-    assert!(script.contains("if ($others.Count -gt 0) { throw"));
+    assert!(script.contains("$fromPrompt = @()\n"), "{script}");
+    assert!(!script.contains("Test-PromptRuleIsOurs $_"), "{script}");
+}
+
+/// Discovery reports its errors: no `-ErrorAction SilentlyContinue` anywhere in the
+/// install, and no `-Program` lookup, which reports "not found" as an error.
+#[test]
+fn windows_install_discovery_fails_closed() {
+    let script = windows::add_rule_script(&server_commands_rule_spec("C:\\cp.exe"));
+    assert!(!script.contains("SilentlyContinue"), "{script}");
+    assert!(
+        !script.contains("Get-NetFirewallApplicationFilter -Program"),
+        "{script}"
+    );
+    assert!(script.starts_with("$ErrorActionPreference = 'Stop'"));
 }
 
 /// The rule name is the same for every data folder on the computer. The install tags
-/// the rule with its folder, and a removal deletes only an untagged rule (Go's, or one
-/// from before the tag) or one with its own folder's tag.
+/// the rule with its folder; an install updates and a removal deletes only a rule with
+/// an empty Description (Go's, or one from before the tag) or its own folder's exact tag.
 #[test]
 fn windows_removal_deletes_only_this_folders_rule() {
     let a = windows::owner_tag(Path::new("C:\\Users\\a\\CashPilot\\pairing.json"));
@@ -939,31 +942,61 @@ fn windows_removal_deletes_only_this_folders_rule() {
         a,
         windows::owner_tag(Path::new("C:\\Users\\a\\CashPilot\\pairing.json"))
     );
+    let tag = format!("'{}{a}'", windows::OWNER_TAG_PREFIX);
 
     let spec = server_commands_rule_spec("C:\\cp.exe");
     let install = windows::add_rule_script_owned(&spec, Some(&a));
-    assert!(install.contains(&format!("-Description '{}{a}'", windows::OWNER_TAG_PREFIX)));
+    assert!(install.contains(&format!("-Description {tag}")));
+    assert!(install.contains(&format!(
+        "if ($existing.Count -gt 0 -and -not ([string]$existing[0].Description -eq '' -or [string]$existing[0].Description -ceq {tag})) {{ throw"
+    )), "{install}");
 
     let remove = windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some(&a));
-    let guard_line = remove
-        .lines()
-        .find(|l| l.contains("$rule.Description -match"))
-        .expect("the removal must check the rule's owner");
-    assert!(
-        guard_line.contains(&format!("$Matches[1] -cne '{a}'")),
-        "{guard_line}"
-    );
-    assert!(guard_line.contains("throw"));
-    let check = remove.find("$rule.Description -match").unwrap();
+    assert!(remove.contains(&format!(
+        "  if (-not ([string]$rule.Description -eq '' -or [string]$rule.Description -ceq {tag})) {{ throw"
+    )), "{remove}");
+    let check = remove.find("$rule.Description").unwrap();
     let delete = remove.find("$rule | Remove-NetFirewallRule").unwrap();
     assert!(check < delete, "{remove}");
 
-    // With no folder to prove, only an untagged rule may go.
+    // With no folder to prove, only an untagged rule may go or be updated.
     let untagged_only = windows::remove_rule_script(SERVER_COMMANDS_RULE_ID);
     assert!(
-        untagged_only.contains("-and ($true)) { throw"),
+        untagged_only.contains("if (-not ([string]$rule.Description -eq '')) { throw"),
         "{untagged_only}"
     );
+    let untagged_install = windows::add_rule_script(&spec);
+    assert!(
+        untagged_install.contains("-and -not ([string]$existing[0].Description -eq '')) { throw")
+    );
+}
+
+/// Every install and removal runs inside the host-wide mutex: taken before the first
+/// lookup, released in `finally`.
+#[test]
+fn windows_scripts_run_under_the_host_mutex() {
+    let spec = server_commands_rule_spec("C:\\cp.exe");
+    for script in [
+        windows::add_rule_script_owned(&spec, Some("0123456789abcdef")),
+        windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some("0123456789abcdef")),
+    ] {
+        let take = script
+            .find("$hostLock = New-Object System.Threading.Mutex($false, 'Global\\CashPilotServerCommandsFirewall')")
+            .unwrap_or_else(|| panic!("{script}"));
+        let wait = script.find("$hostLock.WaitOne(30000)").unwrap();
+        let lookup = script
+            .find("$rules = @(Get-NetFirewall")
+            .or_else(|| script.find("$rule = Get-NetFirewall"))
+            .unwrap();
+        let release = script
+            .find("} finally { $hostLock.ReleaseMutex(); $hostLock.Dispose() }")
+            .unwrap();
+        let last_change = script.rfind("NetFirewallRule").unwrap();
+        assert!(
+            take < wait && wait < lookup && last_change < release,
+            "{script}"
+        );
+    }
 }
 
 /// The removal's lookup reports its errors, as the inspection does. A lookup that
@@ -1138,4 +1171,363 @@ async fn pairing_writes_wait_for_the_config_lock() {
     lock.unlock().unwrap();
     assert_eq!(task.await.unwrap(), Ok(()));
     assert_eq!(read_pairing(dir.path()).firewall_program, "C:\\cp.exe");
+}
+
+// ---------------------------------------------------------------------------
+// The Windows scripts, run in PowerShell with the NetSecurity cmdlets mocked.
+//
+// On Windows this uses the system Windows PowerShell; elsewhere `$CP_PWSH` or `pwsh`
+// on PATH (GitHub's Linux and macOS images ship it). With none, the tests say so and
+// pass, and the generated-script tests above still run.
+
+mod mocked_powershell {
+    use super::*;
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    const PROGRAM: &str = "C:\\Program Files\\CashPilot\\cashpilot.exe";
+    const OURS: &str = "0123456789abcdef";
+    const THEIRS: &str = "fedcba9876543210";
+
+    /// Mocks for the cmdlets the scripts call. Rules come from `$env:CP_MOCK_RULES`;
+    /// every change is written to `$env:CP_MOCK_LOG`. `$env:CP_MOCK_FAIL` makes one
+    /// lookup fail. With `$env:CP_MOCK_PROBE`, each change also records whether another
+    /// process could take the host mutex at that moment.
+    const MOCKS: &str = r#"trap { [Console]::Error.WriteLine('ERROR: ' + $_.Exception.Message); exit 1 }
+$__rules = @()
+foreach ($x in (ConvertFrom-Json (Get-Content -Raw -LiteralPath $env:CP_MOCK_RULES))) {
+  if ($null -eq $x) { continue }
+  $__rules += [pscustomobject]@{ Name = $x.Name; DisplayName = $x.Name; Direction = $x.Direction; Action = $x.Action; Profile = $x.Profile; Description = $x.Description; __Program = $x.Program; __Protocol = $x.Protocol; __Ports = @($x.LocalPort) }
+}
+function __log($m) {
+  if ($env:CP_MOCK_PROBE) {
+    $free = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command "`$m = New-Object System.Threading.Mutex(`$false, 'Global\CashPilotServerCommandsFirewall'); try { if (`$m.WaitOne(0)) { 'free'; `$m.ReleaseMutex() } else { 'held' } } catch [System.Threading.AbandonedMutexException] { 'free' }"
+    $m = "$m [mutex $free]"
+  }
+  Add-Content -LiteralPath $env:CP_MOCK_LOG -Value $m
+}
+function Get-NetFirewallApplicationFilter {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject, [string]$Program)
+  begin { $any = $false; $failed = $env:CP_MOCK_FAIL -eq 'appfilter'; if ($failed) { Write-Error 'mock: the firewall service did not answer' } }
+  process { if ($failed) { return }; if ($null -ne $InputObject) { $any = $true; [pscustomobject]@{ Program = $InputObject.__Program; __Rule = $InputObject } } }
+  end { if ($failed -or $any) { return }; foreach ($r in $__rules) { if (-not $Program -or $r.__Program -eq $Program) { [pscustomobject]@{ Program = $r.__Program; __Rule = $r } } } }
+}
+function Get-NetFirewallRule {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject, [string]$PolicyStore, [string]$Name)
+  begin { $any = $false; $failed = $env:CP_MOCK_FAIL -eq 'rules'; if ($failed) { Write-Error 'mock: the rule lookup failed' } }
+  process { if ($failed) { return }; if ($null -ne $InputObject) { $any = $true; $InputObject.__Rule } }
+  end { if ($failed -or $any) { return }; $__rules | Where-Object { -not $Name -or $_.Name -eq $Name } }
+}
+function Get-NetFirewallPortFilter {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject)
+  process { if ($env:CP_MOCK_FAIL -eq 'ports') { Write-Error 'mock: the port lookup failed'; return }; [pscustomobject]@{ Protocol = $InputObject.__Protocol; LocalPort = $InputObject.__Ports } }
+}
+function Set-NetFirewallRule { __log ('SET ' + ($args -join ' ')) }
+function New-NetFirewallRule { __log ('NEW ' + ($args -join ' ')) }
+function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE ' + $_.Name) } } }
+"#;
+
+    fn powershell() -> Option<PathBuf> {
+        if cfg!(windows) {
+            let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_owned());
+            return Some(
+                PathBuf::from(root).join("System32\\WindowsPowerShell\\v1.0\\powershell.exe"),
+            );
+        }
+        if let Ok(p) = std::env::var("CP_PWSH") {
+            return Some(PathBuf::from(p));
+        }
+        let path = std::env::var_os("PATH")?;
+        std::env::split_paths(&path)
+            .map(|d| d.join("pwsh"))
+            .find(|p| p.is_file())
+    }
+
+    struct Run {
+        ok: bool,
+        output: String,
+        log: Vec<String>,
+    }
+
+    fn rule(name: &str, action: &str, profile: &str, port: &str, desc: &str) -> serde_json::Value {
+        serde_json::json!({
+            "Name": name, "Direction": "Inbound", "Action": action, "Profile": profile,
+            "Description": desc, "Program": PROGRAM, "Protocol": "TCP", "LocalPort": port,
+        })
+    }
+
+    fn prompt(profile: &str, port: &str) -> serde_json::Value {
+        rule(
+            &format!("TCP Query User{{1D2C}}{PROGRAM}"),
+            "Block",
+            profile,
+            port,
+            "",
+        )
+    }
+
+    fn ours(desc: &str) -> serde_json::Value {
+        rule(SERVER_COMMANDS_RULE_ID, "Allow", "Private", "8086", desc)
+    }
+
+    fn tag(t: &str) -> String {
+        format!("{}{t}", windows::OWNER_TAG_PREFIX)
+    }
+
+    fn run(script: &str, rules: serde_json::Value, env: &[(&str, &str)]) -> Option<Run> {
+        let Some(ps) = powershell() else {
+            eprintln!("no PowerShell here (set CP_PWSH); the mocked script tests did not run");
+            return None;
+        };
+        let dir = TempDir::new().unwrap();
+        let rules_path = dir.path().join("rules.json");
+        let log_path = dir.path().join("log.txt");
+        let script_path = dir.path().join("script.ps1");
+        fs::write(&rules_path, serde_json::to_vec(&rules).unwrap()).unwrap();
+        let mut body = "\u{feff}".to_owned();
+        body.push_str(MOCKS);
+        body.push_str(script);
+        fs::write(&script_path, body).unwrap();
+        let mut cmd = Command::new(ps);
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ])
+        .arg(&script_path)
+        .env("CP_MOCK_RULES", &rules_path)
+        .env("CP_MOCK_LOG", &log_path);
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
+        let out = cmd.output().unwrap();
+        let log = fs::read_to_string(&log_path)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        Some(Run {
+            ok: out.status.success(),
+            output: format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+            log,
+        })
+    }
+
+    fn install() -> String {
+        windows::add_rule_script_owned(&server_commands_rule_spec(PROGRAM), Some(OURS))
+    }
+
+    fn removal() -> String {
+        windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some(OURS))
+    }
+
+    #[test]
+    fn a_clean_install_creates_the_tagged_rule() {
+        let Some(r) = run(&install(), serde_json::json!([]), &[]) else {
+            return;
+        };
+        assert!(r.ok, "{}", r.output);
+        assert_eq!(r.log.len(), 1, "{:?}", r.log);
+        assert!(
+            r.log[0].starts_with(&format!("NEW -Name {SERVER_COMMANDS_RULE_ID}")),
+            "{:?}",
+            r.log
+        );
+        assert!(r.log[0].contains(&tag(OURS)), "{:?}", r.log);
+    }
+
+    /// A lookup that fails stops the install before it changes anything, even with a
+    /// removable prompt rule present.
+    #[test]
+    fn a_failed_discovery_changes_nothing() {
+        for fail in ["appfilter", "rules", "ports"] {
+            let Some(r) = run(
+                &install(),
+                serde_json::json!([prompt("Private", "8086")]),
+                &[("CP_MOCK_FAIL", fail)],
+            ) else {
+                return;
+            };
+            assert!(!r.ok, "{fail}: {}", r.output);
+            assert!(r.log.is_empty(), "{fail}: {:?}", r.log);
+            assert!(r.output.contains("mock:"), "{fail}: {}", r.output);
+        }
+    }
+
+    /// A Windows prompt rule whose scope is exactly this program, TCP on this port (or
+    /// any port) and the Allow rule's profile is removed before the rule is created.
+    #[test]
+    fn an_exact_prompt_rule_is_removed() {
+        for port in ["8086", "Any"] {
+            let Some(r) = run(
+                &install(),
+                serde_json::json!([prompt("Private", port)]),
+                &[],
+            ) else {
+                return;
+            };
+            assert!(r.ok, "{port}: {}", r.output);
+            assert_eq!(r.log.len(), 2, "{port}: {:?}", r.log);
+            assert!(
+                r.log[0].starts_with("REMOVE TCP Query User{1D2C}"),
+                "{:?}",
+                r.log
+            );
+            assert!(r.log[1].starts_with("NEW "), "{:?}", r.log);
+        }
+    }
+
+    /// A prompt rule that also covers more (another profile, a port range) is not
+    /// proven to be only CashPilot's: it stays and the install stops with a message
+    /// that names it and says what to do.
+    #[test]
+    fn a_wider_prompt_rule_stays_and_stops_the_install() {
+        for (profile, port) in [
+            ("Private, Public", "8086"),
+            ("Any", "8086"),
+            ("Private", "8000-9000"),
+        ] {
+            let Some(r) = run(&install(), serde_json::json!([prompt(profile, port)]), &[]) else {
+                return;
+            };
+            assert!(!r.ok, "{profile}/{port}: {}", r.output);
+            assert!(r.log.is_empty(), "{profile}/{port}: {:?}", r.log);
+            assert!(r.output.contains("TCP Query User{1D2C}"), "{}", r.output);
+            assert!(r.output.contains("Inbound Rules"), "{}", r.output);
+        }
+        // Without the request to remove prompt rules, even an exact one stays.
+        let mut keep = server_commands_rule_spec(PROGRAM);
+        keep.remove_conflicting_blocks = false;
+        let script = windows::add_rule_script_owned(&keep, Some(OURS));
+        let Some(r) = run(&script, serde_json::json!([prompt("Private", "8086")]), &[]) else {
+            return;
+        };
+        assert!(!r.ok && r.log.is_empty(), "{} {:?}", r.output, r.log);
+    }
+
+    /// An administrator's Block rule stops the install; a Block rule only on a profile
+    /// the Allow rule does not use does not block it and is left alone.
+    #[test]
+    fn other_block_rules_stay() {
+        let admin = rule("Block CashPilot", "Block", "Private", "Any", "");
+        let Some(r) = run(&install(), serde_json::json!([admin]), &[]) else {
+            return;
+        };
+        assert!(!r.ok && r.log.is_empty(), "{} {:?}", r.output, r.log);
+        assert!(r.output.contains("Block CashPilot"), "{}", r.output);
+
+        let Some(r) = run(
+            &install(),
+            serde_json::json!([prompt("Public", "8086")]),
+            &[],
+        ) else {
+            return;
+        };
+        assert!(r.ok, "{}", r.output);
+        assert_eq!(r.log.len(), 1, "{:?}", r.log);
+        assert!(r.log[0].starts_with("NEW "), "{:?}", r.log);
+    }
+
+    /// An existing rule is updated only when it is this folder's (its tag) or Go's
+    /// (no Description). Another folder's tag or any other Description refuses.
+    #[test]
+    fn an_existing_rule_is_updated_only_when_it_is_ours() {
+        for desc in [tag(OURS), String::new()] {
+            let Some(r) = run(&install(), serde_json::json!([ours(&desc)]), &[]) else {
+                return;
+            };
+            assert!(r.ok, "{desc:?}: {}", r.output);
+            assert_eq!(r.log.len(), 1, "{:?}", r.log);
+            assert!(
+                r.log[0].starts_with(&format!("SET -Name {SERVER_COMMANDS_RULE_ID}")),
+                "{:?}",
+                r.log
+            );
+            assert!(r.log[0].contains(&tag(OURS)), "{:?}", r.log);
+        }
+        for desc in [tag(THEIRS), tag("XYZ"), "edited by hand".to_owned()] {
+            let Some(r) = run(&install(), serde_json::json!([ours(&desc)]), &[]) else {
+                return;
+            };
+            assert!(!r.ok, "{desc:?}: {}", r.output);
+            assert!(r.log.is_empty(), "{desc:?}: {:?}", r.log);
+            assert!(
+                r.output.contains("another CashPilot data folder"),
+                "{}",
+                r.output
+            );
+        }
+        // With no folder to prove, a tagged rule is not updated.
+        let script = windows::add_rule_script(&server_commands_rule_spec(PROGRAM));
+        let Some(r) = run(&script, serde_json::json!([ours(&tag(OURS))]), &[]) else {
+            return;
+        };
+        assert!(!r.ok && r.log.is_empty(), "{} {:?}", r.output, r.log);
+    }
+
+    /// Removal deletes only Go's untagged rule or this folder's exact tag. A foreign
+    /// tag, a malformed tag or other text refuses; a failed lookup fails.
+    #[test]
+    fn removal_deletes_only_a_recognized_rule() {
+        for desc in [tag(OURS), String::new()] {
+            let Some(r) = run(&removal(), serde_json::json!([ours(&desc)]), &[]) else {
+                return;
+            };
+            assert!(r.ok, "{desc:?}: {}", r.output);
+            assert_eq!(r.log, vec![format!("REMOVE {SERVER_COMMANDS_RULE_ID}")]);
+        }
+        for desc in [
+            tag(THEIRS),
+            tag("XYZ"),
+            tag(&OURS.to_uppercase()),
+            "edited by hand".to_owned(),
+        ] {
+            let Some(r) = run(&removal(), serde_json::json!([ours(&desc)]), &[]) else {
+                return;
+            };
+            assert!(!r.ok, "{desc:?}: {}", r.output);
+            assert!(r.log.is_empty(), "{desc:?}: {:?}", r.log);
+        }
+        let Some(r) = run(&removal(), serde_json::json!([]), &[]) else {
+            return;
+        };
+        assert!(r.ok && r.log.is_empty(), "{} {:?}", r.output, r.log);
+        let Some(r) = run(
+            &removal(),
+            serde_json::json!([ours("")]),
+            &[("CP_MOCK_FAIL", "rules")],
+        ) else {
+            return;
+        };
+        assert!(!r.ok && r.log.is_empty(), "{} {:?}", r.output, r.log);
+    }
+
+    /// While the install or removal changes the rule, no other process can take the
+    /// host mutex, so a second data folder cannot see "absent" at the same time.
+    #[test]
+    fn changes_happen_while_the_host_mutex_is_held() {
+        let probe = [("CP_MOCK_PROBE", "1")];
+        let Some(r) = run(
+            &install(),
+            serde_json::json!([prompt("Private", "8086")]),
+            &probe,
+        ) else {
+            return;
+        };
+        assert!(r.ok, "{}", r.output);
+        assert_eq!(r.log.len(), 2, "{:?}", r.log);
+        let Some(rm) = run(&removal(), serde_json::json!([ours("")]), &probe) else {
+            return;
+        };
+        assert!(rm.ok, "{}", rm.output);
+        for line in r.log.iter().chain(rm.log.iter()) {
+            assert!(line.ends_with("[mutex held]"), "{line}");
+        }
+    }
 }
