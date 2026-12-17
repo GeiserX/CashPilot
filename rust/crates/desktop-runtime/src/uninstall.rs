@@ -1215,7 +1215,7 @@ fn erase_data_folder(
     // Without POSIX delete semantics (FAT32, exFAT, SMB, Windows before 1903) the open
     // lock file keeps the folder from being removed. Only the marker and the lock are
     // left, so close the lock and remove them.
-    hooks
+    let res = hooks
         .remove_dir_all(app_dir)
         .or_else(|first| match installation_lock.take() {
             Some(lock) => {
@@ -1223,7 +1223,14 @@ fn erase_data_folder(
                 hooks.remove_dir_all(app_dir)
             }
             None => Err(first),
-        })
+        });
+    // The recursive removal can unlink the marker and still fail on the folder itself
+    // (its parent is read-only, say). Put the marker back so a retry after the cause
+    // is fixed is still authorized to finish.
+    if res.is_err() && fs::symlink_metadata(app_dir).is_ok() {
+        let _ = write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n");
+    }
+    res
 }
 
 #[cfg(target_os = "windows")]

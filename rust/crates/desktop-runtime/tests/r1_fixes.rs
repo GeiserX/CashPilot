@@ -7041,3 +7041,31 @@ fn r9_malformed_shared_pairing_value_takes_the_matching_fallback() {
     fs::write(&fallback, r#"{"revision":"rev-old","worker":"w-old"}"#).unwrap();
     assert!(read_pairing(tmp.path(), &kc).is_err());
 }
+
+/// uninstall.rs:1198: when the final removal fails on the folder itself (read-only
+/// parent), the erase marker stays, so a retry after the fix still finishes.
+#[cfg(unix)]
+#[test]
+fn r9_failed_final_removal_keeps_the_erase_authorization() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = TempDir::new().unwrap();
+    let parent = tmp.path().join("parent");
+    let app = parent.join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).unwrap();
+    let first = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(first.exit_code, 1, "{first:?}");
+    assert!(app.exists());
+    let retry = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+    assert_eq!(retry.exit_code, 0, "{retry:?}");
+    assert!(!app.exists());
+}
