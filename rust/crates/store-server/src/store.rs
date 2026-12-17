@@ -1291,7 +1291,18 @@ fn sqlite_immutable_ro_uri_lossy(path: &Path) -> String {
     let mut encoded = String::with_capacity(raw.len() + 32);
     encoded.push_str("file:");
     #[cfg(windows)]
-    let raw_owned = raw.replace('\\', "/");
+    let raw_owned = {
+        // `fs::canonicalize` on Windows returns verbatim `\\?\` prefixes; strip them before
+        // percent-encoding `?` so SQLite receives a valid `file:` URI.
+        let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{unc}")
+        } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+            rest.to_owned()
+        } else {
+            raw.into_owned()
+        };
+        stripped.replace('\\', "/")
+    };
     #[cfg(windows)]
     let raw_str = raw_owned.as_str();
     #[cfg(not(windows))]
