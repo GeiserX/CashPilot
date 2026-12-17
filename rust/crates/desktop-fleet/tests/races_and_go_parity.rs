@@ -376,8 +376,8 @@ impl MinerProbe for NoProbe {
 }
 
 /// With no miners listed, the reader waits for its interval: its own pass does not
-/// wake it again.
-#[tokio::test]
+/// wake it again. (Multi-threaded, so a reader that spins cannot also stall the test.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_miner_reader_waits_with_no_miners_listed() {
     let reader = Arc::new(MinerReader::new(Arc::new(NoProbe)));
     let calls = Arc::new(AtomicUsize::new(0));
