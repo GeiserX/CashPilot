@@ -978,6 +978,9 @@ fn warn_if_existing_dir_sync_fails(
     #[cfg(not(feature = "fault-injection"))] fault: Option<()>,
 ) {
     if let Err(reason) = sync_parent_dir_with_fault(parent, fault) {
+        // The reason names the data directory, which can hold a credential: redact it before
+        // it is kept or printed, as every other message naming that directory is.
+        let reason = cashpilot_config::redact_message_naming_dir(&reason, parent);
         warnings.push(reason.clone());
         let _ = writeln!(io::stderr(), "cashpilot-store-server: warning: {reason}");
     }

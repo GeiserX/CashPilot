@@ -48,3 +48,74 @@ fn upgrade_refusals_redact_a_credential_in_the_data_dir() {
         );
     }
 }
+
+fn fixture_key() -> String {
+    use base64::Engine as _;
+    use sha2::{Digest as _, Sha256};
+    let digest = Sha256::digest(b"cashpilot-fernet-fixture-v1");
+    base64::engine::general_purpose::URL_SAFE.encode(digest)
+}
+
+/// Round 3 review (blocker 4): when the data directory cannot be opened for its sync (mode
+/// 0300), both upgrade commands still succeed with the existing key and warn. That warning
+/// names the directory, so a credential in its path must not reach stderr.
+#[test]
+fn upgrade_sync_warnings_redact_a_credential_in_the_data_dir() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = tempfile::tempdir().unwrap();
+    let data = base.path().join("u:secret1451w@host-data");
+    fs::create_dir_all(&data).unwrap();
+    let db = data.join("cashpilot.db");
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/server_v22_main.db"),
+        &db,
+    )
+    .unwrap();
+    fs::write(data.join(".fernet_key"), fixture_key()).unwrap();
+    let bin = env!("CARGO_BIN_EXE_cashpilot-store-server");
+    let run = |args: &[String]| {
+        Command::new(bin)
+            .args(args)
+            .env_remove("CASHPILOT_ENCRYPTION_KEY")
+            .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+            .output()
+            .unwrap()
+    };
+    let upgrade = vec![
+        "upgrade".to_owned(),
+        "--database".to_owned(),
+        db.display().to_string(),
+    ];
+    let compat = vec![
+        "compat".to_owned(),
+        "upgrade".to_owned(),
+        "--data-dir".to_owned(),
+        data.display().to_string(),
+    ];
+    // First upgrade with normal permissions migrates the database.
+    let first = run(&upgrade);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o300)).unwrap();
+    let outs: Vec<_> = [&upgrade, &compat]
+        .into_iter()
+        .map(|a| (a.clone(), run(a)))
+        .collect();
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o700)).unwrap();
+    for (args, out) in outs {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {stderr}");
+        assert!(
+            stderr.contains("warning") && stderr.contains("for sync"),
+            "{args:?}: the sync warning must still show: {stderr}"
+        );
+        assert!(
+            !stderr.contains("secret1451w"),
+            "{args:?}: the credential in the data directory leaked: {stderr}"
+        );
+    }
+}
