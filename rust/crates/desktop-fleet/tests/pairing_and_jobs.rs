@@ -669,8 +669,9 @@ async fn m8_network_miner_probe_enforces_resolved_dns_ssrf_guard() {
 /// M-F, m-f: the firewall's removal revision goes through `PairingStore`, Go's one
 /// publication path (`worker_api_firewall.go:267,328` -> `PublishPairing("", "", true, {})`,
 /// `internal/config/pairing.go:72-133`). A failed pairing write puts back only
-/// `pairingRevision`, `upstreamUrl` and `mode`; a publication clears the empty pairing's
-/// slot, the unused slot and the pre-revision credentials.
+/// `pairingRevision`, `upstreamUrl` and `mode`. A publication retires this folder's
+/// own pre-revision files. The shared keychain entries carry no proof of which data
+/// folder wrote them, so, unlike Go, it leaves them in place.
 #[tokio::test]
 async fn mf_firewall_removal_publish_goes_through_pairing_store() {
     use cashpilot_desktop_app::{Firewall, Keychain};
@@ -740,9 +741,10 @@ async fn mf_firewall_removal_publish_goes_through_pairing_store() {
         ACCOUNT_LEGACY_ENROL,
         ACCOUNT_LEGACY_WORKER,
     ] {
-        assert!(
-            kc.get(KEYRING_SERVICE, account).is_err(),
-            "{account} must be cleared"
+        assert_eq!(
+            kc.get(KEYRING_SERVICE, account).unwrap().expose(),
+            "stale",
+            "{account} may be another data folder's and must be kept"
         );
     }
     assert!(!dir.path().join(".upstream_worker_key").exists());

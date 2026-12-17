@@ -860,6 +860,10 @@ impl MinerReader {
     /// and a wake there would make the reader loop without pause.
     fn install_list(&self, list: &str, now: DateTime<Utc>) -> (u64, bool) {
         let mut st = self.state.lock().unwrap();
+        Self::install_locked(&mut st, list, now)
+    }
+
+    fn install_locked(st: &mut MinerReaderState, list: &str, now: DateTime<Utc>) -> (u64, bool) {
         if st.snap.is_some() && st.list == list {
             return (st.rev, false);
         }
@@ -878,14 +882,45 @@ impl MinerReader {
         cancel: CancellationToken,
     ) -> Option<MinerSnapshot> {
         let (rev, _) = self.install_list(list, now);
-        let (targets, errs) = parse_targets(list);
+        self.read_installed(list.to_owned(), rev, cancel).await
+    }
+
+    /// Go `readMiners` with Go's `syncMinerList`: the saved list is read and installed
+    /// under the state lock, so a Settings save cannot land between the two and be
+    /// replaced by the older list just read (`app_miners.go:76-91`). `get_list` runs
+    /// under that lock and must not call back into this reader.
+    pub async fn read_once_with(
+        &self,
+        get_list: &(dyn Fn() -> String + Send + Sync),
+        now: DateTime<Utc>,
+        cancel: CancellationToken,
+    ) -> Option<MinerSnapshot> {
+        let (list, rev) = {
+            let mut st = self.state.lock().unwrap();
+            let list = get_list();
+            let (rev, _) = Self::install_locked(&mut st, &list, now);
+            (list, rev)
+        };
+        self.read_installed(list, rev, cancel).await
+    }
+
+    async fn read_installed(
+        &self,
+        list: String,
+        rev: u64,
+        cancel: CancellationToken,
+    ) -> Option<MinerSnapshot> {
+        let (targets, errs) = parse_targets(&list);
         if targets.is_empty() {
             return self.snapshot();
         }
-        let mut snap = self.probe.read_all(&targets, cancel).await;
+        let mut snap = self.probe.read_all(&targets, cancel.clone()).await;
         snap.errors = errs;
         let mut st = self.state.lock().unwrap();
-        if st.rev == rev {
+        // A read stopped by a cancel learned nothing: its rows only say it was cut
+        // off, so the last completed snapshot stays. A device deadline that ran out on
+        // its own is a real `timed out` and is kept.
+        if st.rev == rev && !cancel.is_cancelled() {
             st.snap = Some(snap);
         }
         st.snap.clone()
@@ -901,8 +936,9 @@ impl MinerReader {
         let reader = Arc::clone(self);
         tokio::spawn(async move {
             loop {
-                let list = get_list();
-                let _ = reader.read_once(&list, Utc::now(), cancel.clone()).await;
+                let _ = reader
+                    .read_once_with(get_list.as_ref(), Utc::now(), cancel.clone())
+                    .await;
                 tokio::select! {
                     _ = cancel.cancelled() => return,
                     _ = tokio::time::sleep(interval) => {}

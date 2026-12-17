@@ -276,6 +276,7 @@ async fn an_https_heartbeat_opens_a_tls_connection() {
 async fn a_cancelled_heartbeat_stops_reading_a_stalled_body() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
+    let (body_started_tx, body_started_rx) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(async move {
         let (mut sock, _) = listener.accept().await.unwrap();
         let mut buf = vec![0u8; 65536];
@@ -283,6 +284,7 @@ async fn a_cancelled_heartbeat_stops_reading_a_stalled_body() {
         // Read the request head and its JSON body (the body has no blank line).
         while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
             let n = sock.read(&mut buf).await.unwrap();
+            assert!(n > 0, "client closed before sending headers");
             seen.extend_from_slice(&buf[..n]);
         }
         sock.write_all(
@@ -290,6 +292,7 @@ async fn a_cancelled_heartbeat_stops_reading_a_stalled_body() {
         )
         .await
         .unwrap();
+        let _ = body_started_tx.send(());
         // Stall with the body unfinished.
         tokio::time::sleep(Duration::from_secs(60)).await;
         drop(sock);
@@ -299,8 +302,11 @@ async fn a_cancelled_heartbeat_stops_reading_a_stalled_body() {
     let url = format!("http://127.0.0.1:{port}");
     let cancel = CancellationToken::new();
     let canceller = cancel.clone();
+    // Cancel only once the headers and the first body byte were sent, so the client is
+    // reading the body, not still waiting for the headers.
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        let _ = body_started_rx.await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
         canceller.cancel();
     });
     let started = Instant::now();
@@ -663,5 +669,576 @@ async fn the_switch_reports_the_config_as_it_is_after_the_firewall_read() {
     assert!(
         !state.on,
         "the switch reported on after another process turned it off"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Round 2: shared keychain entries, lock order, async waits
+
+/// The keychain slots are shared by every data folder of the OS account. A first join
+/// in this folder must neither overwrite the alternate slot nor delete the primary one:
+/// either may hold another folder's only credential. The credential goes to this
+/// folder's own fallback file and is read back from there.
+#[test]
+fn a_publication_never_changes_a_shared_keychain_entry() {
+    use cashpilot_desktop_app::Keychain;
+    use cashpilot_desktop_runtime::keychain::{
+        ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT, KEYRING_SERVICE, Secret,
+    };
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(true);
+    kc.set(
+        KEYRING_SERVICE,
+        ACCOUNT_PAIRING,
+        &Secret::new("folder-b".to_owned()),
+    )
+    .unwrap();
+    kc.set(
+        KEYRING_SERVICE,
+        ACCOUNT_PAIRING_ALT,
+        &Secret::new("folder-c".to_owned()),
+    )
+    .unwrap();
+    let store = PairingStore::new(dir.path(), &kc);
+    let p = store
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    assert!(p.alternate);
+    assert!(dir.path().join(FALLBACK_PAIRING_ALT).exists());
+    let (_, got) = store.read_pairing_credential(true).unwrap();
+    assert_eq!(got.worker, "wk-1");
+    // A Leave retires this folder's slot.
+    store
+        .publish_pairing(&p.revision, "", false, cred(""))
+        .unwrap();
+    assert_eq!(
+        kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING).unwrap().expose(),
+        "folder-b"
+    );
+    assert_eq!(
+        kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT)
+            .unwrap()
+            .expose(),
+        "folder-c"
+    );
+}
+
+/// Every pairing transaction holds this folder's config lock (after the pairing lock,
+/// Go's order). The desktop app publishes while it holds the config lock alone, so a
+/// transaction here that skipped it could accept the same predecessor.
+#[test]
+fn pairing_transactions_wait_for_the_config_lock() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let p = PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let lock_path = dir.path().join(CONFIG_LOCK_FILE);
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    lock.lock().unwrap();
+    let before = file_lock::contested::count(&lock_path);
+    let (path, kc2, rev) = (
+        dir.path().to_path_buf(),
+        Arc::clone(&kc),
+        p.revision.clone(),
+    );
+    let writer = std::thread::spawn(move || {
+        PairingStore::new(&path, kc2.as_ref()).update_pairing(&rev, |p| {
+            p.suspended = true;
+            Ok(())
+        })
+    });
+    let waited = Instant::now();
+    while file_lock::contested::count(&lock_path) == before {
+        assert!(
+            waited.elapsed() < Duration::from_secs(5),
+            "the pairing update never asked for config.json.lock"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let store = PairingStore::new(dir.path(), kc.as_ref());
+    assert!(
+        !store.read_pairing().unwrap().unwrap().suspended,
+        "pairing.json changed while config.json.lock was held"
+    );
+    lock.unlock().unwrap();
+    writer.join().unwrap().unwrap();
+    assert!(store.read_pairing().unwrap().unwrap().suspended);
+}
+
+/// A pairing lock held across an `.await` on the same current-thread runtime: an
+/// async credential read must wait on the async timer, or the holder never resumes to
+/// let go and the read fails after the 10 s limit.
+#[test]
+fn an_async_credential_read_does_not_block_the_executor() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let path = dir.path().to_path_buf();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let got = rt.block_on(async {
+            let cancel = CancellationToken::new();
+            let lock_path = path.join("pairing.json.lock");
+            let holder = async {
+                let f = file_lock::acquire(&lock_path, file_lock::LOCK_WAIT, &cancel)
+                    .await
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let _ = f.unlock();
+            };
+            let store = PairingStore::new(&path, kc.as_ref());
+            let reader = async {
+                tokio::task::yield_now().await;
+                store.read_pairing_credential_async(false, &cancel).await
+            };
+            tokio::join!(holder, reader).1.map(|(_, c)| c.worker)
+        });
+        let _ = tx.send(got);
+    });
+    let got = rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the read never finished");
+    assert_eq!(got, Ok("wk-1".to_owned()), "the read blocked the executor");
+}
+
+/// When the server refuses a revision's key and its suspension cannot be saved, the
+/// running manager sends nothing more for that revision, and saves the suspension
+/// once it can. (A read-only folder makes the save fail.)
+#[cfg(unix)]
+#[tokio::test]
+async fn a_refused_revision_sends_no_more_heartbeats() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let transport = Arc::new(FakeUpstreamTransport::failing(TransportError::Status {
+        code: 401,
+        body: String::new(),
+        is_json: false,
+    }));
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport.clone());
+    // Warm the client identity and lock files while the folder is writable.
+    let _ = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None);
+    std::fs::write(dir.path().join("heartbeat.lock"), b"").unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(dir.path().join("probe"), b"").is_ok() {
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!("skipped: this user can write a read-only folder");
+        return;
+    }
+    let cancel = CancellationToken::new();
+    assert!(!mgr.send_once(SERVER, cancel.clone()).await);
+    assert_eq!(transport.sent_payloads().len(), 1);
+    assert!(!mgr.send_once(SERVER, cancel.clone()).await);
+    let sent_while_refused = transport.sent_payloads().len();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(sent_while_refused, 1, "the refused key was sent again");
+    // Writable again: the next turn saves the suspension and still sends nothing.
+    assert!(!mgr.send_once(SERVER, cancel).await);
+    assert_eq!(transport.sent_payloads().len(), 1);
+    let p = PairingStore::new(dir.path(), kc.as_ref())
+        .read_pairing()
+        .unwrap()
+        .unwrap();
+    assert!(p.suspended);
+}
+
+/// A transport whose heartbeats take a while to finish once cancelled, and that counts
+/// how many run at once.
+#[derive(Default)]
+struct SlowToStop {
+    active: AtomicUsize,
+    most: AtomicUsize,
+    entered: tokio::sync::Notify,
+}
+
+impl UpstreamTransport for SlowToStop {
+    fn send_heartbeat<'a>(
+        &'a self,
+        _server_url: &'a str,
+        _token: &'a str,
+        _payload: &'a HeartbeatPayload,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>> {
+        Box::pin(async move {
+            let now = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most.fetch_max(now, Ordering::SeqCst);
+            self.entered.notify_one();
+            cancel.cancelled().await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            Err(TransportError::Cancelled)
+        })
+    }
+}
+
+/// A stop that is itself cancelled while it waits for the loop keeps the loop's handle.
+/// The next start waits for that loop to exit, so two heartbeats never run at once.
+#[tokio::test]
+async fn a_cancelled_stop_keeps_the_loop_until_it_exits() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let transport = Arc::new(SlowToStop::default());
+    let mgr = Arc::new(DesktopUpstreamManager::new(
+        dir.path(),
+        "my-pc",
+        kc,
+        transport.clone(),
+    ));
+    mgr.start_upstream(Some(Duration::from_millis(20))).await;
+    transport.entered.notified().await;
+    // The stop is dropped while the loop finishes its cancelled heartbeat.
+    let _ = tokio::time::timeout(Duration::from_millis(20), mgr.stop_upstream()).await;
+    mgr.start_upstream(Some(Duration::from_millis(20))).await;
+    transport.entered.notified().await;
+    mgr.stop_upstream().await;
+    assert_eq!(
+        transport.most.load(Ordering::SeqCst),
+        1,
+        "a new loop sent while the old one was still stopping"
+    );
+}
+
+/// The heartbeat turn is a lock file another heartbeat may hold across its reply.
+/// From an async caller on a current-thread runtime the wait for it must use the async
+/// timer, or the holder never finishes and the turn is never taken.
+#[test]
+fn the_heartbeat_turn_waits_without_blocking_the_executor() {
+    let dir = TempDir::new().unwrap();
+    let lock_path = dir.path().join("heartbeat.lock");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let got = rt.block_on(async {
+            let cancel = CancellationToken::new();
+            let holder = async {
+                let turn = cashpilot_desktop_fleet::acquire_heartbeat_turn_async(
+                    &lock_path,
+                    Duration::from_secs(1),
+                    &cancel,
+                )
+                .await;
+                assert!(turn.acquired());
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                drop(turn);
+            };
+            let waiter = async {
+                tokio::task::yield_now().await;
+                let mut payload = HeartbeatPayload::default();
+                cashpilot_desktop_fleet::apply_live_units_async(
+                    &lock_path,
+                    Duration::from_secs(2),
+                    &cancel,
+                    &mut payload,
+                    || Ok(Vec::new()),
+                    || Ok(Vec::new()),
+                )
+                .await
+                .acquired()
+            };
+            tokio::join!(holder, waiter).1
+        });
+        let _ = tx.send(got);
+    });
+    let got = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the wait never finished");
+    assert!(
+        got,
+        "the waiting heartbeat blocked the thread the holder needed"
+    );
+}
+
+/// Two data folders creating the shared fleet key at the same time end with one key:
+/// the read, the mint and the write run under the account-wide keychain lock.
+#[test]
+fn the_fleet_key_is_created_once_under_the_account_lock() {
+    use cashpilot_desktop_app::Keychain;
+    use cashpilot_desktop_runtime::keychain::{ACCOUNT_FLEET_KEY, KEYRING_SERVICE, Secret};
+    let account = TempDir::new().unwrap();
+    let lock_path = account.path().join("keychain.lock");
+    let kc = Arc::new(FakeKeychain::new(true));
+    kc.set_account_lock_path(Some(lock_path.clone()));
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    held.lock().unwrap();
+    let before = file_lock::contested::count(&lock_path);
+    let folder = TempDir::new().unwrap();
+    let (path, kc2) = (folder.path().to_path_buf(), Arc::clone(&kc));
+    let creator = std::thread::spawn(move || {
+        cashpilot_desktop_fleet::ensure_fleet_api_key(&path, kc2.as_ref())
+            .map(|k| k.expose().to_owned())
+    });
+    let waited = Instant::now();
+    while file_lock::contested::count(&lock_path) == before {
+        assert!(
+            waited.elapsed() < Duration::from_secs(5),
+            "the key creation never asked for the account lock"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The other folder writes its key while it holds the lock.
+    kc.set(
+        KEYRING_SERVICE,
+        ACCOUNT_FLEET_KEY,
+        &Secret::new("other-folders-key".to_owned()),
+    )
+    .unwrap();
+    held.unlock().unwrap();
+    assert_eq!(creator.join().unwrap().unwrap(), "other-folders-key");
+}
+
+/// The worker key and listener the caller passed belong to the pairing read before
+/// the firewall read. A Leave during that read must not leave the old listener shown.
+struct LeavesDuringRead(PathBuf);
+
+impl Firewall for LeavesDuringRead {
+    fn rule_needed(&self) -> bool {
+        true
+    }
+    fn read_rule<'a>(
+        &'a self,
+        _id: &'a str,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<FirewallRuleState, FirewallError>> {
+        Box::pin(async move {
+            let cfg = DesktopConfig {
+                mode: "lead".to_owned(),
+                ..DesktopConfig::default()
+            };
+            std::fs::write(self.0.join(CONFIG_FILE), serde_json::to_vec(&cfg).unwrap()).unwrap();
+            std::fs::write(
+                self.0.join("pairing.json"),
+                br#"{"revision":"after-leave","removeFirewall":true}"#,
+            )
+            .unwrap();
+            Ok(FirewallRuleState {
+                found: true,
+                program: "/app/cp".to_owned(),
+                enabled: true,
+                ..FirewallRuleState::default()
+            })
+        })
+    }
+    fn ensure_rule<'a>(
+        &'a self,
+        _spec: &'a FirewallRuleSpec,
+        _guard: Option<&'a FirewallRuleGuard>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn remove_rule<'a>(
+        &'a self,
+        _id: &'a str,
+        _guard: Option<&'a FirewallRuleGuard>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn the_switch_shows_no_listener_after_a_leave_during_the_firewall_read() {
+    let dir = TempDir::new().unwrap();
+    write_follower(dir.path(), false);
+    std::fs::write(
+        dir.path().join("pairing.json"),
+        br#"{"revision":"joined","serverUrl":"https://hub.example:8443","firewallProgram":"/app/cp"}"#,
+    )
+    .unwrap();
+    let fw = LeavesDuringRead(dir.path().to_path_buf());
+    let state = set_server_commands(
+        dir.path(),
+        dir.path(),
+        &fw,
+        "/app/cp",
+        true,
+        true,
+        "http://192.168.1.10:8086",
+        false,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !state.listening,
+        "the old pairing's listener was shown after the Leave"
+    );
+    assert!(state.url.is_empty());
+}
+
+/// A probe that returns a synthetic failure when it is cancelled.
+struct CancelAware;
+
+impl MinerProbe for CancelAware {
+    fn read_all<'a>(
+        &'a self,
+        targets: &'a [MinerTarget],
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, MinerSnapshot> {
+        Box::pin(async move {
+            let mut snap = MinerSnapshot::default();
+            snap.devices = targets
+                .iter()
+                .map(|t| cashpilot_desktop_fleet::MinerDevice {
+                    target: t.url.clone(),
+                    protocol: t.protocol.clone(),
+                    ok: !cancel.is_cancelled(),
+                    error: if cancel.is_cancelled() {
+                        Some("timed out".to_owned())
+                    } else {
+                        None
+                    },
+                    ..Default::default()
+                })
+                .collect();
+            snap
+        })
+    }
+}
+
+/// A read cut off by a cancel learned nothing, so the last completed snapshot stays.
+#[tokio::test]
+async fn a_cancelled_miner_read_keeps_the_last_snapshot() {
+    let reader = MinerReader::new(Arc::new(CancelAware));
+    let list = "axeos://192.168.1.50";
+    let good = reader
+        .read_once(list, chrono::Utc::now(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(good.devices[0].ok);
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let after = reader
+        .read_once(list, chrono::Utc::now(), cancel)
+        .await
+        .unwrap();
+    assert!(
+        after.devices[0].ok,
+        "the cancelled read replaced the last snapshot"
+    );
+    assert!(reader.snapshot().unwrap().devices[0].ok);
+}
+
+/// Go `syncMinerList` reads the saved list and installs it under one lock
+/// (`app_miners.go:76-91`). A Settings save that lands right after the reader read the
+/// list must not be replaced by the older list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_settings_save_during_the_list_read_stays_installed() {
+    let reader = Arc::new(MinerReader::new(Arc::new(CancelAware)));
+    let old = "axeos://192.168.1.50";
+    let new = "axeos://192.168.1.60";
+    let saver = Arc::clone(&reader);
+    let save = Arc::new(Mutex::new(None));
+    let save_slot = Arc::clone(&save);
+    let get_list = move || {
+        // Settings saves the new list while the reader holds the old one.
+        let saver = Arc::clone(&saver);
+        *save_slot.lock().unwrap() = Some(std::thread::spawn(move || {
+            saver.sync_list(new, chrono::Utc::now());
+        }));
+        std::thread::sleep(Duration::from_millis(200));
+        old.to_owned()
+    };
+    let _ = reader
+        .read_once_with(&get_list, chrono::Utc::now(), CancellationToken::new())
+        .await;
+    let handle = save.lock().unwrap().take().unwrap();
+    handle.join().unwrap();
+    // The saved list is the installed one: saving it again changes nothing.
+    let (_, changed) = reader.sync_list(new, chrono::Utc::now());
+    assert!(!changed, "the older list replaced the one Settings saved");
+}
+
+/// Go turns the hub off before it publishes (`mode.go:247-253`). Here the hub stays on
+/// until the new pairing is durable: a join whose publication loses a revision race
+/// leaves the workers and phones that use this hub served.
+#[tokio::test]
+async fn a_join_that_cannot_publish_leaves_the_hub_on() {
+    use cashpilot_desktop_app::JoinRequest;
+    use cashpilot_desktop_runtime::config::Pairing;
+    let dir = TempDir::new().unwrap();
+    let cfg = DesktopConfig {
+        mode: "lead".to_owned(),
+        fleet_server_enabled: true,
+        ..DesktopConfig::default()
+    };
+    std::fs::write(
+        dir.path().join(CONFIG_FILE),
+        serde_json::to_vec(&cfg).unwrap(),
+    )
+    .unwrap();
+    let kc = FakeKeychain::new(true);
+    let transport = FakeUpstreamTransport::default();
+    let req = JoinRequest::new(SERVER, "enrol-key");
+    // The caller read a pairing that is no longer the current one.
+    let stale = Pairing {
+        revision: "gone".to_owned(),
+        ..Pairing::default()
+    };
+    let got = cashpilot_desktop_fleet::enrol_pairing(
+        dir.path(),
+        Vec::new(),
+        &kc,
+        &transport,
+        &req,
+        &stale,
+        None,
+        "my-pc",
+        "cid-1",
+        CancellationToken::new(),
+    )
+    .await;
+    assert!(got.is_err(), "the stale join was published: {got:?}");
+    let after: DesktopConfig =
+        serde_json::from_slice(&std::fs::read(dir.path().join(CONFIG_FILE)).unwrap()).unwrap();
+    assert!(
+        after.fleet_server_enabled,
+        "the hub went off for a join that never took effect"
+    );
+}
+
+/// The kind of a failed request comes from its causes, never from its own text, which
+/// carries the request URL: a refused connection to an address whose path says "dns"
+/// and "certificate" is still unreachable.
+#[tokio::test]
+async fn a_word_in_the_address_does_not_change_the_failure_kind() {
+    let transport = HttpUpstreamTransport::new();
+    let got = transport
+        .send_heartbeat(
+            "http://127.0.0.1:1/dns-tls-certificate",
+            "tok",
+            &HeartbeatPayload::default(),
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(
+        matches!(got, Err(TransportError::Unreachable(_))),
+        "{got:?}"
     );
 }

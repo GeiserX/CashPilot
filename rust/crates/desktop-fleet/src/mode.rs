@@ -215,7 +215,10 @@ pub async fn join_cashpilot(
     cancel: CancellationToken,
 ) -> Result<JoinResult, String> {
     let pairing_store = PairingStore::new(app_dir, keychain);
-    let (current, current_cred, superseded) = match pairing_store.read_pairing_credential(false) {
+    let (current, current_cred, superseded) = match pairing_store
+        .read_pairing_credential_async(false, &cancel)
+        .await
+    {
         Ok((p, c)) => (p, c, false),
         Err(PairingStoreError::Superseded(p)) => (
             p,
@@ -336,7 +339,7 @@ pub async fn enrol_pairing(
     };
 
     let resp = match transport
-        .send_heartbeat(&target.url, &target.key, &payload, cancel)
+        .send_heartbeat(&target.url, &target.key, &payload, cancel.clone())
         .await
     {
         Ok(r) if r.status.trim().is_empty() && r.worker_id == 0 => {
@@ -355,11 +358,8 @@ pub async fn enrol_pairing(
     };
 
     let cfg = load_config(app_dir)?;
-    out.hub_was_on = cfg.fleet_server_enabled;
-    if out.hub_was_on && (!current.revision.is_empty() || cfg.mode != MODE_FOLLOWER) {
-        out.hub_devices = hub_devices;
-        let _ = update_config(app_dir, |c| c.fleet_server_enabled = false)?;
-    }
+    let hub_was_on = cfg.fleet_server_enabled;
+    let turn_hub_off = hub_was_on && (!current.revision.is_empty() || cfg.mode != MODE_FOLLOWER);
 
     let mut worker_key = worker_override.to_owned();
     if !resp.worker_key.trim().is_empty() {
@@ -371,7 +371,7 @@ pub async fn enrol_pairing(
 
     let pairing_store = PairingStore::new(app_dir, keychain);
     let published = pairing_store
-        .publish_pairing(
+        .publish_pairing_async(
             &current.revision,
             &target.url,
             false,
@@ -380,8 +380,26 @@ pub async fn enrol_pairing(
                 worker: worker_key,
                 enrolment: enrol_key,
             },
+            &cancel,
         )
+        .await
         .map_err(|e| format!("failed to save pairing: {e}"))?;
+
+    // Go turns the hub off before it publishes (`mode.go:247-253`). Here the hub stays
+    // on until the new pairing is durable: a failed credential write or a revision
+    // conflict above returns with the hub as it was, so workers and phones keep their
+    // heartbeat service. Once published, the switch goes off. If that write fails, the
+    // join stands and the result says so, with the hub's devices listed.
+    if turn_hub_off {
+        out.hub_was_on = true;
+        out.hub_devices = hub_devices;
+        if let Err(err) = update_config(app_dir, |c| c.fleet_server_enabled = false) {
+            out.message =
+                format!("Joined, but could not turn off accepting workers on this computer: {err}");
+        }
+    } else {
+        out.hub_was_on = hub_was_on;
+    }
 
     let final_cfg = load_config(app_dir)?;
     out.ok = true;
@@ -403,7 +421,10 @@ pub async fn switch_to_lead(
     cancel: CancellationToken,
 ) -> Result<LeaveResult, String> {
     let pairing_store = PairingStore::new(app_dir, keychain);
-    let (current, superseded) = match pairing_store.read_pairing_credential(false) {
+    let (current, superseded) = match pairing_store
+        .read_pairing_credential_async(false, &cancel)
+        .await
+    {
         Ok((p, _)) => (p, false),
         Err(PairingStoreError::Superseded(p)) => (p, true),
         Err(PairingStoreError::CredentialUnavailable) => {
@@ -433,7 +454,7 @@ pub async fn switch_to_lead(
         }
     } else {
         pairing_store
-            .publish_pairing(
+            .publish_pairing_async(
                 &current.revision,
                 "",
                 firewall.rule_needed(),
@@ -442,7 +463,9 @@ pub async fn switch_to_lead(
                     worker: String::new(),
                     enrolment: String::new(),
                 },
+                &cancel,
             )
+            .await
             .map_err(|e| e.to_string())?;
     }
 

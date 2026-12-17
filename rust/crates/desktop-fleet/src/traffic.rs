@@ -149,6 +149,43 @@ pub fn acquire_heartbeat_turn(lock_path: &Path, wait: Duration) -> HeartbeatSend
     }
 }
 
+/// [`acquire_heartbeat_turn`] for a caller on a Tokio runtime: the retries wait on the
+/// async timer, so a heartbeat that holds the turn while it awaits its reply on the same
+/// thread can still finish and let go. A cancel stops the wait and returns no turn.
+pub async fn acquire_heartbeat_turn_async(
+    lock_path: &Path,
+    wait: Duration,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> HeartbeatSendTurn {
+    if let Some(parent) = lock_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let Ok(file) = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(lock_path)
+    else {
+        return HeartbeatSendTurn { file: None };
+    };
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        if cancel.is_cancelled() {
+            return HeartbeatSendTurn { file: None };
+        }
+        if file.try_lock().is_ok() {
+            return HeartbeatSendTurn { file: Some(file) };
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return HeartbeatSendTurn { file: None };
+        }
+        tokio::select! {
+            _ = cancel.cancelled() => return HeartbeatSendTurn { file: None },
+            _ = tokio::time::sleep(Duration::from_millis(25)) => {}
+        }
+    }
+}
+
 /// A live reading taken only once the heartbeat turn is held (the `list` and `proxied`
 /// functions Go `withLiveUnits` takes).
 pub struct LiveReading<T>(Arc<dyn Fn() -> Result<Vec<T>, String> + Send + Sync>);
@@ -192,6 +229,33 @@ pub fn apply_live_units(
     if !turn.acquired() {
         return turn;
     }
+    fill_live_units(payload, list, proxied);
+    turn
+}
+
+/// [`apply_live_units`] with the turn taken by [`acquire_heartbeat_turn_async`].
+pub async fn apply_live_units_async(
+    lock_path: &Path,
+    wait: Duration,
+    cancel: &tokio_util::sync::CancellationToken,
+    payload: &mut HeartbeatPayload,
+    list: impl FnOnce() -> Result<Vec<ContainerInfo>, String>,
+    proxied: impl FnOnce() -> Result<Vec<ProxiedCopyInfo>, String>,
+) -> HeartbeatSendTurn {
+    payload.system_info.containers_listed = Some(false);
+    let turn = acquire_heartbeat_turn_async(lock_path, wait, cancel).await;
+    if !turn.acquired() {
+        return turn;
+    }
+    fill_live_units(payload, list, proxied);
+    turn
+}
+
+fn fill_live_units(
+    payload: &mut HeartbeatPayload,
+    list: impl FnOnce() -> Result<Vec<ContainerInfo>, String>,
+    proxied: impl FnOnce() -> Result<Vec<ProxiedCopyInfo>, String>,
+) {
     if let Ok(infos) = list() {
         payload.containers = heartbeat_containers(&infos);
         payload.system_info.containers_listed = Some(true);
@@ -201,5 +265,4 @@ pub fn apply_live_units(
     } else {
         payload.system_info.proxied = None;
     }
-    turn
 }

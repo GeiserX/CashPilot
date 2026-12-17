@@ -321,6 +321,36 @@ async fn n1_probe_reads_an_endless_health_reply_only_to_its_cap() {
     );
 }
 
+/// N-1: Go's decoder returns once the first JSON value is complete. A reply that sends
+/// the identity and then neither sends more nor ends answers at once, not after the
+/// probe's 2 s limit.
+#[tokio::test]
+async fn n1_probe_answers_once_the_value_is_complete_without_eof() {
+    let id = worker_api_identity("wk-1");
+    let listener = TcpListener::bind((lan_ip(), 0)).await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        read_request(&mut sock).await;
+        let head =
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4000\r\n\r\n";
+        let _ = sock.write_all(head.as_bytes()).await;
+        let _ = sock
+            .write_all(format!(r#"{{"id":"{id}"}}"#).as_bytes())
+            .await;
+        // Stall with the declared body unfinished.
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    });
+    let started = Instant::now();
+    assert!(other_process_serves(addr, "wk-1").await);
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "the probe waited for the body to end: {:?}",
+        started.elapsed()
+    );
+    server.abort();
+}
+
 /// N-1: an identity that only ends past byte 4096 is not read (go_r4_limits.json
 /// `id_first_4097`), and Go decodes the reply whatever its status (worker_api.go:305-316).
 #[tokio::test]

@@ -11,22 +11,33 @@
 //! - `UpdatePairing(revision, f)` rejects stale revisions with [`PairingStoreError::Changed`]
 //!   and revokes the credential if persisting a suspension fails.
 //! - Retires `server-commands-firewall.json` (writing `{}` before deletion) on first publish.
+//!
+//! Two rules go beyond Go, to fail closed:
+//! - The OS keychain entries are shared by every data folder of one OS account, and this
+//!   store cannot prove which folder wrote an entry. So it never writes, replaces or
+//!   deletes a shared keychain entry. A credential it publishes goes to this folder's own
+//!   fallback file, and cleanup removes only this folder's files. A shared entry is still
+//!   read, and used only when its revision is this pairing's.
+//! - Every transaction holds `pairing.json.lock` and then this folder's
+//!   `config.json.lock` (Go's order). The desktop app publishes while it holds the
+//!   config lock, so holding it here too keeps the two writers from both accepting the
+//!   same predecessor. Async callers take both locks on the async timer.
 
 use base64::Engine;
-use cashpilot_desktop_app::{Keychain, KeychainBackendAdapter};
+use cashpilot_desktop_app::{BoxFuture, Keychain};
 use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
 };
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
-    FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE, Secret, write_secret,
+    ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
 };
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use tokio_util::sync::CancellationToken;
 
 pub const MODE_LEAD: &str = "lead";
 pub const MODE_FOLLOWER: &str = "follower";
@@ -162,39 +173,68 @@ impl<'a> PairingStore<'a> {
         }
     }
 
+    /// Stage `cred` in `p`'s slot: this folder's own fallback file only. The shared
+    /// keychain entry may hold another data folder's credential, so it is never written
+    /// here (see the module notes).
     fn save_credential(
         &self,
         p: &Pairing,
         cred: &PairingCredential,
     ) -> Result<(), PairingStoreError> {
-        let (account, fallback_name, _fallback) = self.credential_slot(p);
+        let (_account, _fallback_name, fallback) = self.credential_slot(p);
         let raw = serde_json::to_string(cred)
             .map_err(|e| PairingStoreError::Io(format!("encode pairing credential: {e}")))?;
-        let adapter = KeychainBackendAdapter(self.keychain);
-        write_secret(
-            &adapter,
-            &self.app_dir,
-            account,
-            fallback_name,
-            &Secret::new(raw),
-        )
-        .map_err(PairingStoreError::Io)
+        write_private_atomic(&fallback, raw.as_bytes())
+            .map_err(|e| PairingStoreError::Io(format!("write pairing credential: {e}")))
     }
 
-    fn clear_credential(&self, p: &Pairing) {
-        let (account, _fallback_name, fallback) = self.credential_slot(p);
-        let _ = self.keychain.delete(KEYRING_SERVICE, account);
-        let _ = fs::remove_file(&fallback);
+    /// Remove `p`'s credential from this folder's own fallback file. The shared keychain
+    /// entry is left alone: it may be another data folder's.
+    fn clear_credential(&self, p: &Pairing) -> Result<(), PairingStoreError> {
+        let (_account, _fallback_name, fallback) = self.credential_slot(p);
+        match fs::remove_file(&fallback) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(PairingStoreError::Io(format!(
+                "could not remove the pairing key: {e}"
+            ))),
+        }
     }
 
-    /// Go `lockPairing` (`pairing.go:43-50`): wait up to 10 s for `pairing.json.lock`,
-    /// polling, and fail rather than wait forever.
-    fn lock_pairing(&self) -> Result<fs::File, PairingStoreError> {
+    fn lock_paths(&self) -> Result<(PathBuf, PathBuf), PairingStoreError> {
         fs::create_dir_all(&self.app_dir)
             .map_err(|e| PairingStoreError::Io(format!("create app_dir: {e}")))?;
-        let lock_path = self.app_dir.join(format!("{PAIRING_FILE}.lock"));
-        file_lock::acquire_blocking(&lock_path, file_lock::LOCK_WAIT)
-            .map_err(|e| PairingStoreError::Io(format!("could not lock the pairing: {e}")))
+        Ok((
+            self.app_dir.join(format!("{PAIRING_FILE}.lock")),
+            self.app_dir.join(CONFIG_LOCK_FILE),
+        ))
+    }
+
+    /// Go `lockPairing` (`pairing.go:43-50`) and then the config lock: wait up to 10 s
+    /// for each, polling, and fail rather than wait forever. For synchronous callers.
+    fn lock_both(&self) -> Result<Locks, PairingStoreError> {
+        let (pairing, config) = self.lock_paths()?;
+        let pairing = file_lock::acquire_blocking(&pairing, file_lock::LOCK_WAIT)
+            .map_err(|e| PairingStoreError::Io(format!("could not lock the pairing: {e}")))?;
+        let config = file_lock::acquire_blocking(&config, file_lock::LOCK_WAIT)
+            .map_err(|e| PairingStoreError::Io(format!("lock config: {e}")))?;
+        Ok(Locks { pairing, config })
+    }
+
+    /// [`Self::lock_both`] on the async timer, for callers on a Tokio runtime: a wait
+    /// never blocks the thread another lock holder needs, and it stops on `cancel`.
+    async fn lock_both_async(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<Locks, PairingStoreError> {
+        let (pairing, config) = self.lock_paths()?;
+        let pairing = file_lock::acquire(&pairing, file_lock::LOCK_WAIT, cancel)
+            .await
+            .map_err(|e| PairingStoreError::Io(format!("could not lock the pairing: {e}")))?;
+        let config = file_lock::acquire(&config, file_lock::LOCK_WAIT, cancel)
+            .await
+            .map_err(|e| PairingStoreError::Io(format!("lock config: {e}")))?;
+        Ok(Locks { pairing, config })
     }
 
     fn write_pairing_atomic(&self, p: &Pairing) -> Result<(), PairingStoreError> {
@@ -209,11 +249,12 @@ impl<'a> PairingStore<'a> {
             .map_err(|e| PairingStoreError::Io(format!("write pairing.json: {e}")))
     }
 
-    fn mark_config(&self, p: &Pairing) -> Result<(String, String, String), PairingStoreError> {
-        let cfg_lock =
-            file_lock::acquire_blocking(&self.app_dir.join(CONFIG_LOCK_FILE), file_lock::LOCK_WAIT)
-                .map_err(|e| PairingStoreError::Io(format!("lock config: {e}")))?;
-
+    /// The caller holds both locks ([`Locks`]).
+    fn mark_config(
+        &self,
+        _locks: &Locks,
+        p: &Pairing,
+    ) -> Result<(String, String, String), PairingStoreError> {
         let res = (|| {
             let mut cfg = load_or_default_config(&self.config_path())?;
             let prev = (
@@ -236,24 +277,17 @@ impl<'a> PairingStore<'a> {
             }
             Ok(prev)
         })();
-
-        let _ = cfg_lock.unlock();
         res
     }
 
-    fn rollback_config_marker(&self, prev: (String, String, String)) {
-        let Ok(cfg_lock) =
-            file_lock::acquire_blocking(&self.app_dir.join(CONFIG_LOCK_FILE), file_lock::LOCK_WAIT)
-        else {
-            return;
-        };
+    /// The caller holds both locks ([`Locks`]).
+    fn rollback_config_marker(&self, _locks: &Locks, prev: (String, String, String)) {
         if let Ok(mut cfg) = load_or_default_config(&self.config_path()) {
             cfg.pairing_revision = prev.0;
             cfg.upstream_url = prev.1;
             cfg.mode = prev.2;
             let _ = save_config(&self.config_path(), &cfg);
         }
-        let _ = cfg_lock.unlock();
     }
 
     fn retire_firewall_prompt(&self) -> Result<bool, PairingStoreError> {
@@ -280,9 +314,33 @@ impl<'a> PairingStore<'a> {
         previous_revision: &str,
         server_url: &str,
         remove_firewall: bool,
+        cred: PairingCredential,
+    ) -> Result<Pairing, PairingStoreError> {
+        let locks = self.lock_both()?;
+        self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)
+    }
+
+    /// [`Self::publish_pairing`] with the lock waits on the async timer.
+    pub async fn publish_pairing_async(
+        &self,
+        previous_revision: &str,
+        server_url: &str,
+        remove_firewall: bool,
+        cred: PairingCredential,
+        cancel: &CancellationToken,
+    ) -> Result<Pairing, PairingStoreError> {
+        let locks = self.lock_both_async(cancel).await?;
+        self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)
+    }
+
+    fn publish_locked(
+        &self,
+        locks: &Locks,
+        previous_revision: &str,
+        server_url: &str,
+        remove_firewall: bool,
         mut cred: PairingCredential,
     ) -> Result<Pairing, PairingStoreError> {
-        let lock = self.lock_pairing()?;
         let res = (|| {
             let current = self.read_pairing()?.unwrap_or_default();
             if current.revision != previous_revision {
@@ -306,19 +364,18 @@ impl<'a> PairingStore<'a> {
             if !next.server_url.is_empty() || !cred.enrolment.is_empty() {
                 self.save_credential(&next, &cred)?;
             }
-            let prev_marker = self.mark_config(&next)?;
+            let prev_marker = self.mark_config(locks, &next)?;
             if let Err(err) = self.write_pairing_atomic(&next) {
-                self.rollback_config_marker(prev_marker);
+                self.rollback_config_marker(locks, prev_marker);
                 return Err(err);
             }
             // Go `pairing.go:114-127`: the previous slot is cleared every time (an empty
-            // pairing's slot too), then the pre-revision credentials are retired.
-            self.clear_credential(&current);
+            // pairing's slot too), then the pre-revision credentials are retired. Only
+            // this folder's own files: the shared keychain entries, the legacy accounts
+            // included, carry no proof of which folder wrote them, so they stay.
+            let _ = self.clear_credential(&current);
             if next.server_url.is_empty() && cred.enrolment.is_empty() {
-                self.clear_credential(&next);
-            }
-            for account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
-                let _ = self.keychain.delete(KEYRING_SERVICE, account);
+                let _ = self.clear_credential(&next);
             }
             for name in [
                 ".upstream_worker_key",
@@ -332,7 +389,6 @@ impl<'a> PairingStore<'a> {
             }
             Ok(next)
         })();
-        let _ = lock.unlock();
         res
     }
 
@@ -340,11 +396,32 @@ impl<'a> PairingStore<'a> {
     ///
     /// If `promote` is true and the credential was read from a fallback file while the
     /// pairing is not suspended, promotes it into the OS keychain and removes the fallback.
+    ///
+    /// `promote` is kept for Go's signature, but this store never writes a shared
+    /// keychain entry, so a fallback credential stays in its file (module notes).
     pub fn read_pairing_credential(
         &self,
         promote: bool,
     ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
-        let lock = self.lock_pairing()?;
+        let locks = self.lock_both()?;
+        self.read_credential_locked(&locks, promote)
+    }
+
+    /// [`Self::read_pairing_credential`] with the lock waits on the async timer.
+    pub async fn read_pairing_credential_async(
+        &self,
+        promote: bool,
+        cancel: &CancellationToken,
+    ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        let locks = self.lock_both_async(cancel).await?;
+        self.read_credential_locked(&locks, promote)
+    }
+
+    fn read_credential_locked(
+        &self,
+        _locks: &Locks,
+        _promote: bool,
+    ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
         let res = (|| {
             let Some(p) = self.read_pairing()? else {
                 return Ok((
@@ -383,15 +460,6 @@ impl<'a> PairingStore<'a> {
                     if cred.revision != p.revision {
                         return Err(PairingStoreError::CredentialUnavailable);
                     }
-                    if promote
-                        && !p.suspended
-                        && self
-                            .keychain
-                            .set(KEYRING_SERVICE, account, &Secret::new(raw))
-                            .is_ok()
-                    {
-                        let _ = fs::remove_file(&fallback);
-                    }
                     Ok((p, cred))
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound && p.server_url.is_empty() => {
@@ -407,18 +475,38 @@ impl<'a> PairingStore<'a> {
                 Err(_) => Err(PairingStoreError::CredentialUnavailable),
             }
         })();
-        let _ = lock.unlock();
         res
     }
 
     /// Update only the named revision. If persisting a newly suspended state fails, revokes
-    /// the stored credential so it cannot continue authenticating.
+    /// this folder's copy of the credential so it cannot continue authenticating; a
+    /// failed revocation is reported with the write error.
     pub fn update_pairing(
         &self,
         revision: &str,
         change: impl FnOnce(&mut Pairing) -> Result<(), String>,
     ) -> Result<Pairing, PairingStoreError> {
-        let lock = self.lock_pairing()?;
+        let locks = self.lock_both()?;
+        self.update_locked(&locks, revision, change)
+    }
+
+    /// [`Self::update_pairing`] with the lock waits on the async timer.
+    pub async fn update_pairing_async(
+        &self,
+        revision: &str,
+        cancel: &CancellationToken,
+        change: impl FnOnce(&mut Pairing) -> Result<(), String>,
+    ) -> Result<Pairing, PairingStoreError> {
+        let locks = self.lock_both_async(cancel).await?;
+        self.update_locked(&locks, revision, change)
+    }
+
+    fn update_locked(
+        &self,
+        _locks: &Locks,
+        revision: &str,
+        change: impl FnOnce(&mut Pairing) -> Result<(), String>,
+    ) -> Result<Pairing, PairingStoreError> {
         let res = (|| {
             let current = self.read_pairing()?.ok_or(PairingStoreError::Changed)?;
             if revision.is_empty() || current.revision != revision {
@@ -430,30 +518,42 @@ impl<'a> PairingStore<'a> {
                 return Ok(next);
             }
             if let Err(err) = self.write_pairing_atomic(&next) {
-                if next.suspended && !current.suspended {
-                    self.clear_credential(&current);
+                if next.suspended
+                    && !current.suspended
+                    && let Err(clear) = self.clear_credential(&current)
+                {
+                    return Err(PairingStoreError::Io(format!("{err}; {clear}")));
                 }
                 return Err(err);
             }
             Ok(next)
         })();
-        let _ = lock.unlock();
         res
     }
 
     /// Re-mark `revision` in `config.json` after a superseded read that kept the pairing.
     pub fn keep_pairing(&self, revision: &str) -> Result<(), PairingStoreError> {
-        let lock = self.lock_pairing()?;
-        let res = (|| {
-            let current = self.read_pairing()?.ok_or(PairingStoreError::Changed)?;
-            if revision.is_empty() || current.revision != revision {
-                return Err(PairingStoreError::Changed);
-            }
-            let _ = self.mark_config(&current)?;
-            Ok(())
-        })();
-        let _ = lock.unlock();
-        res
+        let locks = self.lock_both()?;
+        let current = self.read_pairing()?.ok_or(PairingStoreError::Changed)?;
+        if revision.is_empty() || current.revision != revision {
+            return Err(PairingStoreError::Changed);
+        }
+        let _ = self.mark_config(&locks, &current)?;
+        Ok(())
+    }
+}
+
+/// `pairing.json.lock` and then this folder's `config.json.lock`, held for one
+/// transaction and released (config first) when dropped.
+struct Locks {
+    pairing: fs::File,
+    config: fs::File,
+}
+
+impl Drop for Locks {
+    fn drop(&mut self) {
+        let _ = self.config.unlock();
+        let _ = self.pairing.unlock();
     }
 }
 
@@ -483,14 +583,20 @@ fn random_revision() -> Result<String, PairingStoreError> {
 /// Go `PublishPairing("", "", true, config.PairingCredential{})` for the firewall
 /// removal revision (`worker_api_firewall.go:267`, `:328`).
 impl cashpilot_desktop_firewall::RemovalPublisher for PairingStore<'_> {
-    fn publish_removal(&self) -> Result<(), String> {
-        let empty = PairingCredential {
-            revision: String::new(),
-            worker: String::new(),
-            enrolment: String::new(),
-        };
-        self.publish_pairing("", "", true, empty)
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+    fn publish_removal<'a>(
+        &'a self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let empty = PairingCredential {
+                revision: String::new(),
+                worker: String::new(),
+                enrolment: String::new(),
+            };
+            self.publish_pairing_async("", "", true, empty, &cancel)
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
     }
 }

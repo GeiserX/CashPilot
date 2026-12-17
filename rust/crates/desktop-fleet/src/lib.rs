@@ -108,8 +108,9 @@ pub use store_fleet::{
     upsert_fleet_heartbeat, upsert_pending_device_link,
 };
 pub use traffic::{
-    HeartbeatSendTurn, LiveReading, ProxiedCopyInfo, acquire_heartbeat_turn, apply_live_units,
-    heartbeat_containers, heartbeat_proxied, short_container_id,
+    HeartbeatSendTurn, LiveReading, ProxiedCopyInfo, acquire_heartbeat_turn,
+    acquire_heartbeat_turn_async, apply_live_units, apply_live_units_async, heartbeat_containers,
+    heartbeat_proxied, short_container_id,
 };
 pub use upstream::{
     DEFAULT_CONFIG_SYNC_INTERVAL, DEFAULT_UPSTREAM_INTERVAL_MINUTES, DesktopUpstreamManager,
@@ -172,19 +173,30 @@ pub async fn set_server_commands(
     let cfg = cfg_res?;
 
     let fw = ServerCommandsFirewall::new(app_dir, firewall, program_path);
-    let pairing = fs::read_to_string(app_dir.join("pairing.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let read_pairing = || -> cashpilot_desktop_runtime::config::Pairing {
+        fs::read_to_string(app_dir.join("pairing.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    };
+    let pairing = read_pairing();
     let fw_status = fw.status_for(&pairing, cancel).await;
     // Go serverCommandsState reads the config again: another change may have landed
     // while the firewall was read.
     let cfg = read_config(app_dir).unwrap_or(cfg);
+    // The worker key and listener the caller passed belong to the pairing read before
+    // the firewall read. After a Leave or a new pairing in between, they are not this
+    // pairing's, so no listener is reported until the next read of the state.
+    let same_pairing = cfg.mode == MODE_FOLLOWER && read_pairing().revision == pairing.revision;
     let on = !cfg.server_commands_off;
     let server_url = cfg.upstream_url.trim().trim_end_matches('/');
     let fw_needed = firewall.rule_needed();
     let fw_ready = fw_status.as_str() == "ready";
-    let listening = on && has_worker_key && (!fw_needed || fw_ready) && !listening_url.is_empty();
+    let listening = same_pairing
+        && on
+        && has_worker_key
+        && (!fw_needed || fw_ready)
+        && !listening_url.is_empty();
 
     Ok(ServerCommandsState {
         server: server_host(server_url),

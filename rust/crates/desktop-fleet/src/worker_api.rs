@@ -1003,11 +1003,32 @@ pub async fn other_process_serves(addr: SocketAddr, expected_worker_key: &str) -
     let Ok(mut resp) = client.get(&url).send().await else {
         return false;
     };
-    // Go decodes whatever came back, whatever the status (worker_api.go:305-316).
-    let Ok(body) = crate::protocol::read_at_most(&mut resp, HEALTH_PROBE_MAX_BODY).await else {
-        return false;
-    };
+    // Go decodes whatever came back, whatever the status (worker_api.go:305-316). Go's
+    // decoder returns as soon as the first JSON value is complete, without waiting for
+    // the end of the body; a value still incomplete at the cap fails.
+    let mut body = Vec::new();
+    while body.len() < HEALTH_PROBE_MAX_BODY {
+        if first_json_value_complete(&body) {
+            break;
+        }
+        let Ok(Some(chunk)) = resp.chunk().await else {
+            break;
+        };
+        let room = HEALTH_PROBE_MAX_BODY - body.len();
+        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    }
     health_body_matches(&body, &expected)
+}
+
+/// Whether `body` starts with one complete JSON value (anything may follow it).
+fn first_json_value_complete(body: &[u8]) -> bool {
+    let text = String::from_utf8_lossy(body);
+    let mut values = serde_json::Deserializer::from_str(&text).into_iter::<serde::de::IgnoredAny>();
+    match values.next() {
+        Some(Ok(_)) => true,
+        Some(Err(e)) => !e.is_eof(),
+        None => false,
+    }
 }
 
 /// Go's check of an `/api/health` reply in `otherProcessServes` (worker_api.go:309-316):
@@ -1130,6 +1151,10 @@ struct ActiveBinding {
 pub struct WorkerApiListener {
     port: u16,
     bindings: Vec<ActiveBinding>,
+    /// Accept loops told to stop whose sockets may still be open. A handle leaves only
+    /// once its loop has returned, so a cancelled `shutdown` or sync leaves it here
+    /// for the next one to wait on.
+    closing: Vec<tokio::task::JoinHandle<()>>,
     elsewhere: Vec<IpAddr>,
     problem: String,
     bind: Arc<WorkerApiBindFn>,
@@ -1140,6 +1165,7 @@ impl WorkerApiListener {
         Self {
             port,
             bindings: Vec::new(),
+            closing: Vec::new(),
             elsewhere: Vec::new(),
             problem: String::new(),
             bind: Arc::new(bind_tcp),
@@ -1199,6 +1225,7 @@ impl WorkerApiListener {
         for b in self.bindings.drain(..) {
             b.cancel.cancel();
         }
+        self.closing.clear();
     }
 
     /// Go `syncWorkerAPI` on this machine's private and Tailscale addresses.
@@ -1214,7 +1241,9 @@ impl WorkerApiListener {
         addrs: &[IpAddr],
         state: Arc<WorkerApiState>,
     ) {
-        let read = ctx.store.read_pairing_credential(false);
+        // The pairing lock waits on the async timer, so a holder on this thread can finish.
+        let never = CancellationToken::new();
+        let read = ctx.store.read_pairing_credential_async(false, &never).await;
         let (p, wanted) = match read {
             Ok((p, key)) => {
                 let wanted = (ctx.wanted)()
@@ -1261,19 +1290,22 @@ impl WorkerApiListener {
             let bind = Arc::clone(&self.bind);
             let mut bound = None;
             let mut changed = false;
-            let res = ctx.store.update_pairing(&p.revision, |current| {
-                if *current != p || !(ctx.wanted)() {
-                    changed = true;
-                    return Err(String::new());
-                }
-                match bind(sock) {
-                    Ok(l) => {
-                        bound = Some(l);
-                        Ok(())
+            let res = ctx
+                .store
+                .update_pairing_async(&p.revision, &never, |current| {
+                    if *current != p || !(ctx.wanted)() {
+                        changed = true;
+                        return Err(String::new());
                     }
-                    Err(e) => Err(go_listen_error(sock, &e)),
-                }
-            });
+                    match bind(sock) {
+                        Ok(l) => {
+                            bound = Some(l);
+                            Ok(())
+                        }
+                        Err(e) => Err(go_listen_error(sock, &e)),
+                    }
+                })
+                .await;
             if changed || matches!(res, Err(crate::pairing::PairingStoreError::Changed)) {
                 // Go: the pairing changed under this sync; the next one starts over.
                 return;
@@ -1285,8 +1317,16 @@ impl WorkerApiListener {
                 },
                 (Ok(_), None) => {}
                 (Err(err), _) => {
-                    let key = self.current_worker_key(ctx);
-                    if other_process_serves(sock, &key).await {
+                    let key = self.current_worker_key(ctx).await;
+                    let serves = other_process_serves(sock, &key).await;
+                    // The probe answered for the pairing and key read before it. If
+                    // either changed while it ran, its answer is about the old pairing:
+                    // drop it and every address published for that pairing.
+                    if !self.still_current(ctx, &p, &key).await {
+                        self.elsewhere.clear();
+                        return;
+                    }
+                    if serves {
                         elsewhere.push(ip);
                         continue;
                     }
@@ -1317,8 +1357,12 @@ impl WorkerApiListener {
     }
 
     /// Go `currentWorkerKey` (`worker_api.go:318-329`).
-    fn current_worker_key(&self, ctx: &WorkerApiSyncContext<'_>) -> String {
-        match ctx.store.read_pairing_credential(ctx.window) {
+    async fn current_worker_key(&self, ctx: &WorkerApiSyncContext<'_>) -> String {
+        match ctx
+            .store
+            .read_pairing_credential_async(ctx.window, &CancellationToken::new())
+            .await
+        {
             Ok((p, key)) if !p.suspended && !p.server_url.is_empty() => {
                 key.worker.trim().to_owned()
             }
@@ -1326,23 +1370,30 @@ impl WorkerApiListener {
         }
     }
 
+    /// Whether the pairing is still `p` and its worker key still `key`.
+    async fn still_current(&self, ctx: &WorkerApiSyncContext<'_>, p: &Pairing, key: &str) -> bool {
+        matches!(ctx.store.read_pairing(), Ok(Some(now)) if now == *p)
+            && self.current_worker_key(ctx).await == key
+    }
+
     /// Go `closeWorkerListeners(keep)`: close every listener whose address is not kept.
     async fn close_except(&mut self, keep: &[IpAddr]) {
         let mut kept = Vec::new();
-        let mut closing = Vec::new();
         for b in self.bindings.drain(..) {
             if keep.contains(&b.addr) {
                 kept.push(b);
             } else {
                 b.cancel.cancel();
-                closing.push(b.handle);
+                self.closing.push(b.handle);
             }
         }
         self.bindings = kept;
         // The accept loop returns at once on cancel, so its socket is closed before a
-        // later bind of the same address.
-        for handle in closing {
+        // later bind of the same address. Each handle is awaited where it is kept and
+        // removed only after its loop returned, so a cancelled wait loses none.
+        while let Some(handle) = self.closing.first_mut() {
             let _ = handle.await;
+            self.closing.remove(0);
         }
     }
 

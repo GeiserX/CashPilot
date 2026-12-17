@@ -586,6 +586,7 @@ async fn m1_m3_m6_source_guard_fail_closed_every_route_and_real_tcp() {
         serving.clone(),
     ));
     let resp = cashpilot_desktop_fleet::protocol::http_client_builder()
+        .no_proxy()
         .build()
         .unwrap()
         .get(format!("http://{local_addr}/api/health"))
@@ -650,7 +651,7 @@ mod listener_sync {
     use cashpilot_desktop_app::FakeKeychain;
     use cashpilot_desktop_fleet::{
         PairingStore, WORKER_API_TIMEOUTS, WorkerApiListener, WorkerApiState, WorkerApiSyncContext,
-        miner_addr_allowed,
+        miner_addr_allowed, worker_api_identity,
     };
     use cashpilot_desktop_runtime::config::{Pairing, PairingCredential};
     use serde_json::Value;
@@ -888,6 +889,59 @@ mod listener_sync {
         );
     }
 
+    /// The probe of the other process answers for the pairing read before it. When the
+    /// pairing is replaced while the probe runs, that answer is about the old pairing:
+    /// the window must not show the port as served elsewhere.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_probe_answer_for_a_replaced_pairing_is_dropped() {
+        use std::io::{Read, Write};
+        let ip = lan_ip();
+        let dir = TempDir::new().unwrap();
+        let kc = FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        let first = joined(&store, "wk-1");
+        let other = std::net::TcpListener::bind((ip, 0)).unwrap();
+        let port = other.local_addr().unwrap().port();
+        let path = dir.path().to_path_buf();
+        let id = worker_api_identity("wk-1");
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = other.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = sock.read(&mut buf).unwrap();
+            // The window replaces the pairing while the probe waits for its answer.
+            let kc = FakeKeychain::new(true);
+            PairingStore::new(&path, &kc)
+                .publish_pairing(
+                    &first.revision,
+                    "https://other.example",
+                    false,
+                    PairingCredential {
+                        revision: String::new(),
+                        worker: "wk-2".to_owned(),
+                        enrolment: "enr".to_owned(),
+                    },
+                )
+                .unwrap();
+            let body = format!(r#"{{"id":"{id}"}}"#);
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            sock.write_all(reply.as_bytes()).unwrap();
+        });
+        let on = || true;
+        let mut window = WorkerApiListener::new(port);
+        window
+            .sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
+            .await;
+        server.join().unwrap();
+        assert!(
+            window.elsewhere_addrs().is_empty(),
+            "the old pairing's answer was kept"
+        );
+        assert!(!window.listening());
+    }
+
     /// Go worker_api.go:226-234: a port another program holds is a failure, reported
     /// with Go's listen error; the server's commands never go there.
     #[tokio::test(flavor = "multi_thread")]
@@ -976,6 +1030,31 @@ mod listener_sync {
             "{took:?}"
         );
     }
+    /// A shutdown dropped before its accept loops returned keeps their handles, so the
+    /// next shutdown still waits for them and the address is free when it returns.
+    #[tokio::test]
+    async fn a_cancelled_shutdown_still_frees_the_address_on_the_next() {
+        let dir = TempDir::new().unwrap();
+        let kc = FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        joined(&store, "wk-1");
+        let on = || true;
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let port = free_port();
+        let mut l = WorkerApiListener::new(port);
+        l.sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
+            .await;
+        assert_eq!(l.bound_addrs(), vec![ip], "{}", l.problem());
+        // On this one-thread runtime the accept loop cannot run before the timeout.
+        let _ = tokio::time::timeout(Duration::ZERO, l.shutdown()).await;
+        l.shutdown().await;
+        let again = std::net::TcpListener::bind((ip, port));
+        assert!(
+            again.is_ok(),
+            "the address was still bound after the second shutdown: {again:?}"
+        );
+    }
+
     /// Go `closeWorkerListeners` closes each listener before it returns, so the same
     /// address binds again at once (a sync that moves the listener, or a restart).
     #[tokio::test]

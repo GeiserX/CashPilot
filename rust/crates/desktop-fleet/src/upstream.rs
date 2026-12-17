@@ -19,7 +19,7 @@ use crate::protocol::{
     FailureExplanation, HeartbeatContainer, HeartbeatPayload, HeartbeatSystemInfo, TransportError,
     UpstreamTransport, auth_token, explain_error, parse_fleet_exits, server_host, takes_commands,
 };
-use crate::traffic::{LiveReading, ProxiedCopyInfo, apply_live_units};
+use crate::traffic::{LiveReading, ProxiedCopyInfo, apply_live_units_async};
 use cashpilot_desktop_app::{
     BoxFuture, ContainerInfo, Keychain, SaveSettingsOutcome, UpstreamProvider,
 };
@@ -85,11 +85,18 @@ pub struct DesktopUpstreamManager {
     fleet_listen_addr: Arc<Mutex<Option<String>>>,
     command_url_fn: Arc<dyn Fn(&str) -> String + Send + Sync>,
     extras_fn: Arc<dyn Fn() -> HeartbeatExtras + Send + Sync>,
-    loop_handle: Mutex<Option<(CancellationToken, JoinHandle<()>)>>,
     /// Go `upstreamState.run`: serialises [`Self::start_upstream`] and
     /// [`Self::stop_upstream`], so a config sync and a join or a Settings save that
     /// restart the loop at the same moment cannot leave two loops running.
-    run: tokio::sync::Mutex<()>,
+    ///
+    /// It also holds the running loop's handle until that loop has exited. A stop that
+    /// is itself cancelled while it waits leaves the handle here, and the next start or
+    /// stop waits for the same loop again before it goes on.
+    run: tokio::sync::Mutex<Option<(CancellationToken, JoinHandle<()>)>>,
+    /// The revision whose heartbeat the server refused (401) when the suspension could
+    /// not be saved. No heartbeat goes out for it again from this manager; each turn
+    /// retries the suspension. A newer revision is not affected.
+    refused: Mutex<Option<String>>,
 }
 
 impl DesktopUpstreamManager {
@@ -108,8 +115,8 @@ impl DesktopUpstreamManager {
             fleet_listen_addr: Arc::new(Mutex::new(None)),
             command_url_fn: Arc::new(|_| String::new()),
             extras_fn: Arc::new(HeartbeatExtras::default),
-            loop_handle: Mutex::new(None),
-            run: tokio::sync::Mutex::new(()),
+            run: tokio::sync::Mutex::new(None),
+            refused: Mutex::new(None),
         }
     }
 
@@ -157,7 +164,10 @@ impl DesktopUpstreamManager {
     /// immediately because `takes_commands` changed and a `command_url` is available.
     pub async fn send_once(&self, server_url: &str, cancel: CancellationToken) -> bool {
         let pairing_store = PairingStore::new(&self.app_dir, self.keychain.as_ref());
-        let (pairing, cred) = match pairing_store.read_pairing_credential(true) {
+        let (pairing, cred) = match pairing_store
+            .read_pairing_credential_async(true, &cancel)
+            .await
+        {
             Ok(pair) => pair,
             Err(PairingStoreError::Superseded(_)) => return false,
             Err(_) => {
@@ -172,6 +182,18 @@ impl DesktopUpstreamManager {
             }
         };
         if pairing.revision.is_empty() || pairing.suspended || pairing.server_url != server_url {
+            return false;
+        }
+        let refused = self.refused.lock().unwrap().clone();
+        if refused.as_deref() == Some(pairing.revision.as_str()) {
+            // The server refused this revision's key and the suspension did not save.
+            // Send nothing with that key; try to save the suspension again.
+            if self
+                .suspend_refused(&pairing_store, &pairing.revision, &cancel)
+                .await
+            {
+                *self.refused.lock().unwrap() = None;
+            }
             return false;
         }
         let token = auth_token(&cred.worker, &cred.enrolment).to_owned();
@@ -234,16 +256,23 @@ impl DesktopUpstreamManager {
                 miners: miners_val,
             },
         };
-        let _turn = extras.live_containers.map(|list| {
-            let proxied = extras.live_proxied;
-            apply_live_units(
-                &self.app_dir.join("heartbeat.lock"),
-                Duration::from_secs(2),
-                &mut payload,
-                || list.read(),
-                || proxied.map_or_else(|| Ok(Vec::new()), |p| p.read()),
-            )
-        });
+        let _turn = match extras.live_containers {
+            Some(list) => {
+                let proxied = extras.live_proxied;
+                Some(
+                    apply_live_units_async(
+                        &self.app_dir.join("heartbeat.lock"),
+                        Duration::from_secs(2),
+                        &cancel,
+                        &mut payload,
+                        || list.read(),
+                        || proxied.map_or_else(|| Ok(Vec::new()), |p| p.read()),
+                    )
+                    .await,
+                )
+            }
+            None => None,
+        };
 
         // Re-check revision right before sending.
         match pairing_store.read_pairing() {
@@ -269,10 +298,12 @@ impl DesktopUpstreamManager {
                     // suspended pairing itself is what Settings shows (mode.go:68-76), and a
                     // refusal of a revision that was replaced meanwhile says nothing about
                     // the new one.
-                    let _ = pairing_store.update_pairing(&pairing.revision, |p| {
-                        p.suspended = true;
-                        Ok(())
-                    });
+                    if !self
+                        .suspend_refused(&pairing_store, &pairing.revision, &cancel)
+                        .await
+                    {
+                        *self.refused.lock().unwrap() = Some(pairing.revision.clone());
+                    }
                     return false;
                 }
                 if cancel.is_cancelled() {
@@ -322,6 +353,26 @@ impl DesktopUpstreamManager {
         takes != prev_takes_commands && !command_url.is_empty()
     }
 
+    /// Save the suspension of `revision`. `true` when it is saved, or when the pairing
+    /// moved on, so `revision` can never send again anyway.
+    async fn suspend_refused(
+        &self,
+        store: &PairingStore<'_>,
+        revision: &str,
+        cancel: &CancellationToken,
+    ) -> bool {
+        match store
+            .update_pairing_async(revision, cancel, |p| {
+                p.suspended = true;
+                Ok(())
+            })
+            .await
+        {
+            Ok(_) | Err(PairingStoreError::Changed) => true,
+            Err(_) => false,
+        }
+    }
+
     fn record_pairing(&self, server_url: &str, failure: FailureExplanation) {
         let now = Utc::now().to_rfc3339();
         let mut st = self.state.lock().unwrap();
@@ -339,17 +390,18 @@ impl DesktopUpstreamManager {
     /// Stop the running upstream loop and WAIT for it to exit BEFORE clearing cached
     /// `fleet_earnings` / `fleet_exits` (prevents stale figures from overwriting a new server).
     pub async fn stop_upstream(&self) {
-        let _run = self.run.lock().await;
-        self.stop_upstream_locked().await;
+        let mut run = self.run.lock().await;
+        self.stop_upstream_locked(&mut run).await;
     }
 
-    /// Go `stopUpstreamLocked`: the caller holds `run`.
-    async fn stop_upstream_locked(&self) {
-        let handle = self.loop_handle.lock().unwrap().take();
-        if let Some((token, join)) = handle {
+    /// Go `stopUpstreamLocked`: the caller holds `run`. The handle leaves `run` only
+    /// once its loop has exited.
+    async fn stop_upstream_locked(&self, run: &mut Option<(CancellationToken, JoinHandle<()>)>) {
+        if let Some((token, join)) = run.as_mut() {
             token.cancel();
             let _ = join.await;
         }
+        *run = None;
         let mut st = self.state.lock().unwrap();
         st.fleet_earnings = None;
         st.fleet_earnings_at.clear();
@@ -362,8 +414,8 @@ impl DesktopUpstreamManager {
 
     /// Start (or restart) the upstream heartbeat loop for the current `config.json` (F24).
     pub async fn start_upstream(self: &Arc<Self>, interval_override: Option<Duration>) {
-        let _run = self.run.lock().await;
-        self.stop_upstream_locked().await;
+        let mut run = self.run.lock().await;
+        self.stop_upstream_locked(&mut run).await;
         let cfg = read_config(&self.app_dir);
         let server_url = cfg.upstream_url.trim().to_owned();
         {
@@ -404,7 +456,7 @@ impl DesktopUpstreamManager {
                 }
             }
         });
-        *self.loop_handle.lock().unwrap() = Some((token, join));
+        *run = Some((token, join));
     }
 
     /// **F25**: One pass of config sync between the window and background helper.

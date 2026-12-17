@@ -400,12 +400,30 @@ pub(crate) async fn read_at_most(
     Ok(out)
 }
 
-fn classify_reqwest_error(err: reqwest::Error) -> TransportError {
+/// Go `Explain` tells the kinds apart by the error's type (`*net.DNSError`, the x509
+/// and TLS certificate errors; `internal/upstream/join.go:148-172`). Here the kind is
+/// read from the error's causes, never from its own text, which carries the request
+/// URL: a word in the address must not change the kind.
+pub(crate) fn classify_reqwest_error(err: reqwest::Error) -> TransportError {
     let msg = err.to_string();
-    let lower = msg.to_ascii_lowercase();
-    if lower.contains("dns") || lower.contains("failed to lookup address") {
+    let mut dns = false;
+    let mut certificate = false;
+    let mut cause = std::error::Error::source(&err);
+    while let Some(c) = cause {
+        if let Some(tls) = c.downcast_ref::<rustls::Error>() {
+            certificate |= matches!(
+                tls,
+                rustls::Error::InvalidCertificate(_) | rustls::Error::NoCertificatesPresented
+            );
+        }
+        let text = c.to_string().to_ascii_lowercase();
+        dns |= text.starts_with("dns error") || text.contains("failed to lookup address");
+        certificate |= text.contains("invalid peer certificate");
+        cause = c.source();
+    }
+    if dns {
         TransportError::Dns(msg)
-    } else if lower.contains("certificate") || lower.contains("tls") || lower.contains("rustls") {
+    } else if certificate {
         TransportError::Certificate(msg)
     } else {
         TransportError::Unreachable(msg)
@@ -766,8 +784,37 @@ fn explain_status(code: u16, body: &str, is_json: bool, name: &str) -> FailureEx
 /// `NoLogonSession` 1312) — NEVER mints a replacement key when the keychain cannot be read,
 /// never mutates existing fallback files on read, and never touches legacy 1.x `fleetApiKey`
 /// markers (handled by `detect_desktop_1x`).
+///
+/// The fleet key's keychain entry is shared by every data folder of the OS account, so
+/// the read, the mint and the write run under the account-wide keychain lock
+/// ([`Keychain::account_lock_path`], the lock the desktop app takes for the same entry).
+/// Two first callers then return the same key. When the lock cannot be located, no
+/// key is minted.
 pub fn ensure_fleet_api_key(app_dir: &Path, keychain: &dyn Keychain) -> Result<Secret, String> {
     fs::create_dir_all(app_dir).map_err(|e| format!("create app_dir: {e}"))?;
+    let account_lock = match keychain.account_lock_path() {
+        Ok(Some(path)) => Some(
+            cashpilot_desktop_firewall::file_lock::acquire_blocking(
+                &path,
+                cashpilot_desktop_firewall::file_lock::LOCK_WAIT,
+            )
+            .map_err(|e| format!("could not lock the shared keychain entries: {e}"))?,
+        ),
+        Ok(None) => None,
+        Err(e) => {
+            return Err(format!(
+                "cannot lock the keychain entries shared by every data folder: {e}"
+            ));
+        }
+    };
+    let res = ensure_fleet_api_key_locked(app_dir, keychain);
+    if let Some(lock) = account_lock {
+        let _ = lock.unlock();
+    }
+    res
+}
+
+fn ensure_fleet_api_key_locked(app_dir: &Path, keychain: &dyn Keychain) -> Result<Secret, String> {
     let adapter = KeychainBackendAdapter(keychain);
     if let Some(secret) = read_secret(&adapter, app_dir, ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY)
         .map_err(|e| e.to_string())?
@@ -808,10 +855,11 @@ pub fn parse_fleet_exits(raw: &Option<Value>) -> (Vec<String>, bool, bool) {
         return (Vec::new(), false, true);
     };
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for item in arr {
         if let Some(ip) = item.as_str()
             && is_public_ipv4(ip)
-            && !out.iter().any(|existing| existing == ip)
+            && seen.insert(ip)
         {
             out.push(ip.to_owned());
         }
