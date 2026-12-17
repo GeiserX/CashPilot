@@ -420,10 +420,12 @@ impl DesktopApp {
         // Complete a pairing publication that a crash left between the config marker
         // and pairing.json, so the Desktop 1.x check below sees the committed pairing.
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
+        let kc_lock = self.engines.keychain.account_lock_path();
         match with_config_lock(&opts.app_dir, || {
             complete_interrupted_publication_locked(
                 &opts.app_dir,
                 &kc_adapter,
+                &kc_lock,
                 self.engines.firewall.rule_needed(),
             )
         }) {
@@ -518,7 +520,7 @@ impl DesktopApp {
         }
 
         // Fleet API key is non-fatal (matches Go app.go:361-366).
-        let fleet_key = match ensure_fleet_api_key(&kc_adapter, &opts.app_dir) {
+        let fleet_key = match ensure_fleet_api_key(&kc_adapter, &kc_lock, &opts.app_dir) {
             Ok(key) => key,
             Err(err) => {
                 self.emit_error("fleet-api", &err);
@@ -954,6 +956,7 @@ impl DesktopApp {
         let has_addr = values.contains_key("upstreamUrl");
         let has_key = values.contains_key("upstreamKey");
         let kc_adapter = KeychainBackendAdapter(self.engines.keychain.as_ref());
+        let kc_lock = self.engines.keychain.account_lock_path();
         let firewall_needed = self.engines.firewall.rule_needed();
 
         // Finish a pairing publication that an earlier save or a crash left between the
@@ -962,7 +965,12 @@ impl DesktopApp {
         self.deliver_startup_effects().await;
         let recovered = with_config_lock(&app_dir, || {
             let _admitted = self.admit_commit()?;
-            match complete_interrupted_publication_locked(&app_dir, &kc_adapter, firewall_needed)? {
+            match complete_interrupted_publication_locked(
+                &app_dir,
+                &kc_adapter,
+                &kc_lock,
+                firewall_needed,
+            )? {
                 Some(rec) => {
                     let (cfg, _) = load_config(&app_dir)?;
                     let collect_interval = cfg.collect_interval_minutes;
@@ -1089,6 +1097,7 @@ impl DesktopApp {
                 &app_dir,
                 &locale,
                 &kc_adapter,
+                &kc_lock,
                 firewall_needed,
                 values,
                 &pairing_plan,
@@ -1622,6 +1631,61 @@ fn with_config_lock<T>(app_dir: &Path, f: impl FnOnce() -> Result<T, String>) ->
     res
 }
 
+/// Where the account-wide keychain lock lives, from [`Keychain::account_lock_path`]:
+/// `Ok(Some(path))` for a keychain shared across processes, `Ok(None)` for one private
+/// to this process, `Err` when the lock cannot be located.
+type KeychainLockPath = Result<Option<PathBuf>, String>;
+
+/// Proof that the account-wide keychain lock is held. Dropping it releases the lock.
+///
+/// The OS keychain entries (pairing, pairing-alt, fleet key) are shared by every data
+/// folder of one OS account, while `config.json.lock` locks only one folder. Every
+/// read, decide, then set or delete sequence on a shared entry runs while this guard
+/// lives, so a process using another data folder cannot change the entry between the
+/// read and the write. Functions that mutate a shared entry take `&AccountKeychainGuard`.
+///
+/// Lock order: a data folder's `config.json.lock` ([`with_config_lock`]) first, then
+/// this lock. Never take a folder lock while this guard lives, and never take this
+/// lock twice: it is held per open file, so a second take on one thread waits forever.
+struct AccountKeychainGuard {
+    file: Option<std::fs::File>,
+}
+
+impl Drop for AccountKeychainGuard {
+    fn drop(&mut self) {
+        if let Some(file) = self.file.take() {
+            let _ = file.unlock();
+        }
+    }
+}
+
+/// Take the account-wide keychain lock (see [`AccountKeychainGuard`]). It is the same
+/// file-lock mechanism as `config.json.lock`, on a file shared by every data folder.
+fn lock_account_keychain(path: &KeychainLockPath) -> Result<AccountKeychainGuard, String> {
+    let path = match path {
+        Ok(Some(path)) => path,
+        Ok(None) => return Ok(AccountKeychainGuard { file: None }),
+        Err(err) => {
+            return Err(format!(
+                "cannot lock the keychain entries shared by every data folder: {err}"
+            ));
+        }
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create the keychain lock folder: {e}"))?;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| format!("failed to open the keychain lock: {e}"))?;
+    file.lock()
+        .map_err(|e| format!("failed to lock the keychain lock: {e}"))?;
+    Ok(AccountKeychainGuard { file: Some(file) })
+}
+
 fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = path
         .parent()
@@ -1870,6 +1934,7 @@ fn save_settings_locked_with(
     app_dir: &Path,
     locale: &str,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    keychain_lock: &KeychainLockPath,
     firewall_needed: bool,
     values: &BTreeMap<String, String>,
     pairing_plan: &PairingPlan,
@@ -1904,6 +1969,7 @@ fn save_settings_locked_with(
     let rev = publish_pairing_locked_with(
         app_dir,
         backend,
+        keychain_lock,
         firewall_needed,
         &mut marker_cfg,
         expected_revision,
@@ -2051,6 +2117,7 @@ fn slot_ownership(
 /// deleted only when it is proven to be this folder's; this folder's own fallback file
 /// is always removed.
 fn clear_own_slot(
+    _account_lock: &AccountKeychainGuard,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     app_dir: &Path,
     alternate: bool,
@@ -2071,7 +2138,9 @@ fn clear_own_slot(
 /// `prev_revision` is the revision the previous slot served; an untagged entry there
 /// with that revision is this folder's. The legacy keychain accounts are shared and
 /// carry no owner or revision, so they are never deleted here (Go deletes them).
+#[allow(clippy::too_many_arguments)]
 fn retire_after_publication(
+    account_lock: &AccountKeychainGuard,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     app_dir: &Path,
     prev_alternate: bool,
@@ -2085,9 +2154,16 @@ fn retire_after_publication(
     } else {
         &[prev_revision]
     };
-    clear_own_slot(backend, app_dir, prev_alternate, owner, prev_revs);
+    clear_own_slot(
+        account_lock,
+        backend,
+        app_dir,
+        prev_alternate,
+        owner,
+        prev_revs,
+    );
     if clear_new_slot {
-        clear_own_slot(backend, app_dir, new_alternate, owner, &[]);
+        clear_own_slot(account_lock, backend, app_dir, new_alternate, owner, &[]);
     }
     for legacy_file in [
         ".upstream_worker_key",
@@ -2116,6 +2192,7 @@ fn read_pairing_file(app_dir: &Path) -> Result<Option<Pairing>, String> {
 fn publish_pairing_locked_with(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    keychain_lock: &KeychainLockPath,
     firewall_needed: bool,
     cfg: &mut DesktopConfig,
     expected_revision: &str,
@@ -2147,6 +2224,10 @@ fn publish_pairing_locked_with(
     let alternate = !current_pairing.as_ref().is_some_and(|p| p.alternate);
     let owner = pairing_owner_id(app_dir);
 
+    // The ownership check, the credential write and the retirement below read and
+    // change account-wide keychain entries; another data folder must not change them
+    // in between. The caller holds this folder's config lock (lock order).
+    let account_lock = lock_account_keychain(keychain_lock)?;
     if !server_url.is_empty() || !key.is_empty() {
         let (account, fallback) = pairing_slot(alternate);
         let own_revs = [expected_revision, cfg.pairing_revision.as_str()];
@@ -2165,6 +2246,8 @@ fn publish_pairing_locked_with(
                 ));
             }
         }
+        #[cfg(test)]
+        tests::run_after_shared_slot_read_hook();
         let cred_json = serde_json::to_string(&OwnedPairingCredential {
             revision: &next_rev,
             worker,
@@ -2233,6 +2316,7 @@ fn publish_pairing_locked_with(
 
     let prev_alt = current_pairing.as_ref().is_some_and(|p| p.alternate);
     retire_after_publication(
+        &account_lock,
         backend,
         app_dir,
         prev_alt,
@@ -2292,6 +2376,7 @@ struct RecoveredPublication {
 fn complete_interrupted_publication_locked(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    keychain_lock: &KeychainLockPath,
     firewall_needed: bool,
 ) -> Result<Option<RecoveredPublication>, String> {
     let (cfg, exists) = load_config(app_dir)?;
@@ -2326,12 +2411,15 @@ fn complete_interrupted_publication_locked(
         .map_err(|e| format!("failed to complete the interrupted pairing change: {e}"))?;
 
     let owner = pairing_owner_id(app_dir);
+    // The check and the retirement read and change account-wide entries.
+    let account_lock = lock_account_keychain(keychain_lock)?;
     // A credential for the recovered revision may sit in the shared keychain entry or
     // only in this folder's fallback file (a headless Linux install). Each store is
     // checked on its own; an unreadable store counts as a match, so recovery never
     // deletes a credential it could not see.
     let new_slot_matches = slot_holds_revision(backend, app_dir, alternate, &cfg.pairing_revision);
     retire_after_publication(
+        &account_lock,
         backend,
         app_dir,
         prev.as_ref().is_some_and(|p| p.alternate),
@@ -2376,8 +2464,12 @@ fn verify_enrolled_pairing_locked(
 
 fn ensure_fleet_api_key(
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    keychain_lock: &KeychainLockPath,
     app_dir: &Path,
 ) -> Result<String, String> {
+    // The fleet key entry is account-wide: read it and mint it under one lock, so two
+    // data folders starting together keep one key.
+    let _account_lock = lock_account_keychain(keychain_lock)?;
     if let Some(secret) = read_secret(backend, app_dir, ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY)
         .map_err(|e| e.to_string())?
     {
@@ -2386,6 +2478,8 @@ fn ensure_fleet_api_key(
             return Ok(val);
         }
     }
+    #[cfg(test)]
+    tests::run_after_shared_slot_read_hook();
     let mut raw = [0u8; 32];
     getrandom::fill(&mut raw).map_err(|e| format!("failed to generate fleet key: {e}"))?;
     let key = URL_SAFE_NO_PAD.encode(raw);
@@ -2576,6 +2670,15 @@ mod tests {
 
     thread_local! {
         static AFTER_CONFIG_COMMIT: RefCell<Option<Box<dyn FnMut()>>> = const { RefCell::new(None) };
+        static AFTER_SHARED_SLOT_READ: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    }
+
+    /// Test hook run once, on the thread that set it, after a shared keychain entry was
+    /// read and before the decision based on that read is written.
+    pub(super) fn run_after_shared_slot_read_hook() {
+        if let Some(f) = AFTER_SHARED_SLOT_READ.with(|h| h.borrow_mut().take()) {
+            f();
+        }
     }
 
     /// Test hook run after a config write reaches disk and before it is installed.
@@ -2730,6 +2833,7 @@ mod tests {
             dir.path(),
             "en",
             &backend,
+            &Ok(None),
             false,
             &values,
             &plan,
@@ -2771,6 +2875,7 @@ mod tests {
         let err = publish_pairing_locked_with(
             dir.path(),
             &backend,
+            &Ok(None),
             false,
             &mut cfg,
             &pairing.revision,
@@ -2855,7 +2960,7 @@ mod tests {
         .unwrap();
 
         let recovered =
-            complete_interrupted_publication_locked(dir.path(), &NoSecretService, false)
+            complete_interrupted_publication_locked(dir.path(), &NoSecretService, &Ok(None), false)
                 .unwrap()
                 .expect("the interrupted publication is completed");
         assert_eq!(recovered.revision, "rev-new");
@@ -2918,6 +3023,7 @@ mod tests {
         let _ = publish_pairing_locked_with(
             dir.path(),
             &backend,
+            &Ok(None),
             false,
             &mut cfg,
             "",
@@ -3026,6 +3132,7 @@ mod tests {
         let err = publish_pairing_locked_with(
             dir.path(),
             &backend,
+            &Ok(None),
             false,
             &mut cfg,
             "rev-old",
@@ -3103,6 +3210,7 @@ mod tests {
             dir.path(),
             "en",
             &backend,
+            &Ok(None),
             false,
             &values,
             &plan,
@@ -3252,6 +3360,7 @@ mod tests {
         publish_pairing_locked_with(
             dir_a.path(),
             &kc,
+            &Ok(None),
             false,
             &mut cfg,
             "",
@@ -3285,6 +3394,7 @@ mod tests {
         publish_pairing_locked_with(
             dir.path(),
             &kc,
+            &Ok(None),
             false,
             &mut cfg,
             "rev-go-1",
@@ -3301,6 +3411,128 @@ mod tests {
         );
     }
 
+    /// Run `first` on this thread with a pause after its shared-slot read. During the
+    /// pause `second` starts on another thread; the pause ends when `second` returns,
+    /// or after 500 ms when `second` is waiting for the account lock that `first` holds.
+    fn interleave_after_shared_read<A, B: Send>(
+        first: impl FnOnce() -> A,
+        second: impl FnOnce() -> B + Send,
+    ) -> (A, B) {
+        let (start_tx, start_rx) = std::sync::mpsc::channel::<()>();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let other = scope.spawn(move || {
+                start_rx.recv().unwrap();
+                let res = second();
+                let _ = done_tx.send(());
+                res
+            });
+            AFTER_SHARED_SLOT_READ.with(|h| {
+                *h.borrow_mut() = Some(Box::new(move || {
+                    start_tx.send(()).unwrap();
+                    let _ = done_rx.recv_timeout(std::time::Duration::from_millis(500));
+                }));
+            });
+            let a = first();
+            AFTER_SHARED_SLOT_READ.with(|h| h.borrow_mut().take());
+            (a, other.join().unwrap())
+        })
+    }
+
+    /// Two data folders publish their first pairing into the same shared slot at once.
+    /// Folder A reads the slot as empty, then folder B runs its whole publication before
+    /// A writes. Under the account lock B waits, finds A's entry and refuses. Without it
+    /// B commits, A overwrites B's credential, and B's committed pairing has no key.
+    #[test]
+    fn r4_two_folders_never_lose_a_committed_pairing_credential() {
+        let kc = SharedSlots::default();
+        let lock_dir = tempfile::TempDir::new().unwrap();
+        let lock: KeychainLockPath = Ok(Some(lock_dir.path().join("keychain.lock")));
+        let dir_a = tempfile::TempDir::new().unwrap();
+        let dir_b = tempfile::TempDir::new().unwrap();
+        let mut cfg_a = fresh_lead(dir_a.path());
+        let mut cfg_b = fresh_lead(dir_b.path());
+        let publish = |dir: &Path, cfg: &mut DesktopConfig, server: &str| {
+            publish_pairing_locked_with(
+                dir,
+                &kc,
+                &lock,
+                false,
+                cfg,
+                "",
+                server,
+                "",
+                "",
+                false,
+                write_file_atomic,
+            )
+        };
+        let (res_a, res_b) = interleave_after_shared_read(
+            || publish(dir_a.path(), &mut cfg_a, "https://a.example.test:8443"),
+            || publish(dir_b.path(), &mut cfg_b, "https://b.example.test:8443"),
+        );
+
+        // Every pairing that reached disk still reads its own credential.
+        for (name, dir) in [("A", dir_a.path()), ("B", dir_b.path())] {
+            if let Some((p, cred)) = read_pairing(dir, &kc).unwrap() {
+                assert_eq!(
+                    cred.map(|c| c.revision),
+                    Some(p.revision),
+                    "folder {name} committed a pairing whose credential is gone"
+                );
+            }
+        }
+        res_a.expect("folder A, which read first, publishes");
+        let err = res_b.expect_err("folder B must not take folder A's slot");
+        assert!(err.contains("not proven"), "{err}");
+        assert!(!dir_b.path().join(PAIRING_FILE).exists());
+    }
+
+    /// Two data folders start at once and both find no fleet key. Under the account
+    /// lock the second reads the key the first minted, so both use the stored key.
+    #[test]
+    fn r4_two_folders_starting_together_share_one_fleet_key() {
+        let kc = SharedSlots::default();
+        let lock_dir = tempfile::TempDir::new().unwrap();
+        let lock: KeychainLockPath = Ok(Some(lock_dir.path().join("keychain.lock")));
+        let dir_a = tempfile::TempDir::new().unwrap();
+        let dir_b = tempfile::TempDir::new().unwrap();
+        let (key_a, key_b) = interleave_after_shared_read(
+            || ensure_fleet_api_key(&kc, &lock, dir_a.path()).unwrap(),
+            || ensure_fleet_api_key(&kc, &lock, dir_b.path()).unwrap(),
+        );
+        let stored = kc.entry(ACCOUNT_FLEET_KEY).unwrap();
+        assert_eq!(key_a, stored, "folder A uses a key that is not stored");
+        assert_eq!(key_b, stored, "folder B uses a key that is not stored");
+    }
+
+    /// A shared keychain whose lock cannot be located is never changed.
+    #[test]
+    fn r4_unlocatable_account_lock_refuses_shared_mutation() {
+        let kc = SharedSlots::default();
+        let lock: KeychainLockPath = Err("no home folder".to_owned());
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = fresh_lead(dir.path());
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &lock,
+            false,
+            &mut cfg,
+            "",
+            "https://hub.example.test:8443",
+            "",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .unwrap_err();
+        assert!(err.contains("cannot lock the keychain entries"), "{err}");
+        assert!(ensure_fleet_api_key(&kc, &lock, dir.path()).is_err());
+        assert!(!kc.mutated("set:") && !kc.mutated("delete:"));
+        assert!(!dir.path().join(PAIRING_FILE).exists());
+    }
+
     /// A publication never replaces an entry it cannot prove is this folder's.
     #[test]
     fn r3_publication_refuses_an_entry_it_cannot_prove() {
@@ -3311,6 +3543,7 @@ mod tests {
         let err = publish_pairing_locked_with(
             dir.path(),
             &kc,
+            &Ok(None),
             false,
             &mut cfg,
             "",
@@ -3345,6 +3578,7 @@ mod tests {
         let err = publish_pairing_locked_with(
             dir.path(),
             &kc,
+            &Ok(None),
             false,
             &mut cfg,
             "",
@@ -3364,6 +3598,7 @@ mod tests {
         publish_pairing_locked_with(
             dir.path(),
             &kc,
+            &Ok(None),
             false,
             &mut cfg,
             "rev-1",
@@ -3394,7 +3629,7 @@ mod tests {
         let older = untagged_credential("rev-old");
         let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &older);
 
-        complete_interrupted_publication_locked(dir.path(), &kc, false)
+        complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false)
             .unwrap()
             .expect("the publication is completed");
         assert!(
@@ -3449,6 +3684,7 @@ mod tests {
         let err = publish_pairing_locked_with(
             dir.path(),
             &kc,
+            &Ok(None),
             false,
             &mut cfg,
             "",
@@ -3628,6 +3864,7 @@ mod tests {
                     publish_pairing_locked_with(
                         &self.dir,
                         &backend,
+                        &Ok(None),
                         false,
                         &mut cfg,
                         &expected,

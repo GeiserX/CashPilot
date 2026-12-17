@@ -43,7 +43,10 @@ pub use firewall::{
 
 #[cfg(any(test, feature = "fakes"))]
 pub use keychain::FakeKeychain;
-pub use keychain::{Keychain, KeychainBackendAdapter, KeychainError, OsKeychainEngine};
+pub use keychain::{
+    Keychain, KeychainBackendAdapter, KeychainError, OsKeychainEngine, account_keychain_lock_path,
+    account_keychain_lock_path_in,
+};
 
 #[cfg(any(test, feature = "fakes"))]
 pub use lan_fence::FakeLanFence;

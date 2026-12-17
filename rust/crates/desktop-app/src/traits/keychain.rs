@@ -5,6 +5,7 @@ use cashpilot_desktop_runtime::keychain::{
     KeychainBackend, KeychainError as RuntimeKeychainError, Secret,
 };
 use std::fmt;
+use std::path::{Path, PathBuf};
 
 /// Keychain error distinguishing Windows error 1312 (`NoLogonSession`, CARRIED E)
 /// from locked/denied and unavailable errors.
@@ -73,6 +74,47 @@ pub trait Keychain: Send + Sync {
     fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError>;
     /// Whether non-`NotFound` errors must refuse key regeneration (macOS/Windows).
     fn is_always_present(&self) -> bool;
+    /// Path of the lock file that serializes changes to this keychain's entries across
+    /// processes. The OS keychain is shared by every data folder of one OS account, so
+    /// its lock is [`account_keychain_lock_path`]. `Ok(None)` means the keychain is
+    /// private to this process (an in-memory fake). `Err` means the lock cannot be
+    /// located; shared entries are then never changed.
+    fn account_lock_path(&self) -> Result<Option<PathBuf>, String>;
+}
+
+/// The account-wide keychain lock file of the OS user running this process.
+///
+/// It depends only on the OS user's home folder, never on the data folder, the
+/// `--data-dir` flag, `CASHPILOT_DESKTOP_DATA_DIR`, `XDG_DATA_HOME` or `APPDATA`, so
+/// every data folder of one OS account finds the same file.
+pub fn account_keychain_lock_path() -> Result<PathBuf, String> {
+    let home = std::env::home_dir()
+        .filter(|h| !h.as_os_str().is_empty())
+        .ok_or_else(|| "cannot find the home folder of this OS user".to_owned())?;
+    Ok(account_keychain_lock_path_in(&home))
+}
+
+/// [`account_keychain_lock_path`] for the home folder `home`.
+pub fn account_keychain_lock_path_in(home: &Path) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        home.join("Library")
+            .join("Application Support")
+            .join("com.cashpilot.desktop.keychain.lock")
+    }
+    #[cfg(target_os = "windows")]
+    {
+        home.join("AppData")
+            .join("Local")
+            .join("CashPilot Desktop")
+            .join("keychain.lock")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        home.join(".config")
+            .join("cashpilot-desktop")
+            .join("keychain.lock")
+    }
 }
 
 /// Bridges any `&dyn Keychain` into `cashpilot_desktop_runtime::keychain::KeychainBackend`.
@@ -156,6 +198,10 @@ impl Keychain for OsKeychainEngine {
     fn is_always_present(&self) -> bool {
         cashpilot_desktop_runtime::keychain::OsKeychain.is_always_present()
     }
+
+    fn account_lock_path(&self) -> Result<Option<PathBuf>, String> {
+        account_keychain_lock_path().map(Some)
+    }
 }
 
 #[cfg(any(test, feature = "fakes"))]
@@ -170,6 +216,7 @@ mod fake {
         always_present: bool,
         get_error: Option<KeychainError>,
         set_error: Option<KeychainError>,
+        account_lock: Option<PathBuf>,
     }
 
     /// In-memory fake implementation of [`Keychain`].
@@ -199,6 +246,12 @@ mod fake {
 
         pub fn set_set_error(&self, err: Option<KeychainError>) {
             self.inner.lock().unwrap().set_error = err;
+        }
+
+        /// Share an account-wide lock file, as the OS keychain does. Without one the
+        /// fake is private to the process and no account lock is taken.
+        pub fn set_account_lock_path(&self, path: Option<PathBuf>) {
+            self.inner.lock().unwrap().account_lock = path;
         }
 
         pub fn len(&self) -> usize {
@@ -243,6 +296,10 @@ mod fake {
 
         fn is_always_present(&self) -> bool {
             self.inner.lock().unwrap().always_present
+        }
+
+        fn account_lock_path(&self) -> Result<Option<PathBuf>, String> {
+            Ok(self.inner.lock().unwrap().account_lock.clone())
         }
     }
 }

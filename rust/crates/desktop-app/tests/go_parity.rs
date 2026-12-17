@@ -1448,6 +1448,10 @@ fn p1_05_shutdown_is_terminal_and_blocks_concurrent_startup_publish() {
         fn is_always_present(&self) -> bool {
             self.inner.is_always_present()
         }
+
+        fn account_lock_path(&self) -> Result<Option<std::path::PathBuf>, String> {
+            self.inner.account_lock_path()
+        }
     }
 
     let dir = TempDir::new().unwrap();
