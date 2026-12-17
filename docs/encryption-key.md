@@ -87,7 +87,8 @@ key from outside.
 `.fernet_key` back into the data folder in two cases:
 
 - `CASHPILOT_ENCRYPTION_KEY_FILE` points outside the data folder.
-- `CASHPILOT_ENCRYPTION_KEY` holds a valid key and the data folder has no copy.
+- `CASHPILOT_ENCRYPTION_KEY` holds a valid key, `CASHPILOT_ENCRYPTION_KEY_FILE` is
+  unset or blank, and the data folder has no copy.
 
 It says so in its output: `Skipped .fernet_key`. The backup itself still holds
 its copy of the key.
