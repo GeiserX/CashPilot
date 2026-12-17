@@ -735,6 +735,10 @@ fn read_existing_client_id(app_dir: &Path) -> Result<Option<String>, String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DoneGenerationCheck {
     Matches,
+    /// Matches, and a newly-present DB on `fresh_install` or a legacy record without
+    /// `generation` was validated once; persist the updated generation under lock so
+    /// subsequent launches do not stage another database snapshot.
+    MatchesRefreshGeneration,
     Changed,
     /// Demoted only by a 2.x helper registration, `helper-version`, or live daemon signal
     /// after a `fresh_install` Done record (R5-1 defence in depth).
@@ -910,6 +914,7 @@ fn check_done_record_generation(
     if let Some(generation) = &rec.generation {
         if generation.fresh_install {
             let legacy_present = has_legacy_install(ctx.app_dir);
+            let mut needs_refresh = false;
             if legacy_present {
                 // If a legacy DB/config appeared after fresh_install without a matching 3.0
                 // .client_id, or if an incompatible DB was dropped in, re-run preflight/migration.
@@ -921,7 +926,7 @@ fn check_done_record_generation(
                 {
                     return DoneGenerationCheck::Changed;
                 }
-                if db_exists {
+                if db_exists && !generation.db_present {
                     let guard = match open_db_readonly_without_sidecars(&db_path) {
                         Ok(g) => g,
                         Err(e) => {
@@ -932,7 +937,9 @@ fn check_done_record_generation(
                         }
                     };
                     match Store::validate_accounts_readonly(guard.connection()) {
-                        Ok(()) => {}
+                        Ok(()) => {
+                            needs_refresh = true;
+                        }
                         Err(cashpilot_store_desktop::Error::Unsupported(_)) => {
                             return DoneGenerationCheck::Changed;
                         }
@@ -943,9 +950,16 @@ fn check_done_record_generation(
                             ));
                         }
                     }
+                } else if !db_exists && generation.db_present {
+                    return DoneGenerationCheck::Changed;
                 }
             }
-            return check_fresh_install_2x_helper_or_daemon(ctx, legacy_present);
+            return match check_fresh_install_2x_helper_or_daemon(ctx, legacy_present) {
+                DoneGenerationCheck::Matches if needs_refresh => {
+                    DoneGenerationCheck::MatchesRefreshGeneration
+                }
+                other => other,
+            };
         }
 
         // Migrated install: bind to stable identifiers (`.client_id`, `db_present`) rather
@@ -963,9 +977,8 @@ fn check_done_record_generation(
         return DoneGenerationCheck::Matches;
     }
 
-    // Legacy Done marker without `generation`: still guard against post-fresh-install
-    // legacy drop-ins, 2.x helpers/daemons, and incompatible databases, without demoting
-    // on transient read errors.
+    // Legacy Done marker without `generation`: validate once and backfill `generation`
+    // under `.takeover.lock` so later launches stay on the snapshot-free fast path.
     let legacy_present = if rec.reason == "fresh_install" {
         let lp = has_legacy_install(ctx.app_dir);
         if lp && current_client_id.is_none() {
@@ -999,37 +1012,56 @@ fn check_done_record_generation(
         }
     }
     if let Some(lp) = legacy_present {
-        return check_fresh_install_2x_helper_or_daemon(ctx, lp);
+        return match check_fresh_install_2x_helper_or_daemon(ctx, lp) {
+            DoneGenerationCheck::Matches => DoneGenerationCheck::MatchesRefreshGeneration,
+            other => other,
+        };
     }
-    DoneGenerationCheck::Matches
+    DoneGenerationCheck::MatchesRefreshGeneration
 }
 
-fn should_take_done_fast_path(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> bool {
+fn persist_refreshed_done_generation(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) {
+    let mut updated = rec.clone();
+    let is_fresh = rec
+        .generation
+        .as_ref()
+        .map_or(rec.reason == "fresh_install", |g| g.fresh_install);
+    updated.generation = Some(capture_data_generation(ctx.app_dir, is_fresh));
+    if let Err(err) = write_takeover_record(ctx.app_dir, &updated) {
+        eprintln!(
+            "CashPilotClub Desktop warning: could not refresh Done generation in takeover.json: {err}"
+        );
+    }
+}
+
+fn done_fast_path_decision(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> Option<bool> {
     match check_done_record_generation(ctx, rec) {
-        DoneGenerationCheck::Matches => true,
+        DoneGenerationCheck::Matches => Some(false),
+        DoneGenerationCheck::MatchesRefreshGeneration => Some(true),
         DoneGenerationCheck::Unknown(reason) => {
             eprintln!(
                 "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"
             );
-            true
+            Some(false)
         }
-        DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged => false,
+        DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged => None,
     }
 }
 
 fn verify_registration_when_done_locked(
     ctx: &TakeoverContext<'_>,
     prev: &TakeoverRecord,
+    refresh_generation: bool,
 ) -> Result<TakeoverOutcome, String> {
     // Fast read-only check before taking the lock: if no registration points at our exe,
-    // no disk write is needed.
+    // and we do not need to backfill `generation`, no disk write is needed.
     let reg_exe = ctx.registrar.registered_exe()?;
     let needs_repair_check = reg_exe
         .as_deref()
         .is_some_and(|existing| same_path(existing, ctx.own_exe, ctx.os));
     // NF-R8-1: an unregistered helper is also what an uninstall erase leaves behind
     // while it holds `.takeover.lock`, so the read-only return needs the lock free.
-    if !needs_repair_check && !takeover_lock_is_held(ctx.app_dir)? {
+    if !refresh_generation && !needs_repair_check && !takeover_lock_is_held(ctx.app_dir)? {
         return Ok(TakeoverOutcome {
             state: TakeoverState::Done,
             reason: prev.reason.clone(),
@@ -1041,7 +1073,7 @@ fn verify_registration_when_done_locked(
         });
     }
 
-    // Serialize registration repair on the Done path under `.takeover.lock`.
+    // Serialize registration repair and generation refresh on the Done path under `.takeover.lock`.
     fs::create_dir_all(ctx.app_dir)
         .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
     let lock_path = ctx.app_dir.join(TAKEOVER_LOCK_FILE);
@@ -1069,6 +1101,14 @@ fn verify_registration_when_done_locked(
     }
     let res = match read_takeover_record_strict(ctx.app_dir) {
         Ok(Some(rec)) if rec.state == TakeoverState::Done => {
+            if refresh_generation
+                && matches!(
+                    check_done_record_generation(ctx, &rec),
+                    DoneGenerationCheck::MatchesRefreshGeneration
+                )
+            {
+                persist_refreshed_done_generation(ctx, &rec);
+            }
             verify_registration_when_done(ctx, &rec)
         }
         Ok(_) => run_locked(ctx),
@@ -1303,12 +1343,12 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // corrupt/unreadable completion record is never replaced with `Pending`.
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
-        && should_take_done_fast_path(ctx, &rec)
+        && let Some(refresh_generation) = done_fast_path_decision(ctx, &rec)
     {
         if let Err(err) = record_self_process(ctx) {
             eprintln!("CashPilotClub Desktop warning: could not update 3x-processes.json: {err}");
         }
-        return verify_registration_when_done_locked(ctx, &rec);
+        return verify_registration_when_done_locked(ctx, &rec, refresh_generation);
     }
 
     // Step 0: Self-record BEFORE acquiring lock/scanning so concurrent 3.0 processes
@@ -1425,7 +1465,7 @@ fn wait_for_lock_holder(
             match rec.state {
                 TakeoverState::Done => {
                     return match ctx.role {
-                        CallerRole::Daemon => verify_registration_when_done_locked(ctx, &rec),
+                        CallerRole::Daemon => verify_registration_when_done_locked(ctx, &rec, false),
                         CallerRole::Window => Ok(TakeoverOutcome {
                             state: TakeoverState::Done,
                             reason: rec.reason,
@@ -1486,6 +1526,10 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     {
         match check_done_record_generation(ctx, &rec) {
             DoneGenerationCheck::Matches => return verify_registration_when_done(ctx, &rec),
+            DoneGenerationCheck::MatchesRefreshGeneration => {
+                persist_refreshed_done_generation(ctx, &rec);
+                return verify_registration_when_done(ctx, &rec);
+            }
             DoneGenerationCheck::Unknown(reason) => {
                 eprintln!(
                     "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"

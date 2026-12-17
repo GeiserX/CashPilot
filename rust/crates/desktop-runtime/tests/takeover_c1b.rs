@@ -4750,3 +4750,170 @@ fn r9_window_never_acts_on_a_poll_after_its_lock_deadline() {
         );
     }
 }
+
+/// PRRT_kwDORwZVOM7FWo46: after a fresh install creates its database, or on an unchanged
+/// legacy Done record without `generation`, the first launch validates the DB once and
+/// updates `takeover.json` so subsequent launches stage no database copy. Dropping an
+/// incompatible legacy DB into a fresh-install folder before a DB is recorded is still caught.
+#[cfg(unix)]
+#[test]
+fn r10_fresh_and_legacy_done_launches_stop_repeating_db_snapshots() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let clock = FakeClock::instant();
+    if let Some(dir) = std::env::var_os("CASHPILOT_R10_DONE_DIR") {
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let dir = PathBuf::from(dir);
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &dir,
+            None,
+            &env,
+            2000,
+            Some(1),
+            exe,
+            20000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        assert_eq!(takeover::run(&ctx).unwrap().state, TakeoverState::Done);
+        return;
+    }
+
+    let assert_no_snapshot_on_relaunch = |dir: &Path, label: &str| {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "r10_fresh_and_legacy_done_launches_stop_repeating_db_snapshots",
+                "--nocapture",
+            ])
+            .env("CASHPILOT_R10_DONE_DIR", dir)
+            .env("TMPDIR", dir.join("no-such-temp"))
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.success() && stdout.contains("1 passed"),
+            "{label}: {stdout}{stderr}"
+        );
+        assert!(
+            !stderr.contains("could not verify Done generation"),
+            "{label}: unexpected DB snapshot attempt on repeat launch: {stderr}"
+        );
+    };
+
+    // Case 1: Fresh install creates its 3.0 DB -> first launch validates & refreshes generation ->
+    // second launch with broken TMPDIR stages NO database copy.
+    {
+        let tmp = TempDir::new().unwrap();
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let make_ctx = |pid: u32| {
+            TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                tmp.path(),
+                None,
+                &env,
+                pid,
+                Some(1),
+                exe,
+                10000 + i64::from(pid),
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            )
+        };
+        let fresh = takeover::run(&make_ctx(1000)).unwrap();
+        assert_eq!(fresh.state, TakeoverState::Done);
+        assert_eq!(fresh.reason, "fresh_install");
+        // App creates its 3.0 DB.
+        let store = cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
+        drop(store);
+        // Launch 1 validates the DB once and records db_present=true.
+        let after_db = takeover::run(&make_ctx(1001)).unwrap();
+        assert_eq!(after_db.state, TakeoverState::Done);
+        assert_eq!(after_db.reason, "fresh_install");
+        // Launch 2 must not stage any DB copy.
+        assert_no_snapshot_on_relaunch(tmp.path(), "fresh_install_repeat");
+    }
+
+    // Case 2: Legacy Done record without `generation` -> first launch validates & backfills
+    // generation -> second launch with broken TMPDIR stages NO database copy.
+    {
+        let tmp = TempDir::new().unwrap();
+        let store = cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
+        drop(store);
+        let _ = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(tmp.path(), None).unwrap();
+        fs::write(
+            tmp.path().join("data").join("takeover.json"),
+            r#"{"state":"done","reason":"migrated","detail":"","at":"2026-01-01T00:00:00Z","registration":"unchanged"}"#,
+        )
+        .unwrap();
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            1002,
+            Some(1),
+            exe,
+            11002,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let first = takeover::run(&ctx).unwrap();
+        assert_eq!(first.state, TakeoverState::Done);
+        // Launch 2 must not stage any DB copy.
+        assert_no_snapshot_on_relaunch(tmp.path(), "legacy_no_generation_repeat");
+    }
+
+    // Case 3: Fresh install without DB -> incompatible legacy DB dropped in later -> still caught!
+    {
+        let tmp = TempDir::new().unwrap();
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let make_ctx = |pid: u32| {
+            TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                tmp.path(),
+                None,
+                &env,
+                pid,
+                Some(1),
+                exe,
+                12000 + i64::from(pid),
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            )
+        };
+        let fresh = takeover::run(&make_ctx(1003)).unwrap();
+        assert_eq!(fresh.state, TakeoverState::Done);
+        // Drop an incompatible SQLite DB (unsupported user_version=99) into data/.
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch("PRAGMA user_version = 99;").unwrap();
+        drop(conn);
+        let after_drop = takeover::run(&make_ctx(1004)).unwrap();
+        assert_eq!(
+            after_drop.state,
+            TakeoverState::Refused,
+            "incompatible DB dropped into fresh install must be detected: {after_drop:?}"
+        );
+    }
+}
