@@ -106,6 +106,16 @@ pub fn resolve_app_dir_and_override_for(
     }
 
     let default_dir = resolve_app_dir_for(os, None, env)?;
+    // On Linux, if the folder came from `XDG_DATA_HOME` rather than `$HOME/.local/share`,
+    // carry it as an explicit `--data-dir` so a systemd user manager without that
+    // environment variable still opens the migrated folder.
+    if os == TargetOs::Linux
+        && env
+            .get("XDG_DATA_HOME")
+            .is_some_and(|v| !v.is_empty() && v.starts_with('/'))
+    {
+        return Ok((default_dir.clone(), Some(default_dir)));
+    }
     Ok((default_dir, None))
 }
 

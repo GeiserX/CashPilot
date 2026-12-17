@@ -143,6 +143,42 @@ pub fn classify_process_argv<S: AsRef<str>>(args: &[S]) -> ObservedProcessRole {
     }
 }
 
+/// Extract an explicit `--data-dir` / `-data-dir` value from a process's OS command line
+/// (`argv[1..]`), if present. Preserves exact argument text (including trailing spaces).
+pub fn extract_process_data_dir<S: AsRef<str>>(argv: &[S]) -> Option<String> {
+    if argv.len() <= 1 {
+        return None;
+    }
+    let tail = &argv[1..];
+    let mut idx = 0usize;
+    let mut found = None;
+    while idx < tail.len() {
+        let arg = tail[idx].as_ref();
+        idx += 1;
+        if arg == "--" {
+            break;
+        }
+        if arg == "--data-dir" || arg == "-data-dir" {
+            if idx < tail.len() {
+                let val = tail[idx].as_ref();
+                idx += 1;
+                if !val.is_empty() {
+                    found = Some(val.to_owned());
+                }
+            }
+            continue;
+        }
+        if let Some(val) = arg
+            .strip_prefix("--data-dir=")
+            .or_else(|| arg.strip_prefix("-data-dir="))
+            && !val.is_empty()
+        {
+            found = Some(val.to_owned());
+        }
+    }
+    found
+}
+
 /// Split a Windows command-line string into `argv` tokens following standard
 /// Windows `CommandLineToArgvW` quoting and backslash-escaping rules.
 pub fn parse_windows_command_line(cmdline: &str) -> Vec<String> {
@@ -280,6 +316,8 @@ pub struct LiveProcessIdentity {
     pub deleted_exe: bool,
     /// Observed role from the process's OS command line (`argv`).
     pub role: ObservedProcessRole,
+    /// Explicit `--data-dir` / `-data-dir` binding parsed from `argv`, if any.
+    pub data_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -988,15 +1026,19 @@ fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
         };
     }
     let exe_path = String::from_utf8_lossy(&path_buf[..path_len as usize]).into_owned();
-    let role = macos_proc_argv(pid)
-        .map(|args| classify_process_argv(&args))
+    let argv = macos_proc_argv(pid);
+    let role = argv
+        .as_deref()
+        .map(classify_process_argv)
         .unwrap_or(ObservedProcessRole::Unknown);
+    let data_dir = argv.as_deref().and_then(extract_process_data_dir);
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe: false,
         role,
+        data_dir,
     })
 }
 
@@ -1167,7 +1209,7 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
         };
     }
     let exe_path = stripped.to_owned();
-    let role = std::fs::read(proc_dir.join("cmdline"))
+    let argv: Option<Vec<String>> = std::fs::read(proc_dir.join("cmdline"))
         .ok()
         .filter(|bytes| !bytes.is_empty())
         .map(|bytes| {
@@ -1175,19 +1217,23 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
                 Some(end) => &bytes[..=end],
                 None => &bytes[..0],
             };
-            let args: Vec<String> = trimmed
+            trimmed
                 .split(|&b| b == 0)
                 .map(|part| String::from_utf8_lossy(part).into_owned())
-                .collect();
-            classify_process_argv(&args)
-        })
+                .collect()
+        });
+    let role = argv
+        .as_deref()
+        .map(classify_process_argv)
         .unwrap_or(ObservedProcessRole::Unknown);
+    let data_dir = argv.as_deref().and_then(extract_process_data_dir);
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe,
         role,
+        data_dir,
     })
 }
 
@@ -1440,10 +1486,11 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
             reason: format!("GetProcessTimes(pid={pid}) failed with Win32 error {times_err}"),
         };
     };
+    let argv = cmdline.as_deref().map(parse_windows_command_line);
     let role = {
-        let from_cmd = cmdline
+        let from_cmd = argv
             .as_deref()
-            .map(|c| classify_process_argv(&parse_windows_command_line(c)))
+            .map(classify_process_argv)
             .unwrap_or(ObservedProcessRole::Unknown);
         if from_cmd != ObservedProcessRole::Unknown {
             from_cmd
@@ -1451,11 +1498,13 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
             resolve_windows_process_role(cmdline.as_deref(), windows_wails_window_mutex_exists())
         }
     };
+    let data_dir = argv.as_deref().and_then(extract_process_data_dir);
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe: false,
         role,
+        data_dir,
     })
 }
 

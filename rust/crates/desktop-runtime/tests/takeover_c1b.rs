@@ -186,6 +186,7 @@ impl ProcessTable for FakeProcessTable {
                 exe_path: exe_path.clone(),
                 start_time_ms: *start_time_ms,
                 role: *role,
+                data_dir: None,
             }),
             Some(FakeProcEntry::Unreadable { exe_path, reason }) => ProcProbe::Unreadable {
                 exe_path: exe_path.clone(),
@@ -2471,6 +2472,7 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
                     exe_path: self.exe.clone(),
                     start_time_ms: 5000,
                     role: ObservedProcessRole::Daemon,
+                    data_dir: None,
                 }),
                 4001 => {
                     self.probes_4001.fetch_add(1, Ordering::SeqCst);
@@ -2478,6 +2480,7 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
                         exe_path: self.exe.clone(),
                         start_time_ms: 4000,
                         role: ObservedProcessRole::Daemon,
+                        data_dir: None,
                     })
                 }
                 4002 => {
@@ -2491,6 +2494,7 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
                         exe_path: self.exe.clone(),
                         start_time_ms: 4500,
                         role: ObservedProcessRole::Daemon,
+                        data_dir: None,
                     })
                 }
                 _ => ProcProbe::Gone,
@@ -2587,6 +2591,7 @@ fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
                     exe_path: exe.clone(),
                     start_time_ms: *st,
                     role: ObservedProcessRole::Daemon,
+                    data_dir: None,
                 }),
                 None => ProcProbe::Gone,
             }
@@ -3367,6 +3372,7 @@ fn x13_role_rechecks_before_sigterm_and_sigkill() {
                 exe_path: self.exe.clone(),
                 start_time_ms: 1000,
                 role,
+                data_dir: None,
             })
         }
         fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
@@ -3856,6 +3862,7 @@ impl ProcessTable for SupervisedTable<'_> {
                 exe_path: exe.clone(),
                 start_time_ms: *st,
                 role: ObservedProcessRole::Daemon,
+                data_dir: None,
             }),
             None => ProcProbe::Gone,
         }
@@ -4916,4 +4923,161 @@ fn r10_fresh_and_legacy_done_launches_stop_repeating_db_snapshots() {
             "incompatible DB dropped into fresh install must be detected: {after_drop:?}"
         );
     }
+}
+
+/// PRRT_kwDORwZVOM7FbxaJ: on Linux, when the data folder comes from `XDG_DATA_HOME`
+/// rather than `--data-dir`, takeover binds the rewritten unit explicitly with
+/// `--data-dir` so a systemd user manager lacking `XDG_DATA_HOME` opens the migrated folder.
+#[test]
+fn r10_linux_xdg_data_home_binds_helper_explicitly() {
+    use cashpilot_desktop_runtime::paths::resolve_app_dir_and_override_for;
+
+    let mut env = BTreeMap::new();
+    env.insert("HOME".to_owned(), "/home/alice".to_owned());
+    env.insert("XDG_DATA_HOME".to_owned(), "/srv/xdg".to_owned());
+
+    let (app_dir, explicit) =
+        resolve_app_dir_and_override_for(TargetOs::Linux, None, &env).unwrap();
+    assert_eq!(app_dir, PathBuf::from("/srv/xdg/cashpilot-desktop"));
+    assert_eq!(
+        explicit,
+        Some(PathBuf::from("/srv/xdg/cashpilot-desktop")),
+        "XDG_DATA_HOME must be carried as an explicit --data-dir binding"
+    );
+
+    // Without XDG_DATA_HOME, the default $HOME/.local/share folder needs no explicit flag.
+    env.remove("XDG_DATA_HOME");
+    let (default_dir, default_explicit) =
+        resolve_app_dir_and_override_for(TargetOs::Linux, None, &env).unwrap();
+    assert_eq!(
+        default_dir,
+        PathBuf::from("/home/alice/.local/share/cashpilot-desktop")
+    );
+    assert_eq!(default_explicit, None);
+}
+
+/// PRRT_kwDORwZVOM7Fbxad: LaunchAgent plist decoding preserves leading and trailing
+/// whitespace in both the executable and `--data-dir` arguments.
+#[test]
+fn r10_launch_agent_plist_reader_preserves_whitespace() {
+    use cashpilot_desktop_runtime::helper::render_launch_agent_plist;
+    use cashpilot_desktop_runtime::takeover::{
+        extract_plist_first_program_arg, extract_plist_program_args,
+    };
+
+    let exe = "/Applications/CashPilot .app/Contents/MacOS/CashPilot ";
+    let args = vec!["--daemon".to_owned(), "--data-dir".to_owned(), "/tmp/CashPilot ".to_owned()];
+    let plist = render_launch_agent_plist(
+        "cloud.cashpilot.desktop.helper",
+        exe,
+        &args,
+        "/tmp/out.log",
+        "/tmp/err.log",
+    );
+    assert_eq!(
+        extract_plist_first_program_arg(&plist).as_deref(),
+        Some(exe),
+        "executable trailing space must be preserved"
+    );
+    let parsed = extract_plist_program_args(&plist).unwrap();
+    assert_eq!(
+        parsed,
+        vec![
+            exe.to_owned(),
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            "/tmp/CashPilot ".to_owned(),
+        ]
+    );
+    assert_ne!(parsed[3], "/tmp/CashPilot");
+}
+
+/// PRRT_kwDORwZVOM7FbxaV: starting takeover for folder B must not signal a running
+/// daemon bound to folder A via `--data-dir A`, even when both share `own_exe`.
+#[test]
+fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
+    struct SiblingDaemonProcs {
+        exe: String,
+        sibling_dir: String,
+        signals: Mutex<Vec<(u32, StopSignal)>>,
+    }
+    impl ProcessTable for SiblingDaemonProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![5501])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 5501 {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: self.exe.clone(),
+                    start_time_ms: 1000,
+                    role: ObservedProcessRole::Daemon,
+                    data_dir: Some(self.sibling_dir.clone()),
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
+            self.signals.lock().unwrap().push((pid, sig));
+            Ok(())
+        }
+    }
+
+    let tmp_a = TempDir::new().unwrap();
+    let tmp_b = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = SiblingDaemonProcs {
+        exe: exe.to_owned(),
+        sibling_dir: tmp_a.path().display().to_string(),
+        signals: Mutex::new(Vec::new()),
+    };
+    let reg = FakeRegistrar {
+        registered_exe: Mutex::new(Some(exe.to_owned())),
+        registered_exe_err: Mutex::new(None),
+        current_content: Mutex::new(Some(format!(
+            "3x:{exe} --daemon --data-dir {}",
+            tmp_a.path().display()
+        ))),
+        writes: Mutex::new(Vec::new()),
+        reloads: AtomicUsize::new(0),
+        unregistered_fences: AtomicUsize::new(0),
+        fences: AtomicUsize::new(0),
+    };
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        tmp_b.path(),
+        Some(tmp_b.path()),
+        &env,
+        5600,
+        Some(1),
+        exe,
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(
+        procs.signals.lock().unwrap().is_empty(),
+        "folder B takeover must not signal folder A's helper: {:?}",
+        procs.signals.lock().unwrap()
+    );
+    // Also verify argv parser directly for both forms.
+    use cashpilot_desktop_runtime::process_probe::extract_process_data_dir;
+    assert_eq!(
+        extract_process_data_dir(&[exe, "--daemon", "--data-dir", "/tmp/A"]).as_deref(),
+        Some("/tmp/A")
+    );
+    assert_eq!(
+        extract_process_data_dir(&[exe, "--daemon", "--data-dir=/tmp/A "]).as_deref(),
+        Some("/tmp/A ")
+    );
 }

@@ -160,6 +160,8 @@ pub struct ProcIdentity {
     pub exe_path: String,
     pub start_time_ms: i64,
     pub role: ObservedProcessRole,
+    /// Explicit `--data-dir` / `-data-dir` binding parsed from the process's `argv`, if any.
+    pub data_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1999,6 +2001,13 @@ fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -
     }
 }
 
+fn process_serves_another_folder(ctx: &TakeoverContext<'_>, id: &ProcIdentity) -> bool {
+    let Some(proc_dir) = id.data_dir.as_deref() else {
+        return false;
+    };
+    !same_path(proc_dir, &ctx.app_dir.to_string_lossy(), ctx.os)
+}
+
 /// The pre-stop scan: refuse when any unrecorded Window, Unknown, Other, deleted-exe
 /// or unreadable candidate process is alive, and return the daemon candidates. It
 /// signals nothing, so takeover also runs it before Step 5c changes the registration.
@@ -2049,6 +2058,9 @@ fn scan_old_helpers(
                     continue;
                 }
                 if is_recorded_3x(&recorded, pid, id.start_time_ms) {
+                    continue;
+                }
+                if process_serves_another_folder(ctx, &id) {
                     continue;
                 }
                 // X13 + M2: Only stop processes positively identified as a `--daemon` helper.
@@ -2114,6 +2126,8 @@ fn step_stop_old_helpers(
         if !same_path(&verified.exe_path, &id.exe_path, ctx.os)
             || verified.start_time_ms != id.start_time_ms
             || verified.role != ObservedProcessRole::Daemon
+            || verified.data_dir != id.data_dir
+            || process_serves_another_folder(ctx, &verified)
         {
             continue;
         }
@@ -2275,6 +2289,7 @@ fn step_stop_old_helpers(
                     && (id.start_time_ms < ctx.own_start_time_ms
                         || !same_path(&id.exe_path, ctx.own_exe, ctx.os))
                     && !is_recorded_3x(&recorded_after, pid, id.start_time_ms)
+                    && !process_serves_another_folder(ctx, &id)
                 {
                     return Err((
                         "old_helper_alive".to_owned(),
@@ -2480,7 +2495,7 @@ pub fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
     let start = after.find("<string>")? + "<string>".len();
     let rest = &after[start..];
     let end = rest.find("</string>")?;
-    Some(xml_unescape(rest[..end].trim()))
+    Some(xml_unescape(&rest[..end]))
 }
 
 /// Every `<string>` of `<key>ProgramArguments</key>`, XML-unescaped: the executable,
@@ -2495,7 +2510,7 @@ pub fn extract_plist_program_args(plist: &str) -> Option<Vec<String>> {
     while let Some(start) = body.find("<string>") {
         let rest = &body[start + "<string>".len()..];
         let end = rest.find("</string>")?;
-        out.push(xml_unescape(rest[..end].trim()));
+        out.push(xml_unescape(&rest[..end]));
         body = &rest[end + "</string>".len()..];
     }
     Some(out)
@@ -3226,6 +3241,7 @@ impl ProcessTable for OsProcessTable {
                 exe_path: id.exe_path,
                 start_time_ms: id.create_time_ms,
                 role: id.role,
+                data_dir: id.data_dir,
             }),
             LiveProcessProbe::NotFound => ProcProbe::Gone,
             LiveProcessProbe::Unreadable {
