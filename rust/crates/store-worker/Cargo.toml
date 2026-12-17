@@ -9,6 +9,7 @@ publish.workspace = true
 cashpilot-backup = { path = "../backup" }
 cashpilot-config = { path = "../config" }
 rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.11"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]

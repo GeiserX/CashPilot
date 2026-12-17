@@ -403,3 +403,70 @@ fn n3_worker_backslash_and_odd_names_do_not_block_start() {
         b"{}"
     );
 }
+
+/// CodeRabbit (#1451, round 3): after a fallback to the 3.x worker without `restore-backup`,
+/// the 3.x worker can save a new worker key or new account IDs. The next 4.0 start must notice
+/// and take a fresh `pre-4.0.0` snapshot, or a later restore would bring back the old key and
+/// mappings. The worker's own writes must not cause a fresh snapshot on every start.
+#[test]
+fn cr_fallback_writes_by_the_3x_worker_take_a_fresh_snapshot() {
+    let dir = tempdir().unwrap();
+    let data = dir.path();
+    fs::write(data.join(WORKER_KEY_FILENAME), "key-before-4").unwrap();
+    fs::write(data.join(WORKER_ID_FILENAME), "client-1").unwrap();
+    let add_mapping = |slug: &str| {
+        let db = Connection::open(data.join(NODE_ACCOUNTS_DB_FILENAME)).unwrap();
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS accounts(slug TEXT, instance INTEGER, account_id TEXT NOT NULL, PRIMARY KEY(slug,instance))",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO accounts VALUES (?1, 1, ?1 || '-account')",
+            [slug],
+        )
+        .unwrap();
+    };
+    add_mapping("first");
+    let backups = data.join("backups");
+    let snapshot_key = |label: &str| {
+        fs::read_to_string(backups.join(label).join(WORKER_KEY_FILENAME)).unwrap()
+    };
+
+    let open = || WorkerStore::open(data, "worker", false).unwrap();
+    let (mut store, report) = open();
+    assert!(matches!(report.backup, BackupOutcome::Created { .. }));
+    // Control: a restart after each of the 4.0 worker's own writes keeps the snapshot.
+    store.save_worker_key("key-from-4").unwrap();
+    drop(store);
+    let (store, report) = open();
+    assert_eq!(report.backup, BackupOutcome::AlreadyExists, "after a key save");
+    store.node_account_id("second", 1).unwrap();
+    drop(store);
+    let (store, report) = open();
+    assert_eq!(report.backup, BackupOutcome::AlreadyExists, "after a new account ID");
+    drop(store);
+    assert_eq!(snapshot_key(PRE_4_0_BACKUP_NAME), "key-before-4");
+
+    // The 3.x worker runs on the same /data (image-only fallback) and writes.
+    fs::write(data.join(WORKER_KEY_FILENAME), "key-from-3x").unwrap();
+    add_mapping("third");
+
+    let (store, report) = open();
+    assert!(
+        matches!(report.backup, BackupOutcome::Created { .. }),
+        "writes by the 3.x worker must take a fresh snapshot, got {:?}",
+        report.backup
+    );
+    drop(store);
+    assert_eq!(snapshot_key(PRE_4_0_BACKUP_NAME), "key-from-3x");
+    assert_eq!(
+        snapshot_key(&format!("{PRE_4_0_BACKUP_NAME}-1")),
+        "key-before-4",
+        "the older snapshot is kept"
+    );
+
+    // Control: the next restart without writes keeps the fresh snapshot.
+    let (_store, report) = open();
+    assert_eq!(report.backup, BackupOutcome::AlreadyExists);
+}

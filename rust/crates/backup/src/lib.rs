@@ -12,7 +12,7 @@ pub use pre_upgrade::{
     RestoreReport, WORKER_RESTORE_RECORD_FILENAME, atomic_write_synced, check_free_space,
     check_no_restore_in_progress, copy_file_synced, create_pre_upgrade_backup,
     estimate_backup_bytes, inspect_existing_backup_readonly, is_live_docker_record,
-    path_with_suffix, read_manifest, restore_backup, restore_backup_keeping_live,
+    mark_snapshot_stale, path_with_suffix, read_manifest, restore_backup, restore_backup_keeping_live,
     restore_worker_backup, sync_dir, validate_manifest, validate_relative_key,
     verify_backup_readonly, write_manifest,
 };

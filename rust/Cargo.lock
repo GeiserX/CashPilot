@@ -1956,6 +1956,7 @@ dependencies = [
  "cashpilot-backup",
  "cashpilot-config",
  "rusqlite",
+ "sha2 0.11.3",
  "tempfile",
  "uuid",
 ]

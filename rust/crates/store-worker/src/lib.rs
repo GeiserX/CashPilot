@@ -15,11 +15,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use cashpilot_backup::{
-    BackupOutcome, BackupSpec, MigrateLock, PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError,
-    atomic_write_synced, check_no_restore_in_progress, create_pre_upgrade_backup,
+    BackupOutcome, BackupSpec, MANIFEST_FILENAME, MigrateLock, PRE_4_0_BACKUP_NAME,
+    PreUpgradeError as BackupError, atomic_write_synced, check_no_restore_in_progress,
+    create_pre_upgrade_backup, mark_snapshot_stale,
 };
 use cashpilot_config::secrets::read_key_file;
 use rusqlite::{Connection, OpenFlags, params};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub const WORKER_KEY_FILENAME: &str = ".worker_key";
@@ -32,6 +34,17 @@ pub const FENCE_GATED_STOPPED_FILENAME: &str = ".fence_gated_stopped";
 pub const FENCE_GATED_FAILED_FILENAME: &str = ".fence_gated_failed";
 pub const FENCE_GATED_IDENTITY_DIR: &str = ".fence_gated_identity";
 pub const PROXIED_MARKER_PREFIX: &str = ".proxied_";
+/// `backups/.live_seal`: a digest of [`SEALED_FILES`] as this worker last left them.
+pub const LIVE_SEAL_FILENAME: &str = ".live_seal";
+/// The files a 3.x worker run on the same `/data` can change and a restore would roll back: the
+/// worker key and ID, and the account IDs with their rollback sidecars.
+const SEALED_FILES: [&str; 5] = [
+    WORKER_KEY_FILENAME,
+    WORKER_ID_FILENAME,
+    NODE_ACCOUNTS_DB_FILENAME,
+    ".node-accounts.db-wal",
+    ".node-accounts.db-journal",
+];
 
 /// Per-worker fleet key read from `<data_dir>/.worker_key`.
 /// Never prints key material in `Debug` or `Display`.
@@ -157,6 +170,12 @@ impl WorkerStore {
         let lock = MigrateLock::try_acquire(&data_dir)?;
         check_no_restore_in_progress(&data_dir)?;
         let spec = BackupSpec::worker(&data_dir, PRE_4_0_BACKUP_NAME);
+        // The worker has no schema version, so only the seal tells a restart from a start after
+        // a 3.x worker ran here without `restore-backup` and saved a new key or account IDs.
+        // Then the snapshot is older than those writes, and a restore would undo them.
+        if !seal_matches(&data_dir)? {
+            mark_snapshot_stale(&data_dir, &lock)?;
+        }
         let backup = create_pre_upgrade_backup(&spec, &lock)?;
 
         // 2. Load .worker_key if present (never modified unless enrolled/discarded)
@@ -165,6 +184,7 @@ impl WorkerStore {
         // 3. Load or migrate .worker_id (exact 3.x app/worker_api.py:321-365 rules)
         let (client_id, ephemeral_name_warning) =
             load_or_create_client_id(&data_dir, worker_name, worker_key.is_some(), in_container)?;
+        write_seal(&data_dir)?;
 
         let report = WorkerOpenReport {
             backup,
@@ -200,6 +220,7 @@ impl WorkerStore {
         let path = self.data_dir.join(WORKER_KEY_FILENAME);
         write_secret_file(&path, key.trim())?;
         self.worker_key = Some(WorkerKey::new(key.trim().to_owned()));
+        self.reseal();
         Ok(())
     }
 
@@ -210,35 +231,49 @@ impl WorkerStore {
             fs::remove_file(&path)?;
         }
         self.worker_key = None;
+        self.reseal();
         Ok(())
     }
 
     /// Read or mint a persistent UUID4 `account_id` for `(slug, instance)` in `.node-accounts.db`.
     /// Existing 3.x rows are returned unchanged (`app/worker_api.py:4054-4069`).
     pub fn node_account_id(&self, slug: &str, instance: i64) -> Result<String, WorkerStoreError> {
-        let db = self.open_node_accounts_db()?;
-        let fresh = Uuid::new_v4().to_string();
-        db.execute(
-            "INSERT OR IGNORE INTO accounts (slug, instance, account_id) VALUES (?1, ?2, ?3)",
-            params![slug, instance, fresh],
-        )?;
-        let id: String = db.query_row(
-            "SELECT account_id FROM accounts WHERE slug = ?1 AND instance = ?2",
-            params![slug, instance],
-            |row| row.get(0),
-        )?;
+        let id = {
+            let db = self.open_node_accounts_db()?;
+            let fresh = Uuid::new_v4().to_string();
+            db.execute(
+                "INSERT OR IGNORE INTO accounts (slug, instance, account_id) VALUES (?1, ?2, ?3)",
+                params![slug, instance, fresh],
+            )?;
+            db.query_row(
+                "SELECT account_id FROM accounts WHERE slug = ?1 AND instance = ?2",
+                params![slug, instance],
+                |row| row.get::<_, String>(0),
+            )?
+        };
+        self.reseal();
         Ok(id)
     }
 
     /// List all `(slug, instance, account_id)` entries in `.node-accounts.db`.
     pub fn list_node_accounts(&self) -> Result<Vec<(String, i64, String)>, WorkerStoreError> {
-        let db = self.open_node_accounts_db()?;
-        let mut stmt =
-            db.prepare("SELECT slug, instance, account_id FROM accounts ORDER BY slug, instance")?;
-        let rows = stmt
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = {
+            let db = self.open_node_accounts_db()?;
+            let mut stmt = db
+                .prepare("SELECT slug, instance, account_id FROM accounts ORDER BY slug, instance")?;
+            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        // Opening the database creates it and its table when missing.
+        self.reseal();
         Ok(rows)
+    }
+
+    /// Record the sealed files as this worker left them, once its connection is closed. A
+    /// failure is not reported: the next start then sees a change and takes one more snapshot,
+    /// which keeps the old one.
+    fn reseal(&self) {
+        let _ = write_seal(&self.data_dir);
     }
 
     fn open_node_accounts_db(&self) -> Result<Connection, WorkerStoreError> {
@@ -403,6 +438,64 @@ fn validate_marker_name(name: &str) -> Result<(), WorkerStoreError> {
     if !is_safe_marker_name(name) {
         return Err(WorkerStoreError::InvalidMarkerName(name.to_owned()));
     }
+    Ok(())
+}
+
+/// Hex SHA-256 over each sealed file's name and state: absent, a symlink and its target, or a
+/// regular file and its bytes. Only reads files, so it never changes a database or its WAL.
+fn live_seal(data_dir: &Path) -> io::Result<String> {
+    let mut hasher = Sha256::new();
+    for name in SEALED_FILES {
+        hasher.update(name.as_bytes());
+        hasher.update([0]);
+        let path = data_dir.join(name);
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => hasher.update(b"-"),
+            Err(e) => return Err(e),
+            Ok(meta) if meta.file_type().is_symlink() => {
+                hasher.update(b"L");
+                hasher.update(fs::read_link(&path)?.as_os_str().as_encoded_bytes());
+            }
+            Ok(meta) if meta.is_file() => {
+                let bytes = fs::read(&path)?;
+                hasher.update(b"F");
+                hasher.update((bytes.len() as u64).to_le_bytes());
+                hasher.update(&bytes);
+            }
+            Ok(_) => hasher.update(b"O"),
+        }
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+fn seal_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("backups").join(LIVE_SEAL_FILENAME)
+}
+
+/// True when there is no snapshot yet, or the sealed files are as this worker last left them.
+/// A snapshot without a seal counts as changed: one extra snapshot never loses data.
+fn seal_matches(data_dir: &Path) -> Result<bool, WorkerStoreError> {
+    let manifest = data_dir
+        .join("backups")
+        .join(PRE_4_0_BACKUP_NAME)
+        .join(MANIFEST_FILENAME);
+    if fs::symlink_metadata(&manifest).is_err() {
+        return Ok(true);
+    }
+    let recorded = match fs::read_to_string(seal_path(data_dir)) {
+        Ok(recorded) => recorded,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    Ok(recorded.trim() == live_seal(data_dir)?)
+}
+
+fn write_seal(data_dir: &Path) -> Result<(), WorkerStoreError> {
+    atomic_write_synced(&seal_path(data_dir), live_seal(data_dir)?.as_bytes(), 0o600)?;
     Ok(())
 }
 

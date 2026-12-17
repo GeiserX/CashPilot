@@ -74,7 +74,8 @@ pub const WORKER_DOCKER_RECORD_PREFIX: &str = ".proxied_";
 /// whichever folder it restored: a numbered archive rolls `/data` back just as much. The
 /// worker's next start then takes a fresh automatic snapshot, because the current one can be
 /// older than what ran after the rollback. It sits beside the snapshots, never in one, so a
-/// restore leaves every snapshot folder unchanged.
+/// restore leaves every snapshot folder unchanged. [`mark_snapshot_stale`] writes it too, when
+/// the worker sees that something else changed `/data` since it last ran.
 pub const RESTORED_STAMP_FILENAME: &str = ".restored";
 
 fn restored_stamp_path(backups_root: &Path) -> PathBuf {
@@ -1624,6 +1625,32 @@ pub fn restore_worker_backup(
     backup_name: &str,
 ) -> Result<RestoreReport, PreUpgradeError> {
     restore_backup_inner(root, backup_name, &[], true, None)
+}
+
+/// Make the next [`create_pre_upgrade_backup`] of a spec without a schema version keep the
+/// current snapshot under `<label>-<n>` and take a fresh one, as after [`restore_worker_backup`].
+/// The worker calls it when its live files changed in a way it did not write itself, such as a
+/// 3.x worker run on the same `/data` without `restore-backup`. Without a `backups` folder there
+/// is no snapshot to replace, and nothing is written.
+pub fn mark_snapshot_stale(root: &Path, lock: &MigrateLock) -> Result<(), PreUpgradeError> {
+    let canonical_root = resolve_data_root(root)?;
+    if !lock.is_for_root(&canonical_root) {
+        return Err(PreUpgradeError::CorruptBackup(
+            "migrate lock does not match the backup data root".to_owned(),
+        ));
+    }
+    let backups_root = canonical_root.join("backups");
+    match fs::symlink_metadata(&backups_root) {
+        Ok(m) if is_symlink_or_reparse(&m) || !m.is_dir() => Err(PreUpgradeError::CorruptBackup(
+            "backups path must be a regular directory, not a symlink".to_owned(),
+        )),
+        Ok(_) => {
+            atomic_write_synced(&restored_stamp_path(&backups_root), b"", 0o600)?;
+            Ok(())
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(PreUpgradeError::Io(e)),
+    }
 }
 
 /// Fault-injection test entry point for restore (`fault-injection` feature only).
