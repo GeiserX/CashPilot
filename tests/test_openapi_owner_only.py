@@ -90,7 +90,8 @@ async def test_the_page_sends_an_anonymous_caller_to_login(db, monkeypatch):
     async with _client("anonymous", monkeypatch) as client:
         response = await client.get(DOCS)
     assert response.status_code == 303
-    assert response.headers["location"] == "/login"
+    # The sign-in comes back here (F100).
+    assert response.headers["location"] == "/login?next=%2Fapi%2Fdocs"
 
 
 @pytest.mark.parametrize("credential", ["viewer", "writer", "reader", "fleet"])

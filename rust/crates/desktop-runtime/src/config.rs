@@ -27,6 +27,37 @@ pub const LEGACY_1X_FILES: &[&str] = &[
 ];
 
 /// The six advanced environment variables carried over into `config.json` when absent (§3.6, §3.7).
+/// Collect the process environment for takeover and `--check` without panicking on a
+/// non-Unicode entry: unrelated entries that are not Unicode are skipped, while a
+/// `CASHPILOT_*` setting or a variable that locates the data folder must be Unicode.
+/// The error names the variable, never its value.
+pub fn env_map_from(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Result<BTreeMap<String, String>, String> {
+    const PATH_VARS: [&str; 4] = ["HOME", "APPDATA", "XDG_DATA_HOME", "USERPROFILE"];
+    let mut map = BTreeMap::new();
+    for (key, value) in vars {
+        let Ok(key) = key.into_string() else { continue };
+        match value.into_string() {
+            Ok(value) => {
+                map.insert(key, value);
+            }
+            Err(_) if key.starts_with("CASHPILOT_") || PATH_VARS.contains(&key.as_str()) => {
+                return Err(format!(
+                    "environment variable {key} is not valid Unicode; fix or unset it"
+                ));
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(map)
+}
+
+/// [`env_map_from`] over the current process environment.
+pub fn current_env_map() -> Result<BTreeMap<String, String>, String> {
+    env_map_from(std::env::vars_os())
+}
+
 pub const ENV_PROXIED_ONLY: &str = "CASHPILOT_PROXIED_ONLY";
 pub const ENV_EARNER_SECRETS: &str = "CASHPILOT_EARNER_SECRETS";
 pub const ENV_PIDS_LIMIT: &str = "CASHPILOT_PIDS_LIMIT";
@@ -355,7 +386,10 @@ pub fn detect_desktop_1x(app_dir: &Path, cfg: &DesktopConfig) -> Option<String> 
     }
     if !cfg.upstream_url.trim().is_empty() {
         let pairing_path = app_dir.join(PAIRING_FILE);
-        if !pairing_path.exists() {
+        // Desktop 1.x never writes `pairingRevision`. A config that names a revision but
+        // has no pairing.json is a 2.x/4.0 first pairing cut between its config marker and
+        // pairing.json; Desktop completes that publication at startup.
+        if !pairing_path.exists() && cfg.pairing_revision.trim().is_empty() {
             return Some(
                 "Desktop 1.x pairing detected (upstreamUrl without pairing.json); \
                  install Desktop 2.3.0 first, open it once, then upgrade to 4.0."

@@ -57,7 +57,7 @@ const build = new Function(
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
-   ${grab('accountLink')}
+   ${grab('hasReferral')}${grab('accountLink')}${grab('dashboardLink')}
    ${grab('renderServiceRow')}
    ${grab('sortServices')}
    return {renderServiceRow, sortServices, setSort: (c, a) => { _sortCol = c; _sortAsc = a; }};`,
@@ -66,7 +66,7 @@ const rows = build(escapeHtml, formatCurrency, () => '', () => '', () => '', () 
 
 // What /api/services/deployed sends: the catalog's cashout block, raw.
 const deployed = (slug, min) => ({
-  slug, name: slug, container_status: 'running', instances: 1, instance_details: [],
+  slug, name: slug, container_status: 'running', instances: 1, instance_details: [], in_use: true,
   cashout: {min_amount: min, method: 'redirect', dashboard_url: `https://example.test/${slug}`},
 });
 // What /api/earnings/breakdown sends for the same service.
@@ -137,6 +137,32 @@ const summary = new Function('api','document','setTextContent','formatCurrency',
 await summary();
 check('priced part of a bonus reaches both totals', stats['total-earnings'] === 0.80 && stats['topbar-total'] === 0.80, JSON.stringify(stats));
 
+// A shared header refresh can finish on either side of the dashboard read.
+async function checkEmptyEarnings() {
+  const notes = {'month-no-readings-note': {style: {}}, 'today-no-readings-note': {style: {}}};
+  const data = {total: 0, month: 0, has_readings: false};
+  const {topbar, dashboard} = new Function('api', 'document', 'setTextContent', 'formatCurrency',
+    `let topbarEarningsRevision = 0, _ratesLoaded = true;
+     ${grab('loadTopbarEarnings')}
+     ${grab('loadDashboardStats')}
+     return {topbar: loadTopbarEarnings, dashboard: loadDashboardStats};`,
+  )(async () => data, {getElementById: id => notes[id]}, (k, v) => { stats[k] = v; }, n => n.toFixed(2));
+  for (const read of [topbar, dashboard, topbar]) {
+    await read();
+    check('no reading is not a measured zero in the header', stats['topbar-total'] === '—', stats['topbar-total']);
+  }
+  const html = readFileSync('app/templates/dashboard.html', 'utf8');
+  for (const [id, note] of Object.entries(notes)) {
+    check(id + ' explains the dash', html.includes(`id="${id}"`) && note.style.display === '', note.style.display);
+  }
+  data.has_readings = true;
+  await dashboard();
+  await topbar();
+  check('a measured zero replaces the empty state', stats['topbar-total'] === '0.00' && stats['month-earnings'] === '0.00'
+    && Object.values(notes).every(note => note.style.display === 'none'), JSON.stringify(stats));
+}
+await checkEmptyEarnings();
+
 // ---------------------------------------------------------------- route
 // A service routed through a proxy from its deploy shows where it leaves
 // from, as the service page does: on the row itself for one copy, and on the
@@ -152,7 +178,7 @@ const routedRows = new Function(
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
-   ${grab('accountLink')}
+   ${grab('hasReferral')}${grab('accountLink')}${grab('dashboardLink')}
    ${grab('renderServiceRow')}
    return renderServiceRow;`,
 )(escapeHtml, formatCurrency, () => '', () => '', () => '', () => '', () => '', () => [], () => '', true, true, '', '', '', en);
@@ -259,6 +285,24 @@ try {
   threw = err;
 }
 check('clicking the name link inside the row leaves it alone', threw === null && subRows.every(r => r.style.display === 'none'), threw ? threw.message : JSON.stringify(subRows));
+
+// F109: "Click a row with several instances to see each one." showed above an
+// empty Services list. It may show only while such a row is on screen.
+{
+  const page = readFileSync('app/templates/dashboard.html', 'utf8');
+  const tag = page.match(/<[^>]*>\s*\{\{ t\('dashboard\.services\.hint'\) \}\}/);
+  check('the services hint starts hidden', Boolean(tag) && /\bid="services-hint"/.test(tag[0]) && /\bhidden\b/.test(tag[0]), tag && tag[0]);
+  const hint = {hidden: true};
+  const sync = new Function('document', `${grab('syncServicesHint')}; return syncServicesHint;`)({getElementById: id => (id === 'services-hint' ? hint : null)});
+  sync([]);
+  check('no services: no hint about rows', hint.hidden === true, JSON.stringify(hint));
+  sync([{slug: 'a', instance_details: [{}]}]);
+  check('single-instance rows only: no hint', hint.hidden === true, JSON.stringify(hint));
+  sync([{slug: 'a', instance_details: [{}]}, {slug: 'b', instance_details: [{}, {}]}]);
+  check('a row with several instances: the hint shows', hint.hidden === false, JSON.stringify(hint));
+  sync(null);
+  check('the list empties again: the hint goes', hint.hidden === true, JSON.stringify(hint));
+}
 
 console.log(`\n${bad ? `${bad} FAILED` : 'all passed'} (${checksRun} assertions)`);
 process.exit(bad ? 1 : 0);

@@ -22,7 +22,7 @@ hide:
 
 **Every earner, every box, one view.** CashPilotClub is a self-hosted dashboard for the software that earns from your spare bandwidth, compute and disk: bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage. A worker on each server starts the earners in Docker (through a socket proxy with the shipped compose files). CashPilotClub can fence the apps it runs off your home network, so they reach the internet and nothing else. The dashboard holds the catalog, the credentials and the earnings history, and shows every box: Docker workers, [CashPilotClub Desktop](https://github.com/GeiserX/CashPilot-Desktop) and [Android phones](https://github.com/GeiserX/CashPilot-android). Start with [Getting started](getting-started.md), then pick services in the [Service guides](guides/index.md).
 
-Upgrading from 2.x? Upgrade the UI first, then every worker: [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) has the steps.
+Upgrading from 2.x? Upgrade the UI first, then every worker: [UPGRADING.md](upgrading.md) has the steps.
 
 <div class="grid cards" markdown>
 
@@ -130,7 +130,7 @@ graph LR
 - The UI never touches Docker. It holds the catalog, the encrypted credentials, the earnings history and the users, and it is the only component that collects earnings, so nothing is counted twice.
 - A worker reaches Docker on its server through a socket proxy, which holds the socket and refuses privileged containers and binds of `/` or of the socket. The worker starts the containers the UI asks for, and reports their status every 60 seconds. Every server that runs containers needs a worker; the UI can run on a machine without Docker.
 - Both images (`drumsergio/cashpilot`, `drumsergio/cashpilot-worker`) share one version number and run on amd64 and arm64. See [How it works](how-it-works.md) and [Running on ARM](arm.md).
-- An upgrade is `docker compose pull && docker compose up -d`. [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) lists only the releases that need more.
+- An upgrade is `docker compose pull && docker compose up -d`. [UPGRADING.md](upgrading.md) lists only the releases that need more.
 
 ## What it does not do
 
@@ -154,7 +154,7 @@ graph LR
 ## Getting help
 
 - Something broken: read the [FAQ](faq.md), then open an [issue](https://github.com/GeiserX/CashPilot/issues) with your version and the `docker compose logs cashpilot-ui` lines around the error.
-- Upgrading: [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) first, then the [release notes](https://github.com/GeiserX/CashPilot/releases).
+- Upgrading: [UPGRADING.md](upgrading.md) first, then the [release notes](https://github.com/GeiserX/CashPilot/releases).
 - Removing CashPilotClub, or starting over on a clean machine: [Removing CashPilotClub completely](uninstall.md).
 - Scraping metrics: [Prometheus metrics](guides/prometheus-metrics.md).
 - Adding a service or sending a fix: [Development](development.md).

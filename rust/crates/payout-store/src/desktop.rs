@@ -22,7 +22,7 @@ pub fn add_manual(
     now: DateTime<Utc>,
 ) -> Result<Record> {
     validate(platform, entry.amount, &entry.currency)?;
-    check_schema(store.connection(), 0, "paid_on")?;
+    check_schema(store.connection(), |v| v == 0, "paid_on")?;
     let rate = entry.fx_rate_usd.filter(|r| r.is_finite() && *r > 0.0);
     let paid_on = entry.paid_on.to_string();
     let created_at = created_at(now);
@@ -47,7 +47,7 @@ pub fn add_manual(
 }
 
 pub fn delete(store: &mut Store, id: i64) -> Result<bool> {
-    check_schema(store.connection(), 0, "paid_on")?;
+    check_schema(store.connection(), |v| v == 0, "paid_on")?;
     store
         .write(|tx| Ok(tx.execute("DELETE FROM payouts WHERE id = ?1", [id])? != 0))
         .map_err(Error::Desktop)
@@ -55,7 +55,7 @@ pub fn delete(store: &mut Store, id: i64) -> Result<bool> {
 
 fn rows(store: &Store, clause: &str, args: impl Params) -> Result<Vec<Record>> {
     let db = store.connection();
-    check_schema(db, 0, "paid_on")?;
+    check_schema(db, |v| v == 0, "paid_on")?;
     let mut stmt = db.prepare(&format!(
         "SELECT id, platform, amount, currency, fx_rate_usd, method, paid_on, created_at
          FROM payouts {clause}"

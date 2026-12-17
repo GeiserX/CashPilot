@@ -3,7 +3,6 @@
 
 use std::fmt;
 
-use cashpilot_account_schema::SCHEMA_VERSION;
 use cashpilot_collectors::{Output, State};
 use cashpilot_earnings::{Day, Reading, Stream};
 use rusqlite::{Connection, TransactionBehavior, params};
@@ -226,7 +225,7 @@ fn persist(db: &mut Connection, closes: &[Close<'_>], now: i64) -> Result<usize>
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i32 = tx.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
-    if version != SCHEMA_VERSION
+    if !cashpilot_store_server::is_supported_account_version(version)
         || !tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='trigger'
           AND name='register_earning_account' AND tbl_name='earnings')",

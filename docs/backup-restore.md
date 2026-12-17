@@ -1,20 +1,20 @@
 # Backing up and restoring CashPilotClub { #backing-up-and-restoring-cashpilot }
 
-Two files decide whether a restore works. If you read nothing else on this page,
-read this box.
+You need the database and its encryption key.
 
 !!! danger "`.fernet_key` is not recoverable"
 
     Every credential you have entered (provider passwords, API keys, session
-    cookies) is encrypted in the database with the key in
+    cookies) is encrypted in the database with a key stored by default in
     `/data/.fernet_key`. **The database alone is not enough.** Restore
     `cashpilot.db` without that key and every stored credential is permanently
     undecryptable. There is no recovery, no reset, no support path: the
     plaintext does not exist anywhere else.
 
-    Back up **both**, always, together.
+    Back up **both**. If you keep the key outside the data folder, keep its
+    backup separate too.
 
-This page covers the CashPilotClub UI's own data. Backing up the *node identities*
+This page covers the UI, the worker and the settings on the host. Backing up the *node identities*
 your services generate (the Mysterium keystore and friends) is a separate job
 and lives in [Backing Up Node Identities](backup.md).
 
@@ -45,8 +45,9 @@ created. Verified on a live install: `/data` held `.fernet_key` and no
 `.secret_key` and `.fernet_key` are **different keys with different jobs**, and
 they are easy to confuse because both are set by an environment variable with a
 similar name. `CASHPILOT_SECRET_KEY` signs sessions. `CASHPILOT_ENCRYPTION_KEY`
-is the credential key. Restoring the wrong one gets you a working login and
-unreadable credentials.
+can supply the credential key. By default the UI refuses to start if it finds
+encrypted credentials and the key opens none of them. One readable value is
+enough to start, so a successful login cannot tell you whether all are readable.
 
 There are two other volumes:
 
@@ -56,6 +57,42 @@ There are two other volumes:
 - `cashpilot_worker_data_owned`: the worker's `/data`. It holds more than a key,
   so back up the whole folder, as [The worker's `/data`](#the-workers-data) shows.
 
+### Host settings and the shared enrollment key
+
+On each host, save your compose file, any overrides and the hidden `.env`
+beside it. Keep an encrypted copy outside the install folder. Include any
+secrets supplied separately. Neither `/data` backup captures these settings.
+
+For example, if you use `CASHPILOT_UI_PORT=8088`, losing `.env` puts the
+dashboard back on port 8080. Restore the files together **before** running
+Compose. Check `CASHPILOT_BIND_ADDR` and any host paths against the new
+machine. With the default loopback address, open http://localhost:8088
+after the restore.
+
+With the standard compose file, the UI and local worker also share
+`/fleet/.fleet_key`. This enrollment key is separate from the UI's
+`.identity_key` and each worker's `.worker_key`.
+
+- If you set `CASHPILOT_API_KEY`, save that value securely and restore it
+  for both containers before starting them. It takes precedence over the
+  file, which may be absent. Skip the copy below.
+- Otherwise, start outside the install folder on the UI host. The block
+  creates a private folder for the key. Choose a new folder name in both
+  places if you already have a copy. Keep it with your protected host
+  settings. If the copy fails, stop and check the key source.
+
+```bash
+( umask 077 &&
+  mkdir -m 700 cashpilot-host-backup && cd cashpilot-host-backup &&
+  docker cp cashpilot-ui:/fleet/.fleet_key .fleet_key.saved &&
+  chmod 600 .fleet_key.saved && test -s .fleet_key.saved )
+```
+
+On a new host, put the saved value in `CASHPILOT_API_KEY` in the private
+`.env` beside `docker-compose.yml` before creating the containers. Keep it
+there on subsequent updates. Both services will use it instead of generating
+a new shared key. Restore each worker's own data as well.
+
 ### The worker's `/data` { #the-workers-data }
 
 Every worker, on this host or another one, keeps these files in its own `/data`
@@ -64,7 +101,7 @@ Every worker, on this host or another one, keeps these files in its own `/data`
 | Path | What it is | Lose it and… |
 |---|---|---|
 | `.worker_id` | The worker's identity, written at its first start | the UI refuses its heartbeats; after about ten it drops its key and enrolls as a new box, and you remove the old row on **Fleet**. Restoring the file avoids both |
-| `.worker_key` | The worker's own key, issued at enrolment | the UI refuses its heartbeats while its row on **Fleet** exists. Restore the file, or remove the row so it enrolls again on its next heartbeat; an enrollment token works once, so make a new one with **Add a box** |
+| `.worker_key` | The worker's own key, issued at enrollment | the UI refuses its heartbeats while its row on **Fleet** exists. Restore the file, or remove the row so it enrolls again on its next heartbeat; an enrollment token works once, so make a new one with **Add a box** |
 | `.node-accounts.db` | SQLite: a random account id per service copy on this worker | every copy gets a new account id, so earnings no longer match the earlier readings of that copy |
 | `.isolation_on` | Records that the LAN fence is on | stopped earners on the default bridge can be taken for an upgraded install |
 | `.fence_gated_stopped`, `.fence_gated_failed`, `.fence_gated_identity/` | Fence-gated earners you stopped, earners a failed deploy left, and node identities a redeploy is checking | the worker can start an earner you stopped, or one a failed deploy left |
@@ -84,34 +121,74 @@ new folder, named to the second:
 ```bash
 DATA=/data
 BACKUP="cashpilot-worker-backup-$(date +%Y%m%d-%H%M%S)"
-docker stop cashpilot-worker &&
-( umask 077 && docker cp "cashpilot-worker:$DATA" "$BACKUP" ) ;
-docker start cashpilot-worker
+(
+  umask 077
+  docker stop cashpilot-worker || exit 1
+  copied=no
+  if mkdir "$BACKUP.part" &&
+     docker cp "cashpilot-worker:$DATA/." "$BACKUP.part/" &&
+     test -s "$BACKUP.part/.worker_id" && test -s "$BACKUP.part/.worker_key"; then
+    copied=yes
+  fi
+  docker start cashpilot-worker || exit 1
+  if [ "$copied" != yes ] || [ -e "$BACKUP" ] || ! mv -f "$BACKUP.part" "$BACKUP"; then
+    echo "Worker backup incomplete. Check the copy and enrollment." >&2
+    exit 1
+  fi
+  echo "Worker identity and key present in $BACKUP"
+)
 ```
+
+Look for **Worker identity and key present**. The block tries to restart
+the worker even after a failed copy. Seeing `cashpilot-worker` printed by
+`docker start` only confirms the restart.
+
+A folder ending in `.part` is an unfinished backup. **Do not restore it.**
+Keep your last good copy. If either file is missing or empty, check that
+the worker has enrolled and that `DATA` is correct, then repeat the backup.
+This checks file presence only. It cannot tell whether the UI still accepts
+the key.
 
 To restore, stop the worker and copy the backup into it. Then replace
 everything in its data folder with that copy, so no file made after the backup
 stays behind, and start it. The swap runs only when the copy arrived with its
-`.worker_id`, and the files go back to the folder's owner.
+`.worker_id`, and the files go back to the folder's owner. **Run only one
+restore at a time**: never run this worker-only recipe while a [full restore](#restore)
+is running (confirm `/data/.restore.lock` does not exist in `cashpilot-ui`'s
+volume first). While the folder holds `.restore-previous`, the old data that a
+failed [full restore](#restore) set aside, the recipe stops before it stops the
+worker or copies anything.
 
 ```bash
 DATA=/data
 BACKUP=cashpilot-worker-backup-YYYYMMDD-HHMMSS
+IMAGE="$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)" &&
+docker run --rm --user 0 --entrypoint sh --volumes-from cashpilot-worker \
+  -e DATA="$DATA" "$IMAGE" -c '
+    old="$DATA/.restore-previous"
+    if [ -e "$old" ]; then
+      echo "$old holds the worker data an interrupted restore set aside. Check it, remove it, then restore again; nothing changed" >&2
+      exit 1
+    fi' &&
 docker stop cashpilot-worker &&
 docker cp "$BACKUP/." "cashpilot-worker:$DATA/.restore-incoming" &&
 docker run --rm --user 0 --entrypoint sh --volumes-from cashpilot-worker \
-  -e DATA="$DATA" "$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)" -c '
+  -e DATA="$DATA" "$IMAGE" -c '
     cd "$DATA" && [ -f .restore-incoming/.worker_id ] &&
-    find . -mindepth 1 -maxdepth 1 ! -name .restore-incoming -exec rm -rf {} + &&
+    find . -mindepth 1 -maxdepth 1 ! -name .restore-incoming ! -name .restore-previous -exec rm -rf {} + &&
     cp -R .restore-incoming/. . && rm -rf .restore-incoming &&
     chown -R "$(stat -c %u:%g .)" .' &&
 docker start cashpilot-worker
 ```
 
-    The worker's `/data` is a **separate volume from the UI's, deliberately**.
-    The worker drives Docker, which is close to root on the host: through the
-    socket proxy with the shipped compose files, and with the raw socket, which
-    is root, in the [app-store listings](app-stores.md); it has no business being able to read the credential store. Do not consolidate them.
+This recipe is for a worker on an install that already runs. On a fresh
+install, the [full restore](#restore) puts the local worker's data back
+before anything starts.
+
+The worker's `/data` is a **separate volume from the UI's, deliberately**.
+The worker drives Docker, which is close to root on the host: through the
+socket proxy with the shipped compose files, and with the raw socket, which
+is root, in the [app-store listings](app-stores.md); it has no business being able to read the credential store. Do not consolidate them.
 
 ---
 
@@ -143,6 +220,15 @@ The blocks on this page hold no comments for your own shell, so you can paste
 them into zsh, the macOS shell: it runs a pasted comment line as a command
 named `#`. The only comments sit inside the scripts that run in the container.
 
+!!! note "If the key lives outside the data folder"
+
+    Check the [key source](encryption-key.md) before copying.
+    `CASHPILOT_ENCRYPTION_KEY_FILE` wins over `/data/.fernet_key`, which wins
+    over `CASHPILOT_ENCRYPTION_KEY`. If the active key comes from the secret
+    file or environment, save it separately in your secret manager and omit
+    the entire `docker cp cashpilot-ui:/data/.fernet_key` line below.
+    **Settings > Credential encryption key** can show the key once to the owner.
+
 ```bash
 OUT="cashpilot-backup-$(date +%Y%m%d)"
 ( umask 077 &&
@@ -161,19 +247,9 @@ docker cp cashpilot-ui:/data/.fernet_key "$OUT.part/.fernet_key" &&
     *) echo "could not check the container for .identity_key; the last backup is kept" >&2; false ;;
   esac; } &&
 rm -rf "$OUT" && mv "$OUT.part" "$OUT" ) &&
-chmod 700 "$OUT" && chmod 600 "$OUT"/cashpilot.db "$OUT"/.*key &&
+find "$OUT" -type f -exec chmod 600 {} + &&
 ls -la "$OUT"
 ```
-
-!!! note "If the key lives outside the data folder"
-
-    With `CASHPILOT_ENCRYPTION_KEY_FILE` or `CASHPILOT_ENCRYPTION_KEY` and no
-    copy left in `/data` ([guide](encryption-key.md)), `/data/.fernet_key` does
-    not exist, and the `docker cp ... .fernet_key` line above fails. Delete
-    that line and back up the key from where it lives: the secret file, or your
-    secret manager. Settings can also show the key once to the owner. Keep the
-    key apart from the database backup: that separation is the point of the
-    move.
 
 !!! warning "The backup is now as sensitive as the server"
 
@@ -183,22 +259,63 @@ ls -la "$OUT"
 
 ### Verify it, or it is not a backup
 
-An untested backup is a hope. Check that the two files are non-empty and that
-the database opens. The first line checks the key, the one file that cannot be
-made again. The integrity check should print `ok`:
+Use the same shell as the backup. For an external key, replace the first
+line with `KEY=/absolute/path/to/saved-secret`. Use a private file containing
+the saved key alone, outside the backup folder. If you wrote
+`CASHPILOT_ENCRYPTION_KEY` to a temporary file, delete that file after
+the check, even if it fails. Keep the original in your secret store.
+
+Use the **3.7.0 UI image** or a newer compatible release for this check.
+2.10.0 lacks `_stored_ciphertexts`, so an `AttributeError` there tells you
+the image is too old. If the installed UI is older, replace the `IMAGE=`
+line with `IMAGE=drumsergio/cashpilot:3.7.0`. The block uses that tag
+automatically if the UI container is gone. For a newer backup, change the
+fallback tag to the release that made it. The check mounts both files
+read-only and uses Python and SQLite on a temporary copy.
 
 ```bash
-test -s "$OUT/.fernet_key" && echo "key present"
-sqlite3 "$OUT/cashpilot.db" "PRAGMA integrity_check;"
-sqlite3 "$OUT/cashpilot.db" "SELECT count(*) FROM earnings;"
+KEY="$OUT/.fernet_key"
+IMAGE=$(docker inspect -f '{{.Image}}' cashpilot-ui 2>/dev/null) || IMAGE=drumsergio/cashpilot:3.7.0
+test -s "$KEY" && test -s "$OUT/cashpilot.db" &&
+docker run --rm --network none --entrypoint python \
+  -v "$(cd "$OUT" && pwd)/cashpilot.db:/saved.db:ro" \
+  -v "$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY"):/key:ro" \
+  -e CASHPILOT_ENCRYPTION_KEY_FILE=/key \
+  "$IMAGE" -c '
+import shutil, sqlite3
+from pathlib import Path
+from app import database as db
+db.verify_encryption_key_persisted()
+copy = Path("/tmp/check.db")
+shutil.copyfile("/saved.db", copy)
+with sqlite3.connect(copy) as conn:
+    if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise SystemExit("Database integrity check failed")
+    print("SQLite ok. Earnings rows:", conn.execute("SELECT count(*) FROM earnings").fetchone()[0])
+count = 0
+for value in db._stored_ciphertexts(copy):
+    db._fernet.decrypt(value.removeprefix("enc:").encode())
+    count += 1
+if not count:
+    raise SystemExit("No encrypted values. Key match unproven.")
+print("Encrypted values verified:", count)'
 ```
+
+Look for **Encrypted values verified** and a positive count. The check tries
+every encrypted value the UI checks at startup without printing any secrets.
+`InvalidToken` means at least one failed. Check the key source and backup
+date before restoring. With no encrypted values, you can check the database
+and key format but cannot prove the pair matches.
 
 ---
 
 ## Restore
 
-Onto a fresh install. It does not matter if the fresh UI has already started
-and made its own keys: the restore replaces them.
+On a fresh install, restore the [host settings and shared enrollment
+key](#host-settings-and-the-shared-enrollment-key) first. The block below
+restores the UI's data and, with `WORKER_OUT`, the local worker's data. If the
+fresh UI has already started and made its own keys, the restore replaces the
+fresh install's keys.
 
 Compose names the volume after your project (for example
 `cashpilot_cashpilot_data`), not plain `cashpilot_data`. So the restore never
@@ -207,7 +324,7 @@ the CashPilotClub image you already have.
 
 If the backup may have leaked, or you rotated the session key after you took it,
 do not let its session key come back: anyone who holds that copy can sign a
-login cookie. Uncomment the `rm` line in the block below. It runs after the copy
+login cookie. Uncomment `# rm -f /data/.secret_key` below. It runs after the copy
 and before the UI starts. It also removes a key that the old volume still held,
 and the UI then writes a new key when it starts. If you set
 `CASHPILOT_SECRET_KEY` in the environment, there is no key file to remove: that
@@ -220,16 +337,64 @@ Set `OUT` to the backup directory first, for example
 `OUT=cashpilot-backup-20261111`. The `OUT` from the Backup steps exists only in
 the shell that ran them. A relative or an absolute path both work.
 
+Set `WORKER_OUT` too. On a fresh install, set it to the local worker's backup
+from [the worker's `/data`](#the-workers-data), for example
+`WORKER_OUT=cashpilot-worker-backup-20261111-031500`. The block then works in
+this order:
+
+1. It creates the containers.
+2. It stops the worker and the UI, and restores the worker's data, then the
+   UI's.
+3. It checks that the worker's `.worker_id` and `.worker_key` came back.
+4. It starts the stack, once.
+
+A worker that starts with an empty `/data` enrolls as a new box, and **Fleet**
+then shows the same box twice. Set `WORKER_OUT=none` only when no local worker
+needs its data back: you restore the UI alone on an install whose worker keeps
+its own data, or the host runs no worker.
+
+The block restores the worker's data into the folder the worker reads: its
+`CASHPILOT_DATA_DIR`, or `/data` when that is not set. It reads the setting
+from the worker container. That folder must be on one of the worker's
+volumes. Anywhere else, the files would land in the copy container and be
+gone when it ends, so the block stops before it changes anything and says
+so. It also stops if a part of that path is a link, which could lead out
+of the volume. Mount a volume at that folder or at a folder above it, and
+set `CASHPILOT_DATA_DIR` to a path with no links in it. Then restore again.
+
 On a new machine, the block first creates the containers with
 `docker compose create`, because the restore needs the UI container to exist.
 Skip that line if CashPilotClub is already installed. The block then puts the files
 back together, into the volume the UI really mounts. The parentheses keep
 `set -e` and the `trap` out of your shell.
 
-The restore checks that `cashpilot.db` and `.fernet_key` are both in the backup
-before it stops the UI or changes anything. It copies the files into a
+The restore checks that `cashpilot.db` and `.fernet_key` are both in the backup,
+and that the worker backup holds `.worker_id` and `.worker_key`, before it stops
+the UI or changes anything. It copies the files into a
 temporary folder in the volume, and puts them in place only when every copy
-worked. If any step fails, the UI does not start.
+worked. If any step fails, nothing starts.
+
+The worker's data is never deleted before the backup is in place. The block
+moves the data the worker had into `.restore-previous` in the worker's folder,
+moves the copied backup in, and checks `.worker_id` and `.worker_key`. Only
+then does it delete `.restore-previous`. If a move or the check fails, it puts
+the old data back, and the worker stays stopped with the data it had. If even
+that fails, or the restore is killed while it moves files, the old data stays
+in `.restore-previous`, and the block says so when it can. A later restore
+stops before it changes any data while that folder exists.
+Move its contents back into the worker's folder, hidden files included, and
+then remove the empty folder. Or delete it if you want the backup in place
+anyway. Then restore again. The worker's `.restore-previous` rollback copy stays
+in place until the UI copy also finishes, so if the UI copy fails after the
+worker swap, both services stay stopped and you can still restore the worker's
+previous state from `.restore-previous` (or fix the UI backup, clear
+`.restore-previous`, and retry). Look for **Worker identity and key restored**
+in the output only after both copies succeed.
+
+If this host still has an unmigrated legacy worker volume (from before the
+worker volume migration completed), finish or remove that legacy volume before
+running a full restore so the Compose startup migrator does not copy legacy
+files over the restored worker backup.
 
 Only one restore runs at a time: two at once would mix their files. A restore
 takes a `/data/.restore.lock` folder in the volume before it stops the UI, and
@@ -237,7 +402,8 @@ lets it go after the UI starts again, or as soon as a step fails. A second
 restore started meanwhile stops with "Another restore is running" before it
 changes anything. If the lock cannot be taken for another reason, for example
 a volume it cannot write to, the restore stops there too and prints the error.
-The copy runs in a container named `cashpilot-restore-copy`. If only its
+Each copy, the worker's and then the UI's, runs in a container named
+`cashpilot-restore-copy`, one after the other. If only its
 `docker run` is stopped, for example with Ctrl-C or a closed terminal, that
 container can keep copying. So the restore removes it before it lets the lock
 go, and a second restore never runs beside it. If the container cannot be
@@ -256,7 +422,9 @@ If the key lives outside the data folder, the backup holds no `.fernet_key`.
 In the block below, delete `&& test -s "$BACKUP/.fernet_key"` from the first
 check, and the `cp` and `mv` lines for `.fernet_key`. Then start the UI with
 the same `CASHPILOT_ENCRYPTION_KEY_FILE` or `CASHPILOT_ENCRYPTION_KEY` as
-before. The key never enters `/data`.
+before. Only for `CASHPILOT_ENCRYPTION_KEY`, uncomment
+`# rm -f /data/.fernet_key` below. A key file left by the fresh install
+would take precedence over the environment variable.
 
 ```bash
 docker compose create
@@ -265,6 +433,23 @@ docker compose create
   BACKUP="$(cd "${OUT:?set OUT to the backup directory}" && pwd)"
   test -s "$BACKUP/cashpilot.db" && test -s "$BACKUP/.fernet_key" ||
     { echo "cashpilot.db or .fernet_key is missing from the backup; nothing changed" >&2; exit 1; }
+  WORKER_BACKUP="${WORKER_OUT:?set WORKER_OUT to the local worker backup, or to none}"
+  if [ "$WORKER_BACKUP" != none ]; then
+    WORKER_BACKUP="$(cd "$WORKER_BACKUP" && pwd)"
+    test -s "$WORKER_BACKUP/.worker_id" && test -s "$WORKER_BACKUP/.worker_key" ||
+      { echo ".worker_id or .worker_key is missing from the worker backup; nothing changed" >&2; exit 1; }
+    WORKER_ENV="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' cashpilot-worker)"
+    WORKER_DATA="$(printf '%s\n' "$WORKER_ENV" | sed -n 's/^CASHPILOT_DATA_DIR=/=/p' | tail -n 1)"
+    WORKER_DATA="${WORKER_DATA:-=/data}"
+    WORKER_DATA="${WORKER_DATA#=}"
+    WORKER_MOUNTS="$(docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' cashpilot-worker)"
+    ON_VOLUME="$(printf '%s\n' "$WORKER_MOUNTS" | while IFS= read -r m; do
+      if [ -n "$m" ]; then case "$WORKER_DATA/" in "$m"/*) echo yes ;; esac; fi; done)"
+    case "/$WORKER_DATA/" in *"/../"*) ON_VOLUME= ;; esac
+    test -n "$ON_VOLUME" ||
+      { echo "The worker reads CASHPILOT_DATA_DIR=$WORKER_DATA, which is not a folder on one of its volumes; nothing changed" >&2; exit 1; }
+    WORKER_IMAGE="$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)"
+  fi
   IMAGE="$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)"
   docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c '
     if err="$(mkdir /data/.restore.lock 2>&1)"; then exit 0; fi
@@ -280,7 +465,62 @@ docker compose create
     echo "Could not remove the copy container cashpilot-restore-copy, so /data/.restore.lock stays. Remove the container (docker rm -f cashpilot-restore-copy), then that folder, then restore again." >&2
     exit 1
   fi' EXIT
+  if [ "$WORKER_BACKUP" != none ]; then docker compose stop cashpilot-worker; fi
   docker compose stop cashpilot-ui
+  if [ "$WORKER_BACKUP" != none ]; then
+    docker run --rm --name cashpilot-restore-copy --volumes-from cashpilot-worker -v "$WORKER_BACKUP":/saved:ro \
+      -e DATA="$WORKER_DATA" --user 0 --entrypoint sh "$WORKER_IMAGE" -c '
+    set -e
+    in="$DATA/.restore-incoming"
+    old="$DATA/.restore-previous"
+    fail() { echo "$1" >&2; exit 1; }
+    # A link would lead the copy out of the volume, into this container.
+    p=
+    rest="${DATA#/}"
+    while [ -n "$rest" ]; do
+      p="$p/${rest%%/*}"
+      case "$rest" in */*) rest="${rest#*/}" ;; *) rest= ;; esac
+      if [ -L "$p" ]; then fail "$p is a link, and the restore does not follow links in CASHPILOT_DATA_DIR=$DATA; nothing changed"; fi
+    done
+    if [ -e "$old" ]; then
+      fail "$old holds the worker data an interrupted restore set aside. Check it, remove it, then restore again; nothing changed"
+    fi
+    cleanup() { rm -rf "$in"; }
+    trap cleanup EXIT
+    # Copy the backup into the volume first. A failed copy leaves the worker data as it was.
+    mkdir -p "$DATA"
+    rm -rf "$in"
+    cp -R /saved "$in" || fail "Could not copy the worker backup; the worker data is as it was"
+    if [ ! -s "$in/.worker_id" ] || [ ! -s "$in/.worker_key" ]; then
+      fail ".worker_id or .worker_key did not arrive; the worker data is as it was"
+    fi
+    owner="$(stat -c %u:%g "$DATA")"
+    case "$owner" in 0:*) owner=1000:0 ;; esac
+    chown -R "$owner" "$in"
+    chown "$owner" "$DATA"
+    # Moves every entry of $1 but the two restore folders into $2. A move inside
+    # one volume copies nothing, so it cannot run out of space.
+    move_all() {
+      for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        if [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
+        case "${f##*/}" in .restore-incoming|.restore-previous) continue ;; esac
+        mv "$f" "$2/" || return 1
+      done
+    }
+    # The data the worker had waits in $old until the backup is in place and checked.
+    mkdir "$old"
+    if ! move_all "$DATA" "$old"; then
+      move_all "$old" "$DATA" && rmdir "$old" || fail "Could not put all of it back: the worker data is in $old"
+      fail "Could not set the worker data aside; it is as it was"
+    fi
+    # Keep $old in place until the UI restore below also succeeds, so a UI failure
+    # still leaves the previous worker identity and key recoverable.
+    if ! (move_all "$in" "$DATA" && [ -s "$DATA/.worker_id" ] && [ -s "$DATA/.worker_key" ]); then
+      find "$DATA" -mindepth 1 -maxdepth 1 ! -name .restore-incoming ! -name .restore-previous -exec rm -rf {} + &&
+        move_all "$old" "$DATA" && rmdir "$old" || fail "Could not put all of it back: the worker data is in $old"
+      fail "Putting the worker backup in place failed; the worker data is as it was"
+    fi'
+  fi
   docker run --rm --name cashpilot-restore-copy --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
     --user 0 --entrypoint sh "$IMAGE" -c '
   set -e
@@ -308,12 +548,25 @@ docker compose create
   if [ -f "$stage/.identity_key" ]; then mv "$stage/.identity_key" /data/.identity_key; fi
   # Only if the backup may have leaked, or the session key was rotated after it:
   # rm -f /data/.secret_key
-  chmod 600 /data/.*_key
+  # Only when restoring with CASHPILOT_ENCRYPTION_KEY:
+  # rm -f /data/.fernet_key
   # The app runs as the owner of /data: uid 1000, or the user you set with --user.
   # A new bind mount is still owned by root, so use uid 1000 there.
   owner="$(stat -c %u:%g /data)"
   case "$owner" in 0:*) owner=1000:0 ;; esac
-  chown "$owner" /data/cashpilot.db /data/.*_key'
+  chown "$owner" /data/cashpilot.db
+  for key in /data/.*_key; do
+    if [ -f "$key" ]; then
+      chmod 600 "$key"
+      chown "$owner" "$key"
+    fi
+  done'
+  if [ "$WORKER_BACKUP" != none ]; then
+    docker run --rm --name cashpilot-restore-copy --volumes-from cashpilot-worker \
+      -e DATA="$WORKER_DATA" --user 0 --entrypoint sh "$WORKER_IMAGE" -c '
+      rm -rf "$DATA/.restore-previous" || { echo "The restore is in place, but $DATA/.restore-previous is left; remove it" >&2; exit 1; }'
+    echo "Worker identity and key restored"
+  fi
   docker compose up -d
 )
 docker logs -f cashpilot-ui
@@ -327,7 +580,10 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 ### What the logs should say
 
-Two lines tell you the restore worked.
+Check the schema version and look for a key error. When you also restored a local
+worker backup, open **Fleet** after `docker compose up -d` and confirm that the
+worker reports **Online** (proving the restored UI and worker backups share the
+same enrollment) before treating recovery as complete.
 
 The schema line reports the version and any migration that ran. Expect a
 migration if the backup came from an older release, and none if it did not.
@@ -338,8 +594,8 @@ Schema at version <N>; no migration needed this boot.
 Schema now at version <N> (was 0). Migrations applied this boot: earnings.source
 ```
 
-If the key did not come across, the UI does not start. Its log says which
-key it tried and that it decrypts none of the stored credentials:
+By default the UI stops if the key decrypts none of the stored credentials.
+When the original key is missing you may see this error.
 
 ```
 RuntimeError: The credential-encryption key in use comes from a new key,
@@ -348,9 +604,8 @@ of the 1 stored credentials checked. This database was encrypted with another
 key.
 ```
 
-That message means exactly what it says: the database was restored and the key
-was not. Put the original `.fernet_key` back. **The credentials cannot be
-recovered any other way.** The key CashPilotClub made on that start is deleted
+Restore the original `.fernet_key` or supply the original external key.
+**The credentials cannot be recovered any other way.** The key CashPilotClub made on that start is deleted
 again, so the next start with the right key works.
 
 ### Restoring the key from a secret instead

@@ -159,10 +159,27 @@ def check_url(client: httpx.Client, url: str) -> tuple[str, str]:
         return UNREACHABLE, type(exc).__name__
 
 
+def digest_only(ref: str) -> str:
+    """``repo:tag@sha256:x`` -> ``repo@sha256:x``; any other ref is returned as is.
+
+    Given both, ``docker manifest inspect`` also checks that the tag still points
+    at the digest, and fails with "manifest verification failed" once upstream
+    moves a floating tag. The pinned digest is what we deploy, so it is what we
+    check (#1436).
+    """
+    name, sep, digest = ref.partition("@")
+    if not sep:
+        return ref
+    if ":" in name.rsplit("/", 1)[-1]:
+        name = name.rsplit(":", 1)[0]
+    return f"{name}@{digest}"
+
+
 def check_image(image: str) -> tuple[str, str]:
     """Return (status, detail) for a Docker image reference."""
     if not image:
         return SKIPPED, "no image (not Docker-deployable)"
+    image = digest_only(image)
     try:
         proc = subprocess.run(  # noqa: S603
             ["docker", "manifest", "inspect", "--", image],  # noqa: S607
@@ -225,43 +242,43 @@ def covers(published: set, declared: str | tuple[str, int]) -> bool:
     return any(isinstance(p, tuple) and p[0] == fam and p[1] <= want for p in published)
 
 
-def published_platforms(image: str) -> tuple[str, set[str], str]:
-    """Return (status, families the registry publishes for this image, detail).
+def published_platforms(image: str) -> tuple[str, set, str]:
+    """Return normalized platforms for the weekly liveness check."""
+    status, children, detail = published_manifests(image)
+    return status, set(children), detail
 
-    Reads ``docker manifest inspect -v``: a manifest list yields one entry per
-    build, a single-arch image yields one object whose descriptor names its
-    platform. Traffmonetizer's ARM tags are single-arch images labelled amd64,
-    which is exactly why the deploy path needs ``image_by_arch`` and why this
-    check counts those overrides as coverage rather than reading them.
-    """
+
+def published_manifests(image: str) -> tuple[str, dict, str]:
+    """Map each published platform to every distinct immutable child digest."""
+    image = digest_only(image)
     try:
         proc = subprocess.run(  # noqa: S603
             ["docker", "manifest", "inspect", "-v", "--", image],  # noqa: S607
             capture_output=True,
             text=True,
-            timeout=90,
+            timeout=45,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        return UNREACHABLE, set(), f"could not run docker: {exc}"
+        return UNREACHABLE, {}, f"could not run docker: {exc}"
     if proc.returncode != 0:
         stderr = (proc.stderr or "").strip()
         low = stderr.lower()
         if any(marker in low for marker in ("toomanyrequests", "rate limit", "unauthorized", "denied")):
-            return UNREACHABLE, set(), "registry rate-limited or auth-gated"
+            return UNREACHABLE, {}, "registry rate-limited or auth-gated"
         # Only a registry that positively says "no such manifest" is a dead image.
         # Any other failure (DNS, a proxy, a daemon hiccup) is "could not tell":
         # a DEAD here raises the weekly problem count, and crying wolf is how the
         # report gets ignored the week it is right.
         if any(marker in low for marker in ("manifest unknown", "not found", "no such manifest", "does not exist")):
-            return DEAD, set(), "manifest not found"
+            return DEAD, {}, "manifest not found"
         last = stderr.splitlines()[-1][:160] if stderr else "docker manifest inspect failed"
-        return UNREACHABLE, set(), last
+        return UNREACHABLE, {}, last
     try:
         data = json.loads(proc.stdout or "null")
     except ValueError:
-        return UNREACHABLE, set(), "unparseable manifest output"
+        return UNREACHABLE, {}, "unparseable manifest output"
     entries = data if isinstance(data, list) else [data]
-    published: set = set()
+    published: dict = {}
     for entry in entries:
         platform = ((entry or {}).get("Descriptor") or {}).get("platform") or {}
         if platform.get("os") in (None, "unknown") or platform.get("architecture") in (None, "unknown"):
@@ -271,8 +288,11 @@ def published_platforms(image: str) -> tuple[str, set[str], str]:
             text += f"/{platform['variant']}"
         norm = normalise_platform(text)
         if norm:
-            published.add(norm)
-    return OK, published, ""
+            digest = entry["Descriptor"].get("digest")
+            digests = published.setdefault(norm, [])
+            if digest not in digests:
+                digests.append(digest)
+    return OK, {norm: tuple(digests) for norm, digests in published.items()}, ""
 
 
 def check_platforms(svc: dict) -> list[Finding]:

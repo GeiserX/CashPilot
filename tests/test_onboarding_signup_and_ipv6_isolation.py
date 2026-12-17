@@ -264,3 +264,13 @@ class TestIPv6UlaAndLinkLocalIsolation:
         assert isolation_check.is_ipv6_ula_or_link_local("fe80::1%eth0") is True
         assert isolation_check.is_ipv6_ula_or_link_local("2001:4860:4860::8888") is False
         assert isolation_check.is_ipv6_ula_or_link_local("192.168.1.1") is False
+
+
+def test_onboarding_step_labels_count_all_four_steps():
+    for path in sorted((ROOT / "app/i18n").glob("*.json")):
+        messages = json.loads(path.read_text(encoding="utf-8"))
+        for step in range(1, 5):
+            entry = messages[f"onboarding.step{step}.aria"]
+            label = entry if isinstance(entry, str) else entry["text"]
+            # Some languages put the total before the ordinal.
+            assert sorted(c for c in label if c.isdecimal()) == [str(step), "4"], (path.stem, label)

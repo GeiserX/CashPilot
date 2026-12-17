@@ -524,7 +524,16 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
             };
         }
     };
-    let env: std::collections::BTreeMap<String, String> = std::env::vars().collect();
+    let env = match cashpilot_desktop_runtime::config::current_env_map() {
+        Ok(env) => env,
+        Err(err) => {
+            return TakeoverUiStatus {
+                state: "refused".to_owned(),
+                reason: "invalid_environment".to_owned(),
+                detail: err,
+            };
+        }
+    };
     let exe = std::env::current_exe()
         .map(|p| p.display().to_string())
         .unwrap_or_default();

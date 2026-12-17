@@ -88,8 +88,9 @@ fn rank<'a>(
             overlay
                 .translate(&format!("{slug}.referral.bonus.referee"), english)
                 .trim()
+                .to_owned()
         } else {
-            ""
+            String::new()
         };
         rows.push((
             key,
@@ -99,7 +100,7 @@ fn rank<'a>(
                 category: text(&service["category"]).into(),
                 grade: grade.into(),
                 signup_url: link.into(),
-                bonus: bonus.into(),
+                bonus,
                 code_entry: text(&referral["code_entry"]).trim().into(),
             },
         ));

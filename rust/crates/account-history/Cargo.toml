@@ -7,9 +7,9 @@ publish.workspace = true
 
 [dependencies]
 cashpilot-earnings = { path = "../earnings" }
+cashpilot-store-server = { path = "../store-server" }
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [dev-dependencies]
 cashpilot-account-schema = { path = "../account-schema" }
 tempfile = "3"
-cashpilot-store-server = { path = "../store-server" }

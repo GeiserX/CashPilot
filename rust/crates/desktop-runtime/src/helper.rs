@@ -46,6 +46,16 @@ pub trait HelperManager {
     fn stop(&self) -> Result<(), String>;
     fn uninstall(&self) -> Result<(), String>;
     fn install(&self, exec_path: &str, args: &[String]) -> Result<(), String>;
+
+    /// Query helper status bounded by the caller's remaining deadline.
+    fn status_with_timeout(&self, _timeout: Duration) -> Result<HelperStatus, String> {
+        self.status()
+    }
+
+    /// Stop the helper bounded by the caller's remaining deadline.
+    fn stop_with_timeout(&self, _timeout: Duration) -> Result<(), String> {
+        self.stop()
+    }
 }
 
 /// Build the helper's argument list: `["--daemon"]` plus `["--data-dir", "<dir>"]`
@@ -91,21 +101,30 @@ pub fn write_helper_record(app_dir: &Path, record: &HelperRecord) -> Result<(), 
 
 /// Stop the registered helper and poll `status()` until it is no longer running
 /// (matching Go `internal/bgservice/agent_windows.go:96-125`), applying a single
-/// overall deadline across `stop()`, `status()`, and polling sleeps.
+/// overall remaining deadline across `stop()`, `status()`, and polling sleeps.
 pub fn stop_and_wait(
     manager: &dyn HelperManager,
     timeout: Duration,
     poll_interval: Duration,
 ) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
-    manager.stop()?;
+    let remaining_for_stop = deadline.saturating_duration_since(Instant::now());
+    manager.stop_with_timeout(remaining_for_stop)?;
     loop {
-        let st = manager.status()?;
+        let now = Instant::now();
+        let remaining = deadline.saturating_duration_since(now);
+        if !timeout.is_zero() && remaining.is_zero() {
+            return Err(format!(
+                "the helper did not stop within {}ms",
+                timeout.as_millis()
+            ));
+        }
+        let st = manager.status_with_timeout(remaining)?;
         if !st.running {
             return Ok(());
         }
-        let now = Instant::now();
-        if now >= deadline {
+        let after_status = Instant::now();
+        if after_status >= deadline {
             return Err(format!(
                 "the helper ({}) did not stop within {}ms",
                 st.label,
@@ -113,40 +132,70 @@ pub fn stop_and_wait(
             ));
         }
         if !poll_interval.is_zero() {
-            let remaining = deadline.saturating_duration_since(now);
-            std::thread::sleep(poll_interval.min(remaining));
+            let sleep_for = deadline.saturating_duration_since(after_status);
+            std::thread::sleep(poll_interval.min(sleep_for));
         }
     }
 }
 
 /// Run a subprocess with a hard wall-clock timeout, killing and reaping the child
 /// if it stalls past `timeout`.
+///
+/// Both pipes are drained on reader threads while the child runs, so a command that
+/// writes more than one pipe buffer cannot block on a full pipe and look like a
+/// timeout. The same deadline also bounds collecting the output after the child
+/// exits (a grandchild may keep a pipe open). A spent budget never starts a command.
 fn run_command_with_timeout(
     mut cmd: Command,
     timeout: Duration,
     desc: &str,
 ) -> Result<std::process::Output, String> {
+    use std::io::Read;
     use std::process::Stdio;
+    use std::sync::mpsc;
+
+    if timeout.is_zero() {
+        return Err(format!(
+            "{desc} not started: the deadline has already passed"
+        ));
+    }
+    let deadline = Instant::now() + timeout;
     let mut child = cmd
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("failed to run {desc}: {e}"))?;
-    let deadline = Instant::now() + timeout;
-    loop {
+
+    // `true` marks stdout, `false` marks stderr.
+    let (tx, rx) = mpsc::channel::<(bool, std::io::Result<Vec<u8>>)>();
+    fn drain<R: Read + Send + 'static>(
+        pipe: Option<R>,
+        is_stdout: bool,
+        tx: mpsc::Sender<(bool, std::io::Result<Vec<u8>>)>,
+    ) {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let res = match pipe {
+                Some(mut p) => p.read_to_end(&mut buf).map(|_| buf),
+                None => Ok(Vec::new()),
+            };
+            let _ = tx.send((is_stdout, res));
+        });
+    }
+    drain(child.stdout.take(), true, tx.clone());
+    drain(child.stderr.take(), false, tx);
+
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => {
-                return child
-                    .wait_with_output()
-                    .map_err(|e| format!("failed to collect output of {desc}: {e}"));
-            }
+            Ok(Some(status)) => break status,
             Ok(None) => {
-                if Instant::now() >= deadline {
+                let now = Instant::now();
+                if now >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(format!("{desc} timed out after {}ms", timeout.as_millis()));
                 }
-                std::thread::sleep(Duration::from_millis(25));
+                std::thread::sleep(Duration::from_millis(25).min(deadline - now));
             }
             Err(e) => {
                 let _ = child.kill();
@@ -154,17 +203,196 @@ fn run_command_with_timeout(
                 return Err(format!("failed waiting on {desc}: {e}"));
             }
         }
+    };
+
+    let mut stdout: Option<Vec<u8>> = None;
+    let mut stderr: Option<Vec<u8>> = None;
+    while stdout.is_none() || stderr.is_none() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match rx.recv_timeout(remaining) {
+            Ok((is_stdout, res)) => {
+                let bytes = res.map_err(|e| format!("failed to collect output of {desc}: {e}"))?;
+                if is_stdout {
+                    stdout = Some(bytes);
+                } else {
+                    stderr = Some(bytes);
+                }
+            }
+            Err(_) => {
+                return Err(format!(
+                    "{desc} exited but its output was not closed within {}ms",
+                    timeout.as_millis()
+                ));
+            }
+        }
     }
+    Ok(std::process::Output {
+        status,
+        stdout: stdout.unwrap_or_default(),
+        stderr: stderr.unwrap_or_default(),
+    })
+}
+
+/// Remove the systemd user unit and report what did not happen. `disable --now` may
+/// fail only when the unit file is already gone (nothing left to disable); the final
+/// `daemon-reload` must succeed, and when it fails a retry repeats it, because the
+/// absent unit makes the earlier steps no-ops.
+pub fn systemd_uninstall_with(
+    unit: &Path,
+    mut systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+) -> Result<(), String> {
+    let unit_present = unit
+        .try_exists()
+        .map_err(|e| format!("cannot inspect the systemd user unit: {e}"))?;
+    let (disabled, stderr) = systemctl(&["disable", "--now", LINUX_UNIT_NAME])?;
+    if !disabled && unit_present {
+        return Err(format!(
+            "systemctl --user disable --now {LINUX_UNIT_NAME} failed: {stderr}"
+        ));
+    }
+    if unit_present {
+        match fs::remove_file(unit) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("failed to remove systemd unit: {e}")),
+        }
+    }
+    let (reloaded, stderr) = systemctl(&["daemon-reload"])?;
+    if !reloaded {
+        return Err(format!(
+            "removed the systemd user unit, but systemctl --user daemon-reload failed ({stderr}); run the cleanup again to finish"
+        ));
+    }
+    Ok(())
+}
+
+/// Who owns the LaunchAgent job that launchd has loaded right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadedLaunchAgent {
+    /// launchd has no job under the label.
+    NotLoaded,
+    /// The loaded job starts this executable.
+    Ours,
+    /// The loaded job starts another executable (an older CashPilot).
+    Foreign(String),
+}
+
+/// Classify `launchctl print gui/<uid>/<label>` for the takeover fence. launchd keeps
+/// the program of a loaded job in memory, so the plist on disk does not say what a
+/// restart starts; this reads the loaded `program` (or the first `arguments` entry).
+/// An answer that names no program is an error: the fence fails closed.
+pub fn classify_loaded_launch_agent(
+    result: Result<(bool, String, String), String>,
+    own_exe: &str,
+) -> Result<LoadedLaunchAgent, String> {
+    let (ok, stdout, stderr) = result?;
+    if !ok {
+        return match classify_macos_launchctl_print(Ok((false, stdout, stderr)))? {
+            None => Ok(LoadedLaunchAgent::NotLoaded),
+            Some(_) => Err("launchctl print failed without naming the job".to_owned()),
+        };
+    }
+    let mut lines = stdout.lines().map(str::trim);
+    let mut program = None;
+    while let Some(line) = lines.next() {
+        if let Some(rest) = line.strip_prefix("program = ") {
+            program = Some(rest.trim().to_owned());
+            break;
+        }
+        if line == "arguments = {" {
+            program = lines
+                .find(|l| !l.is_empty())
+                .filter(|l| *l != "}")
+                .map(str::to_owned);
+            break;
+        }
+    }
+    match program {
+        Some(p) if p == own_exe => Ok(LoadedLaunchAgent::Ours),
+        Some(p) => Ok(LoadedLaunchAgent::Foreign(p)),
+        None => Err("launchctl print named no program for the loaded helper job".to_owned()),
+    }
+}
+
+/// Read which program launchd has loaded for the helper label.
+#[cfg(target_os = "macos")]
+pub(crate) fn loaded_launch_agent(
+    own_exe: &str,
+    timeout: Duration,
+) -> Result<LoadedLaunchAgent, String> {
+    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["print", &target]);
+    let res = run_command_with_timeout(cmd, timeout, "launchctl print").map(|out| {
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    });
+    classify_loaded_launch_agent(res, own_exe)
+}
+
+/// Unload a loaded helper job that starts another executable, so launchd cannot start
+/// the old program again while takeover migrates. Returns `true` when a job was
+/// unloaded. A job that stays loaded is an error.
+#[cfg(target_os = "macos")]
+pub(crate) fn unload_foreign_launch_agent(
+    own_exe: &str,
+    timeout: Duration,
+) -> Result<bool, String> {
+    let deadline = Instant::now() + timeout;
+    let LoadedLaunchAgent::Foreign(_) = loaded_launch_agent(own_exe, timeout)? else {
+        return Ok(false);
+    };
+    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["bootout", &target]);
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let out = run_command_with_timeout(cmd, remaining, "launchctl bootout")?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+        if !stderr.contains("could not find") && !stderr.contains("no such process") {
+            return Err(format!("launchctl bootout failed: {}", stderr.trim()));
+        }
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    match loaded_launch_agent(own_exe, remaining)? {
+        LoadedLaunchAgent::NotLoaded => Ok(true),
+        _ => Err("the old helper job is still loaded after launchctl bootout".to_owned()),
+    }
+}
+
+/// Load the helper plist into the user's launchd domain.
+#[cfg(target_os = "macos")]
+pub(crate) fn bootstrap_launch_agent(plist: &Path, timeout: Duration) -> Result<(), String> {
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["bootstrap", &format!("gui/{}", current_uid_string())])
+        .arg(plist);
+    let out = run_command_with_timeout(cmd, timeout, "launchctl bootstrap")?;
+    if !out.status.success() {
+        return Err(format!(
+            "launchctl bootstrap failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(())
 }
 
 /// Classify macOS `launchctl print` result: `Ok(Some(running))` if loaded,
 /// `Ok(None)` if confirmed not loaded/absent, `Err` on indeterminate failure.
+/// Transition states (`spawning`, `activating`, `terminating`) count as pending/running.
 pub fn classify_macos_launchctl_print(
     result: Result<(bool, String, String), String>,
 ) -> Result<Option<bool>, String> {
     let (ok, stdout, stderr) = result?;
     if ok {
-        return Ok(Some(stdout.contains("state = running")));
+        let lower = stdout.to_ascii_lowercase();
+        let active_or_transitioning = lower.contains("state = running")
+            || lower.contains("state = spawning")
+            || lower.contains("state = activating")
+            || lower.contains("state = terminating");
+        return Ok(Some(active_or_transitioning));
     }
     let lower = format!("{stdout}\n{stderr}").to_ascii_lowercase();
     if lower.contains("could not find service")
@@ -177,24 +405,74 @@ pub fn classify_macos_launchctl_print(
     Err(format!("launchctl print failed: {}", stderr.trim()))
 }
 
-/// Classify Windows `schtasks /query` result: `Ok(true)` if task exists,
-/// `Ok(false)` if confirmed absent, `Err` on indeterminate failure.
+/// Classify Windows `schtasks /query` result (O2): `Ok(true)` if task exists,
+/// `Ok(false)` on any non-zero exit (localized `schtasks` prints in the OS language;
+/// matches Go `internal/bgservice/agent_windows.go:81-90`), `Err` only on spawn/timeout error.
 pub fn classify_windows_schtasks_query(
     result: Result<(bool, String, String), String>,
 ) -> Result<bool, String> {
-    let (ok, stdout, stderr) = result?;
-    if ok {
-        return Ok(true);
-    }
-    let combined = format!("{stdout}{stderr}").to_ascii_lowercase();
-    if combined.contains("cannot find") || combined.contains("does not exist") {
-        return Ok(false);
-    }
-    Err(format!("schtasks /query failed: {}", combined.trim()))
+    let (ok, _stdout, _stderr) = result?;
+    Ok(ok)
 }
 
-/// Classify Linux `systemctl --user is-active` result: `Ok(true)` if active,
-/// `Ok(false)` if confirmed inactive/failed/absent, `Err` on indeterminate failure.
+/// Parse the language-independent PowerShell `Schedule.Service` task query output:
+/// - `Ok(None)` when the task is confirmed absent (`absent`, from HRESULT 0x80070002/0x80070003),
+/// - `Ok(Some(running))` when the task exists with numeric `TASK_STATE` `0..=4`,
+/// - `Err` on spawn/timeout/non-zero exit or unrecognized output.
+pub fn parse_windows_ps_task_query(
+    result: Result<(bool, String, String), String>,
+) -> Result<Option<bool>, String> {
+    let (ok, stdout, stderr) = result?;
+    if !ok {
+        return Err(format!(
+            "PowerShell task state query failed: {}",
+            stderr.trim()
+        ));
+    }
+    let trimmed = stdout.trim_start_matches('\u{feff}').trim();
+    if trimmed.eq_ignore_ascii_case("absent") {
+        return Ok(None);
+    }
+    let state = crate::takeover::parse_windows_task_state(trimmed)?;
+    Ok(Some(state.is_running()))
+}
+
+/// Resolve Windows task `(installed, running)` from `schtasks /query` and the
+/// language-independent PowerShell `Schedule.Service` query (F5).
+///
+/// When `schtasks /query` exits non-zero, PowerShell is still queried to confirm
+/// whether the task is genuinely `absent` (HRESULT 0x80070002/0x80070003). An
+/// access-denied or Task Scheduler error returns `Err` and never classifies as absent.
+/// Deliberate fail-closed behaviour (R4-6): if `powershell.exe` cannot start (e.g.
+/// blocked by AppLocker/WDAC) or times out, uninstall returns `Err` and does not
+/// delete user data without confirming task absence.
+pub fn resolve_windows_schtasks_status<F>(
+    schtasks_result: Result<(bool, String, String), String>,
+    query_ps: F,
+) -> Result<(bool, bool), String>
+where
+    F: FnOnce() -> Result<Option<bool>, String>,
+{
+    let (ok, _stdout, stderr) = schtasks_result?;
+    match query_ps() {
+        Ok(Some(running)) => Ok((true, running)),
+        Ok(None) => Ok((false, false)),
+        Err(ps_err) => {
+            if ok {
+                Err(ps_err)
+            } else {
+                Err(format!(
+                    "schtasks /query failed ({}) and PowerShell could not confirm task absence: {ps_err}",
+                    stderr.trim()
+                ))
+            }
+        }
+    }
+}
+
+/// Classify Linux `systemctl --user is-active` result: `Ok(true)` if active or
+/// in a transition state (`deactivating`, `activating`, `reloading`, `maintenance`),
+/// `Ok(false)` if confirmed inactive/failed/dead/absent, `Err` on indeterminate failure.
 pub fn classify_linux_systemctl_is_active(
     result: Result<(bool, String, String), String>,
 ) -> Result<bool, String> {
@@ -206,8 +484,12 @@ pub fn classify_linux_systemctl_is_active(
     let err_lower = stderr.to_ascii_lowercase();
     if matches!(
         state.as_str(),
-        "inactive" | "failed" | "deactivating" | "dead" | "not-found"
-    ) || err_lower.contains("could not be found")
+        "deactivating" | "activating" | "reloading" | "maintenance"
+    ) {
+        return Ok(true);
+    }
+    if matches!(state.as_str(), "inactive" | "failed" | "dead" | "not-found")
+        || err_lower.contains("could not be found")
         || err_lower.contains("not-found")
     {
         return Ok(false);
@@ -225,6 +507,41 @@ pub fn xml_unescape(s: &str) -> String {
         .replace("&gt;", ">")
         .replace("&lt;", "<")
         .replace("&amp;", "&")
+}
+
+/// Decode XML character data: the five named entities and decimal or hex character
+/// references, as a plist parser reads a `<key>`. `None` for a malformed reference.
+fn decode_xml_text(s: &str) -> Option<String> {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let tail = &rest[amp + 1..];
+        let end = tail.find(';')?;
+        let entity = &tail[..end];
+        let ch = match entity {
+            "amp" => '&',
+            "lt" => '<',
+            "gt" => '>',
+            "quot" => '"',
+            "apos" => '\'',
+            _ => {
+                let code = if let Some(hex) = entity
+                    .strip_prefix("#x")
+                    .or_else(|| entity.strip_prefix("#X"))
+                {
+                    u32::from_str_radix(hex, 16).ok()?
+                } else {
+                    entity.strip_prefix('#')?.parse::<u32>().ok()?
+                };
+                char::from_u32(code)?
+            }
+        };
+        out.push(ch);
+        rest = &tail[end + 1..];
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 /// Escape text for XML / macOS plist nodes.
@@ -276,12 +593,30 @@ pub fn quote_windows_arg(arg: &str) -> String {
     out
 }
 
-/// Quote one token for systemd `ExecStart=` (escaping `%` as `%%` for specifier
-/// expansion and `$` as `$$` for environment expansion, plus whitespace/quotes/backslashes).
+/// Quote one argument for systemd `ExecStart=`: `%` becomes `%%` (specifier
+/// expansion) and `$` becomes `$$` (systemd expands environment variables in the
+/// argument list). Whitespace, quotes and backslashes force double quotes, and a
+/// newline or carriage return is written as the C escape `\n` / `\r` inside quotes,
+/// so the value stays on one unit-file line and systemd decodes it back.
 pub fn systemd_quote(s: &str) -> String {
-    let expanded = s.replace('%', "%%").replace('$', "$$");
-    if expanded.is_empty() || expanded.contains([' ', '\t', '"', '\\', '\'']) {
-        let escaped = expanded.replace('\\', r"\\").replace('"', r#"\""#);
+    systemd_quote_token(&s.replace('$', "$$"))
+}
+
+/// Quote the executable path for systemd `ExecStart=`. systemd expands `%`
+/// specifiers in the path but never environment variables: it looks up the path
+/// as written, so a `$` must stay a single `$`.
+pub fn systemd_quote_exec(s: &str) -> String {
+    systemd_quote_token(s)
+}
+
+fn systemd_quote_token(s: &str) -> String {
+    let expanded = s.replace('%', "%%");
+    if expanded.is_empty() || expanded.contains([' ', '\t', '"', '\\', '\'', '\n', '\r']) {
+        let escaped = expanded
+            .replace('\\', r"\\")
+            .replace('"', r#"\""#)
+            .replace('\n', r"\n")
+            .replace('\r', r"\r");
         format!("\"{escaped}\"")
     } else {
         expanded
@@ -309,6 +644,49 @@ pub fn render_launch_agent_plist_preserving_env(
     stderr_path: &str,
     existing_plist: Option<&str>,
 ) -> String {
+    let env_block = existing_plist.and_then(|p| try_extract_plist_env_block(p).ok().flatten());
+    render_launch_agent_plist_with_env_block(
+        label,
+        exec_path,
+        args,
+        stdout_path,
+        stderr_path,
+        env_block.as_deref(),
+    )
+}
+
+/// Checked variant of [`render_launch_agent_plist_preserving_env`] that validates any
+/// existing plist XML before rewriting, returning `Err` if the plist is malformed.
+pub fn try_render_launch_agent_plist_preserving_env(
+    label: &str,
+    exec_path: &str,
+    args: &[String],
+    stdout_path: &str,
+    stderr_path: &str,
+    existing_plist: Option<&str>,
+) -> Result<String, String> {
+    let env_block = match existing_plist {
+        Some(raw) => try_extract_plist_env_block(raw)?,
+        None => None,
+    };
+    Ok(render_launch_agent_plist_with_env_block(
+        label,
+        exec_path,
+        args,
+        stdout_path,
+        stderr_path,
+        env_block.as_deref(),
+    ))
+}
+
+fn render_launch_agent_plist_with_env_block(
+    label: &str,
+    exec_path: &str,
+    args: &[String],
+    stdout_path: &str,
+    stderr_path: &str,
+    env_block: Option<&str>,
+) -> String {
     let mut out = String::new();
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n");
@@ -335,8 +713,8 @@ pub fn render_launch_agent_plist_preserving_env(
         "\t<key>StandardErrorPath</key>\n\t<string>{}</string>\n",
         xml_escape(stderr_path)
     ));
-    if let Some(env_block) = existing_plist.and_then(extract_plist_env_block) {
-        out.push_str(&env_block);
+    if let Some(env_block) = env_block {
+        out.push_str(env_block);
         if !env_block.ends_with('\n') {
             out.push('\n');
         }
@@ -345,43 +723,176 @@ pub fn render_launch_agent_plist_preserving_env(
     out
 }
 
-fn extract_plist_env_block(plist: &str) -> Option<String> {
-    const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
-    let key_pos = plist.find(KEY_TAG)?;
-    let after_key = plist[key_pos + KEY_TAG.len()..].trim_start();
-    if after_key.starts_with("<dict/>") {
-        return Some(format!("\t{KEY_TAG}\n\t<dict/>\n"));
-    }
-    if !after_key.starts_with("<dict>") {
-        return None;
-    }
-    // Walk `<dict>` / `</dict>` tags to find the matching closing tag without
-    // copying any surrounding `<plist><dict>` markup on compact single-line plists.
-    let mut depth = 0usize;
-    let mut idx = 0usize;
-    let bytes = after_key.as_bytes();
-    while idx < bytes.len() {
-        if after_key[idx..].starts_with("<dict>") {
-            depth += 1;
-            idx += "<dict>".len();
-        } else if after_key[idx..].starts_with("</dict>") {
-            depth = depth.saturating_sub(1);
-            idx += "</dict>".len();
-            if depth == 0 {
-                let dict_xml = &after_key[..idx];
-                return Some(format!("\t{KEY_TAG}\n\t{dict_xml}\n"));
-            }
+/// Skip XML whitespace, comments (`<!-- ... -->`), processing instructions (`<?...?>`),
+/// and DOCTYPE declarations (`<!DOCTYPE ...>`) in a UTF-8 char-boundary-safe manner.
+fn skip_xml_trivia(mut s: &str) -> Result<&str, String> {
+    loop {
+        s = s.trim_start();
+        if let Some(rest) = s.strip_prefix("<!--") {
+            let end = rest
+                .find("-->")
+                .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
+            s = &rest[end + 3..];
+        } else if let Some(rest) = s.strip_prefix("<?") {
+            let end = rest
+                .find("?>")
+                .ok_or_else(|| "unterminated XML processing instruction in plist".to_owned())?;
+            s = &rest[end + 2..];
+        } else if let Some(rest) = s.strip_prefix("<!DOCTYPE") {
+            let end = find_tag_close(rest)
+                .ok_or_else(|| "unterminated DOCTYPE declaration in plist".to_owned())?;
+            s = &rest[end + 1..];
         } else {
-            idx += 1;
+            return Ok(s);
+        }
+    }
+}
+
+/// Find the byte offset of the closing `>` of an XML tag, respecting quoted attributes
+/// and advancing strictly on UTF-8 character boundaries.
+fn find_tag_close(s: &str) -> Option<usize> {
+    let mut quote: Option<char> = None;
+    for (idx, ch) in s.char_indices() {
+        match quote {
+            Some(q) if ch == q => quote = None,
+            Some(_) => {}
+            None if ch == '"' || ch == '\'' => quote = Some(ch),
+            None if ch == '>' => return Some(idx),
+            None => {}
         }
     }
     None
 }
 
+/// Parse one complete XML element starting at `s` (after trivia) and return
+/// `(tag_name, full_element_slice, remaining_slice)`. Strictly UTF-8 char-boundary safe.
+fn parse_xml_element(input: &str) -> Result<(&str, &str, &str), String> {
+    let s = skip_xml_trivia(input)?;
+    if !s.starts_with('<') || s.starts_with("</") {
+        return Err("expected XML opening tag in plist".to_owned());
+    }
+    let close_idx = find_tag_close(s).ok_or_else(|| "unterminated XML opening tag".to_owned())?;
+    let open_tag = &s[1..close_idx];
+    let self_closing = open_tag.trim_end().ends_with('/');
+    let tag_name = open_tag
+        .trim_end_matches('/')
+        .split_whitespace()
+        .next()
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| "empty XML tag name in plist".to_owned())?;
+
+    let after_open = close_idx + 1;
+    if self_closing {
+        return Ok((tag_name, &s[..after_open], &s[after_open..]));
+    }
+
+    let mut depth = 1usize;
+    let mut pos = after_open;
+    let close_marker = format!("</{tag_name}>");
+    let open_prefix = format!("<{tag_name}");
+
+    while pos < s.len() {
+        let rem = &s[pos..];
+        if let Some(after_comment) = rem.strip_prefix("<!--") {
+            let end = after_comment
+                .find("-->")
+                .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
+            pos += 4 + end + 3;
+        } else if let Some(after_cdata) = rem.strip_prefix("<![CDATA[") {
+            let end = after_cdata
+                .find("]]>")
+                .ok_or_else(|| "unterminated CDATA section in plist".to_owned())?;
+            pos += 9 + end + 3;
+        } else if rem.starts_with(&close_marker) {
+            depth -= 1;
+            pos += close_marker.len();
+            if depth == 0 {
+                return Ok((tag_name, &s[..pos], &s[pos..]));
+            }
+        } else if rem.starts_with(&open_prefix)
+            && rem[open_prefix.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c == '>' || c == '/' || c.is_whitespace())
+        {
+            let inner_close = find_tag_close(rem)
+                .ok_or_else(|| format!("unterminated <{tag_name}> tag in plist"))?;
+            let inner_self_closing = rem[1..inner_close].trim_end().ends_with('/');
+            if !inner_self_closing {
+                depth += 1;
+            }
+            pos += inner_close + 1;
+        } else {
+            let ch = rem.chars().next().expect("pos < s.len()");
+            pos += ch.len_utf8();
+        }
+    }
+
+    Err(format!("unclosed <{tag_name}> element in plist"))
+}
+
+/// Extract the top-level `<key>EnvironmentVariables</key>` + `<dict>...</dict>` block
+/// from an XML plist by parsing the top-level `<plist><dict>` key-value pairs.
+fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
+    const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
+    let s = skip_xml_trivia(plist)?;
+    let (root_tag, root_elem, _) = parse_xml_element(s)?;
+    if root_tag != "plist" {
+        return Err(format!("expected <plist> root element, found <{root_tag}>"));
+    }
+    let open_end =
+        find_tag_close(root_elem).ok_or_else(|| "malformed <plist> opening tag".to_owned())?;
+    let plist_body = root_elem[open_end + 1..]
+        .strip_suffix("</plist>")
+        .ok_or_else(|| "malformed </plist> closing tag".to_owned())?;
+
+    let (dict_tag, dict_elem, _) = parse_xml_element(plist_body)?;
+    if dict_tag != "dict" {
+        return Err(format!(
+            "expected top-level <dict> in plist, found <{dict_tag}>"
+        ));
+    }
+    let dict_open_end =
+        find_tag_close(dict_elem).ok_or_else(|| "malformed <dict> opening tag".to_owned())?;
+    if dict_elem[1..dict_open_end].trim_end().ends_with('/') {
+        return Ok(None);
+    }
+    let mut cursor = dict_elem[dict_open_end + 1..]
+        .strip_suffix("</dict>")
+        .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
+
+    loop {
+        cursor = skip_xml_trivia(cursor)?;
+        if cursor.is_empty() {
+            return Ok(None);
+        }
+        let (key_tag, key_elem, after_key) = parse_xml_element(cursor)?;
+        if key_tag != "key" {
+            return Err(format!(
+                "expected <key> in top-level plist <dict>, found <{key_tag}>"
+            ));
+        }
+        let (val_tag, val_elem, after_val) = parse_xml_element(after_key)?;
+        let key_text = key_elem
+            .strip_prefix("<key>")
+            .and_then(|k| k.strip_suffix("</key>"))
+            .and_then(decode_xml_text);
+        if key_text.as_deref() == Some("EnvironmentVariables") {
+            if val_tag != "dict" {
+                return Err(format!(
+                    "expected <dict> for EnvironmentVariables, found <{val_tag}>"
+                ));
+            }
+            return Ok(Some(format!("\t{KEY_TAG}\n\t{val_elem}\n")));
+        }
+        cursor = after_val;
+    }
+}
+
 /// Render a Linux systemd `--user` unit matching Go `internal/bgservice/render.go:53-66`.
 pub fn render_systemd_user_unit(exec_path: &str, args: &[String], description: &str) -> String {
     let mut exec_parts = Vec::with_capacity(args.len() + 1);
-    exec_parts.push(systemd_quote(exec_path));
+    exec_parts.push(systemd_quote_exec(exec_path));
     for arg in args {
         exec_parts.push(systemd_quote(arg));
     }
@@ -480,6 +991,11 @@ impl OsHelperManager {
 
 impl HelperManager for OsHelperManager {
     fn status(&self) -> Result<HelperStatus, String> {
+        self.status_with_timeout(DEFAULT_STOP_TIMEOUT)
+    }
+
+    fn status_with_timeout(&self, timeout: Duration) -> Result<HelperStatus, String> {
+        let deadline = Instant::now() + timeout;
         #[cfg(target_os = "macos")]
         {
             let mut st = HelperStatus {
@@ -500,14 +1016,14 @@ impl HelperManager for OsHelperManager {
             let target = format!("gui/{uid}/{DEFAULT_LABEL}");
             let mut cmd = Command::new("launchctl");
             cmd.args(["print", &target]);
-            let res =
-                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "launchctl print").map(|out| {
-                    (
-                        out.status.success(),
-                        String::from_utf8_lossy(&out.stdout).into_owned(),
-                        String::from_utf8_lossy(&out.stderr).into_owned(),
-                    )
-                });
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let res = run_command_with_timeout(cmd, remaining, "launchctl print").map(|out| {
+                (
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stdout).into_owned(),
+                    String::from_utf8_lossy(&out.stderr).into_owned(),
+                )
+            });
             if let Some(running) = classify_macos_launchctl_print(res)? {
                 st.installed = true;
                 st.running = running;
@@ -523,18 +1039,20 @@ impl HelperManager for OsHelperManager {
             };
             let mut cmd = Command::new("schtasks");
             cmd.args(["/query", "/tn", WINDOWS_TASK_NAME, "/fo", "list"]);
-            let res =
-                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /query").map(|out| {
-                    (
-                        out.status.success(),
-                        String::from_utf8_lossy(&out.stdout).into_owned(),
-                        String::from_utf8_lossy(&out.stderr).into_owned(),
-                    )
-                });
-            if classify_windows_schtasks_query(res)? {
-                st.installed = true;
-                st.running = query_windows_task_running(WINDOWS_TASK_NAME)?;
-            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let res = run_command_with_timeout(cmd, remaining, "schtasks /query").map(|out| {
+                (
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stdout).into_owned(),
+                    String::from_utf8_lossy(&out.stderr).into_owned(),
+                )
+            });
+            let (installed, running) = resolve_windows_schtasks_status(res, || {
+                let ps_remaining = deadline.saturating_duration_since(Instant::now());
+                query_windows_task_state(WINDOWS_TASK_NAME, ps_remaining)
+            })?;
+            st.installed = installed;
+            st.running = running;
             Ok(st)
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -556,15 +1074,15 @@ impl HelperManager for OsHelperManager {
             }
             let mut cmd = Command::new("systemctl");
             cmd.args(["--user", "is-active", LINUX_UNIT_NAME]);
+            let remaining = deadline.saturating_duration_since(Instant::now());
             let res =
-                run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "systemctl --user is-active")
-                    .map(|out| {
-                        (
-                            out.status.success(),
-                            String::from_utf8_lossy(&out.stdout).into_owned(),
-                            String::from_utf8_lossy(&out.stderr).into_owned(),
-                        )
-                    });
+                run_command_with_timeout(cmd, remaining, "systemctl --user is-active").map(|out| {
+                    (
+                        out.status.success(),
+                        String::from_utf8_lossy(&out.stdout).into_owned(),
+                        String::from_utf8_lossy(&out.stderr).into_owned(),
+                    )
+                });
             if classify_linux_systemctl_is_active(res)? {
                 st.installed = true;
                 st.running = true;
@@ -574,13 +1092,17 @@ impl HelperManager for OsHelperManager {
     }
 
     fn stop(&self) -> Result<(), String> {
+        self.stop_with_timeout(DEFAULT_STOP_TIMEOUT)
+    }
+
+    fn stop_with_timeout(&self, timeout: Duration) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         {
             let uid = current_uid_string();
             let target = format!("gui/{uid}/{DEFAULT_LABEL}");
             let mut cmd = Command::new("launchctl");
             cmd.args(["bootout", &target]);
-            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "launchctl bootout")?;
+            let out = run_command_with_timeout(cmd, timeout, "launchctl bootout")?;
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
                 // "could not find service" / "no such process" means already stopped.
@@ -597,28 +1119,17 @@ impl HelperManager for OsHelperManager {
         {
             let mut cmd = Command::new("schtasks");
             cmd.args(["/end", "/tn", WINDOWS_TASK_NAME]);
-            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /end")?;
-            if !out.status.success() {
-                let combined = format!(
-                    "{}{}",
-                    String::from_utf8_lossy(&out.stdout),
-                    String::from_utf8_lossy(&out.stderr)
-                )
-                .to_ascii_lowercase();
-                if !combined.contains("not currently running")
-                    && !combined.contains("cannot find")
-                    && !combined.contains("does not exist")
-                {
-                    return Err(format!("schtasks /end failed: {}", combined.trim()));
-                }
-            }
+            // Run `schtasks /end` under the remaining deadline; do not match localized
+            // English error text (e.g. "not currently running"). `status()` / `stop_and_wait`
+            // confirms whether the task is actually stopped (O2).
+            let _out = run_command_with_timeout(cmd, timeout, "schtasks /end")?;
             Ok(())
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             let mut cmd = Command::new("systemctl");
             cmd.args(["--user", "stop", LINUX_UNIT_NAME]);
-            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "systemctl --user stop")?;
+            let out = run_command_with_timeout(cmd, timeout, "systemctl --user stop")?;
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
                 if !stderr.contains("not loaded") && !stderr.contains("not found") {
@@ -666,24 +1177,24 @@ impl HelperManager for OsHelperManager {
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
-            let _ = Command::new("systemctl")
-                .args(["--user", "disable", "--now", LINUX_UNIT_NAME])
-                .output();
-            if let Ok(home) = std::env::var("HOME") {
-                let unit = Path::new(&home)
-                    .join(".config")
-                    .join("systemd")
-                    .join("user")
-                    .join(LINUX_UNIT_NAME);
-                if unit.exists() {
-                    fs::remove_file(&unit)
-                        .map_err(|e| format!("failed to remove systemd unit: {e}"))?;
-                }
-            }
-            let _ = Command::new("systemctl")
-                .args(["--user", "daemon-reload"])
-                .output();
-            Ok(())
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while removing the systemd user unit".to_owned())?;
+            let unit = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            systemd_uninstall_with(&unit, |args| {
+                let out = Command::new("systemctl")
+                    .arg("--user")
+                    .args(args)
+                    .output()
+                    .map_err(|e| format!("failed to run systemctl: {e}"))?;
+                Ok((
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+                ))
+            })
         }
     }
 
@@ -784,7 +1295,7 @@ fn current_uid_string() -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn query_windows_task_running(task_name: &str) -> Result<bool, String> {
+fn query_windows_task_state(task_name: &str, timeout: Duration) -> Result<Option<bool>, String> {
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
 
@@ -804,7 +1315,7 @@ fn query_windows_task_running(task_name: &str) -> Result<bool, String> {
          $s.Connect()\n\
          try {{ $task = $s.GetFolder({folder}).GetTask({name}) }} catch {{\n\
            for ($e = $_.Exception; $e; $e = $e.InnerException) {{\n\
-             if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) {{ exit 0 }}\n\
+             if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) {{ [Console]::Out.Write('absent'); exit 0 }}\n\
            }}\n\
            throw\n\
          }}\n\
@@ -818,17 +1329,59 @@ fn query_windows_task_running(task_name: &str) -> Result<bool, String> {
         utf16_bytes.extend_from_slice(&unit.to_le_bytes());
     }
     let encoded = STANDARD.encode(utf16_bytes);
-    let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
-        .output()
-        .map_err(|e| format!("failed to query Windows task state via PowerShell: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "PowerShell task state query failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ));
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
+    let res = run_command_with_timeout(cmd, timeout, "powershell.exe task state").map(|out| {
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    });
+    parse_windows_ps_task_query(res)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CodeRabbit #1446 4949085539: a command that writes more than one pipe buffer
+    /// must finish. Waiting for exit before reading blocks the writer on a full pipe,
+    /// so the old runner reported a timeout here.
+    #[cfg(unix)]
+    #[test]
+    fn r7_runner_drains_large_output_while_the_command_runs() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args([
+            "-c",
+            "head -c 1048576 /dev/zero; head -c 300000 /dev/zero >&2",
+        ]);
+        let out = run_command_with_timeout(cmd, Duration::from_secs(20), "big writer")
+            .expect("a 1 MiB writer must complete when its pipes are drained");
+        assert!(out.status.success());
+        assert_eq!(out.stdout.len(), 1_048_576);
+        assert_eq!(out.stderr.len(), 300_000);
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let state = crate::takeover::parse_windows_task_state(&text)?;
-    Ok(state.is_running())
+
+    /// The deadline still bounds a command that never exits.
+    #[cfg(unix)]
+    #[test]
+    fn r7_runner_kills_a_command_past_the_deadline() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 30"]);
+        let start = Instant::now();
+        let err = run_command_with_timeout(cmd, Duration::from_millis(200), "sleeper")
+            .expect_err("a command past its deadline must fail");
+        assert!(err.contains("timed out"), "{err}");
+        assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    /// CodeRabbit #1446 4949103112: a spent budget never starts another OS query.
+    #[test]
+    fn r7_runner_does_not_start_a_command_with_no_budget_left() {
+        let cmd = Command::new("this-binary-does-not-exist-cashpilot-r7");
+        let err = run_command_with_timeout(cmd, Duration::ZERO, "probe")
+            .expect_err("a zero budget must refuse to start");
+        assert!(err.contains("not started"), "{err}");
+    }
 }

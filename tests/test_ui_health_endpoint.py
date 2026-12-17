@@ -143,6 +143,7 @@ class TestBellStalenessContract:
             patch.object(main, "_require_auth_api", lambda request: None),
             patch.object(main, "_collector_alerts", list(alerts)),
             patch.object(main, "_collection_has_run", True),
+            patch.object(main, "_reminder_bell", AsyncMock(return_value=[])),
         ):
             return _client().get("/api/collector-alerts").json()
 
@@ -166,8 +167,18 @@ class TestBellStalenessContract:
         assert [entry["focus_id"] for entry in before] == [entry["focus_id"] for entry in reversed(after)]
         assert all("client_id" not in entry for entry in after)
 
-    def test_disabled_alert_keeps_the_catalog_contact_without_a_deployment(self):
-        with patch.dict(main._account_disabled, {"iproyal": "disabled"}, clear=True):
+    @pytest.mark.parametrize(("in_use", "support_url"), [({"iproyal"}, "https://pawns.app/contact-us/"), (set(), "")])
+    def test_disabled_alert_keeps_the_catalog_contact_without_a_deployment(self, in_use, support_url):
+        """With no deployment the contact comes from the catalog, while the service is in use.
+
+        A balance left on the account keeps it in use (app/main.py _eligibility),
+        so the contact stays for money still to collect. Once nothing uses it, a
+        referral provider shows only its referral signup, here as in every card.
+        """
+        with (
+            patch.dict(main._account_disabled, {"iproyal": "disabled"}, clear=True),
+            patch.object(main, "_eligibility", AsyncMock(return_value=main.Eligibility(in_use=frozenset(in_use)))),
+        ):
             payload = self._payload(main._with_account_disabled([]))
         assert payload["alerts"] == [
             {
@@ -175,6 +186,6 @@ class TestBellStalenessContract:
                 "platform": "iproyal",
                 "error": "disabled",
                 "name": "IPRoyal Pawns",
-                "support_url": "https://pawns.app/contact-us/",
+                "support_url": support_url,
             }
         ]

@@ -86,24 +86,31 @@ pub fn resolve_app_dir_and_override_for(
             .map(PathBuf::from)
     });
 
-    if let Some(chosen) = explicit {
-        // Check if `chosen` happens to equal the OS default; if not (or if default cannot be computed),
-        // treat it as a custom data dir so registrations carry `--data-dir <chosen>`.
-        let mut env_without_override = env.clone();
-        env_without_override.remove(DATA_DIR_ENV);
-        let is_default = resolve_app_dir_for(os, None, &env_without_override)
-            .map(|def| same_path_normalized_for(&chosen, &def, os))
-            .unwrap_or(false);
-        let custom = if is_default {
-            None
-        } else {
-            Some(chosen.clone())
-        };
-        return Ok((chosen, custom));
+    if let Some(chosen_raw) = explicit {
+        // Resolve relative explicit paths once against the current working directory
+        // so helper registrations (`--data-dir`) never depend on a service manager's cwd (#10).
+        let chosen = resolve_explicit_path(&chosen_raw, os)?;
+        // An explicit choice is always carried as `--data-dir <chosen>`, even when it
+        // equals this session's default: the helper's supervisor may resolve the default
+        // from another environment (a systemd user manager without this shell's
+        // `XDG_DATA_HOME`, say) and would then open a different folder.
+        return Ok((chosen.clone(), Some(chosen)));
     }
 
     let default_dir = resolve_app_dir_for(os, None, env)?;
     Ok((default_dir, None))
+}
+
+fn resolve_explicit_path(p: &Path, os: TargetOs) -> Result<PathBuf, String> {
+    // A rooted path is absolute for a Unix target even on a Windows host, where
+    // joining it to the working directory would prepend the current drive.
+    let rooted_for_unix = os != TargetOs::Windows && p.to_string_lossy().starts_with('/');
+    if rooted_for_unix || is_absolute_any_os(p) {
+        return Ok(p.to_path_buf());
+    }
+    let cwd = std::env::current_dir()
+        .map_err(|e| format!("cannot resolve relative data-dir {}: {e}", p.display()))?;
+    Ok(cwd.join(p))
 }
 
 /// Pure, testable resolver matching Go `internal/config/config.go:727-760`,
@@ -117,12 +124,12 @@ pub fn resolve_app_dir_for(
     if let Some(dir) = cli_data_dir
         && !dir.to_string_lossy().trim().is_empty()
     {
-        return Ok(dir.to_path_buf());
+        return resolve_explicit_path(dir, os);
     }
     if let Some(override_dir) = env.get(DATA_DIR_ENV)
         && !override_dir.trim().is_empty()
     {
-        return Ok(PathBuf::from(override_dir));
+        return resolve_explicit_path(Path::new(override_dir), os);
     }
 
     match os {
@@ -153,8 +160,12 @@ pub fn resolve_app_dir_for(
             ))
         }
         TargetOs::Linux => {
-            if let Some(xdg) = env.get("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-                return Ok(PathBuf::from(xdg).join(LINUX_APP_DIR));
+            // Per XDG Base Directory Specification, ignore relative XDG_DATA_HOME values (#10).
+            // Absolute means rooted at `/`, whatever OS runs the resolver.
+            if let Some(xdg) = env.get("XDG_DATA_HOME").filter(|v| !v.is_empty())
+                && xdg.starts_with('/')
+            {
+                return Ok(Path::new(xdg).join(LINUX_APP_DIR));
             }
             let home = env
                 .get("HOME")
@@ -183,6 +194,10 @@ pub fn safe_data_dir(dir: &Path, home: Option<&Path>) -> Result<(), String> {
 
 /// Same as `safe_data_dir`, additionally verifying that `dir` contains a Desktop
 /// marker file (`config.json` or `data/cashpilot-desktop.db`) when it exists on disk.
+/// Written into a data folder right before `--delete-data` removes it, and removed
+/// last, so a retry after a partial deletion still finds the folder authorized.
+pub const ERASE_MARKER_FILE: &str = ".cashpilot-erasing";
+
 pub fn safe_data_dir_for_delete(dir: &Path, home: Option<&Path>) -> Result<(), String> {
     safe_data_dir_with_marker(dir, home, true)
 }
@@ -223,12 +238,36 @@ fn safe_data_dir_with_marker(
             dir.display()
         ));
     }
-    if require_marker && dir.exists() {
-        let has_config = dir.join("config.json").is_file();
-        let has_db = dir.join("data").join(DATABASE_NAME).is_file();
-        if !has_config && !has_db {
+    // Reject symlinks (including dangling symlinks whose `exists()` is false while
+    // `symlink_metadata()` succeeds) so uninstall cannot bypass the marker check or
+    // delete shared keychain secrets for an unverified target (#7/#17/#18/#45).
+    // Inspect the final named component: `link/` or `link/.` would make the OS follow
+    // the link, so rebuild the path without trailing separators and `.` components.
+    let named: std::path::PathBuf = dir.components().collect();
+    let dir = named.as_path();
+    match std::fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_symlink() => {
             return Err(format!(
-                "refusing to delete {} because it contains neither config.json nor data/{DATABASE_NAME}",
+                "refusing data folder {} because it is a symbolic link",
+                dir.display()
+            ));
+        }
+        Ok(_) if require_marker => {
+            let has_config = dir.join("config.json").is_file();
+            let has_db = dir.join("data").join(DATABASE_NAME).is_file();
+            let erasing = dir.join(ERASE_MARKER_FILE).is_file();
+            if !has_config && !has_db && !erasing {
+                return Err(format!(
+                    "refusing to delete {} because it contains neither config.json nor data/{DATABASE_NAME}",
+                    dir.display()
+                ));
+            }
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!(
+                "refusing unreadable data folder {}: {e}",
                 dir.display()
             ));
         }

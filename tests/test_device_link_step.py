@@ -40,6 +40,12 @@ def client():
         yield c
 
 
+def _in_use(slug):
+    from app import main
+
+    return main.Eligibility(in_use=frozenset({slug}), money=frozenset({slug}))
+
+
 def _deploy(client, slug, env, recorded=None, config=None, user=None):
     worker = {"id": 1, "name": "w1", "status": "online", "url": "http://192.168.1.10:8081"}
     with (
@@ -49,6 +55,8 @@ def _deploy(client, slug, env, recorded=None, config=None, user=None):
         patch("app.main.database.get_deployment_spec", new_callable=AsyncMock, return_value=recorded),
         patch("app.main._proxy_worker_deploy", new_callable=AsyncMock, return_value={"container_id": "abc"}),
         patch("app.main.database.save_deployment", new_callable=AsyncMock),
+        # The row save_deployment writes, which the answer's in_use reads after the deploy.
+        patch("app.main._eligibility", AsyncMock(return_value=_in_use(slug))),
         patch("app.main.database.record_health_event", new_callable=AsyncMock),
         patch("app.main._run_collection", new_callable=AsyncMock),
         patch("app.main.database.get_config", new_callable=AsyncMock, return_value=config or {}),

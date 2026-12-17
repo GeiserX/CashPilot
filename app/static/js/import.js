@@ -55,8 +55,9 @@
   function updateApplyButton() {
     const button = document.getElementById('import-apply');
     if (!button) return;
-    button.disabled = applyPending;
     const ticked = document.querySelectorAll('.import-pick:checked').length;
+    // Nothing ticked is nothing to save: an empty or unrelated file reads as no rows.
+    button.disabled = applyPending || !ticked;
     button.textContent = t('import.apply.n', { n: ticked });
     const waiting = Array.from(document.querySelectorAll('.import-pick:not(:checked)'))
       .filter((el) => el.dataset.needs === '1').length;
@@ -146,6 +147,19 @@
 
   // Each check is numbered when it starts: an older answer never replaces a newer one.
   let previewSeq = 0;
+
+  // Another file, pasted text or tool makes the shown preview stale: Save
+  // must not send the files it was made from, nor may a check still on its
+  // way draw it again.
+  function dropPreview() {
+    ++previewSeq;
+    lastRequest = null;
+    setStatus('import-status', '');
+    setStatus('import-apply-status', '');
+    document.getElementById('import-preview').hidden = true;
+    document.getElementById('import-step2-wait').hidden = false;
+    setTrack(1);
+  }
 
   window.importPreview = async function importPreview() {
     const seq = ++previewSeq;
@@ -298,6 +312,8 @@
     if (!asked) return;
     try {
       await CP.api(`/api/import/drafts/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+      // There is no undo; say the one way back, re-importing the same file.
+      CP.toast(t('import.forget.done', { slug }), 'success');
       await loadDrafts();
     } catch (err) {
       CP.toast(err.message, 'error');
@@ -343,6 +359,10 @@
   document.addEventListener('change', (e) => {
     if (e.target.closest('.import-pick')) updateApplyButton();
     if (e.target.closest('.import-worker')) updateDeployAll();
+    if (e.target.closest('#import-files, #import-source')) dropPreview();
+  });
+  document.addEventListener('input', (e) => {
+    if (e.target.closest('#import-paste')) dropPreview();
   });
   document.addEventListener('DOMContentLoaded', loadDrafts);
 })();

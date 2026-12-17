@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field, SecretStr, StrictBool, ValidationError
 
 from app import (
     activity,
+    bearer,
     cleartext,
     egress,
     fleet_key,
@@ -393,6 +394,15 @@ orchestrator.identity_digest_key = _active_key
 # ---------------------------------------------------------------------------
 
 
+#: RFC 7235: a 401 names the scheme the caller should use, as the UI's do
+#: (deps.UNAUTHORIZED_HEADERS; the worker image does not ship app/deps.py).
+_UNAUTHORIZED_HEADERS = {"WWW-Authenticate": "Bearer"}
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(status_code=401, detail=detail, headers=dict(_UNAUTHORIZED_HEADERS))
+
+
 def _verify_api_key(request: Request) -> None:
     """Verify an inbound UI->worker call.
 
@@ -404,12 +414,13 @@ def _verify_api_key(request: Request) -> None:
     expected = _active_key()
     if not expected:
         raise HTTPException(status_code=503, detail=t("worker.fleet_key_not_configured"))
-    auth = request.headers.get("Authorization", "").encode()
-    if hmac.compare_digest(auth, f"Bearer {expected}".encode()):
+    # The scheme in any case, the token exact (app/bearer.py), as on the UI.
+    auth = request.headers.get("Authorization")
+    if bearer.matches(auth, expected):
         return
-    if _key_pending and API_KEY and hmac.compare_digest(auth, f"Bearer {API_KEY}".encode()):
+    if _key_pending and bearer.matches(auth, API_KEY):
         return
-    raise HTTPException(status_code=401, detail=t("worker.invalid_api_key"))
+    raise _unauthorized(t("worker.invalid_api_key"))
 
 
 # ---------------------------------------------------------------------------
@@ -3074,9 +3085,9 @@ async def api_secure_vm_selftest(request: Request) -> dict[str, str]:
     # The request reaches the host's guard, so only this worker's own, confirmed
     # key may send it: never the shared fleet key, which opens the worker until
     # it enrols.
-    auth = request.headers.get("Authorization", "").encode()
-    if not _worker_key or _key_pending or not hmac.compare_digest(auth, f"Bearer {_worker_key}".encode()):
-        raise HTTPException(status_code=401, detail="Only this worker's own key can ask for a self-test")
+    auth = request.headers.get("Authorization")
+    if not _worker_key or _key_pending or not bearer.matches(auth, _worker_key):
+        raise _unauthorized("Only this worker's own key can ask for a self-test")
     if not SECURE_VM_OF:
         raise HTTPException(status_code=404, detail="This worker is not a Secure VM")
     try:

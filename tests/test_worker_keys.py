@@ -682,7 +682,7 @@ class TestTheRecoveryIsDocumentedWhereItIsNeeded:
         start = html.index("  async function removeWorker(")
         body = html[start : html.index("\n  }\n", start) + 4]
         harness = (
-            "const asked = []; const CP = { askConfirm: async (m) => { asked.push(m.text); return false; } };"
+            "const asked = []; const CP = { askConfirm: async (m) => { asked.push(m); return false; } };"
             f"const fn = new Function('CP', {json.dumps(body)} + '; return removeWorker;')(CP);"
             "(async () => { await fn(1, 'mac', 'c1', true); await fn(2, 'srv', 'c2', false);"
             "console.log(JSON.stringify(asked)); })();"
@@ -690,6 +690,12 @@ class TestTheRecoveryIsDocumentedWhereItIsNeeded:
         desktop, server = json.loads(
             subprocess.run([node, *NODE_T, "-e", harness], capture_output=True, text=True, check=True).stdout
         )
+        assert not desktop.get("help")
+        assert server.get("help") == {
+            "label": "To remove this box permanently, uninstall the worker on that machine.",
+            "href": "https://geiserx.github.io/CashPilot/uninstall/#a-fleet-every-machine-runs-its-own-uninstall",
+        }
+        desktop, server = desktop["text"], server["text"]
         assert "Join my CashPilot" in desktop
         assert "/data/.worker_key" not in desktop and "re-enrol on its own" not in desktop
         assert "re-enrol on its own" in server and "/data/.worker_key" in server

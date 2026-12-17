@@ -88,6 +88,8 @@ const run = new Function(
    const _pollMarkup = new WeakMap();
    ${grab('function pollKey')}
    ${grab('function disabledAccountAnchor')}
+   ${grab('function hasReferral')}
+   ${grab('function accountLink')}
    ${grab('function accountDisabledItem')}
    ${grab('function stoppableCopies')}
    ${grab('function pollControlKey')}

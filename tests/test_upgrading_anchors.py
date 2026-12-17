@@ -14,7 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 #: The whole fragment, up to the character that ends the link, so a valid
 #: anchor with something stuck to it still fails.
-LINK_RE = re.compile(r"UPGRADING\.md#([^\s)\]>\"'`]+)")
+LINK_RE = re.compile(r"upgrading\.md#([^\s)\]>\"'`]+)", re.IGNORECASE)
 
 
 def _github_anchor(heading: str) -> str:
@@ -39,6 +39,8 @@ def _headings(text: str) -> list[str]:
 
 
 def _anchors() -> set[str]:
+    # The manual includes the root file verbatim, so both URLs share its headings.
+    assert '--8<-- "UPGRADING.md"' in (ROOT / "docs" / "upgrading.md").read_text(encoding="utf-8")
     return {_github_anchor(h) for h in _headings((ROOT / "UPGRADING.md").read_text(encoding="utf-8"))}
 
 
@@ -57,7 +59,7 @@ def test_the_links_are_found():
 
 @pytest.mark.parametrize(("path", "anchor"), _links())
 def test_each_link_lands_on_a_heading(path, anchor):
-    assert anchor in _anchors(), f"{path} links UPGRADING.md#{anchor}, which no heading has"
+    assert anchor in _anchors(), f"{path} links upgrading.md#{anchor}, which no heading has"
 
 
 def test_the_anchor_rule_matches_github():
@@ -75,6 +77,6 @@ def test_a_comment_inside_fenced_code_is_no_heading():
 
 
 def test_a_fragment_is_read_to_the_end_of_the_link():
-    text = "[a](UPGRADING.md#after-301-the-read-only-key-and-metrics-work-from-env.obsolete) <UPGRADING.md#x-y>"
+    text = "[a](../upgrading.md#after-301-the-read-only-key-and-metrics-work-from-env.obsolete) <UPGRADING.md#x-y>"
     assert LINK_RE.findall(text) == ["after-301-the-read-only-key-and-metrics-work-from-env.obsolete", "x-y"]
     assert "after-301-the-read-only-key-and-metrics-work-from-env.obsolete" not in _anchors()

@@ -1669,12 +1669,20 @@ def translatable_strings(service: dict[str, Any]) -> dict[str, str]:
     return {key: container[k] for key, container, k in _service_slots(service)}
 
 
+def _setup_template(key: str, text: str) -> tuple[str, str]:
+    """Keep the executable Storj command out of translations and their freshness hashes."""
+    if key == "storj.docker.setup" and "docker run " in text:
+        command = text[text.index("docker run ") :].rstrip()
+        return text.replace(command, "${STORJ_SETUP_COMMAND}"), command
+    return text, ""
+
+
 def catalog_strings(services: list[dict[str, Any]] | None = None) -> dict[str, str]:
     """The English source of services/_i18n/en.yml: every shown service, by slug."""
     out: dict[str, str] = {}
     for svc in sorted(services if services is not None else get_services(), key=lambda s: s["slug"]):
         if svc.get("status") not in _HIDDEN_STATUSES:
-            out.update(translatable_strings(svc))
+            out.update({key: _setup_template(key, text)[0] for key, text in translatable_strings(svc).items()})
     return out
 
 
@@ -1702,7 +1710,12 @@ def translate(key: str, english: str, locale: str | None) -> str:
     if loc == SOURCE_LOCALE:
         return english
     entry = _i18n_table(loc).get(key)
-    if entry and entry[0].strip() and entry[1] == i18n_source_hash(english):
+    template, command = _setup_template(key, english)
+    if entry and entry[0].strip() and entry[1] == i18n_source_hash(template):
+        if command:
+            if entry[0].count("${STORJ_SETUP_COMMAND}") != 1:
+                return english
+            return entry[0].replace("${STORJ_SETUP_COMMAND}", command)
         return entry[0]
     return english
 

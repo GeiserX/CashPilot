@@ -175,7 +175,8 @@ class TestTheAdminSchemaIsNotPublished:
         assert schema.status_code == 401
         assert "paths" not in schema.text
         page = client.get("/api/docs")
-        assert (page.status_code, page.headers.get("location")) == (303, "/login")
+        # The sign-in comes back to the reference afterwards (F100).
+        assert (page.status_code, page.headers.get("location")) == (303, "/login?next=%2Fapi%2Fdocs")
 
 
 class TestAPartiallyConfiguredCollectorSaysSo:

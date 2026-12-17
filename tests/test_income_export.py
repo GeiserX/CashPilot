@@ -665,6 +665,34 @@ async def test_payouts_note_says_which_deletion_can_shrink_purged_months():
     )
 
 
+_FORMAT_NOTE_HARNESS = _NOTE_HARNESS.replace('format: "koinly-accrual"', "format: process.env.FORMAT").replace(
+    "console.log(note.textContent);", "console.log(JSON.stringify({text: note.textContent, hidden: note.hidden}));"
+)
+
+
+@pytest.mark.parametrize("export_format", ["koinly-cash", "cashpilot"])
+async def test_the_cash_file_says_it_holds_only_confirmed_payouts(export_format):
+    """F82: an empty cash file came with no word on why it held only the header."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parents[1]
+    out = subprocess.run(
+        [node, "-e", _FORMAT_NOTE_HARNESS, str(root / "app/templates/payouts.html"), str(root / "app/i18n/en.json")],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "DAYS": str(database.RETENTION_DAYS), "FORMAT": export_format},
+    )
+    note = json.loads(out.stdout)
+    if export_format == "koinly-cash":
+        assert note["hidden"] is False
+        assert "one row for each confirmed payout" in note["text"]
+        assert "only the column names" in note["text"]
+    else:
+        assert note["hidden"] is True
+
+
 async def test_koinly_open_month_waits_until_it_ends(client, db, monkeypatch):
     for day, balance in [("2025-10-01", 1), ("2025-10-20", 2), ("2025-11-05", 4), ("2025-11-30", 7)]:
         await db.upsert_earnings("honeygain", balance, date=day)

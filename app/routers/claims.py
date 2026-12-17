@@ -37,8 +37,8 @@ from app.i18n import t
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-#: Set by app.main: every slug this install uses (main._services_in_use).
-in_use: Callable[[], Awaitable[set[str]]] | None = None
+#: Set by app.main: every slug this install uses (main._eligibility snapshot, or a set[str] in tests).
+in_use: Callable[[], Awaitable[Any]] | None = None
 #: Set by app.main: "now" in the owner's timezone, for the Money waiting reminders.
 local_now: Callable[[], Awaitable[datetime]] | None = None
 
@@ -75,15 +75,17 @@ def _uid(user: dict[str, Any]) -> int | None:
     return user.get("uid") if isinstance(user.get("uid"), int) else None
 
 
-async def _in_use() -> set[str]:
+async def _in_use() -> Any:
     if in_use is None:
         raise HTTPException(status_code=503, detail=t("api.could_not_check"))
     return await in_use()
 
 
-async def items(locale: str | None = None) -> list[claims.Item]:
+async def items(locale: str | None = None, *, eligibility: Any = None) -> list[claims.Item]:
     """Every row of the panel, in catalog order."""
-    used = await _in_use()
+    snap = eligibility if eligibility is not None else await _in_use()
+    used = snap.in_use if hasattr(snap, "in_use") else snap
+    is_unknown = (lambda s: snap.state(s) is None) if hasattr(snap, "state") else (lambda _s: False)
     # The state before the settings: a login saved after this state was read
     # is then in ``config``, so a consent given meanwhile is never judged
     # against an older login (_consent_lapsed checks it is still that consent).
@@ -93,9 +95,19 @@ async def items(locale: str | None = None) -> list[claims.Item]:
     marks = await _marks(now, config)
     out = []
     listed: set[str] = set()
+    catalog_eligible: set[str] = set()
+    disqualified: dict[str, str] = {}
     for svc in catalog.get_services():
         slug = svc.get("slug")
-        if slug not in used or svc.get("status") in ("dead", "dropped", "broken") or claims.reward_of(svc) is None:
+        reward = claims.reward_of(svc) if isinstance(slug, str) else None
+        if not isinstance(slug, str) or svc.get("status") in ("dead", "dropped", "broken") or reward is None:
+            continue
+        offered_static, static_reason = claims.auto_offer(reward, claim_adapters.has_adapter(slug), True)
+        if offered_static:
+            catalog_eligible.add(slug)
+        else:
+            disqualified[slug] = static_reason
+        if slug not in used:
             continue
         mark = marks.get(slug) or {}
         state = states.get(slug)
@@ -122,10 +134,31 @@ async def items(locale: str | None = None) -> list[claims.Item]:
             out.append(item)
     for slug, state in states.items():
         # No longer listed at all: dropped from the catalog, the reward block
-        # gone, or the login removed and nothing else in use.
-        if state.get("auto_enabled") and slug not in listed:
-            await _consent_lapsed(slug, "not_listed", state)
+        # gone, forbidden/unadapted, or the login removed and nothing else in
+        # use. Preserve consent only when an otherwise offerable service is
+        # absent because its in-use state could not be read (unknown) and its
+        # saved login is still the one consented to (or cannot be decrypted);
+        # known catalog/terms/adapter disqualifications and a login confirmed
+        # gone or changed always revoke consent immediately.
+        if not state.get("auto_enabled") or slug in listed:
+            continue
+        if slug not in catalog_eligible or not is_unknown(slug):
+            await _consent_lapsed(slug, disqualified.get(slug, "not_listed"), state)
+        elif reason := _login_gone(slug, state, config):
+            await _consent_lapsed(slug, reason, state)
     return out
+
+
+def _login_gone(slug: str, state: dict[str, Any], config: dict[str, str]) -> str | None:
+    """Why the consented login is confirmed gone (``no_credentials``/``login_changed``), or None.
+
+    None also when a missing login may only be a credential that could not be
+    decrypted: that is not the owner removing it.
+    """
+    if not has_credentials(slug, config):
+        unreadable = getattr(config, "unreadable_keys", frozenset())
+        return None if any(k.startswith(f"{slug}_") for k in unreadable) else "no_credentials"
+    return "login_changed" if _login_changed(slug, state, config) else None
 
 
 def _login_changed(slug: str, state: dict[str, Any], config: dict[str, str]) -> bool:
@@ -201,7 +234,7 @@ async def _consent_lapsed(slug: str, reason: str, state: dict[str, Any]) -> bool
     return True
 
 
-async def bell(locale: str | None = None) -> list[dict[str, Any]]:
+async def bell(locale: str | None = None, *, eligibility: Any = None) -> list[dict[str, Any]]:
     """The bell entries for auto-claim: each service it stopped for, until Resume.
 
     The push can fail, wait for quiet hours or be switched off in Settings,
@@ -209,7 +242,7 @@ async def bell(locale: str | None = None) -> list[dict[str, Any]]:
     the owner can press Resume).
     """
     out = []
-    for item in await items(locale):
+    for item in await items(locale, eligibility=eligibility):
         why = item.auto.get("paused")
         if not item.auto.get("enabled") or why not in claims.PAUSES:
             continue
@@ -511,40 +544,56 @@ async def api_claim_check(slug: str, request: Request) -> dict[str, Any]:
 async def api_claim_auto(slug: str, body: AutoBody, request: Request) -> dict[str, Any]:
     """Switch auto-claim on or off. Owner only: it signs in with the owner's saved login."""
     user = deps._require_owner(request)
+    if not body.enabled:
+        state = (await database.get_claim_state()).get(slug) or {}
+        svc = catalog.get_service(slug)
+        has_reward = bool(
+            svc and svc.get("status") not in ("dead", "dropped", "broken") and claims.reward_of(svc) is not None
+        )
+        if not state.get("auto_enabled") and not has_reward:
+            raise HTTPException(status_code=404, detail=t("claims.api.no_reward"))
+        if state.get("auto_enabled"):
+            # Under claim_lock: a claim the job already started finishes first,
+            # and none starts after the owner is told it is off.
+            async with claim_lock:
+                if ((await database.get_claim_state()).get(slug) or {}).get("auto_enabled"):
+                    await database.set_claim_state(slug, auto_enabled=0, next_attempt_at=None, notify_pending=None)
+                    await database.add_audit_event("reward_auto_off", slug, "ok", actor=user)
+        return {"slug": slug, "auto": {"enabled": False}}
     item = await _item(slug)
     state = (await database.get_claim_state()).get(slug) or {}
-    if body.enabled:
-        auto = item.auto
-        if not auto.get("offered"):
-            reason = auto.get("reason") if auto.get("reason") in OFFER_REASONS else "unknown"
-            why = t(f"claims.auto.{reason}", name=item.name)  # i18n-keys: claims.auto.forbidden, claims.auto.unknown, claims.auto.no_adapter, claims.auto.no_credentials  # fmt: skip
-            raise HTTPException(status_code=409, detail=why)
-        if not state.get("auto_enabled"):
-            now = _now().isoformat()
-            # A fresh yes starts clean: no old pause, count or wait carries over.
-            # It is for the login saved now: another account later ends it.
-            await database.set_claim_state(
-                slug,
-                auto_enabled=1,
-                login_fp=login_fingerprint(slug, await database.get_config()),
-                enabled_by=_uid(user),
-                enabled_at=now,
-                paused=None,
-                failures=0,
-                posts=0,
-                posts_window=None,
-                next_attempt_at=now,
-                notify_pending=None,
-            )
-            await database.add_audit_event("reward_auto_on", slug, "ok", actor=user)
-    elif state.get("auto_enabled"):
-        # Under claim_lock: a claim the job already started finishes first,
-        # and none starts after the owner is told it is off.
-        async with claim_lock:
-            if ((await database.get_claim_state()).get(slug) or {}).get("auto_enabled"):
-                await database.set_claim_state(slug, auto_enabled=0, next_attempt_at=None, notify_pending=None)
-                await database.add_audit_event("reward_auto_off", slug, "ok", actor=user)
-    return (await _item(slug)).as_dict()
+    auto = item.auto
+    if not auto.get("offered"):
+        reason = auto.get("reason") if auto.get("reason") in OFFER_REASONS else "unknown"
+        why = t(f"claims.auto.{reason}", name=item.name)  # i18n-keys: claims.auto.forbidden, claims.auto.unknown, claims.auto.no_adapter, claims.auto.no_credentials  # fmt: skip
+        raise HTTPException(status_code=409, detail=why)
+    if not state.get("auto_enabled"):
+        now = _now().isoformat()
+        # A fresh yes starts clean: no old pause, count or wait carries over.
+        # It is for the login saved now: another account later ends it.
+        await database.set_claim_state(
+            slug,
+            auto_enabled=1,
+            login_fp=login_fingerprint(slug, await database.get_config()),
+            enabled_by=_uid(user),
+            enabled_at=now,
+            paused=None,
+            failures=0,
+            posts=0,
+            posts_window=None,
+            next_attempt_at=now,
+            notify_pending=None,
+        )
+        await database.add_audit_event("reward_auto_on", slug, "ok", actor=user)
+    try:
+        return (await _item(slug)).as_dict()
+    except HTTPException:
+        out = item.as_dict()
+        # Eligibility could not be read again: no account link without it.
+        out["url"] = ""
+        latest = (await database.get_claim_state()).get(slug) or {}
+        out["auto"] = {**out["auto"], "enabled": bool(latest.get("auto_enabled")), "paused": latest.get("paused")}
+        return out
 
 
 @router.post("/api/claims/{slug}/resume")
@@ -571,7 +620,21 @@ async def api_claim_resume(slug: str, request: Request) -> dict[str, Any]:
         notify_pending=None,
     )
     await database.add_audit_event("reward_auto_resume", slug, str(item.auto.get("paused")), actor=user)
-    return (await _item(slug)).as_dict()
+    try:
+        return (await _item(slug)).as_dict()
+    except HTTPException:
+        out = item.as_dict()
+        # Eligibility could not be read again: no account link without it.
+        out["url"] = ""
+        latest = (await database.get_claim_state()).get(slug) or {}
+        enabled = bool(latest.get("auto_enabled"))
+        out["auto"] = {**out["auto"], "enabled": enabled, "paused": latest.get("paused")}
+        if not enabled:
+            # Consent lapsed meanwhile: there is no next try to announce.
+            out["auto"]["next_attempt_at"] = None
+        if out.get("state") == "needs_you":
+            out["state"] = "unknown"
+        return out
 
 
 # ---------------------------------------------------------------------------

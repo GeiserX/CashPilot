@@ -89,7 +89,7 @@ const document = {
 const deploy = new Function(
   'escapeHtml', 'document', 'api', 'toast', '_confirmPreflight', '_imageChoice', '_instancesFor', '_showDeviceLink', 'wizardState',
   '_confirmDeviceRenames',
-  `${grab('_routeSelect')}\n${grab('_routeChoice')}\n${grab('_routeAcks')}\nconst _walletRequest = () => undefined;\n${grab('_deployToWorkers')}\nreturn _deployToWorkers;`,
+  `${grab('_routeSelect')}\n${grab('_routeChoice')}\n${grab('_routeAcks')}\nconst _walletRequest = () => undefined;\nconst dropSignupLinks = () => {};\nconst refreshAccountLinks = () => {};\n${grab('_applyDeployAnswer')}\n${grab('_deployToWorkers')}\nreturn _deployToWorkers;`,
 )(escapeHtml, document, api, () => {}, async () => true, () => undefined, () => undefined, () => {}, { deployed: [] },
   async () => false);
 // The Route box's ticked acknowledgements go with the route (the worker refuses a
@@ -230,8 +230,8 @@ async function pick(routeValue, tick = []) {
   const live = new Function(
     'escapeHtml', 'document', 'api', 'toast', '_confirmPreflight', '_imageChoice', '_instancesFor', '_showDeviceLink',
     'wizardState', '_confirmDeviceRenames',
-    ['_routeSwitchBoxes', '_routeSelect', '_routeChoice', '_routeAcks', '_selectedWorkerIds', '_rescaledWorkerIds', '_deployToWorkers',
-      'deployServiceToWorkers'].map(grab).join('\n') + '\nconst _walletRequest = () => undefined;'
+    ['_routeSwitchBoxes', '_routeSelect', '_routeChoice', '_routeAcks', '_selectedWorkerIds', '_rescaledWorkerIds', '_applyDeployAnswer', '_deployToWorkers',
+      'deployServiceToWorkers'].map(grab).join('\n') + '\nconst _walletRequest = () => undefined;\nconst dropSignupLinks = () => {};\nconst refreshAccountLinks = () => {};'
       + '\nreturn { _routeSwitchBoxes, deployServiceToWorkers };',
   )(escapeHtml, dom, api, () => {}, async () => true, () => undefined, () => undefined, () => {}, { deployed: [] },
     async () => false);
@@ -302,8 +302,8 @@ for (const [tickBox, want] of [
   const live = new Function(
     'escapeHtml', 'document', 'api', 'toast', '_confirmPreflight', '_imageChoice', '_instancesFor', '_showDeviceLink',
     'wizardState', '_confirmDeviceRenames',
-    ['_routeSwitchBoxes', '_routeSelect', '_routeChoice', '_routeAcks', '_selectedWorkerIds', '_rescaledWorkerIds', '_deployToWorkers',
-      'deployServiceToWorkers'].map(grab).join('\n') + '\nconst _walletRequest = () => undefined;'
+    ['_routeSwitchBoxes', '_routeSelect', '_routeChoice', '_routeAcks', '_selectedWorkerIds', '_rescaledWorkerIds', '_applyDeployAnswer', '_deployToWorkers',
+      'deployServiceToWorkers'].map(grab).join('\n') + '\nconst _walletRequest = () => undefined;\nconst dropSignupLinks = () => {};\nconst refreshAccountLinks = () => {};'
       + '\nreturn { _routeSwitchBoxes, deployServiceToWorkers };',
   )(escapeHtml, dom, api, () => {}, async () => true, () => undefined, () => undefined, () => {}, { deployed: [] },
     async () => false);
@@ -335,8 +335,8 @@ for (const [routeValue, want] of [['0', []], ['', [{ path: '/api/deploy/honeygai
   const live = new Function(
     'escapeHtml', 'document', 'api', 'toast', '_confirmPreflight', '_imageChoice', '_instancesFor', '_showDeviceLink',
     'wizardState', '_confirmDeviceRenames', 'askConfirm',
-    ['_routeSwitchBoxes', '_routeSelect', '_routeChoice', '_routeAcks', '_selectedWorkerIds', '_rescaledWorkerIds', '_deployToWorkers',
-      'deployServiceToWorkers'].map(grab).join('\n') + '\nconst _walletRequest = () => undefined;'
+    ['_routeSwitchBoxes', '_routeSelect', '_routeChoice', '_routeAcks', '_selectedWorkerIds', '_rescaledWorkerIds', '_applyDeployAnswer', '_deployToWorkers',
+      'deployServiceToWorkers'].map(grab).join('\n') + '\nconst _walletRequest = () => undefined;\nconst dropSignupLinks = () => {};\nconst refreshAccountLinks = () => {};'
       + '\nreturn { _routeSwitchBoxes, deployServiceToWorkers };',
   )(escapeHtml, dom, api, () => {}, async () => true, () => undefined, () => undefined, () => {}, { deployed: [] },
     async () => false, async () => true);
@@ -360,8 +360,8 @@ console.log('Instances: a changed count rescales a routed box on its route, neve
   const live = new Function(
     'escapeHtml', 'document', 'api', 'toast', '_confirmPreflight', '_imageChoice', '_instancesFor', '_showDeviceLink',
     'wizardState', '_confirmDeviceRenames',
-    ['_routeSelect', '_routeChoice', '_routeAcks', '_selectedWorkerIds', '_rescaledWorkerIds', '_deployToWorkers',
-      'deployServiceToWorkers', 'deployService'].map(grab).join('\n') + '\nconst _walletRequest = () => undefined;'
+    ['_routeSelect', '_routeChoice', '_routeAcks', '_selectedWorkerIds', '_rescaledWorkerIds', '_applyDeployAnswer', '_deployToWorkers',
+      'deployServiceToWorkers', 'deployService'].map(grab).join('\n') + '\nconst _walletRequest = () => undefined;\nconst dropSignupLinks = () => {};\nconst refreshAccountLinks = () => {};'
       + '\nreturn { deployServiceToWorkers, deployService };',
   )(escapeHtml, dom, api, () => {}, async () => true, () => undefined, () => undefined, () => {}, { deployed: [] },
     async () => false);
@@ -380,7 +380,7 @@ console.log('Instances: a changed count rescales a routed box on its route, neve
   const deploy = new Function(
     'escapeHtml', 'document', 'api', 'toast', '_confirmPreflight', '_imageChoice', '_instancesFor', '_showDeviceLink',
     'wizardState', '_confirmDeviceRenames',
-    `${grab('_routeSelect')}\n${grab('_routeChoice')}\n${grab('_routeAcks')}\nconst _walletRequest = () => undefined;\n${grab('_deployToWorkers')}\nreturn _deployToWorkers;`,
+    `${grab('_routeSelect')}\n${grab('_routeChoice')}\n${grab('_routeAcks')}\nconst _walletRequest = () => undefined;\nconst dropSignupLinks = () => {};\nconst refreshAccountLinks = () => {};\n${grab('_applyDeployAnswer')}\n${grab('_deployToWorkers')}\nreturn _deployToWorkers;`,
   )(escapeHtml, { getElementById: () => null, querySelectorAll: () => [] }, api, () => {},
     async () => { select.value = '7'; return true; }, () => undefined, () => undefined, () => {}, { deployed: [] },
     async () => false);

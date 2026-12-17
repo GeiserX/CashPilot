@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "مسار على الجهاز المضيف في قرص دوّار (HDD) لتخزين بيانات Storj. يحتاج إلى 550GB فارغة على الأقل"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "قبل أول تشغيل، هيّئ إعدادات عقدة التخزين: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "2d4cd46cc535"
+  text: "قبل أول تشغيل، هيّئ إعدادات عقدة التخزين: ${STORJ_SETUP_COMMAND}\n"
+  source: "7083af87c4c6"
 storj.docker.critical_volumes.0.holds:
   text: "هوية العقدة. معرّفها مرتبط بإثبات العمل (proof-of-work) ويستغرق إنشاؤه من جديد ساعات، ولا يمكن إعادة إنشائه من نسخة احتياطية لأي شيء آخر. فقدانها يؤدي إلى خسارة رصيد الدفع المحتجز."
   source: "23b24ee72d12"

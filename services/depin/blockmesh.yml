@@ -54,8 +54,8 @@ cashout:
 platforms: [browser-extension]
 
 collector:
-  type: scrape
-  notes: "Dashboard at app.blockmesh.xyz. Solana wallet auth. Points tracking via web UI."
+  type: manual
+  notes: "Check points in the BlockMesh web dashboard (app.blockmesh.xyz/dashboard). CashPilot has no BlockMesh collector."
 
 payout:
   model: unknown

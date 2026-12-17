@@ -328,7 +328,7 @@ CashPilotClub uses **per-worker fleet keys** (since v1.0.0). The shared `CASHPIL
 The fleet key is **never sent to the browser on page load**. The fleet dashboard reveals it only on an explicit, owner-only action (the **Reveal API Key** button), and copy-to-clipboard fetches it the same way.
 
 !!! warning "Security"
-    Keys grant container-management access: treat them as sensitive credentials, and never expose worker APIs (port 8081) to the public internet. See the [v1.0.0 upgrade steps](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#v100-per-worker-fleet-keys) if you are moving an existing fleet.
+    Keys grant container-management access: treat them as sensitive credentials, and never expose worker APIs (port 8081) to the public internet. See the [v1.0.0 upgrade steps](upgrading.md#v100-per-worker-fleet-keys) if you are moving an existing fleet.
 
 ### Plain HTTP only on your own network
 
@@ -506,7 +506,7 @@ If a worker goes offline (no heartbeat for 180 seconds; 45 minutes for an Androi
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `CASHPILOT_API_KEY` | *(auto-generated via /fleet volume)* | Shared secret for worker authentication |
-| `CASHPILOT_FLEET_PORT` | `8443` | The TLS port for the two box routes, beside the dashboard; `off` keeps it closed. See [The fleet port](#the-fleet-port) |
+| `CASHPILOT_FLEET_PORT` | `8443` | The TLS port for the two box routes, beside the dashboard. `off` keeps it closed when set as a container variable or outside Docker, never in a compose `.env` (it breaks `docker compose up`). See [The fleet port](#the-fleet-port) |
 | `CASHPILOT_SECRET_KEY` | *(auto-generated)* | Signing key for login sessions. Persisted at `/data/.secret_key`. **Does not encrypt credentials** |
 | `CASHPILOT_ENCRYPTION_KEY` | *(auto-generated)* | Fernet key encrypting stored credentials at rest. Persisted at `/data/.fernet_key`; adopted only when that file is absent |
 | `CASHPILOT_ADMIN_API_KEY` | -- | Optional separate key granting full owner access (for integrations) |

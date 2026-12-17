@@ -1,7 +1,25 @@
 use crate::{Catalog, Service};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use std::{fs, io, path::Path};
+use std::{borrow::Cow, fs, io, path::Path};
+
+const STORJ_SETUP_KEY: &str = "storj.docker.setup";
+const STORJ_SETUP_PLACEHOLDER: &str = "${STORJ_SETUP_COMMAND}";
+const STORJ_SETUP_MARKER: &str = "docker run ";
+
+/// Keep the executable Storj command out of translations and their freshness hashes.
+fn setup_template<'a>(key: &str, text: &'a str) -> (Cow<'a, str>, &'a str) {
+    if key == STORJ_SETUP_KEY
+        && let Some(idx) = text.find(STORJ_SETUP_MARKER)
+    {
+        let command = text[idx..].trim_end();
+        return (
+            Cow::Owned(text.replace(command, STORJ_SETUP_PLACEHOLDER)),
+            command,
+        );
+    }
+    (Cow::Borrowed(text), "")
+}
 
 pub const LOCALES: &[&str] = &[
     "en", "es", "pt-BR", "fr", "de", "it", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "id", "vi",
@@ -76,15 +94,22 @@ impl Overlay {
         self.locale
     }
 
-    pub fn translate<'a>(&'a self, key: &str, english: &'a str) -> &'a str {
+    pub fn translate<'a>(&'a self, key: &str, english: &'a str) -> Cow<'a, str> {
         let entry = &self.entries[key];
         if let Some(text) = entry["text"].as_str().filter(|s| !s.trim().is_empty()) {
-            let digest = format!("{:x}", Sha256::digest(english.as_bytes()));
+            let (template, command) = setup_template(key, english);
+            let digest = format!("{:x}", Sha256::digest(template.as_bytes()));
             if entry["source"] == digest[..12] {
-                return text;
+                if !command.is_empty() {
+                    if text.matches(STORJ_SETUP_PLACEHOLDER).count() != 1 {
+                        return Cow::Borrowed(english);
+                    }
+                    return Cow::Owned(text.replace(STORJ_SETUP_PLACEHOLDER, command));
+                }
+                return Cow::Borrowed(text);
             }
         }
-        english
+        Cow::Borrowed(english)
     }
 
     pub fn localized(&self, service: &Service) -> Value {
@@ -99,8 +124,8 @@ impl Overlay {
             visit(&mut data, |path, text| {
                 let key = format!("{}.{path}", service.slug());
                 let translated = self.translate(&key, text);
-                if translated != text {
-                    *text = translated.to_owned();
+                if translated.as_ref() != text.as_str() {
+                    *text = translated.into_owned();
                 }
             });
         }
@@ -112,7 +137,7 @@ impl Overlay {
         let mut result = Map::new();
         visit(&mut service.data().clone(), |path, text| {
             let key = format!("{}.{path}", service.slug());
-            result.insert(path, self.translate(&key, text).into());
+            result.insert(path, self.translate(&key, text).into_owned().into());
         });
         result
     }
@@ -126,7 +151,9 @@ impl Catalog {
         let mut result = Map::new();
         for service in services {
             visit(&mut service.data().clone(), |path, text| {
-                result.insert(format!("{}.{path}", service.slug()), text.as_str().into());
+                let key = format!("{}.{path}", service.slug());
+                let (template, _) = setup_template(&key, text);
+                result.insert(key, template.into_owned().into());
             });
         }
         result

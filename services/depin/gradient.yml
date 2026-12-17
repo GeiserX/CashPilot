@@ -57,8 +57,8 @@ cashout:
 platforms: [browser-extension]
 
 collector:
-  type: scrape
-  notes: "Points visible at app.gradient.network dashboard. No public API documented."
+  type: manual
+  notes: "Check points in the Gradient dashboard (app.gradient.network/dashboard). Sentry Node rewards ended in August 2025, no public API is documented, and CashPilot has no Gradient collector."
 
 payout:
   model: unknown

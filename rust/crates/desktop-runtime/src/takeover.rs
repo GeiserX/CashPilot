@@ -4,13 +4,18 @@
 //! and the GUI window (after single-instance check), under `<appDir>/.takeover.lock`,
 //! with `<appDir>/data/takeover.json` and `<appDir>/.takeover.run/3x-processes.json`.
 //!
-//! Never calls `launchctl bootout`, `systemctl stop`, or `schtasks /end`.
+//! Never calls `systemctl stop` or `schtasks /end`. On macOS it unloads (`launchctl
+//! bootout`) only a loaded helper job that starts another executable, before Step 6,
+//! so launchd cannot restart the old program while the data folder migrates.
 
-use crate::client_id::{ClientIdentity, device_hostname};
-use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config, save_config};
-use crate::crypto::{load_native_registry_or_empty, write_private_atomic};
+use crate::client_id::ClientIdentity;
+use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config};
+use crate::crypto::write_private_atomic;
 #[cfg(target_os = "macos")]
-use crate::helper::{DEFAULT_LABEL, render_launch_agent_plist_preserving_env};
+use crate::helper::{
+    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, loaded_launch_agent,
+    try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
+};
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use crate::helper::{HELPER_DESCRIPTION, LINUX_UNIT_NAME, render_systemd_user_unit};
 #[cfg(target_os = "windows")]
@@ -20,14 +25,16 @@ use crate::helper::{
 use crate::helper::{
     HELPER_RECORD_FILE, helper_args, quote_windows_arg, read_helper_record_strict, xml_unescape,
 };
-use crate::keychain::{
-    KeychainBackend, first_ciphertext_sample, preflight_master_key, resolve_master_key_with_sample,
-};
+use crate::keychain::{KeychainBackend, VerifyKeyError, preflight_master_key_full_scan};
 use crate::paths::TargetOs;
 use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
-use crate::upgrade::{BackupState, inspect_pre_300_backup};
+#[cfg(any(test, feature = "fault-injection"))]
+use crate::upgrade::FaultPoint;
+use crate::upgrade::{
+    BackupState, MigrationParams, inspect_pre_300_backup, open_db_readonly_without_sidecars,
+    run_migration_locked,
+};
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
-use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions, TryLockError};
@@ -40,6 +47,9 @@ pub const TAKEOVER_LOCK_FILE: &str = ".takeover.lock";
 pub const TAKEOVER_STATE_REL: &str = "data/takeover.json";
 pub const TAKEOVER_RUN_DIR: &str = ".takeover.run";
 pub const PROCESSES_3X_FILE: &str = "3x-processes.json";
+/// Executables the old registration named before the Step 5c fence rewrote it. Step 6
+/// of this run and of every retry stops helpers at these paths; removed at Done.
+pub const FENCED_FROM_FILE: &str = "fenced-from.json";
 const PROCESSES_3X_LOCK: &str = "3x-processes.lock";
 pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DEFAULT_HELPER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -71,6 +81,26 @@ pub enum RegistrationStatus {
     Rewritten,
 }
 
+/// Snapshot of the installed data generation bound to a `TakeoverState::Done` record.
+///
+/// Ordinary 3.0 runtime writes (SQLite DML, normal settings changes) preserve this
+/// generation so completed launches stay on the fast path and never stop anything.
+/// A backup restore, Go 2.x rollback, or post-fresh-install legacy DB drop-in changes
+/// the generation and causes preflight/migration to re-run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataGeneration {
+    pub fresh_install: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    pub db_present: bool,
+    pub config_present: bool,
+}
+
+fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TakeoverRecord {
@@ -83,6 +113,13 @@ pub struct TakeoverRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_ms: Option<u64>,
     pub registration: RegistrationStatus,
+    /// Data generation bound to `Done` so restored/rolled-back installs re-run preflight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<DataGeneration>,
+    /// Count of encrypted rows that could not be decrypted with the active master key
+    /// and were preserved verbatim (F4).
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub undecryptable_rows: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +130,8 @@ pub struct TakeoverOutcome {
     pub registration: RegistrationStatus,
     pub migrated: bool,
     pub stopped_pids: Vec<u32>,
+    /// Number of undecryptable encrypted rows preserved verbatim during takeover (F4).
+    pub undecryptable_rows: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,12 +146,20 @@ struct RecordedProcess {
 struct RecordedProcessList {
     #[serde(default)]
     entries: Vec<RecordedProcess>,
+    /// 3.0 executable paths that have recorded themselves in this app directory (R5-1).
+    /// Persists across restarts so a moved 3.0 install still recognizes its prior 3.0
+    /// registration path and never mistakes it for a 2.x helper.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    known_exes: Vec<String>,
 }
+
+pub use crate::process_probe::ObservedProcessRole;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcIdentity {
     pub exe_path: String,
     pub start_time_ms: i64,
+    pub role: ObservedProcessRole,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,6 +183,17 @@ pub trait ProcessTable: Send + Sync {
     fn list_pids(&self) -> Result<Vec<u32>, String>;
     fn probe(&self, pid: u32) -> ProcProbe;
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String>;
+    /// Instance-bound signal verifying `expected` identity before delivering `sig`.
+    /// Defaults to `signal(pid, sig)` for simple test doubles; `OsProcessTable`
+    /// overrides this with the OS instance-bound verified stop path.
+    fn signal_verified(
+        &self,
+        pid: u32,
+        _expected: &ProcIdentity,
+        sig: StopSignal,
+    ) -> Result<(), String> {
+        self.signal(pid, sig)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,6 +206,26 @@ pub trait HelperRegistrar: Send + Sync {
     /// Return `Ok(Some(exe))` when registered, `Ok(None)` ONLY when the registration
     /// does not exist (`NotFound`), or `Err` on permission/IO/query errors (Finding 7).
     fn registered_exe(&self) -> Result<Option<String>, String>;
+
+    /// Prepare and validate the registration rewrite BEFORE stopping any old helper.
+    /// Defaults to `Ok(())` for test doubles that do not model pre-stop validation.
+    fn prepare_rewrite(&self, _exec_path: &str, _args: &[String]) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Take the launch authority from the old version BEFORE Step 6 stops its helper, so
+    /// that any start the OS supervisor makes after the final scan runs `exec_path`, which
+    /// waits for `.takeover.lock`, and never the old program. Linux and Windows rewrite
+    /// the unit or task (and reload systemd) here; macOS unloads a loaded job that starts
+    /// another executable, and Step 8 loads the rewritten plist. Test doubles that do not
+    /// model a supervisor keep the default.
+    fn fence_launch_authority(
+        &self,
+        _exec_path: &str,
+        _args: &[String],
+    ) -> Result<RewriteResult, String> {
+        Ok(RewriteResult::Unchanged)
+    }
 
     /// Rewrite the helper registration on disk without stopping/restarting the job.
     /// When `force_reload` is true (takeover not yet `done`), Linux still runs
@@ -176,6 +254,14 @@ pub trait Clock: Send + Sync {
 pub enum TakeoverFault {
     #[default]
     None,
+    /// Fail INSIDE the schema SQLite transaction after a write so SQLite rolls back atomically.
+    DuringSchemaStep,
+    /// Fail during key reading (row 18: refuses without minting).
+    DuringKeyRead,
+    /// Fail immediately after `config.json` atomic rename, before DB migration.
+    AfterConfigWrite,
+    /// Fail immediately after DB schema commit, before `data/.client_id` persistence.
+    AfterDbCommit,
     /// Fault inside Step 7 (Migrate) after migration writes complete, before Step 8 (T8).
     AfterMigrate,
     /// Fault inside Step 8 (Registration rewrite) after rewrite completes, before Step 9 (T9).
@@ -350,7 +436,17 @@ fn write_takeover_record(app_dir: &Path, rec: &TakeoverRecord) -> Result<(), Str
 pub fn record_current_process_at_startup(app_dir: &Path) -> Result<(), String> {
     let start_ms = process_probe::current_start_time_ms()?;
     let procs = OsProcessTable::new();
-    record_process_entry(app_dir, std::process::id(), start_ms, &procs)
+    let own_exe = std::env::current_exe()
+        .ok()
+        .map(|p| p.display().to_string());
+    record_process_entry(
+        app_dir,
+        std::process::id(),
+        start_ms,
+        own_exe.as_deref(),
+        TargetOs::current(),
+        &procs,
+    )
 }
 
 /// Step 0: Append `(ctx.own_pid, ctx.own_start_time_ms)` to
@@ -365,6 +461,8 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
         ctx.app_dir,
         ctx.own_pid,
         ctx.own_start_time_ms,
+        Some(ctx.own_exe),
+        ctx.os,
         ctx.processes,
     )
 }
@@ -373,6 +471,8 @@ fn record_process_entry(
     app_dir: &Path,
     own_pid: u32,
     own_start_time_ms: i64,
+    own_exe: Option<&str>,
+    os: TargetOs,
     processes: &dyn ProcessTable,
 ) -> Result<(), String> {
     let run_dir = app_dir.join(TAKEOVER_RUN_DIR);
@@ -390,7 +490,7 @@ fn record_process_entry(
         .map_err(|e| format!("failed to lock 3x-processes: {e}"))?;
 
     let list_path = run_dir.join(PROCESSES_3X_FILE);
-    let existing = match read_recorded_3x_unlocked(&list_path) {
+    let existing = match read_recorded_3x_list_unlocked(&list_path) {
         Ok(list) => list,
         Err(err) => {
             let _ = lock_file.unlock();
@@ -401,6 +501,7 @@ fn record_process_entry(
     // Prune entries whose PID is no longer alive with the recorded start time.
     // Keep entries whose probe is Unreadable (fail safe: never drop a live 3.0 entry).
     let mut entries: Vec<RecordedProcess> = existing
+        .entries
         .into_iter()
         .filter(|e| {
             if e.pid == own_pid {
@@ -419,8 +520,19 @@ fn record_process_entry(
         start_time_ms: own_start_time_ms,
     });
 
-    let bytes = serde_json::to_vec_pretty(&RecordedProcessList { entries })
-        .map_err(|e| format!("failed to serialize 3x-processes.json: {e}"))?;
+    let mut known_exes = existing.known_exes;
+    if let Some(exe) = own_exe
+        && !exe.trim().is_empty()
+        && !matches_any_target(exe, &known_exes, os)
+    {
+        known_exes.push(exe.to_owned());
+    }
+
+    let bytes = serde_json::to_vec_pretty(&RecordedProcessList {
+        entries,
+        known_exes,
+    })
+    .map_err(|e| format!("failed to serialize 3x-processes.json: {e}"))?;
     let write_res = write_private_atomic(&list_path, &bytes)
         .map_err(|e| format!("failed to write 3x-processes.json: {e}"));
     let _ = lock_file.unlock();
@@ -431,16 +543,19 @@ fn record_process_entry(
 /// ONLY `ErrorKind::NotFound` returns `Ok(Vec::new())`. Any IO or JSON parse error
 /// returns `Err`, which causes takeover to refuse with `old_helper_alive`.
 fn read_recorded_3x(app_dir: &Path) -> Result<Vec<RecordedProcess>, String> {
-    let list_path = app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
-    read_recorded_3x_unlocked(&list_path)
+    read_recorded_3x_list(app_dir).map(|l| l.entries)
 }
 
-fn read_recorded_3x_unlocked(list_path: &Path) -> Result<Vec<RecordedProcess>, String> {
+fn read_recorded_3x_list(app_dir: &Path) -> Result<RecordedProcessList, String> {
+    let list_path = app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
+    read_recorded_3x_list_unlocked(&list_path)
+}
+
+fn read_recorded_3x_list_unlocked(list_path: &Path) -> Result<RecordedProcessList, String> {
     match fs::read_to_string(list_path) {
         Ok(raw) => serde_json::from_str::<RecordedProcessList>(&raw)
-            .map(|l| l.entries)
             .map_err(|e| format!("corrupt {}: {e}", list_path.display())),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(RecordedProcessList::default()),
         Err(e) => Err(format!("unreadable {}: {e}", list_path.display())),
     }
 }
@@ -464,8 +579,8 @@ pub fn same_path(a: &str, b: &str, os: TargetOs) -> bool {
     } else {
         (b, false)
     };
-    let ca = clean_path(a_norm);
-    let cb = clean_path(b_norm);
+    let ca = clean_path(a_norm, os);
+    let cb = clean_path(b_norm, os);
     if os == TargetOs::Windows {
         ca.eq_ignore_ascii_case(&cb)
     } else {
@@ -477,9 +592,8 @@ fn path_basename(raw: &str) -> &str {
     raw.rsplit(['/', '\\']).next().unwrap_or(raw)
 }
 
-fn clean_path(raw: &str) -> String {
-    let is_win = raw.contains('\\')
-        || (raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':');
+fn clean_path(raw: &str, os: TargetOs) -> String {
+    let is_win = os == TargetOs::Windows;
     let sep = if is_win { '\\' } else { '/' };
     let mut prefix = String::new();
     let rest = if is_win
@@ -503,7 +617,13 @@ fn clean_path(raw: &str) -> String {
     };
 
     let mut parts: Vec<&str> = Vec::new();
-    for seg in rest.split(['/', '\\']) {
+    let segments: Vec<&str> = if is_win {
+        rest.split(['/', '\\']).collect()
+    } else {
+        // On Unix, backslash is a literal filename character, never a path separator (#10).
+        rest.split('/').collect()
+    };
+    for seg in segments {
         match seg {
             "" | "." => {}
             ".." => {
@@ -570,8 +690,394 @@ fn has_legacy_install(app_dir: &Path) -> bool {
     app_dir.join("data").join(DATABASE_NAME).exists()
         || app_dir.join(HELPER_RECORD_FILE).exists()
         || app_dir.join("config.json").exists()
+        || app_dir.join("native").join("state.json").exists()
         || app_dir.join("desktop.db").exists()
         || app_dir.join("data").join("desktop.db").exists()
+}
+
+/// Remove `data/takeover.json` so a restored or rolled-back installation re-runs
+/// preflight and migration on next launch.
+pub fn invalidate_takeover_marker(app_dir: &Path) -> Result<(), String> {
+    let path = app_dir.join(TAKEOVER_STATE_REL);
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("failed to invalidate {}: {e}", path.display())),
+    }
+}
+
+fn read_existing_client_id(app_dir: &Path) -> Result<Option<String>, String> {
+    let path = ClientIdentity::file_path(app_dir);
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("failed to read data/.client_id: {e}")),
+    };
+    let parsed: ClientIdentity =
+        serde_json::from_str(&raw).map_err(|e| format!("failed to parse data/.client_id: {e}"))?;
+    if uuid::Uuid::parse_str(&parsed.id).is_err() {
+        return Err(format!("invalid UUID in data/.client_id: {}", parsed.id));
+    }
+    Ok(Some(parsed.id))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DoneGenerationCheck {
+    Matches,
+    Changed,
+    /// Demoted only by a 2.x helper registration, `helper-version`, or live daemon signal
+    /// after a `fresh_install` Done record (R5-1 defence in depth).
+    HelperOrDaemonChanged,
+    Unknown(String),
+}
+
+fn capture_data_generation(app_dir: &Path, fresh_install: bool) -> DataGeneration {
+    let db_path = app_dir.join("data").join(DATABASE_NAME);
+    let db_present = db_path.exists();
+    let client_id = read_existing_client_id(app_dir).ok().flatten();
+    let config_present = app_dir.join("config.json").exists();
+    DataGeneration {
+        fresh_install,
+        client_id,
+        db_present,
+        config_present,
+    }
+}
+
+/// Detect positive 2.x helper or daemon signals after a `fresh_install` Done marker (R4-2, R5-1):
+/// - a registered helper executable pointing at a different path than `own_exe` that is NOT
+///   marked as a 3.0 executable (via `3x-processes.json`'s `known_exes` or a `3.x` `helper-version`
+///   record);
+/// - a non-3.x `helper-version` record (or an unversioned record whose exe is not marked 3.0);
+/// - when legacy files are present, a live daemon at a different CashPilot executable path whose
+///   `(pid, start_time_ms)` is NOT recorded in `3x-processes.json`.
+///
+/// Same-path `own_exe` and marked-3.0 helpers/daemons stay on the fast path.
+fn check_fresh_install_2x_helper_or_daemon(
+    ctx: &TakeoverContext<'_>,
+    legacy_present: bool,
+) -> DoneGenerationCheck {
+    let recorded_list = match read_recorded_3x_list(ctx.app_dir) {
+        Ok(list) => list,
+        Err(err) => return DoneGenerationCheck::Unknown(err),
+    };
+
+    let helper_rec = match read_helper_record_strict(ctx.app_dir) {
+        Ok(rec) => rec,
+        Err(err) if err.starts_with("failed to read ") => {
+            return DoneGenerationCheck::Unknown(err);
+        }
+        Err(_) => return DoneGenerationCheck::HelperOrDaemonChanged,
+    };
+
+    let helper_is_3x = helper_rec
+        .as_ref()
+        .is_some_and(|h| h.version.starts_with("3."));
+
+    let is_marked_3x_exe = |exe: &str| -> bool {
+        same_path(exe, ctx.own_exe, ctx.os)
+            || matches_any_target(exe, &recorded_list.known_exes, ctx.os)
+            || (helper_is_3x
+                && helper_rec
+                    .as_ref()
+                    .is_some_and(|h| !h.exe.trim().is_empty() && same_path(exe, &h.exe, ctx.os)))
+    };
+
+    match ctx.registrar.registered_exe() {
+        Ok(Some(reg_exe)) if !reg_exe.trim().is_empty() && !is_marked_3x_exe(&reg_exe) => {
+            return DoneGenerationCheck::HelperOrDaemonChanged;
+        }
+        Ok(_) => {}
+        Err(err) => return DoneGenerationCheck::Unknown(err),
+    }
+
+    if let Some(hrec) = &helper_rec {
+        if !hrec.version.is_empty() && !hrec.version.starts_with("3.") {
+            return DoneGenerationCheck::HelperOrDaemonChanged;
+        }
+        if hrec.version.is_empty() && !hrec.exe.trim().is_empty() && !is_marked_3x_exe(&hrec.exe) {
+            return DoneGenerationCheck::HelperOrDaemonChanged;
+        }
+    }
+
+    if legacy_present {
+        match ctx.processes.list_pids() {
+            Ok(pids) => {
+                let own_base = path_basename(ctx.own_exe);
+                for pid in pids {
+                    if pid == ctx.own_pid || ctx.parent_pid == Some(pid) {
+                        continue;
+                    }
+                    if let ProcProbe::Alive(id) = ctx.processes.probe(pid)
+                        && id.role == ObservedProcessRole::Daemon
+                        && !id.exe_path.trim().is_empty()
+                        && !same_path(&id.exe_path, ctx.own_exe, ctx.os)
+                        && !is_recorded_3x(&recorded_list.entries, pid, id.start_time_ms)
+                    {
+                        let base = path_basename(&id.exe_path);
+                        if base.eq_ignore_ascii_case(own_base)
+                            || base.to_ascii_lowercase().contains("cashpilot")
+                        {
+                            return DoneGenerationCheck::HelperOrDaemonChanged;
+                        }
+                    }
+                }
+            }
+            Err(err) => return DoneGenerationCheck::Unknown(err),
+        }
+    }
+
+    DoneGenerationCheck::Matches
+}
+
+/// Check whether a `TakeoverState::Done` marker still matches the installed data
+/// generation.
+///
+/// Tri-state:
+/// - `Matches`: stable identifiers match; take the fast path without stopping anything.
+/// - `Changed`: a positive 1.x/2.x signal, `.client_id` mismatch/absence, or rollback
+///   occurred; re-run preflight and migration.
+/// - `Unknown`: a transient read/stat/open error prevented verification; NEVER act on
+///   `Unknown` (log it, treat as completed, and take the fast path).
+fn check_done_record_generation(
+    ctx: &TakeoverContext<'_>,
+    rec: &TakeoverRecord,
+) -> DoneGenerationCheck {
+    for legacy_db in [
+        ctx.app_dir.join("desktop.db"),
+        ctx.app_dir.join("data").join("desktop.db"),
+    ] {
+        match legacy_db.try_exists() {
+            Ok(true) => return DoneGenerationCheck::Changed,
+            Ok(false) => {}
+            Err(e) => {
+                return DoneGenerationCheck::Unknown(format!(
+                    "cannot stat {}: {e}",
+                    legacy_db.display()
+                ));
+            }
+        }
+    }
+
+    // Check config.json for 1.x markers, parse corruption, re-introduced dead fields
+    // from a Go 2.x rollback, or dropped carried-over env settings.
+    // Transient read errors return Unknown rather than demoting a completed install.
+    match load_config(ctx.app_dir) {
+        Err(err) if err.starts_with("failed to read config.json:") => {
+            return DoneGenerationCheck::Unknown(err);
+        }
+        Err(_) => return DoneGenerationCheck::Changed,
+        Ok((mut cfg, true)) => {
+            if detect_desktop_1x(ctx.app_dir, &cfg).is_some() {
+                return DoneGenerationCheck::Changed;
+            }
+            if !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update {
+                return DoneGenerationCheck::Changed;
+            }
+            if !carry_over_env_into_config(&mut cfg, ctx.env).is_empty() {
+                return DoneGenerationCheck::Changed;
+            }
+        }
+        Ok((_, false)) => {}
+    }
+
+    let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
+    let db_exists = match db_path.try_exists() {
+        Ok(v) => v,
+        Err(e) => {
+            return DoneGenerationCheck::Unknown(format!("cannot stat {}: {e}", db_path.display()));
+        }
+    };
+    let current_client_id = match read_existing_client_id(ctx.app_dir) {
+        Ok(id) => id,
+        Err(err) if err.starts_with("failed to read data/.client_id:") => {
+            return DoneGenerationCheck::Unknown(err);
+        }
+        Err(_) => return DoneGenerationCheck::Changed,
+    };
+
+    if let Some(generation) = &rec.generation {
+        if generation.fresh_install {
+            let legacy_present = has_legacy_install(ctx.app_dir);
+            if legacy_present {
+                // If a legacy DB/config appeared after fresh_install without a matching 3.0
+                // .client_id, or if an incompatible DB was dropped in, re-run preflight/migration.
+                if current_client_id.is_none() {
+                    return DoneGenerationCheck::Changed;
+                }
+                if let Some(expected_id) = &generation.client_id
+                    && current_client_id.as_deref() != Some(expected_id.as_str())
+                {
+                    return DoneGenerationCheck::Changed;
+                }
+                if db_exists {
+                    let guard = match open_db_readonly_without_sidecars(&db_path) {
+                        Ok(g) => g,
+                        Err(e) => {
+                            return DoneGenerationCheck::Unknown(format!(
+                                "cannot open {}: {e}",
+                                db_path.display()
+                            ));
+                        }
+                    };
+                    match Store::validate_accounts_readonly(guard.connection()) {
+                        Ok(()) => {}
+                        Err(cashpilot_store_desktop::Error::Unsupported(_)) => {
+                            return DoneGenerationCheck::Changed;
+                        }
+                        Err(e) => {
+                            return DoneGenerationCheck::Unknown(format!(
+                                "cannot validate {}: {e}",
+                                db_path.display()
+                            ));
+                        }
+                    }
+                }
+            }
+            return check_fresh_install_2x_helper_or_daemon(ctx, legacy_present);
+        }
+
+        // Migrated install: bind to stable identifiers (`.client_id`, `db_present`) rather
+        // than an exact SQLite schema hash so future 3.x column additions stay on the fast path.
+        if let Some(expected_id) = &generation.client_id
+            && current_client_id.as_deref() != Some(expected_id.as_str())
+        {
+            return DoneGenerationCheck::Changed;
+        }
+        if generation.db_present != db_exists {
+            return DoneGenerationCheck::Changed;
+        }
+        if db_exists && let Err(e) = open_db_readonly_without_sidecars(&db_path) {
+            return DoneGenerationCheck::Unknown(format!("cannot open {}: {e}", db_path.display()));
+        }
+        return DoneGenerationCheck::Matches;
+    }
+
+    // Legacy Done marker without `generation`: still guard against post-fresh-install
+    // legacy drop-ins, 2.x helpers/daemons, and incompatible databases, without demoting
+    // on transient read errors.
+    let legacy_present = if rec.reason == "fresh_install" {
+        let lp = has_legacy_install(ctx.app_dir);
+        if lp && current_client_id.is_none() {
+            return DoneGenerationCheck::Changed;
+        }
+        Some(lp)
+    } else {
+        None
+    };
+    if db_exists {
+        let guard = match open_db_readonly_without_sidecars(&db_path) {
+            Ok(g) => g,
+            Err(e) => {
+                return DoneGenerationCheck::Unknown(format!(
+                    "cannot open {}: {e}",
+                    db_path.display()
+                ));
+            }
+        };
+        match Store::validate_accounts_readonly(guard.connection()) {
+            Ok(()) => {}
+            Err(cashpilot_store_desktop::Error::Unsupported(_)) => {
+                return DoneGenerationCheck::Changed;
+            }
+            Err(e) => {
+                return DoneGenerationCheck::Unknown(format!(
+                    "cannot validate {}: {e}",
+                    db_path.display()
+                ));
+            }
+        }
+    }
+    if let Some(lp) = legacy_present {
+        return check_fresh_install_2x_helper_or_daemon(ctx, lp);
+    }
+    DoneGenerationCheck::Matches
+}
+
+fn should_take_done_fast_path(ctx: &TakeoverContext<'_>, rec: &TakeoverRecord) -> bool {
+    match check_done_record_generation(ctx, rec) {
+        DoneGenerationCheck::Matches => true,
+        DoneGenerationCheck::Unknown(reason) => {
+            eprintln!(
+                "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"
+            );
+            true
+        }
+        DoneGenerationCheck::Changed | DoneGenerationCheck::HelperOrDaemonChanged => false,
+    }
+}
+
+fn verify_registration_when_done_locked(
+    ctx: &TakeoverContext<'_>,
+    prev: &TakeoverRecord,
+) -> Result<TakeoverOutcome, String> {
+    // Fast read-only check before taking the lock: if no registration points at our exe,
+    // no disk write is needed.
+    let reg_exe = ctx.registrar.registered_exe()?;
+    let needs_repair_check = reg_exe
+        .as_deref()
+        .is_some_and(|existing| same_path(existing, ctx.own_exe, ctx.os));
+    if !needs_repair_check {
+        return Ok(TakeoverOutcome {
+            state: TakeoverState::Done,
+            reason: prev.reason.clone(),
+            detail: prev.detail.clone(),
+            registration: RegistrationStatus::Unchanged,
+            migrated: false,
+            stopped_pids: Vec::new(),
+            undecryptable_rows: prev.undecryptable_rows,
+        });
+    }
+
+    // Serialize registration repair on the Done path under `.takeover.lock`.
+    fs::create_dir_all(ctx.app_dir)
+        .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
+    let lock_path = ctx.app_dir.join(TAKEOVER_LOCK_FILE);
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| format!("failed to open {TAKEOVER_LOCK_FILE}: {e}"))?;
+    // CodeRabbit #1434 takeover.rs:1020: a window never blocks past its lock deadline,
+    // and the completion record is read again under the lock before any repair.
+    let wait_started_mono_ms = ctx.clock.monotonic_ms();
+    let timeout_ms = ctx.lock_wait_timeout.as_millis() as u64;
+    while !classify_wait_lock_attempt(lock_file.try_lock())? {
+        let elapsed = ctx
+            .clock
+            .monotonic_ms()
+            .saturating_sub(wait_started_mono_ms);
+        if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
+            return Ok(lock_timeout_outcome());
+        }
+        ctx.clock.sleep(ctx.poll_interval);
+    }
+    if !lock_file_still_linked(&lock_file, &lock_path)? {
+        let _ = lock_file.unlock();
+        return Err(lost_lock_error());
+    }
+    let res = match read_takeover_record_strict(ctx.app_dir) {
+        Ok(Some(rec)) if rec.state == TakeoverState::Done => {
+            verify_registration_when_done(ctx, &rec)
+        }
+        Ok(_) => run_locked(ctx),
+        Err(e) => Err(e),
+    };
+    let _ = lock_file.unlock();
+    res
+}
+
+fn lock_timeout_outcome() -> TakeoverOutcome {
+    TakeoverOutcome {
+        state: TakeoverState::Refused,
+        reason: "lock_timeout".to_owned(),
+        detail: "timed out waiting for another CashPilot process to finish takeover".to_owned(),
+        registration: RegistrationStatus::Unchanged,
+        migrated: false,
+        stopped_pids: Vec::new(),
+        undecryptable_rows: 0,
+    }
 }
 
 fn verify_registration_when_done(
@@ -603,6 +1109,7 @@ fn verify_registration_when_done(
         registration: reg_status,
         migrated: false,
         stopped_pids: Vec::new(),
+        undecryptable_rows: prev.undecryptable_rows,
     })
 }
 
@@ -619,6 +1126,8 @@ fn refuse(
         at: ctx.clock.now_rfc3339(),
         at_ms: Some(ctx.clock.now_ms()),
         registration: RegistrationStatus::Unchanged,
+        generation: None,
+        undecryptable_rows: 0,
     };
     write_takeover_record(ctx.app_dir, &rec)?;
     Ok(TakeoverOutcome {
@@ -628,7 +1137,61 @@ fn refuse(
         registration: RegistrationStatus::Unchanged,
         migrated: false,
         stopped_pids,
+        undecryptable_rows: 0,
     })
+}
+
+/// Whether the locked `.takeover.lock` handle is still the file linked at `lock_path`.
+///
+/// `--uninstall-cleanup --delete-data` holds this lock while it erases the folder, so a
+/// waiter that opened the lock before the erase can acquire the lock of a deleted file
+/// while a newer takeover holds the lock of a recreated one. Every holder checks this
+/// right after locking and treats a mismatch as a lost lock.
+pub fn lock_file_still_linked(lock_file: &fs::File, lock_path: &Path) -> Result<bool, String> {
+    let linked = match fs::File::open(lock_path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("cannot reopen {}: {e}", lock_path.display())),
+    };
+    Ok(file_identity(lock_file)? == file_identity(&linked)?)
+}
+
+#[cfg(unix)]
+fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat {TAKEOVER_LOCK_FILE}: {e}"))?;
+    Ok((meta.dev(), meta.ino()))
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) } == 0 {
+        return Err(format!(
+            "cannot identify {TAKEOVER_LOCK_FILE}: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    Ok((u64::from(info.dwVolumeSerialNumber), index))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn file_identity(_file: &fs::File) -> Result<(u64, u64), String> {
+    Ok((0, 0))
+}
+
+fn lost_lock_error() -> String {
+    format!(
+        "the data folder was erased or replaced while waiting for {TAKEOVER_LOCK_FILE}; start CashPilot again"
+    )
 }
 
 /// Run the `--daemon` takeover loop with exponential backoff on refusal (Finding 5).
@@ -688,11 +1251,12 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // corrupt/unreadable completion record is never replaced with `Pending`.
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
+        && should_take_done_fast_path(ctx, &rec)
     {
         if let Err(err) = record_self_process(ctx) {
             eprintln!("CashPilotClub Desktop warning: could not update 3x-processes.json: {err}");
         }
-        return verify_registration_when_done(ctx, &rec);
+        return verify_registration_when_done_locked(ctx, &rec);
     }
 
     // Step 0: Self-record BEFORE acquiring lock/scanning so concurrent 3.0 processes
@@ -703,7 +1267,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     if let Err(err) = record_self_process(ctx) {
         let abs_list_path = ctx.app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
         let detail = format!(
-            "{err}; safe repair: once no other CashPilot 3.0 process is running, remove {} and restart",
+            "{err}; safe repair: once no other CashPilot 4.0 process is running, remove {} and restart",
             abs_list_path.display()
         );
         return Ok(TakeoverOutcome {
@@ -713,6 +1277,7 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             registration: RegistrationStatus::Unchanged,
             migrated: false,
             stopped_pids: Vec::new(),
+            undecryptable_rows: 0,
         });
     }
 
@@ -731,11 +1296,15 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     match lock_file.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
-            return wait_for_lock_holder(ctx, &lock_file);
+            return wait_for_lock_holder(ctx, &lock_file, &lock_path);
         }
         Err(TryLockError::Error(e)) => {
             return Err(format!("failed to acquire {TAKEOVER_LOCK_FILE}: {e}"));
         }
+    }
+    if !lock_file_still_linked(&lock_file, &lock_path)? {
+        let _ = lock_file.unlock();
+        return Err(lost_lock_error());
     }
 
     let result = run_locked(ctx);
@@ -754,9 +1323,22 @@ fn record_is_fresh_for_waiter(
     }
 }
 
+/// Classify one non-blocking lock attempt in `wait_for_lock_holder`:
+/// - `Ok(())` -> `Ok(true)` (acquired)
+/// - `Err(TryLockError::WouldBlock)` -> `Ok(false)` (contention; keep waiting)
+/// - `Err(TryLockError::Error(e))` -> `Err(...)` (permanent/OS error; propagate immediately)
+pub fn classify_wait_lock_attempt(res: Result<(), TryLockError>) -> Result<bool, String> {
+    match res {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(e)) => Err(format!("failed to acquire {TAKEOVER_LOCK_FILE}: {e}")),
+    }
+}
+
 fn wait_for_lock_holder(
     ctx: &TakeoverContext<'_>,
     lock_file: &fs::File,
+    lock_path: &Path,
 ) -> Result<TakeoverOutcome, String> {
     let wait_started_wall_ms = ctx.clock.now_ms();
     let wait_started_mono_ms = ctx.clock.monotonic_ms();
@@ -770,7 +1352,7 @@ fn wait_for_lock_holder(
             match rec.state {
                 TakeoverState::Done => {
                     return match ctx.role {
-                        CallerRole::Daemon => verify_registration_when_done(ctx, &rec),
+                        CallerRole::Daemon => verify_registration_when_done_locked(ctx, &rec),
                         CallerRole::Window => Ok(TakeoverOutcome {
                             state: TakeoverState::Done,
                             reason: rec.reason,
@@ -778,6 +1360,7 @@ fn wait_for_lock_holder(
                             registration: rec.registration,
                             migrated: false,
                             stopped_pids: Vec::new(),
+                            undecryptable_rows: rec.undecryptable_rows,
                         }),
                     };
                 }
@@ -789,6 +1372,7 @@ fn wait_for_lock_holder(
                         registration: rec.registration,
                         migrated: false,
                         stopped_pids: Vec::new(),
+                        undecryptable_rows: 0,
                     });
                 }
                 TakeoverState::Pending => {}
@@ -796,8 +1380,13 @@ fn wait_for_lock_holder(
         }
 
         // If the previous holder crashed and dropped the lock without writing a final state,
-        // take over cleanly rather than waiting forever.
-        if lock_file.try_lock().is_ok() {
+        // take over cleanly rather than waiting forever. Retry ONLY lock contention
+        // (`WouldBlock`) and propagate any permanent OS error immediately.
+        if classify_wait_lock_attempt(lock_file.try_lock())? {
+            if !lock_file_still_linked(lock_file, lock_path)? {
+                let _ = lock_file.unlock();
+                return Err(lost_lock_error());
+            }
             let res = run_locked(ctx);
             let _ = lock_file.unlock();
             return res;
@@ -808,15 +1397,7 @@ fn wait_for_lock_holder(
             .monotonic_ms()
             .saturating_sub(wait_started_mono_ms);
         if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
-            return Ok(TakeoverOutcome {
-                state: TakeoverState::Refused,
-                reason: "lock_timeout".to_owned(),
-                detail: "timed out waiting for another CashPilot process to finish takeover"
-                    .to_owned(),
-                registration: RegistrationStatus::Unchanged,
-                migrated: false,
-                stopped_pids: Vec::new(),
-            });
+            return Ok(lock_timeout_outcome());
         }
         ctx.clock.sleep(ctx.poll_interval);
     }
@@ -824,14 +1405,31 @@ fn wait_for_lock_holder(
 
 fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // Re-check state now that we hold the lock (in case the previous holder just finished).
+    let mut helper_or_daemon_only_demotion = false;
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
     {
-        return verify_registration_when_done(ctx, &rec);
+        match check_done_record_generation(ctx, &rec) {
+            DoneGenerationCheck::Matches => return verify_registration_when_done(ctx, &rec),
+            DoneGenerationCheck::Unknown(reason) => {
+                eprintln!(
+                    "CashPilotClub Desktop warning: could not verify Done generation ({reason}); treating install as completed"
+                );
+                return verify_registration_when_done(ctx, &rec);
+            }
+            DoneGenerationCheck::Changed => {}
+            DoneGenerationCheck::HelperOrDaemonChanged => {
+                helper_or_daemon_only_demotion = true;
+            }
+        }
     }
 
     // Step 2: Detect legacy (2.x or 1.x) install (under lock per Finding 15).
     if !has_legacy_install(ctx.app_dir) {
+        // Persist `data/.client_id` (merged=true, no legacy hostname) BEFORE writing Done
+        // so later 3.0 runtime writes to config.json, the DB, or native/state.json keep
+        // the install on the Done fast path instead of triggering a legacy takeover.
+        let _ = ClientIdentity::load_or_init(ctx.app_dir, None)?;
         let rec = TakeoverRecord {
             state: TakeoverState::Done,
             reason: "fresh_install".to_owned(),
@@ -839,6 +1437,8 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             at: ctx.clock.now_rfc3339(),
             at_ms: Some(ctx.clock.now_ms()),
             registration: RegistrationStatus::Unchanged,
+            generation: Some(capture_data_generation(ctx.app_dir, true)),
+            undecryptable_rows: 0,
         };
         write_takeover_record(ctx.app_dir, &rec)?;
         return Ok(TakeoverOutcome {
@@ -848,7 +1448,42 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             registration: RegistrationStatus::Unchanged,
             migrated: false,
             stopped_pids: Vec::new(),
+            undecryptable_rows: 0,
         });
+    }
+
+    // R5-1 defence in depth: when a `fresh_install` Done record is demoted ONLY by a
+    // helper or daemon signal and no valid pre-3.0.0 backup exists, refuse BEFORE any
+    // stop and WITHOUT overwriting the existing Done record so a transient or false-positive
+    // signal can never leave the install permanently refused.
+    if helper_or_daemon_only_demotion {
+        match inspect_pre_300_backup(ctx.app_dir) {
+            BackupState::Complete => {}
+            BackupState::Absent | BackupState::IncompleteNoManifest => {
+                return Ok(TakeoverOutcome {
+                    state: TakeoverState::Refused,
+                    reason: "backup_missing".to_owned(),
+                    detail:
+                        "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
+                            .to_owned(),
+                    registration: RegistrationStatus::Unchanged,
+                    migrated: false,
+                    stopped_pids: Vec::new(),
+                    undecryptable_rows: 0,
+                });
+            }
+            BackupState::CorruptManifest(msg) => {
+                return Ok(TakeoverOutcome {
+                    state: TakeoverState::Refused,
+                    reason: "corrupt_backup".to_owned(),
+                    detail: msg,
+                    registration: RegistrationStatus::Unchanged,
+                    migrated: false,
+                    stopped_pids: Vec::new(),
+                    undecryptable_rows: 0,
+                });
+            }
+        }
     }
 
     // Finding 6: Write `pending` IMMEDIATELY upon taking the lock so any concurrent
@@ -862,6 +1497,8 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             at: ctx.clock.now_rfc3339(),
             at_ms: Some(ctx.clock.now_ms()),
             registration: RegistrationStatus::Unchanged,
+            generation: None,
+            undecryptable_rows: 0,
         },
     )?;
 
@@ -887,24 +1524,72 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         }
     }
 
+    // Step 5b: Prepare and validate the registration rewrite BEFORE stopping any old helper
+    // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
+    let has_registration = match (
+        ctx.registrar.registered_exe(),
+        read_helper_record_strict(ctx.app_dir),
+    ) {
+        (Ok(reg), Ok(rec)) => reg.is_some() || rec.is_some(),
+        (Err(e), _) | (_, Err(e)) => {
+            return refuse(ctx, "old_helper_alive", e, Vec::new());
+        }
+    };
+    if has_registration {
+        let args = helper_args(ctx.custom_data_dir);
+        if let Err(err) = ctx.registrar.prepare_rewrite(ctx.own_exe, &args) {
+            return refuse(ctx, "registration_failed", err, Vec::new());
+        }
+    }
+
+    // Step 5c: Fence the OS supervisor. From here on a supervisor start (KeepAlive,
+    // Restart=always, RestartOnFailure) runs our executable, which waits for this lock,
+    // or nothing at all on macOS until Step 8 loads the rewritten plist. A failure here
+    // refuses with nothing stopped and nothing migrated.
+    let fenced = if has_registration {
+        if let Err(err) = record_fenced_from(ctx) {
+            return refuse(ctx, "old_helper_alive", err, Vec::new());
+        }
+        let args = helper_args(ctx.custom_data_dir);
+        match ctx.registrar.fence_launch_authority(ctx.own_exe, &args) {
+            Ok(result) => result,
+            Err(err) => {
+                return refuse(
+                    ctx,
+                    "registration_failed",
+                    format!(
+                        "could not take the background helper registration from the old version before stopping it: {err}"
+                    ),
+                    Vec::new(),
+                );
+            }
+        }
+    } else {
+        RewriteResult::Unchanged
+    };
+
     // Step 6: Stop old helper process(es) — and ONLY unrecorded same-path processes
-    // started strictly before us. Never calls launchctl bootout, systemctl stop, or schtasks /end.
+    // started strictly before us. Never calls systemctl stop or schtasks /end.
     let stopped_pids = match step_stop_old_helpers(ctx) {
         Ok(pids) => pids,
         Err((reason, detail, pids)) => return refuse(ctx, &reason, detail, pids),
     };
 
     // Step 7: Migrate under lock (idempotent).
-    if let Err(err) = step_migrate(ctx) {
-        #[cfg(any(test, feature = "fault-injection"))]
-        if ctx.fault == TakeoverFault::AfterMigrate {
-            return Err(err);
+    let undecryptable_rows = match step_migrate(ctx) {
+        Ok(count) => count,
+        Err(err) => {
+            #[cfg(any(test, feature = "fault-injection"))]
+            if ctx.fault == TakeoverFault::AfterMigrate {
+                return Err(err);
+            }
+            return refuse(ctx, "migration_failed", err, stopped_pids);
         }
-        return refuse(ctx, "migration_failed", err, stopped_pids);
-    }
+    };
 
     // Step 8: Rewrite registration on disk without stopping/restarting the job.
     let registration = match step_rewrite_registration(ctx) {
+        Ok(_) if fenced == RewriteResult::Rewritten => RegistrationStatus::Rewritten,
         Ok(status) => status,
         Err(err) => {
             #[cfg(any(test, feature = "fault-injection"))]
@@ -916,15 +1601,24 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     };
 
     // Step 9: Done.
+    let detail = if undecryptable_rows > 0 {
+        format!("preserved {undecryptable_rows} undecryptable row(s) verbatim")
+    } else {
+        String::new()
+    };
     let done_rec = TakeoverRecord {
         state: TakeoverState::Done,
         reason: "ok".to_owned(),
-        detail: String::new(),
+        detail,
         at: ctx.clock.now_rfc3339(),
         at_ms: Some(ctx.clock.now_ms()),
         registration,
+        generation: Some(capture_data_generation(ctx.app_dir, false)),
+        undecryptable_rows,
     };
     write_takeover_record(ctx.app_dir, &done_rec)?;
+    // Every old helper is stopped; a stale list would only widen a later Step 6.
+    let _ = fs::remove_file(ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE));
 
     Ok(TakeoverOutcome {
         state: TakeoverState::Done,
@@ -933,6 +1627,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         registration,
         migrated: true,
         stopped_pids,
+        undecryptable_rows,
     })
 }
 
@@ -960,6 +1655,11 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 return Ok(Some(refuse(ctx, "desktop_1x", reason, Vec::new())?));
             }
         }
+    }
+
+    // 4b2. Validate any existing `data/.client_id` UNDER the lock before stopping helpers (#54).
+    if let Err(err) = ClientIdentity::validate_existing(ctx.app_dir) {
+        return Ok(Some(refuse(ctx, "invalid_client_id", err, Vec::new())?));
     }
 
     // 4c. Real free disk space check (Finding 13: fail closed on query error or low space).
@@ -1000,33 +1700,15 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
         Ok(_) => {}
     }
 
-    // 4d. No-mint rule + key verification: check ciphertext sample and validate key
-    // (refusing locked, malformed, unreadable, or non-authenticating keys BEFORE stopping helpers).
+    // 4d. No-mint rule + full-scan key verification (R4-1 / F4 ruling):
+    // accept the key when zero ciphertexts exist OR ANY ciphertext in the full scan decrypts;
+    // refuse only when zero decrypt and at least one ciphertext exists, BEFORE stopping helpers.
+    // Uses the shared sidecar-free read-only snapshot (`open_db_readonly_without_sidecars`) so
+    // daemon refusal and `--check` follow one consistent policy and never create `-shm` in live `data/`.
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let sample_ciphertext = if db_path.exists() {
-        let wal_exists = ctx
-            .app_dir
-            .join("data")
-            .join(format!("{DATABASE_NAME}-wal"))
-            .exists();
-        let conn_res = if wal_exists {
-            Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        } else {
-            let uri = format!(
-                "file:{}?mode=ro&immutable=1",
-                db_path
-                    .to_string_lossy()
-                    .replace('%', "%25")
-                    .replace('?', "%3f")
-                    .replace('#', "%23")
-            );
-            Connection::open_with_flags(
-                &uri,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-            )
-        };
-        let conn = match conn_res {
-            Ok(c) => c,
+    let db_guard = if db_path.exists() {
+        let guard = match open_db_readonly_without_sidecars(&db_path) {
+            Ok(g) => g,
             Err(e) => {
                 return Ok(Some(refuse(
                     ctx,
@@ -1036,7 +1718,7 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 )?));
             }
         };
-        if let Err(e) = Store::validate_accounts_readonly(&conn) {
+        if let Err(e) = Store::validate_accounts_readonly(guard.connection()) {
             return Ok(Some(refuse(
                 ctx,
                 "database_incompatible",
@@ -1044,33 +1726,32 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 Vec::new(),
             )?));
         }
-        match first_ciphertext_sample(Some(&conn), ctx.app_dir) {
-            Ok(v) => v,
-            Err(e) => {
-                return Ok(Some(refuse(ctx, "database_query_failed", e, Vec::new())?));
-            }
-        }
+        Some(guard)
     } else {
-        match first_ciphertext_sample(None, ctx.app_dir) {
-            Ok(v) => v,
-            Err(e) => {
-                return Ok(Some(refuse(ctx, "native_state_unreadable", e, Vec::new())?));
-            }
-        }
+        None
     };
 
-    if let Err(err) = preflight_master_key(
+    if let Err(err) = preflight_master_key_full_scan(
         ctx.keychain,
         ctx.app_dir,
-        sample_ciphertext.is_some(),
-        sample_ciphertext.as_deref(),
+        db_guard.as_ref().map(|g| g.connection()),
     ) {
-        return Ok(Some(refuse(
-            ctx,
-            "key_unreadable",
-            err.to_string(),
-            Vec::new(),
-        )?));
+        return match err {
+            VerifyKeyError::ScanFailed(e) => {
+                let code = if db_guard.is_some() {
+                    "database_query_failed"
+                } else {
+                    "native_state_unreadable"
+                };
+                Ok(Some(refuse(ctx, code, e, Vec::new())?))
+            }
+            VerifyKeyError::Key(e) => Ok(Some(refuse(
+                ctx,
+                "key_unreadable",
+                e.to_string(),
+                Vec::new(),
+            )?)),
+        };
     }
 
     Ok(None)
@@ -1093,7 +1774,76 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
     {
         targets.push(rec.exe);
     }
+    for exe in read_fenced_from(ctx.app_dir)? {
+        if !exe.trim().is_empty() && !matches_any_target(&exe, &targets, ctx.os) {
+            targets.push(exe);
+        }
+    }
     Ok(targets)
+}
+
+fn read_fenced_from(app_dir: &Path) -> Result<Vec<String>, String> {
+    let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE);
+    match fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| format!("cannot parse {}: {e}", path.display())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+/// Persist every old helper executable before the fence rewrites the registration, so
+/// a refusal and its retry still know which old helper to stop.
+fn record_fenced_from(ctx: &TakeoverContext<'_>) -> Result<(), String> {
+    let mut targets = collect_target_exes(ctx)?;
+    targets.retain(|exe| !matches_any_target(exe, &[ctx.own_exe.to_owned()], ctx.os));
+    let run_dir = ctx.app_dir.join(TAKEOVER_RUN_DIR);
+    fs::create_dir_all(&run_dir)
+        .map_err(|e| format!("failed to create {}: {e}", run_dir.display()))?;
+    let bytes = serde_json::to_vec(&targets).map_err(|e| e.to_string())?;
+    write_private_atomic(&run_dir.join(FENCED_FROM_FILE), &bytes)
+        .map_err(|e| format!("failed to write {FENCED_FROM_FILE}: {e}"))
+}
+
+fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -> String {
+    match id.role {
+        ObservedProcessRole::Window => match ctx.os {
+            TargetOs::MacOs => format!(
+                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x (menu-bar icon → Quit, or ⌘Q), then reopen CashPilot 4.0",
+                id.exe_path
+            ),
+            TargetOs::Windows => format!(
+                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x (system tray icon → Quit), then reopen CashPilot 4.0",
+                id.exe_path
+            ),
+            TargetOs::Linux => format!(
+                "a CashPilot window ({}) is still running (pid={pid}) and was not stopped; quit CashPilot 2.x, then reopen CashPilot 4.0",
+                id.exe_path
+            ),
+        },
+        ObservedProcessRole::Unknown => match ctx.os {
+            TargetOs::Windows => format!(
+                "cannot verify whether CashPilot process ({}, pid={pid}) is a window or a daemon; quit CashPilot 2.x (system tray icon → Quit) and any running CashPilot processes, then reopen CashPilot 4.0",
+                id.exe_path
+            ),
+            _ => format!(
+                "cannot verify whether CashPilot process ({}, pid={pid}) is a window or a daemon; quit any running CashPilot processes, then reopen CashPilot 4.0",
+                id.exe_path
+            ),
+        },
+        ObservedProcessRole::Other => format!(
+            "another CashPilot process ({}) is still running (pid={pid}) and was not stopped; wait for it to finish or quit it, then reopen CashPilot 4.0",
+            id.exe_path
+        ),
+        ObservedProcessRole::Daemon if !same_path(&id.exe_path, ctx.own_exe, ctx.os) => format!(
+            "CashPilot 2.x helper ({}) is still running (pid={pid}) or was restarted by its supervisor; quit CashPilot 2.x, remove its login item / systemd unit / scheduled task for {}, then reopen CashPilot 4.0",
+            id.exe_path, id.exe_path
+        ),
+        ObservedProcessRole::Daemon => format!(
+            "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 4.0",
+            id.exe_path
+        ),
+    }
 }
 
 fn step_stop_old_helpers(
@@ -1110,43 +1860,92 @@ fn step_stop_old_helpers(
         .map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
 
     let mut stopped_pids = Vec::new();
+    let mut daemon_candidates: Vec<(u32, ProcIdentity)> = Vec::new();
 
+    // M2: Pre-stop scan. If ANY unrecorded Window, Unknown, Other, deleted-exe, or
+    // unreadable candidate process is alive, refuse immediately BEFORE stopping any helper.
     for pid in pids {
         if pid == ctx.own_pid || ctx.parent_pid == Some(pid) {
             continue;
         }
-        let ProcProbe::Alive(id) = ctx.processes.probe(pid) else {
-            continue;
-        };
-        if is_unclassifiable_deleted_exe(&id.exe_path, ctx.os) {
-            return Err((
-                "old_helper_alive".to_owned(),
-                format!(
-                    "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 3.0"
-                ),
-                stopped_pids,
-            ));
+        match ctx.processes.probe(pid) {
+            ProcProbe::Gone => continue,
+            ProcProbe::Alive(id) => {
+                if is_unclassifiable_deleted_exe(&id.exe_path, ctx.os) {
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        format!(
+                            "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 4.0"
+                        ),
+                        stopped_pids,
+                    ));
+                }
+                if !matches_any_target(&id.exe_path, &targets, ctx.os) {
+                    continue;
+                }
+                // Finding 3 + N1: Never signal a process started at or after our own start time
+                // ONLY when it runs our own 3.0 executable path. A 2.x helper relaunched by its
+                // supervisor from a different path is NOT exempt!
+                if id.start_time_ms >= ctx.own_start_time_ms
+                    && same_path(&id.exe_path, ctx.own_exe, ctx.os)
+                {
+                    continue;
+                }
+                if is_recorded_3x(&recorded, pid, id.start_time_ms) {
+                    continue;
+                }
+                // X13 + M2: Only stop processes positively identified as a `--daemon` helper.
+                // Any live unrecorded Window, Unknown, or Other process refuses immediately
+                // before any helper is signalled.
+                if id.role != ObservedProcessRole::Daemon {
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        role_refusal_detail(ctx, &id, pid),
+                        stopped_pids,
+                    ));
+                }
+                daemon_candidates.push((pid, id));
+            }
+            ProcProbe::Unreadable {
+                exe_path,
+                start_time_ms,
+                reason,
+            } => {
+                let is_positive_new_desktop = start_time_ms.is_some_and(|ct| {
+                    is_recorded_3x(&recorded, pid, ct)
+                        || (ct >= ctx.own_start_time_ms
+                            && exe_path
+                                .as_deref()
+                                .is_some_and(|p| same_path(p, ctx.own_exe, ctx.os)))
+                });
+                if is_positive_new_desktop {
+                    continue;
+                }
+                if unreadable_hint_matches_targets(exe_path.as_deref(), &targets, ctx.os) {
+                    let target_desc = match exe_path.as_deref() {
+                        Some(p) if !p.is_empty() => format!(" ({p})"),
+                        _ => String::new(),
+                    };
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        format!(
+                            "cannot verify identity of candidate process{target_desc} pid={pid} ({reason}); quit any running CashPilot 2.x processes (including under another user or elevated account), then reopen CashPilot 4.0"
+                        ),
+                        stopped_pids,
+                    ));
+                }
+            }
         }
-        if !matches_any_target(&id.exe_path, &targets, ctx.os) {
-            continue;
-        }
-        // Finding 3 + N1: Never signal a process started at or after our own start time
-        // ONLY when it runs our own 3.0 executable path. A 2.x helper relaunched by its
-        // supervisor from a different path is NOT exempt!
-        if id.start_time_ms >= ctx.own_start_time_ms && same_path(&id.exe_path, ctx.own_exe, ctx.os)
-        {
-            continue;
-        }
-        if is_recorded_3x(&recorded, pid, id.start_time_ms) {
-            continue;
-        }
+    }
 
-        // Re-read exe path, start time, and 3x-processes.json immediately before signalling.
+    for (pid, id) in daemon_candidates {
+        // Re-read exe path, start time, role, and 3x-processes.json immediately before signalling.
         let ProcProbe::Alive(verified) = ctx.processes.probe(pid) else {
             continue;
         };
         if !same_path(&verified.exe_path, &id.exe_path, ctx.os)
             || verified.start_time_ms != id.start_time_ms
+            || verified.role != ObservedProcessRole::Daemon
         {
             continue;
         }
@@ -1156,8 +1955,19 @@ fn step_stop_old_helpers(
             continue;
         }
 
-        let _ = ctx.processes.signal(pid, StopSignal::Term);
-        stopped_pids.push(pid);
+        if let Err(err) = ctx
+            .processes
+            .signal_verified(pid, &verified, StopSignal::Term)
+        {
+            return Err((
+                "old_helper_alive".to_owned(),
+                format!(
+                    "failed to send graceful stop signal to old helper pid={pid} ({}): {err}",
+                    verified.exe_path
+                ),
+                stopped_pids,
+            ));
+        }
 
         // Wait up to `stop_timeout` (10s) for exit using monotonic clock.
         let start_mono_ms = ctx.clock.monotonic_ms();
@@ -1170,8 +1980,8 @@ fn step_stop_old_helpers(
                     break;
                 }
                 ProcProbe::Alive(cur)
-                    if !same_path(&cur.exe_path, &id.exe_path, ctx.os)
-                        || cur.start_time_ms != id.start_time_ms =>
+                    if !same_path(&cur.exe_path, &verified.exe_path, ctx.os)
+                        || cur.start_time_ms != verified.start_time_ms =>
                 {
                     exited = true;
                     break;
@@ -1185,14 +1995,85 @@ fn step_stop_old_helpers(
         }
 
         if !exited {
-            // Re-verify identity before SIGKILL / TerminateProcess.
-            if let ProcProbe::Alive(cur) = ctx.processes.probe(pid)
-                && same_path(&cur.exe_path, &id.exe_path, ctx.os)
-                && cur.start_time_ms == id.start_time_ms
-            {
-                let _ = ctx.processes.signal(pid, StopSignal::Kill);
-                ctx.clock.sleep(ctx.poll_interval);
+            // Re-verify identity and daemon role before SIGKILL / TerminateProcess and do not ignore errors.
+            match ctx.processes.probe(pid) {
+                ProcProbe::Gone => {
+                    exited = true;
+                }
+                ProcProbe::Alive(cur)
+                    if !same_path(&cur.exe_path, &verified.exe_path, ctx.os)
+                        || cur.start_time_ms != verified.start_time_ms =>
+                {
+                    exited = true;
+                }
+                ProcProbe::Alive(cur) if cur.role != ObservedProcessRole::Daemon => {
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        format!(
+                            "cannot verify old helper pid={pid} ({}) is still a daemon before force-stop",
+                            cur.exe_path
+                        ),
+                        stopped_pids,
+                    ));
+                }
+                ProcProbe::Alive(cur) => {
+                    if let Err(err) = ctx.processes.signal_verified(pid, &cur, StopSignal::Kill) {
+                        return Err((
+                            "old_helper_alive".to_owned(),
+                            format!(
+                                "failed to force-stop old helper pid={pid} ({}): {err}",
+                                cur.exe_path
+                            ),
+                            stopped_pids,
+                        ));
+                    }
+                    // Verify exit after force-stop.
+                    let kill_start = ctx.clock.monotonic_ms();
+                    let kill_wait_ms = timeout_ms
+                        .min(2_000)
+                        .max(ctx.poll_interval.as_millis() as u64);
+                    loop {
+                        match ctx.processes.probe(pid) {
+                            ProcProbe::Gone => {
+                                exited = true;
+                                break;
+                            }
+                            ProcProbe::Alive(after)
+                                if !same_path(&after.exe_path, &verified.exe_path, ctx.os)
+                                    || after.start_time_ms != verified.start_time_ms =>
+                            {
+                                exited = true;
+                                break;
+                            }
+                            _ => {}
+                        }
+                        if ctx.clock.monotonic_ms().saturating_sub(kill_start) >= kill_wait_ms {
+                            break;
+                        }
+                        ctx.clock.sleep(ctx.poll_interval);
+                    }
+                }
+                ProcProbe::Unreadable { reason, .. } => {
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        format!("cannot verify old helper pid={pid} before force-stop: {reason}"),
+                        stopped_pids,
+                    ));
+                }
             }
+        }
+
+        if exited {
+            stopped_pids.push(pid);
+        } else {
+            return Err((
+                "old_helper_alive".to_owned(),
+                format!(
+                    "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 4.0",
+                    verified.exe_path
+                ),
+                stopped_pids,
+            ));
         }
     }
 
@@ -1217,7 +2098,7 @@ fn step_stop_old_helpers(
                     return Err((
                         "old_helper_alive".to_owned(),
                         format!(
-                            "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 3.0"
+                            "an older process with an unclassifiable deleted executable (pid={pid}) is still running; quit any older CashPilot 2.x processes (or reboot), then reopen CashPilot 4.0"
                         ),
                         stopped_pids,
                     ));
@@ -1227,18 +2108,11 @@ fn step_stop_old_helpers(
                         || !same_path(&id.exe_path, ctx.own_exe, ctx.os))
                     && !is_recorded_3x(&recorded_after, pid, id.start_time_ms)
                 {
-                    let detail = if !same_path(&id.exe_path, ctx.own_exe, ctx.os) {
-                        format!(
-                            "CashPilot 2.x helper ({}) is still running (pid={pid}) or was restarted by its supervisor; quit CashPilot 2.x, remove its login item / systemd unit / scheduled task for {}, then reopen CashPilot 3.0",
-                            id.exe_path, id.exe_path
-                        )
-                    } else {
-                        format!(
-                            "an older CashPilot process ({}) is still running (pid={pid}) after stop; quit all running CashPilot processes, then reopen CashPilot 3.0",
-                            id.exe_path
-                        )
-                    };
-                    return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
+                    return Err((
+                        "old_helper_alive".to_owned(),
+                        role_refusal_detail(ctx, &id, pid),
+                        stopped_pids,
+                    ));
                 }
             }
             ProcProbe::Unreadable {
@@ -1268,7 +2142,7 @@ fn step_stop_old_helpers(
                     return Err((
                         "old_helper_alive".to_owned(),
                         format!(
-                            "cannot verify identity of candidate process{target_desc} pid={pid} ({reason}); quit any running CashPilot 2.x processes (including under another user or elevated account), then reopen CashPilot 3.0"
+                            "cannot verify identity of candidate process{target_desc} pid={pid} ({reason}); quit any running CashPilot 2.x processes (including under another user or elevated account), then reopen CashPilot 4.0"
                         ),
                         stopped_pids,
                     ));
@@ -1280,55 +2154,32 @@ fn step_stop_old_helpers(
     Ok(stopped_pids)
 }
 
-fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<(), String> {
-    let data_dir = ctx.app_dir.join("data");
-    let db_existed = data_dir.join(DATABASE_NAME).exists();
-
-    // 7a. Carry over config.json (idempotent; only write if changed or absent).
-    let (mut cfg, cfg_existed) = load_config(ctx.app_dir)?;
-    let carry = carry_over_env_into_config(&mut cfg, ctx.env);
-    let had_dead_fields = !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update;
-    if !carry.is_empty() || had_dead_fields || !cfg_existed {
-        save_config(ctx.app_dir, &cfg)?;
-    }
-
-    // 7b. Open/upgrade Desktop DB via Store::open_with_accounts (idempotent).
-    let store = Store::open_with_accounts(&data_dir)
-        .map_err(|e| format!("failed to open Desktop database: {e}"))?;
-    let sample_ciphertext = first_ciphertext_sample(Some(store.connection()), ctx.app_dir)?;
-    drop(store);
-
-    // 7c. Verify/resolve master key (no-mint & AES-GCM authentication enforced).
-    let _key = resolve_master_key_with_sample(
-        ctx.keychain,
-        ctx.app_dir,
-        sample_ciphertext.is_some(),
-        sample_ciphertext.as_deref(),
-        true,
-    )
-    .map_err(|e| e.to_string())?;
-
-    // 7d. Preserve native/state.json plaintext (corrupt treated as empty).
-    let _ = load_native_registry_or_empty(ctx.app_dir);
-
-    // 7e. Initialize persisted UUID data/.client_id (idempotent).
-    let legacy_host = if cfg_existed || db_existed {
-        Some(
-            ctx.legacy_hostname
-                .map(str::to_owned)
-                .unwrap_or_else(device_hostname),
-        )
-    } else {
-        None
+fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<usize, String> {
+    #[cfg(any(test, feature = "fault-injection"))]
+    let fault = match ctx.fault {
+        TakeoverFault::DuringSchemaStep => FaultPoint::DuringSchemaStep,
+        TakeoverFault::DuringKeyRead => FaultPoint::DuringKeyRead,
+        TakeoverFault::AfterConfigWrite => FaultPoint::AfterConfigWrite,
+        TakeoverFault::AfterDbCommit => FaultPoint::AfterDbCommit,
+        _ => FaultPoint::None,
     };
-    let _ = ClientIdentity::load_or_init(ctx.app_dir, legacy_host.as_deref())?;
+    // Delegate to the single migration routine under `.takeover.lock` (#54).
+    // Backup was already verified in Step 5 before stopping old helpers.
+    let out = run_migration_locked(MigrationParams {
+        app_dir: ctx.app_dir,
+        env: ctx.env,
+        keychain: ctx.keychain,
+        legacy_hostname: ctx.legacy_hostname,
+        #[cfg(any(test, feature = "fault-injection"))]
+        fault,
+    })?;
 
     #[cfg(any(test, feature = "fault-injection"))]
     if ctx.fault == TakeoverFault::AfterMigrate {
         return Err("fault injected after Step 7 (Migrate)".to_owned());
     }
 
-    Ok(())
+    Ok(out.undecryptable_rows)
 }
 
 fn step_rewrite_registration(ctx: &TakeoverContext<'_>) -> Result<RegistrationStatus, String> {
@@ -1464,9 +2315,14 @@ pub fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
 }
 
 /// Extract and unescape the executable path from a systemd `ExecStart=` line (Finding 15).
+///
+/// systemd expands `%` specifiers in the executable path but not environment
+/// variables, so only `%%` collapses; a `$$` in the path stays as written (the
+/// renderer never doubles `$` in the path). Inside quotes, the C escapes `\n`,
+/// `\r` and `\t` decode to their characters, as systemd decodes them.
 pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
     fn unescape_systemd_substitutions(s: &str) -> String {
-        s.replace("%%", "%").replace("$$", "$")
+        s.replace("%%", "%")
     }
     for line in unit.lines() {
         let trimmed = line.trim();
@@ -1477,16 +2333,21 @@ pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
                 let mut chars = after_open.chars();
                 while let Some(ch) = chars.next() {
                     if ch == '\\' {
-                        if let Some(next) = chars.next() {
-                            out.push(next);
-                        }
+                        let next = chars.next()?;
+                        out.push(match next {
+                            'n' => '\n',
+                            'r' => '\r',
+                            't' => '\t',
+                            other => other,
+                        });
                     } else if ch == '"' {
                         return Some(unescape_systemd_substitutions(&out));
                     } else {
                         out.push(ch);
                     }
                 }
-                return Some(unescape_systemd_substitutions(&out));
+                // Reject unterminated quoted ExecStart (#10).
+                return None;
             } else if let Some(first) = rest.split_whitespace().next() {
                 return Some(unescape_systemd_substitutions(first));
             }
@@ -1638,7 +2499,11 @@ fn format_unix_rfc3339(secs: u64) -> String {
     format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
-/// Live OS registrar that rewrites the helper registration on disk WITHOUT
+#[cfg(target_os = "macos")]
+const LAUNCHCTL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Live OS registrar. Step 5c fences the old launch authority (macOS: unloads a job
+/// that starts another executable); Step 8 rewrites the registration on disk WITHOUT
 /// stopping, booting out, or restarting the running job (`C1B-SPEC.md` Step 8).
 pub struct OsHelperRegistrar {
     pub log_dir: PathBuf,
@@ -1681,6 +2546,68 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
+    fn prepare_rewrite(&self, exec_path: &str, args: &[String]) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set for LaunchAgent rewrite".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            let existing = match fs::read_to_string(&plist) {
+                Ok(s) => Some(s),
+                Err(e) if e.kind() == ErrorKind::NotFound => None,
+                Err(e) => {
+                    return Err(format!(
+                        "cannot read existing LaunchAgent plist {}: {e}",
+                        plist.display()
+                    ));
+                }
+            };
+            let _ = try_render_launch_agent_plist_preserving_env(
+                DEFAULT_LABEL,
+                exec_path,
+                args,
+                &self.log_dir.join("helper.out.log").to_string_lossy(),
+                &self.log_dir.join("helper.err.log").to_string_lossy(),
+                existing.as_deref(),
+            )?;
+            Ok(())
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let user_id = std::env::var("USERNAME").unwrap_or_default();
+            let _ = render_windows_task_xml(exec_path, args, &user_id, HELPER_DESCRIPTION);
+            let _ = query_windows_task_xml()?;
+            Ok(())
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = std::env::var("HOME")
+                .map_err(|_| "HOME not set for systemd user unit rewrite".to_owned())?;
+            let _ = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
+            Ok(())
+        }
+    }
+
+    fn fence_launch_authority(
+        &self,
+        exec_path: &str,
+        args: &[String],
+    ) -> Result<RewriteResult, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = args;
+            unload_foreign_launch_agent(exec_path, LAUNCHCTL_TIMEOUT)?;
+            Ok(RewriteResult::Unchanged)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.rewrite_in_place(exec_path, args, true)
+        }
+    }
+
     fn rewrite_in_place(
         &self,
         exec_path: &str,
@@ -1689,7 +2616,6 @@ impl HelperRegistrar for OsHelperRegistrar {
     ) -> Result<RewriteResult, String> {
         #[cfg(target_os = "macos")]
         {
-            let _ = force_reload;
             let home = std::env::var("HOME")
                 .map_err(|_| "HOME not set for LaunchAgent rewrite".to_owned())?;
             let plist = Path::new(&home)
@@ -1710,20 +2636,30 @@ impl HelperRegistrar for OsHelperRegistrar {
                     ));
                 }
             };
-            let rendered = render_launch_agent_plist_preserving_env(
+            let rendered = try_render_launch_agent_plist_preserving_env(
                 DEFAULT_LABEL,
                 exec_path,
                 args,
                 &self.log_dir.join("helper.out.log").to_string_lossy(),
                 &self.log_dir.join("helper.err.log").to_string_lossy(),
                 existing.as_deref(),
-            );
-            if existing.as_deref() == Some(rendered.as_str()) {
-                return Ok(RewriteResult::Unchanged);
+            )?;
+            let result = if existing.as_deref() == Some(rendered.as_str()) {
+                RewriteResult::Unchanged
+            } else {
+                // Write the plist only: a loaded job of ours keeps running.
+                write_private_atomic(&plist, rendered.as_bytes()).map_err(|e| e.to_string())?;
+                RewriteResult::Rewritten
+            };
+            // Takeover (force_reload): the Step 5c fence unloaded a foreign job, so load
+            // the rewritten plist now. Its daemon waits for `.takeover.lock`.
+            if force_reload
+                && loaded_launch_agent(exec_path, LAUNCHCTL_TIMEOUT)?
+                    == LoadedLaunchAgent::NotLoaded
+            {
+                bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)?;
             }
-            // Write plist ONLY: no launchctl bootout and no launchctl bootstrap.
-            write_private_atomic(&plist, rendered.as_bytes()).map_err(|e| e.to_string())?;
-            Ok(RewriteResult::Rewritten)
+            Ok(result)
         }
         #[cfg(target_os = "windows")]
         {
@@ -1763,12 +2699,10 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
-            let reload_marker = self
-                .log_dir
-                .parent()
-                .unwrap_or(&self.log_dir)
-                .join(TAKEOVER_RUN_DIR)
-                .join("systemd-reload-pending");
+            // The reload state belongs to the per-user unit, not to one data folder:
+            // two Desktop data folders share this unit, so the marker and its lock
+            // sit next to the unit file.
+            let reload_marker = unit.with_file_name(format!("{LINUX_UNIT_NAME}.reload-pending"));
             let rendered = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
             rewrite_systemd_unit_with_reload_marker(
                 &unit,
@@ -1854,6 +2788,11 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
 /// `force_reload` is false and the unit file is already byte-equal. When both file
 /// and manager are already in sync (no marker, unchanged file, `!force_reload`),
 /// `reload_fn` is NOT called.
+///
+/// The read, unit write, reload and marker removal run under an exclusive lock on
+/// `<reload_marker_path>.lock`. Without it, one caller's successful reload of an
+/// older unit could delete the marker another caller wrote for a newer unit whose
+/// reload then failed, and the retry would skip the reload.
 pub fn rewrite_systemd_unit_with_reload_marker<F>(
     unit_path: &Path,
     reload_marker_path: &Path,
@@ -1867,6 +2806,45 @@ where
     if let Some(parent) = unit_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
+    if let Some(parent) = reload_marker_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let mut lock_name = reload_marker_path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    lock_name.push(".lock");
+    let lock_path = reload_marker_path.with_file_name(lock_name);
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
+    lock_file
+        .lock()
+        .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
+    let res = rewrite_systemd_unit_with_reload_marker_locked(
+        unit_path,
+        reload_marker_path,
+        rendered,
+        force_reload,
+        reload_fn,
+    );
+    let _ = lock_file.unlock();
+    res
+}
+
+fn rewrite_systemd_unit_with_reload_marker_locked<F>(
+    unit_path: &Path,
+    reload_marker_path: &Path,
+    rendered: &str,
+    force_reload: bool,
+    reload_fn: F,
+) -> Result<RewriteResult, String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
     let existing = match fs::read_to_string(unit_path) {
         Ok(s) => Some(s),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
@@ -1955,6 +2933,7 @@ impl ProcessTable for OsProcessTable {
             LiveProcessProbe::Alive(id) => ProcProbe::Alive(ProcIdentity {
                 exe_path: id.exe_path,
                 start_time_ms: id.create_time_ms,
+                role: id.role,
             }),
             LiveProcessProbe::NotFound => ProcProbe::Gone,
             LiveProcessProbe::Unreadable {
@@ -1971,5 +2950,19 @@ impl ProcessTable for OsProcessTable {
 
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
         process_probe::signal_pid(pid, matches!(sig, StopSignal::Kill))
+    }
+
+    fn signal_verified(
+        &self,
+        pid: u32,
+        expected: &ProcIdentity,
+        sig: StopSignal,
+    ) -> Result<(), String> {
+        process_probe::signal_verified_pid(
+            pid,
+            &expected.exe_path,
+            expected.start_time_ms,
+            matches!(sig, StopSignal::Kill),
+        )
     }
 }

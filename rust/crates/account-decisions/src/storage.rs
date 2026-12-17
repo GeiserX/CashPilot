@@ -1,5 +1,4 @@
 use cashpilot_account_history::Error as HistoryError;
-use cashpilot_account_schema::SCHEMA_VERSION;
 use cashpilot_earnings::{self as earnings, Stream};
 use rusqlite::{Connection, OptionalExtension, Transaction, params, types::ValueRef};
 use sha2::{Digest, Sha256};
@@ -8,7 +7,7 @@ use super::{Account, Error, Scope, Selection, StreamId};
 
 pub(super) fn check_schema(db: &Connection) -> Result<(), Error> {
     let version: i32 = db.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
-    if version != SCHEMA_VERSION {
+    if !cashpilot_store_server::is_supported_account_version(version) {
         return Err(Error::History(HistoryError::UnsupportedSchema));
     }
     Ok(())

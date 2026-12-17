@@ -23,6 +23,7 @@ pub enum Command {
     UninstallCleanup {
         remove_earners: bool,
         delete_data: bool,
+        delete_shared_keychain: bool,
         data_dir: Option<PathBuf>,
     },
     MacVm {
@@ -78,6 +79,7 @@ const NON_WINDOW_FLAGS: &[&str] = &[
     "once",
     "remove-earners",
     "delete-data",
+    "delete-shared-keychain",
     "disposable",
 ];
 
@@ -91,14 +93,27 @@ fn parse_bool_flag(value: Option<&str>, flag_name: &'static str) -> Result<bool,
     }
 }
 
+/// Arguments as Unicode strings. A non-Unicode argument (a data folder path, say) is
+/// refused rather than rewritten with replacement characters, which would select a
+/// different folder.
+fn unicode_args(
+    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+) -> Result<Vec<String>, &'static str> {
+    args.into_iter()
+        .map(|a| {
+            a.as_ref()
+                .to_str()
+                .map(str::to_owned)
+                .ok_or("non-unicode-argument")
+        })
+        .collect()
+}
+
 /// Parse process arguments into a Desktop CLI command.
 /// Only a new process may opt into headless/service roles; the single-instance
 /// callback uses `route()` directly and rejects them.
 pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Command, &'static str> {
-    let raw: Vec<String> = args
-        .into_iter()
-        .map(|a| a.as_ref().to_string_lossy().into_owned())
-        .collect();
+    let raw = unicode_args(args)?;
 
     // Exact disposable pair (existing headless CI contract).
     #[cfg(feature = "headless")]
@@ -132,6 +147,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     let mut uninstall = false;
     let mut remove_earners = false;
     let mut delete_data = false;
+    let mut delete_shared_keychain = false;
     let mut vm_guard: Option<String> = None;
     let mut once: Option<String> = None;
     let mut unsupported_hit: Option<&'static str> = None;
@@ -198,6 +214,9 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             "delete-data" => {
                 delete_data = parse_bool_flag(value, "delete-data")?;
             }
+            "delete-shared-keychain" => {
+                delete_shared_keychain = parse_bool_flag(value, "delete-shared-keychain")?;
+            }
             "vm-guard" => {
                 let dir = if let Some(v) = value {
                     v.to_owned()
@@ -249,9 +268,15 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
         return Err("once");
     }
     if uninstall {
+        // The account-wide erase only extends a data erase; alone it would delete the
+        // master key while the folder's ciphertext stays behind.
+        if delete_shared_keychain && !delete_data {
+            return Err("delete-shared-keychain");
+        }
         return Ok(Command::UninstallCleanup {
             remove_earners,
             delete_data,
+            delete_shared_keychain,
             data_dir: launch.data_dir,
         });
     }
@@ -260,6 +285,9 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     }
     if delete_data {
         return Err("delete-data");
+    }
+    if delete_shared_keychain {
+        return Err("delete-shared-keychain");
     }
     if check {
         return Ok(Command::Check {
@@ -281,10 +309,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
 /// Rejects every headless/service role so it can never fall through to a GUI window.
 #[cfg(any(feature = "gui", test))]
 pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch, &'static str> {
-    let raw: Vec<String> = args
-        .into_iter()
-        .map(|a| a.as_ref().to_string_lossy().into_owned())
-        .collect();
+    let raw = unicode_args(args)?;
     let mut launch = Launch::default();
     let mut requested = [false; NON_WINDOW_FLAGS.len()];
     let mut positional = false;
@@ -326,8 +351,13 @@ pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch
             launch.data_dir = Some(PathBuf::from(dir));
         } else if let Some(index) = NON_WINDOW_FLAGS.iter().position(|&mode| mode == name) {
             requested[index] = match name {
-                "daemon" | "uninstall-cleanup" | "vm-earner-password" | "remove-earners"
-                | "delete-data" | "check" => parse_bool_flag(value, NON_WINDOW_FLAGS[index])?,
+                "daemon"
+                | "uninstall-cleanup"
+                | "vm-earner-password"
+                | "remove-earners"
+                | "delete-data"
+                | "delete-shared-keychain"
+                | "check" => parse_bool_flag(value, NON_WINDOW_FLAGS[index])?,
                 _ => true,
             };
         }
@@ -403,6 +433,20 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn r8_non_unicode_data_dir_is_refused_not_rewritten() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let args = [
+            OsString::from("--check"),
+            OsString::from("--data-dir"),
+            OsString::from_vec(b"/tmp/caf\xe9".to_vec()),
+        ];
+        assert_eq!(command(args.clone()), Err("non-unicode-argument"));
+        assert_eq!(route(args), Err("non-unicode-argument"));
+    }
+
+    #[test]
     fn bool_flags_reject_invalid_values() {
         assert_eq!(
             command(["--uninstall-cleanup", "--delete-data=bogus"]),
@@ -435,6 +479,7 @@ mod tests {
             Ok(Command::UninstallCleanup {
                 remove_earners: true,
                 delete_data: true,
+                delete_shared_keychain: false,
                 data_dir: Some(PathBuf::from(win_path)),
             })
         );

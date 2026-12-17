@@ -42,7 +42,7 @@ async fn export(obs: Value) -> Value {
 }
 
 fn spec(bundle: Value) -> Value {
-    json!({"image":"ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
+    json!({"image": env!("REPLAY_PROXYBASE_XYZ"),
         "command":"proxybase-cli seller start --foreground",
         "volumes":{"proxybase-data":{"bind":"/home/proxybase/.proxybase/"}},
         "passphrase":PLACEHOLDER,"approval":"placeholder","bundle_b64":bundle})
@@ -533,5 +533,29 @@ async fn malformed_json_is_a_model_error_only_on_export_and_verify() {
         let result = send(request, json!({}), 422).await;
         assert_eq!(result["detail"][0]["type"], "json_invalid");
         assert_eq!(result["detail"][0]["loc"], json!(["body", 1]));
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn restore_matches_the_injected_pin_in_both_rollout_directions() {
+    let tagged = env!("REPLAY_PROXYBASE_XYZ");
+    let (name, digest) = tagged.split_once('@').unwrap();
+    let repo = name.rsplit_once(':').unwrap().0;
+    let bare = format!("{repo}@{digest}");
+    for (pin, request, status) in [
+        (tagged, bare.as_str(), 400),
+        (&bare, tagged, 400),
+        (tagged, &format!("{repo}:wrong@{digest}"), 403),
+        (tagged, &format!("{repo}@sha256:{}", "0".repeat(64)), 403),
+        (tagged, &format!("other@{digest}"), 403),
+    ] {
+        let obs = json!({"catalog":{"targets":{"/home/proxybase/.proxybase":"proxybase-data"},
+            "image":pin,"command":"proxybase-cli seller start --foreground"}});
+        let mut body = spec(json!("!"));
+        body["image"] = json!(request);
+        let result = post(RESTORE, body, obs, status).await;
+        if status == 400 {
+            assert_eq!(result["detail"], "The backup file is not valid base64");
+        }
     }
 }

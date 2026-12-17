@@ -25,6 +25,10 @@ use cashpilot_desktop_runtime::{
         windows_target_name,
     },
     paths::{TargetOs, resolve_app_dir_for, safe_data_dir, safe_data_dir_for_delete},
+    takeover::{
+        CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult, StopSignal,
+        TakeoverContext, TakeoverOutcome, TakeoverState, run as run_takeover,
+    },
     uninstall::{
         EntryOwnership, FirewallRemoval, LiveUninstallHooks, MANUAL_DOCKER_REMOVE_CMD,
         ProcessIdentity, ProcessProbe, UninstallHooks, UninstallOptions, check_entry_ownership,
@@ -32,8 +36,8 @@ use cashpilot_desktop_runtime::{
         windows_remove_firewall_via,
     },
     upgrade::{
-        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, MIGRATIONS_LOG_FILE,
-        UpgradeContext, inspect_pre_300_backup, run_preflight, run_upgrade,
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, UpgradeContext,
+        inspect_pre_300_backup, run_preflight,
     },
     vm_roles::{
         MACVM_DAEMON_LABEL, MacVmRole, VmGuardOnce, WINVM_MAX_LAB_INSTANCE, WINVM_PRODUCT_DATA_DIR,
@@ -47,6 +51,81 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tempfile::TempDir;
+
+struct EmptyProcs;
+impl ProcessTable for EmptyProcs {
+    fn list_pids(&self) -> Result<Vec<u32>, String> {
+        Ok(Vec::new())
+    }
+    fn probe(&self, _pid: u32) -> ProcProbe {
+        ProcProbe::Gone
+    }
+    fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+struct NoopRegistrar;
+impl HelperRegistrar for NoopRegistrar {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn rewrite_in_place(
+        &self,
+        _exec_path: &str,
+        _args: &[String],
+        _force_reload: bool,
+    ) -> Result<RewriteResult, String> {
+        Ok(RewriteResult::Unchanged)
+    }
+}
+
+struct FixedTestClock;
+impl Clock for FixedTestClock {
+    fn now_rfc3339(&self) -> String {
+        "2026-12-15T00:00:00Z".to_owned()
+    }
+    fn now_ms(&self) -> u64 {
+        1_700_000_000_000
+    }
+    fn sleep(&self, _dur: Duration) {}
+}
+
+fn run_takeover_ctx(ctx: &UpgradeContext<'_>) -> Result<TakeoverOutcome, String> {
+    let procs = EmptyProcs;
+    let reg = NoopRegistrar;
+    let clock = FixedTestClock;
+    let mut tk = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::current(),
+        ctx.app_dir,
+        ctx.custom_data_dir,
+        ctx.env,
+        9001,
+        None,
+        ctx.current_exe,
+        500,
+        &procs,
+        &reg,
+        ctx.keychain,
+        &clock,
+    );
+    tk.legacy_hostname = ctx.legacy_hostname;
+    #[cfg(feature = "fault-injection")]
+    {
+        use cashpilot_desktop_runtime::takeover::TakeoverFault;
+        use cashpilot_desktop_runtime::upgrade::FaultPoint;
+        tk.fault = match ctx.fault {
+            FaultPoint::None => TakeoverFault::None,
+            FaultPoint::DuringSchemaStep => TakeoverFault::DuringSchemaStep,
+            FaultPoint::DuringKeyRead => TakeoverFault::DuringKeyRead,
+            FaultPoint::InsufficientDiskSpace => TakeoverFault::InsufficientDiskSpace,
+            FaultPoint::AfterConfigWrite => TakeoverFault::AfterConfigWrite,
+            FaultPoint::AfterDbCommit => TakeoverFault::AfterDbCommit,
+        };
+    }
+    run_takeover(&tk)
+}
 
 #[derive(Clone, Default)]
 struct FakeKeychain {
@@ -165,10 +244,6 @@ impl FakeHelper {
             stop_before_write_seen: Arc::new(Mutex::new(false)),
             app_dir_check: Some(app_dir),
         }
-    }
-
-    fn was_stopped(&self) -> bool {
-        *self.stopped.lock().unwrap()
     }
 
     fn was_uninstalled(&self) -> bool {
@@ -621,8 +696,9 @@ fn assert_refuses_mint_for_db(tmp: &TempDir) {
     let env = BTreeMap::new();
     let ctx = test_ctx(tmp.path(), None, &env, &empty_kc, &helper);
     assert_eq!(run_preflight(&ctx).exit_code, 1);
-    let err = run_upgrade(&ctx).unwrap_err();
-    assert!(err.contains("refusing to mint"), "{err}");
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert!(out.detail.contains("refusing to mint"), "{out:?}");
     assert_eq!(empty_kc.set_count(), 0);
     assert!(!tmp.path().join(".credential_key").exists());
 }
@@ -762,8 +838,9 @@ fn m1_existing_backup_manifest_is_never_overwritten_and_corrupt_refuses() {
     ));
     let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
     assert_eq!(run_preflight(&ctx).exit_code, 1);
-    let err = run_upgrade(&ctx).unwrap_err();
-    assert!(err.contains("refusing to overwrite"), "{err}");
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert!(out.detail.contains("refusing to overwrite"), "{out:?}");
     // Verify the backup directory and manifest were NEVER deleted or overwritten!
     assert_eq!(
         fs::read(backup_dir.join("config.json")).unwrap(),
@@ -936,15 +1013,16 @@ fn m4_device_hostname_and_db_without_config_json() {
     let helper = FakeHelper::default();
     let env = BTreeMap::new();
     let ctx = test_ctx(tmp.path(), None, &env, &kc, &helper);
-    let outcome = run_upgrade(&ctx).unwrap();
+    let outcome = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(outcome.state, TakeoverState::Done, "{outcome:?}");
+    let client_id = ClientIdentity::validate_existing(tmp.path())
+        .unwrap()
+        .expect("client_id persisted");
     assert!(
-        !outcome.client_id.merged,
+        !client_id.merged,
         "2.x DB without config.json must still keep legacy_hostname unmerged"
     );
-    assert_eq!(
-        outcome.client_id.legacy_hostname.as_deref(),
-        Some("my-macbook")
-    );
+    assert_eq!(client_id.legacy_hostname.as_deref(), Some("my-macbook"));
 }
 
 // =========================================================================
@@ -952,7 +1030,7 @@ fn m4_device_hostname_and_db_without_config_json() {
 // =========================================================================
 
 #[test]
-fn row24_upgrade_from_go_230_migrates_data_preserving_keychain_and_credentials() {
+fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_credentials() {
     let tmp = TempDir::new().unwrap();
     let (master_key, keychain, expected_cred) = build_go_230_fixture(tmp.path());
     add_complete_pre300_backup(tmp.path());
@@ -960,10 +1038,9 @@ fn row24_upgrade_from_go_230_migrates_data_preserving_keychain_and_credentials()
     let env = BTreeMap::new();
 
     let ctx = test_ctx(tmp.path(), Some(tmp.path()), &env, &keychain, &helper);
-    let outcome = run_upgrade(&ctx).unwrap();
-    assert!(!outcome.stopped_legacy_helper);
-    assert!(!outcome.reregistered_helper);
-    assert!(!helper.was_stopped());
+    let outcome = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(outcome.state, TakeoverState::Done, "{outcome:?}");
+    assert!(outcome.migrated);
 
     // Credentials decrypt with the unchanged keychain master key
     assert_eq!(keychain.set_count(), 0);
@@ -1030,7 +1107,8 @@ fn row25_upgrade_from_desktop_main_with_account_tables() {
     let env = BTreeMap::new();
     let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
 
-    run_upgrade(&ctx).unwrap();
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     let reopened = Store::open_with_accounts(&data_dir).unwrap();
     let acct_id: String = reopened
         .connection()
@@ -1059,8 +1137,12 @@ fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
     let (_, kc_disk, _) = build_go_230_fixture(tmp_disk.path());
     let mut ctx_disk = test_ctx(tmp_disk.path(), None, &env, &kc_disk, &helper);
     ctx_disk.fault = FaultPoint::InsufficientDiskSpace;
-    let err = run_upgrade(&ctx_disk).unwrap_err();
-    assert!(err.contains("insufficient free disk space"), "{err}");
+    let out_disk = run_takeover_ctx(&ctx_disk).unwrap();
+    assert_eq!(out_disk.state, TakeoverState::Refused);
+    assert!(
+        out_disk.detail.contains("insufficient free disk space"),
+        "{out_disk:?}"
+    );
     assert!(!tmp_disk.path().join("data").join(".client_id").exists());
 
     // (b) Fault INSIDE the real schema migration transaction rolls back the new schema atomically
@@ -1069,8 +1151,12 @@ fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
     add_complete_pre300_backup(tmp_schema.path());
     let mut ctx_schema = test_ctx(tmp_schema.path(), None, &env, &kc_schema, &helper);
     ctx_schema.fault = FaultPoint::DuringSchemaStep;
-    let err = run_upgrade(&ctx_schema).unwrap_err();
-    assert!(err.contains("schema step rolled back"), "{err}");
+    let out_schema = run_takeover_ctx(&ctx_schema).unwrap();
+    assert_eq!(out_schema.state, TakeoverState::Refused);
+    assert!(
+        out_schema.detail.contains("schema step rolled back"),
+        "{out_schema:?}"
+    );
 
     // Verify SQLite rolled back the real schema upgrade (earnings_accounts table NOT committed)!
     let db =
@@ -1090,7 +1176,8 @@ fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
 
     // Retry without fault installs the new schema cleanly
     ctx_schema.fault = FaultPoint::None;
-    run_upgrade(&ctx_schema).unwrap();
+    let out_retry = run_takeover_ctx(&ctx_schema).unwrap();
+    assert_eq!(out_retry.state, TakeoverState::Done, "{out_retry:?}");
     let db =
         rusqlite::Connection::open(tmp_schema.path().join("data").join(DATABASE_NAME)).unwrap();
     let has_accounts_after: i64 = db
@@ -1113,11 +1200,13 @@ fn row18_m8_interrupted_schema_tx_key_read_and_full_disk() {
     add_complete_pre300_backup(tmp_key.path());
     let mut ctx_key = test_ctx(tmp_key.path(), None, &env, &kc_key, &helper);
     ctx_key.fault = FaultPoint::DuringKeyRead;
-    let err = run_upgrade(&ctx_key).unwrap_err();
-    assert!(err.contains("key reading"), "{err}");
+    let out_key = run_takeover_ctx(&ctx_key).unwrap();
+    assert_eq!(out_key.state, TakeoverState::Refused);
+    assert!(out_key.detail.contains("key reading"), "{out_key:?}");
     assert_eq!(kc_key.set_count(), 0);
     ctx_key.fault = FaultPoint::None;
-    run_upgrade(&ctx_key).unwrap();
+    let out_key_ok = run_takeover_ctx(&ctx_key).unwrap();
+    assert_eq!(out_key_ok.state, TakeoverState::Done, "{out_key_ok:?}");
 }
 
 // =========================================================================
@@ -1134,20 +1223,34 @@ fn row19_three_runs_are_byte_identical_then_check_exits_zero() {
     env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
 
     let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
-    let run1 = run_upgrade(&ctx).unwrap();
-    assert!(!run1.steps_applied.is_empty());
+    let run1 = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(run1.state, TakeoverState::Done, "{run1:?}");
+    assert!(run1.migrated);
 
     let snap = |rel: &str| fs::read(tmp.path().join(rel)).unwrap();
     let config1 = snap("config.json");
     let client_id1 = snap("data/.client_id");
-    let migrations1 = snap(MIGRATIONS_LOG_FILE);
 
     for _ in 0..2 {
-        let retry = run_upgrade(&ctx).unwrap();
-        assert!(retry.steps_applied.is_empty(), "retry must be a no-op");
+        let retry = run_takeover_ctx(&ctx).unwrap();
+        assert_eq!(retry.state, TakeoverState::Done);
+        assert!(!retry.migrated, "fast-path retry must be a no-op");
         assert_eq!(snap("config.json"), config1);
         assert_eq!(snap("data/.client_id"), client_id1);
-        assert_eq!(snap(MIGRATIONS_LOG_FILE), migrations1);
+    }
+
+    // F6: Also invalidate data/takeover.json so run_migration_locked itself runs twice
+    // and proves the migration routine is idempotent, not only the Done fast path.
+    for _ in 0..2 {
+        cashpilot_desktop_runtime::takeover::invalidate_takeover_marker(tmp.path()).unwrap();
+        let re_migrated = run_takeover_ctx(&ctx).unwrap();
+        assert_eq!(re_migrated.state, TakeoverState::Done, "{re_migrated:?}");
+        assert!(
+            re_migrated.migrated,
+            "invalidated marker must exercise run_migration_locked directly"
+        );
+        assert_eq!(snap("config.json"), config1);
+        assert_eq!(snap("data/.client_id"), client_id1);
     }
 
     let check = run_preflight(&ctx);
@@ -1317,9 +1420,31 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
 
     let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
     add_complete_pre300_backup(tmp.path());
-    let out1 = run_upgrade(&ctx).unwrap();
-    assert_eq!(out1.carry_over_events.len(), 6);
-    let uuid_before = out1.client_id.id.clone();
+    let assert_all_six_carried = |cfg: &cashpilot_desktop_runtime::config::DesktopConfig| {
+        assert_eq!(cfg.proxied_only, Some(true));
+        assert_eq!(cfg.earner_secrets.as_deref(), Some("file"));
+        assert_eq!(cfg.pids_limit, Some(256));
+        assert_eq!(
+            cfg.tunnel_image.as_deref(),
+            Some("ghcr.io/example/tunnel:1")
+        );
+        assert_eq!(
+            cfg.collector_keys.earnfm_supabase_anon_key.as_deref(),
+            Some(test_fixture_value("earnfm-1215").as_str())
+        );
+        assert_eq!(
+            cfg.collector_keys.repocket_firebase_key.as_deref(),
+            Some(test_fixture_value("repocket-1219").as_str())
+        );
+    };
+    let out1 = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out1.state, TakeoverState::Done, "{out1:?}");
+    let (cfg1, _) = load_config(tmp.path()).unwrap();
+    assert_all_six_carried(&cfg1);
+    let uuid_before = ClientIdentity::validate_existing(tmp.path())
+        .unwrap()
+        .unwrap()
+        .id;
 
     // 2.3.0 rollback: DB user_version == 0, credentials decrypt, native/state.json still readable by 2.3.0
     let db = rusqlite::Connection::open(tmp.path().join("data").join(DATABASE_NAME)).unwrap();
@@ -1364,11 +1489,16 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
     .unwrap();
 
     // Re-upgrade to 3.0 re-carries the 6 env vars cleanly (no marker!) and keeps UUID
-    let out2 = run_upgrade(&ctx).unwrap();
-    assert_eq!(out2.carry_over_events.len(), 6);
-    assert_eq!(out2.client_id.id, uuid_before);
+    let out2 = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out2.state, TakeoverState::Done, "{out2:?}");
+    assert!(out2.migrated);
+    let uuid_after = ClientIdentity::validate_existing(tmp.path())
+        .unwrap()
+        .unwrap()
+        .id;
+    assert_eq!(uuid_after, uuid_before);
     let (cfg2, _) = load_config(tmp.path()).unwrap();
-    assert_eq!(cfg2.proxied_only, Some(true));
+    assert_all_six_carried(&cfg2);
 }
 
 // =========================================================================
@@ -1394,6 +1524,7 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
         &UninstallOptions {
             remove_earners: false,
             delete_data: true,
+            delete_shared_keychain: true,
         },
         &helper0,
         &keychain,
@@ -1420,6 +1551,7 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
         &UninstallOptions {
             remove_earners: true,
             delete_data: false,
+            delete_shared_keychain: false,
         },
         &helper0,
         &keychain,
@@ -1452,6 +1584,7 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
         &UninstallOptions {
             remove_earners: true,
             delete_data: true,
+            delete_shared_keychain: true,
         },
         &helper2,
         &kc2,
@@ -1508,6 +1641,7 @@ fn row31_m6_uninstall_stops_native_first_reports_docker_error_and_checks_path_be
         &UninstallOptions {
             remove_earners: true,
             delete_data: false,
+            delete_shared_keychain: false,
         },
         &helper0,
         &kc3,
@@ -1657,7 +1791,8 @@ fn item7_corrupt_native_state_is_tolerated_and_empty_manifest_is_rejected() {
     let env = BTreeMap::new();
     let ctx = test_ctx(tmp.path(), None, &env, &keychain, &helper);
     assert_ne!(run_preflight(&ctx).exit_code, 1);
-    run_upgrade(&ctx).unwrap();
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
 
     // 2. Empty manifest `{"version":"pre-3.0.0","files":{}}` is NEVER Complete
     let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
@@ -1783,6 +1918,7 @@ fn c1a_f2_live_process_probe_matches_child_and_stops_via_go_state_json() {
         &UninstallOptions {
             remove_earners: true,
             delete_data: false,
+            delete_shared_keychain: false,
         },
         &helper,
         &kc,
@@ -1933,6 +2069,7 @@ fn c1a_f7_uninstall_refuses_and_keeps_corrupt_native_state_json() {
         &UninstallOptions {
             remove_earners: true,
             delete_data: false,
+            delete_shared_keychain: false,
         },
         &helper,
         &kc,
@@ -2022,6 +2159,7 @@ fn c1a_add1_delete_data_skips_folder_and_keychain_when_native_removal_fails() {
             &UninstallOptions {
                 remove_earners: true,
                 delete_data: true,
+                delete_shared_keychain: true,
             },
             &helper,
             &kc,
@@ -2065,6 +2203,7 @@ fn c1a_add1_delete_data_skips_folder_and_keychain_when_native_removal_fails() {
             &UninstallOptions {
                 remove_earners: true,
                 delete_data: true,
+                delete_shared_keychain: true,
             },
             &helper,
             &kc,

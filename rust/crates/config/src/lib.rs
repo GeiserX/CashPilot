@@ -40,6 +40,14 @@ pub const WORKER_LISTEN_PORT: u16 = 8081;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A parse of one role: the settings when nothing refused, and every finding.
+///
+/// `Loaded` intentionally does not implement `Debug`:
+///
+/// ```compile_fail
+/// # use cashpilot_config::{Env, ServerSettings};
+/// let loaded = ServerSettings::read(&Env::default());
+/// let _ = format!("{loaded:?}");
+/// ```
 pub struct Loaded<T> {
     pub settings: Option<T>,
     pub findings: Vec<Finding>,

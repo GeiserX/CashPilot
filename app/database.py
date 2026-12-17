@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import logging
 import math
@@ -515,12 +516,18 @@ def encrypt_value(value: str) -> str:
     return _ENC_PREFIX + _fernet.encrypt(value.encode()).decode()
 
 
-def decrypt_value(value: str) -> str:
-    """Decrypt an 'enc:' prefixed token back to plaintext."""
+class _ConfigDict(dict[str, Any]):
+    """Config mapping returned by ``get_config()`` that also tracks unreadable secret keys."""
+
+    unreadable_keys: frozenset[str] = frozenset()
+
+
+def _decrypt_checked(value: str) -> tuple[str, bool]:
+    """Decrypt an 'enc:' prefixed token back to plaintext, returning ``(plaintext, ok)``."""
     if not value.startswith(_ENC_PREFIX):
-        return value  # Not encrypted (legacy data)
+        return value, True  # Not encrypted (legacy data)
     try:
-        return _fernet.decrypt(value[len(_ENC_PREFIX) :].encode()).decode()
+        return _fernet.decrypt(value[len(_ENC_PREFIX) :].encode()).decode(), True
     except InvalidToken:
         # Deliberately ERROR, not WARNING: this is unattended software, and the
         # downstream symptom is a provider auth failure that points nowhere near
@@ -533,7 +540,13 @@ def decrypt_value(value: str) -> str:
             "or re-enter the affected credentials.",
             _FERNET_KEY_FILE,
         )
-        return ""
+        return "", False
+
+
+def decrypt_value(value: str) -> str:
+    """Decrypt an 'enc:' prefixed token back to plaintext."""
+    text, _ = _decrypt_checked(value)
+    return text
 
 
 _SCHEMA = """
@@ -1429,6 +1442,60 @@ class _BorrowedConnection:
         return False
 
 
+class _TransactionConnection:
+    """Handle bound by ``atomic()``: helpers share one SQLite transaction.
+
+    Individual ``commit()`` and ``close()`` calls are no-ops; ``atomic()``
+    commits once on clean exit and rolls back on any error or cancellation.
+    """
+
+    __slots__ = ("_conn",)
+
+    def __init__(self, conn: aiosqlite.Connection) -> None:
+        object.__setattr__(self, "_conn", conn)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(object.__getattribute__(self, "_conn"), name)
+
+    async def commit(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
+
+    async def __aenter__(self) -> _TransactionConnection:
+        return self
+
+    async def __aexit__(self, *exc: object) -> bool:
+        return False
+
+
+_active_tx: contextvars.ContextVar[_TransactionConnection | None] = contextvars.ContextVar("_active_tx", default=None)
+
+
+@contextlib.asynccontextmanager
+async def atomic() -> AsyncIterator[None]:
+    """Run multiple database helpers in one SQLite ``BEGIN IMMEDIATE`` transaction."""
+    if _active_tx.get() is not None:
+        yield
+        return
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as conn:
+        conn.row_factory = aiosqlite.Row
+        await conn.execute("PRAGMA foreign_keys=ON")
+        await conn.execute("PRAGMA busy_timeout=5000")
+        await conn.execute("BEGIN IMMEDIATE")
+        token = _active_tx.set(_TransactionConnection(conn))
+        try:
+            yield
+            await conn.commit()
+        except BaseException:
+            await conn.rollback()
+            raise
+        finally:
+            _active_tx.reset(token)
+
+
 def _open_connection() -> aiosqlite.Connection:
     """Create an unawaited aiosqlite connection with row factory + PRAGMAs.
 
@@ -1447,6 +1514,9 @@ async def _get_db() -> _BorrowedConnection:
     loop, or whenever the cached connection has been closed. The returned
     ``_BorrowedConnection`` is safe to ``close()`` — it is a no-op.
     """
+    tx = _active_tx.get()
+    if tx is not None:
+        return tx  # type: ignore[return-value]
     loop = asyncio.get_running_loop()
     key = id(loop)
     conn = _shared_conns.get(key)
@@ -2894,7 +2964,20 @@ async def get_config(key: str | None = None) -> dict[str, str] | str | None:
             return decrypt_value(val) if _is_secret_key(key) else val
         cursor = await db.execute("SELECT key, value FROM config")
         rows = await cursor.fetchall()
-        return {r["key"]: (decrypt_value(r["value"]) if _is_secret_key(r["key"]) else r["value"]) for r in rows}
+        out = _ConfigDict()
+        unreadable: set[str] = set()
+        for r in rows:
+            k = r["key"]
+            v = r["value"]
+            if _is_secret_key(k) and isinstance(v, str):
+                text, ok = _decrypt_checked(v)
+                out[k] = text
+                if not ok:
+                    unreadable.add(k)
+            else:
+                out[k] = v
+        out.unreadable_keys = frozenset(unreadable)
+        return out
     finally:
         await db.close()
 
@@ -3003,7 +3086,30 @@ async def set_config_bulk(data: dict[str, str]) -> None:
         await db.close()
 
 
-async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | None = None) -> dict[str, str]:
+async def _apply_import_waits(db: Any, *, wait: Collection[str] = (), end_wait: Collection[str] = ()) -> None:
+    """Set or clear import-wait markers inside an open transaction."""
+    for slug in wait:
+        await db.execute(
+            "INSERT OR REPLACE INTO config (key, value, updated_at)"
+            " SELECT ?, datetime('now'), datetime('now')"
+            " WHERE NOT EXISTS (SELECT 1 FROM deployments WHERE slug = ?)",
+            (import_waiting_key(slug), slug),
+        )
+    for slug in end_wait:
+        await db.execute(
+            "DELETE FROM config WHERE key = ? AND EXISTS (SELECT 1 FROM config WHERE key = ?)",
+            (_removed_key(slug), import_waiting_key(slug)),
+        )
+        await db.execute("DELETE FROM config WHERE key = ?", (import_waiting_key(slug),))
+
+
+async def set_tariff_config(
+    data: dict[str, str],
+    expected: dict[str, str] | None = None,
+    *,
+    wait: Collection[str] = (),
+    end_wait: Collection[str] = (),
+) -> dict[str, str]:
     """Check the tariff and apply the whole update under the same write lock.
 
     A matching precondition allows the update. A mismatch leaves every key
@@ -3028,6 +3134,7 @@ async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | Non
                 _UPSERT_CONFIG,
                 pairs,
             )
+            await _apply_import_waits(db, wait=wait, end_wait=end_wait)
             await db.commit()
             updated = stored | data
             cleared = price and not any(updated.get(key) for key in TARIFF_PRICE_KEYS)
@@ -3129,6 +3236,8 @@ async def save_deployment(
         )
         # Deployed or re-added again: a removal recorded earlier no longer holds.
         await db.execute("DELETE FROM config WHERE key = ?", (_removed_key(slug),))
+        # Tracked or deployed now: an imported login no longer waits.
+        await db.execute("DELETE FROM config WHERE key = ?", (import_waiting_key(slug),))
         if spec is not None and spec_encrypted and worker_id is not None:
             # One prior spec, never a history: the one this replaces, unless it
             # is the same spec again (a retry), which keeps the prior it had.
@@ -4208,6 +4317,55 @@ async def _record_removed(db: Any, slug: str) -> None:
     )
 
 
+# An earnings login an import stored, waiting for the owner. The import writes
+# the login next to its draft, before anything runs, so tracking it at once
+# showed the service as running outside the fleet and its daily reward as due
+# while nothing ran and no provider had answered. Kept on the login, in config
+# like _REMOVED_PREFIX, so it outlives a forgotten draft and a restart. Set
+# only by set_earnings_login, in the transaction that writes the login. Ended
+# by saving the login in Settings (set_earnings_login again), by the next
+# save_deployment for the slug (a deploy) and by clearing the login.
+IMPORT_WAITING_PREFIX = "_import_waiting:"
+
+
+def import_waiting_key(slug: str) -> str:
+    return f"{IMPORT_WAITING_PREFIX}{slug}"
+
+
+async def set_earnings_login(
+    data: dict[str, str], *, wait: Collection[str] = (), end_wait: Collection[str] = ()
+) -> None:
+    """Store an earnings login and its wait in one transaction.
+
+    The only write that sets or ends a wait. ``wait`` names the services an
+    import wrote the login for: each waits, unless it already has a deployment
+    row, which collects it as before. ``end_wait`` names the services the owner
+    saved in Settings: those that wait stop waiting, and a removal recorded
+    before the import goes with it, so that Save tracks the login. A failure
+    writes none of it, so a retried import never finds a login without its wait.
+    """
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            await db.executemany(_UPSERT_CONFIG, await _collector_config_values(db, data))
+            await _apply_import_waits(db, wait=wait, end_wait=end_wait)
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
+
+
+async def import_waiting_slugs() -> set[str]:
+    """Services whose earnings login came from an import and waits for a deploy or a save in Settings."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT key FROM config WHERE key LIKE ?", (IMPORT_WAITING_PREFIX + "%",))
+        return {row["key"][len(IMPORT_WAITING_PREFIX) :] for row in await cursor.fetchall()}
+    finally:
+        await db.close()
+
+
 async def removed_slugs() -> set[str]:
     """Services removed from the whole fleet and not deployed or re-added since."""
     db = await _get_db()
@@ -4219,12 +4377,10 @@ async def removed_slugs() -> set[str]:
 
 
 def _worker_is_blind(raw: Any) -> bool:
-    """A Docker host that said it cannot read its socket. Explicitly: a row with
-    no system_info at all is not evidence that it is hiding anything."""
+    """A Docker host that explicitly reported docker_available=False (placement.docker_lost)."""
     from app import placement
 
-    info = placement.system_info({"system_info": raw})
-    return info.get("docker_available") is False and placement.is_blind({"system_info": raw})
+    return placement.docker_lost({"system_info": raw})
 
 
 async def _deployed_on_another_worker(db: Any, slug: str, worker_id: int) -> bool:
@@ -4512,6 +4668,30 @@ async def upsert_worker(
     only_row: int | None = None,
     only_new: bool = False,
 ) -> int | None:
+    """Register or update a worker by client_id (see _upsert_worker).
+
+    A heartbeat for a known row writes system_info under that worker's
+    proxied-copy cleanup lock, so no cleanup runs between its write and the
+    reset of the cleanups' rewrite chain. A first enrolment has no chain.
+    """
+    lock = _proxied_cleanup_lock(only_row) if only_row is not None else contextlib.nullcontext()
+    async with lock:
+        return await _upsert_worker(
+            client_id, name, url, containers, apps, system_info, only_row=only_row, only_new=only_new
+        )
+
+
+async def _upsert_worker(
+    client_id: str,
+    name: str = "",
+    url: str = "",
+    containers: str = "[]",
+    apps: str = "[]",
+    system_info: str = "{}",
+    *,
+    only_row: int | None = None,
+    only_new: bool = False,
+) -> int | None:
     """Register or update a worker by client_id. Returns the worker ID.
 
     With ``only_new`` the row is created and nothing is updated: None means a
@@ -4585,6 +4765,9 @@ async def upsert_worker(
         else:
             cursor = await db.execute("SELECT id FROM workers WHERE client_id = ?", (client_id,))
         row = await cursor.fetchone()
+        if row:
+            # A heartbeat wrote system_info: no cleanup before it may chain onto it.
+            _proxied_cleanup_rewrites.pop(row["id"], None)
         return row["id"] if row else None
     finally:
         await db.close()
@@ -4617,6 +4800,98 @@ async def forget_reported_service(worker_id: int, slug: str, reported: str | Non
             (json.dumps(kept), worker_id, row["containers"]),
         )
         await db.commit()
+    finally:
+        await db.close()
+
+
+#: Per worker: the system_info texts this process's own proxied-copy cleanups
+#: wrote since the worker's last heartbeat, each mapped from the text it
+#: replaced. A cleanup that read its snapshot before another cleanup's write
+#: follows this chain to the current text; upsert_worker empties it, so a
+#: heartbeat breaks the chain even when its text equals a cleanup's.
+_proxied_cleanup_rewrites: dict[int, dict[str, str]] = {}
+_proxied_cleanup_locks: dict[int, asyncio.Lock] = {}
+
+
+def _proxied_cleanup_lock(worker_id: int) -> asyncio.Lock:
+    lock = _proxied_cleanup_locks.get(worker_id)
+    if lock is None:
+        lock = _proxied_cleanup_locks[worker_id] = asyncio.Lock()
+    return lock
+
+
+async def forget_reported_proxied_copy(
+    worker_id: int,
+    proxy_id: int | None,
+    slug: str,
+    reported_info: str | None,
+) -> None:
+    """Drop a confirmed-removed proxied copy from ``system_info.proxied`` on ``worker_id``.
+
+    Written only if no newer heartbeat replaced ``system_info`` since
+    ``reported_info`` was read, so newer observations and copies on other
+    workers or other proxies are preserved. Another cleanup's write since then
+    is no heartbeat: cleanups of one worker run one at a time, and each prunes
+    the text the one before it wrote.
+    """
+    if reported_info is None:
+        return
+    async with _proxied_cleanup_lock(worker_id):
+        await _forget_reported_proxied_copy(worker_id, proxy_id, slug, reported_info)
+
+
+async def _forget_reported_proxied_copy(
+    worker_id: int,
+    proxy_id: int | None,
+    slug: str,
+    reported_info: str,
+) -> None:
+    from app import egress
+
+    rewrites = _proxied_cleanup_rewrites.setdefault(worker_id, {})
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT system_info FROM workers WHERE id = ?", (worker_id,))
+        row = await cursor.fetchone()
+        if not row:
+            return
+        seen = reported_info
+        for _ in range(len(rewrites)):
+            if seen == row["system_info"] or seen not in rewrites:
+                break
+            seen = rewrites[seen]
+        if seen != row["system_info"]:
+            return
+        info = json.loads(row["system_info"] or "{}")
+        if not isinstance(info, dict):
+            return
+        proxied = info.get("proxied")
+        if not isinstance(proxied, list):
+            return
+        kept = [
+            e
+            for e in proxied
+            if not (
+                isinstance(e, dict)
+                and egress.container_slug(e) == slug
+                and (proxy_id is None or e.get("proxy_id") == proxy_id)
+            )
+        ]
+        if len(kept) == len(proxied):
+            return
+        updated = json.dumps({**info, "proxied": kept})
+        # Recorded before the write, so a heartbeat that commits after it
+        # clears it (upsert_worker); a write that a heartbeat beat takes it back.
+        if len(rewrites) >= 64:
+            rewrites.clear()
+        rewrites[row["system_info"]] = updated
+        cursor = await db.execute(
+            "UPDATE workers SET system_info = ? WHERE id = ? AND system_info = ?",
+            (updated, worker_id, row["system_info"]),
+        )
+        await db.commit()
+        if not cursor.rowcount:
+            rewrites.pop(row["system_info"], None)
     finally:
         await db.close()
 

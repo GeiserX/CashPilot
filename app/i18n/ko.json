@@ -1107,6 +1107,22 @@
     "text": "백업을 만들 때 사용한 암호 문구를 입력하십시오.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "관리자 API 키",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "세션 없이 API에 접근하는 Bearer 토큰입니다. 소유자 권한을 부여합니다",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "읽기 전용 API 키",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "보고 전용 Bearer 토큰으로, 일부 읽기 전용 엔드포인트에서 사용합니다",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "컨테이너 ID 또는 'none'이 필요합니다.",
     "source": "aad676738705"
@@ -1438,6 +1454,10 @@
   "api.pick_months_you_heat": {
     "text": "난방하는 달을 선택하십시오.",
     "source": "a345dbafb09c"
+  },
+  "api.power_currency_invalid": {
+    "text": "\"{value}\"은(는) CashPilotClub이 환산할 수 있는 통화가 아닙니다. EUR, USD, GBP처럼 세 글자 통화 코드를 입력하세요.",
+    "source": "7cc986b9b41b"
   },
   "api.proxied_copy_stopped": {
     "text": "프록시 사본이 중지되어 있습니다.",
@@ -1996,12 +2016,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "조치가 필요한 항목이 없습니다.",
-    "source": "40a7b35b9aae"
+    "text": "서비스 알림이나 대기 중인 지급이 없습니다.",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "조치가 필요한 항목이 없습니다. 머신 {total}대 중 {online}대가 보고하고 있습니다.",
-    "source": "f2eb6922b73e"
+    "text": "서비스 알림이나 대기 중인 지급이 없습니다. 머신 {total}대 중 {online}대가 보고하고 있습니다.",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "{name}에 문의",
@@ -2751,6 +2771,14 @@
     "text": "수집이 요청되었습니다",
     "source": "9e734981a23c"
   },
+  "app.coll.waiting": {
+    "text": "가져옴, 대기 중",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "가져온 로그인이며 아직 확인되지 않았습니다. {name}을(를) 배포하거나 여기서 저장을 누르면 수집이 시작됩니다.",
+    "source": "b0afd184d7a1"
+  },
   "app.copied": {
     "text": "복사됨",
     "source": "8d525e5f158b"
@@ -3179,6 +3207,10 @@
     "text": "워커 {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "CPU 아키텍처",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "카테고리",
     "source": "292c06f0045a"
@@ -3198,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "이미 사용 가능한 모든 워커에 있습니다.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "지급 시기",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "서비스를 불러올 수 없습니다: {error}",
@@ -4280,8 +4316,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "플릿 밖에서 실행됨(앱 또는 브라우저)",
-    "source": "0a99252807ba"
+    "text": "잔액만 추적합니다. CashPilotClub이 실행하지 않으므로 어디서 실행되는지 알 수 없습니다",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "워커를 읽을 수 없어 배치를 알 수 없습니다.",
@@ -4676,8 +4712,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "앱 / 브라우저",
-    "source": "c20ff1163b70"
+    "text": "CashPilotClub이 배포하지 않음",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "{n, plural, other {인스턴스 #개}}의 평균",
@@ -5080,8 +5116,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "일부 점검 항목을 불러오지 못했습니다. 다시 시도하려면 페이지를 새로 고치십시오.",
-    "source": "d10c7e6d8f1a"
+    "text": "일부 점검을 불러오지 못했습니다({checks}). 다시 시도하려면 페이지를 새로 고치십시오.",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "마지막 수집 실행이 실패했습니다",
@@ -5288,8 +5324,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "외부",
-    "source": "68c114ea9c8c"
+    "text": "추적만",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "없음",
@@ -5951,6 +5987,10 @@
     "text": "이 인스턴스에 이미 계정이 있습니다. 로그인하십시오.",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "로그인 시도가 너무 많습니다. {minutes, plural, other {#분}} 기다린 후 다시 시도하세요.",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "사용자 이름 또는 비밀번호가 올바르지 않습니다",
     "source": "87703d685945"
@@ -5984,8 +6024,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilotClub에는 이메일 재설정 기능이 없습니다. 서버를 운영하는 사람이 CashPilotClub UI 컨테이너의 콘솔에서 재설정할 수 있습니다. <code>python -m app.users list</code>로 계정을 확인한 다음 <code>python -m app.users reset-password USERNAME</code>으로 새 비밀번호를 설정합니다. 서비스, 수익, 저장된 자격 증명에는 영향이 없습니다. 데이터 볼륨은 삭제하지 마십시오. 삭제하면 저장된 자격 증명이 지워집니다. 전체 절차: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "CONTAINER를 UI 컨테이너 이름(Compose에서는 <code>cashpilot-ui</code>)으로, USERNAME을 사용자 이름으로 바꾸세요.<br><strong>UI 컨테이너 콘솔</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Docker 호스트</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>데이터 볼륨을 삭제하면 저장된 자격 증명이 지워집니다.<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">전체 절차</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "이미 계정이 있으십니까? <a href=\"{base}/login\">로그인</a>",
@@ -6154,6 +6194,10 @@
   "base.pw.new_ph": {
     "text": "10자 이상",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "비밀번호를 변경해도 여기에서는 로그인 상태가 유지됩니다. 이 계정의 다른 모든 세션은 로그아웃됩니다.",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "소유자",
@@ -6951,6 +6995,10 @@
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name}은(는) CashPilotClub이 알고 있는 제공업체가 아닙니다. {providers} 중 하나로 설정하거나, 제거하여 로그인 CAPTCHA를 끄십시오.",
     "source": "c32a7252ecde"
   },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER 값이 {name}(으)로 설정되어 있지만 {vars} {n, plural, =1 {변수가} other {변수들이}} 아직 문서의 예시 값이며 실제 키가 아닙니다. {n, plural, =1 {이 변수를} other {이 변수들을}} CAPTCHA 제공업체에서 받은 키로 설정하거나, CASHPILOT_CAPTCHA_PROVIDER 변수를 제거하여 로그인 CAPTCHA를 끄십시오.",
+    "source": "9d9a0ab03c36"
+  },
   "err.catalog.not_ipv4_address": {
     "text": "{address}은(는) IPv4 주소가 아닙니다",
     "source": "c4d80d144aa2"
@@ -7150,6 +7198,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name}은(는) 올바른 JSON이 아닙니다.",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name}은(는) {line}번째 줄, {column}번째 열에서 올바른 JSON이 아닙니다. 파일이 잘렸을 수 있습니다. 이전 도구에서 파일 전체를 다시 복사한 다음 다시 확인하세요.",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "이 파일들은 서로 다른 도구에서 나왔습니다. 한 번에 한 도구씩 가져오십시오.",
@@ -8952,8 +9004,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "청구서에 표시된 요금입니다. 아래 수치는 USD로 환산됩니다.",
-    "source": "cb6d9ae5bb2c"
+    "text": "청구서에 표시된 대로 요금을 입력하세요. 월 금액은 환율을 쓸 수 있으면 표시 통화로, 아니면 USD로 표시됩니다. kWh당 가격은 요금 통화 그대로입니다.",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "운영 비용을 불러올 수 없습니다. 다음 새로 고침 때 수치가 다시 표시됩니다.",
@@ -10395,6 +10447,10 @@
     "text": "ID: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "이 머신을 영구적으로 제거하려면 해당 머신에서 워커를 삭제하세요.",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "활동",
     "source": "38da1505ca83"
@@ -10932,8 +10988,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "수익 추적에도 이 로그인을 사용합니다",
-    "source": "98addf78a73d"
+    "text": "수익 로그인이 저장되었습니다. 이 서비스를 배포하거나 설정에서 로그인을 저장하면 수집이 시작됩니다",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "가져옴",
@@ -10968,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "{slug}에 대해 가져온 설정을 지우시겠습니까? 실행 중인 컨테이너는 건드리지 않습니다.",
-    "source": "0f1dd6a34618"
+    "text": "{slug}에 대해 가져온 설정을 지우시겠습니까? 실행 중인 컨테이너는 건드리지 않습니다. 같은 파일을 다시 가져오면 복원됩니다.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "{slug}에 대해 가져온 설정을 지웠습니다. 되돌리려면 같은 파일을 다시 가져오세요.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "이 파일들에는 CashPilotClub이 가져올 수 있는 서비스 설정이 없습니다.",
@@ -11652,8 +11712,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name}은(는) 지난달 {gross}을(를) 벌었습니다. {missing, select, price {사용자의 전기 요금 단가를} other {이 머신의 소비 전력을}} 모르면 CashPilotClub은 이 수익이 전기 요금을 감당하는지 말할 수 없으며, 추측하는 것은 말하지 않는 것보다 나쁩니다.",
-    "source": "e078c9d7e526"
+    "text": "{name}은(는) 지난달 {gross}을(를) 벌었습니다. {missing, select, price {사용자의 전기 요금 단가를} rate {요금 통화의 환율을} other {이 머신의 소비 전력을}} 모르면 CashPilotClub은 이 수익이 전기 요금을 감당하는지 말할 수 없으며, 추측하는 것은 말하지 않는 것보다 나쁩니다.",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name}은(는) 지난 30일 동안 측정할 만한 수익이 없었으므로, 전기 요금이 얼마든 손해를 봅니다.",
@@ -11724,8 +11784,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name}의 월 수익은 약 {gross}이며 임대료는 {rent}입니다. {missing, select, price {전기 요금 단가가} other {이 머신의 소비 전력이}} 없으면 CashPilotClub이 전기료를 더할 수 없습니다. {losing, select, yes {임대료만으로도 이미 수익보다 매월 {net} 더 많이 듭니다.} other {따라서 이 머신이 비용을 충당하는지 아직 판단할 수 없습니다.}}",
-    "source": "65efc8d21ee9"
+    "text": "{name}의 월 수익은 약 {gross}이며 임대료는 {rent}입니다. {missing, select, price {전기 요금 단가가} rate {요금 통화의 환율이} other {이 머신의 소비 전력이}} 없으면 CashPilotClub이 전기료를 더할 수 없습니다. {losing, select, yes {임대료만으로도 이미 수익보다 매월 {net} 더 많이 듭니다.} other {따라서 이 머신이 비용을 충당하는지 아직 판단할 수 없습니다.}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "변경 후",
@@ -12080,16 +12140,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "3단계 중 1단계",
-    "source": "a56fdaed4612"
+    "text": "4단계 중 1단계",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "3단계 중 2단계",
-    "source": "a239df1b9493"
+    "text": "4단계 중 2단계",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "3단계 중 3단계",
-    "source": "6ebbc7b1007b"
+    "text": "4단계 중 3단계",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "4단계 중 4단계",
@@ -12418,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: 지급(현금주의)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "이 파일에는 이 기간에 확인된 지급마다 한 행이 들어갑니다. 확인된 지급이 없으면 열 이름만 들어 있습니다.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "제외됨: {months}(아직 끝나지 않음).",
@@ -12984,8 +13048,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "이 호스트에는 KVM이 없으므로 Secure VM을 실행할 수 없습니다. gVisor와 LAN 차단벽은 여기서도 작동합니다.",
-    "source": "858c23823fbd"
+    "text": "이 호스트에는 KVM이 없으므로 Secure VM을 실행할 수 없습니다. gVisor와 LAN 차단벽에는 KVM이 필요하지 않습니다.",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "Secure VM 제거",
@@ -13758,6 +13822,10 @@
   "settings.notify.saved": {
     "text": "{time}에 저장했습니다. 지금 적용됩니다.",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "새 탭에서 다시 로그인한 다음 여기에서 저장하세요. 변경 내용은 유지됩니다.",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "시작 프리셋",

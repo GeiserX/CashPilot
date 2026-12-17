@@ -1107,6 +1107,22 @@
     "text": "Voer de wachtwoordzin in waarmee de back-up is gemaakt.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "Admin-API-sleutel",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "Bearer-token voor API-toegang zonder sessie. Geeft eigenaarsrechten",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "Alleen-lezen-API-sleutel",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "Bearer-token alleen voor rapportage, op een paar alleen-lezen-endpoints",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "Een container-ID of 'none' verwacht.",
     "source": "aad676738705"
@@ -1438,6 +1454,10 @@
   "api.pick_months_you_heat": {
     "text": "Kies de maanden waarin je stookt.",
     "source": "a345dbafb09c"
+  },
+  "api.power_currency_invalid": {
+    "text": "\"{value}\" is geen valuta die CashPilotClub kan omrekenen. Typ de drieletterige code, zoals EUR, USD of GBP.",
+    "source": "7cc986b9b41b"
   },
   "api.proxied_copy_stopped": {
     "text": "De proxy-kopie is gestopt.",
@@ -1996,12 +2016,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "Niets vraagt om je aandacht.",
-    "source": "40a7b35b9aae"
+    "text": "Geen servicemeldingen of openstaande uitbetalingen.",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "Niets vraagt om je aandacht. {online} van {total} machines rapporteren.",
-    "source": "f2eb6922b73e"
+    "text": "Geen servicemeldingen of openstaande uitbetalingen. {online} van {total} machines rapporteren.",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "Contact opnemen met {name}",
@@ -2751,6 +2771,14 @@
     "text": "Verzamelen gestart",
     "source": "9e734981a23c"
   },
+  "app.coll.waiting": {
+    "text": "Geïmporteerd, wacht",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "Geïmporteerde login, nog niet gecontroleerd. Het verzamelen begint wanneer je {name} uitrolt of hier op Opslaan drukt.",
+    "source": "b0afd184d7a1"
+  },
   "app.copied": {
     "text": "Gekopieerd",
     "source": "8d525e5f158b"
@@ -3179,6 +3207,10 @@
     "text": "worker {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "CPU-architecturen",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "Categorie",
     "source": "292c06f0045a"
@@ -3198,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "Staat al op elke beschikbare worker.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "Uitbetaling",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "Kon de dienst niet laden: {error}",
@@ -4280,8 +4316,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "draait buiten de vloot (app of browser)",
-    "source": "0a99252807ba"
+    "text": "alleen het saldo wordt bijgehouden; CashPilotClub draait het niet, dus waar het draait is onbekend",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "Kon de workers niet lezen, dus de plaatsing is onbekend.",
@@ -4676,8 +4712,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "App / browser",
-    "source": "c20ff1163b70"
+    "text": "Niet uitgerold door CashPilotClub",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "Gemiddelde over {n, plural, one {# instantie} other {# instanties}}",
@@ -5080,8 +5116,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "Sommige controles konden niet worden geladen. Laad de pagina opnieuw om het nogmaals te proberen.",
-    "source": "d10c7e6d8f1a"
+    "text": "Sommige controles konden niet worden geladen ({checks}). Laad de pagina opnieuw om het nogmaals te proberen.",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "De laatste verzamelronde is mislukt",
@@ -5288,8 +5324,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "Extern",
-    "source": "68c114ea9c8c"
+    "text": "Alleen bijhouden",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "Ontbreekt",
@@ -5951,6 +5987,10 @@
     "text": "Er bestaat al een account op deze instantie. Log in.",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "Te veel inlogpogingen. Wacht {minutes, plural, one {# minuut} other {# minuten}} en probeer het dan opnieuw.",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "Ongeldige gebruikersnaam of wachtwoord",
     "source": "87703d685945"
@@ -5984,8 +6024,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "CashPilotClub kan niet resetten via e-mail. Wie de server beheert, kan het doen vanuit de console van de CashPilotClub UI-container: <code>python -m app.users list</code> toont de accounts, daarna stelt <code>python -m app.users reset-password USERNAME</code> een nieuw wachtwoord in. Je diensten, inkomsten en opgeslagen inloggegevens blijven ongewijzigd. Verwijder het datavolume niet: daarmee wis je je opgeslagen inloggegevens. Alle stappen: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "Vervang CONTAINER door de naam van de UI-container (<code>cashpilot-ui</code> bij Compose) en USERNAME door je gebruikersnaam.<br><strong>Console van de UI-container</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>Docker-host</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>Verwijder het datavolume niet. Dan verlies je je opgeslagen inloggegevens.<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">Alle stappen</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "Heb je al een account? <a href=\"{base}/login\">Inloggen</a>",
@@ -6154,6 +6194,10 @@
   "base.pw.new_ph": {
     "text": "Minstens 10 tekens",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "Je blijft hier ingelogd. Als je het wachtwoord wijzigt, worden alle andere sessies van dit account beëindigd.",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "eigenaar",
@@ -6951,6 +6995,10 @@
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} is geen aanbieder die CashPilotClub kent. Stel het in op een van {providers}, of verwijder het om de CAPTCHA bij het inloggen uit te zetten.",
     "source": "c32a7252ecde"
   },
+  "err.captcha.placeholder_key": {
+    "text": "CASHPILOT_CAPTCHA_PROVIDER is {name}, maar {vars} {n, plural, =1 {is} one {is} other {zijn}} nog het voorbeeld uit de documentatie, geen echte sleutel. Stel {n, plural, =1 {die} one {die} other {ze}} in op de sleutels van je CAPTCHA-aanbieder, of verwijder CASHPILOT_CAPTCHA_PROVIDER om de CAPTCHA bij het inloggen uit te zetten.",
+    "source": "9d9a0ab03c36"
+  },
   "err.catalog.not_ipv4_address": {
     "text": "{address} is geen IPv4-adres",
     "source": "c4d80d144aa2"
@@ -7150,6 +7198,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} is geen geldige JSON.",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} is geen geldige JSON op regel {line}, kolom {column}. Het bestand is misschien afgebroken: kopieer het hele bestand opnieuw uit de oude tool en controleer het daarna opnieuw.",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "Deze bestanden komen van verschillende tools. Importeer één tool tegelijk.",
@@ -8952,8 +9004,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "Je tarief, zoals het op je rekening staat. De bedragen hieronder zijn omgerekend naar USD.",
-    "source": "cb6d9ae5bb2c"
+    "text": "Vul het tarief in zoals het op je rekening staat. Maandbedragen staan in je weergavevaluta als er een koers beschikbaar is, anders in USD. Prijzen per kWh blijven in de valuta van het tarief.",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "De bedrijfskosten konden niet worden geladen. De cijfers komen terug bij de volgende verversing.",
@@ -10395,6 +10447,10 @@
     "text": "Id: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "Verwijder de worker op deze machine om de machine definitief te verwijderen.",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "Activiteit",
     "source": "38da1505ca83"
@@ -10932,8 +10988,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "het bijhouden van inkomsten gebruikt deze inloggegevens ook",
-    "source": "98addf78a73d"
+    "text": "inkomstenlogin opgeslagen; het verzamelen begint wanneer je deze dienst uitrolt of de login opslaat in Instellingen",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "geïmporteerd",
@@ -10968,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "De geïmporteerde instellingen voor {slug} vergeten? Draaiende containers worden niet aangeraakt.",
-    "source": "0f1dd6a34618"
+    "text": "De geïmporteerde instellingen voor {slug} vergeten? Draaiende containers worden niet aangeraakt. Importeer hetzelfde bestand opnieuw om ze terug te krijgen.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "De geïmporteerde instellingen voor {slug} zijn vergeten. Importeer hetzelfde bestand opnieuw om ze terug te krijgen.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "Deze bestanden stellen geen dienst in die CashPilotClub kan overnemen.",
@@ -11652,8 +11712,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "{name} heeft vorige maand {gross} verdiend. Zonder {missing, select, price {je stroomprijs} other {het stroomverbruik van deze machine}} kan CashPilotClub niet zeggen of dat de stroom dekt, en gokken zou erger zijn dan niets zeggen.",
-    "source": "e078c9d7e526"
+    "text": "{name} heeft vorige maand {gross} verdiend. Zonder {missing, select, price {je stroomprijs} rate {een wisselkoers voor de valuta van je tarief} other {het stroomverbruik van deze machine}} kan CashPilotClub niet zeggen of dat de stroom dekt, en gokken zou erger zijn dan niets zeggen.",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "{name} heeft de afgelopen 30 dagen niets meetbaars verdiend, dus hij verliest geld bij elke stroomprijs.",
@@ -11724,8 +11784,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} verdient ongeveer {gross} per maand tegenover {rent} huur. Zonder {missing, select, price {je elektriciteitsprijs} other {het stroomverbruik van deze machine}} kan CashPilotClub de elektriciteit niet meerekenen. {losing, select, yes {Alleen de huur kost al {net} per maand meer dan de machine verdient.} other {Dus kan CashPilotClub nog niet zeggen of de machine zichzelf terugverdient.}}",
-    "source": "65efc8d21ee9"
+    "text": "{name} verdient ongeveer {gross} per maand tegenover {rent} huur. Zonder {missing, select, price {je elektriciteitsprijs} rate {een wisselkoers voor de valuta van je tarief} other {het stroomverbruik van deze machine}} kan CashPilotClub de elektriciteit niet meerekenen. {losing, select, yes {Alleen de huur kost al {net} per maand meer dan de machine verdient.} other {Dus kan CashPilotClub nog niet zeggen of de machine zichzelf terugverdient.}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "Na",
@@ -12080,16 +12140,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "Stap 1 van 3",
-    "source": "a56fdaed4612"
+    "text": "Stap 1 van 4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "Stap 2 van 3",
-    "source": "a239df1b9493"
+    "text": "Stap 2 van 4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "Stap 3 van 3",
-    "source": "6ebbc7b1007b"
+    "text": "Stap 3 van 4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "Stap 4 van 4",
@@ -12418,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: uitbetalingen (op kasbasis)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "Dit bestand heeft één regel per bevestigde uitbetaling in deze periode. Zonder bevestigde uitbetaling bevat het alleen de kolomnamen.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "Weggelaten: {months} (nog niet afgelopen).",
@@ -12984,8 +13048,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "Deze host heeft geen KVM, dus hij kan geen Secure VM draaien. gVisor en de LAN-afscherming werken hier wel.",
-    "source": "858c23823fbd"
+    "text": "Deze host heeft geen KVM, dus hij kan geen Secure VM draaien. gVisor en de LAN-afscherming hebben geen KVM nodig.",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "De Secure VM verwijderen",
@@ -13758,6 +13822,10 @@
   "settings.notify.saved": {
     "text": "Opgeslagen om {time}. Nu van kracht.",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "Log opnieuw in op een nieuw tabblad en sla daarna hier op. Je wijzigingen blijven bewaard.",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "Beginnen met",

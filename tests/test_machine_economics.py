@@ -36,6 +36,16 @@ class TestItRefusesFabricatedPrecision:
 
 
 class TestTheHonestUnknowns:
+    def test_last_month_gross_uses_the_fleet_display_currency(self):
+        out = me.assess_machine(name="local", monthly_gross=0, watts=None, price_per_kwh=None)
+        assert out.get("summary_i18n") == {
+            "key": "machine_economics.earned_last_month_without_cashpilot",
+            "params": {"name": "local", "gross": 0, "missing": "price"},
+            "money": ["gross"],
+        }
+        measured = me.assess_machine(name="local", monthly_gross=0, watts=65, price_per_kwh=None)
+        assert "summary_i18n" not in measured  # The zero-gross explanation replaces that sentence.
+
     def test_no_tariff_means_no_verdict(self):
         out = me.assess_machine(name="box", monthly_gross=4.0, watts=65.0, price_per_kwh=None)
         assert out["verdict"] == me.UNKNOWN
@@ -1010,7 +1020,22 @@ class TestRent:
         assert said["params"]["net"] == 2.0
         assert said["params"]["power"] == "none"
         assert set(said["money"]) == {"gross", "rent", "net"}
-        assert "summary_i18n" not in me.assess_machine(name="home", monthly_gross=10.0, watts=10.0, price_per_kwh=0.2)
+
+    def test_a_power_only_row_carries_its_amounts_for_the_page_too(self):
+        """F60: Fleet showed "costs about 3.53 in electricity" (bare USD) beside a total in EUR.
+
+        Without the amounts the page printed the API's USD sentence as it was,
+        while the fleet total next to it was converted to the viewer's currency.
+        """
+        out = me.assess_machine(name="home", monthly_gross=0.0, watts=18.0, price_per_kwh=0.25)
+        said = out["summary_i18n"]
+        assert said["key"] == "machine_economics.losing_money"
+        assert said["params"]["cost"] == out["monthly_cost"]
+        assert said["params"]["heat"] == "none" and said["params"]["dedicated"] == "no"
+        assert set(said["money"]) == {"cost", "gross", "net"}
+        assert "costs about 3.28 in electricity" in out["summary"]
+        earns = me.assess_machine(name="home", monthly_gross=30.0, watts=10.0, price_per_kwh=0.2)["summary_i18n"]
+        assert earns["key"] == "machine_economics.earns_against" and set(earns["money"]) == {"cost", "gross"}
 
     def test_a_rent_with_no_exchange_rate_is_unknown_not_free(self):
         out = me.assess_machine(
@@ -1191,3 +1216,22 @@ def test_the_fleet_sentence_carries_its_amounts_for_the_page_currency():
     assert s["money"] == ["cost", "gross", "rent"]
     assert s["params"]["n"] == 1 and s["params"]["heat"] == "none"
     assert s["params"]["rent"] == 4.0
+
+
+def test_the_tariff_help_says_which_amounts_are_converted():
+    """F60 review: the help said every amount below was converted, but a price per kWh stays in its own currency."""
+    import hashlib
+    import json
+    from pathlib import Path
+
+    folder = Path(me.__file__).parent / "i18n"
+    english = json.loads((folder / "en.json").read_text(encoding="utf-8"))["fleet.costs.help"]
+    assert english == (
+        "Enter the tariff as shown on your bill. Monthly amounts use your display currency when a rate "
+        "is available, otherwise USD. Prices per kWh stay in the tariff currency."
+    )
+    source = hashlib.sha256(english.encode()).hexdigest()[:12]
+    for path in sorted(folder.glob("*.json")):
+        if path.stem != "en":
+            entry = json.loads(path.read_text(encoding="utf-8"))["fleet.costs.help"]
+            assert entry["source"] == source, f"{path.name} still translates the old help"

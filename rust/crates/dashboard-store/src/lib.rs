@@ -129,8 +129,10 @@ fn server_ledger(db: &Connection) -> Result<Ledger, Error> {
         .query_row("PRAGMA main.user_version", [], |row| row.get(0))
         .map_err(|error| Error::Readings(ReadingsError::Sqlite(error)))?;
     match version {
-        cashpilot_store_server::SCHEMA_VERSION => replay(load_server(db).map_err(Error::Readings)?),
-        cashpilot_account_schema::SCHEMA_VERSION => {
+        cashpilot_store_server::LEGACY_3X_SCHEMA_PIN => {
+            replay(load_server(db).map_err(Error::Readings)?)
+        }
+        v if cashpilot_store_server::is_supported_account_version(v) => {
             cashpilot_account_history::load(db).map_err(|error| match error {
                 HistoryError::UnsupportedSchema => {
                     Error::Readings(ReadingsError::UnsupportedSchema)

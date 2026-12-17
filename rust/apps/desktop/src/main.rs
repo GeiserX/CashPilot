@@ -28,13 +28,8 @@ use cashpilot_desktop_runtime::{
     upgrade::{UpgradeContext, run_preflight},
     vm_roles::{VmGuardOnce, check_macvm_root, parse_macvm_args, validate_guard_dir},
 };
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
-
-fn current_env_map() -> BTreeMap<String, String> {
-    std::env::vars().collect()
-}
 
 fn current_exe_string() -> String {
     std::env::current_exe()
@@ -50,7 +45,13 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let env = current_env_map();
+    let env = match cashpilot_desktop_runtime::config::current_env_map() {
+        Ok(env) => env,
+        Err(err) => {
+            eprintln!("CashPilotClub Desktop: {err}");
+            return ExitCode::from(1);
+        }
+    };
     let helper = OsHelperManager::new(&app_dir);
     let exe = current_exe_string();
     let ctx = UpgradeContext::new(
@@ -86,7 +87,9 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
 /// - Never stops its own OS service job, never launches a window, never writes `helper-version`.
 /// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
 ///   exiting with FAILURE into a launchd KeepAlive / systemd Restart=always storm.
-/// - Continues as the 3.0 background helper once takeover reaches `done`.
+/// - After takeover it hands over to [`run_background_workload`]. This build has no 4.0
+///   background workload yet, so the daemon only holds the supervisor slot; no release
+///   ships this binary until the workload lands (`tests/release_gate.rs`).
 fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
         Ok(res) => res,
@@ -95,7 +98,13 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let env = current_env_map();
+    let env = match cashpilot_desktop_runtime::config::current_env_map() {
+        Ok(env) => env,
+        Err(err) => {
+            eprintln!("CashPilotClub Desktop: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
     let exe = current_exe_string();
     let procs = OsProcessTable::new();
     let registrar = OsHelperRegistrar::new(&app_dir);
@@ -132,12 +141,28 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
         None,
     );
 
+    run_background_workload()
+}
+
+/// The continuation of the 4.0 daemon after takeover. The background workload (earner
+/// supervision, collection, fleet heartbeat) is a separate lane; until it lands the
+/// daemon says so once and holds the supervisor slot, because exiting would make
+/// KeepAlive / Restart=always start it again in a loop.
+fn run_background_workload() -> ExitCode {
+    eprintln!(
+        "CashPilotClub Desktop daemon: takeover finished; this build has no background workload, holding the helper slot"
+    );
     loop {
         std::thread::sleep(std::time::Duration::from_secs(60));
     }
 }
 
-fn run_uninstall_cmd(remove_earners: bool, delete_data: bool, data_dir: Option<&Path>) -> ExitCode {
+fn run_uninstall_cmd(
+    remove_earners: bool,
+    delete_data: bool,
+    delete_shared_keychain: bool,
+    data_dir: Option<&Path>,
+) -> ExitCode {
     let app_dir = match resolve_app_dir(data_dir) {
         Ok(dir) => dir,
         Err(err) => {
@@ -151,6 +176,7 @@ fn run_uninstall_cmd(remove_earners: bool, delete_data: bool, data_dir: Option<&
         &UninstallOptions {
             remove_earners,
             delete_data,
+            delete_shared_keychain,
         },
         &helper,
         &OsKeychain,
@@ -253,8 +279,16 @@ fn main() -> ExitCode {
         Ok(cli::Command::UninstallCleanup {
             remove_earners,
             delete_data,
+            delete_shared_keychain,
             data_dir,
-        }) => return run_uninstall_cmd(remove_earners, delete_data, data_dir.as_deref()),
+        }) => {
+            return run_uninstall_cmd(
+                remove_earners,
+                delete_data,
+                delete_shared_keychain,
+                data_dir.as_deref(),
+            );
+        }
         Ok(cli::Command::MacVm { role, args }) => return run_macvm_cmd(&role, &args),
         Ok(cli::Command::VmGuard { dir, once }) => return run_vm_guard_cmd(&dir, once.as_deref()),
         Err(mode) => {

@@ -57,7 +57,7 @@ In the CashPilot web UI, open **Catalog** and click **Add** on the **ProxyBase**
 
 ## Docker Configuration
 
-- **Image:** `ghcr.io/proxybaseorg/peer-cli@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e` (digest-pinned; the catalog entry is authoritative if they ever differ)
+- **Image:** `ghcr.io/proxybaseorg/peer-cli:v2.0.3@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e` (digest-pinned; the catalog entry is authoritative if they ever differ)
 - **Platforms:** linux/amd64, linux/arm64, linux/arm/v7
 
 ### Environment Variables

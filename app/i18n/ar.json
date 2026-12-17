@@ -1107,6 +1107,22 @@
     "text": "أدخل عبارة المرور التي أُنشئت بها النسخة الاحتياطية.",
     "source": "e417addf14fa"
   },
+  "api.env.admin_key": {
+    "text": "مفتاح API الخاص بالمسؤول",
+    "source": "c2e7ffcaca0c"
+  },
+  "api.env.admin_key_desc": {
+    "text": "رمز Bearer للوصول إلى API دون جلسة. يمنح صلاحيات المالك",
+    "source": "dabdc71e9f53"
+  },
+  "api.env.readonly_key": {
+    "text": "مفتاح API للقراءة فقط",
+    "source": "4bf755ef14b0"
+  },
+  "api.env.readonly_key_desc": {
+    "text": "رمز Bearer للتقارير فقط، على بضع نقاط نهاية للقراءة فقط",
+    "source": "db86e5c2fc00"
+  },
   "api.expected_container_id_none": {
     "text": "المتوقع معرّف حاوية أو 'none'.",
     "source": "aad676738705"
@@ -1438,6 +1454,10 @@
   "api.pick_months_you_heat": {
     "text": "اختر الأشهر التي تستخدم فيها التدفئة.",
     "source": "a345dbafb09c"
+  },
+  "api.power_currency_invalid": {
+    "text": "\"{value}\" ليست عملة يستطيع CashPilotClub تحويلها. اكتب رمزها المكوَّن من ثلاثة أحرف، مثل EUR أو USD أو GBP.",
+    "source": "7cc986b9b41b"
   },
   "api.proxied_copy_stopped": {
     "text": "النسخة عبر بروكسي متوقفة.",
@@ -1996,12 +2016,12 @@
     "source": "5509dc678c23"
   },
   "app.attn.clear": {
-    "text": "لا شيء يحتاج إليك.",
-    "source": "40a7b35b9aae"
+    "text": "لا توجد تنبيهات للخدمات أو دفعات معلّقة.",
+    "source": "f09f1d275f75"
   },
   "app.attn.clear_boxes": {
-    "text": "لا شيء يحتاج إليك. {online} من أصل {total} من الآلات ترسل تقاريرها.",
-    "source": "f2eb6922b73e"
+    "text": "لا توجد تنبيهات للخدمات أو دفعات معلّقة. {online} من أصل {total} من الآلات ترسل تقاريرها.",
+    "source": "49c2e50e8d5b"
   },
   "app.attn.contact": {
     "text": "التواصل مع {name}",
@@ -2751,6 +2771,14 @@
     "text": "أُطلق التجميع",
     "source": "9e734981a23c"
   },
+  "app.coll.waiting": {
+    "text": "مستورد، قيد الانتظار",
+    "source": "d2e755e2d6e0"
+  },
+  "app.coll.waiting_note": {
+    "text": "تسجيل دخول مستورد، لم يُتحقق منه بعد. يبدأ الجمع عندما تنشر {name} أو تضغط حفظ هنا.",
+    "source": "b0afd184d7a1"
+  },
   "app.copied": {
     "text": "تم النسخ",
     "source": "8d525e5f158b"
@@ -3179,6 +3207,10 @@
     "text": "العامل {id}",
     "source": "3e470d3ae39b"
   },
+  "app.detail.arch": {
+    "text": "معماريات المعالج",
+    "source": "966676c044e6"
+  },
   "app.detail.category": {
     "text": "الفئة",
     "source": "292c06f0045a"
@@ -3198,6 +3230,10 @@
   "app.detail.everywhere": {
     "text": "موجودة بالفعل على كل عامل متاح.",
     "source": "a257596cebef"
+  },
+  "app.detail.frequency": {
+    "text": "موعد الدفع",
+    "source": "fb81b961af45"
   },
   "app.detail.load_failed": {
     "text": "تعذّر تحميل الخدمة: {error}",
@@ -4280,8 +4316,8 @@
     "source": "a7e7e2f59b12"
   },
   "app.place.external": {
-    "text": "تعمل خارج الأسطول (تطبيق أو متصفح)",
-    "source": "0a99252807ba"
+    "text": "يُتتبَّع الرصيد فقط؛ لا يشغّله CashPilotClub، لذا مكان تشغيله غير معروف",
+    "source": "4f4736296b3a"
   },
   "app.place.no_workers": {
     "text": "تعذّرت قراءة العمال، لذا توزيع الخدمات غير معروف.",
@@ -4676,8 +4712,8 @@
     "source": "b544f3ca49f7"
   },
   "app.row.app_browser": {
-    "text": "تطبيق / متصفح",
-    "source": "c20ff1163b70"
+    "text": "لم ينشره CashPilotClub",
+    "source": "9d94632672d0"
   },
   "app.row.avg_title": {
     "text": "المتوسط عبر {n, plural, zero {# نسخة} one {نسخة واحدة} two {نسختين} few {# نسخ} many {# نسخة} other {# نسخة}}",
@@ -5080,8 +5116,8 @@
     "source": "e7c47af0ca25"
   },
   "app.set.attn.partial": {
-    "text": "تعذّر تحميل بعض الفحوصات. أعد تحميل الصفحة للمحاولة مجددًا.",
-    "source": "d10c7e6d8f1a"
+    "text": "تعذّر تحميل بعض الفحوصات ({checks}). أعد تحميل الصفحة للمحاولة مجددًا.",
+    "source": "513d85db627e"
   },
   "app.set.attn.run_failed": {
     "text": "فشلت آخر عملية جمع",
@@ -5288,8 +5324,8 @@
     "source": "85fc46c17cd7"
   },
   "app.status.external": {
-    "text": "خارجي",
-    "source": "68c114ea9c8c"
+    "text": "تتبّع فقط",
+    "source": "8ff623207746"
   },
   "app.status.missing": {
     "text": "مفقود",
@@ -5951,6 +5987,10 @@
     "text": "يوجد حساب بالفعل على هذا المثيل. يُرجى تسجيل الدخول.",
     "source": "5bed05ff7aae"
   },
+  "auth.error.locked": {
+    "text": "محاولات تسجيل دخول كثيرة جدًا. انتظر {minutes, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}، ثم حاول مرة أخرى.",
+    "source": "6a34dfacb320"
+  },
   "auth.error.login": {
     "text": "اسم المستخدم أو كلمة المرور غير صحيحة",
     "source": "87703d685945"
@@ -5984,8 +6024,8 @@
     "source": "a3983c873f66"
   },
   "auth.forgot.text_html": {
-    "text": "لا يوفّر CashPilotClub إعادة تعيين عبر البريد الإلكتروني. يمكن لمن يشغّل الخادم القيام بذلك من وحدة تحكم حاوية واجهة CashPilotClub: يعرض <code>python -m app.users list</code> الحسابات، ثم يعيّن <code>python -m app.users reset-password USERNAME</code> كلمة مرور جديدة. لا يتأثر شيء من خدماتك وأرباحك وبيانات الاعتماد المحفوظة. لا تحذف وحدة تخزين البيانات: فذلك يمحو بيانات الاعتماد المحفوظة. الخطوات الكاملة: <a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password</a>",
-    "source": "08c4d8b21265"
+    "text": "استبدل CONTAINER باسم حاوية الواجهة (<code>cashpilot-ui</code> مع Compose) وUSERNAME باسم حسابك.<br><strong>وحدة تحكم حاوية الواجهة</strong><br><code>python -m app.users list</code><br><code>python -m app.users reset-password USERNAME</code><br><strong>مضيف Docker</strong><br><code>docker exec -it CONTAINER python -m app.users list</code><br><code>docker exec -it CONTAINER python -m app.users reset-password USERNAME</code><br>لا تحذف وحدة تخزين البيانات حتى لا تفقد بيانات الاعتماد المحفوظة.<br><a href=\"https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password\" target=\"_blank\" rel=\"noopener\">الخطوات الكاملة</a>",
+    "source": "b60ddc2407ec"
   },
   "auth.have_account_html": {
     "text": "لديك حساب بالفعل؟ <a href=\"{base}/login\">تسجيل الدخول</a>",
@@ -6154,6 +6194,10 @@
   "base.pw.new_ph": {
     "text": "10 أحرف على الأقل",
     "source": "4a33faf87790"
+  },
+  "base.pw.sessions_note": {
+    "text": "بعد تغيير كلمة المرور، ستبقى مسجّل الدخول هنا وسيتم تسجيل الخروج من جميع الجلسات الأخرى لهذا الحساب.",
+    "source": "f257bd89536a"
   },
   "base.role.owner": {
     "text": "مالك",
@@ -6951,6 +6995,10 @@
     "text": "CASHPILOT_CAPTCHA_PROVIDER={name} ليس مزوّدًا يعرفه CashPilotClub. اضبطه على واحد من {providers}، أو احذفه لإيقاف CAPTCHA تسجيل الدخول.",
     "source": "c32a7252ecde"
   },
+  "err.captcha.placeholder_key": {
+    "text": "قيمة CASHPILOT_CAPTCHA_PROVIDER هي {name}، لكن {vars} {n, plural, =1 {ما زال} zero {ما زالت} one {ما زال} two {ما زالا} few {ما زالت} many {ما زالت} other {ما زالت}} المثال الوارد في الوثائق، وليس مفتاحًا حقيقيًا. {n, plural, =1 {اضبطه} zero {اضبطها} one {اضبطه} two {اضبطهما} few {اضبطها} many {اضبطها} other {اضبطها}} على المفاتيح التي أعطاك إياها مزوّد CAPTCHA، أو احذف CASHPILOT_CAPTCHA_PROVIDER لإيقاف CAPTCHA تسجيل الدخول.",
+    "source": "9d9a0ab03c36"
+  },
   "err.catalog.not_ipv4_address": {
     "text": "{address} ليس عنوان IPv4",
     "source": "c4d80d144aa2"
@@ -7150,6 +7198,10 @@
   "err.importers_parse.not_valid_json": {
     "text": "{name} ليس JSON صالحًا.",
     "source": "98e585ac2c49"
+  },
+  "err.importers_parse.not_valid_json_at": {
+    "text": "{name} ليس JSON صالحًا عند السطر {line}، العمود {column}. ربما الملف مقطوع: انسخ الملف كاملًا مرة أخرى من الأداة القديمة، ثم افحصه مجددًا.",
+    "source": "639912c2854f"
   },
   "err.importers_parse.these_files_come_different_tools": {
     "text": "هذه الملفات من أدوات مختلفة. استورد أداة واحدة في كل مرة.",
@@ -8952,8 +9004,8 @@
     "source": "8524d85ef52d"
   },
   "fleet.costs.help": {
-    "text": "تعرفتك كما تظهر في فاتورتك. الأرقام أدناه محوّلة إلى USD.",
-    "source": "cb6d9ae5bb2c"
+    "text": "أدخل التعرفة كما تظهر في فاتورتك. تُعرض المبالغ الشهرية بعملة العرض لديك عند توفر سعر صرف، وإلا فبالدولار الأمريكي. تبقى أسعار الكيلوواط ساعة بعملة التعرفة.",
+    "source": "2761067d0e08"
   },
   "fleet.costs.load_failed": {
     "text": "تعذّر تحميل تكاليف التشغيل. ستعود الأرقام عند التحديث التالي.",
@@ -10395,6 +10447,10 @@
     "text": "المعرّف: {id}",
     "source": "ef9f142780c6"
   },
+  "fleet.remove.uninstall": {
+    "text": "لإزالة هذا الجهاز نهائيًا، ألغِ تثبيت العامل على ذلك الجهاز.",
+    "source": "4fa18d6d4221"
+  },
   "fleet.row.activity": {
     "text": "النشاط",
     "source": "38da1505ca83"
@@ -10932,8 +10988,8 @@
     "source": "befddff2cf06"
   },
   "import.extra.will_set": {
-    "text": "سيستخدم تتبّع الأرباح بيانات تسجيل الدخول هذه أيضًا",
-    "source": "98addf78a73d"
+    "text": "حُفظ تسجيل دخول الأرباح؛ يبدأ الجمع عندما تنشر هذه الخدمة أو تحفظ تسجيل الدخول في الإعدادات",
+    "source": "da20ec3f860a"
   },
   "import.field.imported": {
     "text": "مستورد",
@@ -10968,8 +11024,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "نسيان الإعدادات المستوردة لـ {slug}؟ لا تُمسّ الحاويات العاملة.",
-    "source": "0f1dd6a34618"
+    "text": "نسيان الإعدادات المستوردة لـ {slug}؟ لا تُمسّ الحاويات العاملة. استيراد الملف نفسه مرة أخرى يعيدها.",
+    "source": "36276ae72fbf"
+  },
+  "import.forget.done": {
+    "text": "نُسيت الإعدادات المستوردة لـ {slug}. استورد الملف نفسه مرة أخرى لاستعادتها.",
+    "source": "74083b28d036"
   },
   "import.none": {
     "text": "لا تُعِدّ هذه الملفات أي خدمة يمكن لـ CashPilotClub نقلها.",
@@ -11652,8 +11712,8 @@
     "source": "59f3fdfea75e"
   },
   "machine_economics.earned_last_month_without_cashpilot": {
-    "text": "ربحت {name} {gross} الشهر الماضي. دون {missing, select, price {سعر الكهرباء لديك} other {استهلاك هذه الآلة للطاقة}} لا يستطيع CashPilotClub أن يحدد ما إذا كان ذلك يغطي تكلفة الكهرباء، والتخمين أسوأ من عدم القول.",
-    "source": "e078c9d7e526"
+    "text": "ربحت {name} {gross} الشهر الماضي. دون {missing, select, price {سعر الكهرباء لديك} rate {سعر صرف لعملة تعريفتك} other {استهلاك هذه الآلة للطاقة}} لا يستطيع CashPilotClub أن يحدد ما إذا كان ذلك يغطي تكلفة الكهرباء، والتخمين أسوأ من عدم القول.",
+    "source": "5a47dac2f757"
   },
   "machine_economics.earned_nothing_measurable": {
     "text": "لم تربح {name} شيئًا يمكن قياسه في آخر 30 يومًا، لذا فهي تخسر المال عند أي سعر للكهرباء.",
@@ -11724,8 +11784,8 @@
     "source": "4019a5650a32"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "تربح الآلة {name} نحو {gross} شهريًا مقابل {rent} إيجارًا. بدون {missing, select, price {سعر الكهرباء لديك} other {استهلاك هذه الآلة للطاقة}}، لا يستطيع CashPilotClub إضافة تكلفة الكهرباء. {losing, select, yes {الإيجار وحده يكلّف بالفعل {net} شهريًا أكثر مما تربحه.} other {لذا لا يمكنه أن يحدد بعد ما إذا كانت الآلة تغطي تكلفتها.}}",
-    "source": "65efc8d21ee9"
+    "text": "تربح الآلة {name} نحو {gross} شهريًا مقابل {rent} إيجارًا. بدون {missing, select, price {سعر الكهرباء لديك} rate {سعر صرف لعملة تعريفتك} other {استهلاك هذه الآلة للطاقة}}، لا يستطيع CashPilotClub إضافة تكلفة الكهرباء. {losing, select, yes {الإيجار وحده يكلّف بالفعل {net} شهريًا أكثر مما تربحه.} other {لذا لا يمكنه أن يحدد بعد ما إذا كانت الآلة تغطي تكلفتها.}}",
+    "source": "180ad875d729"
   },
   "mapping.after": {
     "text": "بعد",
@@ -12080,16 +12140,16 @@
     "source": "0e2226b5235f"
   },
   "onboarding.step1.aria": {
-    "text": "الخطوة 1 من 3",
-    "source": "a56fdaed4612"
+    "text": "الخطوة 1 من 4",
+    "source": "6f4ab0462d38"
   },
   "onboarding.step2.aria": {
-    "text": "الخطوة 2 من 3",
-    "source": "a239df1b9493"
+    "text": "الخطوة 2 من 4",
+    "source": "4c890b2ae510"
   },
   "onboarding.step3.aria": {
-    "text": "الخطوة 3 من 3",
-    "source": "6ebbc7b1007b"
+    "text": "الخطوة 3 من 4",
+    "source": "44f9ccfb9dc2"
   },
   "onboarding.step4.aria": {
     "text": "الخطوة 4 من 4",
@@ -12418,6 +12478,10 @@
   "payouts.income.format_koinly_cash": {
     "text": "Koinly العام: الدفعات (الأساس النقدي)",
     "source": "e9091960168a"
+  },
+  "payouts.income.koinly_cash_rows": {
+    "text": "يحتوي هذا الملف على صف واحد لكل دفعة مؤكَّدة في هذا النطاق. إذا لم تكن هناك دفعات مؤكَّدة، فلن يحتوي إلا على أسماء الأعمدة.",
+    "source": "d3e35fc34f8a"
   },
   "payouts.income.koinly_left_out_open": {
     "text": "مستبعدة: {months} (لم تنتهِ بعد).",
@@ -12984,8 +13048,8 @@
     "source": "08ca6684aa69"
   },
   "secure_vm.no_kvm": {
-    "text": "لا يتوفر KVM على هذا المضيف، لذا لا يمكنه تشغيل Secure VM. لا يزال gVisor وحاجز الشبكة المحلية يعملان هنا.",
-    "source": "858c23823fbd"
+    "text": "لا يتوفر KVM على هذا المضيف، لذا لا يمكنه تشغيل Secure VM. لا يحتاج gVisor وحاجز الشبكة المحلية إلى KVM.",
+    "source": "2c11f198e86c"
   },
   "secure_vm.remove": {
     "text": "إزالة Secure VM",
@@ -13758,6 +13822,10 @@
   "settings.notify.saved": {
     "text": "حُفظ في {time}. سارٍ الآن.",
     "source": "e27abfcdf60f"
+  },
+  "settings.notify.sign_in_again": {
+    "text": "سجّل الدخول مجددًا في علامة تبويب جديدة، ثم احفظ هنا. تغييراتك محفوظة.",
+    "source": "03459fd52b9d"
   },
   "settings.notify.start_from": {
     "text": "البدء من",

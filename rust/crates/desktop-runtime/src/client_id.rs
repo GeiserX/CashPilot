@@ -5,7 +5,7 @@
 //!
 //! Legacy hostname lookup matches Go's `os.Hostname()` byte-for-byte:
 //! - Unix: `libc::gethostname`
-//! - Windows: `GetComputerNameExW(ComputerNameDnsHostname, ...)`
+//! - Windows: `GetComputerNameExW(ComputerNamePhysicalDnsHostname, ...)`
 //!
 //! Falling back to `"desktop"` only if the OS call fails or returns empty.
 
@@ -43,6 +43,25 @@ impl ClientIdentity {
         app_dir.join("data").join(CLIENT_ID_FILE)
     }
 
+    /// Read-only validation of an existing `data/.client_id`.
+    /// Returns `Ok(None)` ONLY when the file does not exist (`NotFound`).
+    /// Returns `Err` if the file is unreadable, invalid JSON, or contains an invalid UUID.
+    pub fn validate_existing(app_dir: &Path) -> Result<Option<Self>, String> {
+        let path = Self::file_path(app_dir);
+        match fs::read_to_string(&path) {
+            Ok(raw) => {
+                let parsed: Self = serde_json::from_str(&raw)
+                    .map_err(|e| format!("failed to parse data/.client_id: {e}"))?;
+                if Uuid::parse_str(&parsed.id).is_err() {
+                    return Err(format!("invalid UUID in data/.client_id: {}", parsed.id));
+                }
+                Ok(Some(parsed))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("failed to read data/.client_id: {e}")),
+        }
+    }
+
     /// Load existing `.client_id` or initialize a new persisted UUID v4.
     ///
     /// When `legacy_hostname` is `Some(host)` (an upgraded 2.x install), the new
@@ -50,6 +69,12 @@ impl ClientIdentity {
     /// confirmed. On a fresh 3.0 install (`legacy_hostname = None`), `merged = true`.
     /// Idempotent: if `.client_id` already exists, it is returned unchanged.
     pub fn load_or_init(app_dir: &Path, legacy_hostname: Option<&str>) -> Result<Self, String> {
+        // An existing identity is returned without any write, so a read-only lock
+        // file or data folder never blocks reading it. Only a missing identity takes
+        // the lock, and the locked path reads again before generating one.
+        if let Some(existing) = Self::validate_existing(app_dir)? {
+            return Ok(existing);
+        }
         let data_dir = app_dir.join("data");
         fs::create_dir_all(&data_dir)
             .map_err(|e| format!("failed to create data directory: {e}"))?;
@@ -162,18 +187,23 @@ fn os_hostname() -> Option<String> {
 #[allow(unsafe_code)]
 fn os_hostname() -> Option<String> {
     use windows_sys::Win32::System::SystemInformation::{
-        ComputerNameDnsHostname, GetComputerNameExW,
+        ComputerNamePhysicalDnsHostname, GetComputerNameExW,
     };
 
     let mut len: u32 = 0;
     unsafe {
-        GetComputerNameExW(ComputerNameDnsHostname, std::ptr::null_mut(), &mut len);
+        GetComputerNameExW(
+            ComputerNamePhysicalDnsHostname,
+            std::ptr::null_mut(),
+            &mut len,
+        );
     }
     if len == 0 {
         return None;
     }
     let mut buf = vec![0u16; len as usize];
-    let ok = unsafe { GetComputerNameExW(ComputerNameDnsHostname, buf.as_mut_ptr(), &mut len) };
+    let ok =
+        unsafe { GetComputerNameExW(ComputerNamePhysicalDnsHostname, buf.as_mut_ptr(), &mut len) };
     if ok == 0 {
         return None;
     }

@@ -20,11 +20,14 @@ referral:
   bonus:
     referrer: "1% to 5% of your qualified friends' monthly earnings, by level (a friend qualifies with 14 days of uptime in the month; residential IPs only)"
     referee: "5% bonus on your earnings in your first month (residential IPs only)"
+  # The node runs before it is on an account: the user claims it on mystnodes.com
+  # later. Until the MystNodes sign-in is saved, the card keeps the referral signup.
+  account_fields: [email, password]
 
 docker:
   # Pinned by digest: the node holds NET_ADMIN, so the catalog refuses it any
   # image it has not named exactly (app/catalog.py). Bump tag and digest together.
-  image: "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564"
+  image: "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23"
   # gVisor cannot run this node (no iptables-nft, no kernel WireGuard), so an
   # operator default of CASHPILOT_CONTAINER_RUNTIME=runsc must not reach it.
   runtime: runc

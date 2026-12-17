@@ -206,6 +206,11 @@ def _parse_json(name: str, text: str) -> dict[str, Any]:
         data = json.loads(text, object_pairs_hook=hook)
     except ImportRefused:
         raise
+    except json.JSONDecodeError as err:
+        # Where it breaks, and the usual cause: a copy that stopped short.
+        raise ImportRefused(
+            t("err.importers_parse.not_valid_json_at", name=name, line=err.lineno, column=err.colno)
+        ) from None
     except (ValueError, RecursionError):
         raise ImportRefused(t("err.importers_parse.not_valid_json", name=name)) from None
     if not isinstance(data, dict):
@@ -596,4 +601,9 @@ def _row(app: _App, svc: dict[str, Any], extra: dict[str, str]) -> dict[str, Any
         row["reason"] = str(app.spec["missing_note"])
     if row["off_in_source"] and row["state"] == "ready":
         row["reason"] = "Turned off in the old tool. Tick it to bring it over anyway."
+    # Only a ready row starts ticked. Save refuses the whole selection while
+    # one ticked row still needs a value, so a ticked invalid row blocked the
+    # ready rows beside it. The page says why such a row is not ticked.
+    if row["state"] != "ready":
+        row["selected"] = False
     return row

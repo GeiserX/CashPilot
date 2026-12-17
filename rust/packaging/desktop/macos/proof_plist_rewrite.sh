@@ -24,11 +24,13 @@ mkdir -p "$HOME/Library/LaunchAgents"
 
 xml_escape() {
     local s="$1"
-    s="${s//&/&amp;}"
-    s="${s//</&lt;}"
-    s="${s//>/&gt;}"
-    s="${s//\"/&quot;}"
-    s="${s//\'/&apos;}"
+    # Escape the replacement '&': with Bash 5.2 patsub_replacement on, a bare '&'
+    # in the replacement stands for the matched text.
+    s="${s//&/\&amp;}"
+    s="${s//</\&lt;}"
+    s="${s//>/\&gt;}"
+    s="${s//\"/\&quot;}"
+    s="${s//\'/\&apos;}"
     printf '%s' "$s"
 }
 

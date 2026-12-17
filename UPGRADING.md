@@ -6,7 +6,7 @@ the majors, only releases that need you to *do* something are listed here. If a
 version is not mentioned, `docker compose pull && docker compose up -d` is all
 it needs.
 
-[CHANGELOG.md](CHANGELOG.md) carries the detailed notes recorded so far, but it is
+[CHANGELOG.md](https://github.com/GeiserX/CashPilot/blob/main/CHANGELOG.md) carries the detailed notes recorded so far, but it is
 **not** a complete release history, so do not treat it as the authoritative list
 of what an upgrade requires. This file is: what breaks, who it affects, and what
 to type.
@@ -16,8 +16,8 @@ pin both images to the same tag for exactly this reason.
 
 **Back up `/data` first.** `cashpilot.db` holds your earnings history and
 `.fernet_key` decrypts every stored credential; without that key they cannot be
-recovered. [Backing up and restoring CashPilotClub](docs/backup-restore.md) has the
-commands, and [Backing up node identities](docs/backup.md) covers the rest.
+recovered. [Backing up and restoring CashPilotClub](https://geiserx.github.io/CashPilot/backup-restore/) has the
+commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/backup/) covers the rest.
 
 ---
 
@@ -43,6 +43,11 @@ first, then set both apps to `:4`, UI first.
 
 ## Earnings account migration (schema 22)
 
+**Affects you if** you move from schema 21 or earlier to a build with
+schema 22 or later. This change comes **after 3.7.0**, which uses schema 21.
+If you are upgrading from 3.4.0 to 3.7.0, skip only this migration.
+Follow both **After 3.5.0** and **After 3.4.0** below.
+
 Back up the dashboard data before upgrading. The migration adds an empty
 account ID to legacy readings and extends the daily uniqueness index to
 include the source account. It creates the source registry, dated owner
@@ -51,7 +56,7 @@ existing raw stream and creates no links. The worker stores its new IDs
 in `/data/.node-accounts.db`. Keep that file with the worker volume.
 
 Upgrade the server before sending tagged imports. Earlier clients can still
-send untagged readings. See [Mapping earnings accounts](docs/fleet.md#mapping-earnings-accounts)
+send untagged readings. See [Mapping earnings accounts](https://geiserx.github.io/CashPilot/fleet/#mapping-earnings-accounts)
 to review duplicate histories and choose a future or historical rule.
 For a downgrade, restore the pre-upgrade backup. Older writers expect the
 previous unique index and cannot store two accounts for one source and day.
@@ -111,7 +116,7 @@ file, add `- CASHPILOT_UPGRADE_MODE=${CASHPILOT_UPGRADE_MODE:-}` to the
 worker's `environment:` list, or the worker never sees it.
 
 **New servers can enrol with a one-time token** in place of the shared key
-([how](docs/fleet.md#add-a-server-with-a-one-time-token)). Nothing changes
+([how](https://geiserx.github.io/CashPilot/fleet/#add-a-server-with-a-one-time-token)). Nothing changes
 for the servers you have: the shared key still enrols, and enrolled workers
 keep their own keys. If you keep your own copy of `docker-compose.worker.yml`
 and want to use a token, add
@@ -189,7 +194,7 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
    remove it. A redeploy whose source is not exactly one of your entries is
    refused; remove that container. Keep your entries apart from each other
    and from your compose folder, as
-   [the security defaults](docs/security-defaults.md) say.
+   [the security defaults](https://geiserx.github.io/CashPilot/security-defaults/) say.
 
 ---
 
@@ -220,7 +225,7 @@ diff, move `docker-compose.new.yml` over the file you read, then run
 with the same `-f` and `--env-file` options you started CashPilotClub with. Without
 its settings file, Compose gives the proxy no bind-mount entries. Or take this
 release's compose file. On Unraid, follow the policy steps in
-[App stores](docs/app-stores.md#unraid-community-applications).
+[App stores](https://geiserx.github.io/CashPilot/app-stores/#unraid-community-applications).
 
 ## After 3.0.1: each host folder a service binds is listed on its own
 
@@ -353,45 +358,45 @@ adds mining, GPU grants and new earnings figures.
   Automatic recovery skips such a copy and shows an alert on the Fleet page.
 - From the Fleet page you can deploy to a joined CashPilotClub Desktop, and stop
   and start its services, once it runs Desktop 2.0.
-  [Fleet dashboard](docs/fleet.md#fleet-dashboard)
+  [Fleet dashboard](https://geiserx.github.io/CashPilot/fleet/#fleet-dashboard)
 
 #### Mining (beta)
 
-- **A new Mining section in the catalog.** Run [XMRig](docs/guides/xmrig.md) or
-  [unMineable](docs/guides/unmineable.md) on your CPU, or
-  [SRBMiner-Multi](docs/guides/srbminer-multi.md) or
-  [KRig for Kryptex Pool](docs/guides/kryptex-pearl.md) on an NVIDIA GPU. The
+- **A new Mining section in the catalog.** Run [XMRig](https://geiserx.github.io/CashPilot/guides/xmrig/) or
+  [unMineable](https://geiserx.github.io/CashPilot/guides/unmineable/) on your CPU, or
+  [SRBMiner-Multi](https://geiserx.github.io/CashPilot/guides/srbminer-multi/) or
+  [KRig for Kryptex Pool](https://geiserx.github.io/CashPilot/guides/kryptex-pearl/) on an NVIDIA GPU. The
   CPU thread setting caps the threads the miner starts, also on virtual
   machines.
 - **Pool balances without a key.** CashPilotClub reads the unpaid balance of
-  [OCEAN](docs/guides/ocean.md), [SupportXMR](docs/guides/supportxmr.md),
-  [HeroMiners Kaspa](docs/guides/herominers-kas.md),
-  [2Miners ETC](docs/guides/2miners-etc.md) and unMineable from your public
+  [OCEAN](https://geiserx.github.io/CashPilot/guides/ocean/), [SupportXMR](https://geiserx.github.io/CashPilot/guides/supportxmr/),
+  [HeroMiners Kaspa](https://geiserx.github.io/CashPilot/guides/herominers-kas/),
+  [2Miners ETC](https://geiserx.github.io/CashPilot/guides/2miners-etc/) and unMineable from your public
   payout address. For OCEAN it also shows what your hashrate should earn next
-  to what the pool credited. [Mining](docs/mining.md)
+  to what the pool credited. [Mining](https://geiserx.github.io/CashPilot/mining/)
 - **Miners on your network.** Set `CASHPILOT_MINERS` on a worker, and Fleet
   shows the hashrate, temperature and power of Bitaxe (AxeOS) and cgminer
-  devices. [LAN miner readings](docs/mining-devices.md)
+  devices. [LAN miner readings](https://geiserx.github.io/CashPilot/mining-devices/)
 
 #### GPU grants (beta)
 
 A catalog entry can declare the GPU it needs. The worker then passes in one
 NVIDIA device request, or the AMD or Intel render node, and nothing more. It
 gives each miner its own GPU, and it notices when a grant is gone. A custom
-service and a proxied copy never get a GPU. [GPU services](docs/gpu.md)
+service and a proxied copy never get a GPU. [GPU services](https://geiserx.github.io/CashPilot/gpu/)
 
 #### Earnings and running costs
 
 - **Bitcoin and Kaspa payout addresses** are read without a key.
   `CASHPILOT_ONCHAIN_URL_<CHAIN>` points the lookup at your own server.
-  [On-chain payout balances](docs/onchain.md)
+  [On-chain payout balances](https://geiserx.github.io/CashPilot/onchain/)
 - **Coin balances keep 12 decimals**, so a small payout no longer shows as
   0.00.
 - **Break-even tariff, fixed-price hosting and heat credit** on the Fleet
   page's running costs. A miner tracked through its pool is no longer counted
-  as running on free electricity. [Running costs](docs/fleet.md#running-costs)
+  as running on free electricity. [Running costs](https://geiserx.github.io/CashPilot/fleet/#running-costs)
 - **Income export.** `GET /api/earnings/income.csv` writes your income for a
-  tax tool. [Income export for taxes](docs/income-export.md)
+  tax tool. [Income export for taxes](https://geiserx.github.io/CashPilot/income-export/)
 - A catalog entry with no account to create shows **Visit** instead of
   **Sign Up**.
 
@@ -428,8 +433,8 @@ running containers itself and asks you to approve a replacement.
 **What to do.**
 
 1. Back up the dashboard's `/data` and your node identities (see the top of
-   this file). [Backing up and restoring](docs/backup-restore.md#backup) and
-   [Backing up node identities](docs/backup.md) have the steps.
+   this file). [Backing up and restoring](https://geiserx.github.io/CashPilot/backup-restore/#backup) and
+   [Backing up node identities](https://geiserx.github.io/CashPilot/backup/) have the steps.
 2. On the UI host, keep a copy of your current compose file. You need it to
    roll back. Run the line for the file you use:
 
@@ -503,7 +508,7 @@ commands:
 ### Take the new proxy policy before you deploy a service that uses a GPU
 
 **Affects you if** your worker runs behind `cashpilot-socket-proxy` and you
-want to deploy a catalog service that uses a GPU ([GPU grant](docs/gpu.md)).
+want to deploy a catalog service that uses a GPU ([GPU grant](https://geiserx.github.io/CashPilot/gpu/)).
 Nothing else changes: every other service deploys as before.
 
 The proxy's policy now lets the worker pass in an NVIDIA GPU request and the
@@ -544,7 +549,7 @@ starts with `NVIDIA_`, or a custom service uses an NVIDIA GPU.
 - The worker sets `NVIDIA_VISIBLE_DEVICES=void` on every container it creates
   without an NVIDIA grant. On a host whose default Docker runtime is `nvidia`,
   such a container loses the GPU on its next deploy
-  ([who gets a GPU](docs/gpu.md#who-gets-a-gpu)).
+  ([who gets a GPU](https://geiserx.github.io/CashPilot/gpu/#who-gets-a-gpu)).
 
 **What to do.** Remove the `NVIDIA_` variables from the service before you
 redeploy it. Run a GPU workload that the catalog does not grant outside
@@ -753,7 +758,7 @@ CashPilotClub reads its `/data` folder.
 
 1. For a tile, widget or script: set `CASHPILOT_READONLY_API_KEY` on the UI,
    `docker compose up -d`, and give that key to the tile instead
-   ([Heimdall tile](contrib/heimdall/README.md#which-key-to-use)).
+   ([Heimdall tile](https://github.com/GeiserX/CashPilot/blob/main/contrib/heimdall/README.md#which-key-to-use)).
 2. For anything else that reads `/data`: run it as the image's user (uid 1000)
    or as root.
 
@@ -767,7 +772,7 @@ malicious image update could rewrite the host's firewall, the LAN fence
 included, and reach your LAN, your tailnet and every other container. Later
 releases run it in its own network namespace on `cashpilot-isolated`, behind
 the fence, and the worker starts it only once the fence is in place
-([Mysterium on the fenced bridge](docs/isolation.md#mysterium-on-the-fenced-bridge)).
+([Mysterium on the fenced bridge](https://geiserx.github.io/CashPilot/isolation/#mysterium-on-the-fenced-bridge)).
 
 A running node keeps running until you redeploy it, in any isolation mode:
 the upgraded worker does not stop, start or change it. Redeploy it once to
@@ -816,7 +821,7 @@ drift, and **Check isolation** fails on it.
    the identity from the running node before it removes it, compares it with
    the new one's, and stops the new node if they differ. That needs both
    reads, so back up the keystore first anyway
-   ([Backing up node identities](docs/backup.md)) and check the identity after
+   ([Backing up node identities](https://geiserx.github.io/CashPilot/backup/)) and check the identity after
    (`docker exec cashpilot-mysterium wget -qO- http://127.0.0.1:4050/identities`).
 
 **If you reach the WebUI through a reverse proxy.** `UI_ADDRESS` is now the
@@ -888,7 +893,7 @@ including its JSON body, and refuses:
 
 A CI job opens a pull request when sockguard ships a new release, so the pin
 does not go stale.
-[Docker socket proxy](docs/security-defaults.md#docker-socket-proxy) has the
+[Docker socket proxy](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy) has the
 full list.
 
 ##### Owner isolation keeps a compromised worker out of the dashboard
@@ -905,7 +910,7 @@ It is not yet a full root boundary. If you set `CASHPILOT_COMPOSE_DIR` or
 `CASHPILOT_PROXY_BIND_MOUNTS`, a symlink planted in one of those folders can
 still reach the host's root, until sockguard can check binds for symlinks.
 Leave both unset and that path is closed.
-[Owner isolation](docs/security-defaults.md#docker-socket-proxy) lists what a
+[Owner isolation](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy) lists what a
 compromised worker can still do.
 
 ##### Earners are fenced off your LAN
@@ -926,12 +931,12 @@ Limits: through 2.0.6 Mysterium ran on host networking and was not covered by
 the fence; later releases move it onto the fenced bridge in its own network
 namespace on its next redeploy, and run it only with isolation on or on your
 own network
-([Mysterium on the fenced bridge](docs/isolation.md#mysterium-on-the-fenced-bridge)).
+([Mysterium on the fenced bridge](https://geiserx.github.io/CashPilot/isolation/#mysterium-on-the-fenced-bridge)).
 A second WAN or extra public IPs are not dropped. Docker Desktop, rootless
 Docker, and Unraid are not tested yet. On Podman the fence is not available
 yet: a worker there deploys on Podman's default network and the Fleet page says
-so. [Network isolation](docs/isolation.md#lan-isolation-by-default) has the
-details, and [Test your isolation](docs/isolation-check.md) has the checks by
+so. [Network isolation](https://geiserx.github.io/CashPilot/isolation/#lan-isolation-by-default) has the
+details, and [Test your isolation](https://geiserx.github.io/CashPilot/isolation-check/) has the checks by
 platform.
 
 ##### gVisor where it works
@@ -940,7 +945,7 @@ If your Docker daemon has gVisor's `runsc` runtime, `CASHPILOT_CONTAINER_RUNTIME
 puts the bridge-networked earners in it, with exceptions per service. We
 measured about a fifth less peak throughput and six to nine times the CPU per
 byte moved. It does not run on stock Unraid.
-[gVisor, optional](docs/home-network-security.md#7-gvisor-optional) has the
+[gVisor, optional](https://geiserx.github.io/CashPilot/home-network-security/#7-gvisor-optional) has the
 numbers and the install steps.
 
 ##### Node identities are backed up before you can lose them
@@ -950,7 +955,7 @@ a Storj identity. CashPilotClub refuses to delete those volumes unless you ask f
 it explicitly. The Payouts page lists them under **Back these up**, one line
 per box, with an encrypted **Download backup** button. A box that has been
 backed up asks again when its volume changes or after six months.
-[Backing up node identities](docs/backup.md) explains how.
+[Backing up node identities](https://geiserx.github.io/CashPilot/backup/) explains how.
 
 #### Proxied copies: earn on more than one IP
 
@@ -977,33 +982,33 @@ Limits: services that need host networking, published ports, volumes, devices
 or extra network capabilities cannot run through a proxy. That rules out
 Mysterium, Bitping and Storj. Neither can a service whose terms forbid proxies.
 UDP goes out only through a Tailscale exit node, never through SOCKS5 or HTTP
-CONNECT. [Proxied copies](docs/proxies.md) covers setup and DNS.
+CONNECT. [Proxied copies](https://geiserx.github.io/CashPilot/proxies/) covers setup and DNS.
 
 #### Also new since 1.62
 
 - **Provider ratings.** Every provider gets a letter grade from the same ten
   questions, each answer backed by a source you can open. At 2.0.0 none of the
-  graded providers earned an A or a B. [Provider ratings](docs/ratings.md)
+  graded providers earned an A or a B. [Provider ratings](https://geiserx.github.io/CashPilot/ratings/)
 - **Activity.** Off by default. Once you turn it on, it shows what each earner
   does on the network: connections, ports, networks, countries, and alerts for
   mail ports and attempts on your LAN. It reads socket tables only, never
-  traffic. [Activity](docs/activity.md)
+  traffic. [Activity](https://geiserx.github.io/CashPilot/activity/)
 - **Custom services.** Run any image the catalog lacks, by name and tag, with
-  the catalog's restrictions. [Custom services](docs/custom-services.md)
+  the catalog's restrictions. [Custom services](https://geiserx.github.io/CashPilot/custom-services/)
 - **Import from another tool.** Bring your logins over from money4band,
   CashFactory or InternetIncome, and review them before saving.
-  [Moving from money4band](docs/migrate/money4band.md)
+  [Moving from money4band](https://geiserx.github.io/CashPilot/migrate/money4band/)
 - **Payouts.** The Payouts page lists each service, the boxes it runs on and
   the address it pays to. A balance drop is offered as a payout for you to
-  confirm. The [service guides](docs/guides/index.md) give each minimum payout,
+  confirm. The [service guides](https://geiserx.github.io/CashPilot/guides/) give each minimum payout,
   and several say what a first cash-out asks for, such as a one-time
   registration link or a phone check by SMS.
 - **App stores.** Install from Unraid Community Applications or TrueNAS SCALE.
   CasaOS and Runtipi packages are in this repository and run the socket proxy.
-  [App stores](docs/app-stores.md)
+  [App stores](https://geiserx.github.io/CashPilot/app-stores/)
 - **Catalog.** At 2.0.0 the catalog held 40 active services and 1 in beta: 17
   ran in Docker, 24 were tracked, and 15 had a balance collector.
-  [How CashPilotClub compares](docs/comparison.md) sets today's catalog against
+  [How CashPilotClub compares](https://geiserx.github.io/CashPilot/comparison/) sets today's catalog against
   five other stacks, every cell sourced.
 
 #### Companion apps in 2.0
@@ -1014,7 +1019,7 @@ CONNECT. [Proxied copies](docs/proxies.md) covers setup and DNS.
   pins every service image by digest.
 - **[CashPilotClub for Android 1.0](https://github.com/GeiserX/CashPilot-android)**
   reports a phone's earning apps to the
-  [Fleet page](docs/fleet.md#fleet-dashboard) next to your servers. It ships
+  [Fleet page](https://geiserx.github.io/CashPilot/fleet/#fleet-dashboard) next to your servers. It ships
   from GitHub releases and is waiting for review on
   [F-Droid](https://gitlab.com/fdroid/fdroiddata/-/merge_requests/56196).
 
@@ -1036,18 +1041,18 @@ migration, and LAN isolation for upgraded installs.
 **Unraid.** Back up your data and node identities in step 1 below. Then update
 `cashpilot` and `cashpilot-worker`, in that order, from the **Docker** tab. Skip
 Compose steps 2 and 3 and follow the Unraid steps in
-[App stores](docs/app-stores.md#unraid-community-applications).
+[App stores](https://geiserx.github.io/CashPilot/app-stores/#unraid-community-applications).
 
 #### 1. Back up first
 
 - **The dashboard's `/data`.** `cashpilot.db` holds your earnings history and
   `.fernet_key` decrypts every stored login. Without that key the logins
-  cannot be recovered. [Backing up and restoring](docs/backup-restore.md#backup)
+  cannot be recovered. [Backing up and restoring](https://geiserx.github.io/CashPilot/backup-restore/#backup)
   has a script that copies both without stopping the container, and the
   commands to check the copy.
 - **Node identities.** On the Payouts page, use **Download backup** for every
   box listed under **Back these up**. A Mysterium keystore or a Storj identity
-  has no other copy. [Backing up node identities](docs/backup.md)
+  has no other copy. [Backing up node identities](https://geiserx.github.io/CashPilot/backup/)
 
 The migration below keeps its own copy of every volume it touches, but a
 backup you hold is the one that survives a lost disk.
@@ -1196,7 +1201,7 @@ a compromised worker on the UI's host could read the UI's `/data`, including
 `.fernet_key`, the key that decrypts every login CashPilotClub stores, and the
 keys in the UI container's environment. The proxy now lets the worker reach
 only the containers, volumes and networks it created
-([what that closes](docs/security-defaults.md#docker-socket-proxy)).
+([what that closes](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)).
 
 **What you lose.**
 
@@ -1312,7 +1317,7 @@ root on the host. The worker's status page says *Docker access: direct socket
 **What changed.** The shipped compose files add `cashpilot-socket-proxy`, a
 pinned sockguard container that holds the socket, passes the worker only the
 Docker calls it makes, and refuses dangerous containers
-([what it refuses](docs/security-defaults.md#docker-socket-proxy)). The worker
+([what it refuses](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)). The worker
 no longer mounts the socket.
 
 **What to do.**
@@ -1327,7 +1332,7 @@ no longer mounts the socket.
    GPU host, stay on your old compose file for now.
 3. Only if you want the in-app update: add your compose folder to the `.env`
    next to it. This lets containers bind that folder through the proxy, which
-   weakens it ([what that costs](docs/security-defaults.md#docker-socket-proxy)).
+   weakens it ([what that costs](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)).
    Without it, update with `docker compose pull && docker compose up -d`:
 
        CASHPILOT_COMPOSE_DIR=/the/folder/with/docker-compose.yml
@@ -1347,7 +1352,7 @@ no longer mounts the socket.
    before it stops the container.
 
    Each folder you list here is one a compromised worker could use to reach
-   root on the host ([why](docs/security-defaults.md#docker-socket-proxy)).
+   root on the host ([why](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)).
    Leave both settings unset if you update by hand and run no host-folder
    service.
 4. Run `docker compose up -d` once (on a worker-only server,
@@ -1381,7 +1386,7 @@ every worker deployed before this release unless you set
 
 **What changed.** A new install fences its earners off your LAN, the host, your
 tailnet and cloud metadata by itself: a Docker network plus one firewall table
-the worker writes ([LAN isolation by default](docs/isolation.md#lan-isolation-by-default)).
+the worker writes ([LAN isolation by default](https://geiserx.github.io/CashPilot/isolation/#lan-isolation-by-default)).
 
 **What breaks if you do nothing.** Nothing. An upgraded worker keeps its earners
 where they are and writes no firewall rule. The Fleet page shows "Earners on
@@ -1413,7 +1418,7 @@ ranges, and **Check isolation** on the Fleet page flags it.
 
 **What to do.** Upgrade the UI and the worker that runs Mysterium, then redeploy
 Mysterium from the dashboard. The identity stays in its data volume. Details:
-[Mysterium](docs/isolation-check.md#mysterium).
+[Mysterium](https://geiserx.github.io/CashPilot/isolation-check/#mysterium).
 
 ---
 
@@ -1460,12 +1465,12 @@ and not earning.
    now, so redeploy it from the dashboard too. On v1.36.6 exactly, a redeploy
    would move it onto the `mysterium-data` volume, which is a different
    identity: upgrade first, or recreate that container by hand with the same
-   mount, following the [Mysterium guide](docs/guides/mysterium.md).
+   mount, following the [Mysterium guide](https://geiserx.github.io/CashPilot/guides/mysterium/).
 3. Confirm: `docker exec cashpilot-mysterium sudo -n true && echo SUDO_OK`, and
    the `grep -c` above stays at `0` for the new container.
 
 MystNodes takes several hours to re-score a node. The full walkthrough is in the
-[Mysterium guide](docs/guides/mysterium.md).
+[Mysterium guide](https://geiserx.github.io/CashPilot/guides/mysterium/).
 
 ---
 

@@ -63,6 +63,26 @@ class TestTheQuickstartShowsTheRealComposeFile:
         assert not re.search(r"image:\s*drumsergio/\S+:latest", text)
 
 
+class TestTheContainerTableNamesEveryPublishedPort:
+    """F59: the table gave the UI only 8080, while the compose file also publishes the fleet port."""
+
+    def test_the_ui_row_lists_every_port_the_ui_publishes(self):
+        import yaml
+
+        compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+        # "${BIND:-127.0.0.1}:${PORT:-8080}:8080": the first numeric default is the host port.
+        published = {
+            re.findall(r"\$\{[A-Z_]+:-(\d+)\}", mapping)[0] for mapping in compose["services"]["cashpilot-ui"]["ports"]
+        }
+        assert published == {"8080", "8443"}, published
+        row = next(
+            line for line in GETTING_STARTED.read_text(encoding="utf-8").splitlines() if "**cashpilot-ui**" in line
+        )
+        port_cell = row.split("|")[2]
+        for port in published:
+            assert port in port_cell, f"the cashpilot-ui row does not name port {port}: {row}"
+
+
 class TestTheShippedComposeIsActuallySafe:
     """The include is only an improvement if what it includes is right."""
 

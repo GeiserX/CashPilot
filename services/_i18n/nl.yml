@@ -3506,8 +3506,8 @@ storj.docker.env.STORAGE_DIR.description:
   text: "Pad op de host, op een draaiende schijf (HDD), voor de opslag van Storj-data. Er moet minstens 550GB vrij zijn"
   source: "71bbe07a51d1"
 storj.docker.setup:
-  text: "Initialiseer vóór de eerste start de configuratie van de storagenode: docker run --rm -e SETUP=\"true\" --user $(id -u):$(id -g) --mount type=bind,source=\"<IDENTITY_DIR>\",destination=/app/identity --mount type=bind,source=\"<STORAGE_DIR>\",destination=/app/config --name storagenode storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb\n"
-  source: "2d4cd46cc535"
+  text: "Initialiseer vóór de eerste start de configuratie van de storagenode: ${STORJ_SETUP_COMMAND}\n"
+  source: "7083af87c4c6"
 storj.docker.critical_volumes.0.holds:
   text: "De identiteit van de node. De ID is gebonden aan proof-of-work en het opnieuw aanmaken duurt uren, en hij kan niet uit een back-up van iets anders worden hersteld. Als je hem kwijtraakt, verlies je het ingehouden uitbetalingssaldo."
   source: "23b24ee72d12"

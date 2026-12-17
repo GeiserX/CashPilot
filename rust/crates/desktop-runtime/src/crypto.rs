@@ -55,6 +55,20 @@ impl EncryptedColumn {
 }
 
 /// Every encrypted SQLite column in Go Desktop 2.3.0 (`internal/store/`).
+/// Decode standard base64 the way Go's `base64.StdEncoding.DecodeString` does after
+/// `strings.TrimSpace`: surrounding whitespace is trimmed and `\r`/`\n` anywhere in
+/// the text are ignored.
+fn go_base64_decode(encoded: &str) -> Result<Vec<u8>, CryptoError> {
+    let compact: String = encoded
+        .trim()
+        .chars()
+        .filter(|c| *c != '\r' && *c != '\n')
+        .collect();
+    STANDARD
+        .decode(compact)
+        .map_err(|_| CryptoError::InvalidBase64)
+}
+
 pub const ENCRYPTED_COLUMNS: &[EncryptedColumn] = &[
     EncryptedColumn::CredentialsValue,
     EncryptedColumn::FleetDevicesApiKeyEnc,
@@ -95,10 +109,7 @@ impl MasterKey {
     }
 
     pub fn from_base64(encoded: &str) -> Result<Self, CryptoError> {
-        let decoded = STANDARD
-            .decode(encoded.trim())
-            .map_err(|_| CryptoError::InvalidBase64)?;
-        Self::from_bytes(&decoded)
+        Self::from_bytes(&go_base64_decode(encoded)?)
     }
 
     pub fn generate() -> Result<Self, CryptoError> {
@@ -151,9 +162,7 @@ impl MasterKey {
 
     /// Decrypt a Go Desktop `store.encrypt` payload.
     pub fn decrypt(&self, encoded: &str) -> Result<Vec<u8>, CryptoError> {
-        let sealed = STANDARD
-            .decode(encoded.trim())
-            .map_err(|_| CryptoError::InvalidBase64)?;
+        let sealed = go_base64_decode(encoded)?;
         if sealed.len() < NONCE_LEN + 16 {
             return Err(CryptoError::PayloadTooShort);
         }
@@ -280,10 +289,33 @@ impl fmt::Debug for NativeRegistryEntry {
     }
 }
 
+/// Read a file as text, refusing anything but a regular file. On Unix the open does
+/// not wait for a writer, so a FIFO planted in its place fails at once.
+fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut file = opts.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(text)
+}
+
 /// Load `<appDir>/native/state.json` in Go's real `{"entries": {...}}` format.
 pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, String> {
     let path = app_dir.join("native").join("state.json");
-    let raw = match fs::read_to_string(&path) {
+    let raw = match read_regular_file_nonblocking(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("failed to read native/state.json: {e}")),
@@ -370,6 +402,64 @@ impl Drop for StagingFileGuard {
 #[cfg(any(windows, test))]
 pub(crate) fn windows_private_file_sddl(user_sid: &str) -> String {
     format!("D:P(A;;FA;;;{user_sid})")
+}
+
+/// Paths shorter than this many UTF-16 units pass to Win32 unchanged; std uses the
+/// same threshold (`MAX_PATH - 12`, the limit for a directory name).
+#[cfg(any(windows, test))]
+const WINDOWS_LEGACY_PATH_LIMIT: usize = 248;
+
+/// Apply std's long-path rule to an absolute Windows path: below the legacy limit,
+/// or already verbatim (`\\?\`) or a device path (`\\.\`), it is unchanged; a UNC
+/// path `\\server\share\...` becomes `\\?\UNC\server\share\...`; a drive path
+/// `C:\...` becomes `\\?\C:\...`.
+#[cfg(any(windows, test))]
+fn windows_long_path_str(abs: &str) -> String {
+    if abs.encode_utf16().count() < WINDOWS_LEGACY_PATH_LIMIT
+        || abs.starts_with(r"\\?\")
+        || abs.starts_with(r"\\.\")
+    {
+        return abs.to_owned();
+    }
+    if let Some(unc) = abs.strip_prefix(r"\\") {
+        return format!(r"\\?\UNC\{unc}");
+    }
+    format!(r"\\?\{abs}")
+}
+
+/// Make `path` absolute and normalized (as `GetFullPathNameW` does), then apply
+/// [`windows_long_path_str`]. A verbatim path is used as given, because
+/// normalizing would change its meaning.
+#[cfg(windows)]
+fn windows_long_path(path: &Path) -> std::io::Result<std::ffi::OsString> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let raw: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let verbatim: Vec<u16> = r"\\?\".encode_utf16().collect();
+    if raw.starts_with(&verbatim) {
+        return Ok(path.as_os_str().to_owned());
+    }
+    let abs = std::path::absolute(path)?;
+    match abs.to_str() {
+        Some(s) => Ok(OsString::from(windows_long_path_str(s))),
+        None => {
+            // Unpaired surrogates: apply the same rule on the raw UTF-16 units.
+            let units: Vec<u16> = abs.as_os_str().encode_wide().collect();
+            if units.len() < WINDOWS_LEGACY_PATH_LIMIT {
+                return Ok(abs.into_os_string());
+            }
+            let unc: Vec<u16> = r"\\".encode_utf16().collect();
+            let mut out: Vec<u16>;
+            if units.starts_with(&unc) {
+                out = r"\\?\UNC\".encode_utf16().collect();
+                out.extend_from_slice(&units[2..]);
+            } else {
+                out = verbatim.clone();
+                out.extend_from_slice(&units);
+            }
+            Ok(OsString::from_wide(&out))
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -462,7 +552,10 @@ fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
         lpSecurityDescriptor: sd,
         bInheritHandle: 0,
     };
-    let path_wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // `CreateFileW` gets no long-path conversion, unlike std's `OpenOptions`. Apply
+    // std's rule so a staging path at or above the legacy limit still opens.
+    let long_path = windows_long_path(path)?;
+    let path_wide: Vec<u16> = long_path.encode_wide().chain(Some(0)).collect();
     let handle = unsafe {
         CreateFileW(
             path_wide.as_ptr(),
@@ -523,12 +616,15 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
         f.write_all(data)?;
         f.sync_all()?;
         drop(f);
+        // Open the parent before the rename so a missing or unreadable directory fails
+        // with nothing published. A sync failure after the rename is still returned,
+        // although the new file may already be visible; callers such as
+        // `write_takeover_record` treat that as a failed write.
+        let dir = path.parent().map(fs::File::open).transpose()?;
         fs::rename(&tmp, path)?;
         guard.disarm();
-        if let Some(parent) = path.parent()
-            && let Ok(dir) = fs::File::open(parent)
-        {
-            let _ = dir.sync_all();
+        if let Some(dir) = dir {
+            dir.sync_all()?;
         }
     }
 
@@ -588,6 +684,57 @@ pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<
 mod tests {
     use super::*;
 
+    /// CodeRabbit #1446 4949085529: the raw `CreateFileW` path gets std's long-path
+    /// conversion. Short paths are unchanged; long drive and UNC paths gain the
+    /// verbatim prefix; verbatim and device paths are left alone.
+    #[test]
+    fn r7_windows_long_path_rule_matches_std() {
+        let short = r"C:\Users\Jane\AppData\Roaming\CashPilot\.config.json.1.0.tmp";
+        assert_eq!(windows_long_path_str(short), short);
+
+        let long_dir = format!(r"C:\Users\Jane\{}", "d".repeat(240));
+        let long = format!(r"{long_dir}\.config.json.1234.5.tmp");
+        assert!(long.encode_utf16().count() >= WINDOWS_LEGACY_PATH_LIMIT);
+        assert_eq!(windows_long_path_str(&long), format!(r"\\?\{long}"));
+
+        let unc = format!(r"\\server\share\{}\x.tmp", "u".repeat(250));
+        assert_eq!(
+            windows_long_path_str(&unc),
+            format!(r"\\?\UNC\server\share\{}\x.tmp", "u".repeat(250))
+        );
+
+        let verbatim = format!(r"\\?\C:\{}", "v".repeat(300));
+        assert_eq!(windows_long_path_str(&verbatim), verbatim);
+        let device = format!(r"\\.\pipe\{}", "p".repeat(300));
+        assert_eq!(windows_long_path_str(&device), device);
+
+        // Exactly one unit below the limit stays unchanged; at the limit it converts.
+        let below = format!(r"C:\{}", "b".repeat(WINDOWS_LEGACY_PATH_LIMIT - 4));
+        assert_eq!(below.encode_utf16().count(), WINDOWS_LEGACY_PATH_LIMIT - 1);
+        assert_eq!(windows_long_path_str(&below), below);
+        let at = format!(r"C:\{}", "b".repeat(WINDOWS_LEGACY_PATH_LIMIT - 3));
+        assert_eq!(windows_long_path_str(&at), format!(r"\\?\{at}"));
+    }
+
+    /// End to end on Windows: a staging path past the legacy limit still writes.
+    /// Fails with ERROR_PATH_NOT_FOUND when `CreateFileW` receives the raw path.
+    #[cfg(windows)]
+    #[test]
+    fn r7_write_private_atomic_handles_long_staging_paths() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut dir = tmp.path().to_path_buf();
+        // Grow the directory with std (which handles long paths) until the staging
+        // name pushes the full path past the legacy limit, while the destination
+        // directory itself stays under MAX_PATH.
+        while dir.as_os_str().len() < 215 {
+            dir.push("cashpilot-long-dir");
+        }
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("config.json");
+        write_private_atomic(&dest, b"{}").expect("long staging path must be created");
+        assert_eq!(fs::read(&dest).unwrap(), b"{}");
+    }
+
     #[test]
     fn r1_m02_windows_private_sddl_is_protected_and_owner_only() {
         let sddl = windows_private_file_sddl("S-1-5-21-1000-2000-3000-1001");
@@ -601,5 +748,99 @@ mod tests {
             !sddl.contains("BU"),
             "must not grant access to Builtin Users"
         );
+    }
+
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    #[test]
+    fn r3_windows_private_file_has_protected_owner_only_dacl() {
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr;
+        use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+            SDDL_REVISION_1, SE_FILE_OBJECT,
+        };
+        use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file_path = tmp.path().join("private.bin");
+        write_private_atomic(&file_path, b"payload").unwrap();
+
+        let wide: Vec<u16> = file_path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+        let rc = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut sd,
+            )
+        };
+        assert_eq!(rc, ERROR_SUCCESS, "GetNamedSecurityInfoW failed: {rc}");
+        assert!(!sd.is_null());
+
+        let mut sddl_ptr: *mut u16 = ptr::null_mut();
+        let ok = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut sddl_ptr,
+                ptr::null_mut(),
+            )
+        };
+        unsafe { LocalFree(sd.cast()) };
+        assert_ne!(
+            ok, 0,
+            "ConvertSecurityDescriptorToStringSecurityDescriptorW failed"
+        );
+        assert!(!sddl_ptr.is_null());
+
+        let sddl = unsafe {
+            let mut len = 0usize;
+            while *sddl_ptr.add(len) != 0 {
+                len += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(sddl_ptr, len));
+            LocalFree(sddl_ptr.cast());
+            s
+        };
+        assert!(
+            is_protected_owner_only_sddl(&sddl).is_ok(),
+            "unexpected file DACL SDDL: {sddl} ({:?})",
+            is_protected_owner_only_sddl(&sddl)
+        );
+    }
+
+    fn is_protected_owner_only_sddl(sddl: &str) -> Result<(), String> {
+        if !sddl.starts_with("D:P") {
+            return Err(format!("file DACL must be protected (D:P): {sddl}"));
+        }
+        if sddl.contains(";WD)") || sddl.contains(";BU)") || sddl.contains(";AU)") {
+            return Err(format!(
+                "file DACL must be owner-only without Everyone/Users/Authenticated Users: {sddl}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn r4_f3_windows_sddl_accepts_dpai_protected_dacl() {
+        assert!(is_protected_owner_only_sddl("D:P(A;;FA;;;S-1-5-21-1000)").is_ok());
+        assert!(
+            is_protected_owner_only_sddl("D:PAI(A;;FA;;;S-1-5-21-1000)").is_ok(),
+            "NTFS reports protected DACL with auto-inherited flag as D:PAI(...)"
+        );
+        assert!(is_protected_owner_only_sddl("D:AI(A;;FA;;;S-1-5-21-1000)").is_err());
+        assert!(is_protected_owner_only_sddl("D:PAI(A;;FA;;;WD)").is_err());
     }
 }

@@ -50,7 +50,11 @@
     const text = score.verdict === 'unknown'
       ? t('ipq.badge_unknown')
       : t('ipq.badge', { type: kind(score), verdict: t(`ipq.verdict.${score.verdict}`) }); // i18n-keys: ipq.verdict.good, ipq.verdict.fair, ipq.verdict.poor
-    return `<span class="flag ipq${cls ? ' ' + cls : ''}" data-ipq="${esc(score.verdict)}" title="${esc(title(score))}">${esc(text)}</span>`;
+    // A disclosure, not a bare title: a phone has no hover, so a tap opens the
+    // same lines under the badge. The title stays for a mouse.
+    const why = esc(title(score));
+    return `<details class="ipq-disc"><summary class="flag ipq${cls ? ' ' + cls : ''}" data-ipq="${esc(score.verdict)}" title="${why}">${esc(text)}</summary>`
+      + `<div class="ipq-why">${why}</div></details>`;
   }
 
   globalThis.CPIpScore = { badge, title };

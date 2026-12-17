@@ -1,26 +1,25 @@
-//! Desktop 3.0 window takeover engine, preflight (`--check`), exclusive `.migrate.lock`,
-//! and fail-closed `backups/pre-3.0.0/` verification.
+//! Desktop 3.0 upgrade preflight (`--check`), fail-closed `backups/pre-3.0.0/` verification,
+//! read-only sidecar-free SQLite inspection, and the single migration routine (`run_migration_locked`).
 //!
-//! Takeover order (C1 lead decision):
-//! 1. Stop the 2.x helper (window only; `--daemon` refuses to stop its own job);
-//! 2. Verify it stopped (`stop_and_wait`);
-//! 3. Acquire exclusive `<appDir>/.migrate.lock`;
-//! 4. Verify pre-3.0.0 backup (M1: fail closed on corrupt/incomplete manifest; never overwrite
-//!    a backup with a manifest; `c2` wires B17b's shared `backup.rs` creation here);
-//! 5. Migrate (`Store::open_with_accounts` + atomic write tx, keychain + no-mint across all
-//!    `ENCRYPTED_COLUMNS` and `native/state.json`, `config.json` carry-over, preserve
-//!    `native/state.json` plaintext per M2, persisted UUID `data/.client_id` per M4);
-//! 6. Re-register the 3.0 helper with `--data-dir` (`helper.install(...)`) when a helper was
-//!    installed, and clear the daemon handoff marker.
+//! `takeover::run` is the sole entry point for Desktop 3.0 upgrades and serializes all
+//! migrations under `<appDir>/.takeover.lock`:
+//! 1. Preflight (`--check` / `takeover::run` step 4) validates 1.x refusal, `config.json`,
+//!    `data/.client_id`, free disk space, schema compatibility, master-key readability, and
+//!    `backups/pre-3.0.0/` integrity without modifying live files or creating `-shm` sidecars;
+//! 2. `takeover::run` stops verified old 2.x daemon helpers;
+//! 3. `run_migration_locked` runs under `.takeover.lock` (key verification before mutation,
+//!    `config.json` env carry-over and dead-field cleanup, atomic `Store::open_with_accounts`,
+//!    verbatim preservation of `native/state.json` and undecryptable rows, and persisted UUID
+//!    `data/.client_id` per M4);
+//! 4. `takeover::run` rewrites the helper registration on disk and records `data/takeover.json`.
 
 use crate::client_id::{ClientIdentity, device_hostname};
-use crate::config::{
-    CarryOverEvent, carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
-};
-use crate::crypto::{load_native_registry_or_empty, write_private_atomic};
+use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config, save_config};
+use crate::crypto::load_native_registry_or_empty;
 use crate::helper::{DEFAULT_STOP_POLL, DEFAULT_STOP_TIMEOUT, HelperManager};
 use crate::keychain::{
-    KeychainBackend, first_ciphertext_sample, preflight_master_key, resolve_master_key_with_sample,
+    KeychainBackend, VerifyKeyError, preflight_master_key_full_scan,
+    resolve_master_key_verified_with_stats,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use rusqlite::{Connection, OpenFlags};
@@ -31,11 +30,8 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const MIGRATE_LOCK_FILE: &str = ".migrate.lock";
 pub const BACKUP_DIR_NAME: &str = "pre-3.0.0";
 pub const BACKUP_MANIFEST_FILE: &str = "manifest.json";
-pub const MIGRATIONS_LOG_FILE: &str = "migrations.json";
-const MIGRATIONS_PENDING_FILE: &str = ".migrations-pending.json";
 
 /// Fault-injection hook compiled ONLY into test / `fault-injection` builds (Minor 4, M8).
 #[cfg(any(test, feature = "fault-injection"))]
@@ -49,6 +45,10 @@ pub enum FaultPoint {
     DuringKeyRead,
     /// Simulate insufficient free disk space during preflight.
     InsufficientDiskSpace,
+    /// Fail immediately after `config.json` atomic rename, before DB migration.
+    AfterConfigWrite,
+    /// Fail immediately after DB schema commit, before `data/.client_id` persistence.
+    AfterDbCommit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,15 +89,6 @@ pub struct CheckReport {
     pub backup_needed: bool,
     pub planned_steps: Vec<String>,
     pub findings: Vec<CheckFinding>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UpgradeOutcome {
-    pub stopped_legacy_helper: bool,
-    pub reregistered_helper: bool,
-    pub carry_over_events: Vec<CarryOverEvent>,
-    pub client_id: ClientIdentity,
-    pub steps_applied: Vec<String>,
 }
 
 pub struct UpgradeContext<'a> {
@@ -155,20 +146,128 @@ impl<'a> UpgradeContext<'a> {
     }
 }
 
-/// Inspect `<appDir>/backups/pre-3.0.0/` without modifying anything (M1).
-/// A backup with `manifest.json` present is NEVER overwritten; if corrupt or
-/// missing listed files, returns `BackupState::CorruptManifest` so the upgrade refuses.
+/// Open a regular file without following a final symlink on Unix (`O_NOFOLLOW`), and
+/// without waiting for a writer when the entry is a FIFO (`O_NONBLOCK`),
+/// verifying on the opened handle that it is a regular file.
+fn open_regular_file_nofollow(path: &Path) -> Result<(fs::File, fs::Metadata), String> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file", path.display()));
+    }
+    Ok((file, meta))
+}
+
+/// Number of hard links to an open file on Windows (`nNumberOfLinks`), so a backup
+/// entry that shares its data with another path is refused as on Unix.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_link_count(file: &fs::File) -> Result<u32, String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    // SAFETY: a zeroed plain-data struct filled by the call on a handle we own.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(info.nNumberOfLinks)
+}
+
+/// Inspect `<appDir>/backups/pre-3.0.0/` without modifying anything (M1, #48).
+/// A backup with `manifest.json` present is NEVER overwritten; if corrupt, aliased
+/// (symlinked root/manifest, hard-linked file), or missing listed files, returns
+/// `BackupState::CorruptManifest` so the upgrade refuses.
 pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
-    let backup_dir = app_dir.join("backups").join(BACKUP_DIR_NAME);
-    if !backup_dir.exists() {
-        return BackupState::Absent;
+    let backups_root = app_dir.join("backups");
+    match fs::symlink_metadata(&backups_root) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return BackupState::CorruptManifest(format!(
+                "backups directory {} is a symbolic link; refusing to trust non-independent backup root",
+                backups_root.display()
+            ));
+        }
+        Ok(meta) if !meta.is_dir() => {
+            return BackupState::CorruptManifest(format!(
+                "backups path {} is not a directory",
+                backups_root.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return BackupState::Absent,
+        Err(e) => {
+            return BackupState::CorruptManifest(format!(
+                "backups directory {} is unreadable: {e}",
+                backups_root.display()
+            ));
+        }
     }
+
+    let backup_dir = backups_root.join(BACKUP_DIR_NAME);
+    match fs::symlink_metadata(&backup_dir) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup root {} is a symbolic link; refusing to trust aliased backup root",
+                backup_dir.display()
+            ));
+        }
+        Ok(meta) if !meta.is_dir() => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup root {} is not a directory",
+                backup_dir.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return BackupState::Absent,
+        Err(e) => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup root {} is unreadable: {e}",
+                backup_dir.display()
+            ));
+        }
+    }
+
     let manifest_path = backup_dir.join(BACKUP_MANIFEST_FILE);
-    if !manifest_path.exists() {
-        return BackupState::IncompleteNoManifest;
+    match fs::symlink_metadata(&manifest_path) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} is a symbolic link; refusing to trust aliased manifest",
+                manifest_path.display()
+            ));
+        }
+        Ok(meta) if !meta.is_file() => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} is not a regular file",
+                manifest_path.display()
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return BackupState::IncompleteNoManifest;
+        }
+        Err(e) => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} is unreadable: {e}",
+                manifest_path.display()
+            ));
+        }
     }
-    let raw = match fs::read_to_string(&manifest_path) {
-        Ok(s) => s,
+
+    let (mut manifest_file, manifest_meta) = match open_regular_file_nofollow(&manifest_path) {
+        Ok(v) => v,
         Err(e) => {
             return BackupState::CorruptManifest(format!(
                 "pre-3.0.0 backup manifest {} is unreadable: {e}; refusing to overwrite an existing backup",
@@ -176,6 +275,46 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             ));
         }
     };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if manifest_meta.nlink() > 1 {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup manifest {} is hard-linked (nlink={}); refusing to trust non-independent manifest",
+                manifest_path.display(),
+                manifest_meta.nlink()
+            ));
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = manifest_meta;
+        match windows_link_count(&manifest_file) {
+            Ok(n) if n > 1 => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} is hard-linked (links={n}); refusing to trust non-independent manifest",
+                    manifest_path.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(e) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} link count is unreadable: {e}",
+                    manifest_path.display()
+                ));
+            }
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = manifest_meta;
+
+    let mut raw = String::new();
+    if let Err(e) = std::io::Read::read_to_string(&mut manifest_file, &mut raw) {
+        return BackupState::CorruptManifest(format!(
+            "pre-3.0.0 backup manifest {} is unreadable: {e}; refusing to overwrite an existing backup",
+            manifest_path.display()
+        ));
+    }
     let manifest: BackupManifest = match serde_json::from_str(&raw) {
         Ok(m) => m,
         Err(e) => {
@@ -200,11 +339,20 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             ));
         }
     };
+    if let Ok(canonical_app_dir) = fs::canonicalize(app_dir)
+        && (canonical_backup_dir == canonical_app_dir
+            || canonical_app_dir.starts_with(&canonical_backup_dir))
+    {
+        return BackupState::CorruptManifest(format!(
+            "pre-3.0.0 backup directory {} aliases the live app folder; refusing to trust non-independent backup",
+            backup_dir.display()
+        ));
+    }
 
-    // C1B-SPEC manifest rule (T16/T17): check ONLY the manifest's own recorded entries
+    // C1B-SPEC manifest rule (T16/T17, #48): check ONLY the manifest's own recorded entries
     // against the backup's contents, never against the live app folder (which changes
-    // after the first launch). Confine every entry path to `backup_dir` (reject absolute
-    // paths, Windows roots/drive prefixes, `..` traversal, and symlink escapes).
+    // after the first launch). Confine every entry path to `backup_dir`, reject symlinks
+    // and hard-linked files, require independent regular files, and hash the opened handle.
     for (rel, expected_hash) in &manifest.files {
         let rel_path = Path::new(rel);
         let bytes = rel.as_bytes();
@@ -254,8 +402,8 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             }
         }
         let file_path = backup_dir.join(rel_path);
-        let canonical_file = match fs::canonicalize(&file_path) {
-            Ok(p) if p.starts_with(&canonical_backup_dir) => p,
+        match fs::canonicalize(&file_path) {
+            Ok(p) if p.starts_with(&canonical_backup_dir) => {}
             Ok(_) => {
                 return BackupState::CorruptManifest(format!(
                     "pre-3.0.0 backup manifest {} entry {rel} resolves outside backup directory",
@@ -268,8 +416,57 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
                     manifest_path.display()
                 ));
             }
+        }
+        let (mut opened, file_meta) = match open_regular_file_nofollow(&file_path) {
+            Ok(v) => v,
+            Err(e) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} is not an independent regular file: {e}",
+                    manifest_path.display()
+                ));
+            }
         };
-        match sha256_file(&canonical_file) {
+        #[cfg(windows)]
+        match windows_link_count(&opened) {
+            Ok(n) if n > 1 => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} is hard-linked (links={n}); refusing to trust non-independent backup",
+                    manifest_path.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(e) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} link count is unreadable: {e}",
+                    manifest_path.display()
+                ));
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if file_meta.nlink() > 1 {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} is hard-linked (nlink={}); refusing to trust non-independent backup",
+                    manifest_path.display(),
+                    file_meta.nlink()
+                ));
+            }
+            let live_candidate = app_dir.join(rel_path);
+            if let Ok(live_meta) = fs::symlink_metadata(&live_candidate)
+                && live_meta.dev() == file_meta.dev()
+                && live_meta.ino() == file_meta.ino()
+            {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} entry {rel} aliases the live file; refusing to trust non-independent backup",
+                    manifest_path.display()
+                ));
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = file_meta;
+
+        match sha256_reader(&mut opened, &file_path) {
             Ok(actual) if &actual == expected_hash => {}
             Ok(_) => {
                 return BackupState::CorruptManifest(format!(
@@ -298,11 +495,25 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     let mut warned = false;
 
     // 1. Check backup state (M1: fail closed on corrupt manifest; never overwrite).
+    //    Align `--check` with daemon takeover: refuse `backup_missing` on legacy installs
+    //    that lack a complete pre-3.0.0 backup (until c2 wires backup creation).
+    let has_legacy = ctx.app_dir.join("data").join(DATABASE_NAME).exists()
+        || ctx.app_dir.join(crate::helper::HELPER_RECORD_FILE).exists()
+        || ctx.app_dir.join("config.json").exists()
+        || ctx.app_dir.join("desktop.db").exists()
+        || ctx.app_dir.join("data").join("desktop.db").exists();
+    let has_valid_client_id = ClientIdentity::validate_existing(ctx.app_dir)
+        .ok()
+        .flatten()
+        .is_some();
+    let is_legacy = has_legacy && !has_valid_client_id;
+
     let backup_state = inspect_pre_300_backup(ctx.app_dir);
-    let backup_needed = matches!(
-        backup_state,
-        BackupState::Absent | BackupState::IncompleteNoManifest
-    );
+    let backup_needed = is_legacy
+        && matches!(
+            backup_state,
+            BackupState::Absent | BackupState::IncompleteNoManifest
+        );
     match &backup_state {
         BackupState::CorruptManifest(msg) => {
             refused = true;
@@ -312,18 +523,32 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 message: msg.clone(),
             });
         }
-        BackupState::IncompleteNoManifest => {
-            planned_steps
-                .push("redo incomplete backups/pre-3.0.0/ (via c2 backup module)".to_owned());
+        BackupState::IncompleteNoManifest if is_legacy => {
+            refused = true;
+            findings.push(CheckFinding {
+                level: "refuse".to_owned(),
+                code: "backup_missing".to_owned(),
+                message:
+                    "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
+                        .to_owned(),
+            });
         }
-        BackupState::Absent => {
-            planned_steps.push("create backups/pre-3.0.0/ (via c2 backup module)".to_owned());
+        BackupState::Absent if is_legacy => {
+            refused = true;
+            findings.push(CheckFinding {
+                level: "refuse".to_owned(),
+                code: "backup_missing".to_owned(),
+                message:
+                    "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
+                        .to_owned(),
+            });
         }
-        BackupState::Complete => {}
+        BackupState::IncompleteNoManifest | BackupState::Absent | BackupState::Complete => {}
     }
 
+    // 1b. Real free disk space check matching daemon takeover preflight.
     #[cfg(any(test, feature = "fault-injection"))]
-    if ctx.fault == FaultPoint::InsufficientDiskSpace && backup_needed {
+    if ctx.fault == FaultPoint::InsufficientDiskSpace {
         refused = true;
         findings.push(CheckFinding {
             level: "refuse".to_owned(),
@@ -331,8 +556,44 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
             message: "insufficient free disk space for pre-3.0.0 backup".to_owned(),
         });
     }
+    let required_bytes = crate::takeover::required_takeover_disk_bytes(ctx.app_dir);
+    match crate::takeover::available_disk_space(ctx.app_dir) {
+        Err(err) => {
+            refused = true;
+            findings.push(CheckFinding {
+                level: "refuse".to_owned(),
+                code: "insufficient_disk_space".to_owned(),
+                message: format!("cannot verify free disk space: {err}"),
+            });
+        }
+        Ok(avail) if avail < required_bytes => {
+            refused = true;
+            findings.push(CheckFinding {
+                level: "refuse".to_owned(),
+                code: "insufficient_disk_space".to_owned(),
+                message: format!(
+                    "insufficient free disk space ({avail} bytes available, {required_bytes} bytes required)"
+                ),
+            });
+        }
+        Ok(_) => {}
+    }
 
     // 2. Load config.json and check Desktop 1.x refusal (D5, matrix row 27).
+    // The same 1.x database locations takeover refuses (`takeover.rs` step 4a), with or
+    // without config.json.
+    if ctx.app_dir.join("desktop.db").exists()
+        || ctx.app_dir.join("data").join("desktop.db").exists()
+    {
+        refused = true;
+        findings.push(CheckFinding {
+            level: "refuse".to_owned(),
+            code: "desktop_1x_unsupported".to_owned(),
+            message:
+                "Desktop 1.x database (desktop.db) is unsupported; upgrade through Desktop 2.3 first"
+                    .to_owned(),
+        });
+    }
     match load_config(ctx.app_dir) {
         Err(err) => {
             refused = true;
@@ -371,14 +632,23 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
         }
     }
 
-    // 3. Tolerate corrupt native/state.json as empty (matching Go readRegistry(), Item 7).
+    // 3. Validate any existing `data/.client_id` before mutation.
+    if let Err(err) = ClientIdentity::validate_existing(ctx.app_dir) {
+        refused = true;
+        findings.push(CheckFinding {
+            level: "refuse".to_owned(),
+            code: "invalid_client_id".to_owned(),
+            message: err,
+        });
+    }
+
+    // 3b. Tolerate corrupt native/state.json as empty (matching Go readRegistry(), Item 7).
     let _ = load_native_registry_or_empty(ctx.app_dir);
 
     // 4. Inspect DB compatibility & ciphertext (without creating -wal/-shm sidecars in the live dir)
-    //    + native/state.json envEnc + keychain no-mint rule (C2, M3).
+    //    + full-scan key verification across SQLite and native/state.json (C2, M3, O4, R4-1).
     let db_path = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let mut sample_ciphertext: Option<String> = None;
-    let mut native_parse_corrupt = false;
+    let mut db_guard: Option<ReadOnlyDbGuard> = None;
     if db_path.exists() {
         match open_db_readonly_without_sidecars(&db_path) {
             Err(err) => {
@@ -390,7 +660,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 });
             }
             Ok(guard) => {
-                if let Err(err) = Store::validate_accounts_readonly(&guard.conn) {
+                if let Err(err) = Store::validate_accounts_readonly(guard.connection()) {
                     refused = true;
                     findings.push(CheckFinding {
                         level: "refuse".to_owned(),
@@ -398,38 +668,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                         message: format!("incompatible Desktop database: {err}"),
                     });
                 } else {
-                    match first_ciphertext_sample(Some(&guard.conn), ctx.app_dir) {
-                        Ok(v) => sample_ciphertext = v,
-                        Err(err) if err.starts_with("failed to parse native/state.json:") => {
-                            // Corrupt native/state.json JSON is tolerated ONLY if a valid master
-                            // key already exists (never permits minting).
-                            native_parse_corrupt = true;
-                        }
-                        Err(err) => {
-                            refused = true;
-                            findings.push(CheckFinding {
-                                level: "refuse".to_owned(),
-                                code: "database_query_failed".to_owned(),
-                                message: err,
-                            });
-                        }
-                    }
+                    db_guard = Some(guard);
                 }
-            }
-        }
-    } else {
-        match first_ciphertext_sample(None, ctx.app_dir) {
-            Ok(v) => sample_ciphertext = v,
-            Err(err) if err.starts_with("failed to parse native/state.json:") => {
-                native_parse_corrupt = true;
-            }
-            Err(err) => {
-                refused = true;
-                findings.push(CheckFinding {
-                    level: "refuse".to_owned(),
-                    code: "native_state_unreadable".to_owned(),
-                    message: err,
-                });
             }
         }
     }
@@ -446,24 +686,34 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     }
 
     if !refused
-        && let Err(err) = preflight_master_key(
+        && let Err(err) = preflight_master_key_full_scan(
             ctx.keychain,
             ctx.app_dir,
-            sample_ciphertext.is_some() || native_parse_corrupt,
-            sample_ciphertext.as_deref(),
+            db_guard.as_ref().map(ReadOnlyDbGuard::connection),
         )
     {
         refused = true;
-        let code = match err {
-            crate::keychain::MasterKeyError::KeychainLocked(_) => "keychain_unavailable_or_locked",
-            _ => "master_key_unreadable",
+        let (code, message) = match err {
+            VerifyKeyError::ScanFailed(msg) => (
+                if db_guard.is_some() {
+                    "database_query_failed"
+                } else {
+                    "native_state_unreadable"
+                },
+                msg,
+            ),
+            VerifyKeyError::Key(crate::keychain::MasterKeyError::KeychainLocked(msg)) => {
+                ("keychain_unavailable_or_locked", msg)
+            }
+            VerifyKeyError::Key(e) => ("master_key_unreadable", e.to_string()),
         };
         findings.push(CheckFinding {
             level: "refuse".to_owned(),
             code: code.to_owned(),
-            message: err.to_string(),
+            message,
         });
     }
+    drop(db_guard);
 
     if !ClientIdentity::file_path(ctx.app_dir).exists() {
         planned_steps.push("initialize persisted UUID data/.client_id".to_owned());
@@ -486,107 +736,89 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     }
 }
 
-/// Execute the Desktop data migration under `.migrate.lock` (preflight, fail-closed
-/// `backups/pre-3.0.0/` verification, schema tx, keychain + no-mint, config carry-over,
-/// native/state.json preservation, UUID `.client_id`).
-///
-/// Full takeover orchestration (process stop + registration rewrite) lives in `crate::takeover::run`.
-pub fn run_upgrade(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String> {
-    // Preflight before creating any files or directories if refused.
-    let preflight = run_preflight(ctx);
-    if preflight.exit_code == 1 {
-        let msgs: Vec<&str> = preflight
-            .findings
-            .iter()
-            .filter(|f| f.level == "refuse")
-            .map(|f| f.message.as_str())
-            .collect();
-        return Err(msgs.join("; "));
-    }
-
-    fs::create_dir_all(ctx.app_dir).map_err(|e| {
-        format!(
-            "failed to create app directory {}: {e}",
-            ctx.app_dir.display()
-        )
-    })?;
-
-    // Exclusive `.migrate.lock`.
-    let lock_path = ctx.app_dir.join(MIGRATE_LOCK_FILE);
-    let lock_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(|e| format!("failed to open .migrate.lock: {e}"))?;
-    lock_file
-        .lock()
-        .map_err(|e| format!("failed to acquire exclusive .migrate.lock: {e}"))?;
-
-    let result = run_upgrade_locked(ctx);
-    let _ = lock_file.unlock();
-    result
+/// Parameters for the single migration routine used exclusively by `takeover::run`.
+pub(crate) struct MigrationParams<'a> {
+    pub app_dir: &'a Path,
+    pub env: &'a BTreeMap<String, String>,
+    pub keychain: &'a dyn KeychainBackend,
+    pub legacy_hostname: Option<&'a str>,
+    #[cfg(any(test, feature = "fault-injection"))]
+    pub fault: FaultPoint,
 }
 
-fn run_upgrade_locked(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String> {
-    let mut steps_applied = Vec::new();
+/// Result of the single migration routine used exclusively by `takeover::run`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MigrationOutput {
+    pub client_id: ClientIdentity,
+    pub undecryptable_rows: usize,
+}
 
-    // Track whether a 2.x DB or config already existed BEFORE opening/writing (M4).
-    // Once `data/.client_id` exists, the install is already 3.0/4.0 (e.g. a retry after
-    // a fresh install or an already-migrated install) and does not require a pre-3.0.0 backup.
-    let data_dir = ctx.app_dir.join("data");
-    let db_existed = data_dir.join(DATABASE_NAME).exists();
-    let (mut cfg, cfg_existed) = load_config(ctx.app_dir)?;
-    let client_id_existed = ClientIdentity::file_path(ctx.app_dir).exists();
+/// Single migration routine called under `.takeover.lock` exclusively by `takeover::run`.
+pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<MigrationOutput, String> {
+    // 1. Validate existing `data/.client_id` UNDER the lock before any mutation.
+    let existing_client_id = ClientIdentity::validate_existing(params.app_dir)?;
+    let client_id_existed = existing_client_id.is_some();
+
+    let data_dir = params.app_dir.join("data");
+    let db_path = data_dir.join(DATABASE_NAME);
+    let db_existed = db_path.exists();
+    let (mut cfg, cfg_existed) = load_config(params.app_dir)?;
     let is_legacy = (cfg_existed || db_existed) && !client_id_existed;
 
-    // Step 4: Fail-closed pre-3.0.0 backup verification (M1; backup creation lives in c2).
-    // Require `BackupState::Complete` before mutating an existing legacy install;
-    // fresh installs (neither config.json nor DB) do not require a backup of nonexistent data.
-    match inspect_pre_300_backup(ctx.app_dir) {
-        BackupState::Complete => {}
-        BackupState::CorruptManifest(msg) => return Err(msg),
-        BackupState::Absent | BackupState::IncompleteNoManifest if is_legacy => {
-            return Err(
-                "complete backups/pre-3.0.0/ with manifest.json is required before upgrading an existing install"
-                    .to_owned(),
-            );
-        }
-        BackupState::Absent | BackupState::IncompleteNoManifest => {}
+    // 2. Validate/resolve the master key BEFORE mutating config.json or the database
+    //    so a locked/missing/wrong key never leaves partially applied state.
+    #[cfg(any(test, feature = "fault-injection"))]
+    if params.fault == FaultPoint::DuringKeyRead {
+        return Err("fault injected during key reading".to_owned());
+    }
+    let pre_db_guard = if db_existed {
+        Some(
+            open_db_readonly_without_sidecars(&db_path)
+                .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?,
+        )
+    } else {
+        None
+    };
+    let (_resolved_key, scan_stats) = resolve_master_key_verified_with_stats(
+        params.keychain,
+        params.app_dir,
+        pre_db_guard.as_ref().map(ReadOnlyDbGuard::connection),
+        true,
+    )
+    .map_err(|err| match err {
+        VerifyKeyError::ScanFailed(e) => e,
+        VerifyKeyError::Key(e) => e.to_string(),
+    })?;
+    let undecryptable_rows = scan_stats.undecryptable;
+    drop(pre_db_guard);
+    if undecryptable_rows > 0 {
+        eprintln!(
+            "CashPilotClub Desktop warning: {undecryptable_rows} encrypted row(s) could not be decrypted with the active master key and were preserved verbatim"
+        );
     }
 
-    // For a fresh install, resolve/mint the master key and initialize the fresh (merged=true)
-    // ClientIdentity BEFORE creating config.json or the database so a transient keychain error
-    // cannot leave newly created files behind that would cause a retry to misclassify as legacy.
+    // 3. For a fresh install, initialize `data/.client_id` (merged=true) before creating
+    //    config.json or the database so a transient error cannot leave newly created files
+    //    behind that would cause a retry to misclassify as legacy.
     let mut fresh_client_id: Option<ClientIdentity> = None;
     if !is_legacy && !client_id_existed {
-        let _resolved_key =
-            resolve_master_key_with_sample(ctx.keychain, ctx.app_dir, false, None, true)
-                .map_err(|e| e.to_string())?;
-        let id = ClientIdentity::load_or_init(ctx.app_dir, None)?;
-        if !client_id_existed {
-            steps_applied.push("identity:uuid-client-id".to_owned());
-        }
-        fresh_client_id = Some(id);
+        fresh_client_id = Some(ClientIdentity::load_or_init(params.app_dir, None)?);
     }
 
-    // Step 5a: `config.json` carry-over (6 env vars when absent, no marker).
-    let carry_over_events = carry_over_env_into_config(&mut cfg, ctx.env);
+    // 4. Write `config.json` atomically if changed or absent.
+    let carry_over_events = carry_over_env_into_config(&mut cfg, params.env);
     let had_dead_fields = !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update;
     if !carry_over_events.is_empty() || had_dead_fields || !cfg_existed {
-        save_config(ctx.app_dir, &cfg)?;
-        if !carry_over_events.is_empty() {
-            steps_applied.push("config:env-carry-over".to_owned());
-        }
-        if had_dead_fields {
-            steps_applied.push("config:drop-dead-fields".to_owned());
-        }
+        save_config(params.app_dir, &cfg)?;
+    }
+    #[cfg(any(test, feature = "fault-injection"))]
+    if params.fault == FaultPoint::AfterConfigWrite {
+        return Err("fault injected after config.json rename".to_owned());
     }
 
-    // Step 5b: Schema open/upgrade via `store-desktop` (accepts 2.3.0 baseline & 968759f1 accounts),
-    // with `DuringSchemaStep` fault INSIDE the real schema migration transaction before commit (M8).
+    // 5. Schema open/upgrade via `store-desktop` (atomic transaction).
     #[cfg(any(test, feature = "fault-injection"))]
-    let store = if ctx.fault == FaultPoint::DuringSchemaStep {
+    let store = if params.fault == FaultPoint::DuringSchemaStep {
         Store::open_with_accounts_before_commit(&data_dir, |_tx| {
             Err(cashpilot_store_desktop::Error::Unsupported(
                 "fault injected inside schema transaction".to_owned(),
@@ -600,150 +832,243 @@ fn run_upgrade_locked(ctx: &UpgradeContext<'_>) -> Result<UpgradeOutcome, String
     #[cfg(not(any(test, feature = "fault-injection")))]
     let store = Store::open_with_accounts(&data_dir)
         .map_err(|e| format!("failed to open Desktop database: {e}"))?;
-
-    // Step 5c: Master key resolution with no-mint rule & AES-GCM authentication across ALL encrypted columns + native/state.json (C2, M3, M8).
-    let (sample_ciphertext, native_parse_corrupt) =
-        match first_ciphertext_sample(Some(store.connection()), ctx.app_dir) {
-            Ok(sample) => (sample, false),
-            Err(err) if err.starts_with("failed to parse native/state.json:") => (None, true),
-            Err(err) => return Err(err),
-        };
     drop(store);
-    if is_legacy || client_id_existed {
-        let _resolved_key = resolve_master_key_with_sample(
-            ctx.keychain,
-            ctx.app_dir,
-            sample_ciphertext.is_some() || native_parse_corrupt,
-            sample_ciphertext.as_deref(),
-            true,
-        )
-        .map_err(|e| e.to_string())?;
+
+    #[cfg(any(test, feature = "fault-injection"))]
+    if params.fault == FaultPoint::AfterDbCommit {
+        return Err("fault injected after DB commit, before client_id persistence".to_owned());
     }
 
-    // Step 5d: Preserve native/state.json plaintext (M2 lead decision: no envEnc; corrupt treated as empty).
-    let _ = load_native_registry_or_empty(ctx.app_dir);
+    // 6. Preserve `native/state.json` plaintext (corrupt treated as empty).
+    let _ = load_native_registry_or_empty(params.app_dir);
 
-    // Step 5e: Initialize persisted UUID `data/.client_id` using `is_legacy` (M4).
+    // 7. Initialize persisted UUID `data/.client_id` (idempotent).
     let client_id = if let Some(id) = fresh_client_id {
         id
-    } else {
-        let legacy_host = Some(
-            ctx.legacy_hostname
-                .map(str::to_owned)
-                .unwrap_or_else(device_hostname),
-        );
-        let id = ClientIdentity::load_or_init(ctx.app_dir, legacy_host.as_deref())?;
-        if !client_id_existed {
-            steps_applied.push("identity:uuid-client-id".to_owned());
-        }
+    } else if let Some(id) = existing_client_id {
         id
+    } else {
+        let legacy_host = if cfg_existed || db_existed {
+            Some(
+                params
+                    .legacy_hostname
+                    .map(str::to_owned)
+                    .unwrap_or_else(device_hostname),
+            )
+        } else {
+            None
+        };
+        ClientIdentity::load_or_init(params.app_dir, legacy_host.as_deref())?
     };
 
-    // Step 5f: Record newly applied steps (and any pending steps from an earlier failed log write)
-    // in `migrations.json`. Preserve pending steps on disk until `migrations.json` succeeds.
-    let pending_path = ctx.app_dir.join(MIGRATIONS_PENDING_FILE);
-    let mut to_record = load_pending_migrations(&pending_path)?;
-    for step in &steps_applied {
-        if !to_record.contains(step) {
-            to_record.push(step.clone());
-        }
-    }
-    if !to_record.is_empty() {
-        let pending_bytes = serde_json::to_vec(&to_record)
-            .map_err(|e| format!("failed to serialize pending migrations: {e}"))?;
-        write_private_atomic(&pending_path, &pending_bytes)
-            .map_err(|e| format!("failed to write pending migrations: {e}"))?;
-        record_migrations(ctx.app_dir, &to_record)?;
-        let _ = fs::remove_file(&pending_path);
-    }
-
-    Ok(UpgradeOutcome {
-        stopped_legacy_helper: false,
-        reregistered_helper: false,
-        carry_over_events,
+    Ok(MigrationOutput {
         client_id,
-        steps_applied,
+        undecryptable_rows,
     })
 }
 
-struct ReadOnlyDbGuard {
-    conn: Connection,
-    _temp_dir: Option<PathBuf>,
+pub(crate) struct ReadOnlyDbGuard {
+    conn: Option<Connection>,
+    temp_dir: Option<PathBuf>,
+}
+
+impl ReadOnlyDbGuard {
+    pub(crate) fn connection(&self) -> &Connection {
+        self.conn
+            .as_ref()
+            .expect("SQLite connection is open until ReadOnlyDbGuard is dropped")
+    }
 }
 
 impl Drop for ReadOnlyDbGuard {
     fn drop(&mut self) {
-        if let Some(dir) = self._temp_dir.take() {
+        // Close SQLite before deleting staging files (prevents Windows sharing violations).
+        let _ = self.conn.take();
+        if let Some(dir) = self.temp_dir.take() {
             let _ = fs::remove_dir_all(dir);
         }
     }
 }
 
 /// Open `db_path` read-only without creating `-wal` or `-shm` sidecar files in the live
-/// database directory. When no `-wal` file is present, uses SQLite's `immutable=1` URI
-/// (with `%`, `?`, `#` encoded). When a `-wal` file exists, copies the DB and its sidecars
-/// to an isolated temporary directory so committed WAL frames are read without touching
-/// the live directory.
-fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, String> {
+/// database directory. The check always reads ONE consistent snapshot staged in a new
+/// owner-only directory, so a WAL that appears after the check cannot hide a commit:
+///
+/// 1. While a connection holds the WAL open (its `-shm` exists), SQLite itself takes the
+///    snapshot: the live file is opened `mode=ro&readonly_shm=1`, which can neither create
+///    nor write any file in the live directory, and `VACUUM INTO` copies one read
+///    transaction into the staging directory. A checkpoint cannot split it.
+/// 2. Otherwise no connection has the WAL open, so the database (and its WAL, if any) is
+///    copied, and the copy is accepted only if neither changed, the WAL neither appeared
+///    nor vanished, and no `-shm` or hot `-journal` appeared across the whole copy;
+///    otherwise the snapshot is retried. Each attempt looks at the WAL afresh.
+pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOnlyDbGuard, String> {
+    const SNAPSHOT_ATTEMPTS: usize = 4;
     let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
-    if !wal_path.exists() {
-        let uri = format!(
-            "file:{}?mode=ro&immutable=1",
-            db_path
-                .to_string_lossy()
-                .replace('%', "%25")
-                .replace('?', "%3f")
-                .replace('#', "%23")
-        );
-        let conn = Connection::open_with_flags(
-            &uri,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-        )
-        .map_err(|e| e.to_string())?;
-        return Ok(ReadOnlyDbGuard {
-            conn,
-            _temp_dir: None,
-        });
-    }
-
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let stage_dir =
-        std::env::temp_dir().join(format!("cashpilot-preflight-{}-{seq}", std::process::id()));
-    fs::create_dir_all(&stage_dir).map_err(|e| format!("failed to create staging dir: {e}"))?;
-    let staged_db = stage_dir.join(DATABASE_NAME);
-    if let Err(e) = fs::copy(db_path, &staged_db) {
-        let _ = fs::remove_dir_all(&stage_dir);
-        return Err(format!("failed to stage database for read-only check: {e}"));
-    }
-    let staged_wal = stage_dir.join(format!("{DATABASE_NAME}-wal"));
-    if let Err(e) = fs::copy(&wal_path, &staged_wal) {
-        let _ = fs::remove_dir_all(&stage_dir);
-        return Err(format!("failed to stage WAL for read-only check: {e}"));
-    }
     let shm_path = db_path.with_file_name(format!("{DATABASE_NAME}-shm"));
-    if shm_path.exists() {
-        let _ = fs::copy(&shm_path, stage_dir.join(format!("{DATABASE_NAME}-shm")));
-    }
-    let conn = match Connection::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_ONLY) {
-        Ok(c) => c,
-        Err(e) => {
-            let _ = fs::remove_dir_all(&stage_dir);
-            return Err(e.to_string());
+    let journal_path = db_path.with_file_name(format!("{DATABASE_NAME}-journal"));
+    let mut last_err = String::new();
+    for _ in 0..SNAPSHOT_ATTEMPTS {
+        let stage_dir = create_private_staging_dir()?;
+        let mut guard = ReadOnlyDbGuard {
+            conn: None,
+            temp_dir: Some(stage_dir.clone()),
+        };
+        let staged_db = stage_dir.join(DATABASE_NAME);
+        let wal_present = wal_path.exists();
+        // Without `-shm` no connection has the database open, so copy the files and
+        // prove nothing changed. Opening through SQLite here is not safe: Windows
+        // SQLite creates the missing `-shm` in the live directory even read-only.
+        let staged = if wal_present && shm_path.exists() {
+            snapshot_via_sqlite(db_path, &staged_db)
+        } else {
+            copy_quiescent_snapshot(
+                db_path,
+                &wal_path,
+                wal_present,
+                &shm_path,
+                &journal_path,
+                &stage_dir,
+            )
+        };
+        match staged {
+            Ok(()) => {
+                let conn =
+                    Connection::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                        .map_err(|e| e.to_string())?;
+                guard.conn = Some(conn);
+                return Ok(guard);
+            }
+            Err(e) => last_err = e,
         }
-    };
-    Ok(ReadOnlyDbGuard {
-        conn,
-        _temp_dir: Some(stage_dir),
-    })
+        drop(guard);
+    }
+    Err(format!(
+        "could not take a consistent read-only snapshot of the database: {last_err}"
+    ))
 }
 
-fn sha256_file(path: &Path) -> Result<String, String> {
-    let mut file =
-        fs::File::open(path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+fn sqlite_uri(path: &Path, params: &str) -> String {
+    format!(
+        "file:{}?{params}",
+        path.to_string_lossy()
+            .replace('%', "%25")
+            .replace('?', "%3f")
+            .replace('#', "%23")
+    )
+}
+
+/// Snapshot the live WAL database through SQLite in one read transaction.
+fn snapshot_via_sqlite(db_path: &Path, staged_db: &Path) -> Result<(), String> {
+    let live = Connection::open_with_flags(
+        sqlite_uri(db_path, "mode=ro&readonly_shm=1"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )
+    .map_err(|e| format!("cannot read the live database without writing: {e}"))?;
+    let target = staged_db
+        .to_str()
+        .ok_or_else(|| "staging path is not valid UTF-8".to_owned())?;
+    live.execute("VACUUM INTO ?1", [target])
+        .map_err(|e| format!("cannot snapshot the live database: {e}"))?;
+    Ok(())
+}
+
+/// Length and modification time of a file, used to prove a copy saw no writer. An
+/// unreadable modification time is an error, never a wildcard that always matches.
+fn file_stamp(path: &Path) -> Result<(u64, std::time::SystemTime), String> {
+    let meta = fs::metadata(path).map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+    let modified = meta.modified().map_err(|e| {
+        format!(
+            "cannot read the modification time of {}: {e}",
+            path.display()
+        )
+    })?;
+    Ok((meta.len(), modified))
+}
+
+/// Copy the database, and its WAL when present, while no connection holds them open,
+/// and accept the copy only if nothing changed while copying.
+fn copy_quiescent_snapshot(
+    db_path: &Path,
+    wal_path: &Path,
+    wal_present: bool,
+    shm_path: &Path,
+    journal_path: &Path,
+    stage_dir: &Path,
+) -> Result<(), String> {
+    let wal_stamp = |present: bool| -> Result<_, String> {
+        if present {
+            file_stamp(wal_path).map(Some)
+        } else {
+            Ok(None)
+        }
+    };
+    if journal_path.exists() {
+        return Err("a write transaction is in progress (hot journal)".to_owned());
+    }
+    let before = (file_stamp(db_path)?, wal_stamp(wal_present)?);
+    fs::copy(db_path, stage_dir.join(DATABASE_NAME))
+        .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
+    #[cfg(test)]
+    tests::run_between_copies_hook();
+    if wal_present {
+        fs::copy(wal_path, stage_dir.join(format!("{DATABASE_NAME}-wal")))
+            .map_err(|e| format!("failed to stage WAL for read-only check: {e}"))?;
+    }
+    if wal_path.exists() != wal_present || shm_path.exists() || journal_path.exists() {
+        return Err("the database changed while it was being copied".to_owned());
+    }
+    let after = (file_stamp(db_path)?, wal_stamp(wal_present)?);
+    if before != after {
+        return Err("the database changed while it was being copied".to_owned());
+    }
+    Ok(())
+}
+
+/// Create a new staging directory that only the current user can enter. The name
+/// is random and creation fails on an existing path, so a directory planted in the
+/// shared temp root is never reused.
+fn create_private_staging_dir() -> Result<PathBuf, String> {
+    let root = std::env::temp_dir();
+    for _ in 0..16 {
+        let mut rand = [0u8; 8];
+        getrandom::fill(&mut rand)
+            .map_err(|e| format!("failed to create staging dir name: {e}"))?;
+        let suffix: String = rand.iter().map(|b| format!("{b:02x}")).collect();
+        let dir = root.join(format!(
+            "cashpilot-preflight-{}-{suffix}",
+            std::process::id()
+        ));
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&dir) {
+            Ok(()) => {
+                #[cfg(unix)]
+                {
+                    // The mode passed to mkdir is masked by the umask; pin it.
+                    use std::os::unix::fs::PermissionsExt;
+                    if let Err(e) = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)) {
+                        let _ = fs::remove_dir(&dir);
+                        return Err(format!("failed to secure staging dir: {e}"));
+                    }
+                }
+                return Ok(dir);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("failed to create staging dir: {e}")),
+        }
+    }
+    Err("failed to create a unique staging dir".to_owned())
+}
+
+fn sha256_reader<R: std::io::Read>(reader: &mut R, path: &Path) -> Result<String, String> {
     let mut hasher = Sha256::new();
-    std::io::copy(&mut file, &mut hasher)
+    std::io::copy(reader, &mut hasher)
         .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(64);
@@ -753,26 +1078,426 @@ fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(hex)
 }
 
-fn load_pending_migrations(path: &Path) -> Result<Vec<String>, String> {
-    match fs::read_to_string(path) {
-        Ok(raw) => serde_json::from_str(&raw)
-            .map_err(|e| format!("failed to parse pending migrations log: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(format!("failed to read pending migrations log: {e}")),
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ENV_PROXIED_ONLY;
 
-fn record_migrations(app_dir: &Path, applied: &[String]) -> Result<(), String> {
-    let path: PathBuf = app_dir.join(MIGRATIONS_LOG_FILE);
-    let mut existing: Vec<String> = match fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str(&raw).map_err(|e| {
-            format!("failed to parse existing migrations.json (preserving original file): {e}")
-        })?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(format!("failed to read migrations.json: {e}")),
-    };
-    existing.extend(applied.iter().cloned());
-    let bytes = serde_json::to_vec_pretty(&existing)
-        .map_err(|e| format!("failed to serialize migrations.json: {e}"))?;
-    write_private_atomic(&path, &bytes).map_err(|e| format!("failed to write migrations.json: {e}"))
+    thread_local! {
+        static BETWEEN_COPIES: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Called by the copy path between copying the database and its WAL.
+    pub(super) fn run_between_copies_hook() {
+        BETWEEN_COPIES.with(|h| {
+            if let Some(f) = h.borrow_mut().as_mut() {
+                f();
+            }
+        });
+    }
+
+    fn set_between_copies_hook(f: Option<Box<dyn FnMut()>>) {
+        BETWEEN_COPIES.with(|h| *h.borrow_mut() = f);
+    }
+
+    fn wal_db_with_rows(dir: &Path, rows: usize) -> Connection {
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let w = Connection::open(data.join(DATABASE_NAME)).unwrap();
+        w.pragma_update(None, "journal_mode", "WAL").unwrap();
+        w.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+        w.execute_batch("CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);")
+            .unwrap();
+        for i in 0..rows {
+            w.execute(
+                "INSERT INTO credentials VALUES ('svc', ?1, 'ciphertext')",
+                [i.to_string()],
+            )
+            .unwrap();
+        }
+        w
+    }
+
+    fn staged_count(guard: &ReadOnlyDbGuard) -> i64 {
+        guard
+            .connection()
+            .query_row("SELECT count(*) FROM credentials", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// CodeRabbit #1446 4949085602: a checkpoint between copying the main file and
+    /// the WAL moved committed rows into the main file and truncated the WAL, so the
+    /// staged copy lost them. With a live writer the snapshot is one SQLite read.
+    #[test]
+    fn r7_wal_snapshot_survives_a_checkpoint_during_staging() {
+        let tmp = TempDir::new().unwrap();
+        let writer = std::rc::Rc::new(wal_db_with_rows(tmp.path(), 2));
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        assert!(
+            db_path
+                .with_file_name(format!("{DATABASE_NAME}-shm"))
+                .exists()
+        );
+
+        let w = std::rc::Rc::clone(&writer);
+        set_between_copies_hook(Some(Box::new(move || {
+            w.execute(
+                "INSERT INTO credentials VALUES ('svc', 'late', 'ciphertext')",
+                [],
+            )
+            .unwrap();
+            w.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .unwrap();
+        })));
+        let guard = open_db_readonly_without_sidecars(&db_path);
+        set_between_copies_hook(None);
+        let guard = guard.expect("snapshot");
+        let count = staged_count(&guard);
+        assert!(
+            count >= 2,
+            "the snapshot must contain every committed row (got {count})"
+        );
+        let live: Vec<_> = fs::read_dir(tmp.path().join("data"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            live.iter().all(|n| n.starts_with(DATABASE_NAME)),
+            "nothing new in the live directory: {live:?}"
+        );
+    }
+
+    /// With no `-shm` (no open connection), the copy path stages the WAL and proves
+    /// the copy saw no writer: a change during the copy is retried, and nothing is
+    /// created in the live directory. Windows CI caught SQLite creating `-shm` here.
+    #[test]
+    fn r7_wal_snapshot_copy_path_retries_on_change_and_creates_no_sidecar() {
+        let src = TempDir::new().unwrap();
+        let writer = wal_db_with_rows(src.path(), 50);
+        let crash = TempDir::new().unwrap();
+        let data = crash.path().join("data");
+        fs::create_dir_all(&data).unwrap();
+        let db_path = data.join(DATABASE_NAME);
+        fs::copy(src.path().join("data").join(DATABASE_NAME), &db_path).unwrap();
+        let wal = data.join(format!("{DATABASE_NAME}-wal"));
+        fs::copy(
+            src.path().join("data").join(format!("{DATABASE_NAME}-wal")),
+            &wal,
+        )
+        .unwrap();
+        drop(writer);
+        let shm = data.join(format!("{DATABASE_NAME}-shm"));
+        assert!(!shm.exists());
+
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        let c = std::rc::Rc::clone(&calls);
+        let wal_hook = wal.clone();
+        set_between_copies_hook(Some(Box::new(move || {
+            c.set(c.get() + 1);
+            if c.get() == 1 {
+                // A writer touched the WAL mid-copy: this attempt must be discarded.
+                let mut bytes = fs::read(&wal_hook).unwrap();
+                bytes.extend_from_slice(&[0u8; 8]);
+                fs::write(&wal_hook, bytes).unwrap();
+            }
+        })));
+        let guard = open_db_readonly_without_sidecars(&db_path);
+        set_between_copies_hook(None);
+        let guard = guard.expect("snapshot after retry");
+        assert_eq!(staged_count(&guard), 50);
+        assert!(calls.get() >= 2, "the changed copy must be retried");
+        assert!(
+            !shm.exists(),
+            "no -shm may be created in the live directory"
+        );
+    }
+
+    /// The copy path accepts a copy only if the database and WAL did not change
+    /// while they were copied.
+    #[test]
+    fn r7_quiescent_copy_rejects_a_wal_changed_mid_copy() {
+        let src = TempDir::new().unwrap();
+        let writer = wal_db_with_rows(src.path(), 5);
+        let live = TempDir::new().unwrap();
+        let db_path = live.path().join(DATABASE_NAME);
+        let wal = live.path().join(format!("{DATABASE_NAME}-wal"));
+        let shm = live.path().join(format!("{DATABASE_NAME}-shm"));
+        fs::copy(src.path().join("data").join(DATABASE_NAME), &db_path).unwrap();
+        fs::copy(
+            src.path().join("data").join(format!("{DATABASE_NAME}-wal")),
+            &wal,
+        )
+        .unwrap();
+        drop(writer);
+
+        let journal = live.path().join(format!("{DATABASE_NAME}-journal"));
+        let quiet = TempDir::new().unwrap();
+        copy_quiescent_snapshot(&db_path, &wal, true, &shm, &journal, quiet.path())
+            .expect("unchanged copy");
+
+        let wal_hook = wal.clone();
+        set_between_copies_hook(Some(Box::new(move || {
+            let mut bytes = fs::read(&wal_hook).unwrap();
+            bytes.extend_from_slice(&[0u8; 8]);
+            fs::write(&wal_hook, bytes).unwrap();
+        })));
+        let changed = TempDir::new().unwrap();
+        let res = copy_quiescent_snapshot(&db_path, &wal, true, &shm, &journal, changed.path());
+        set_between_copies_hook(None);
+        assert!(res.is_err(), "a WAL changed mid-copy must be rejected");
+    }
+
+    /// CodeRabbit #1434 upgrade.rs:839: a database with no WAL is staged too, and a WAL
+    /// that appears while it is copied is not missed: the attempt is discarded and the
+    /// next one reads the new commit.
+    #[test]
+    fn r8_a_wal_that_appears_during_the_check_is_not_missed() {
+        let tmp = TempDir::new().unwrap();
+        drop(wal_db_with_rows(tmp.path(), 3));
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let wal = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
+        assert!(!wal.exists(), "closing the last connection removes the WAL");
+
+        let late: std::rc::Rc<std::cell::RefCell<Option<Connection>>> = Default::default();
+        let keep = std::rc::Rc::clone(&late);
+        let live = db_path.clone();
+        set_between_copies_hook(Some(Box::new(move || {
+            if keep.borrow().is_some() {
+                return;
+            }
+            let w = Connection::open(&live).unwrap();
+            w.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+            w.execute(
+                "INSERT INTO credentials VALUES ('svc', 'late', 'ciphertext')",
+                [],
+            )
+            .unwrap();
+            *keep.borrow_mut() = Some(w);
+        })));
+        let guard = open_db_readonly_without_sidecars(&db_path);
+        set_between_copies_hook(None);
+        let guard = guard.expect("snapshot");
+        assert_eq!(staged_count(&guard), 4, "the late commit must be read");
+        assert!(guard.temp_dir.is_some(), "a database without WAL is staged");
+    }
+
+    /// NF-2: a WAL that vanishes between attempts (a writer checkpointed and closed)
+    /// sends the next attempt down the no-WAL path instead of failing every attempt.
+    #[test]
+    fn r8_a_wal_that_vanishes_between_attempts_is_retried_without_it() {
+        let src = TempDir::new().unwrap();
+        let writer = wal_db_with_rows(src.path(), 7);
+        let live = TempDir::new().unwrap();
+        let data = live.path().join("data");
+        fs::create_dir_all(&data).unwrap();
+        let db_path = data.join(DATABASE_NAME);
+        let wal = data.join(format!("{DATABASE_NAME}-wal"));
+        fs::copy(src.path().join("data").join(DATABASE_NAME), &db_path).unwrap();
+        fs::copy(
+            src.path().join("data").join(format!("{DATABASE_NAME}-wal")),
+            &wal,
+        )
+        .unwrap();
+        drop(writer);
+
+        let live_db = db_path.clone();
+        let fired = std::rc::Rc::new(std::cell::Cell::new(false));
+        let once = std::rc::Rc::clone(&fired);
+        set_between_copies_hook(Some(Box::new(move || {
+            if once.replace(true) {
+                return;
+            }
+            // A writer opens, reads, and closes: SQLite checkpoints and removes -wal/-shm.
+            let w = Connection::open(&live_db).unwrap();
+            w.query_row("SELECT count(*) FROM credentials", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap();
+            drop(w);
+        })));
+        let guard = open_db_readonly_without_sidecars(&db_path);
+        set_between_copies_hook(None);
+        let guard = guard.expect("snapshot after the WAL vanished");
+        assert!(!wal.exists());
+        assert_eq!(staged_count(&guard), 7);
+    }
+
+    /// NF-2: an unreadable modification time is an error, never a match.
+    #[test]
+    fn r8_file_stamp_of_a_missing_file_is_an_error() {
+        let tmp = TempDir::new().unwrap();
+        assert!(file_stamp(&tmp.path().join("absent")).is_err());
+    }
+
+    /// CodeRabbit #1446 4949103189: the staged database is readable only by its owner.
+    #[cfg(unix)]
+    #[test]
+    fn r7_wal_snapshot_staging_dir_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = TempDir::new().unwrap();
+        let _writer = wal_db_with_rows(tmp.path(), 1);
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let guard = open_db_readonly_without_sidecars(&db_path).expect("snapshot");
+        let dir = guard.temp_dir.clone().expect("a WAL snapshot is staged");
+        let mode = fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            mode,
+            0o700,
+            "staging dir {} has mode {mode:o}",
+            dir.display()
+        );
+        drop(guard);
+        assert!(!dir.exists(), "the staging dir is removed with the guard");
+    }
+    use crate::crypto::{EncryptedColumn, MasterKey, encrypt_column_value};
+    use crate::keychain::{ACCOUNT_MASTER_KEY, KEYRING_SERVICE, KeychainError, Secret};
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use tempfile::TempDir;
+
+    struct UnitKeychain(Mutex<HashMap<(String, String), String>>);
+
+    impl KeychainBackend for UnitKeychain {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            self.0
+                .lock()
+                .unwrap()
+                .get(&(service.to_owned(), account.to_owned()))
+                .cloned()
+                .map(Secret::new)
+                .ok_or(KeychainError::NotFound)
+        }
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            self.0.lock().unwrap().insert(
+                (service.to_owned(), account.to_owned()),
+                value.expose().to_owned(),
+            );
+            Ok(())
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            self.0
+                .lock()
+                .unwrap()
+                .remove(&(service.to_owned(), account.to_owned()));
+            Ok(())
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    /// CodeRabbit #1446 4949103176: a data folder holding only `native/state.json`
+    /// with an `envEnc` value passed preflight with its key; the key then vanished
+    /// before the locked phase. The locked phase samples native state itself and must
+    /// refuse to mint a replacement key, leaving nothing behind.
+    #[test]
+    fn r7_locked_phase_refuses_mint_when_only_native_ciphertext_exists() {
+        let tmp = TempDir::new().unwrap();
+        let app_dir = tmp.path().join("CashPilot");
+        fs::create_dir_all(app_dir.join("native")).unwrap();
+        let key = MasterKey::generate().unwrap();
+        let ct = key.encrypt(b"[\"SECRET=unit\"]").unwrap();
+        let state = serde_json::json!({
+            "entries": {"earnapp": {"slug": "earnapp", "pid": 0, "envEnc": ct, "desired": "stopped"}}
+        });
+        fs::write(
+            app_dir.join("native").join("state.json"),
+            serde_json::to_vec(&state).unwrap(),
+        )
+        .unwrap();
+
+        // The key is gone by the time the locked phase reads it.
+        let kc = UnitKeychain(Mutex::new(HashMap::new()));
+        let env = BTreeMap::new();
+        let res = run_migration_locked(MigrationParams {
+            app_dir: &app_dir,
+            env: &env,
+            keychain: &kc,
+            legacy_hostname: None,
+            fault: FaultPoint::None,
+        });
+        assert!(
+            res.is_err(),
+            "native ciphertext without its key must refuse: {res:?}"
+        );
+        assert!(kc.0.lock().unwrap().is_empty(), "no key may be minted");
+        assert!(!app_dir.join(".credential_key").exists(), "no fallback key");
+        assert!(!app_dir.join("config.json").exists(), "no config written");
+        assert!(
+            !app_dir.join("data").join(DATABASE_NAME).exists(),
+            "no database"
+        );
+    }
+
+    #[test]
+    fn r4_f7_run_migration_locked_refuses_wrong_key_before_mutating_files() {
+        let tmp = TempDir::new().unwrap();
+        let app_dir = tmp.path().join("CashPilot");
+        let data_dir = app_dir.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+        let cfg_path = app_dir.join("config.json");
+        fs::write(
+            &cfg_path,
+            r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#,
+        )
+        .unwrap();
+
+        let data_key = MasterKey::generate().unwrap();
+        let wrong_key = MasterKey::generate().unwrap();
+        let ct = encrypt_column_value(
+            &data_key,
+            EncryptedColumn::CredentialsValue,
+            format!("unit-secret-{}", std::process::id()).as_bytes(),
+        )
+        .unwrap();
+        let store = Store::open(&data_dir).unwrap();
+        store
+            .connection()
+            .execute(
+                "INSERT INTO credentials (slug, value, updated_at) VALUES ('svc', ?1, '2026-01-01')",
+                [&ct],
+            )
+            .unwrap();
+        drop(store);
+
+        let cfg_before = fs::read(&cfg_path).unwrap();
+        let db_before = fs::read(data_dir.join(DATABASE_NAME)).unwrap();
+
+        let mut map = HashMap::new();
+        map.insert(
+            (KEYRING_SERVICE.to_owned(), ACCOUNT_MASTER_KEY.to_owned()),
+            wrong_key.to_base64(),
+        );
+        let kc = UnitKeychain(Mutex::new(map));
+        let mut env = BTreeMap::new();
+        env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+
+        // Call run_migration_locked directly, bypassing takeover preflight 4d.
+        let res = run_migration_locked(MigrationParams {
+            app_dir: &app_dir,
+            env: &env,
+            keychain: &kc,
+            legacy_hostname: None,
+            fault: FaultPoint::None,
+        });
+        assert!(
+            res.is_err(),
+            "run_migration_locked must refuse a wrong master key on its own: {res:?}"
+        );
+        assert_eq!(
+            fs::read(&cfg_path).unwrap(),
+            cfg_before,
+            "config.json must remain untouched when migration key check fails"
+        );
+        assert_eq!(
+            fs::read(data_dir.join(DATABASE_NAME)).unwrap(),
+            db_before,
+            "database must remain untouched when migration key check fails"
+        );
+        assert!(
+            !ClientIdentity::file_path(&app_dir).exists(),
+            "data/.client_id must not be created when migration key check fails"
+        );
+    }
 }
