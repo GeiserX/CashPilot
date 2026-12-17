@@ -251,11 +251,22 @@ async fn set_language(
 ) -> Result<LanguageState, String> {
     let app = Arc::clone(&app_state.0);
     let worker = Arc::clone(&app);
-    let state = tauri::async_runtime::spawn_blocking(move || worker.set_language(&code, &webview))
-        .await
-        .map_err(|e| format!("set language task failed: {e}"))??;
-    relabel_tray(&handle, app);
-    Ok(state)
+    match tauri::async_runtime::spawn_blocking(move || {
+        worker.set_language_report_published(&code, &webview)
+    })
+    .await
+    .map_err(|e| format!("set language task failed: {e}"))?
+    {
+        Ok(state) => {
+            relabel_tray(&handle, app);
+            Ok(state)
+        }
+        Err((true, err)) => {
+            relabel_tray(&handle, app);
+            Err(err)
+        }
+        Err((false, err)) => Err(err),
+    }
 }
 
 #[tauri::command]

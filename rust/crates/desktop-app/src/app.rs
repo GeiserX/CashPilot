@@ -806,15 +806,29 @@ impl DesktopApp {
 
     /// L09: Validate, persist, and immediately apply a language preference.
     pub fn set_language(&self, code: &str, webview: &[String]) -> Result<LanguageState, String> {
+        self.set_language_report_published(code, webview)
+            .map_err(|(_, err)| err)
+    }
+
+    /// Like [`Self::set_language`], but on error returns `(published, err)` where
+    /// `published == true` means the new locale was already written to `config.json` and
+    /// installed as the active locale before a post-rename durability step failed, so the
+    /// shell can still relabel the tray before propagating the durability error.
+    pub fn set_language_report_published(
+        &self,
+        code: &str,
+        webview: &[String],
+    ) -> Result<LanguageState, (bool, String)> {
         let (app_dir, active_locale) = {
-            let guard = self.lock_state()?;
-            let core = require_ready(&guard)?;
+            let guard = self.lock_state().map_err(|e| (false, e))?;
+            let core = require_ready(&guard).map_err(|e| (false, e))?;
             (core.app_dir.clone(), core.active_locale.clone())
         };
-        validate_language_code(&active_locale, code)?;
+        validate_language_code(&active_locale, code).map_err(|e| (false, e))?;
         // Install the new config while the config lock is still held, so two saves
         // reach memory in the same order they reached disk.
-        with_config_lock(&app_dir, || {
+        let mut published = false;
+        let res = with_config_lock(&app_dir, || {
             let _admitted = self.admit_commit()?;
             let (mut cfg, _) = load_config(&app_dir)?;
             cfg.language = code.to_owned();
@@ -822,6 +836,7 @@ impl DesktopApp {
             if let Err((false, err)) = write_res {
                 return Err(err);
             }
+            published = true;
             #[cfg(test)]
             tests::run_after_config_commit_hook();
             let mut guard = self.lock_state()?;
@@ -841,7 +856,8 @@ impl DesktopApp {
                 &active,
                 override_msgs,
             ))
-        })
+        });
+        res.map_err(|err| (published, err))
     }
 
     /// Install `cfg` as the live config. Callers hold the config lock, so installs
@@ -2430,6 +2446,7 @@ pub fn clear_pairing_credential(
                 Ok(()) => true,
                 Err(KeychainError::NotFound) => false,
                 Err(err) => {
+                    let _ = remove_fallback();
                     return Err(format!("failed to delete {account} keychain entry: {err}"));
                 }
             };
@@ -2451,16 +2468,25 @@ pub fn clear_pairing_credential(
             let _ = remove_fallback()?;
             Ok(PairingSlotClearStatus::NotOurs)
         }
-        SlotOwnership::Unknown => Err(format!(
-            "the {account} keychain entry cannot be read; cannot confirm retirement"
-        )),
-        SlotOwnership::BackendUnavailable => Err(format!(
-            "the {account} keychain backend is unavailable; cannot confirm retirement"
-        )),
-        SlotOwnership::OwnerUnknown => Err(format!(
-            "cannot verify ownership of the {account} keychain entry while this data folder's owner ID is unreadable ({})",
-            unreadable_owner_remediation(app_dir)
-        )),
+        SlotOwnership::Unknown => {
+            let _ = remove_fallback();
+            Err(format!(
+                "the {account} keychain entry cannot be read; cannot confirm retirement"
+            ))
+        }
+        SlotOwnership::BackendUnavailable => {
+            let _ = remove_fallback();
+            Err(format!(
+                "the {account} keychain backend is unavailable; cannot confirm retirement"
+            ))
+        }
+        SlotOwnership::OwnerUnknown => {
+            let _ = remove_fallback();
+            Err(format!(
+                "cannot verify ownership of the {account} keychain entry while this data folder's owner ID is unreadable ({})",
+                unreadable_owner_remediation(app_dir)
+            ))
+        }
     }
 }
 
@@ -2908,30 +2934,80 @@ fn publish_pairing_locked_with(
 
     // On Leave, durably record the owned previous slot before config.json/pairing.json
     // commits so a crash or failed post-commit keychain/fallback deletion is retried on
-    // the next startup or save until cleanup is acknowledged.
-    let mut owned_retire_record: Option<PendingOwnedRetire> = None;
+    // the next startup or save until cleanup is acknowledged. Never overwrite an unresolved
+    // prior owned-slot retirement obligation, and refuse to advance if the owner ID is
+    // unreadable while the previous shared entry is still present or unreadable.
+    let mut prev_owned_retires = read_owned_retire_markers(app_dir)?;
+    if !prev_owned_retires.is_empty() {
+        prev_owned_retires = recover_owned_retirement_with_lock(
+            &account_lock,
+            app_dir,
+            backend,
+            &prev_owned_retires,
+            &owner,
+            &[disk_rev],
+        );
+    }
+    let mut active_owned_retires = prev_owned_retires.clone();
     let mut owned_retire_written = false;
     if left
         && let Some(ref prev) = current_pairing
         && !prev.revision.is_empty()
-        && !owner.is_empty()
     {
         let (prev_account, prev_fallback) = pairing_slot(prev.alternate);
-        let rec = PendingOwnedRetire {
-            account: prev_account.to_owned(),
-            fallback: prev_fallback.to_owned(),
-            revision: prev.revision.clone(),
-            owner: owner.clone(),
-        };
-        if let Err(err) = write_owned_retire_marker(app_dir, &rec) {
-            if legacy_retire_written {
-                clear_legacy_retire_marker(app_dir);
+        let already_recorded = active_owned_retires.iter().any(|r| {
+            r.account == prev_account
+                && r.fallback == prev_fallback
+                && r.revision == prev.revision
+                && matches!(
+                    classify_marker_owner(&r.owner, &owner),
+                    MarkerOwnership::Ours | MarkerOwnership::Preserve
+                )
+        });
+        if !already_recorded {
+            if owner.is_empty() {
+                let shared_present_or_unknown = match backend.get(KEYRING_SERVICE, prev_account) {
+                    Ok(secret) => !secret.expose().trim().is_empty(),
+                    Err(KeychainError::NotFound) => false,
+                    Err(_) => true,
+                };
+                if shared_present_or_unknown {
+                    if legacy_retire_written {
+                        clear_legacy_retire_marker(app_dir);
+                    }
+                    return Err(format!(
+                        "cannot record owned pairing slot retirement while this data folder's owner ID is unreadable ({})",
+                        unreadable_owner_remediation(app_dir)
+                    ));
+                }
+            } else {
+                let rec = PendingOwnedRetire {
+                    account: prev_account.to_owned(),
+                    fallback: prev_fallback.to_owned(),
+                    revision: prev.revision.clone(),
+                    owner: owner.clone(),
+                };
+                active_owned_retires.push(rec);
+                if let Err(err) = write_owned_retire_markers(app_dir, &active_owned_retires) {
+                    if legacy_retire_written {
+                        clear_legacy_retire_marker(app_dir);
+                    }
+                    return Err(err);
+                }
+                owned_retire_written = true;
             }
-            return Err(err);
         }
-        owned_retire_record = Some(rec);
-        owned_retire_written = true;
     }
+
+    let restore_owned_markers = || {
+        if owned_retire_written {
+            if prev_owned_retires.is_empty() {
+                clear_owned_retire_marker(app_dir);
+            } else {
+                let _ = write_owned_retire_markers(app_dir, &prev_owned_retires);
+            }
+        }
+    };
 
     // A shared entry this publication wrote, with what it replaced, until the config
     // marker commits it. A known failure before the marker puts the old entry back.
@@ -3021,10 +3097,12 @@ fn publish_pairing_locked_with(
         .map_err(|e| format!("failed to serialize pairing.json: {e}"))?;
 
     // Persist the Leave firewall-retirement obligation (or carry an existing pending
-    // obligation forward across an unpaired publication such as a key-only save) before
-    // config.json or pairing.json commits so a crash cannot lose the removal obligation;
-    // if the marker cannot be written, refuse the save before mutating either file.
-    let carry_firewall_retire = server_url.is_empty()
+    // obligation forward across any publication without a confirmed worker—including
+    // key-only and URL-only saves) before config.json or pairing.json commits so a crash
+    // cannot lose the removal obligation; if the marker cannot be written, refuse the
+    // save before mutating either file.
+    let has_confirmed_worker = !server_url.is_empty() && !worker.is_empty();
+    let carry_firewall_retire = !has_confirmed_worker
         && prev_firewall_retire
             .as_ref()
             .is_some_and(|m| m.revision == disk_rev);
@@ -3041,9 +3119,7 @@ fn publish_pairing_locked_with(
             if legacy_retire_written {
                 clear_legacy_retire_marker(app_dir);
             }
-            if owned_retire_written {
-                clear_owned_retire_marker(app_dir);
-            }
+            restore_owned_markers();
             return Err(err);
         }
         true
@@ -3090,9 +3166,7 @@ fn publish_pairing_locked_with(
             if legacy_retire_written {
                 clear_legacy_retire_marker(app_dir);
             }
-            if owned_retire_written {
-                clear_owned_retire_marker(app_dir);
-            }
+            restore_owned_markers();
             restore_firewall_marker();
             return Err(err);
         }
@@ -3113,33 +3187,32 @@ fn publish_pairing_locked_with(
         cfg.mode = prev_mode;
         cfg.fleet_server_enabled = prev_fleet_server_enabled;
         return Err(match write_config_atomic_report_published(app_dir, cfg) {
-            Ok(()) | Err((true, _)) => {
-                // config.json no longer names the new revision, so nothing completes
-                // this publication later: put the shared entry back now.
+            Ok(()) => {
+                // Rollback of config.json is durable: put the shared entry back and
+                // restore any markers modified by this publication.
                 if let Some(slot) = staged.take() {
                     slot.roll_back(app_dir, backend);
                 }
                 if legacy_retire_written {
                     clear_legacy_retire_marker(app_dir);
                 }
-                if owned_retire_written {
-                    clear_owned_retire_marker(app_dir);
-                }
+                restore_owned_markers();
                 restore_firewall_marker();
                 format!("failed to write pairing.json: {err}")
             }
-            // The marker for the new revision stays on disk. The next save or startup
-            // completes this publication before it plans anything else.
-            Err((false, restore_err)) => format!(
+            // Rollback was not durably synced (either rename failed or post-rename dir
+            // sync failed). Retain the staged credential and recovery records until
+            // startup or the next save reconciles disk state.
+            Err((_, restore_err)) => format!(
                 "failed to write pairing.json: {err}; restoring config.json also failed: \
                  {restore_err}; the pairing change will be completed on the next save or start"
             ),
         });
     }
 
-    // A committed rejoin (non-empty server URL) supersedes any pending Leave firewall
-    // retirement marker from an earlier unpaired revision.
-    if !server_url.is_empty() && prev_firewall_retire.is_some() {
+    // Only a committed publication with a confirmed worker supersedes a pending Leave
+    // firewall retirement marker; a URL-only save with no worker carries it forward.
+    if has_confirmed_worker && prev_firewall_retire.is_some() {
         clear_firewall_retire_marker(app_dir);
     }
 
@@ -3153,12 +3226,12 @@ fn publish_pairing_locked_with(
         server_url.is_empty() && key.is_empty(),
         &owner,
     );
-    if let Some(ref rec) = owned_retire_record {
-        recover_owned_retirement_with_lock(
+    if !active_owned_retires.is_empty() {
+        let _ = recover_owned_retirement_with_lock(
             &account_lock,
             app_dir,
             backend,
-            rec,
+            &active_owned_retires,
             &owner,
             &[next_rev.as_str()],
         );
@@ -3411,7 +3484,7 @@ fn recover_legacy_retirement_locked(
 /// the retired revision are confirmed removed (or replaced). Contains no secrets.
 const OWNED_RETIRE_FILE: &str = ".pairing-owned-retire.json";
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PendingOwnedRetire {
     account: String,
@@ -3420,8 +3493,15 @@ struct PendingOwnedRetire {
     owner: String,
 }
 
-fn write_owned_retire_marker(app_dir: &Path, record: &PendingOwnedRetire) -> Result<(), String> {
-    let json = serde_json::to_string(record)
+fn write_owned_retire_markers(
+    app_dir: &Path,
+    records: &[PendingOwnedRetire],
+) -> Result<(), String> {
+    if records.is_empty() {
+        clear_owned_retire_marker(app_dir);
+        return Ok(());
+    }
+    let json = serde_json::to_string(records)
         .map_err(|e| format!("failed to serialize owned retirement marker: {e}"))?;
     write_secret(
         &FallbackOnly,
@@ -3437,46 +3517,42 @@ fn clear_owned_retire_marker(app_dir: &Path) {
     let _ = std::fs::remove_file(app_dir.join(OWNED_RETIRE_FILE));
 }
 
-fn read_owned_retire_marker(app_dir: &Path) -> Result<Option<PendingOwnedRetire>, String> {
+fn read_owned_retire_markers(app_dir: &Path) -> Result<Vec<PendingOwnedRetire>, String> {
     let raw = match read_secret(&FallbackOnly, app_dir, OWNED_RETIRE_FILE, OWNED_RETIRE_FILE) {
         Ok(Some(secret)) => secret,
-        Ok(None) => return Ok(None),
+        Ok(None) => return Ok(Vec::new()),
         Err(err) => {
             return Err(format!("failed to read {OWNED_RETIRE_FILE}: {err}"));
         }
     };
-    match serde_json::from_str::<PendingOwnedRetire>(raw.expose()) {
-        Ok(record) => Ok(Some(record)),
-        Err(_) => {
-            clear_owned_retire_marker(app_dir);
-            Ok(None)
-        }
+    if let Ok(records) = serde_json::from_str::<Vec<PendingOwnedRetire>>(raw.expose()) {
+        return Ok(records);
     }
+    if let Ok(single) = serde_json::from_str::<PendingOwnedRetire>(raw.expose()) {
+        return Ok(vec![single]);
+    }
+    clear_owned_retire_marker(app_dir);
+    Ok(Vec::new())
 }
 
-fn recover_owned_retirement_with_lock(
-    _account_lock: &AccountKeychainGuard,
+fn recover_single_owned_retirement(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     record: &PendingOwnedRetire,
     owner: &str,
     committed_revs: &[&str],
-) {
+) -> bool {
     if record.revision.is_empty()
         || committed_revs.contains(&record.revision.as_str())
         || (record.account != ACCOUNT_PAIRING && record.account != ACCOUNT_PAIRING_ALT)
         || (record.fallback != FALLBACK_PAIRING && record.fallback != FALLBACK_PAIRING_ALT)
     {
-        clear_owned_retire_marker(app_dir);
-        return;
+        return true;
     }
     match classify_marker_owner(&record.owner, owner) {
         MarkerOwnership::Ours => {}
-        MarkerOwnership::Preserve => return,
-        MarkerOwnership::Foreign => {
-            clear_owned_retire_marker(app_dir);
-            return;
-        }
+        MarkerOwnership::Preserve => return false,
+        MarkerOwnership::Foreign => return true,
     }
 
     let keychain_done = match backend.get(KEYRING_SERVICE, &record.account) {
@@ -3525,9 +3601,29 @@ fn recover_owned_retirement_with_lock(
         Err(_) => false,
     };
 
-    if keychain_done && fallback_done {
-        clear_owned_retire_marker(app_dir);
+    keychain_done && fallback_done
+}
+
+fn recover_owned_retirement_with_lock(
+    _account_lock: &AccountKeychainGuard,
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    records: &[PendingOwnedRetire],
+    owner: &str,
+    committed_revs: &[&str],
+) -> Vec<PendingOwnedRetire> {
+    let mut remaining = Vec::new();
+    for record in records {
+        if !recover_single_owned_retirement(app_dir, backend, record, owner, committed_revs) {
+            remaining.push(record.clone());
+        }
     }
+    if remaining.is_empty() {
+        clear_owned_retire_marker(app_dir);
+    } else if remaining.len() != records.len() {
+        let _ = write_owned_retire_markers(app_dir, &remaining);
+    }
+    remaining
 }
 
 fn recover_owned_retirement_locked(
@@ -3536,25 +3632,42 @@ fn recover_owned_retirement_locked(
     keychain_lock: &KeychainLockPath,
     committed_revs: &[&str],
 ) -> Result<(), String> {
-    let Some(record) = read_owned_retire_marker(app_dir)? else {
-        return Ok(());
-    };
-    let owner = pairing_owner_id(app_dir);
-    if record.revision.is_empty()
-        || committed_revs.contains(&record.revision.as_str())
-        || (record.account != ACCOUNT_PAIRING && record.account != ACCOUNT_PAIRING_ALT)
-        || (record.fallback != FALLBACK_PAIRING && record.fallback != FALLBACK_PAIRING_ALT)
-    {
-        clear_owned_retire_marker(app_dir);
+    let records = read_owned_retire_markers(app_dir)?;
+    if records.is_empty() {
         return Ok(());
     }
-    match classify_marker_owner(&record.owner, &owner) {
-        MarkerOwnership::Ours => {}
-        MarkerOwnership::Preserve => return Ok(()),
-        MarkerOwnership::Foreign => {
+    let owner = pairing_owner_id(app_dir);
+    let needs_lock = records.iter().any(|record| {
+        !record.revision.is_empty()
+            && !committed_revs.contains(&record.revision.as_str())
+            && (record.account == ACCOUNT_PAIRING || record.account == ACCOUNT_PAIRING_ALT)
+            && (record.fallback == FALLBACK_PAIRING || record.fallback == FALLBACK_PAIRING_ALT)
+            && matches!(
+                classify_marker_owner(&record.owner, &owner),
+                MarkerOwnership::Ours
+            )
+    });
+    if !needs_lock {
+        let remaining: Vec<PendingOwnedRetire> = records
+            .into_iter()
+            .filter(|record| {
+                !record.revision.is_empty()
+                    && !committed_revs.contains(&record.revision.as_str())
+                    && (record.account == ACCOUNT_PAIRING || record.account == ACCOUNT_PAIRING_ALT)
+                    && (record.fallback == FALLBACK_PAIRING
+                        || record.fallback == FALLBACK_PAIRING_ALT)
+                    && matches!(
+                        classify_marker_owner(&record.owner, &owner),
+                        MarkerOwnership::Preserve
+                    )
+            })
+            .collect();
+        if remaining.is_empty() {
             clear_owned_retire_marker(app_dir);
-            return Ok(());
+        } else {
+            let _ = write_owned_retire_markers(app_dir, &remaining);
         }
+        return Ok(());
     }
     let account_lock = match lock_account_keychain(keychain_lock) {
         Ok(lock) => lock,
@@ -3565,11 +3678,11 @@ fn recover_owned_retirement_locked(
             return Ok(());
         }
     };
-    recover_owned_retirement_with_lock(
+    let _ = recover_owned_retirement_with_lock(
         &account_lock,
         app_dir,
         backend,
-        &record,
+        &records,
         &owner,
         committed_revs,
     );
@@ -3841,6 +3954,34 @@ struct RecoveredPublication {
     firewall_only: bool,
 }
 
+/// Whether `alternate`'s slot holds a confirmed worker credential for `revision` (in the
+/// shared keychain entry or this folder's fallback file). Used to distinguish a real
+/// enrolled follower (which supersedes a pending Leave firewall retirement) from a
+/// URL-only save with no worker (which must preserve pending firewall retirement).
+fn slot_has_confirmed_worker(
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    app_dir: &Path,
+    alternate: bool,
+    revision: &str,
+) -> bool {
+    let (account, fallback) = pairing_slot(alternate);
+    let has_worker = |raw: &str| {
+        serde_json::from_str::<PairingCredential>(raw)
+            .is_ok_and(|c| c.revision == revision && !c.worker.trim().is_empty())
+    };
+    let in_keychain = match backend.get(KEYRING_SERVICE, account) {
+        Ok(secret) => has_worker(secret.expose()),
+        Err(_) => false,
+    };
+    if in_keychain {
+        return true;
+    }
+    match read_secret(&FallbackOnly, app_dir, account, fallback) {
+        Ok(Some(secret)) => has_worker(secret.expose()),
+        _ => false,
+    }
+}
+
 /// Complete a pairing publication whose config marker reached disk but whose
 /// pairing.json did not (a crash, or a failed write whose rollback also failed).
 ///
@@ -3889,8 +4030,11 @@ fn complete_interrupted_publication_locked(
             eprintln!("CashPilotClub Desktop: skipping startup pairing slot adoption: {err}");
         }
         if let Some(fw) = read_firewall_retire_marker(app_dir)? {
-            if !p.server_url.is_empty() {
-                // A paired revision (rejoin) supersedes any pending Leave firewall retirement.
+            let confirmed_follower = !p.server_url.is_empty()
+                && slot_has_confirmed_worker(backend, app_dir, p.alternate, &p.revision);
+            if confirmed_follower {
+                // A confirmed follower revision with a live worker supersedes any pending
+                // Leave firewall retirement.
                 clear_firewall_retire_marker(app_dir);
             } else if fw.revision == p.revision {
                 if firewall_needed {
@@ -3902,10 +4046,11 @@ fn complete_interrupted_publication_locked(
                     }));
                 }
             } else if firewall_needed {
-                // Still unpaired, but the revision advanced past the marker's revision:
-                // carry the marker forward to the current unpaired revision so removal
-                // remains guarded against a future rejoin. Startup carry is best effort:
-                // on write error, log and keep the existing marker so a later start retries.
+                // Still unpaired or URL-only with no confirmed worker, and the revision
+                // advanced past the marker's revision: carry the marker forward to the
+                // current revision so removal remains guarded against a future confirmed
+                // rejoin. Startup carry is best effort: on write error, log and keep the
+                // existing marker so a later start retries.
                 if let Err(err) = write_firewall_retire_marker(app_dir, &p.revision, &fw.rule_id) {
                     eprintln!(
                         "CashPilotClub Desktop: deferring startup firewall retirement carry: {err}"
@@ -3927,7 +4072,7 @@ fn complete_interrupted_publication_locked(
     // an unreadable marker fails closed instead of being ignored.
     let staged_record = read_staged_marker(app_dir)?;
     let legacy_record = read_legacy_retire_marker(app_dir)?;
-    let owned_record = read_owned_retire_marker(app_dir)?;
+    let owned_records = read_owned_retire_markers(app_dir)?;
 
     let alternate = !prev.as_ref().is_some_and(|p| p.alternate);
     let left =
@@ -4009,33 +4154,49 @@ fn complete_interrupted_publication_locked(
         write_legacy_retire_marker(app_dir, prev_account, &p.revision, &owner)?;
     }
 
-    // Preserve or record an owned-slot retirement marker on interrupted Leave so cleanup
-    // of an already-owned credential is retried until acknowledged.
-    let mut active_owned_record = owned_record;
+    // Preserve or append an owned-slot retirement marker on interrupted Leave so cleanup
+    // of an already-owned credential is retried until acknowledged, without overwriting
+    // any unresolved prior owned-slot obligation. Refuse if the owner ID is unreadable
+    // while the previous shared entry is still present or unreadable and no matching
+    // retirement record already exists.
+    let mut active_owned_records = owned_records;
     if left
         && let Some(ref p) = prev
         && !p.revision.is_empty()
-        && !owner.is_empty()
     {
         let (prev_account, prev_fallback) = pairing_slot(p.alternate);
-        let already_matches = active_owned_record.as_ref().is_some_and(|r| {
+        let already_matches = active_owned_records.iter().any(|r| {
             r.account == prev_account
                 && r.fallback == prev_fallback
                 && r.revision == p.revision
                 && matches!(
                     classify_marker_owner(&r.owner, &owner),
-                    MarkerOwnership::Ours
+                    MarkerOwnership::Ours | MarkerOwnership::Preserve
                 )
         });
-        if !already_matches {
-            let rec = PendingOwnedRetire {
-                account: prev_account.to_owned(),
-                fallback: prev_fallback.to_owned(),
-                revision: p.revision.clone(),
-                owner: owner.clone(),
-            };
-            write_owned_retire_marker(app_dir, &rec)?;
-            active_owned_record = Some(rec);
+        if !already_matches && preserved_legacy_record.is_none() {
+            if owner.is_empty() {
+                let shared_present_or_unknown = match backend.get(KEYRING_SERVICE, prev_account) {
+                    Ok(secret) => !secret.expose().trim().is_empty(),
+                    Err(KeychainError::NotFound) => false,
+                    Err(_) => true,
+                };
+                if shared_present_or_unknown {
+                    return Err(format!(
+                        "cannot record owned pairing slot retirement while completing interrupted Leave with an unreadable owner ID ({})",
+                        unreadable_owner_remediation(app_dir)
+                    ));
+                }
+            } else {
+                let rec = PendingOwnedRetire {
+                    account: prev_account.to_owned(),
+                    fallback: prev_fallback.to_owned(),
+                    revision: p.revision.clone(),
+                    owner: owner.clone(),
+                };
+                active_owned_records.push(rec);
+                write_owned_retire_markers(app_dir, &active_owned_records)?;
+            }
         }
     }
 
@@ -4050,10 +4211,12 @@ fn complete_interrupted_publication_locked(
     } else {
         None
     };
+    let has_confirmed_worker = !cfg.upstream_url.is_empty()
+        && slot_has_confirmed_worker(backend, app_dir, alternate, &cfg.pairing_revision);
     let fw_already_target = existing_fw_retire
         .as_ref()
         .is_some_and(|m| m.revision == cfg.pairing_revision);
-    let carry_fw_retire = cfg.upstream_url.is_empty()
+    let carry_fw_retire = !has_confirmed_worker
         && existing_fw_retire.as_ref().is_some_and(|m| {
             m.revision == cfg.pairing_revision
                 || prev.as_ref().is_some_and(|p| m.revision == p.revision)
@@ -4068,7 +4231,7 @@ fn complete_interrupted_publication_locked(
     }
     write_file_atomic(&app_dir.join(PAIRING_FILE), &bytes)
         .map_err(|e| format!("failed to complete the interrupted pairing change: {e}"))?;
-    if !cfg.upstream_url.is_empty() && existing_fw_retire.is_some() {
+    if has_confirmed_worker && existing_fw_retire.is_some() {
         clear_firewall_retire_marker(app_dir);
     }
     // A credential for the recovered revision may sit in the shared keychain entry or
@@ -4097,12 +4260,12 @@ fn complete_interrupted_publication_locked(
             &[cfg.pairing_revision.as_str()],
         );
     }
-    if let Some(ref record) = active_owned_record {
-        recover_owned_retirement_with_lock(
+    if !active_owned_records.is_empty() {
+        let _ = recover_owned_retirement_with_lock(
             &account_lock,
             app_dir,
             backend,
-            record,
+            &active_owned_records,
             &owner,
             &[cfg.pairing_revision.as_str()],
         );
@@ -4146,22 +4309,28 @@ fn verify_enrolled_pairing_locked(
     receipt: &str,
 ) -> Result<(), String> {
     let (cfg, _) = load_config(app_dir)?;
-    let committed = match read_pairing(app_dir, backend)? {
+    let (committed, has_worker) = match read_pairing(app_dir, backend)? {
         Some((p, Some(cred))) => {
             let server = canonical_pairing_url(&p.server_url);
             // The enroller's receipt binds the success to the generation this request
             // committed, not to whichever enrolment published last for the server.
-            !receipt.is_empty()
+            let ok = !receipt.is_empty()
                 && p.revision == receipt
                 && p.revision == cfg.pairing_revision
                 && previous.is_none_or(|prev| prev.revision != p.revision)
                 && server == canonical_pairing_url(&req.url)
                 && canonical_pairing_url(&cfg.upstream_url) == server
-                && (cred.enrolment == req.key || !cred.worker.is_empty())
+                && (cred.enrolment == req.key || !cred.worker.is_empty());
+            (ok, !cred.worker.trim().is_empty())
         }
-        _ => false,
+        _ => (false, false),
     };
     if committed {
+        if has_worker {
+            // A confirmed follower join with a worker supersedes any pending Leave
+            // firewall retirement marker.
+            clear_firewall_retire_marker(app_dir);
+        }
         Ok(())
     } else {
         Err("pairing enrolment reported success, but no matching pairing was published".to_owned())
@@ -8385,7 +8554,8 @@ mod tests {
         );
         app2.shutdown().unwrap();
 
-        // 4. Rejoin supersedes a pending marker without removing the rule.
+        // 4. Confirmed rejoin (with a live worker) supersedes a pending marker without
+        //    removing the rule.
         let dir2 = tempfile::TempDir::new().unwrap();
         let mut cfg2 = seed_pairing(
             dir2.path(),
@@ -8401,7 +8571,15 @@ mod tests {
             SERVER_COMMANDS_FIREWALL_RULE_ID,
         )
         .unwrap();
-        let kc = SharedSlots::default();
+        let owner2 = pairing_owner_id(dir2.path());
+        let joined_cred = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-rejoined",
+            worker: "wk-rejoined",
+            enrolment: "",
+            owner: &owner2,
+        })
+        .unwrap();
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &joined_cred);
         let rec =
             complete_interrupted_publication_locked(dir2.path(), &kc, &Ok(None), true).unwrap();
         assert!(
@@ -9479,5 +9657,375 @@ mod tests {
             "untagged Go entry must be retired once owner and keychain recover"
         );
         assert!(!dir.path().join(LEGACY_RETIRE_FILE).exists());
+    }
+
+    #[test]
+    fn r11_clear_pairing_credential_removes_private_fallback_even_when_shared_fails() {
+        struct UnavailKeychain;
+        impl Keychain for UnavailKeychain {
+            fn get(&self, _: &str, _: &str) -> Result<Secret, crate::traits::KeychainError> {
+                Err(crate::traits::KeychainError::Unavailable(
+                    "secret service unavailable".to_owned(),
+                ))
+            }
+            fn set(
+                &self,
+                _: &str,
+                _: &str,
+                _: &Secret,
+            ) -> Result<(), crate::traits::KeychainError> {
+                Err(crate::traits::KeychainError::Unavailable(
+                    "secret service unavailable".to_owned(),
+                ))
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), crate::traits::KeychainError> {
+                Err(crate::traits::KeychainError::Unavailable(
+                    "secret service unavailable".to_owned(),
+                ))
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+            fn account_lock_path(&self) -> Result<Option<PathBuf>, String> {
+                Ok(None)
+            }
+        }
+
+        let dir = tempfile::TempDir::new().unwrap();
+        // Publish while Secret Service is unavailable -> credential lands in private fallback file.
+        publish_pairing_credential(dir.path(), &UnavailKeychain, false, "rev-fb", "wk-1", "k-1")
+            .unwrap();
+        let fb_path = dir.path().join(FALLBACK_PAIRING);
+        assert!(fb_path.exists(), "fallback file must exist after publish");
+
+        // Clearing under the same unavailable backend must STILL remove the private fallback,
+        // while returning Err because shared keychain retirement could not be confirmed.
+        clear_pairing_credential(dir.path(), &UnavailKeychain, false).expect_err(
+            "shared retirement is still unconfirmed when Secret Service is unavailable",
+        );
+        assert!(
+            !fb_path.exists(),
+            "private fallback file must be removed even when shared retirement fails"
+        );
+    }
+
+    #[test]
+    fn r11_leave_refuses_to_advance_tagged_slot_when_owner_unreadable() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-1", "https://hub.example.test:8443", false);
+        let owner = pairing_owner_id(dir.path());
+        assert!(!owner.is_empty());
+        let tagged = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-1",
+            worker: "wk-1",
+            enrolment: "enrol-1",
+            owner: &owner,
+        })
+        .unwrap();
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &tagged);
+
+        // Corrupt data/.client_id so owner is unreadable while the tagged entry is still present.
+        let cid = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path());
+        std::fs::write(&cid, "not json").unwrap();
+        assert!(pairing_owner_id(dir.path()).is_empty());
+
+        // 1. Live Leave must refuse to advance without a retirement record.
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-1",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .expect_err("Leave must refuse to advance tagged slot while owner ID is unreadable");
+        assert!(
+            err.contains("data/.client_id"),
+            "error must include data/.client_id remediation: {err}"
+        );
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            "rev-1",
+            "pairing.json must not advance when owner ID is unreadable"
+        );
+
+        // 2. Interrupted Leave completion must also refuse when no retirement record exists.
+        let mut cfg2 = cfg.clone();
+        cfg2.pairing_revision = "rev-2".to_owned();
+        cfg2.upstream_url.clear();
+        cfg2.mode = "lead".to_owned();
+        write_config_atomic(dir.path(), &cfg2).unwrap();
+        let Err(err2) = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false)
+        else {
+            panic!(
+                "interrupted Leave must refuse to advance tagged slot while owner ID is unreadable"
+            );
+        };
+        assert!(err2.contains("data/.client_id"), "{err2}");
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            "rev-1"
+        );
+    }
+
+    #[test]
+    fn r11_second_leave_retains_prior_pending_owned_slot_retirement() {
+        use cashpilot_desktop_runtime::keychain::KeychainBackend;
+        struct OptionalToggleSlots {
+            inner: SharedSlots,
+            unavailable: std::sync::atomic::AtomicBool,
+        }
+        impl KeychainBackend for OptionalToggleSlots {
+            fn get(&self, s: &str, a: &str) -> Result<Secret, KeychainError> {
+                if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(KeychainError::Unavailable("locked".to_owned()));
+                }
+                self.inner.get(s, a)
+            }
+            fn set(&self, s: &str, a: &str, v: &Secret) -> Result<(), KeychainError> {
+                if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(KeychainError::Unavailable("locked".to_owned()));
+                }
+                self.inner.set(s, a, v)
+            }
+            fn delete(&self, s: &str, a: &str) -> Result<(), KeychainError> {
+                if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
+                    return Err(KeychainError::Unavailable("locked".to_owned()));
+                }
+                self.inner.delete(s, a)
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+        }
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-a", "https://hub.example.test:8443", false);
+        let owner = pairing_owner_id(dir.path());
+        let owned_a = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-a",
+            worker: "wk-a",
+            enrolment: "enrol-a",
+            owner: &owner,
+        })
+        .unwrap();
+        let kc = OptionalToggleSlots {
+            inner: SharedSlots::with(ACCOUNT_PAIRING, &owned_a),
+            unavailable: std::sync::atomic::AtomicBool::new(true),
+        };
+
+        // 1. First Leave during outage records rev-a retirement.
+        let rev_b = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-a",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .unwrap();
+
+        // 2. Address-only rejoin during outage writes rev-c to fallback (same slot 0).
+        let rev_c = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            &rev_b,
+            "https://hub.example.test:8443",
+            "",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .unwrap();
+
+        // 3. Second Leave during outage MUST NOT overwrite rev-a's pending retirement!
+        let _rev_d = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            &rev_c,
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .unwrap();
+
+        // 4. Keychain recovers -> startup recovery MUST retire rev-a from shared keychain!
+        kc.unavailable
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false).unwrap();
+        assert!(
+            matches!(
+                kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING),
+                Err(KeychainError::NotFound)
+            ),
+            "prior pending owned-slot retirement (rev-a) must not be overwritten by a second Leave"
+        );
+        assert!(
+            !dir.path().join(OWNED_RETIRE_FILE).exists(),
+            "owned retirement marker must be cleared once all pending obligations succeed"
+        );
+    }
+
+    #[test]
+    fn r11_non_durable_config_rollback_retains_staged_credential() {
+        use cashpilot_desktop_runtime::keychain::KeychainBackend;
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-a", "https://hub.example.test:8443", false);
+        let kc = SharedSlots::default();
+
+        // write_pairing fails, and the config rollback rename succeeds but dir sync fails!
+        let _err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-a",
+            "https://hub.example.test:8443",
+            "",
+            "wk-b",
+            false,
+            |_path, _bytes| {
+                FAIL_CONFIG_SYNC_AFTER_PUBLISH.with(|f| f.set(true));
+                Err("injected pairing.json write failure".to_owned())
+            },
+        )
+        .expect_err("failed pairing.json write must return error");
+        FAIL_CONFIG_SYNC_AFTER_PUBLISH.with(|f| f.set(false));
+
+        // Because the config rollback was NOT durable (dir sync failed), the staged credential
+        // and staged marker MUST be retained rather than deleted.
+        assert!(
+            kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT).is_ok(),
+            "non-durable config rollback must retain the staged credential"
+        );
+        assert!(
+            dir.path().join(STAGED_PAIRING_FILE).exists(),
+            "non-durable config rollback must retain the staged marker"
+        );
+    }
+
+    #[tokio::test]
+    async fn r11_url_only_save_preserves_pending_firewall_retirement_until_confirmed_enrol() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(
+            dir.path(),
+            "rev-initial",
+            "https://hub.example.test:8443",
+            false,
+        );
+        cfg.first_run_complete = true;
+        write_config_atomic(dir.path(), &cfg).unwrap();
+
+        let fw1 = Arc::new(crate::traits::FakeFirewall::new(true));
+        fw1.set_failure(Some(crate::traits::FirewallError::ElevationCancelled(
+            "elevation cancelled".to_owned(),
+        )));
+        let mut engines1 = test_engines().0;
+        engines1.firewall = Arc::clone(&fw1) as Arc<dyn Firewall>;
+        let app = DesktopApp::new(engines1, Arc::new(crate::events::NoopEventSink));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+
+        // 1. Leave while firewall removal fails -> marker persists for rev A.
+        let mut leave_vals = BTreeMap::new();
+        leave_vals.insert("upstreamUrl".to_owned(), String::new());
+        app.save_settings(&leave_vals).await.unwrap();
+        let rev_a = read_pairing_file(dir.path()).unwrap().unwrap().revision;
+        assert_eq!(
+            read_firewall_retire_marker(dir.path())
+                .unwrap()
+                .expect("Leave must persist firewall marker")
+                .revision,
+            rev_a
+        );
+
+        // 2. URL-only save (nonempty URL, empty key, no worker, bypasses enroller) MUST NOT
+        //    clear the pending firewall retirement marker; it must carry it to rev B.
+        let mut url_only = BTreeMap::new();
+        url_only.insert(
+            "upstreamUrl".to_owned(),
+            "https://hub.example.test:8443".to_owned(),
+        );
+        url_only.insert("upstreamKey".to_owned(), String::new());
+        app.save_settings(&url_only).await.unwrap();
+        let rev_b = read_pairing_file(dir.path()).unwrap().unwrap().revision;
+        assert_ne!(rev_b, rev_a);
+        let marker_b = read_firewall_retire_marker(dir.path()).unwrap().expect(
+            "URL-only save without a confirmed worker must keep pending firewall retirement",
+        );
+        assert_eq!(
+            marker_b.revision, rev_b,
+            "marker must track rev B so restart retries removal"
+        );
+        app.shutdown().unwrap();
+
+        // 3. Restart with a capable firewall provider: because rev B has no confirmed worker,
+        //    startup MUST still recover and execute firewall removal!
+        let fw2 = Arc::new(crate::traits::FakeFirewall::new(true));
+        let mut engines2 = test_engines().0;
+        engines2.firewall = Arc::clone(&fw2) as Arc<dyn Firewall>;
+        let app2 = DesktopApp::new(engines2, Arc::new(crate::events::NoopEventSink));
+        app2.startup(StartupOptions::new(dir.path())).unwrap();
+        app2.deliver_startup_effects().await;
+        assert!(
+            read_firewall_retire_marker(dir.path()).unwrap().is_none(),
+            "marker must clear once firewall provider acknowledges removal"
+        );
+        assert_eq!(
+            fw2.calls(),
+            vec![format!(
+                "remove_rule:{SERVER_COMMANDS_FIREWALL_RULE_ID}:rev={rev_b}"
+            )],
+            "restart must still remove the firewall rule for a URL-only follower with no worker"
+        );
+        app2.shutdown().unwrap();
+    }
+
+    #[test]
+    fn r11_set_language_reports_published_on_post_publish_dir_sync_error() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let app = DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+
+        // 1. Rejected write (invalid locale) reports published == false (no tray relabel).
+        let (published_rejected, _err) = app
+            .set_language_report_published("xx-not-a-locale", &[])
+            .expect_err("invalid locale must be rejected");
+        assert!(
+            !published_rejected,
+            "rejected language write must report published == false"
+        );
+
+        // 2. Post-publish durability error reports published == true and updates active_locale
+        //    so the GUI shell can relabel the tray before propagating the error.
+        let (published_sync_err, err) = {
+            let _fail = FailConfigSyncAfterPublishGuard::enable();
+            app.set_language_report_published("es", &[])
+                .expect_err("post-publish dir sync error must still be returned")
+        };
+        assert!(
+            published_sync_err,
+            "post-publish dir sync error must report published == true: {err}"
+        );
+        assert_eq!(app.active_locale().as_deref(), Some("es"));
+        app.shutdown().unwrap();
     }
 }
