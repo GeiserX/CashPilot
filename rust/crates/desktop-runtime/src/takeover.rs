@@ -160,8 +160,14 @@ pub struct ProcIdentity {
     pub exe_path: String,
     pub start_time_ms: i64,
     pub role: ObservedProcessRole,
+    /// True when the process's OS command line (`argv`) was actually read.
+    pub argv_known: bool,
     /// Explicit `--data-dir` / `-data-dir` binding parsed from the process's `argv`, if any.
     pub data_dir: Option<String>,
+    /// True when the process's OS environment (`envp`) was read, so `env_data_dir` is authoritative.
+    pub env_known: bool,
+    /// `CASHPILOT_DESKTOP_DATA_DIR` parsed from the process's OS environment, if any.
+    pub env_data_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,6 +241,13 @@ pub trait HelperRegistrar: Send + Sync {
     /// arguments keep the default.
     fn registered_args_match(&self, _args: &[String]) -> Result<bool, String> {
         Ok(true)
+    }
+
+    /// Return `CASHPILOT_DESKTOP_DATA_DIR` set in the registration's environment
+    /// (macOS LaunchAgent `<key>EnvironmentVariables</key>` or Linux systemd `Environment=`),
+    /// or `Ok(None)` when absent or not applicable.
+    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
+        Ok(None)
     }
 
     /// Take the launch authority when no registration is on disk. On macOS launchd can
@@ -1200,48 +1213,170 @@ fn lock_timeout_outcome() -> TakeoverOutcome {
     }
 }
 
-/// Whether a helper or registration without `--data-dir` (serving the folder
-/// resolved per Go 2.4.0 `ResolveAppDir` with no CLI flag) serves this takeover's
-/// `ctx.app_dir`.
-fn default_helper_serves_this_folder(ctx: &TakeoverContext<'_>) -> bool {
-    if let Ok(default_dir) = crate::paths::resolve_app_dir_for(ctx.os, None, ctx.env) {
-        return same_path(
-            &default_dir.to_string_lossy(),
-            &ctx.app_dir.to_string_lossy(),
-            ctx.os,
-        );
-    }
-    // When the environment has no HOME/APPDATA (e.g. isolated unit tests),
-    // a bare helper serves this folder only when this takeover itself has no
-    // explicit `--data-dir` override.
-    ctx.custom_data_dir.is_none()
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FolderComparison {
+    Same,
+    Different,
+    Indeterminate(String),
 }
 
-/// Whether the registration serves another data folder. The OS keeps one
-/// registration per account, so a folder only rewrites the one that serves it. The
-/// arguments decide, not the executable: a binding that names another folder with
-/// `--data-dir` belongs to that install, and a bare `[exe, --daemon]` serves the OS
-/// default folder (resolved per Go 2.4.0) so an explicit-folder takeover for a
-/// different folder leaves it untouched. A completed folder (`done_path`) leaves any
-/// other arguments alone. A takeover for the default folder (including Linux XDG
-/// whose default resolves to `ctx.app_dir`) may still take the 2.x form (C1B step 8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TargetFolderMatch {
+    ThisFolder,
+    AnotherFolder,
+    Unknown(String),
+}
+
+/// Canonicalize `path` by resolving its deepest existing ancestor and re-appending
+/// any non-existent trailing components. Non-`NotFound` errors (e.g. `PermissionDenied`)
+/// are returned so callers fail closed.
+fn canonicalize_best_effort(path: &Path) -> Result<PathBuf, String> {
+    let mut cur = path.to_path_buf();
+    let mut tail = Vec::new();
+    loop {
+        match fs::canonicalize(&cur) {
+            Ok(mut base) => {
+                for comp in tail.into_iter().rev() {
+                    base.push(comp);
+                }
+                return Ok(base);
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                let Some(name) = cur.file_name().map(std::ffi::OsString::from) else {
+                    return Ok(path.to_path_buf());
+                };
+                tail.push(name);
+                if !cur.pop() {
+                    return Ok(path.to_path_buf());
+                }
+            }
+            Err(e) => return Err(format!("cannot resolve {}: {e}", cur.display())),
+        }
+    }
+}
+
+/// Compare two data-folder paths by real filesystem identity (Unix `(dev, ino)` when
+/// both exist, plus canonicalized path comparison across symlinks/junctions) rather
+/// than lexical text alone.
+fn compare_folders(a: &Path, b: &Path, os: TargetOs) -> FolderComparison {
+    if same_path(&a.to_string_lossy(), &b.to_string_lossy(), os) {
+        return FolderComparison::Same;
+    }
+    #[cfg(unix)]
+    if os != TargetOs::Windows {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b))
+            && ma.dev() == mb.dev()
+            && ma.ino() == mb.ino()
+        {
+            return FolderComparison::Same;
+        }
+    }
+    match (canonicalize_best_effort(a), canonicalize_best_effort(b)) {
+        (Ok(ca), Ok(cb)) => {
+            if same_path(&ca.to_string_lossy(), &cb.to_string_lossy(), os) {
+                FolderComparison::Same
+            } else {
+                FolderComparison::Different
+            }
+        }
+        (Err(e), _) | (_, Err(e)) => FolderComparison::Indeterminate(e),
+    }
+}
+
+/// Whether a helper or registration without `--data-dir` and without
+/// `CASHPILOT_DESKTOP_DATA_DIR` (serving the OS default folder resolved per Go 2.4.0)
+/// serves this takeover's `ctx.app_dir`. Fails closed (`Unknown`) when the default
+/// folder cannot be determined for an explicit `--data-dir` takeover.
+fn default_helper_folder_match(ctx: &TakeoverContext<'_>) -> TargetFolderMatch {
+    if let Ok(default_dir) = crate::paths::resolve_app_dir_for(ctx.os, None, ctx.env) {
+        return match compare_folders(&default_dir, ctx.app_dir, ctx.os) {
+            FolderComparison::Same => TargetFolderMatch::ThisFolder,
+            FolderComparison::Different => TargetFolderMatch::AnotherFolder,
+            FolderComparison::Indeterminate(err) => TargetFolderMatch::Unknown(err),
+        };
+    }
+    if ctx.custom_data_dir.is_none() {
+        TargetFolderMatch::ThisFolder
+    } else {
+        TargetFolderMatch::Unknown(
+            "cannot resolve the OS default data folder to compare against --data-dir".to_owned(),
+        )
+    }
+}
+
+/// Whether `exe` is a distinct legacy (non-`own_exe`) helper explicitly recorded in
+/// this folder's `helper.json` or `fenced_from.json`.
+fn is_recorded_legacy_helper_for_this_folder(ctx: &TakeoverContext<'_>, exe: &str) -> bool {
+    if same_path(exe, ctx.own_exe, ctx.os) {
+        return false;
+    }
+    if let Ok(Some(rec)) = read_helper_record_strict(ctx.app_dir)
+        && !rec.exe.trim().is_empty()
+        && same_path(&rec.exe, exe, ctx.os)
+    {
+        return true;
+    }
+    if let Ok(fenced) = read_fenced_from(ctx.app_dir)
+        && fenced.iter().any(|f| same_path(f, exe, ctx.os))
+    {
+        return true;
+    }
+    false
+}
+
+/// Determine whether the OS registration serves this folder, another folder, or cannot
+/// be determined (fail closed).
+fn registration_folder_match(
+    ctx: &TakeoverContext<'_>,
+    reg_exe: Option<&str>,
+    done_path: bool,
+) -> Result<TargetFolderMatch, String> {
+    let Some(exe) = reg_exe else {
+        return Ok(TargetFolderMatch::ThisFolder);
+    };
+    if ctx
+        .registrar
+        .registered_args_match(&helper_args(ctx.custom_data_dir))?
+    {
+        return Ok(TargetFolderMatch::ThisFolder);
+    }
+    if done_path {
+        return Ok(TargetFolderMatch::AnotherFolder);
+    }
+    let is_bare_default_reg = ctx.registrar.registered_args_match(&helper_args(None))?;
+    if !is_bare_default_reg {
+        return Ok(TargetFolderMatch::AnotherFolder);
+    }
+    if let Some(env_dir) = ctx.registrar.registered_env_data_dir()? {
+        return Ok(
+            match compare_folders(Path::new(&env_dir), ctx.app_dir, ctx.os) {
+                FolderComparison::Same => TargetFolderMatch::ThisFolder,
+                FolderComparison::Different => TargetFolderMatch::AnotherFolder,
+                FolderComparison::Indeterminate(err) => TargetFolderMatch::Unknown(err),
+            },
+        );
+    }
+    if is_recorded_legacy_helper_for_this_folder(ctx, exe) {
+        return Ok(TargetFolderMatch::ThisFolder);
+    }
+    Ok(default_helper_folder_match(ctx))
+}
+
+/// Whether the registration is proven to serve another data folder. Returns `Err` when
+/// the folder cannot be determined so callers fail closed rather than guessing.
 fn registration_serves_another_folder(
     ctx: &TakeoverContext<'_>,
     reg_exe: Option<&str>,
     done_path: bool,
 ) -> Result<bool, String> {
-    if reg_exe.is_none()
-        || ctx
-            .registrar
-            .registered_args_match(&helper_args(ctx.custom_data_dir))?
-    {
-        return Ok(false);
+    match registration_folder_match(ctx, reg_exe, done_path)? {
+        TargetFolderMatch::ThisFolder => Ok(false),
+        TargetFolderMatch::AnotherFolder => Ok(true),
+        TargetFolderMatch::Unknown(reason) => Err(format!(
+            "cannot determine which data folder the registered helper serves ({reason}); quit any running CashPilot processes and set HOME/APPDATA or pass the matching data folder, then reopen CashPilot 4.0"
+        )),
     }
-    if done_path {
-        return Ok(true);
-    }
-    let is_bare_default_reg = ctx.registrar.registered_args_match(&helper_args(None))?;
-    Ok(!(is_bare_default_reg && default_helper_serves_this_folder(ctx)))
 }
 
 fn verify_registration_when_done(
@@ -2085,11 +2220,73 @@ fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -
     }
 }
 
-fn process_serves_another_folder(ctx: &TakeoverContext<'_>, id: &ProcIdentity) -> bool {
-    match id.data_dir.as_deref() {
-        Some(proc_dir) => !same_path(proc_dir, &ctx.app_dir.to_string_lossy(), ctx.os),
-        None => !default_helper_serves_this_folder(ctx),
+fn process_folder_match(
+    ctx: &TakeoverContext<'_>,
+    id: &ProcIdentity,
+    pid: u32,
+) -> TargetFolderMatch {
+    if !id.argv_known {
+        return TargetFolderMatch::Unknown(format!(
+            "cannot read command-line arguments of CashPilot process ({}, pid={pid}); quit any running CashPilot processes, then reopen CashPilot 4.0",
+            id.exe_path
+        ));
     }
+    if let Some(proc_dir) = id.data_dir.as_deref() {
+        return match compare_folders(Path::new(proc_dir), ctx.app_dir, ctx.os) {
+            FolderComparison::Same => TargetFolderMatch::ThisFolder,
+            FolderComparison::Different => TargetFolderMatch::AnotherFolder,
+            FolderComparison::Indeterminate(err) => TargetFolderMatch::Unknown(format!(
+                "cannot compare data folder {proc_dir} of CashPilot helper ({}, pid={pid}) with {}: {err}; quit it, then reopen CashPilot 4.0",
+                id.exe_path,
+                ctx.app_dir.display()
+            )),
+        };
+    }
+    if let Some(env_dir) = id.env_data_dir.as_deref() {
+        return match compare_folders(Path::new(env_dir), ctx.app_dir, ctx.os) {
+            FolderComparison::Same => TargetFolderMatch::ThisFolder,
+            FolderComparison::Different => TargetFolderMatch::AnotherFolder,
+            FolderComparison::Indeterminate(err) => TargetFolderMatch::Unknown(format!(
+                "cannot compare environment data folder {env_dir} of CashPilot helper ({}, pid={pid}) with {}: {err}; quit it, then reopen CashPilot 4.0",
+                id.exe_path,
+                ctx.app_dir.display()
+            )),
+        };
+    }
+    if id.env_known {
+        return match default_helper_folder_match(ctx) {
+            TargetFolderMatch::ThisFolder => TargetFolderMatch::ThisFolder,
+            TargetFolderMatch::AnotherFolder => TargetFolderMatch::AnotherFolder,
+            TargetFolderMatch::Unknown(err) => TargetFolderMatch::Unknown(format!(
+                "cannot determine which data folder CashPilot helper ({}, pid={pid}) serves ({err}); quit it, then reopen CashPilot 4.0",
+                id.exe_path
+            )),
+        };
+    }
+    if let Ok(Some(reg_env_dir)) = ctx.registrar.registered_env_data_dir() {
+        return match compare_folders(Path::new(&reg_env_dir), ctx.app_dir, ctx.os) {
+            FolderComparison::Same => TargetFolderMatch::ThisFolder,
+            FolderComparison::Different => TargetFolderMatch::AnotherFolder,
+            FolderComparison::Indeterminate(err) => TargetFolderMatch::Unknown(format!(
+                "cannot compare registered environment data folder {reg_env_dir} of CashPilot helper ({}, pid={pid}) with {}: {err}; quit it, then reopen CashPilot 4.0",
+                id.exe_path,
+                ctx.app_dir.display()
+            )),
+        };
+    }
+    if is_recorded_legacy_helper_for_this_folder(ctx, &id.exe_path) {
+        return TargetFolderMatch::ThisFolder;
+    }
+    if matches!(
+        default_helper_folder_match(ctx),
+        TargetFolderMatch::ThisFolder
+    ) {
+        return TargetFolderMatch::ThisFolder;
+    }
+    TargetFolderMatch::Unknown(format!(
+        "cannot determine which data folder CashPilot helper ({}, pid={pid}) serves (its environment could not be read); quit it, then reopen CashPilot 4.0",
+        id.exe_path
+    ))
 }
 
 /// The pre-stop scan: refuse when any unrecorded Window, Unknown, Other, deleted-exe
@@ -2144,12 +2341,9 @@ fn scan_old_helpers(
                 if is_recorded_3x(&recorded, pid, id.start_time_ms) {
                     continue;
                 }
-                if process_serves_another_folder(ctx, &id) {
-                    continue;
-                }
-                // X13 + M2: Only stop processes positively identified as a `--daemon` helper.
-                // Any live unrecorded Window, Unknown, or Other process refuses immediately
-                // before any helper is signalled.
+                // X13 + M2 + R10c J1: Run the role check BEFORE the folder check so any
+                // unrecorded Window, Unknown (unreadable argv), or Other process refuses
+                // immediately and is never mistaken for a default-folder helper.
                 if id.role != ObservedProcessRole::Daemon {
                     return Err((
                         "old_helper_alive".to_owned(),
@@ -2157,7 +2351,13 @@ fn scan_old_helpers(
                         stopped_pids,
                     ));
                 }
-                daemon_candidates.push((pid, id));
+                match process_folder_match(ctx, &id, pid) {
+                    TargetFolderMatch::ThisFolder => daemon_candidates.push((pid, id)),
+                    TargetFolderMatch::AnotherFolder => continue,
+                    TargetFolderMatch::Unknown(detail) => {
+                        return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
+                    }
+                }
             }
             ProcProbe::Unreadable {
                 exe_path,
@@ -2211,9 +2411,15 @@ fn step_stop_old_helpers(
             || verified.start_time_ms != id.start_time_ms
             || verified.role != ObservedProcessRole::Daemon
             || verified.data_dir != id.data_dir
-            || process_serves_another_folder(ctx, &verified)
         {
             continue;
+        }
+        match process_folder_match(ctx, &verified, pid) {
+            TargetFolderMatch::ThisFolder => {}
+            TargetFolderMatch::AnotherFolder => continue,
+            TargetFolderMatch::Unknown(detail) => {
+                return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
+            }
         }
         let recorded_now = read_recorded_3x(ctx.app_dir)
             .map_err(|e| ("old_helper_alive".to_owned(), e, stopped_pids.clone()))?;
@@ -2373,13 +2579,27 @@ fn step_stop_old_helpers(
                     && (id.start_time_ms < ctx.own_start_time_ms
                         || !same_path(&id.exe_path, ctx.own_exe, ctx.os))
                     && !is_recorded_3x(&recorded_after, pid, id.start_time_ms)
-                    && !process_serves_another_folder(ctx, &id)
                 {
-                    return Err((
-                        "old_helper_alive".to_owned(),
-                        role_refusal_detail(ctx, &id, pid),
-                        stopped_pids,
-                    ));
+                    if id.role != ObservedProcessRole::Daemon {
+                        return Err((
+                            "old_helper_alive".to_owned(),
+                            role_refusal_detail(ctx, &id, pid),
+                            stopped_pids,
+                        ));
+                    }
+                    match process_folder_match(ctx, &id, pid) {
+                        TargetFolderMatch::AnotherFolder => {}
+                        TargetFolderMatch::ThisFolder => {
+                            return Err((
+                                "old_helper_alive".to_owned(),
+                                role_refusal_detail(ctx, &id, pid),
+                                stopped_pids,
+                            ));
+                        }
+                        TargetFolderMatch::Unknown(detail) => {
+                            return Err(("old_helper_alive".to_owned(), detail, stopped_pids));
+                        }
+                    }
                 }
             }
             ProcProbe::Unreadable {
@@ -2598,6 +2818,94 @@ pub fn extract_plist_program_args(plist: &str) -> Option<Vec<String>> {
         body = &rest[end + "</string>".len()..];
     }
     Some(out)
+}
+
+/// Extract a single `<key>EnvironmentVariables</key>` entry from a macOS LaunchAgent
+/// plist, XML-unescaped. Returns `None` when absent or empty.
+pub fn extract_plist_env_var(plist: &str, key: &str) -> Option<String> {
+    let idx = plist.find("<key>EnvironmentVariables</key>")?;
+    let after = &plist[idx..];
+    let open = after.find("<dict>")? + "<dict>".len();
+    let close = open + after[open..].find("</dict>")?;
+    let mut body = &after[open..close];
+    while let Some(k_start) = body.find("<key>") {
+        let k_rest = &body[k_start + "<key>".len()..];
+        let k_end = k_rest.find("</key>")?;
+        let cur_key = xml_unescape(&k_rest[..k_end]);
+        let after_key = &k_rest[k_end + "</key>".len()..];
+        let s_start = after_key.find("<string>")?;
+        let s_rest = &after_key[s_start + "<string>".len()..];
+        let s_end = s_rest.find("</string>")?;
+        let val = xml_unescape(&s_rest[..s_end]);
+        if cur_key == key {
+            let trimmed = val.trim();
+            return (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        }
+        body = &s_rest[s_end + "</string>".len()..];
+    }
+    None
+}
+
+/// Extract an environment variable from `Environment=` lines in a Linux systemd user
+/// unit. Later assignments override earlier ones; an empty `Environment=` clears prior
+/// assignments, matching systemd's unit semantics.
+pub fn extract_systemd_env_var(unit: &str, key: &str) -> Option<String> {
+    let prefix = format!("{key}=");
+    let mut found: Option<String> = None;
+    for raw_line in unit.lines() {
+        let Some(rest) = raw_line.trim().strip_prefix("Environment=") else {
+            continue;
+        };
+        let rest = rest.trim();
+        if rest.is_empty() {
+            found = None;
+            continue;
+        }
+        let mut chars = rest.chars().peekable();
+        loop {
+            while chars.peek().is_some_and(|c| c.is_whitespace()) {
+                chars.next();
+            }
+            let Some(&first) = chars.peek() else {
+                break;
+            };
+            let mut token = String::new();
+            if first == '"' || first == '\'' {
+                let quote = first;
+                chars.next();
+                while let Some(ch) = chars.next() {
+                    if ch == '\\' && quote == '"' {
+                        if let Some(next) = chars.next() {
+                            token.push(match next {
+                                'n' => '\n',
+                                'r' => '\r',
+                                't' => '\t',
+                                other => other,
+                            });
+                        }
+                    } else if ch == quote {
+                        break;
+                    } else {
+                        token.push(ch);
+                    }
+                }
+            } else {
+                while let Some(&ch) = chars.peek() {
+                    if ch.is_whitespace() {
+                        break;
+                    }
+                    token.push(ch);
+                    chars.next();
+                }
+            }
+            let unescaped = token.replace("%%", "%");
+            if let Some(val) = unescaped.strip_prefix(&prefix) {
+                let trimmed = val.trim();
+                found = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+            }
+        }
+    }
+    found
 }
 
 /// The executable and arguments of a systemd `ExecStart=` line, decoded the way
@@ -2926,6 +3234,48 @@ impl HelperRegistrar for OsHelperRegistrar {
                 )
             })?;
             Ok(registered.get(1..) == Some(args))
+        }
+    }
+
+    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading LaunchAgent plist".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            match fs::read_to_string(&plist) {
+                Ok(raw) => Ok(extract_plist_env_var(&raw, crate::paths::DATA_DIR_ENV)),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(format!(
+                    "cannot read LaunchAgent plist {}: {e}",
+                    plist.display()
+                )),
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Ok(None)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
+            let unit = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            match fs::read_to_string(&unit) {
+                Ok(raw) => Ok(extract_systemd_env_var(&raw, crate::paths::DATA_DIR_ENV)),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(format!(
+                    "cannot read systemd user unit {}: {e}",
+                    unit.display()
+                )),
+            }
         }
     }
 
@@ -3325,7 +3675,10 @@ impl ProcessTable for OsProcessTable {
                 exe_path: id.exe_path,
                 start_time_ms: id.create_time_ms,
                 role: id.role,
+                argv_known: id.argv_known,
                 data_dir: id.data_dir,
+                env_known: id.env_known,
+                env_data_dir: id.env_data_dir,
             }),
             LiveProcessProbe::NotFound => ProcProbe::Gone,
             LiveProcessProbe::Unreadable {

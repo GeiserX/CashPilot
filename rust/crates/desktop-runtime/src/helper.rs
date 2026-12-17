@@ -666,9 +666,16 @@ fn decode_xml_entities(s: &str) -> Option<String> {
                     .strip_prefix("#x")
                     .or_else(|| entity.strip_prefix("#X"))
                 {
+                    if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return None;
+                    }
                     u32::from_str_radix(hex, 16).ok()?
                 } else {
-                    entity.strip_prefix('#')?.parse::<u32>().ok()?
+                    let dec = entity.strip_prefix('#')?;
+                    if dec.is_empty() || !dec.bytes().all(|b| b.is_ascii_digit()) {
+                        return None;
+                    }
+                    dec.parse::<u32>().ok()?
                 };
                 let ch = char::from_u32(code)?;
                 if !is_valid_xml10_char(ch) {

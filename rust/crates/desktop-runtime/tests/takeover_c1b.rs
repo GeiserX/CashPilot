@@ -186,7 +186,10 @@ impl ProcessTable for FakeProcessTable {
                 exe_path: exe_path.clone(),
                 start_time_ms: *start_time_ms,
                 role: *role,
+                argv_known: true,
                 data_dir: None,
+                env_known: true,
+                env_data_dir: None,
             }),
             Some(FakeProcEntry::Unreadable { exe_path, reason }) => ProcProbe::Unreadable {
                 exe_path: exe_path.clone(),
@@ -2472,7 +2475,10 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
                     exe_path: self.exe.clone(),
                     start_time_ms: 5000,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
                     data_dir: None,
+                    env_known: true,
+                    env_data_dir: None,
                 }),
                 4001 => {
                     self.probes_4001.fetch_add(1, Ordering::SeqCst);
@@ -2480,7 +2486,10 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
                         exe_path: self.exe.clone(),
                         start_time_ms: 4000,
                         role: ObservedProcessRole::Daemon,
+                        argv_known: true,
                         data_dir: None,
+                        env_known: true,
+                        env_data_dir: None,
                     })
                 }
                 4002 => {
@@ -2494,7 +2503,10 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
                         exe_path: self.exe.clone(),
                         start_time_ms: 4500,
                         role: ObservedProcessRole::Daemon,
+                        argv_known: true,
                         data_dir: None,
+                        env_known: true,
+                        env_data_dir: None,
                     })
                 }
                 _ => ProcProbe::Gone,
@@ -2591,7 +2603,10 @@ fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
                     exe_path: exe.clone(),
                     start_time_ms: *st,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
                     data_dir: None,
+                    env_known: true,
+                    env_data_dir: None,
                 }),
                 None => ProcProbe::Gone,
             }
@@ -3372,7 +3387,10 @@ fn x13_role_rechecks_before_sigterm_and_sigkill() {
                 exe_path: self.exe.clone(),
                 start_time_ms: 1000,
                 role,
+                argv_known: true,
                 data_dir: None,
+                env_known: true,
+                env_data_dir: None,
             })
         }
         fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
@@ -3873,7 +3891,10 @@ impl ProcessTable for SupervisedTable<'_> {
                 exe_path: exe.clone(),
                 start_time_ms: *st,
                 role: ObservedProcessRole::Daemon,
+                argv_known: true,
                 data_dir: None,
+                env_known: true,
+                env_data_dir: None,
             }),
             None => ProcProbe::Gone,
         }
@@ -5153,7 +5174,10 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
                     exe_path: self.exe.clone(),
                     start_time_ms: 1000,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
                     data_dir: Some(self.sibling_dir.clone()),
+                    env_known: true,
+                    env_data_dir: None,
                 })
             } else {
                 ProcProbe::Gone
@@ -5224,10 +5248,11 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
     );
 }
 
-/// R10b J1: a default-folder 3.x helper running `exe --daemon` with no `--data-dir`
-/// serves the default folder resolved per Go 2.4.0. A takeover for an explicit folder B
-/// from the same exe must neither signal that sibling helper nor rewrite the default
-/// folder's registration to `--data-dir B`.
+/// R10b/R10c J1: a default-folder 3.x helper running `exe --daemon` with no `--data-dir`
+/// and no `CASHPILOT_DESKTOP_DATA_DIR` serves the default folder resolved per Go 2.4.0.
+/// When `HOME` is set and resolves to a different folder, an explicit-folder takeover for
+/// folder B leaves that sibling helper and registration alone. When `HOME` is unset so
+/// the default folder cannot be resolved, takeover fails closed (`Refused/old_helper_alive`).
 #[test]
 fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registration_alone() {
     struct DefaultFolderDaemonProcs {
@@ -5244,7 +5269,10 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
                     exe_path: self.exe.clone(),
                     start_time_ms: 1000,
                     role: ObservedProcessRole::Daemon,
+                    argv_known: true,
                     data_dir: None,
+                    env_known: true,
+                    env_data_dir: None,
                 })
             } else {
                 ProcProbe::Gone
@@ -5257,13 +5285,17 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
     }
 
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-    for (label, env) in [
-        ("with_home", {
-            let mut m = BTreeMap::new();
-            m.insert("HOME".to_owned(), "/Users/alice".to_owned());
-            m
-        }),
-        ("empty_env", BTreeMap::new()),
+    for (label, env, expect_refused) in [
+        (
+            "with_home",
+            {
+                let mut m = BTreeMap::new();
+                m.insert("HOME".to_owned(), "/Users/alice".to_owned());
+                m
+            },
+            false,
+        ),
+        ("empty_env", BTreeMap::new(), true),
     ] {
         let tmp_b = TempDir::new().unwrap();
         let key = generate_master_key();
@@ -5300,7 +5332,12 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
             &clock,
         );
         let out = takeover::run(&ctx).unwrap();
-        assert_eq!(out.state, TakeoverState::Done, "{label}: {out:?}");
+        if expect_refused {
+            assert_eq!(out.state, TakeoverState::Refused, "{label}: {out:?}");
+            assert_eq!(out.reason, "old_helper_alive", "{label}: {out:?}");
+        } else {
+            assert_eq!(out.state, TakeoverState::Done, "{label}: {out:?}");
+        }
         assert_eq!(
             out.registration,
             RegistrationStatus::Unchanged,
@@ -5321,5 +5358,574 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
             Some(initial_reg.as_str()),
             "{label}: default folder's registration content must stay unchanged"
         );
+    }
+}
+
+/// R10c J1(a): an own-exe process whose argv could not be read (`Unknown` or
+/// `argv_known: false`) must always refuse with `old_helper_alive`, never be skipped
+/// as a default-folder helper during an explicit-folder takeover.
+#[test]
+fn r10c_j1_unreadable_argv_refuses_even_on_explicit_folder() {
+    struct UnreadableArgvProcs {
+        exe: String,
+        role: ObservedProcessRole,
+        signals: Mutex<Vec<(u32, StopSignal)>>,
+    }
+    impl ProcessTable for UnreadableArgvProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![5501])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 5501 {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: self.exe.clone(),
+                    start_time_ms: 1000,
+                    role: self.role,
+                    argv_known: false,
+                    data_dir: None,
+                    env_known: false,
+                    env_data_dir: None,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
+            self.signals.lock().unwrap().push((pid, sig));
+            Ok(())
+        }
+    }
+
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let mut env = BTreeMap::new();
+    env.insert("HOME".to_owned(), "/Users/alice".to_owned());
+
+    for (label, role) in [
+        ("unknown_role", ObservedProcessRole::Unknown),
+        ("windows_mutex_daemon_no_argv", ObservedProcessRole::Daemon),
+    ] {
+        let tmp_b = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+        let procs = UnreadableArgvProcs {
+            exe: exe.to_owned(),
+            role,
+            signals: Mutex::new(Vec::new()),
+        };
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp_b.path(),
+            Some(tmp_b.path()),
+            &env,
+            5600,
+            Some(1),
+            exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Refused, "{label}: {out:?}");
+        assert_eq!(out.reason, "old_helper_alive", "{label}: {out:?}");
+        assert!(
+            !out.migrated,
+            "{label}: must not migrate under unreadable process"
+        );
+        assert!(
+            procs.signals.lock().unwrap().is_empty(),
+            "{label}: must not signal"
+        );
+    }
+}
+
+/// R10c J1(b): when `--data-dir` reaches the default folder through a symlinked alias,
+/// folder identity comparison must recognize it as the default folder, stop its bare
+/// helper, and rewrite its registration.
+#[cfg(unix)]
+#[test]
+fn r10c_j1_symlinked_data_dir_to_default_folder_stops_bare_helper_and_rewrites_reg() {
+    use std::os::unix::fs::symlink;
+    use std::sync::atomic::AtomicBool;
+
+    struct StoppableBareHelper {
+        exe: String,
+        alive: AtomicBool,
+        signals: Mutex<Vec<(u32, StopSignal)>>,
+    }
+    impl ProcessTable for StoppableBareHelper {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            if self.alive.load(Ordering::SeqCst) {
+                Ok(vec![5501])
+            } else {
+                Ok(Vec::new())
+            }
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 5501 && self.alive.load(Ordering::SeqCst) {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: self.exe.clone(),
+                    start_time_ms: 1000,
+                    role: ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: true,
+                    env_data_dir: None,
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
+            self.signals.lock().unwrap().push((pid, sig));
+            self.alive.store(false, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let real_home = tmp.path().join("home");
+    let alias_home = tmp.path().join("alias");
+    let real_default_dir = real_home
+        .join("Library")
+        .join("Application Support")
+        .join("com.cashpilot.desktop");
+    fs::create_dir_all(&real_default_dir).unwrap();
+    symlink(&real_home, &alias_home).unwrap();
+    let aliased_dir = alias_home
+        .join("Library")
+        .join("Application Support")
+        .join("com.cashpilot.desktop");
+
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let key = generate_master_key();
+    create_go_2x_fixture(&real_default_dir, true, Some(&key));
+
+    let mut env = BTreeMap::new();
+    env.insert("HOME".to_owned(), real_home.to_string_lossy().into_owned());
+    let procs = StoppableBareHelper {
+        exe: exe.to_owned(),
+        alive: AtomicBool::new(true),
+        signals: Mutex::new(Vec::new()),
+    };
+    let reg = FakeRegistrar {
+        registered_exe: Mutex::new(Some(exe.to_owned())),
+        registered_exe_err: Mutex::new(None),
+        current_content: Mutex::new(Some(format!("2x:{exe} --daemon"))),
+        writes: Mutex::new(Vec::new()),
+        reloads: AtomicUsize::new(0),
+        unregistered_fences: AtomicUsize::new(0),
+        fences: AtomicUsize::new(0),
+    };
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        &aliased_dir,
+        Some(&aliased_dir),
+        &env,
+        5600,
+        Some(1),
+        exe,
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(
+        *procs.signals.lock().unwrap(),
+        vec![(5501, StopSignal::Term)],
+        "bare default-folder helper must be stopped when --data-dir aliases the default folder"
+    );
+    assert_eq!(
+        out.registration,
+        RegistrationStatus::Rewritten,
+        "default-folder registration must be rewritten"
+    );
+}
+
+/// R10c J1(c): a 2.x helper serving folder B via `CASHPILOT_DESKTOP_DATA_DIR` (process env,
+/// registration env, or `helper.json` recording) must be stopped and its registration
+/// rewritten when takeover runs with `--data-dir B`; an own-exe bare helper whose env
+/// cannot be read must refuse fail-closed rather than be skipped.
+#[test]
+fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
+    use std::sync::atomic::AtomicBool;
+    struct EnvAwareHelperProcs {
+        exe: String,
+        env_known: bool,
+        env_data_dir: Option<String>,
+        alive: AtomicBool,
+        signals: Mutex<Vec<(u32, StopSignal)>>,
+    }
+    impl ProcessTable for EnvAwareHelperProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            if self.alive.load(Ordering::SeqCst) {
+                Ok(vec![5502])
+            } else {
+                Ok(Vec::new())
+            }
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            if pid == 5502 && self.alive.load(Ordering::SeqCst) {
+                ProcProbe::Alive(ProcIdentity {
+                    exe_path: self.exe.clone(),
+                    start_time_ms: 1000,
+                    role: ObservedProcessRole::Daemon,
+                    argv_known: true,
+                    data_dir: None,
+                    env_known: self.env_known,
+                    env_data_dir: self.env_data_dir.clone(),
+                })
+            } else {
+                ProcProbe::Gone
+            }
+        }
+        fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
+            self.signals.lock().unwrap().push((pid, sig));
+            self.alive.store(false, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let own_exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let old_exe = "/Applications/CashPilot2x.app/Contents/MacOS/CashPilot";
+    let mut env = BTreeMap::new();
+    env.insert("HOME".to_owned(), "/Users/alice".to_owned());
+
+    // Subcase 1: 2.x helper (other exe; B/helper.json names it; reg 2x:{old} --daemon)
+    // serves B via CASHPILOT_DESKTOP_DATA_DIR in its process env.
+    {
+        let tmp_b = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+        write_helper_record(
+            tmp_b.path(),
+            &HelperRecord {
+                version: "2.4.0".to_owned(),
+                exe: old_exe.to_owned(),
+                pid: 5502,
+                started: 1_700_000_000,
+            },
+        )
+        .unwrap();
+        let procs = EnvAwareHelperProcs {
+            exe: old_exe.to_owned(),
+            env_known: true,
+            env_data_dir: Some(tmp_b.path().to_string_lossy().into_owned()),
+            alive: AtomicBool::new(true),
+            signals: Mutex::new(Vec::new()),
+        };
+        let reg = FakeRegistrar {
+            registered_exe: Mutex::new(Some(old_exe.to_owned())),
+            registered_exe_err: Mutex::new(None),
+            current_content: Mutex::new(Some(format!("2x:{old_exe} --daemon"))),
+            writes: Mutex::new(Vec::new()),
+            reloads: AtomicUsize::new(0),
+            unregistered_fences: AtomicUsize::new(0),
+            fences: AtomicUsize::new(0),
+        };
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp_b.path(),
+            Some(tmp_b.path()),
+            &env,
+            5600,
+            Some(1),
+            own_exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Done, "2x env helper: {out:?}");
+        assert_eq!(
+            *procs.signals.lock().unwrap(),
+            vec![(5502, StopSignal::Term)],
+            "2.x helper serving B via CASHPILOT_DESKTOP_DATA_DIR must be stopped"
+        );
+        assert_eq!(
+            out.registration,
+            RegistrationStatus::Rewritten,
+            "2.x registration serving B must be rewritten"
+        );
+    }
+
+    // Subcase 2: own-exe bare helper whose process env cannot be read (`env_known: false`)
+    // during an explicit-folder takeover for B must REFUSE fail-closed.
+    {
+        let tmp_b = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp_b.path(), true, Some(&key));
+        let procs = EnvAwareHelperProcs {
+            exe: own_exe.to_owned(),
+            env_known: false,
+            env_data_dir: None,
+            alive: AtomicBool::new(true),
+            signals: Mutex::new(Vec::new()),
+        };
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp_b.path(),
+            Some(tmp_b.path()),
+            &env,
+            5600,
+            Some(1),
+            own_exe,
+            5000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(
+            out.state,
+            TakeoverState::Refused,
+            "bare helper with unreadable env must refuse: {out:?}"
+        );
+        assert_eq!(out.reason, "old_helper_alive", "{out:?}");
+        assert!(
+            out.detail.contains(own_exe),
+            "refusal must name helper: {}",
+            out.detail
+        );
+        assert!(procs.signals.lock().unwrap().is_empty());
+    }
+
+    // Subcase 3: direct unit checks for plist & systemd env extraction and KERN_PROCARGS2 envp.
+    let plist = "<plist><dict><key>EnvironmentVariables</key><dict><key>PATH</key><string>/usr/bin</string><key>CASHPILOT_DESKTOP_DATA_DIR</key><string>/srv/cp &amp; co</string></dict></dict></plist>";
+    assert_eq!(
+        takeover::extract_plist_env_var(plist, "CASHPILOT_DESKTOP_DATA_DIR").as_deref(),
+        Some("/srv/cp & co")
+    );
+    let unit = "[Service]\nEnvironment=\"CASHPILOT_DESKTOP_DATA_DIR=/srv/my folder\"\n";
+    assert_eq!(
+        takeover::extract_systemd_env_var(unit, "CASHPILOT_DESKTOP_DATA_DIR").as_deref(),
+        Some("/srv/my folder")
+    );
+    let mut procargs = Vec::new();
+    procargs.extend_from_slice(&2i32.to_ne_bytes());
+    procargs.extend_from_slice(
+        b"/bin/cp\0\0/bin/cp\0--daemon\0HOME=/Users/a\0CASHPILOT_DESKTOP_DATA_DIR=/srv/b\0\0",
+    );
+    let (argv, envp) =
+        cashpilot_desktop_runtime::process_probe::parse_macos_procargs2_with_env(&procargs)
+            .expect("parse procargs2 with env");
+    assert_eq!(argv, vec!["/bin/cp", "--daemon"]);
+    assert_eq!(
+        cashpilot_desktop_runtime::process_probe::extract_env_data_dir(&envp).as_deref(),
+        Some("/srv/b")
+    );
+}
+
+/// R10c J2 + N3: after the first recorded launch, swapping in:
+/// 1. a WAL-mode DB with `-wal` (holding `user_version = 99`) and no `-shm` (main header = 0),
+/// 2. a valid Desktop DB with an extra table (`evil`) and trigger on `earnings`, or
+/// 3. an unknown-table DB next to an empty 0-byte `-journal`,
+/// must all be caught and refused with `database_incompatible`.
+#[test]
+fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let clock = FakeClock::instant();
+
+    let setup_recorded = |tmp: &TempDir| {
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let make_ctx = |pid: u32| {
+            TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                tmp.path(),
+                None,
+                &env,
+                pid,
+                Some(1),
+                exe,
+                30000 + i64::from(pid),
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            )
+        };
+        let fresh = takeover::run(&make_ctx(1)).unwrap();
+        assert_eq!(fresh.state, TakeoverState::Done);
+        let store =
+            cashpilot_store_desktop::Store::open_with_accounts(tmp.path().join("data")).unwrap();
+        drop(store);
+        let recorded = takeover::run(&make_ctx(2)).unwrap();
+        assert_eq!(recorded.state, TakeoverState::Done);
+    };
+
+    // Case 1: WAL-mode DB copied with `-wal` (user_version=99) and NO `-shm`, while main header has 0.
+    {
+        let tmp = TempDir::new().unwrap();
+        setup_recorded(&tmp);
+
+        let src = TempDir::new().unwrap();
+        let src_db = src.path().join(DATABASE_NAME);
+        let conn = rusqlite::Connection::open(&src_db).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA wal_autocheckpoint = 0;
+             CREATE TABLE t(x INTEGER);
+             PRAGMA wal_checkpoint(TRUNCATE);
+             PRAGMA user_version = 99;",
+        )
+        .unwrap();
+        // Copy db + -wal while conn holds WAL uncheckpointed, WITHOUT copying -shm.
+        let live_uv: i64 = conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(live_uv, 99, "control: live WAL connection must read 99");
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
+        let shm_path = db_path.with_file_name(format!("{DATABASE_NAME}-shm"));
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_file(&wal_path);
+        let _ = fs::remove_file(&shm_path);
+        fs::copy(&src_db, &db_path).unwrap();
+        fs::copy(src.path().join(format!("{DATABASE_NAME}-wal")), &wal_path).unwrap();
+        drop(conn);
+
+        let raw = fs::read(&db_path).unwrap();
+        assert_eq!(
+            u32::from_be_bytes([raw[60], raw[61], raw[62], raw[63]]),
+            0,
+            "control: main DB header must still have user_version=0"
+        );
+        assert!(wal_path.exists() && !shm_path.exists());
+
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            3,
+            Some(1),
+            exe,
+            30003,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(
+            out.state,
+            TakeoverState::Refused,
+            "WAL-only user_version=99 swap must be refused: {out:?}"
+        );
+        assert_eq!(out.reason, "database_incompatible", "{out:?}");
+    }
+
+    // Case 2: valid Desktop DB plus extra table `evil` and trigger on `earnings`.
+    {
+        let tmp = TempDir::new().unwrap();
+        setup_recorded(&tmp);
+
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE evil (id INTEGER PRIMARY KEY);
+             CREATE TRIGGER evil_trig AFTER INSERT ON earnings BEGIN DELETE FROM credentials; END;
+             PRAGMA wal_checkpoint(TRUNCATE);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            4,
+            Some(1),
+            exe,
+            30004,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(
+            out.state,
+            TakeoverState::Refused,
+            "extra table + trigger swap must be refused: {out:?}"
+        );
+        assert_eq!(out.reason, "database_incompatible", "{out:?}");
+    }
+
+    // Case 3 (N3): unknown-table DB next to an empty 0-byte `-journal`.
+    {
+        let tmp = TempDir::new().unwrap();
+        setup_recorded(&tmp);
+
+        let db_path = tmp.path().join("data").join(DATABASE_NAME);
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_file(db_path.with_file_name(format!("{DATABASE_NAME}-wal")));
+        let _ = fs::remove_file(db_path.with_file_name(format!("{DATABASE_NAME}-shm")));
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch("CREATE TABLE unrelated (id INTEGER PRIMARY KEY);")
+            .unwrap();
+        drop(conn);
+        fs::write(
+            db_path.with_file_name(format!("{DATABASE_NAME}-journal")),
+            b"",
+        )
+        .unwrap();
+
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            5,
+            Some(1),
+            exe,
+            30005,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(
+            out.state,
+            TakeoverState::Refused,
+            "unknown-table DB with empty -journal must be refused: {out:?}"
+        );
+        assert_eq!(out.reason, "database_incompatible", "{out:?}");
     }
 }

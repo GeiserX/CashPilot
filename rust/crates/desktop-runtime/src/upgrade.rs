@@ -951,18 +951,19 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
 /// Cheap, zero-copy, sidecar-free database compatibility check for the `Done` fast path.
 ///
 /// Reads the 100-byte SQLite header directly (`user_version` and `application_id` must
-/// both be 0 for the pinned Desktop schema) and, whenever SQLite can open the database
-/// read-only without creating `-shm` (`immutable=1` when no `-wal`/`-journal` exists, or
-/// `readonly_shm=1` when `-wal` and `-shm` both exist), verifies `PRAGMA user_version`,
-/// `PRAGMA application_id`, and that the required Desktop tables are present without
-/// rejecting future additive 3.x columns. Never copies the database or touches `TMPDIR`.
+/// both be 0 for the pinned Desktop schema) and runs `Store::validate_accounts_readonly`
+/// on an in-place read-only connection without creating `-shm` (`immutable=1` when no
+/// `-wal` and no non-empty `-journal` exists, or `readonly_shm=1` when `-wal` and `-shm`
+/// both exist). Never copies the database or touches `TMPDIR` on clean repeat launches.
+///
+/// When a stray `-wal` without `-shm` or a non-empty `-journal` is present, falls back
+/// once to a private staged snapshot in `TMPDIR` so WAL/journal state is validated
+/// without touching the live directory.
 ///
 /// Returns `Ok(true)` if compatible, `Ok(false)` if incompatible, or `Err` on transient
 /// read/open errors.
 pub(crate) fn check_db_compatible_no_copy(db_path: &Path) -> Result<bool, String> {
     use std::io::Read;
-    const REQUIRED_DESKTOP_TABLES: &[&str] =
-        &["credentials", "deployments", "earnings", "fleet_devices"];
 
     let mut file =
         fs::File::open(db_path).map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
@@ -993,70 +994,86 @@ pub(crate) fn check_db_compatible_no_copy(db_path: &Path) -> Result<bool, String
     let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
     let shm_path = db_path.with_file_name(format!("{DATABASE_NAME}-shm"));
     let journal_path = db_path.with_file_name(format!("{DATABASE_NAME}-journal"));
-    let uri = if !wal_path.exists() && !journal_path.exists() {
-        Some(sqlite_uri(db_path, "mode=ro&immutable=1"))
-    } else if wal_path.exists() && shm_path.exists() {
-        Some(sqlite_uri(db_path, "mode=ro&readonly_shm=1"))
-    } else {
-        None
-    };
-    let Some(uri) = uri else {
-        return Ok(true);
-    };
-    let conn = Connection::open_with_flags(
-        uri,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
-    )
-    .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
+    let wal_exists = wal_path.exists();
+    let shm_exists = shm_path.exists();
+    let hot_journal = is_hot_journal(&journal_path)?;
 
-    let classify_sqlite_err = |e: rusqlite::Error| -> Result<bool, String> {
-        if matches!(
-            e,
-            rusqlite::Error::SqliteFailure(err, _)
+    let classify = |res: Result<(), cashpilot_store_desktop::Error>| -> Result<bool, String> {
+        match res {
+            Ok(()) => Ok(true),
+            Err(cashpilot_store_desktop::Error::Unsupported(_)) => Ok(false),
+            Err(cashpilot_store_desktop::Error::Sqlite(rusqlite::Error::SqliteFailure(err, _)))
                 if matches!(
                     err.code,
                     rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
-                )
-        ) {
-            Ok(false)
-        } else {
-            Err(format!("cannot validate {}: {e}", db_path.display()))
-        }
-    };
-
-    for pragma in ["application_id", "user_version"] {
-        match conn.pragma_query_value(None, pragma, |row| row.get::<_, i64>(0)) {
-            Ok(0) => {}
-            Ok(_) => return Ok(false),
-            Err(e) => return classify_sqlite_err(e),
-        }
-    }
-
-    let mut stmt = match conn
-        .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-    {
-        Ok(s) => s,
-        Err(e) => return classify_sqlite_err(e),
-    };
-    let rows = match stmt.query_map([], |row| row.get::<_, String>(0)) {
-        Ok(r) => r,
-        Err(e) => return classify_sqlite_err(e),
-    };
-    let mut tables = std::collections::BTreeSet::new();
-    for row in rows {
-        match row {
-            Ok(name) => {
-                tables.insert(name);
+                ) =>
+            {
+                Ok(false)
             }
-            Err(e) => return classify_sqlite_err(e),
+            Err(e) => Err(format!("cannot validate {}: {e}", db_path.display())),
         }
+    };
+
+    if !wal_exists && !hot_journal {
+        let conn = Connection::open_with_flags(
+            sqlite_uri(db_path, "mode=ro&immutable=1"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )
+        .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
+        return classify(Store::validate_accounts_readonly(&conn));
     }
-    if tables.is_empty() {
-        return Ok(true);
+
+    if wal_exists && shm_exists && !hot_journal {
+        let conn = Connection::open_with_flags(
+            sqlite_uri(db_path, "mode=ro&readonly_shm=1"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )
+        .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
+        return classify(Store::validate_accounts_readonly(&conn));
     }
-    Ok(REQUIRED_DESKTOP_TABLES
-        .iter()
-        .all(|required| tables.contains(*required)))
+
+    if wal_exists && !shm_exists && !hot_journal {
+        // Crash leftover `-wal` with no `-shm`: fall back once to the private staged
+        // snapshot so SQLite replays the WAL in the staging dir without touching `data/`.
+        let guard = open_db_readonly_without_sidecars(db_path)?;
+        return classify(Store::validate_accounts_readonly(guard.connection()));
+    }
+
+    // Non-empty `-journal` present: stage db + journal into a private temp dir and let
+    // SQLite validate the staged copy without modifying the live directory.
+    let stage_dir = create_private_staging_dir()?;
+    let mut guard = ReadOnlyDbGuard {
+        conn: None,
+        temp_dir: Some(stage_dir.clone()),
+    };
+    let before = (file_stamp(db_path)?, file_stamp(&journal_path)?);
+    let staged_db = stage_dir.join(DATABASE_NAME);
+    fs::copy(db_path, &staged_db)
+        .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
+    fs::copy(
+        &journal_path,
+        stage_dir.join(format!("{DATABASE_NAME}-journal")),
+    )
+    .map_err(|e| format!("failed to stage journal for read-only check: {e}"))?;
+    let after = (file_stamp(db_path)?, file_stamp(&journal_path)?);
+    if before != after {
+        return Err("the database changed while it was being copied".to_owned());
+    }
+    let conn = Connection::open_with_flags(&staged_db, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .map_err(|e| format!("cannot open staged {}: {e}", db_path.display()))?;
+    let res = classify(Store::validate_accounts_readonly(&conn));
+    guard.conn = Some(conn);
+    res
+}
+
+/// Whether `journal_path` is a non-empty (hot) rollback journal. A missing file or a
+/// 0-byte truncated journal left by `journal_mode=TRUNCATE` is not a hot journal.
+fn is_hot_journal(journal_path: &Path) -> Result<bool, String> {
+    match fs::metadata(journal_path) {
+        Ok(meta) => Ok(meta.len() > 0),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("cannot stat {}: {e}", journal_path.display())),
+    }
 }
 
 fn sqlite_uri(path: &Path, params: &str) -> String {
@@ -1114,7 +1131,7 @@ fn copy_quiescent_snapshot(
             Ok(None)
         }
     };
-    if journal_path.exists() {
+    if is_hot_journal(journal_path)? {
         return Err("a write transaction is in progress (hot journal)".to_owned());
     }
     let before = (file_stamp(db_path)?, wal_stamp(wal_present)?);
@@ -1126,7 +1143,7 @@ fn copy_quiescent_snapshot(
         fs::copy(wal_path, stage_dir.join(format!("{DATABASE_NAME}-wal")))
             .map_err(|e| format!("failed to stage WAL for read-only check: {e}"))?;
     }
-    if wal_path.exists() != wal_present || shm_path.exists() || journal_path.exists() {
+    if wal_path.exists() != wal_present || shm_path.exists() || is_hot_journal(journal_path)? {
         return Err("the database changed while it was being copied".to_owned());
     }
     let after = (file_stamp(db_path)?, wal_stamp(wal_present)?);

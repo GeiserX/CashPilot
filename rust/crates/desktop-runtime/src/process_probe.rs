@@ -179,6 +179,22 @@ pub fn extract_process_data_dir<S: AsRef<str>>(argv: &[S]) -> Option<String> {
     found
 }
 
+/// Extract `CASHPILOT_DESKTOP_DATA_DIR` from a process's `KEY=VALUE` environment list.
+pub fn extract_env_data_dir<S: AsRef<str>>(envp: &[S]) -> Option<String> {
+    let mut found = None;
+    for entry in envp {
+        if let Some(val) = entry.as_ref().strip_prefix("CASHPILOT_DESKTOP_DATA_DIR=") {
+            let trimmed = val.trim();
+            if trimmed.is_empty() {
+                found = None;
+            } else {
+                found = Some(trimmed.to_owned());
+            }
+        }
+    }
+    found
+}
+
 /// Split a Windows command-line string into `argv` tokens following standard
 /// Windows `CommandLineToArgvW` quoting and backslash-escaping rules.
 pub fn parse_windows_command_line(cmdline: &str) -> Vec<String> {
@@ -273,6 +289,14 @@ pub fn resolve_windows_process_role(
 /// Rejects truncated buffers where any of the `argc` strings (including the last)
 /// is missing its terminating NUL byte, returning `None` (-> `Unknown`).
 pub fn parse_macos_procargs2(buf: &[u8]) -> Option<Vec<String>> {
+    parse_macos_procargs2_with_env(buf).map(|(args, _)| args)
+}
+
+/// Parse a macOS `KERN_PROCARGS2` buffer into `(argv, envp)` strings.
+///
+/// Rejects truncated buffers where any of the `argc` strings (including the last)
+/// is missing its terminating NUL byte, returning `None` (-> `Unknown`).
+pub fn parse_macos_procargs2_with_env(buf: &[u8]) -> Option<(Vec<String>, Vec<String>)> {
     if buf.len() < 4 {
         return None;
     }
@@ -305,7 +329,23 @@ pub fn parse_macos_procargs2(buf: &[u8]) -> Option<Vec<String>> {
         args.push(String::from_utf8_lossy(&buf[start..pos]).into_owned());
         pos += 1;
     }
-    Some(args)
+    let mut envp = Vec::new();
+    while pos < buf.len() {
+        if buf[pos] == 0 {
+            break;
+        }
+        let start = pos;
+        while pos < buf.len() && buf[pos] != 0 {
+            pos += 1;
+        }
+        if pos < buf.len() {
+            envp.push(String::from_utf8_lossy(&buf[start..pos]).into_owned());
+            pos += 1;
+        } else {
+            break;
+        }
+    }
+    Some((args, envp))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -316,8 +356,14 @@ pub struct LiveProcessIdentity {
     pub deleted_exe: bool,
     /// Observed role from the process's OS command line (`argv`).
     pub role: ObservedProcessRole,
+    /// True when the process's OS command line (`argv`) was actually read.
+    pub argv_known: bool,
     /// Explicit `--data-dir` / `-data-dir` binding parsed from `argv`, if any.
     pub data_dir: Option<String>,
+    /// True when the process's OS environment (`envp`) was read, so `env_data_dir` is authoritative.
+    pub env_known: bool,
+    /// `CASHPILOT_DESKTOP_DATA_DIR` parsed from the process's OS environment, if any.
+    pub env_data_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -954,11 +1000,11 @@ fn macos_sysctl_create_time_ms(pid: i32) -> Result<Option<i64>, String> {
     Ok(Some(create_time_ms))
 }
 
-/// Read macOS process `argv` via `sysctl KERN_PROCARGS2` so takeover can tell
-/// a `--daemon` helper from a GUI window on the same executable path.
+/// Read macOS process `(argv, envp)` via `sysctl KERN_PROCARGS2` so takeover can tell
+/// a `--daemon` helper from a GUI window and identify its data folder.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-fn macos_proc_argv(pid: i32) -> Option<Vec<String>> {
+fn macos_proc_argv_and_env(pid: i32) -> Option<(Vec<String>, Vec<String>)> {
     let mut mib: [libc::c_int; 3] = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let rc = unsafe {
@@ -989,7 +1035,7 @@ fn macos_proc_argv(pid: i32) -> Option<Vec<String>> {
         return None;
     }
     buf.truncate(size);
-    parse_macos_procargs2(&buf)
+    parse_macos_procargs2_with_env(&buf)
 }
 
 #[cfg(target_os = "macos")]
@@ -1030,19 +1076,29 @@ fn macos_probe_pid(pid: i32) -> LiveProcessProbe {
         };
     }
     let exe_path = String::from_utf8_lossy(&path_buf[..path_len as usize]).into_owned();
-    let argv = macos_proc_argv(pid);
-    let role = argv
-        .as_deref()
-        .map(classify_process_argv)
+    let argv_and_env = macos_proc_argv_and_env(pid);
+    let argv_known = argv_and_env.is_some();
+    let env_known = argv_and_env.is_some();
+    let role = argv_and_env
+        .as_ref()
+        .map(|(argv, _)| classify_process_argv(argv))
         .unwrap_or(ObservedProcessRole::Unknown);
-    let data_dir = argv.as_deref().and_then(extract_process_data_dir);
+    let data_dir = argv_and_env
+        .as_ref()
+        .and_then(|(argv, _)| extract_process_data_dir(argv));
+    let env_data_dir = argv_and_env
+        .as_ref()
+        .and_then(|(_, envp)| extract_env_data_dir(envp));
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe: false,
         role,
+        argv_known,
         data_dir,
+        env_known,
+        env_data_dir,
     })
 }
 
@@ -1226,18 +1282,31 @@ fn linux_probe_pid(pid: i32) -> LiveProcessProbe {
                 .map(|part| String::from_utf8_lossy(part).into_owned())
                 .collect()
         });
+    let argv_known = argv.is_some();
     let role = argv
         .as_deref()
         .map(classify_process_argv)
         .unwrap_or(ObservedProcessRole::Unknown);
     let data_dir = argv.as_deref().and_then(extract_process_data_dir);
+    let envp: Option<Vec<String>> = std::fs::read(proc_dir.join("environ")).ok().map(|bytes| {
+        bytes
+            .split(|&b| b == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| String::from_utf8_lossy(part).into_owned())
+            .collect()
+    });
+    let env_known = envp.is_some();
+    let env_data_dir = envp.as_deref().and_then(extract_env_data_dir);
 
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
         deleted_exe,
         role,
+        argv_known,
         data_dir,
+        env_known,
+        env_data_dir,
     })
 }
 
@@ -1491,6 +1560,7 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
         };
     };
     let argv = cmdline.as_deref().map(parse_windows_command_line);
+    let argv_known = argv.is_some();
     let role = {
         let from_cmd = argv
             .as_deref()
@@ -1508,7 +1578,10 @@ fn windows_probe_pid(pid: i32) -> LiveProcessProbe {
         create_time_ms,
         deleted_exe: false,
         role,
+        argv_known,
         data_dir,
+        env_known: false,
+        env_data_dir: None,
     })
 }
 

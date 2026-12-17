@@ -274,6 +274,10 @@ pub trait UninstallHooks {
         }
         Ok(())
     }
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
+        fs::rename(from, to)
+            .map_err(|e| format!("cannot rename {} to {}: {e}", from.display(), to.display()))
+    }
     fn secure_vm_dir(&self) -> Option<PathBuf> {
         None
     }
@@ -1247,21 +1251,48 @@ fn erase_data_folder(
         }
     }
     // Without POSIX delete semantics (FAT32, exFAT, SMB, Windows before 1903) the open
-    // lock file keeps the folder from being removed. Only the marker and the lock are
-    // left, so ensure the erase marker is still on disk before releasing the lock (any
-    // takeover that acquires the lock during the retry sees `.cashpilot-erasing` and
-    // refuses without touching the folder), unlink `.takeover.lock`, and retry removal.
+    // lock file keeps `app_dir` from being removed while `.takeover.lock` is open.
+    // Never retry `remove_dir_all(app_dir)` after dropping the lock: recursive removal
+    // unlinks `.cashpilot-erasing` before removing the directory, which would let a
+    // racing takeover create a fresh install inside `app_dir` right before the retry
+    // deletes it. Instead, ensure `.cashpilot-erasing` is on disk (failing on error),
+    // atomically rename `app_dir` to a sibling tombstone WHILE `.takeover.lock` is still
+    // held, and only then drop the lock and delete the tombstone. If the rename fails,
+    // return an error without an unlocked retry so `.cashpilot-erasing` stays in place.
     let res = hooks
         .remove_dir_all(app_dir)
         .or_else(|first| match installation_lock.take() {
             Some(lock) => {
                 if fs::symlink_metadata(app_dir).is_ok() {
-                    let _ =
-                        write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n");
+                    write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n")
+                        .map_err(|e| {
+                            format!(
+                                "{first}; also failed to rewrite {ERASE_MARKER_FILE} before releasing lock: {e}"
+                            )
+                        })?;
+                }
+                let Some(tombstone) = tombstone_path_for(app_dir) else {
+                    drop(lock);
+                    return Err(format!(
+                        "{first}; cannot compute tombstone path to finish erase safely"
+                    ));
+                };
+                if let Err(rename_err) = hooks.rename_dir(app_dir, &tombstone) {
+                    drop(lock);
+                    return Err(format!(
+                        "{first}; tombstone rename failed while holding lock ({rename_err}); refusing unlocked retry"
+                    ));
                 }
                 drop(lock);
-                let _ = fs::remove_file(app_dir.join(TAKEOVER_LOCK_FILE));
-                hooks.remove_dir_all(app_dir)
+                let _ = fs::remove_file(tombstone.join(TAKEOVER_LOCK_FILE));
+                let rm_res = hooks.remove_dir_all(&tombstone);
+                if rm_res.is_err() && fs::symlink_metadata(&tombstone).is_ok() {
+                    let _ = write_private_atomic(
+                        &tombstone.join(ERASE_MARKER_FILE),
+                        b"--delete-data\n",
+                    );
+                }
+                rm_res
             }
             None => Err(first),
         });
@@ -1272,6 +1303,18 @@ fn erase_data_folder(
         let _ = write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n");
     }
     res
+}
+
+fn tombstone_path_for(app_dir: &Path) -> Option<PathBuf> {
+    let parent = app_dir.parent()?;
+    let name = app_dir.file_name()?.to_string_lossy();
+    let mut rand = [0u8; 8];
+    let suffix = if getrandom::fill(&mut rand).is_ok() {
+        rand.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    } else {
+        format!("{}", std::process::id())
+    };
+    Some(parent.join(format!(".{name}.erasing-{}-{suffix}", std::process::id())))
 }
 
 #[cfg(target_os = "windows")]
