@@ -4199,3 +4199,43 @@ fn r8_done_fast_path_with_no_registration_waits_for_a_held_takeover_lock() {
     );
     assert!(!lock_path.exists());
 }
+
+/// NF-R8-3: a loaded program that names our executable through another spelling (a
+/// symlink, or another case on a case-insensitive volume) is our job, never one to
+/// boot out.
+#[cfg(unix)]
+#[test]
+fn r8_loaded_launch_agent_through_a_symlink_is_ours() {
+    use cashpilot_desktop_runtime::helper::{LoadedLaunchAgent, classify_loaded_launch_agent};
+    let tmp = TempDir::new().unwrap();
+    let exe = tmp.path().join("CashPilot");
+    fs::write(&exe, b"exe").unwrap();
+    let link = tmp.path().join("CashPilot-link");
+    std::os::unix::fs::symlink(&exe, &link).unwrap();
+    let other = tmp.path().join("Old");
+    fs::write(&other, b"old").unwrap();
+    let print = |program: &Path| {
+        Ok((
+            true,
+            format!("job = {{\n\tprogram = {}\n}}\n", program.display()),
+            String::new(),
+        ))
+    };
+    let own = exe.to_str().unwrap();
+    assert_eq!(
+        classify_loaded_launch_agent(print(&link), own).unwrap(),
+        LoadedLaunchAgent::Ours
+    );
+    assert_eq!(
+        classify_loaded_launch_agent(print(&other), own).unwrap(),
+        LoadedLaunchAgent::Foreign(other.display().to_string())
+    );
+    let other_case = tmp.path().join("cashpilot");
+    if other_case.exists() {
+        assert_eq!(
+            classify_loaded_launch_agent(print(&other_case), own).unwrap(),
+            LoadedLaunchAgent::Ours,
+            "case-insensitive volume"
+        );
+    }
+}

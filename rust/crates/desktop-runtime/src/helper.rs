@@ -308,9 +308,18 @@ pub fn classify_loaded_launch_agent(
         }
     }
     match program {
-        Some(p) if p == own_exe => Ok(LoadedLaunchAgent::Ours),
+        Some(p) if p == own_exe || same_file(&p, own_exe) => Ok(LoadedLaunchAgent::Ours),
         Some(p) => Ok(LoadedLaunchAgent::Foreign(p)),
         None => Err("launchctl print named no program for the loaded helper job".to_owned()),
+    }
+}
+
+/// Whether two paths name one file, through a symlink or another case on a
+/// case-insensitive volume. A path that cannot be resolved names no file of ours.
+fn same_file(a: &str, b: &str) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
     }
 }
 
