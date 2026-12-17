@@ -171,10 +171,26 @@ struct StartupThreadHandle(Mutex<Option<std::thread::JoinHandle<()>>>);
 
 struct DesktopAppState(Arc<DesktopApp>);
 
-fn allowlisted_startup_env() -> BTreeMap<String, String> {
-    std::env::vars()
-        .filter(|(k, _)| k.starts_with("CASHPILOT_"))
-        .collect()
+/// The `CASHPILOT_*` variables, read as raw OS strings so an unrelated variable that
+/// is not valid Unicode never aborts startup. A relevant entry that is not valid
+/// Unicode is an explicit error.
+fn allowlisted_startup_env(
+    vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut env = BTreeMap::new();
+    for (key, value) in vars {
+        if !key.as_encoded_bytes().starts_with(b"CASHPILOT_") {
+            continue;
+        }
+        let key = key
+            .into_string()
+            .map_err(|k| format!("environment variable {k:?} is not valid Unicode"))?;
+        let value = value
+            .into_string()
+            .map_err(|_| format!("environment variable {key} is not valid Unicode"))?;
+        env.insert(key, value);
+    }
+    Ok(env)
 }
 
 struct TauriEventSink(AppHandle);
@@ -435,10 +451,12 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                     }
                 } else {
                     match cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
-                    {
-                        Ok(app_dir) => {
+                        .and_then(|app_dir| {
+                            allowlisted_startup_env(std::env::vars_os()).map(|env| (app_dir, env))
+                        }) {
+                        Ok((app_dir, env)) => {
                             let mut opts = StartupOptions::new(app_dir);
-                            opts.env = allowlisted_startup_env();
+                            opts.env = env;
                             opts.os_locales = sys_locale::get_locales().collect();
                             match desktop_app.startup(opts) {
                                 Ok(()) => {
@@ -617,6 +635,31 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An unrelated variable that is not valid Unicode never aborts startup; a
+    /// relevant one is an explicit error.
+    #[cfg(unix)]
+    #[test]
+    fn startup_env_skips_unrelated_non_unicode_variables() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let bad = || OsString::from_vec(vec![0x66, 0x6f, 0xff]);
+        let env = allowlisted_startup_env(
+            vec![
+                (OsString::from("UNRELATED"), bad()),
+                (bad(), OsString::from("x")),
+                (OsString::from("CASHPILOT_MODE"), OsString::from("lead")),
+            ]
+            .into_iter(),
+        )
+        .unwrap();
+        assert_eq!(env.len(), 1);
+        assert_eq!(env["CASHPILOT_MODE"], "lead");
+        let err =
+            allowlisted_startup_env(vec![(OsString::from("CASHPILOT_MODE"), bad())].into_iter())
+                .unwrap_err();
+        assert!(err.contains("CASHPILOT_MODE"), "{err}");
+    }
 
     #[test]
     fn only_the_bundled_origin_can_navigate() {
