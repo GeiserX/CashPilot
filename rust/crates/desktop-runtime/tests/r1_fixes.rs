@@ -6622,3 +6622,51 @@ fn r8_erase_finishes_where_the_held_lock_blocks_folder_removal() {
     assert_eq!(report.exit_code, 0, "{report:?}");
     assert!(!a.exists(), "{report:?}");
 }
+
+/// NF-R8-5: a skipped folder-scoped erase does not claim it skipped keychain secrets.
+#[test]
+fn r8_skipped_erase_names_the_keychain_only_when_it_was_asked_for() {
+    struct UnstoppableHelper;
+    impl HelperManager for UnstoppableHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: true,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Err("permission denied".to_owned())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let (tmp, a, _b, kc) = r8_two_folders_sharing_one_key();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    for shared in [false, true] {
+        let report = run_uninstall(
+            &a,
+            &UninstallOptions {
+                delete_data: true,
+                delete_shared_keychain: shared,
+                ..UninstallOptions::default()
+            },
+            &UnstoppableHelper,
+            &kc,
+            &hooks,
+        );
+        let skipped = report
+            .failures
+            .iter()
+            .find(|f| f.starts_with("skipped deleting"))
+            .unwrap_or_else(|| panic!("{report:?}"));
+        assert_eq!(skipped.contains("keychain"), shared, "{skipped}");
+        assert!(a.join("config.json").exists());
+    }
+}

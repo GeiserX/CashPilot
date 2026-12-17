@@ -1003,14 +1003,19 @@ pub fn run_uninstall(
     //    Addendum #1: if step 4 failed (e.g. unreadable process identity or corrupt state.json),
     //    SKIP deleting keychain secrets and the app folder so `native/` and `state.json` are kept!
     if opts.delete_data {
+        let skipped = if opts.delete_shared_keychain {
+            "the shared keychain entries and data folder"
+        } else {
+            "data folder"
+        };
         if helper_shutdown_unconfirmed {
             report.failures.push(format!(
-                "skipped deleting keychain secrets and data folder {} because background helper shutdown could not be confirmed",
+                "skipped deleting {skipped} {} because background helper shutdown could not be confirmed",
                 app_dir.display()
             ));
         } else if native_removal_failed {
             report.failures.push(format!(
-                "skipped deleting keychain secrets and data folder {} because native earner removal failed (keeping native/ and state.json)",
+                "skipped deleting {skipped} {} because native earner removal failed (keeping native/ and state.json)",
                 app_dir.display()
             ));
         } else {

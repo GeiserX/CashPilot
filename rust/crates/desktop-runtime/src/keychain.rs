@@ -1157,7 +1157,8 @@ pub fn write_secret(
         .map_err(|e| format!("failed to write fallback secret file {fallback_file}: {e}"))
 }
 
-/// Remove all CashPilot Desktop entries from the OS keychain (`--uninstall-cleanup --delete-data`).
+/// Remove all CashPilot Desktop entries from the OS keychain
+/// (`--uninstall-cleanup --delete-data --delete-shared-keychain`).
 pub fn delete_all_keychain_secrets(backend: &dyn KeychainBackend) -> Result<(), String> {
     let mut errors = Vec::new();
     for account in ALL_KEYCHAIN_ACCOUNTS {
