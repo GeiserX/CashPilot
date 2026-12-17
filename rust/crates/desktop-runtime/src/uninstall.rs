@@ -363,8 +363,19 @@ pub fn entry_is_ours(entry: &NativeRegistryEntry, hooks: &dyn UninstallHooks) ->
 /// absent value is recognised by its error code (`ERROR_FILE_NOT_FOUND`) in every
 /// display language, and access-denied stays an error.
 #[cfg(target_os = "windows")]
-#[allow(unsafe_code)]
 fn disarm_run_once_windows() -> Result<(), String> {
+    delete_current_user_value(
+        r"Software\Microsoft\Windows\CurrentVersion\RunOnce",
+        "!CashPilotResumeSetup",
+    )
+    .map_err(|other| format!("could not remove the RunOnce resume entry (Windows error {other})"))
+}
+
+/// Delete one value under `HKEY_CURRENT_USER\<subkey>`. An absent value is success;
+/// any other failure returns its Windows error code.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+pub fn delete_current_user_value(subkey: &str, value: &str) -> Result<(), u32> {
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW};
     let wide = |s: &str| {
@@ -372,15 +383,13 @@ fn disarm_run_once_windows() -> Result<(), String> {
             .chain(std::iter::once(0))
             .collect::<Vec<u16>>()
     };
-    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\RunOnce");
-    let value = wide("!CashPilotResumeSetup");
+    let key = wide(subkey);
+    let value = wide(value);
     // SAFETY: both strings are NUL-terminated UTF-16 buffers that outlive the call.
     let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr()) };
     match rc {
         ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
-        other => Err(format!(
-            "could not remove the RunOnce resume entry (Windows error {other})"
-        )),
+        other => Err(other),
     }
 }
 

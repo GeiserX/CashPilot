@@ -6153,12 +6153,26 @@ fn r8_firewall_rule_name_keeps_the_unc_volume() {
 }
 
 /// uninstall.rs:339: an absent RunOnce value is success in every display language.
+/// The test works on a scratch key, never on the account's real RunOnce entry.
 #[cfg(windows)]
 #[test]
-fn r8_live_disarm_run_once_accepts_an_absent_value() {
-    use cashpilot_desktop_runtime::uninstall::LiveUninstallHooks;
-    LiveUninstallHooks.disarm_run_once().unwrap();
-    LiveUninstallHooks.disarm_run_once().unwrap();
+fn r8_registry_value_delete_accepts_an_absent_value() {
+    use cashpilot_desktop_runtime::uninstall::delete_current_user_value;
+    let subkey = format!(r"Software\CashPilotTest\r9-{}", std::process::id());
+    let reg = |args: &[&str]| {
+        let ok = std::process::Command::new("reg")
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "reg {args:?}");
+    };
+    let full = format!(r"HKCU\{subkey}");
+    reg(&["add", &full, "/v", "!Probe", "/d", "1", "/f"]);
+    assert_eq!(delete_current_user_value(&subkey, "!Probe"), Ok(()));
+    assert_eq!(delete_current_user_value(&subkey, "!Probe"), Ok(()));
+    reg(&["delete", &full, "/f"]);
 }
 
 struct FailingLogsHooks {
