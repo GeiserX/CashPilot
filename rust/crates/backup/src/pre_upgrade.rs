@@ -3503,6 +3503,12 @@ mod tests {
         let shm = root.join(".node-accounts.db-shm");
         fs::set_permissions(&wal, fs::Permissions::from_mode(0o000)).unwrap();
         fs::set_permissions(&shm, fs::Permissions::from_mode(0o000)).unwrap();
+        // A runner that reads mode-000 files anyway (root) cannot make the WAL unreadable.
+        if fs::File::open(&wal).is_ok() {
+            fs::set_permissions(&wal, fs::Permissions::from_mode(0o600)).unwrap();
+            fs::set_permissions(&shm, fs::Permissions::from_mode(0o600)).unwrap();
+            return;
+        }
 
         let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
         let result = {

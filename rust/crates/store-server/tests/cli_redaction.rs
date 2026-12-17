@@ -101,6 +101,11 @@ fn upgrade_sync_warnings_redact_a_credential_in_the_data_dir() {
     );
 
     fs::set_permissions(&data, fs::Permissions::from_mode(0o300)).unwrap();
+    // A runner that lists a mode-0300 directory anyway (root) cannot fail the directory sync.
+    if fs::File::open(&data).is_ok() {
+        fs::set_permissions(&data, fs::Permissions::from_mode(0o700)).unwrap();
+        return;
+    }
     let outs: Vec<_> = [&upgrade, &compat]
         .into_iter()
         .map(|a| (a.clone(), run(a)))
