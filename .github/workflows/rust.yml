@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - "rust/**"
-      - ".github/workflows/rust.yml"
+      - ".github/workflows/**"
   push:
     branches: ["rust/**"]
 
