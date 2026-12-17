@@ -135,37 +135,6 @@ fn is_outside_data_dir(key_file: &Path, data_dir: &Path) -> bool {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::is_outside_data_dir;
-    use std::path::Path;
-
-    /// A bare relative key file name that does not exist yet resolves against the current
-    /// directory, like the key resolver; one that cannot be resolved is never "outside".
-    #[test]
-    fn key_file_resolves_like_the_key_resolver() {
-        let cwd = std::env::current_dir().unwrap();
-        assert!(!is_outside_data_dir(
-            Path::new("no-such-key-file-1451"),
-            &cwd
-        ));
-        assert!(!is_outside_data_dir(
-            Path::new("/no/such/parent/1451/key.txt"),
-            &cwd
-        ));
-        // The same bare name, read against the current directory, is outside another folder.
-        assert!(is_outside_data_dir(
-            Path::new("no-such-key-file-1451"),
-            &std::env::temp_dir()
-        ));
-        // Control: a key file in another existing folder is outside.
-        assert!(is_outside_data_dir(
-            &std::env::temp_dir().join("key-1451.txt"),
-            &cwd
-        ));
-    }
-}
-
 /// `check [--upgrade] [--json]`. Reads the arguments as OS strings, so one
 /// that is not UTF-8 is a usage error, and leaves every other command line to
 /// its own parser.
@@ -237,5 +206,36 @@ async fn default_build_serves_only_health() {
         assert_eq!(response.status(), status, "{path}");
         assert!(!response.headers().contains_key(header::CONTENT_LANGUAGE));
         assert!(!response.headers().contains_key(header::VARY));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_outside_data_dir;
+    use std::path::Path;
+
+    /// A bare relative key file name that does not exist yet resolves against the current
+    /// directory, like the key resolver; one that cannot be resolved is never "outside".
+    #[test]
+    fn key_file_resolves_like_the_key_resolver() {
+        let cwd = std::env::current_dir().unwrap();
+        assert!(!is_outside_data_dir(
+            Path::new("no-such-key-file-1451"),
+            &cwd
+        ));
+        assert!(!is_outside_data_dir(
+            Path::new("/no/such/parent/1451/key.txt"),
+            &cwd
+        ));
+        // The same bare name, read against the current directory, is outside another folder.
+        assert!(is_outside_data_dir(
+            Path::new("no-such-key-file-1451"),
+            &std::env::temp_dir()
+        ));
+        // Control: a key file in another existing folder is outside.
+        assert!(is_outside_data_dir(
+            &std::env::temp_dir().join("key-1451.txt"),
+            &cwd
+        ));
     }
 }
