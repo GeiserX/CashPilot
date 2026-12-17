@@ -93,9 +93,10 @@ It says so in its output: `Skipped .fernet_key`. The backup itself still holds
 its copy of the key.
 
 To roll back to 3.x, stop CashPilot, run `restore-backup`, then start the 3.x
-image. After a restore, the next 4.0 start takes a fresh `pre-4.0.0` backup.
-If you start the 3.x image without `restore-backup`, the next 4.0 start keeps
-the old backup, so a later restore can bring back older data.
+image. After a worker restore, the next 4.0 worker start takes a fresh
+`pre-4.0.0` backup. If you start the 3.x worker without `restore-backup`, the
+next 4.0 start keeps the old backup, so a later restore can bring back an older
+worker key.
 
 ## Recipe: Docker secrets with Compose
 
