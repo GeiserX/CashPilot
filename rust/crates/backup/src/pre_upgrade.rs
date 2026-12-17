@@ -159,19 +159,75 @@ pub struct BackupSpec {
     pub source_app_version: Option<String>,
 }
 
+/// Worker identity files that `restore_worker_backup` brings back to the snapshot's state:
+/// present in the snapshot -> restored; absent from the snapshot -> removed if 4.0 created them.
+pub const WORKER_IDENTITY_FILENAMES: &[&str] = &[".worker_key", ".worker_id", ".node-accounts.db"];
+
+/// Deterministic, safe backup label for a custom (non-`cashpilot.db`) database upgraded with
+/// `upgrade --database <path>`, kept separate from the canonical server `pre-4.0.0` label.
+pub fn custom_database_backup_label(db_name: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(db_name.as_bytes());
+    let digest = hasher.finalize();
+    let short_hex = format!(
+        "{:02x}{:02x}{:02x}{:02x}",
+        digest[0], digest[1], digest[2], digest[3]
+    );
+    let safe: String = db_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe = safe.trim_matches('_');
+    let safe = if safe.len() > 32 { &safe[..32] } else { safe };
+    if safe.is_empty() {
+        format!("{PRE_4_0_BACKUP_NAME}-db-{short_hex}")
+    } else {
+        format!("{PRE_4_0_BACKUP_NAME}-db-{safe}-{short_hex}")
+    }
+}
+
 impl BackupSpec {
     /// Standard server `/data` spec (§1.8, §5.1 item 3).
     pub fn server(data_dir: impl Into<PathBuf>, label: impl Into<String>) -> Self {
         Self::server_database(data_dir, "cashpilot.db", label)
     }
 
-    /// The server spec for a database file named `db_name` in `data_dir`: what the explicit
-    /// `upgrade --database <path>` command protects, whatever the file is called.
+    /// Single-file spec for a custom (non-`cashpilot.db`) database upgraded via
+    /// `upgrade --database <path>`, using its own backup label so it never touches the
+    /// canonical server `pre-4.0.0` rollback snapshot or copies `cashpilot.db`.
+    pub fn custom_database(data_dir: impl Into<PathBuf>, db_name: &str) -> Self {
+        Self {
+            root: data_dir.into(),
+            label: custom_database_backup_label(db_name),
+            skip_if_user_version_at_least: Some(23),
+            source_app_version: None,
+            entries: vec![EntryKind::SqliteFile(db_name.into())],
+        }
+    }
+
+    /// The server spec for a database file named `db_name` in `data_dir`. Only the canonical
+    /// `cashpilot.db` captures the full server data folder; any other filename is scoped to
+    /// that single database file so it cannot copy or clobber the server's `cashpilot.db`.
     pub fn server_database(
         data_dir: impl Into<PathBuf>,
         db_name: &str,
         label: impl Into<String>,
     ) -> Self {
+        if db_name != "cashpilot.db" {
+            return Self {
+                root: data_dir.into(),
+                label: label.into(),
+                skip_if_user_version_at_least: Some(23),
+                source_app_version: None,
+                entries: vec![EntryKind::SqliteFile(db_name.into())],
+            };
+        }
         Self {
             root: data_dir.into(),
             label: label.into(),
@@ -418,18 +474,22 @@ impl From<serde_json::Error> for PreUpgradeError {
 pub struct MigrateLock {
     file: File,
     path: PathBuf,
+    canonical_root: PathBuf,
 }
 
 impl fmt::Debug for MigrateLock {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MigrateLock")
             .field("path", &self.path)
+            .field("canonical_root", &self.canonical_root)
             .finish()
     }
 }
 
 impl MigrateLock {
     /// Acquire a non-blocking exclusive lock on `<root>/.migrate.lock`.
+    /// Canonicalizes `root` once before opening the lock file so the lock is bound to the
+    /// directory it acquired even if a symlink alias changes later.
     /// Returns `Err(PreUpgradeError::LockHeld)` if another handle or process holds it.
     pub fn try_acquire(root: impl AsRef<Path>) -> Result<Self, PreUpgradeError> {
         Self::try_acquire_with(root, |file| file.try_lock_exclusive())
@@ -441,7 +501,8 @@ impl MigrateLock {
     {
         let root = root.as_ref();
         fs::create_dir_all(root)?;
-        let path = root.join(MIGRATE_LOCK_FILENAME);
+        let canonical_root = resolve_data_root(root)?;
+        let path = canonical_root.join(MIGRATE_LOCK_FILENAME);
         let file = fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -456,22 +517,27 @@ impl MigrateLock {
             }
             return Err(PreUpgradeError::Io(err));
         }
-        Ok(Self { file, path })
+        Ok(Self {
+            file,
+            path,
+            canonical_root,
+        })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
     }
 
-    /// Returns `true` if this lock guards `root` (comparing canonical paths so a symlinked
-    /// data root matches its canonical target).
+    /// The canonical data directory captured when this lock was acquired.
+    pub fn root(&self) -> &Path {
+        &self.canonical_root
+    }
+
+    /// Returns `true` if this lock guards `root`, comparing against the canonical root captured
+    /// at acquisition so a retargeted symlink alias cannot match a lock held on the old directory.
     pub fn is_for_root(&self, root: impl AsRef<Path>) -> bool {
-        let Some(lock_root) = self.path.parent() else {
-            return false;
-        };
-        let a = fs::canonicalize(lock_root).unwrap_or_else(|_| lock_root.to_path_buf());
         let b = fs::canonicalize(root.as_ref()).unwrap_or_else(|_| root.as_ref().to_path_buf());
-        a == b
+        self.canonical_root == b
     }
 }
 
@@ -1604,7 +1670,7 @@ struct RestoreInProgressMarker {
 /// Uses tmp -> fsync -> remove SQLite sidecars -> rename -> fsync dir so a copy failure
 /// never deletes the live WAL or corrupts live files (M2, M3).
 pub fn restore_backup(root: &Path, backup_name: &str) -> Result<BackupManifest, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, &[], false, None).map(|r| r.manifest)
+    restore_backup_inner(root, backup_name, &[], None, &[], false, None).map(|r| r.manifest)
 }
 
 /// Restore like [`restore_backup`], but leave each manifest file named in `keep_live` (and
@@ -1614,17 +1680,49 @@ pub fn restore_backup_keeping_live(
     backup_name: &str,
     keep_live: &[&str],
 ) -> Result<RestoreReport, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, keep_live, false, None)
+    restore_backup_inner(root, backup_name, keep_live, None, &[], false, None)
 }
 
-/// Restore a worker backup like [`restore_backup`]. It also marks the snapshot as restored, so
-/// the worker's next start takes a fresh snapshot instead of trusting this one: the worker has
-/// no schema version that would tell a new upgrade attempt from a restart.
+/// Restore like [`restore_backup_keeping_live`], and also leave live any manifest file for which
+/// `keep_if(rel_key, backup_file_path)` returns `true` (evaluated under `.migrate.lock` after
+/// full backup verification).
+pub fn restore_backup_keeping_live_where<F>(
+    root: &Path,
+    backup_name: &str,
+    keep_live: &[&str],
+    keep_if: F,
+) -> Result<RestoreReport, PreUpgradeError>
+where
+    F: Fn(&str, &Path) -> bool,
+{
+    restore_backup_inner(
+        root,
+        backup_name,
+        keep_live,
+        Some(&keep_if),
+        &[],
+        false,
+        None,
+    )
+}
+
+/// Restore a worker backup like [`restore_backup`]. It also removes live worker identity files
+/// (`.worker_key`, `.worker_id`, `.node-accounts.db` and its SQLite sidecars) that the snapshot
+/// does not hold, while keeping live Docker state records untouched. It marks the snapshot as
+/// restored so the worker's next start takes a fresh snapshot instead of trusting this one.
 pub fn restore_worker_backup(
     root: &Path,
     backup_name: &str,
 ) -> Result<RestoreReport, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, &[], true, None)
+    restore_backup_inner(
+        root,
+        backup_name,
+        &[],
+        None,
+        WORKER_IDENTITY_FILENAMES,
+        true,
+        None,
+    )
 }
 
 /// Make the next [`create_pre_upgrade_backup`] of a spec without a schema version keep the
@@ -1660,13 +1758,15 @@ pub fn restore_backup_with_fault(
     backup_name: &str,
     fault: Option<BackupFault>,
 ) -> Result<BackupManifest, PreUpgradeError> {
-    restore_backup_inner(root, backup_name, &[], false, fault).map(|r| r.manifest)
+    restore_backup_inner(root, backup_name, &[], None, &[], false, fault).map(|r| r.manifest)
 }
 
 fn restore_backup_inner(
     root: &Path,
     backup_name: &str,
     keep_live: &[&str],
+    keep_if: Option<&dyn Fn(&str, &Path) -> bool>,
+    remove_omitted: &[&str],
     stamp_restored: bool,
     #[cfg(feature = "fault-injection")] fault: Option<BackupFault>,
     #[cfg(not(feature = "fault-injection"))] _fault: Option<()>,
@@ -1705,12 +1805,17 @@ fn restore_backup_inner(
         }
     }
 
-    // The manifest files left live: the worker's records of Docker state, and what the caller
-    // asked to keep. Neither is ever written from the snapshot.
+    // The manifest files left live: the worker's records of Docker state, what the caller
+    // asked to keep by name, and any manifest file matched by the caller's content filter.
+    // Neither is ever written from the snapshot.
     let kept_live: Vec<String> = manifest
         .files
         .keys()
-        .filter(|k| is_live_docker_record(k) || keep_live.iter().any(|w| k.eq_ignore_ascii_case(w)))
+        .filter(|k| {
+            is_live_docker_record(k)
+                || keep_live.iter().any(|w| k.eq_ignore_ascii_case(w))
+                || keep_if.is_some_and(|pred| pred(k, &backup_dir.join(k)))
+        })
         .cloned()
         .collect();
 
@@ -1776,6 +1881,39 @@ fn restore_backup_inner(
             )));
         }
     }
+    // Validate any live files to remove because the snapshot omits them (e.g. 4.0 worker
+    // identity files when restoring a snapshot that did not have them) BEFORE staging or
+    // touching anything on disk. Refuse symlinks/non-regular files using the same safety checks.
+    let mut omitted_to_remove: Vec<(PathBuf, bool)> = Vec::new();
+    for &rel_key in remove_omitted {
+        if manifest
+            .files
+            .keys()
+            .any(|k| k.eq_ignore_ascii_case(rel_key))
+            || is_live_docker_record(rel_key)
+        {
+            continue;
+        }
+        let (dest, _) = ensure_restore_dest_safe(root, rel_key, false, None)?;
+        let is_sqlite = is_known_sqlite_name(rel_key);
+        if is_sqlite {
+            for suffix in ["-wal", "-shm", "-journal"] {
+                let sidecar = path_with_suffix(&dest, suffix);
+                match fs::symlink_metadata(&sidecar) {
+                    Ok(m) if !is_symlink_or_reparse(&m) && m.is_file() => {}
+                    Ok(_) => {
+                        return Err(PreUpgradeError::CorruptBackup(format!(
+                            "unsafe symlink or non-file at omitted database sidecar for '{rel_key}'"
+                        )));
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(PreUpgradeError::Io(e)),
+                }
+            }
+        }
+        omitted_to_remove.push((dest, is_sqlite));
+    }
+
     // Only after every destination validated: clear leftover staging files for our targets.
     for (_, _, dest, _, _) in &targets {
         let tmp = restore_tmp_path(dest);
@@ -1889,6 +2027,19 @@ fn restore_backup_inner(
             )));
         }
         fs::rename(&tmp, &dest)?;
+        if let Some(parent) = dest.parent() {
+            synced_dirs.insert(parent.to_path_buf());
+        }
+    }
+    // Remove omitted live identity files (and any SQLite sidecars) so the restored state matches
+    // the snapshot's identity file set rather than keeping 4.0-created files.
+    for (dest, is_sqlite) in &omitted_to_remove {
+        if *is_sqlite {
+            for suffix in ["-wal", "-shm", "-journal"] {
+                remove_sidecar_strict(&path_with_suffix(dest, suffix))?;
+            }
+        }
+        remove_sidecar_strict(dest)?;
         if let Some(parent) = dest.parent() {
             synced_dirs.insert(parent.to_path_buf());
         }
@@ -2241,7 +2392,7 @@ fn sqlite_backup_file_synced(src: &Path, dest: &Path) -> Result<(), PreUpgradeEr
 /// be a regular file with SQLite's header, a valid page size, and whole pages, no fewer than its
 /// header counts. Only plain
 /// file reads happen here; nothing is opened through SQLite and nothing changes.
-fn check_database_recoverable(main: &Path) -> Result<(), PreUpgradeError> {
+pub fn check_database_recoverable(main: &Path) -> Result<(), PreUpgradeError> {
     let leaf = main
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -3846,6 +3997,115 @@ mod tests {
         assert!(
             matches!(result, Err(PreUpgradeError::UnsafeDatabase(_))),
             "got {result:?}"
+        );
+    }
+
+    /// Round 5 review (PRRT_kwDORwZVOM7FdKxA): worker restore must remove 4.0-created identity
+    /// files (`.worker_key`, `.node-accounts.db` and its sidecars) when the snapshot did not hold
+    /// them, while keeping live Docker state records untouched and refusing unsafe symlinks.
+    #[test]
+    fn r5_worker_restore_removes_omitted_identity_files_and_keeps_docker_records() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        // 3.x worker snapshot has `.worker_id` only (no `.worker_key`, no `.node-accounts.db`).
+        fs::write(root.join(".worker_id"), "id-from-3x").unwrap();
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            create_pre_upgrade_backup(&BackupSpec::worker(root, PRE_4_0_BACKUP_NAME), &lock)
+                .unwrap();
+        }
+
+        // 4.0 worker enrols, writes `.worker_key`, creates `.node-accounts.db` (with WAL), and
+        // has a live Docker record `.routed`.
+        fs::write(root.join(".worker_id"), "id-from-4").unwrap();
+        fs::write(root.join(".worker_key"), "key-from-4").unwrap();
+        {
+            let conn = Connection::open(root.join(".node-accounts.db")).unwrap();
+            conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+            conn.execute_batch(
+                "CREATE TABLE accounts(slug TEXT, instance INTEGER, account_id TEXT);
+                 INSERT INTO accounts VALUES ('s', 1, 'acc-4');",
+            )
+            .unwrap();
+        }
+        fs::write(root.join(".node-accounts.db-wal"), b"wal-bytes").unwrap();
+        fs::write(root.join(".routed"), "1").unwrap();
+
+        restore_worker_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+
+        assert_eq!(
+            fs::read_to_string(root.join(".worker_id")).unwrap(),
+            "id-from-3x"
+        );
+        assert!(
+            !root.join(".worker_key").exists(),
+            "worker restore must remove 4.0-created .worker_key absent from snapshot"
+        );
+        assert!(
+            !root.join(".node-accounts.db").exists(),
+            "worker restore must remove 4.0-created .node-accounts.db absent from snapshot"
+        );
+        assert!(
+            !root.join(".node-accounts.db-wal").exists(),
+            "worker restore must remove sidecars of omitted .node-accounts.db"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join(".routed")).unwrap(),
+            "1",
+            "live Docker state records must remain untouched"
+        );
+
+        // Safety check: an unsafe symlink at an omitted identity file refuses before modifying anything.
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            let secret = outside.path().join("outside-file");
+            fs::write(&secret, "keep-me").unwrap();
+            std::os::unix::fs::symlink(&secret, root.join(".worker_key")).unwrap();
+            let err = restore_worker_backup(root, PRE_4_0_BACKUP_NAME).unwrap_err();
+            assert!(
+                matches!(err, PreUpgradeError::CorruptBackup(_)),
+                "symlinked omitted identity file must be refused, got {err:?}"
+            );
+            assert_eq!(fs::read_to_string(&secret).unwrap(), "keep-me");
+        }
+    }
+
+    /// Round 5 review (outside-diff Minor at store.rs:399): `MigrateLock` must bind to the
+    /// canonical root captured at acquisition so retargeting a symlink alias cannot make
+    /// `is_for_root` match a different directory.
+    #[cfg(unix)]
+    #[test]
+    fn r5_migrate_lock_stays_bound_to_canonical_root_after_symlink_retarget() {
+        let base = tempfile::tempdir().unwrap();
+        let old_dir = base.path().join("old");
+        let new_dir = base.path().join("new");
+        fs::create_dir_all(&old_dir).unwrap();
+        fs::create_dir_all(&new_dir).unwrap();
+        let alias = base.path().join("current");
+        std::os::unix::fs::symlink(&old_dir, &alias).unwrap();
+
+        let lock = MigrateLock::try_acquire(&alias).unwrap();
+        assert!(lock.is_for_root(&alias));
+        assert!(lock.is_for_root(&old_dir));
+
+        // Retarget symlink `current` from `old` to `new`.
+        fs::remove_file(&alias).unwrap();
+        std::os::unix::fs::symlink(&new_dir, &alias).unwrap();
+
+        assert!(
+            !lock.is_for_root(&alias),
+            "lock acquired on old target must not match retargeted symlink alias"
+        );
+        assert!(!lock.is_for_root(&new_dir));
+        assert!(lock.is_for_root(&old_dir));
+
+        let err =
+            create_pre_upgrade_backup(&BackupSpec::server(&alias, PRE_4_0_BACKUP_NAME), &lock)
+                .unwrap_err();
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(_)),
+            "backup against retargeted symlink must be refused, got {err:?}"
         );
     }
 }
