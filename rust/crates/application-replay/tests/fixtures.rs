@@ -6,7 +6,7 @@ use axum::{
     response::Response,
 };
 use cashpilot_application_replay::routes;
-use cashpilot_heartbeat_api::{ActivityMode, Caller as Reporter};
+use cashpilot_heartbeat_api::{ActivityMode, AuthKeyKind, Caller as Reporter};
 use cashpilot_server_application::{Caller, Observations};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -99,6 +99,7 @@ async fn heartbeat_registry_lives_only_for_one_replay() {
             .extension(Reporter {
                 client_id: name.into(),
                 activity: ActivityMode::Disabled,
+                key_kind: AuthKeyKind::OwnKey,
             });
         let body = Body::from(json!({"name":name}).to_string());
         let response = send(app, request, body).await;

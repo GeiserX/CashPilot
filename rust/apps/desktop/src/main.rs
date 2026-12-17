@@ -128,7 +128,13 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
                 &OsKeychain,
                 &clock,
             );
-            let out = takeover::run(&ctx)?;
+            // Log an error (an unreadable takeover.json, say) before the backoff loop
+            // retries it, so the daemon never waits silently.
+            let out = takeover::run(&ctx).inspect_err(|err| {
+                eprintln!(
+                    "CashPilotClub Desktop daemon takeover failed: {err} — idling with backoff"
+                );
+            })?;
             if out.state != TakeoverState::Done {
                 eprintln!(
                     "CashPilotClub Desktop daemon takeover refused ({}): {} — idling with backoff",

@@ -505,8 +505,14 @@ fn wait_for_verified_pid_exit(
     loop {
         match probe_pid(pid) {
             LiveProcessProbe::NotFound => return Ok(()),
+            // A process that executes another image keeps its pid and start time, so
+            // a new path alone is the same instance still running. Only a different
+            // start time proves another instance; the path decides only when the start
+            // time was never known.
             LiveProcessProbe::Alive(id)
-                if id.exe_path != expected_exe || id.create_time_ms != expected_create_time_ms =>
+                if (expected_create_time_ms != 0
+                    && id.create_time_ms != expected_create_time_ms)
+                    || (expected_create_time_ms == 0 && id.exe_path != expected_exe) =>
             {
                 return Ok(());
             }

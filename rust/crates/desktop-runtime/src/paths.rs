@@ -49,6 +49,14 @@ pub fn resolve_app_dir(cli_data_dir: Option<&Path>) -> Result<PathBuf, String> {
 pub fn resolve_app_dir_and_override(
     cli_data_dir: Option<&Path>,
 ) -> Result<(PathBuf, Option<PathBuf>), String> {
+    // An override that is set but cannot be decoded is refused, never read as unset:
+    // cleanup would otherwise act on a separate default install.
+    let cli_given = cli_data_dir.is_some_and(|d| !d.to_string_lossy().trim().is_empty());
+    if !cli_given && std::env::var_os(DATA_DIR_ENV).is_some_and(|v| v.to_str().is_none()) {
+        return Err(format!(
+            "{DATA_DIR_ENV} is not valid Unicode; pass the folder with --data-dir instead"
+        ));
+    }
     let mut env = BTreeMap::new();
     for key in [
         DATA_DIR_ENV,
@@ -102,10 +110,29 @@ pub fn resolve_app_dir_and_override_for(
 }
 
 fn resolve_explicit_path(p: &Path, os: TargetOs) -> Result<PathBuf, String> {
-    // A rooted path is absolute for a Unix target even on a Windows host, where
-    // joining it to the working directory would prepend the current drive.
-    let rooted_for_unix = os != TargetOs::Windows && p.to_string_lossy().starts_with('/');
-    if rooted_for_unix || is_absolute_any_os(p) {
+    // The target OS's own rules decide what is absolute: the helper gets the same
+    // string and must open the same folder from any working directory. On a Unix
+    // target `C:\x` is a relative name; on Windows `C:x` depends on the drive's
+    // current directory, so it is refused instead of guessed.
+    let s = p.to_string_lossy();
+    let absolute = match os {
+        TargetOs::Windows => {
+            let b = s.as_bytes();
+            if b.len() >= 2
+                && b[0].is_ascii_alphabetic()
+                && b[1] == b':'
+                && !(b.len() >= 3 && matches!(b[2], b'\\' | b'/'))
+            {
+                return Err(format!(
+                    "data-dir {} is relative to a drive's current folder; pass a full path such as C:\\CashPilot",
+                    p.display()
+                ));
+            }
+            is_absolute_any_os(p)
+        }
+        TargetOs::MacOs | TargetOs::Linux => s.starts_with('/'),
+    };
+    if absolute {
         return Ok(p.to_path_buf());
     }
     let cwd = std::env::current_dir()

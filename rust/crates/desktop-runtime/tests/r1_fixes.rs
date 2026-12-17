@@ -3243,13 +3243,19 @@ fn r1_minor47_manifest_rejects_windows_roots_and_drive_prefixes() {
             serde_json::to_vec(&manifest).unwrap(),
         )
         .unwrap();
-        assert!(
-            matches!(
-                inspect_pre_300_backup(tmp.path()),
-                BackupState::CorruptManifest(_)
+        // On Unix `C:relative.txt` is a plain file name: give it a real file, so only
+        // the path guard (not a missing file) can reject it.
+        #[cfg(unix)]
+        if bad_entry == r"C:relative.txt" {
+            fs::write(bdir.join(bad_entry), b"x").unwrap();
+        }
+        match inspect_pre_300_backup(tmp.path()) {
+            BackupState::CorruptManifest(msg) => assert!(
+                msg.contains("unsafe entry path"),
+                "manifest entry {bad_entry:?} must fail the path guard: {msg}"
             ),
-            "manifest entry {bad_entry:?} must be rejected as CorruptManifest"
-        );
+            other => panic!("manifest entry {bad_entry:?} must be rejected: {other:?}"),
+        }
     }
 }
 
@@ -6153,12 +6159,26 @@ fn r8_firewall_rule_name_keeps_the_unc_volume() {
 }
 
 /// uninstall.rs:339: an absent RunOnce value is success in every display language.
+/// The test works on a scratch key, never on the account's real RunOnce entry.
 #[cfg(windows)]
 #[test]
-fn r8_live_disarm_run_once_accepts_an_absent_value() {
-    use cashpilot_desktop_runtime::uninstall::LiveUninstallHooks;
-    LiveUninstallHooks.disarm_run_once().unwrap();
-    LiveUninstallHooks.disarm_run_once().unwrap();
+fn r8_registry_value_delete_accepts_an_absent_value() {
+    use cashpilot_desktop_runtime::uninstall::delete_current_user_value;
+    let subkey = format!(r"Software\CashPilotTest\r9-{}", std::process::id());
+    let reg = |args: &[&str]| {
+        let ok = std::process::Command::new("reg")
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "reg {args:?}");
+    };
+    let full = format!(r"HKCU\{subkey}");
+    reg(&["add", &full, "/v", "!Probe", "/d", "1", "/f"]);
+    assert_eq!(delete_current_user_value(&subkey, "!Probe"), Ok(()));
+    assert_eq!(delete_current_user_value(&subkey, "!Probe"), Ok(()));
+    reg(&["delete", &full, "/f"]);
 }
 
 struct FailingLogsHooks {
@@ -6696,4 +6716,362 @@ fn r8_pairing_reader_takes_the_fallback_credential_whose_revision_matches() {
     fs::write(&fallback, r#"{"revision":"rev-third","worker":"w-third"}"#).unwrap();
     let (_, cred) = read_pairing(tmp.path(), &kc).unwrap().unwrap();
     assert!(cred.is_none(), "no store holds this folder's revision");
+}
+
+/// crypto.rs:225: Go only ever writes `{"entries": ...}`. A registry under any other
+/// top-level key is malformed, so it can never read as "no ciphertext" and let a key
+/// be minted over encrypted earner settings.
+#[test]
+fn r9_native_registry_with_an_unknown_top_level_key_is_malformed() {
+    use cashpilot_desktop_runtime::crypto::{load_native_registry, native_state_has_ciphertext};
+    let tmp = TempDir::new().unwrap();
+    fs::create_dir_all(tmp.path().join("native")).unwrap();
+    let state = tmp.path().join("native").join("state.json");
+    fs::write(&state, r#"{"entires":{"x":{"slug":"x","envEnc":"AAAA"}}}"#).unwrap();
+    assert!(load_native_registry(tmp.path()).is_err());
+    assert!(native_state_has_ciphertext(tmp.path()).is_err());
+
+    fs::write(&state, r#"{"entries":{}}"#).unwrap();
+    assert!(
+        load_native_registry(tmp.path())
+            .unwrap()
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+    fs::remove_file(&state).unwrap();
+    assert!(load_native_registry(tmp.path()).unwrap().is_none());
+}
+
+/// helper.rs:1196 and uninstall.rs:904: systemd removal runs under the unit's own
+/// lock, the one the takeover rewrite holds, and a reload that failed after the unit
+/// was removed stays pending, so the next cleanup still runs it.
+#[test]
+fn r9_systemd_removal_shares_the_unit_lock_and_keeps_a_failed_reload_pending() {
+    use cashpilot_desktop_runtime::helper::{systemd_removal_pending, systemd_uninstall_with};
+    let tmp = TempDir::new().unwrap();
+    let unit = tmp.path().join("cashpilot.service");
+    fs::write(&unit, "x").unwrap();
+    let reload_fails = |a: &[&str]| Ok((a[0] != "daemon-reload", "bus".to_owned()));
+    assert!(systemd_uninstall_with(&unit, reload_fails).is_err());
+    assert!(!unit.exists());
+    assert!(
+        systemd_removal_pending(&unit),
+        "the failed reload stays pending"
+    );
+    systemd_uninstall_with(&unit, |_: &[&str]| Ok((true, String::new()))).unwrap();
+    assert!(!systemd_removal_pending(&unit));
+
+    fs::write(&unit, "x").unwrap();
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(tmp.path().join("cashpilot.service.reload-pending.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (c, u) = (calls.clone(), unit.clone());
+    let worker = std::thread::spawn(move || {
+        systemd_uninstall_with(&u, |_: &[&str]| {
+            c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok((true, String::new()))
+        })
+    });
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "waits for the lock"
+    );
+    assert!(unit.exists());
+    lock.unlock().unwrap();
+    worker.join().unwrap().unwrap();
+    assert!(!unit.exists());
+}
+
+/// paths.rs:60: a data-folder override that is set but cannot be decoded is refused,
+/// never read as unset, so cleanup cannot fall back to a separate default install.
+/// The check runs in a child copy of this test binary, so the process environment of
+/// the other tests is never changed.
+#[cfg(unix)]
+#[test]
+fn r9_undecodable_data_dir_override_is_refused() {
+    use cashpilot_desktop_runtime::paths::{DATA_DIR_ENV, resolve_app_dir};
+    use std::os::unix::ffi::OsStrExt;
+    if std::env::var_os("CASHPILOT_R9_CHILD").is_some() {
+        assert!(
+            resolve_app_dir(None).is_err(),
+            "an undecodable override is refused"
+        );
+        let explicit = Path::new("/tmp/cashpilot-r9-explicit");
+        assert_eq!(
+            resolve_app_dir(Some(explicit)).unwrap(),
+            explicit,
+            "--data-dir wins"
+        );
+        return;
+    }
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "r9_undecodable_data_dir_override_is_refused",
+            "--nocapture",
+        ])
+        .env("CASHPILOT_R9_CHILD", "1")
+        .env(
+            DATA_DIR_ENV,
+            std::ffi::OsStr::from_bytes(b"/tmp/cashpilot-\xff"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
+}
+
+/// process_probe.rs:508: a process that answers SIGTERM by executing another image
+/// keeps its pid and start time. That is the same instance still running, not an
+/// exit, so the verified stop keeps waiting and reports the timeout.
+#[cfg(target_os = "macos")]
+#[test]
+fn r9_exec_after_sigterm_is_not_an_exit() {
+    use cashpilot_desktop_runtime::process_probe::{
+        LiveProcessProbe, probe_pid, stop_verified_pid,
+    };
+    let mut child = std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            "trap 'exec /bin/sleep 30' TERM; while :; do /bin/sleep 0.05; done",
+        ])
+        .spawn()
+        .unwrap();
+    let pid = child.id() as i32;
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let LiveProcessProbe::Alive(id) = probe_pid(pid) else {
+        let _ = child.kill();
+        panic!("probe failed");
+    };
+    let res = stop_verified_pid(
+        pid,
+        &id.exe_path,
+        id.create_time_ms,
+        std::time::Duration::from_millis(1500),
+    );
+    let still_alive = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(still_alive, "the child execs and keeps running");
+    assert!(res.is_err(), "an exec is not an exit: {res:?}");
+}
+
+/// uninstall.rs:972: `--delete-data` alone validates the erase target before it
+/// touches native earners, so a folder it will refuse to erase keeps its native state.
+#[test]
+fn r9_delete_data_refuses_before_native_cleanup_on_a_folder_it_cannot_erase() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("not-desktop");
+    fs::create_dir_all(app.join("native").join("demo")).unwrap();
+    fs::write(app.join("native").join("demo").join("bin"), b"x").unwrap();
+    fs::write(
+        app.join("native").join("state.json"),
+        r#"{"entries":{"demo":{"slug":"demo","pid":0,"binPath":"","exePath":"","createTime":0}}}"#,
+    )
+    .unwrap();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let report = run_uninstall(
+        &app,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert!(app.join("native").join("state.json").exists(), "{report:?}");
+    assert!(
+        app.join("native").join("demo").join("bin").exists(),
+        "{report:?}"
+    );
+}
+
+/// paths.rs:108/113: an explicit data folder follows the target OS's path rules. A
+/// Windows-looking name is relative on Linux, and a drive-relative Windows path is refused.
+#[test]
+fn r9_explicit_data_dir_follows_the_target_os_path_rules() {
+    let env = BTreeMap::new();
+    let cwd = std::env::current_dir().unwrap();
+    let (linux, _) =
+        resolve_app_dir_and_override_for(TargetOs::Linux, Some(Path::new(r"C:\CashPilot")), &env)
+            .unwrap();
+    assert_eq!(linux, cwd.join(r"C:\CashPilot"));
+    let err =
+        resolve_app_dir_and_override_for(TargetOs::Windows, Some(Path::new("C:cp-data")), &env)
+            .unwrap_err();
+    assert!(err.contains("drive's current folder"), "{err}");
+    let (win, _) =
+        resolve_app_dir_and_override_for(TargetOs::Windows, Some(Path::new(r"D:\cp-data")), &env)
+            .unwrap();
+    assert_eq!(win, PathBuf::from(r"D:\cp-data"));
+}
+
+/// config.rs:541/337 and helper.rs:84: a FIFO in place of `config.json`,
+/// `pairing.json`, `helper-version`, `data/.client_id` or `data/takeover.json` fails at
+/// once instead of waiting for a writer (client_id.rs:51 too).
+#[cfg(unix)]
+#[test]
+fn r9_fifo_in_place_of_desktop_json_fails_without_blocking() {
+    use cashpilot_desktop_runtime::client_id::ClientIdentity;
+    use cashpilot_desktop_runtime::config::{load_config, read_pairing};
+    use cashpilot_desktop_runtime::helper::read_helper_record_strict;
+    use cashpilot_desktop_runtime::takeover::read_takeover_record_strict;
+    for name in [
+        "config.json",
+        "pairing.json",
+        "helper-version",
+        "data/.client_id",
+        "data/takeover.json",
+    ] {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().to_path_buf();
+        fs::create_dir_all(dir.join("data")).unwrap();
+        let st = std::process::Command::new("mkfifo")
+            .arg(dir.join(name))
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let n = name.to_owned();
+        std::thread::spawn(move || {
+            let failed = match n.as_str() {
+                "config.json" => load_config(&dir).is_err(),
+                "pairing.json" => read_pairing(&dir, &MemKeychain::default()).is_err(),
+                "helper-version" => read_helper_record_strict(&dir).is_err(),
+                "data/.client_id" => ClientIdentity::validate_existing(&dir).is_err(),
+                _ => read_takeover_record_strict(&dir).is_err(),
+            };
+            let _ = tx.send(failed);
+        });
+        let failed = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap_or_else(|_| panic!("{name}: the read waited for a FIFO writer"));
+        assert!(failed, "{name}: a FIFO must be refused");
+        drop(tmp);
+    }
+}
+
+/// helper.rs:885: the environment block is found under a CDATA or numeric-reference
+/// spelling of its key, as Apple's plist parser reads it.
+#[test]
+fn r9_plist_env_key_in_cdata_or_numeric_reference_is_preserved() {
+    use cashpilot_desktop_runtime::helper::try_render_launch_agent_plist_preserving_env;
+    for key in [
+        "<![CDATA[EnvironmentVariables]]>",
+        "Environment&#86;ariables",
+        "Env<![CDATA[ironment]]>Variables",
+    ] {
+        let plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>x</string><key>{key}</key><dict><key>CASHPILOT_PROXIED_ONLY</key><string>1</string></dict></dict></plist>"#
+        );
+        let rendered = try_render_launch_agent_plist_preserving_env(
+            "cloud.cashpilot.desktop.helper",
+            "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+            &["--daemon".to_owned()],
+            "/tmp/out.log",
+            "/tmp/err.log",
+            Some(&plist),
+        )
+        .unwrap();
+        assert!(
+            rendered.contains("<key>CASHPILOT_PROXIED_ONLY</key><string>1</string>"),
+            "{key}: {rendered}"
+        );
+    }
+    let commented = r#"<plist version="1.0"><dict><key>Env<!-- x -->ironmentVariables</key><dict/></dict></plist>"#;
+    assert!(
+        try_render_launch_agent_plist_preserving_env("l", "/x", &[], "/o", "/e", Some(commented))
+            .is_err()
+    );
+}
+
+/// keychain.rs:394: a tab-only cell is not data for sampling, the presence check or
+/// the full scan, and it cannot take the only sample slot ahead of real ciphertext.
+#[test]
+fn r9_tab_only_cell_is_not_ciphertext_anywhere() {
+    use cashpilot_desktop_runtime::keychain::{db_has_ciphertext, first_db_ciphertext};
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);
+         INSERT INTO credentials VALUES ('a', 'k', char(9));",
+    )
+    .unwrap();
+    assert!(first_db_ciphertext(&conn).unwrap().is_none());
+    assert!(
+        !db_has_ciphertext(&conn).unwrap(),
+        "presence must agree with the scan"
+    );
+    conn.execute("INSERT INTO credentials VALUES ('b', 'k', 'cipher')", [])
+        .unwrap();
+    assert_eq!(
+        first_db_ciphertext(&conn).unwrap().as_deref(),
+        Some("cipher")
+    );
+    assert!(db_has_ciphertext(&conn).unwrap());
+}
+
+/// config.rs:356: a malformed shared pairing value falls back to this folder's
+/// credential when its revision matches, and stays an error when none does.
+#[test]
+fn r9_malformed_shared_pairing_value_takes_the_matching_fallback() {
+    use cashpilot_desktop_runtime::config::read_pairing;
+    use cashpilot_desktop_runtime::keychain::{ACCOUNT_PAIRING, FALLBACK_PAIRING};
+    let tmp = TempDir::new().unwrap();
+    fs::write(
+        tmp.path().join("pairing.json"),
+        r#"{"revision":"rev-mine"}"#,
+    )
+    .unwrap();
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_PAIRING, "not json");
+    assert!(read_pairing(tmp.path(), &kc).is_err());
+    let fallback = tmp.path().join(FALLBACK_PAIRING);
+    fs::write(&fallback, r#"{"revision":"rev-mine","worker":"w-mine"}"#).unwrap();
+    let (_, cred) = read_pairing(tmp.path(), &kc).unwrap().unwrap();
+    assert_eq!(cred.expect("matching fallback").worker, "w-mine");
+    fs::write(&fallback, r#"{"revision":"rev-old","worker":"w-old"}"#).unwrap();
+    assert!(read_pairing(tmp.path(), &kc).is_err());
+}
+
+/// uninstall.rs:1198: when the final removal fails on the folder itself (read-only
+/// parent), the erase marker stays, so a retry after the fix still finishes.
+#[cfg(unix)]
+#[test]
+fn r9_failed_final_removal_keeps_the_erase_authorization() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = TempDir::new().unwrap();
+    let parent = tmp.path().join("parent");
+    let app = parent.join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o555)).unwrap();
+    let first = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(first.exit_code, 1, "{first:?}");
+    assert!(app.exists());
+    let retry = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+    assert_eq!(retry.exit_code, 0, "{retry:?}");
+    assert!(!app.exists());
 }

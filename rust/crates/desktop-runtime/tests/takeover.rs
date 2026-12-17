@@ -949,6 +949,11 @@ fn row28_m3_m8_keychain_seams_and_unavailable_never_mints() {
         resolve_master_key(&linux_unavail_kc, tmp_headless.path(), false, true).unwrap();
     assert_eq!(minted_headless.origin, KeyOrigin::Minted);
     assert!(tmp_headless.path().join(".credential_key").is_file());
+    assert_eq!(
+        *linux_unavail_kc.set_calls.lock().unwrap(),
+        0,
+        "an unavailable keychain is never written: the key goes to the fallback file only"
+    );
 
     // Linux Unavailable WITH ciphertext -> REFUSE, never mint
     let tmp_linux_ct = TempDir::new().unwrap();

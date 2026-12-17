@@ -8,7 +8,7 @@ use axum::{
     http::{Request, header},
 };
 use cashpilot_fleet::worker::{Account, Registry};
-use cashpilot_heartbeat_api::{ActivityMode, Caller, Receipt, routes};
+use cashpilot_heartbeat_api::{ActivityMode, AuthKeyKind, Caller, Receipt, routes};
 use serde::Deserialize;
 use serde_json::json;
 use tower::ServiceExt;
@@ -59,6 +59,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Activity::Accept => ActivityMode::Accept,
                     Activity::Retry => ActivityMode::Retry,
                 },
+                key_kind: AuthKeyKind::OwnKey,
             });
         }
         let response = app.clone().oneshot(request).await?;

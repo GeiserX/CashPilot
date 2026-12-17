@@ -219,8 +219,9 @@ impl std::error::Error for CryptoError {}
 
 /// Real Go `<appDir>/native/state.json` top-level shape
 /// (Go `internal/runtime/native.go:1256-1285`): `{"entries": {slug: {...}}}`.
+/// Go writes no other top-level key, so another key marks a malformed file.
 #[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRegistry {
     #[serde(default)]
     pub entries: BTreeMap<String, NativeRegistryEntry>,
@@ -291,7 +292,7 @@ impl fmt::Debug for NativeRegistryEntry {
 
 /// Read a file as text, refusing anything but a regular file. On Unix the open does
 /// not wait for a writer, so a FIFO planted in its place fails at once.
-fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
+pub fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
     use std::io::Read;
     let mut opts = fs::OpenOptions::new();
     opts.read(true);

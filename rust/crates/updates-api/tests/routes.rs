@@ -187,7 +187,10 @@ async fn worker_selection_distinguishes_missing_offline_desktop_and_ambiguous() 
     for path in ["/api/update-info?worker_id=8", "/api/update?worker_id=8"] {
         let method = if path.contains("info") { "GET" } else { "POST" };
         let denied = call(&app, OWNER, method, path, &f, "", 409).await;
-        assert!(denied.body["detail"].as_str().unwrap().contains("Desktop"));
+        let detail = denied.body["detail"].as_str().unwrap();
+        assert!(detail.contains("CashPilotClub Desktop"));
+        assert!(detail.contains("installer"));
+        assert!(!detail.contains("updates itself"));
     }
     call(
         &app,

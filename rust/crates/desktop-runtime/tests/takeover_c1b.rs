@@ -216,6 +216,8 @@ struct FakeRegistrar {
     current_content: Mutex<Option<String>>,
     writes: Mutex<Vec<(String, Vec<String>)>>,
     reloads: AtomicUsize,
+    unregistered_fences: AtomicUsize,
+    fences: AtomicUsize,
 }
 
 impl FakeRegistrar {
@@ -226,6 +228,8 @@ impl FakeRegistrar {
             current_content: Mutex::new(None),
             writes: Mutex::new(Vec::new()),
             reloads: AtomicUsize::new(0),
+            unregistered_fences: AtomicUsize::new(0),
+            fences: AtomicUsize::new(0),
         }
     }
 
@@ -236,6 +240,8 @@ impl FakeRegistrar {
             current_content: Mutex::new(Some(format!("2x:{exe} --daemon"))),
             writes: Mutex::new(Vec::new()),
             reloads: AtomicUsize::new(0),
+            unregistered_fences: AtomicUsize::new(0),
+            fences: AtomicUsize::new(0),
         }
     }
 
@@ -246,6 +252,8 @@ impl FakeRegistrar {
             current_content: Mutex::new(None),
             writes: Mutex::new(Vec::new()),
             reloads: AtomicUsize::new(0),
+            unregistered_fences: AtomicUsize::new(0),
+            fences: AtomicUsize::new(0),
         }
     }
 
@@ -263,6 +271,38 @@ impl FakeRegistrar {
 }
 
 impl HelperRegistrar for FakeRegistrar {
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        // "2x:<exe> <args>" or "3x:<exe> <args>"; the exe may contain spaces.
+        let exe = self
+            .registered_exe
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_default();
+        let cur = self.current_content.lock().unwrap();
+        let registered = cur
+            .as_deref()
+            .and_then(|c| c.get(3..))
+            .and_then(|c| c.strip_prefix(exe.as_str()))
+            .map(|a| a.trim().to_owned())
+            .unwrap_or_default();
+        Ok(registered == args.join(" "))
+    }
+
+    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<(), String> {
+        self.unregistered_fences.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn fence_launch_authority(
+        &self,
+        _exec_path: &str,
+        _args: &[String],
+    ) -> Result<RewriteResult, String> {
+        self.fences.fetch_add(1, Ordering::SeqCst);
+        Ok(RewriteResult::Unchanged)
+    }
+
     fn registered_exe(&self) -> Result<Option<String>, String> {
         if let Some(err) = self.registered_exe_err.lock().unwrap().clone() {
             return Err(err);
@@ -2507,11 +2547,12 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
     assert_eq!(out.state, TakeoverState::Done);
     // Neither 4001 nor 4002 was signalled (proves Guard B catches 4002!).
     assert!(procs.signals.lock().unwrap().is_empty());
-    // 4001 was probed: 1x during record_self_process prune + 1x in first scan + 1x in re-scan = 3 total
-    // (NOT 4x! If Guard A is mutated to false, first scan falls through to pre-signal re-probe -> 4x!).
+    // 4001 was probed: 1x during record_self_process prune + 1x in the pre-fence scan +
+    // 1x in the Step 6 scan + 1x in re-scan = 4 total (NOT 5x! If Guard A is mutated to
+    // false, the Step 6 scan falls through to the pre-signal re-probe -> 5x!).
     assert_eq!(
         procs.probes_4001.load(Ordering::SeqCst),
-        3,
+        4,
         "Guard A must skip already-recorded 4001 without pre-signal re-probe (kills M5)"
     );
 }
@@ -2942,8 +2983,36 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
         &clock,
     );
 
+    let schema_ro = |db: &Path| {
+        let conn = rusqlite::Connection::open_with_flags(
+            db,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        let mut stmt = conn
+            .prepare("SELECT type, name, IFNULL(sql, '') FROM sqlite_master ORDER BY type, name")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<std::collections::BTreeSet<(String, String, String)>, _>>()
+            .unwrap()
+    };
+    let fixture_schema = schema_ro(&db_path);
+
     // 1. Preflight + takeover migration succeed on the real Go 2.4.0 fixture.
     let out = takeover::run(&ctx).unwrap();
+    // The Go 2.4.0 file already carries the whole account layout, so takeover's
+    // migration leaves the schema as it was. Prove it read-only, and validate the
+    // migrated file read-only too, before any second schema writer opens it.
+    assert_eq!(schema_ro(&db_path), fixture_schema);
+    {
+        let conn = rusqlite::Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        Store::validate_accounts_readonly(&conn).unwrap();
+    }
     assert_eq!(
         out.state,
         TakeoverState::Done,
@@ -2952,9 +3021,12 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
 
     // 2. Verify both accounts' obligation clocks and the late Secure VM sweep survived.
     let read_state = |dir: &Path| {
-        let store = Store::open_with_accounts(dir).unwrap();
-        let mut stmt = store
-            .connection()
+        let conn = rusqlite::Connection::open_with_flags(
+            dir.join(DATABASE_NAME),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        let mut stmt = conn
             .prepare(
                 "SELECT slug, rule, account_id, anchor_at, anchor_censored
                  FROM obligation_anchors ORDER BY account_id",
@@ -2967,8 +3039,7 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        let sweep: (String, i64, String) = store
-            .connection()
+        let sweep: (String, i64, String) = conn
             .query_row(
                 "SELECT install_id, done, late FROM securevm_sweeps WHERE install_id='install-240-fixture'",
                 [],
@@ -2976,7 +3047,6 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
             )
             .unwrap();
         drop(stmt);
-        store.close().unwrap();
         (anchors, sweep)
     };
 
@@ -3012,6 +3082,15 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
     let (anchors2, sweep2) = read_state(&data_dir);
     assert_eq!(anchors2, expected_anchors);
     assert_eq!(sweep2, expected_sweep);
+    // A writable reopen, as a separate step, keeps them too.
+    Store::open_with_accounts(&data_dir)
+        .unwrap()
+        .close()
+        .unwrap();
+    assert_eq!(
+        read_state(&data_dir),
+        (expected_anchors.clone(), expected_sweep.clone())
+    );
 
     // 4. Restore in c1b: c1b itself has no automated restore CLI yet (c2 adds backup
     //    writing and restore on top of `backup::pre_upgrade`). Copying the closed DB
@@ -4236,6 +4315,438 @@ fn r8_loaded_launch_agent_through_a_symlink_is_ours() {
             classify_loaded_launch_agent(print(&other_case), own).unwrap(),
             LoadedLaunchAgent::Ours,
             "case-insensitive volume"
+        );
+    }
+}
+
+/// Architecture review (#1434 r8): the registration is one per OS account. A completed
+/// folder must not re-point a registration of this executable that serves another
+/// folder.
+#[test]
+fn r9_done_folder_never_rebinds_a_registration_serving_another_folder() {
+    let tmp = TempDir::new().unwrap();
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::empty();
+    let kc = FakeKeychain::default();
+    let clock = FakeClock::instant();
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let run = |pid: u32| {
+        takeover::run(&TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            tmp.path(),
+            Some(tmp.path()),
+            &env,
+            pid,
+            Some(1),
+            exe,
+            1000 + i64::from(pid),
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        ))
+        .unwrap()
+    };
+    assert_eq!(run(100).state, TakeoverState::Done);
+    let other = format!("3x:{exe} --daemon --data-dir /Users/me/other-folder");
+    *reg.current_content.lock().unwrap() = Some(other.clone());
+    *reg.registered_exe.lock().unwrap() = Some(exe.to_owned());
+
+    let out = run(101);
+    assert_eq!(out.state, TakeoverState::Done);
+    assert_eq!(out.registration, RegistrationStatus::Unchanged);
+    assert_eq!(reg.write_count(), 0);
+    assert_eq!(
+        reg.current_content.lock().unwrap().as_deref(),
+        Some(other.as_str())
+    );
+}
+
+/// The same rule on a first takeover: a 2.x folder whose helper registration was
+/// already taken by another folder's 4.0 does not take it back.
+#[test]
+fn r9_takeover_never_rebinds_a_registration_serving_another_folder() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let other = format!("3x:{exe} --daemon --data-dir /Users/me/other-folder");
+    let reg = FakeRegistrar::with_2x(exe);
+    *reg.current_content.lock().unwrap() = Some(other.clone());
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        1000,
+        Some(1),
+        exe,
+        10000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(reg.write_count(), 0);
+    assert_eq!(
+        reg.current_content.lock().unwrap().as_deref(),
+        Some(other.as_str())
+    );
+    assert_eq!(reg.fences.load(Ordering::SeqCst), 0);
+    assert_eq!(reg.unregistered_fences.load(Ordering::SeqCst), 0);
+}
+
+/// The same rule across two app copies. Go 2.x only ever registers `[exe, --daemon]`,
+/// so a registration that names another folder with `--data-dir` belongs to another
+/// 3.x install, wherever its binary lives. A takeover from a different binary takes
+/// the 2.x form but never that binding, and leaves it fully alone: no rewrite, no
+/// `launchctl bootout` of the other install's loaded job and no signal to its running
+/// helper, on any system.
+#[test]
+fn r9_takeover_from_another_binary_never_rebinds_a_registration_serving_another_folder() {
+    let own_exe = "/Applications/CashPilot-3.0.0.app/Contents/MacOS/CashPilotClub";
+    let other_exe = "/Users/me/Apps/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let run_with = |os: TargetOs, content: String| {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        // The other install's helper, started before us and running from its binary.
+        procs.insert_alive(4242, other_exe, 5000);
+        let reg = FakeRegistrar::with_2x(other_exe);
+        *reg.current_content.lock().unwrap() = Some(content);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            os,
+            tmp.path(),
+            None,
+            &env,
+            1000,
+            Some(1),
+            own_exe,
+            10000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(out.state, TakeoverState::Done, "{os:?}: {out:?}");
+        (
+            reg.write_count(),
+            reg.current_content.lock().unwrap().clone(),
+            reg.fences.load(Ordering::SeqCst) + reg.unregistered_fences.load(Ordering::SeqCst),
+            procs.signalled_pids().iter().any(|(pid, _)| *pid == 4242),
+        )
+    };
+
+    let other = format!("3x:{other_exe} --daemon --data-dir /Users/me/folder-a");
+    for os in [TargetOs::MacOs, TargetOs::Linux, TargetOs::Windows] {
+        let (writes, content, fences, stopped) = run_with(os, other.clone());
+        assert_eq!(
+            writes, 0,
+            "{os:?}: another install's --data-dir binding was rebound"
+        );
+        assert_eq!(content.as_deref(), Some(other.as_str()), "{os:?}");
+        assert_eq!(
+            fences, 0,
+            "{os:?}: another install's live helper was fenced (launchctl bootout on macOS)"
+        );
+        assert!(
+            !stopped,
+            "{os:?}: another install's live helper was signalled"
+        );
+    }
+
+    // The 2.x form at another path is still taken over and fenced (C1B steps 5c and 8).
+    for os in [TargetOs::MacOs, TargetOs::Linux, TargetOs::Windows] {
+        let (writes, content, fences, stopped) = run_with(os, format!("2x:{other_exe} --daemon"));
+        assert_eq!(writes, 1, "{os:?}");
+        assert_eq!(content, Some(format!("3x:{own_exe} --daemon")), "{os:?}");
+        assert_eq!(fences, 1, "{os:?}");
+        assert!(stopped, "{os:?}: the 2.x helper was not stopped");
+    }
+}
+
+/// Architecture review (#1434 r8): on macOS launchd can keep a legacy job loaded
+/// after its plist is gone. With no registration on disk and no helper record,
+/// takeover still fences the loaded job before it stops anything.
+#[test]
+fn r9_takeover_fences_a_loaded_job_without_any_registration_file() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    fs::remove_file(tmp.path().join("helper-version")).unwrap();
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::empty();
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        1000,
+        Some(1),
+        exe,
+        10000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(reg.unregistered_fences.load(Ordering::SeqCst), 1);
+}
+
+/// The registration readers decode exactly what the renderers write, so a folder
+/// recognises its own arguments on every system.
+#[test]
+fn r9_registration_arguments_read_back_as_rendered() {
+    use cashpilot_desktop_runtime::helper::{
+        render_launch_agent_plist, render_systemd_user_unit, render_windows_task_xml,
+    };
+    use cashpilot_desktop_runtime::takeover::{
+        extract_plist_program_args, extract_systemd_exec_start_args, windows_task_args_match,
+    };
+    let exe = "/opt/Cash Pilot/cashpilot-desktop";
+    let args: Vec<String> = ["--daemon", "--data-dir", r#"/data/a b$HOME%i "q" \x"#]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let mut full = vec![exe.to_owned()];
+    full.extend(args.iter().cloned());
+
+    let plist = render_launch_agent_plist("l", exe, &args, "/o", "/e");
+    assert_eq!(extract_plist_program_args(&plist), Some(full.clone()));
+    let unit = render_systemd_user_unit(exe, &args, "d");
+    assert_eq!(extract_systemd_exec_start_args(&unit), Some(full));
+    let xml = render_windows_task_xml(r"C:\Program Files\CashPilot\c.exe", &args, "u", "d");
+    assert!(windows_task_args_match(&xml, &args));
+    assert!(!windows_task_args_match(&xml, &args[..1]));
+}
+
+/// takeover.rs:914: a completed migrated install takes the fast path without staging a
+/// copy of its database. The child run has an unusable temporary folder, so a staged
+/// copy would fail and print the generation warning.
+#[cfg(unix)]
+#[test]
+fn r9_migrated_done_launch_stages_no_database_copy() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let clock = FakeClock::instant();
+    if let Some(dir) = std::env::var_os("CASHPILOT_R9_DONE_DIR") {
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let dir = PathBuf::from(dir);
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &dir,
+            None,
+            &env,
+            2000,
+            Some(1),
+            exe,
+            20000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        assert_eq!(takeover::run(&ctx).unwrap().state, TakeoverState::Done);
+        return;
+    }
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let reg = FakeRegistrar::empty();
+    let kc = FakeKeychain::with_master_key(&key);
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        1000,
+        Some(1),
+        exe,
+        10000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let first = takeover::run(&ctx).unwrap();
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert!(first.migrated);
+
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "r9_migrated_done_launch_stages_no_database_copy",
+            "--nocapture",
+        ])
+        .env("CASHPILOT_R9_DONE_DIR", tmp.path())
+        .env("TMPDIR", tmp.path().join("no-such-temp"))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        !stderr.contains("could not verify Done generation"),
+        "{stderr}"
+    );
+}
+
+/// takeover.rs:1574: an open legacy window refuses the takeover before Step 5c changes
+/// the helper registration, so the refusal leaves the old install as it was.
+#[test]
+fn r9_open_legacy_window_refuses_before_the_fence() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive_with_role(900, exe, 5000, ObservedProcessRole::Window);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        1000,
+        Some(1),
+        exe,
+        10000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused);
+    assert_eq!(out.reason, "old_helper_alive");
+    assert_eq!(
+        reg.fences.load(Ordering::SeqCst),
+        0,
+        "the registration was not touched"
+    );
+    assert_eq!(reg.write_count(), 0);
+}
+
+/// A clock whose first sleep releases a held lock, so the next poll would find it free.
+struct ReleasingClock {
+    inner: FakeClock,
+    held: Mutex<Option<fs::File>>,
+}
+
+impl Clock for ReleasingClock {
+    fn now_rfc3339(&self) -> String {
+        self.inner.now_rfc3339()
+    }
+    fn now_ms(&self) -> u64 {
+        self.inner.now_ms()
+    }
+    fn sleep(&self, dur: Duration) {
+        if let Some(f) = self.held.lock().unwrap().take() {
+            f.unlock().unwrap();
+        }
+        self.inner.sleep(dur);
+    }
+}
+
+/// takeover.rs:1048/1368/1405: a window whose lock deadline passes during a poll sleep
+/// returns `lock_timeout`; it never acts on the poll after its deadline. Both wait
+/// loops: the fresh-start waiter and the Done-path repair waiter.
+#[test]
+fn r9_window_never_acts_on_a_poll_after_its_lock_deadline() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    for done_first in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        if done_first {
+            let clock = FakeClock::instant();
+            let ctx = TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                tmp.path(),
+                None,
+                &env,
+                100,
+                Some(1),
+                exe,
+                1100,
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            );
+            assert_eq!(takeover::run(&ctx).unwrap().state, TakeoverState::Done);
+        }
+        let held = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(tmp.path().join(TAKEOVER_LOCK_FILE))
+            .unwrap();
+        held.try_lock().unwrap();
+        let clock = ReleasingClock {
+            inner: FakeClock::instant(),
+            held: Mutex::new(Some(held)),
+        };
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            101,
+            Some(1),
+            exe,
+            1101,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+        .with_timeouts(
+            Duration::from_millis(50),
+            Duration::from_millis(50),
+            Duration::from_millis(1000),
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(
+            out.reason, "lock_timeout",
+            "done_first={done_first}: {out:?}"
         );
     }
 }
