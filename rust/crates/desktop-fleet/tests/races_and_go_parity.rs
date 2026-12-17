@@ -315,6 +315,88 @@ async fn a_cancelled_heartbeat_stops_reading_a_stalled_body() {
     assert!(started.elapsed() < Duration::from_secs(3));
 }
 
+/// Go `Client.Send` accepts only `200 OK` (`internal/upstream/upstream.go:392`); any other
+/// 2xx status (such as `201 Created` or `202 Accepted`) must fail with `TransportError::Status`
+/// even when the reply carries a valid JSON heartbeat body.
+#[tokio::test]
+async fn a_heartbeat_reply_accepts_only_status_200() {
+    let body = r#"{"status":"ok","worker_id":42,"worker_key":"k"}"#;
+    let statuses = ["201 Created", "202 Accepted", "200 OK"];
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        for status_line in statuses {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 4096];
+            let mut seen = Vec::new();
+            let header_end = loop {
+                let n = sock.read(&mut buf).await.unwrap();
+                assert!(n > 0, "client closed before sending headers");
+                seen.extend_from_slice(&buf[..n]);
+                if let Some(pos) = seen.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos + 4;
+                }
+            };
+            let head = String::from_utf8_lossy(&seen[..header_end]);
+            let content_len = head
+                .lines()
+                .find_map(|line| {
+                    let (k, v) = line.split_once(':')?;
+                    k.eq_ignore_ascii_case("content-length")
+                        .then(|| v.trim().parse::<usize>().ok())
+                        .flatten()
+                })
+                .unwrap_or(0);
+            while seen.len() - header_end < content_len {
+                let n = sock.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                seen.extend_from_slice(&buf[..n]);
+            }
+            let reply = format!(
+                "HTTP/1.1 {status_line}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            sock.write_all(reply.as_bytes()).await.unwrap();
+            let _ = sock.shutdown().await;
+        }
+    });
+
+    let transport = HttpUpstreamTransport::new();
+    let payload = HeartbeatPayload::default();
+    let url = format!("http://127.0.0.1:{port}");
+
+    for expected_code in [201u16, 202u16] {
+        let res = transport
+            .send_heartbeat(&url, "tok", &payload, CancellationToken::new())
+            .await;
+        match res {
+            Err(TransportError::Status {
+                code,
+                body: got_body,
+                is_json,
+            }) => {
+                assert_eq!(code, expected_code);
+                assert!(is_json);
+                assert_eq!(got_body, body);
+            }
+            other => panic!("expected TransportError::Status({expected_code}), got {other:?}"),
+        }
+    }
+
+    let ok = transport
+        .send_heartbeat(&url, "tok", &payload, CancellationToken::new())
+        .await
+        .expect("HTTP 200 heartbeat must succeed");
+    assert_eq!(ok.status, "ok");
+    assert_eq!(ok.worker_id, 42);
+    assert_eq!(ok.worker_key, "k");
+
+    server.await.unwrap();
+}
+
 /// Go `json.RawMessage` keeps an explicit `null`, and `ParseFleetExits`
 /// (upstream.go:208-224) reads it as sent but not a list: the server judges stalls,
 /// and the exits are not known. Only a missing key reads as not sent.
