@@ -109,7 +109,7 @@ fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
     std::fs::write(backup_dir.join("note.txt"), payload).unwrap();
     let digest = "0005f12a6ca8277ba63364ad9a8a21e43bedea6f209373e27b662fcb7a93b11a";
     let manifest = format!(
-        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{digest}"}},"sqlite_files":[],"source_db_present":false}}"#
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{digest}"}},"sqlite_files":[],"source_db_present":false,"role":"server"}}"#
     );
     std::fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
 
@@ -138,7 +138,7 @@ fn f6_restore_backup_cli_redacts_credential_shaped_data_dir() {
     std::fs::write(backup_dir.join("note.txt"), b"").unwrap();
     let empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     let valid_manifest = format!(
-        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false}}"#
+        r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false,"role":"server"}}"#
     );
     std::fs::write(backup_dir.join("manifest.json"), valid_manifest).unwrap();
 
@@ -615,6 +615,166 @@ fn r6_invalid_env_key_refuses_when_recorded_policy_exists() {
         std::fs::read(data_dir.join("note.txt")).unwrap(),
         b"v4-note",
         "live files must stay untouched when restore refuses"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Round 9 (Minor, fernet.rs:721): offline restore must stop before staging when
+/// `backups/.key_policy` exists but cannot be read (or is invalid/non-regular), instead of
+/// falling back to no-policy and writing `.fernet_key` back into the data directory.
+#[cfg(unix)]
+#[test]
+fn r9_offline_restore_refuses_unreadable_key_policy() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = std::env::temp_dir().join(format!(
+        "cashpilot-server-r9-unreadable-policy-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    let key = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+    std::fs::write(data_dir.join(".fernet_key"), &key).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v3-note").unwrap();
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(&data_dir).unwrap();
+    cashpilot_store_server::create_pre_upgrade_backup(
+        &cashpilot_store_server::BackupSpec::server(&data_dir, "pre-4.0.0"),
+        &lock,
+    )
+    .unwrap();
+    drop(lock);
+
+    std::fs::remove_file(data_dir.join(".fernet_key")).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v4-note").unwrap();
+    let policy_path = data_dir
+        .join("backups")
+        .join(cashpilot_store_server::KEY_POLICY_FILENAME);
+    std::fs::write(&policy_path, b"external-file\n").unwrap();
+    std::fs::set_permissions(&policy_path, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    if std::fs::read(&policy_path).is_err() {
+        let out = Command::new(BIN)
+            .args(["restore-backup", "pre-4.0.0"])
+            .env_clear()
+            .env("CASHPILOT_DATA_DIR", &data_dir)
+            .output()
+            .unwrap();
+        assert!(
+            !out.status.success(),
+            "unreadable .key_policy must stop offline restore before staging"
+        );
+        assert!(
+            !data_dir.join(".fernet_key").exists(),
+            "refused restore must not write .fernet_key back"
+        );
+        assert_eq!(
+            std::fs::read(data_dir.join("note.txt")).unwrap(),
+            b"v4-note",
+            "refused restore must leave live files untouched"
+        );
+    }
+
+    let _ = std::fs::set_permissions(&policy_path, std::fs::Permissions::from_mode(0o600));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Round 9 (Minor, fernet.rs:736): a whitespace-only `.fernet_key` does not supply a usable key,
+/// so environment-only restore with `CASHPILOT_ENCRYPTION_KEY` must still skip the snapshot's
+/// `.fernet_key` instead of overwriting the blank file with the snapshot's key.
+#[test]
+fn r9_env_only_restore_skips_snapshot_key_when_live_key_is_blank() {
+    let root = std::env::temp_dir().join(format!(
+        "cashpilot-server-r9-blank-key-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    let key = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+    std::fs::write(data_dir.join(".fernet_key"), &key).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v3-note").unwrap();
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(&data_dir).unwrap();
+    cashpilot_store_server::create_pre_upgrade_backup(
+        &cashpilot_store_server::BackupSpec::server(&data_dir, "pre-4.0.0"),
+        &lock,
+    )
+    .unwrap();
+    drop(lock);
+
+    // Replace live .fernet_key with whitespace-only content and run with CASHPILOT_ENCRYPTION_KEY.
+    std::fs::write(data_dir.join(".fernet_key"), "   \n").unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v4-note").unwrap();
+
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_ENCRYPTION_KEY", &key)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(data_dir.join(".fernet_key")).unwrap(),
+        "   \n",
+        "snapshot .fernet_key must not overwrite blank live .fernet_key under env-only policy"
+    );
+    assert!(stdout.contains("Skipped .fernet_key"), "{stdout}");
+    assert_eq!(
+        std::fs::read(data_dir.join("note.txt")).unwrap(),
+        b"v3-note"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Round 9 (Arch Major): `cashpilot-server restore-backup` must refuse a worker snapshot.
+#[test]
+fn r9_server_cli_refuses_worker_snapshot() {
+    let root = std::env::temp_dir().join(format!(
+        "cashpilot-server-r9-wrong-role-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    std::fs::write(data_dir.join(".worker_key"), b"wkey-snap").unwrap();
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(&data_dir).unwrap();
+    cashpilot_store_server::create_pre_upgrade_backup(
+        &cashpilot_store_server::BackupSpec::worker(&data_dir, "pre-4.0.0"),
+        &lock,
+    )
+    .unwrap();
+    drop(lock);
+    std::fs::write(data_dir.join(".worker_key"), b"wkey-live").unwrap();
+
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "cashpilot-server restore-backup must refuse a worker snapshot"
+    );
+    assert_eq!(
+        std::fs::read(data_dir.join(".worker_key")).unwrap(),
+        b"wkey-live",
+        "refused cross-role restore must leave live files untouched"
     );
     let _ = std::fs::remove_dir_all(&root);
 }

@@ -711,18 +711,92 @@ pub enum RecordedKeyPolicy {
     EnvironmentOnly,
 }
 
-/// Read `<data_dir>/backups/.key_policy` if it is a regular non-symlink file.
-pub fn read_recorded_key_policy(data_dir: &Path) -> Option<RecordedKeyPolicy> {
+/// Read `<data_dir>/backups/.key_policy` strictly.
+///
+/// - Returns `Ok(None)` ONLY when the marker (or `backups/`) is genuinely absent (`NotFound`).
+/// - Returns `Ok(Some(policy))` when the marker is a regular non-symlink file <= 64 bytes holding
+///   `"external-file"` or `"environment-only"`.
+/// - Returns `Err(reason)` when the marker cannot be inspected or read, is a symlink or
+///   non-regular file (such as a FIFO or directory), exceeds 64 bytes, or holds unrecognized text.
+///   Offline `restore-backup` must treat any `Err` as fatal before staging so an unreadable
+///   policy marker never degrades into a no-policy fallback that writes `.fernet_key` back.
+pub fn read_recorded_key_policy_strict(
+    data_dir: &Path,
+) -> Result<Option<RecordedKeyPolicy>, String> {
     let path = data_dir.join("backups").join(KEY_POLICY_FILENAME);
-    let meta = fs::symlink_metadata(&path).ok()?;
-    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > 64 {
-        return None;
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(format!(
+                "backups/{KEY_POLICY_FILENAME} could not be inspected ({})",
+                e.kind()
+            ));
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(format!(
+            "backups/{KEY_POLICY_FILENAME} is not a regular file"
+        ));
     }
-    let raw = fs::read_to_string(&path).ok()?;
+    if meta.len() > 64 {
+        return Err(format!(
+            "backups/{KEY_POLICY_FILENAME} exceeds maximum expected size"
+        ));
+    }
+    let raw = read_regular_policy_string(&path)
+        .map_err(|e| format!("backups/{KEY_POLICY_FILENAME} could not be read ({e})"))?;
     match raw.trim() {
-        "external-file" => Some(RecordedKeyPolicy::ExternalFile),
-        "environment-only" => Some(RecordedKeyPolicy::EnvironmentOnly),
-        _ => None,
+        "external-file" => Ok(Some(RecordedKeyPolicy::ExternalFile)),
+        "environment-only" => Ok(Some(RecordedKeyPolicy::EnvironmentOnly)),
+        _ => Err(format!(
+            "backups/{KEY_POLICY_FILENAME} contains an unrecognized key policy"
+        )),
+    }
+}
+
+/// Read `<data_dir>/backups/.key_policy` if it is a readable regular non-symlink file.
+pub fn read_recorded_key_policy(data_dir: &Path) -> Option<RecordedKeyPolicy> {
+    read_recorded_key_policy_strict(data_dir).ok().flatten()
+}
+
+/// Bounded read of a regular policy marker file (<= 64 bytes). Caller must have verified via
+/// `symlink_metadata` that `path` is a regular non-symlink file before opening (so FIFOs are
+/// never opened); we re-check `file.metadata()?.is_file()` after opening as well.
+fn read_regular_policy_string(path: &Path) -> Result<String, String> {
+    use std::io::Read as _;
+
+    let file = fs::File::open(path).map_err(|e| e.kind().to_string())?;
+    let fmeta = file.metadata().map_err(|e| e.kind().to_string())?;
+    if !fmeta.is_file() {
+        return Err("not a regular file".to_owned());
+    }
+    let mut buf = Vec::with_capacity(65);
+    file.take(65)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.kind().to_string())?;
+    if buf.len() > 64 {
+        return Err("policy marker exceeds 64 bytes".to_owned());
+    }
+    String::from_utf8(buf).map_err(|_| "invalid UTF-8".to_owned())
+}
+
+/// True when `data_key_path` holds a non-empty (usable) local key file.
+///
+/// Matches the key resolver's absent-or-blank rule (`resolve_fernet_key_for_db`):
+/// - Missing file (`NotFound`) -> `Ok(false)`
+/// - Readable file containing only whitespace -> `Ok(false)` (does not supply a key)
+/// - Readable file containing non-whitespace bytes -> `Ok(true)` (local-file precedence applies)
+/// - Unreadable, non-regular, or oversized file -> `Err(reason)` (never treated as blank).
+pub fn data_key_has_usable_copy(data_key_path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(data_key_path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.kind().to_string()),
+        Ok(_) => {}
+    }
+    match read_key_file(data_key_path) {
+        Ok(raw) => Ok(!raw.trim().is_empty()),
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -733,7 +807,8 @@ pub fn sync_recorded_key_policy(
     data_dir: &Path,
     resolved: &ResolvedKey,
 ) -> Result<(), FernetError> {
-    let live_copy = fs::symlink_metadata(&resolved.data_key_path).is_ok();
+    let live_copy = data_key_has_usable_copy(&resolved.data_key_path)
+        .map_err(|reason| FernetError::KeyPolicySyncFailed { reason })?;
     sync_recorded_key_policy_with_live_copy(data_dir, resolved, live_copy)
 }
 
@@ -777,7 +852,30 @@ fn sync_recorded_key_policy_with_live_copy(
 
     match desired {
         Some(want) => {
-            if fs::read_to_string(&policy_path).ok().as_deref() != Some(want) {
+            // Inspect without following symlinks or opening FIFOs/special files:
+            // - Regular non-symlink file matching `want` (bounded read) -> sync `backups/` only.
+            // - Missing or symlink or regular file with different text -> atomically write/replace.
+            // - Any other non-regular file (e.g. FIFO, directory, socket) -> fail closed without
+            //   opening it (opening a FIFO without a writer would block under `.migrate.lock`).
+            let already_matches = match fs::symlink_metadata(&policy_path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => {
+                    return Err(FernetError::KeyPolicySyncFailed {
+                        reason: e.kind().to_string(),
+                    });
+                }
+                Ok(m) if m.file_type().is_symlink() => false,
+                Ok(m) if !m.is_file() => {
+                    return Err(FernetError::KeyPolicySyncFailed {
+                        reason: "policy marker is not a regular file".to_owned(),
+                    });
+                }
+                Ok(m) if m.len() <= 64 => {
+                    read_regular_policy_string(&policy_path).ok().as_deref() == Some(want)
+                }
+                Ok(_) => false,
+            };
+            if !already_matches {
                 cashpilot_backup::atomic_write_synced(&policy_path, want.as_bytes(), 0o600)
                     .map_err(|e| FernetError::KeyPolicySyncFailed {
                         reason: e.kind().to_string(),

@@ -34,11 +34,32 @@ fn sha256_file(path: &Path) -> Option<Vec<u8>> {
     Some(Sha256::digest(&bytes).to_vec())
 }
 
-/// Snapshot all SQLite table definitions and rows for byte/row-exact equality checks.
+/// Snapshot all SQLite schema definitions (tables, indexes, triggers, views) and table rows
+/// for schema-and-row-exact equality checks.
 fn snapshot_db(path: &Path) -> BTreeMap<String, Vec<String>> {
     let conn = Connection::open(path).unwrap();
+    let schema: Vec<String> = conn
+        .prepare(
+            "SELECT type, name, tbl_name, COALESCE(sql, '') \
+             FROM sqlite_schema \
+             WHERE type IN ('table', 'index', 'trigger', 'view') \
+               AND name NOT LIKE 'sqlite_%' \
+             ORDER BY type, name",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            let ty: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let tbl: String = row.get(2)?;
+            let sql: String = row.get(3)?;
+            Ok(format!("{ty}|{name}|{tbl}|{sql}"))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+
     let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()
@@ -46,6 +67,7 @@ fn snapshot_db(path: &Path) -> BTreeMap<String, Vec<String>> {
         .unwrap();
 
     let mut snap = BTreeMap::new();
+    snap.insert("__sqlite_schema__".to_owned(), schema);
     for table in tables {
         let mut stmt = conn.prepare(&format!("SELECT * FROM \"{table}\"")).unwrap();
         let col_count = stmt.column_count();
@@ -1381,6 +1403,7 @@ fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
         skip_if_user_version_at_least: None,
         allow_target_version_backup: false,
         source_app_version: None,
+        role: None,
     };
     let err1 = create_pre_upgrade_backup(&explicit_manifest_spec, &lock1).unwrap_err();
     assert!(
@@ -1420,6 +1443,7 @@ fn a23_p1_5_backup_rejects_reserved_manifest_backslash_and_case_collisions() {
             skip_if_user_version_at_least: None,
             allow_target_version_backup: false,
             source_app_version: None,
+            role: None,
         };
         let err2 = create_pre_upgrade_backup(&explicit_backslash_spec, &lock2).unwrap_err();
         assert!(
@@ -1662,6 +1686,7 @@ fn a23_p1_10_unrelated_restore_never_clears_interrupted_restore_marker() {
                 skip_if_user_version_at_least: None,
                 allow_target_version_backup: false,
                 source_app_version: None,
+                role: None,
             },
             &lock,
         )
@@ -3748,6 +3773,12 @@ fn r8_key_policy_syncs_backups_dir_on_matching_and_cleared_retry() {
         data_key.exists(),
         ".fernet_key must stay intact after sync failure"
     );
+    let policy_path = backups_dir.join(cashpilot_store_server::KEY_POLICY_FILENAME);
+    assert_eq!(
+        fs::read_to_string(&policy_path).unwrap(),
+        "external-file\n",
+        "first attempt must have renamed .key_policy into place before sync_dir failed"
+    );
 
     // Attempt 2 (retry while backups/ is still 0300): `.key_policy` already contains
     // "external-file\n", so the matching-text branch MUST still sync `backups/` and fail.
@@ -3769,6 +3800,11 @@ fn r8_key_policy_syncs_backups_dir_on_matching_and_cleared_retry() {
         clear_err,
         cashpilot_store_server::FernetError::KeyPolicySyncFailed { .. }
     ));
+    assert_eq!(
+        fs::File::open(&policy_path).unwrap_err().kind(),
+        std::io::ErrorKind::NotFound,
+        "clearing .key_policy must have unlinked the marker before sync_dir failed"
+    );
 
     // Restoring 0700 allows retry to succeed cleanly.
     fs::set_permissions(&backups_dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -3778,5 +3814,120 @@ fn r8_key_policy_syncs_backups_dir_on_matching_and_cleared_retry() {
     assert_eq!(
         cashpilot_store_server::read_recorded_key_policy(dir.path()),
         Some(cashpilot_store_server::RecordedKeyPolicy::ExternalFile)
+    );
+}
+
+/// Round 9 (Minor, fernet.rs:736): a whitespace-only `.fernet_key` does not supply a usable key,
+/// so when `CASHPILOT_ENCRYPTION_KEY` is active, `sync_recorded_key_policy` must record
+/// `environment-only` instead of clearing `.key_policy`.
+#[test]
+fn r9_blank_data_key_records_environment_only_policy() {
+    let dir = tempdir().unwrap();
+    let backups_dir = dir.path().join("backups");
+    fs::create_dir_all(&backups_dir).unwrap();
+    let key = fixture_key();
+    fs::write(dir.path().join(FERNET_KEY_FILENAME), "   \n\t  ").unwrap();
+
+    let resolved = cashpilot_store_server::resolve_fernet_key_for_db(
+        dir.path(),
+        &dir.path().join(SERVER_DB_FILENAME),
+        None,
+        Some(key),
+        false,
+        false,
+    )
+    .unwrap();
+    assert_eq!(resolved.source, cashpilot_store_server::KeySource::Env);
+
+    cashpilot_store_server::sync_recorded_key_policy(dir.path(), &resolved).unwrap();
+    assert_eq!(
+        cashpilot_store_server::read_recorded_key_policy(dir.path()),
+        Some(cashpilot_store_server::RecordedKeyPolicy::EnvironmentOnly),
+        "whitespace-only .fernet_key must not count as a usable live copy"
+    );
+}
+
+/// Round 9 (Minor x2, fernet.rs:780): the key-policy writer must not accept a symlink as a
+/// synchronized marker (it must replace it with a regular file readable by the offline reader),
+/// and must reject a non-regular policy file (FIFO) without blocking.
+#[cfg(unix)]
+#[test]
+fn r9_key_policy_writer_replaces_symlink_and_rejects_fifo() {
+    use std::os::unix::fs::symlink;
+
+    // 1. Symlink containing "external-file\n" must be atomically replaced with a regular file.
+    let dir = tempdir().unwrap();
+    let backups_dir = dir.path().join("backups");
+    fs::create_dir_all(&backups_dir).unwrap();
+    let ext_dir = tempdir().unwrap();
+    let ext_key = ext_dir.path().join("ext.key");
+    let key = fixture_key();
+    fs::write(&ext_key, key).unwrap();
+    let data_key = dir.path().join(FERNET_KEY_FILENAME);
+    fs::write(&data_key, key).unwrap();
+
+    let target = ext_dir.path().join("fake_policy");
+    fs::write(&target, "external-file\n").unwrap();
+    let policy_path = backups_dir.join(cashpilot_store_server::KEY_POLICY_FILENAME);
+    symlink(&target, &policy_path).unwrap();
+
+    let resolved = cashpilot_store_server::resolve_fernet_key_for_db(
+        dir.path(),
+        &dir.path().join(SERVER_DB_FILENAME),
+        Some(&ext_key),
+        None,
+        false,
+        false,
+    )
+    .unwrap();
+    cashpilot_store_server::remove_data_folder_key(&resolved).unwrap();
+    assert!(
+        !fs::symlink_metadata(&policy_path)
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        ".key_policy must be a regular file, not a symlink, after sync"
+    );
+    assert_eq!(
+        cashpilot_store_server::read_recorded_key_policy(dir.path()),
+        Some(cashpilot_store_server::RecordedKeyPolicy::ExternalFile),
+        "offline reader must accept the synchronized marker"
+    );
+
+    // 2. FIFO at backups/.key_policy must return KeyPolicySyncFailed promptly without blocking.
+    let fifo_dir = tempdir().unwrap();
+    let fifo_backups = fifo_dir.path().join("backups");
+    fs::create_dir_all(&fifo_backups).unwrap();
+    let fifo_path = fifo_backups.join(cashpilot_store_server::KEY_POLICY_FILENAME);
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo_path)
+        .status()
+        .expect("mkfifo available on unix");
+    assert!(status.success());
+
+    let fifo_resolved = cashpilot_store_server::resolve_fernet_key_for_db(
+        fifo_dir.path(),
+        &fifo_dir.path().join(SERVER_DB_FILENAME),
+        None,
+        Some(key),
+        false,
+        false,
+    )
+    .unwrap();
+    let fifo_root = fifo_dir.path().to_path_buf();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let res = cashpilot_store_server::sync_recorded_key_policy(&fifo_root, &fifo_resolved);
+        let _ = tx.send(res);
+    });
+    let res = rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("sync_recorded_key_policy must not block on a FIFO");
+    assert!(
+        matches!(
+            res,
+            Err(cashpilot_store_server::FernetError::KeyPolicySyncFailed { .. })
+        ),
+        "expected KeyPolicySyncFailed for FIFO, got {res:?}"
     );
 }

@@ -8,8 +8,8 @@ use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server, run_disposable, version_routes};
 use cashpilot_store_server::{
     FERNET_KEY_FILENAME, FernetKey, KEY_POLICY_FILENAME, RecordedKeyPolicy,
-    file_matches_fernet_key, is_live_docker_record, read_recorded_key_policy,
-    restore_backup_keeping_live_where,
+    data_key_has_usable_copy, file_matches_fernet_key, is_live_docker_record,
+    read_recorded_key_policy_strict, restore_server_backup_keeping_live_where,
 };
 use ipnet::IpNet;
 use std::path::Path;
@@ -73,7 +73,9 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
     let display_dir = data_dir.display().to_string();
     let key_file_env = std::env::var_os("CASHPILOT_ENCRYPTION_KEY_FILE");
     let key_env = std::env::var("CASHPILOT_ENCRYPTION_KEY").ok();
-    let had_live_key = std::fs::symlink_metadata(data_dir.join(FERNET_KEY_FILENAME)).is_ok();
+    let had_live_key_path = std::fs::symlink_metadata(data_dir.join(FERNET_KEY_FILENAME)).is_ok();
+    let had_usable_live_key =
+        data_key_has_usable_copy(&data_dir.join(FERNET_KEY_FILENAME)).unwrap_or(true);
     let policy = match key_policy(key_file_env.as_deref(), key_env.as_deref(), &data_dir) {
         Ok(policy) => policy,
         Err(msg) => {
@@ -100,19 +102,28 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
     } else {
         &[]
     };
-    match restore_backup_keeping_live_where(&data_dir, &name, keep_live, |_rel, backup_file| {
-        active_key
-            .as_ref()
-            .is_some_and(|key| file_matches_fernet_key(backup_file, key))
-    }) {
+    match restore_server_backup_keeping_live_where(
+        &data_dir,
+        &name,
+        keep_live,
+        |_rel, backup_file| {
+            active_key
+                .as_ref()
+                .is_some_and(|key| file_matches_fernet_key(backup_file, key))
+        },
+    ) {
         Ok(report) => {
-            if policy.is_some()
-                && !had_live_key
-                && !matches!(
+            let key_violates_policy = if !had_live_key_path {
+                !matches!(
                     std::fs::symlink_metadata(data_dir.join(FERNET_KEY_FILENAME)),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound
                 )
-            {
+            } else if !had_usable_live_key {
+                data_key_has_usable_copy(&data_dir.join(FERNET_KEY_FILENAME)).unwrap_or(true)
+            } else {
+                false
+            };
+            if policy.is_some() && key_violates_policy {
                 eprintln!(
                     "restore-backup failed: {} is present after restore even though key separation policy requires it to remain absent",
                     FERNET_KEY_FILENAME
@@ -220,20 +231,24 @@ fn key_policy(
             ),
         };
     }
-    let live_copy = std::fs::symlink_metadata(data_dir.join(FERNET_KEY_FILENAME)).is_ok();
+    let live_copy = data_key_has_usable_copy(&data_dir.join(FERNET_KEY_FILENAME)).map_err(|e| {
+        format!(
+            "{FERNET_KEY_FILENAME} could not be read before restore ({e}); fix its permissions or remove it before running restore-backup"
+        )
+    })?;
     let trimmed_key_env = key_env.map(str::trim).filter(|k| !k.is_empty());
     if let Some(raw) = trimmed_key_env {
         if FernetKey::from_base64(raw).is_ok() {
             return Ok((!live_copy).then_some(KeyPolicy::EnvironmentOnly));
         }
-        if !live_copy && read_recorded_key_policy(data_dir).is_some() {
+        if !live_copy && read_recorded_key_policy_strict(data_dir)?.is_some() {
             return Err(format!(
                 "CASHPILOT_ENCRYPTION_KEY is not a valid Fernet key, and backups/{KEY_POLICY_FILENAME} records that this server keeps its encryption key outside the data directory; fix CASHPILOT_ENCRYPTION_KEY or unset it before running restore-backup"
             ));
         }
         return Ok(None);
     }
-    if !live_copy && let Some(recorded) = read_recorded_key_policy(data_dir) {
+    if !live_copy && let Some(recorded) = read_recorded_key_policy_strict(data_dir)? {
         return Ok(Some(KeyPolicy::Recorded(recorded)));
     }
     Ok(None)

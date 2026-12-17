@@ -9,14 +9,15 @@ pub mod store;
 pub mod upgrade;
 
 pub use cashpilot_backup::{
-    BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupSpec, EntryKind,
+    BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupRole, BackupSpec, EntryKind,
     ExistingBackupState, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME, MigrateLock,
     PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError, RESTORE_IN_PROGRESS_FILENAME,
     RestoreReport, WORKER_RESTORE_RECORD_FILENAME, check_database_recoverable, check_free_space,
     check_no_restore_in_progress, create_pre_upgrade_backup, custom_database_backup_label,
     estimate_backup_bytes, inspect_existing_backup_readonly, is_live_docker_record, read_manifest,
     restore_backup, restore_backup_keeping_live, restore_backup_keeping_live_where,
-    same_file_identity, validate_manifest, verify_backup_readonly, write_manifest,
+    restore_server_backup_keeping_live_where, same_file_identity, validate_manifest,
+    verify_backup_readonly, write_manifest,
 };
 #[cfg(feature = "fault-injection")]
 pub use cashpilot_backup::{
@@ -25,9 +26,10 @@ pub use cashpilot_backup::{
 pub use fernet::{
     DataKeyCopy, ENC_PREFIX, EncryptionKeyStatus, FERNET_KEY_FILENAME, FernetError, FernetKey,
     KEY_POLICY_FILENAME, KeySource, KeyVerifyOutcome, RecordedKeyPolicy, ResolvedKey,
-    encryption_key_status, encryption_key_value, file_matches_fernet_key, is_secret_config_key,
-    read_recorded_key_policy, remove_data_folder_key, resolve_fernet_key_for_db,
-    sync_recorded_key_policy, verify_encryption_key_matches,
+    data_key_has_usable_copy, encryption_key_status, encryption_key_value, file_matches_fernet_key,
+    is_secret_config_key, read_recorded_key_policy, read_recorded_key_policy_strict,
+    remove_data_folder_key, resolve_fernet_key_for_db, sync_recorded_key_policy,
+    verify_encryption_key_matches,
 };
 pub use store::{
     MigrationRecord, MoveWorkerOutcome, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore,
