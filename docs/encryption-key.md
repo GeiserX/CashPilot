@@ -22,6 +22,17 @@ notes for Vault, 1Password and Bitwarden.
     Without it, the database cannot be decrypted, and nobody can recover it for
     you.
 
+!!! warning "The pre-4.0.0 snapshot keeps old plaintext credentials"
+
+    The server's first 4.0 start copies the database to
+    `/data/backups/pre-4.0.0/` before it changes anything. A very old install
+    can still hold some credentials as plaintext, and 4.0 encrypts them only
+    after that copy. The snapshot keeps them as plaintext, and moving the key
+    out of the data folder does not protect them. When 4.0 runs as you expect
+    and you no longer need to roll back, delete `/data/backups/pre-4.0.0` and
+    any `/data/backups/pre-4.0.0-<n>` folders, or move them somewhere as safe
+    as the key. Copies of the volume taken before that still hold them.
+
 ## Where CashPilotClub reads the key { #where-cashpilot-reads-the-key }
 
 The first source that is set wins:
@@ -96,8 +107,10 @@ its copy of the key.
 To roll back to 3.x, stop CashPilot, run `restore-backup`, then start the 3.x
 image. After a worker restore, the next 4.0 worker start takes a fresh
 `pre-4.0.0` backup. If you start the 3.x worker without `restore-backup`, the
-next 4.0 start keeps the old backup, so a later restore can bring back an older
-worker key.
+next 4.0 worker start checks whether 3.x changed the worker key, the worker ID
+or the account IDs. If it did, the start keeps the old backup as
+`pre-4.0.0-<n>` and takes a fresh `pre-4.0.0` backup, so a later restore does
+not bring back an older worker key.
 
 ## Recipe: Docker secrets with Compose
 

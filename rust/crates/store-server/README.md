@@ -26,6 +26,20 @@ Python migration could commit before a later failure. WAL mode can persist
 after rollback. An orphaned `workers_new` or unexpected columns in a
 pre-client-ID worker table stop migration to avoid losing data.
 
+## Upgrading a 3.x database
+
+```sh
+cashpilot-store-server upgrade --database /data/cashpilot.db
+cashpilot-store-server compat upgrade --data-dir /data
+```
+
+Both commands take the `backups/pre-4.0.0` snapshot of the database's folder
+before they write, as the server's first 4.0 start does. Then they upgrade the
+schema to 23 and encrypt any credential still stored as plaintext. Because of
+that second step, both need the encryption key the server runs with:
+`CASHPILOT_ENCRYPTION_KEY_FILE`, `CASHPILOT_ENCRYPTION_KEY` or the folder's
+`.fernet_key`. A missing or wrong key stops them before the schema changes.
+
 ## Verification
 
 From the Rust workspace after integrating the dependency lockfile and
