@@ -7227,3 +7227,67 @@ fn r10_nonregular_process_metadata_files_fail_without_blocking() {
     let err = record_current_process_at_startup(&app).unwrap_err();
     assert!(err.contains("3x-processes.json"), "{err}");
 }
+
+/// PRRT_kwDORwZVOM7FWo4j: standalone Linux systemd install holds the per-unit
+/// `<unit>.reload-pending.lock` across write, daemon-reload, and enable --now.
+#[test]
+fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
+    use cashpilot_desktop_runtime::helper::{
+        LINUX_UNIT_NAME, systemd_install_with, systemd_reload_marker, systemd_removal_pending,
+    };
+    use std::sync::{Arc, Mutex};
+
+    let tmp = TempDir::new().unwrap();
+    let unit = tmp.path().join(LINUX_UNIT_NAME);
+    let marker = systemd_reload_marker(&unit);
+    let lock_path = marker.with_file_name(format!(
+        "{}.lock",
+        marker.file_name().unwrap().to_string_lossy()
+    ));
+
+    // While another operation holds the per-unit lock, install must wait and not write.
+    let held = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    held.lock().unwrap();
+
+    let calls = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+    let calls_bg = Arc::clone(&calls);
+    let unit_bg = unit.clone();
+    let handle = std::thread::spawn(move || {
+        systemd_install_with(&unit_bg, "[Unit]\nDescription=test\n", |args| {
+            calls_bg
+                .lock()
+                .unwrap()
+                .push(args.iter().map(|s| (*s).to_owned()).collect());
+            Ok((true, String::new()))
+        })
+    });
+
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    assert!(
+        !unit.exists(),
+        "install wrote the unit while the per-unit lock was held"
+    );
+    assert!(calls.lock().unwrap().is_empty());
+
+    held.unlock().unwrap();
+    drop(held);
+    handle.join().unwrap().expect("install succeeds after lock release");
+    assert_eq!(fs::read_to_string(&unit).unwrap(), "[Unit]\nDescription=test\n");
+    assert!(!systemd_removal_pending(&unit));
+    assert_eq!(
+        *calls.lock().unwrap(),
+        vec![
+            vec!["daemon-reload".to_owned()],
+            vec![
+                "enable".to_owned(),
+                "--now".to_owned(),
+                LINUX_UNIT_NAME.to_owned()
+            ],
+        ]
+    );
+}

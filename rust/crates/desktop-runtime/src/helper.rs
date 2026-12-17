@@ -307,6 +307,60 @@ fn systemd_uninstall_locked(
     }
 }
 
+/// Write the systemd user unit, reload systemd, and enable the unit while holding
+/// the shared per-unit `<unit>.reload-pending.lock` so standalone install cannot
+/// interleave with takeover rewrite or uninstall removal.
+pub fn systemd_install_with(
+    unit: &Path,
+    content: &str,
+    systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+) -> Result<(), String> {
+    let marker = systemd_reload_marker(unit);
+    let mut lock_name = marker.file_name().unwrap_or_default().to_os_string();
+    lock_name.push(".lock");
+    let lock_path = marker.with_file_name(lock_name);
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let lock = crate::crypto::open_regular_lock_file(&lock_path, true)
+        .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
+    lock.lock()
+        .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
+    let res = systemd_install_locked(unit, &marker, content, systemctl);
+    let _ = lock.unlock();
+    res
+}
+
+fn systemd_install_locked(
+    unit: &Path,
+    marker: &Path,
+    content: &str,
+    mut systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+) -> Result<(), String> {
+    write_private_atomic(marker, b"pending\n").map_err(|e| e.to_string())?;
+    fs::write(unit, content).map_err(|e| e.to_string())?;
+    let (reloaded, stderr) = systemctl(&["daemon-reload"])?;
+    if !reloaded {
+        return Err(format!(
+            "systemctl --user daemon-reload failed: {}",
+            stderr.trim()
+        ));
+    }
+    match fs::remove_file(marker) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("failed to clear {}: {e}", marker.display())),
+    }
+    let (enabled, stderr) = systemctl(&["enable", "--now", LINUX_UNIT_NAME])?;
+    if !enabled {
+        return Err(format!(
+            "systemctl --user enable --now failed: {}",
+            stderr.trim()
+        ));
+    }
+    Ok(())
+}
+
 /// Who owns the LaunchAgent job that launchd has loaded right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadedLaunchAgent {
@@ -1411,25 +1465,18 @@ impl HelperManager for OsHelperManager {
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
-            if let Some(parent) = unit.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
             let content = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
-            fs::write(&unit, content).map_err(|e| e.to_string())?;
-            let _ = Command::new("systemctl")
-                .args(["--user", "daemon-reload"])
-                .output();
-            let out = Command::new("systemctl")
-                .args(["--user", "enable", "--now", LINUX_UNIT_NAME])
-                .output()
-                .map_err(|e| e.to_string())?;
-            if !out.status.success() {
-                return Err(format!(
-                    "systemctl --user enable --now failed: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
-            }
-            Ok(())
+            systemd_install_with(&unit, &content, |sc_args| {
+                let out = Command::new("systemctl")
+                    .arg("--user")
+                    .args(sc_args)
+                    .output()
+                    .map_err(|e| format!("failed to run systemctl: {e}"))?;
+                Ok((
+                    out.status.success(),
+                    String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+                ))
+            })
         }
     }
 }
