@@ -87,7 +87,8 @@ pub trait Keychain: Send + Sync {
 /// The OS keychain belongs to the OS account, so its lock does too. The folder comes
 /// from the OS account record, never from the process environment: the home folder
 /// in the user database for the real user ID on Unix (`getpwuid_r`), and the
-/// LocalAppData known folder on Windows (`SHGetKnownFolderPath`). Two processes of one
+/// profile folder of the process token on Windows (`GetUserProfileDirectoryW`, which
+/// reads the account's registry profile record), plus `AppData\Local`. Two processes of one
 /// account therefore find the same file even when `HOME`, `USERPROFILE`, `APPDATA`,
 /// `LOCALAPPDATA`, the XDG variables, `--data-dir` or `CASHPILOT_DESKTOP_DATA_DIR`
 /// differ. When the account folder cannot be resolved, this returns an error and
@@ -100,7 +101,7 @@ pub fn account_keychain_lock_path() -> Result<PathBuf, String> {
 }
 
 /// [`account_keychain_lock_path`] under `base`: the OS account's home folder on Unix,
-/// its LocalAppData folder on Windows.
+/// its `AppData\Local` folder on Windows.
 pub fn account_keychain_lock_path_in(base: &Path) -> PathBuf {
     #[cfg(target_os = "macos")]
     {
@@ -154,31 +155,36 @@ fn os_account_folder() -> Option<PathBuf> {
     }
 }
 
-/// The LocalAppData known folder of the signed-in account (not `LOCALAPPDATA`).
+/// The profile folder of this process's account, from the account record (not
+/// `USERPROFILE`). `SHGetKnownFolderPath` is not used: it expands `%USERPROFILE%` from
+/// the process environment.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn os_account_folder() -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::System::Com::CoTaskMemFree;
-    use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, SHGetKnownFolderPath};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows_sys::Win32::UI::Shell::GetUserProfileDirectoryW;
 
-    let mut raw: windows_sys::core::PWSTR = std::ptr::null_mut();
-    // SAFETY: the GUID and the out-pointer are valid; a null token means the current
-    // user. The returned buffer is freed below with `CoTaskMemFree` in every case.
-    let hr =
-        unsafe { SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, std::ptr::null_mut(), &mut raw) };
-    let path = if hr >= 0 && !raw.is_null() {
-        // SAFETY: on success `raw` is a NUL-terminated UTF-16 string.
-        let len = (0..).take_while(|&i| unsafe { *raw.add(i) } != 0).count();
-        // SAFETY: `raw` holds `len` valid UTF-16 units before the terminator.
-        let wide = unsafe { std::slice::from_raw_parts(raw, len) };
-        Some(PathBuf::from(std::ffi::OsString::from_wide(wide)))
-    } else {
-        None
-    };
-    // SAFETY: `raw` came from `SHGetKnownFolderPath` (or is null, which is allowed).
-    unsafe { CoTaskMemFree(raw as *const core::ffi::c_void) };
-    path.filter(|p| !p.as_os_str().is_empty())
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: `GetCurrentProcess` returns a pseudo-handle; `token` is a valid
+    // out-pointer and is closed below when the call succeeds.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; 32_768];
+    let mut len = buf.len() as u32;
+    // SAFETY: `buf` holds `len` UTF-16 units and outlives the call; `token` is open.
+    let ok = unsafe { GetUserProfileDirectoryW(token, buf.as_mut_ptr(), &mut len) };
+    // SAFETY: `token` was opened above and is not used after this.
+    unsafe { CloseHandle(token) };
+    if ok == 0 {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let profile = PathBuf::from(std::ffi::OsString::from_wide(&buf[..end]));
+    (!profile.as_os_str().is_empty()).then(|| profile.join("AppData").join("Local"))
 }
 
 /// Other platforms have no per-account record this crate can read.
