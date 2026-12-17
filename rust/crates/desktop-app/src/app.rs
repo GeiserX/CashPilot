@@ -1794,8 +1794,24 @@ fn plan_settings_pairing(
             key_err = Some("pairing superseded by config.json".to_owned());
         } else {
             match read_pairing(app_dir, backend) {
-                Ok(Some((_, cred))) => {
-                    stored_cred = cred;
+                Ok(Some((_, Some(cred)))) => {
+                    stored_cred = Some(cred);
+                }
+                Ok(Some((stored, None))) => {
+                    // The runtime reader turns an unavailable optional keychain into "no
+                    // credential". Only a readable store confirms the worker is absent, so
+                    // keep an unreadable one as a read error for the worker carry-over.
+                    let account = if stored.alternate {
+                        ACCOUNT_PAIRING_ALT
+                    } else {
+                        ACCOUNT_PAIRING
+                    };
+                    match backend.get(KEYRING_SERVICE, account) {
+                        Ok(_) | Err(KeychainError::NotFound) => {}
+                        Err(err) => {
+                            key_err = Some(format!("failed to read pairing credential: {err}"));
+                        }
+                    }
                 }
                 Ok(None) => {}
                 Err(err) => {
@@ -3871,6 +3887,37 @@ mod tests {
         assert!(
             plan.is_err(),
             "a publication without the worker was planned"
+        );
+    }
+
+    /// Clearing the key for the same server on Linux, with Secret Service down and no
+    /// fallback file, must not publish a revision without the worker: the reader saw
+    /// "no credential", which is not a confirmed absence. A readable store still plans
+    /// the publication, and a Leave does not depend on the read.
+    #[test]
+    fn r6_key_clear_with_secret_service_unavailable_keeps_the_worker() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cfg = seed_pairing(dir.path(), "rev-1", "https://hub.example.test:8443", false);
+        let kc = FakeKeychain::new(false);
+        let backend = KeychainBackendAdapter(&kc);
+        kc.set_get_error(Some(crate::traits::KeychainError::Unavailable(
+            "Secret Service timed out".to_owned(),
+        )));
+        let plan = plan_settings_pairing("en", dir.path(), &backend, &cfg, "", false, "", true);
+        assert!(
+            plan.is_err(),
+            "a publication without the worker was planned while the store was unavailable"
+        );
+        let leave = plan_settings_pairing("en", dir.path(), &backend, &cfg, "", true, "", true);
+        assert!(
+            matches!(leave, Ok(PairingPlan::Publish { left: true, .. })),
+            "Leave must not depend on the credential read"
+        );
+        kc.set_get_error(None);
+        let plan = plan_settings_pairing("en", dir.path(), &backend, &cfg, "", false, "", true);
+        assert!(
+            matches!(plan, Ok(PairingPlan::Publish { left: false, .. })),
+            "a confirmed absence still plans the publication"
         );
     }
 
