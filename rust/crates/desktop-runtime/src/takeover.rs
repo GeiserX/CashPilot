@@ -1615,14 +1615,16 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
 
     // Step 5b: Prepare and validate the registration rewrite BEFORE stopping any old helper
     // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
-    let has_registration = match (
+    // A registration that serves another folder belongs to another install: it is neither
+    // ours to rewrite nor "no registration", so Step 5c must not fence its job either.
+    let (has_registration, serves_another_folder) = match (
         ctx.registrar.registered_exe(),
         read_helper_record_strict(ctx.app_dir),
     ) {
         (Ok(reg), Ok(rec)) => {
             match registration_serves_another_folder(ctx, reg.as_deref(), false) {
-                Ok(true) => false,
-                Ok(false) => reg.is_some() || rec.is_some(),
+                Ok(true) => (false, true),
+                Ok(false) => (reg.is_some() || rec.is_some(), false),
                 Err(e) => return refuse(ctx, "old_helper_alive", e, Vec::new()),
             }
         }
@@ -1646,8 +1648,12 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // Step 5c: Fence the OS supervisor. From here on a supervisor start (KeepAlive,
     // Restart=always, RestartOnFailure) runs our executable, which waits for this lock,
     // or nothing at all on macOS until Step 8 loads the rewritten plist. A failure here
-    // refuses with nothing stopped and nothing migrated.
-    let fenced = if has_registration {
+    // refuses with nothing stopped and nothing migrated. The launch authority of a
+    // registration that serves another folder is another install's live helper: leave it
+    // alone (on macOS the unregistered fence would `launchctl bootout` it).
+    let fenced = if serves_another_folder {
+        RewriteResult::Unchanged
+    } else if has_registration {
         if let Err(err) = record_fenced_from(ctx) {
             return refuse(ctx, "old_helper_alive", err, Vec::new());
         }
@@ -1876,9 +1882,12 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
     if !ctx.own_exe.trim().is_empty() {
         targets.push(ctx.own_exe.to_owned());
     }
+    // A registration that serves another folder starts another install's helper, never
+    // this folder's old one, so its executable is not a stop target.
     if let Some(reg_exe) = ctx.registrar.registered_exe()?
         && !reg_exe.trim().is_empty()
         && !matches_any_target(&reg_exe, &targets, ctx.os)
+        && !registration_serves_another_folder(ctx, Some(&reg_exe), false)?
     {
         targets.push(reg_exe);
     }

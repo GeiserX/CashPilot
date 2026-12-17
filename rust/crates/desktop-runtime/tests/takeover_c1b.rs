@@ -4401,29 +4401,35 @@ fn r9_takeover_never_rebinds_a_registration_serving_another_folder() {
         reg.current_content.lock().unwrap().as_deref(),
         Some(other.as_str())
     );
+    assert_eq!(reg.fences.load(Ordering::SeqCst), 0);
+    assert_eq!(reg.unregistered_fences.load(Ordering::SeqCst), 0);
 }
 
 /// The same rule across two app copies. Go 2.x only ever registers `[exe, --daemon]`,
 /// so a registration that names another folder with `--data-dir` belongs to another
 /// 3.x install, wherever its binary lives. A takeover from a different binary takes
-/// the 2.x form but never that binding.
+/// the 2.x form but never that binding, and leaves it fully alone: no rewrite, no
+/// `launchctl bootout` of the other install's loaded job and no signal to its running
+/// helper, on any system.
 #[test]
 fn r9_takeover_from_another_binary_never_rebinds_a_registration_serving_another_folder() {
     let own_exe = "/Applications/CashPilot-3.0.0.app/Contents/MacOS/CashPilotClub";
     let other_exe = "/Users/me/Apps/CashPilotClub.app/Contents/MacOS/CashPilotClub";
-    let run_with = |content: String| {
+    let run_with = |os: TargetOs, content: String| {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
         create_go_2x_fixture(tmp.path(), true, Some(&key));
         let env = BTreeMap::new();
         let procs = FakeProcessTable::default();
+        // The other install's helper, started before us and running from its binary.
+        procs.insert_alive(4242, other_exe, 5000);
         let reg = FakeRegistrar::with_2x(other_exe);
         *reg.current_content.lock().unwrap() = Some(content);
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
         let ctx = TakeoverContext::new(
             CallerRole::Daemon,
-            TargetOs::MacOs,
+            os,
             tmp.path(),
             None,
             &env,
@@ -4437,25 +4443,41 @@ fn r9_takeover_from_another_binary_never_rebinds_a_registration_serving_another_
             &clock,
         );
         let out = takeover::run(&ctx).unwrap();
-        assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+        assert_eq!(out.state, TakeoverState::Done, "{os:?}: {out:?}");
         (
             reg.write_count(),
             reg.current_content.lock().unwrap().clone(),
+            reg.fences.load(Ordering::SeqCst) + reg.unregistered_fences.load(Ordering::SeqCst),
+            procs.signalled_pids().iter().any(|(pid, _)| *pid == 4242),
         )
     };
 
     let other = format!("3x:{other_exe} --daemon --data-dir /Users/me/folder-a");
-    let (writes, content) = run_with(other.clone());
-    assert_eq!(
-        writes, 0,
-        "another install's --data-dir binding was rebound"
-    );
-    assert_eq!(content.as_deref(), Some(other.as_str()));
+    for os in [TargetOs::MacOs, TargetOs::Linux, TargetOs::Windows] {
+        let (writes, content, fences, stopped) = run_with(os, other.clone());
+        assert_eq!(
+            writes, 0,
+            "{os:?}: another install's --data-dir binding was rebound"
+        );
+        assert_eq!(content.as_deref(), Some(other.as_str()), "{os:?}");
+        assert_eq!(
+            fences, 0,
+            "{os:?}: another install's live helper was fenced (launchctl bootout on macOS)"
+        );
+        assert!(
+            !stopped,
+            "{os:?}: another install's live helper was signalled"
+        );
+    }
 
-    // The 2.x form at another path is still taken over (C1B step 8).
-    let (writes, content) = run_with(format!("2x:{other_exe} --daemon"));
-    assert_eq!(writes, 1);
-    assert_eq!(content, Some(format!("3x:{own_exe} --daemon")));
+    // The 2.x form at another path is still taken over and fenced (C1B steps 5c and 8).
+    for os in [TargetOs::MacOs, TargetOs::Linux, TargetOs::Windows] {
+        let (writes, content, fences, stopped) = run_with(os, format!("2x:{other_exe} --daemon"));
+        assert_eq!(writes, 1, "{os:?}");
+        assert_eq!(content, Some(format!("3x:{own_exe} --daemon")), "{os:?}");
+        assert_eq!(fences, 1, "{os:?}");
+        assert!(stopped, "{os:?}: the 2.x helper was not stopped");
+    }
 }
 
 /// Architecture review (#1434 r8): on macOS launchd can keep a legacy job loaded
