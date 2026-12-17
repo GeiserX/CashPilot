@@ -4068,7 +4068,7 @@ fn r4_f2_completed_install_refuses_unreadable_files_and_keeps_added_column() {
     use cashpilot_desktop_runtime::takeover::{
         CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
         ProcessTable, RewriteResult, StopSignal, TakeoverContext, TakeoverState,
-        read_takeover_record, run as run_takeover,
+        run as run_takeover,
     };
     use cashpilot_store_desktop::{DATABASE_NAME, Store};
     use rusqlite::Connection;
@@ -4233,6 +4233,7 @@ fn r4_f2_completed_install_refuses_unreadable_files_and_keeps_added_column() {
     //    Once the file reads again, the fast path returns Done.
     #[cfg(unix)]
     {
+        use cashpilot_desktop_runtime::takeover::read_takeover_record;
         use std::os::unix::fs::PermissionsExt;
         if unsafe { libc::geteuid() } != 0 {
             let record_before = read_takeover_record(&app_dir).unwrap();
