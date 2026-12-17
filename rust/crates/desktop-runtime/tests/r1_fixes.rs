@@ -6994,3 +6994,28 @@ fn r9_plist_env_key_in_cdata_or_numeric_reference_is_preserved() {
             .is_err()
     );
 }
+
+/// keychain.rs:394: a tab-only cell is not data for sampling, the presence check or
+/// the full scan, and it cannot take the only sample slot ahead of real ciphertext.
+#[test]
+fn r9_tab_only_cell_is_not_ciphertext_anywhere() {
+    use cashpilot_desktop_runtime::keychain::{db_has_ciphertext, first_db_ciphertext};
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);
+         INSERT INTO credentials VALUES ('a', 'k', char(9));",
+    )
+    .unwrap();
+    assert!(first_db_ciphertext(&conn).unwrap().is_none());
+    assert!(
+        !db_has_ciphertext(&conn).unwrap(),
+        "presence must agree with the scan"
+    );
+    conn.execute("INSERT INTO credentials VALUES ('b', 'k', 'cipher')", [])
+        .unwrap();
+    assert_eq!(
+        first_db_ciphertext(&conn).unwrap().as_deref(),
+        Some("cipher")
+    );
+    assert!(db_has_ciphertext(&conn).unwrap());
+}
