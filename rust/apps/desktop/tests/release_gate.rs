@@ -5,6 +5,41 @@
 
 use std::path::Path;
 
+/// Whether a workflow builds this crate. The package must match as a whole name, so
+/// `-p cashpilot-desktop-runtime` does not count and a flag at the end of a line does.
+fn builds_desktop(text: &str) -> bool {
+    let names_package = |flag: &str| {
+        text.match_indices(flag).any(|(at, _)| {
+            !text[at + flag.len()..]
+                .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+    };
+    text.contains("apps/desktop/")
+        || names_package("-p cashpilot-desktop")
+        || names_package("--package cashpilot-desktop")
+        || names_package("--package=cashpilot-desktop")
+        || text.contains("--bin cashpilot-desktop")
+}
+
+#[test]
+fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
+    for built in [
+        "cargo build --release -p cashpilot-desktop\n",
+        "cargo build --release -p cashpilot-desktop",
+        "cargo build --package cashpilot-desktop\n",
+        "cargo build --package=cashpilot-desktop --release",
+        "cargo build -p cashpilot-desktop --release",
+    ] {
+        assert!(builds_desktop(built), "{built:?}");
+    }
+    for other in [
+        "cargo test -p cashpilot-desktop-runtime\n",
+        "cargo test --package cashpilot-desktop-core --release",
+    ] {
+        assert!(!builds_desktop(other), "{other:?}");
+    }
+}
+
 #[test]
 fn no_release_workflow_ships_the_desktop_daemon_before_its_workload() {
     let workflows = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows");
@@ -21,10 +56,7 @@ fn no_release_workflow_ships_the_desktop_daemon_before_its_workload() {
             || text.contains("tags:")
             || text.contains("softprops/action-gh-release")
             || text.contains("gh release");
-        let builds_desktop = text.contains("apps/desktop/")
-            || text.contains("-p cashpilot-desktop ")
-            || text.contains("--package cashpilot-desktop ")
-            || text.contains("--bin cashpilot-desktop");
+        let builds_desktop = builds_desktop(&text);
         assert!(
             !(publishes && builds_desktop),
             "{name} publishes the desktop app, whose daemon has no background workload yet"

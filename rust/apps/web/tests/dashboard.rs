@@ -32,7 +32,7 @@ fn host_payload_uses_the_web_catalog_and_escaped_text_in_a_standalone_page() {
         "&lt;script",
         "0.00 USD",
         "no reading",
-        "External",
+        "Tracking only",
         "9000.00 &lt;img",
     ] {
         assert!(html.contains(text), "missing {text}");

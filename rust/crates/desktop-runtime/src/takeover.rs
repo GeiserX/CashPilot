@@ -1017,7 +1017,9 @@ fn verify_registration_when_done_locked(
     let needs_repair_check = reg_exe
         .as_deref()
         .is_some_and(|existing| same_path(existing, ctx.own_exe, ctx.os));
-    if !needs_repair_check {
+    // NF-R8-1: an unregistered helper is also what an uninstall erase leaves behind
+    // while it holds `.takeover.lock`, so the read-only return needs the lock free.
+    if !needs_repair_check && !takeover_lock_is_held(ctx.app_dir)? {
         return Ok(TakeoverOutcome {
             state: TakeoverState::Done,
             reason: prev.reason.clone(),
@@ -1066,6 +1068,24 @@ fn verify_registration_when_done_locked(
     };
     let _ = lock_file.unlock();
     res
+}
+
+/// Whether another process holds `.takeover.lock`, probed without creating the file:
+/// a missing lock file has no holder.
+fn takeover_lock_is_held(app_dir: &Path) -> Result<bool, String> {
+    let lock_file = match OpenOptions::new()
+        .write(true)
+        .open(app_dir.join(TAKEOVER_LOCK_FILE))
+    {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("failed to open {TAKEOVER_LOCK_FILE}: {e}")),
+    };
+    let acquired = classify_wait_lock_attempt(lock_file.try_lock())?;
+    if acquired {
+        let _ = lock_file.unlock();
+    }
+    Ok(!acquired)
 }
 
 fn lock_timeout_outcome() -> TakeoverOutcome {

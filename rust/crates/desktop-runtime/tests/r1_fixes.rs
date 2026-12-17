@@ -6560,3 +6560,140 @@ fn r8_hard_linked_backup_entry_is_refused_on_every_os() {
         "a hard-linked backup entry must be refused"
     );
 }
+
+/// Removes a folder the way Windows does without POSIX delete semantics (FAT32, exFAT,
+/// SMB, Windows before 1903): a folder that still holds an open, locked file is not
+/// empty, so it cannot be removed.
+struct PrePosixDeleteHooks(DummyHooks);
+impl UninstallHooks for PrePosixDeleteHooks {
+    fn disarm_run_once(&self) -> Result<(), String> {
+        self.0.disarm_run_once()
+    }
+    fn remove_containers(&self) -> Result<Vec<String>, String> {
+        self.0.remove_containers()
+    }
+    fn process_identity(&self, pid: i32) -> ProcessProbe {
+        self.0.process_identity(pid)
+    }
+    fn process_alive(&self, pid: i32) -> bool {
+        self.0.process_alive(pid)
+    }
+    fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String> {
+        self.0.stop_native_process(slug, pid)
+    }
+    fn remove_native_firewall(&self, slug: &str, bin: &str) -> Result<FirewallRemoval, String> {
+        self.0.remove_native_firewall(slug, bin)
+    }
+    fn user_home(&self) -> Option<PathBuf> {
+        self.0.user_home()
+    }
+    fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
+        use cashpilot_desktop_runtime::takeover::TAKEOVER_LOCK_FILE;
+        if let Ok(f) = fs::OpenOptions::new()
+            .write(true)
+            .open(dir.join(TAKEOVER_LOCK_FILE))
+        {
+            match f.try_lock() {
+                Ok(()) => f.unlock().unwrap(),
+                Err(_) => return Err("The directory is not empty. (os error 145)".to_owned()),
+            }
+        }
+        fs::remove_dir_all(dir).map_err(|e| e.to_string())
+    }
+}
+
+/// NF-R8-2: the erase must finish where an open `.takeover.lock` keeps its folder.
+#[test]
+fn r8_erase_finishes_where_the_held_lock_blocks_folder_removal() {
+    let (tmp, a, _b, kc) = r8_two_folders_sharing_one_key();
+    let hooks = PrePosixDeleteHooks(DummyHooks {
+        home: tmp.path().to_path_buf(),
+    });
+    let report = run_uninstall(
+        &a,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &kc,
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!a.exists(), "{report:?}");
+}
+
+/// NF-R8-5: a skipped folder-scoped erase does not claim it skipped keychain secrets.
+#[test]
+fn r8_skipped_erase_names_the_keychain_only_when_it_was_asked_for() {
+    struct UnstoppableHelper;
+    impl HelperManager for UnstoppableHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: true,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Err("permission denied".to_owned())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let (tmp, a, _b, kc) = r8_two_folders_sharing_one_key();
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    for shared in [false, true] {
+        let report = run_uninstall(
+            &a,
+            &UninstallOptions {
+                delete_data: true,
+                delete_shared_keychain: shared,
+                ..UninstallOptions::default()
+            },
+            &UnstoppableHelper,
+            &kc,
+            &hooks,
+        );
+        let skipped = report
+            .failures
+            .iter()
+            .find(|f| f.starts_with("skipped deleting"))
+            .unwrap_or_else(|| panic!("{report:?}"));
+        assert_eq!(skipped.contains("keychain"), shared, "{skipped}");
+        assert!(a.join("config.json").exists());
+    }
+}
+
+/// The shared pairing slot can hold another folder's revision while this folder's
+/// publication went to its fallback file; the reader takes the matching one.
+#[test]
+fn r8_pairing_reader_takes_the_fallback_credential_whose_revision_matches() {
+    use cashpilot_desktop_runtime::config::read_pairing;
+    use cashpilot_desktop_runtime::keychain::{ACCOUNT_PAIRING, FALLBACK_PAIRING};
+    let tmp = TempDir::new().unwrap();
+    fs::write(
+        tmp.path().join("pairing.json"),
+        r#"{"revision":"rev-mine"}"#,
+    )
+    .unwrap();
+    let kc = MemKeychain::with_entry(
+        KEYRING_SERVICE,
+        ACCOUNT_PAIRING,
+        r#"{"revision":"rev-other","worker":"w-other"}"#,
+    );
+    let fallback = tmp.path().join(FALLBACK_PAIRING);
+    fs::write(&fallback, r#"{"revision":"rev-mine","worker":"w-mine"}"#).unwrap();
+    let (_, cred) = read_pairing(tmp.path(), &kc).unwrap().unwrap();
+    assert_eq!(cred.expect("matching fallback").worker, "w-mine");
+
+    fs::write(&fallback, r#"{"revision":"rev-third","worker":"w-third"}"#).unwrap();
+    let (_, cred) = read_pairing(tmp.path(), &kc).unwrap().unwrap();
+    assert!(cred.is_none(), "no store holds this folder's revision");
+}
