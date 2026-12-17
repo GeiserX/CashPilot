@@ -51,17 +51,13 @@ def main() -> None:
 
     ident_cert = fleet_tls.build_identity_cert(identity)
     leaf_cert = fleet_tls.build_leaf_cert(identity, leaf_key)
-    chain_pem = (
-        leaf_cert.public_bytes(serialization.Encoding.PEM)
-        + ident_cert.public_bytes(serialization.Encoding.PEM)
-    )
+    chain_pem = leaf_cert.public_bytes(serialization.Encoding.PEM) + ident_cert.public_bytes(serialization.Encoding.PEM)
     eid = fleet_tls.endpoint_id(identity.public_key())
 
     (out_dir / "endpoint_id.txt").write_text(eid + "\n", encoding="ascii")
     (out_dir / ".tls_chain.pem").write_bytes(chain_pem)
     (out_dir / "sha256sums.txt").write_text(
-        f"{hashlib.sha256(id_pem).hexdigest()}  identity_pem\n"
-        f"{hashlib.sha256(leaf_pem).hexdigest()}  leaf_pem\n",
+        f"{hashlib.sha256(id_pem).hexdigest()}  identity_pem\n{hashlib.sha256(leaf_pem).hexdigest()}  leaf_pem\n",
         encoding="ascii",
     )
 
