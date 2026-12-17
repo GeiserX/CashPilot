@@ -1709,7 +1709,9 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
 #[tokio::test]
 async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files_but_keeps_shared_legacy_entries()
  {
-    use cashpilot_desktop_runtime::config::{DesktopConfig, PAIRING_FILE, Pairing};
+    use cashpilot_desktop_runtime::config::{
+        DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+    };
     use cashpilot_desktop_runtime::keychain::{
         ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
         KEYRING_SERVICE, Secret,
@@ -1743,25 +1745,16 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files_but_keeps_sh
     };
     cashpilot_desktop_runtime::config::save_config(dir.path(), &cfg).unwrap();
 
-    let owner_id =
-        cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None)
-            .unwrap()
-            .id;
-    let folder = std::fs::canonicalize(dir.path())
-        .or_else(|_| std::path::absolute(dir.path()))
-        .unwrap();
-    let owner = format!("{owner_id}@{}", folder.to_string_lossy());
-    let live_cred = serde_json::json!({
-        "revision": pairing.revision,
-        "worker": format!("wk-{}", "live-val"),
-        "enrolment": format!("en-{}", "live-val"),
-        "owner": owner,
-    });
+    let live_cred = PairingCredential {
+        revision: pairing.revision.clone(),
+        worker: format!("wk-{}", "live-val"),
+        enrolment: format!("en-{}", "live-val"),
+    };
     keychain
         .set(
             KEYRING_SERVICE,
             ACCOUNT_PAIRING,
-            &Secret::new(live_cred.to_string()),
+            &Secret::new(serde_json::to_string(&live_cred).unwrap()),
         )
         .unwrap();
     keychain
@@ -1795,7 +1788,7 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files_but_keeps_sh
     vals.insert("upstreamUrl".to_owned(), String::new());
     app.save_settings(&vals).await.unwrap();
 
-    // The old pairing slot (tagged as this folder's), the empty new slot and
+    // The old pairing slot (untagged, with this folder's revision), the empty new slot and
     // the legacy files are gone.
     assert!(
         keychain.get(KEYRING_SERVICE, ACCOUNT_PAIRING).is_err(),
@@ -1931,25 +1924,16 @@ async fn p3_c_publish_keeps_new_keychain_slot_and_clears_old_slot() {
         ..DesktopConfig::default()
     };
     cashpilot_desktop_runtime::config::save_config(dir.path(), &cfg).unwrap();
-    let owner_id =
-        cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None)
-            .unwrap()
-            .id;
-    let folder = std::fs::canonicalize(dir.path())
-        .or_else(|_| std::path::absolute(dir.path()))
-        .unwrap();
-    let owner = format!("{owner_id}@{}", folder.to_string_lossy());
-    let old_cred = serde_json::json!({
-        "revision": prev_pairing.revision,
-        "worker": format!("wk-{}", "old-slot"),
-        "enrolment": "",
-        "owner": owner,
-    });
+    let old_cred = PairingCredential {
+        revision: prev_pairing.revision.clone(),
+        worker: format!("wk-{}", "old-slot"),
+        enrolment: String::new(),
+    };
     keychain
         .set(
             KEYRING_SERVICE,
             ACCOUNT_PAIRING,
-            &Secret::new(old_cred.to_string()),
+            &Secret::new(serde_json::to_string(&old_cred).unwrap()),
         )
         .unwrap();
 
