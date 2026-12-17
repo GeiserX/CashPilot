@@ -95,8 +95,7 @@ Without the dashboard, read the key with
 key from outside.
 
 `restore-backup` keeps this choice. A restore does not write the backup's
-`.fernet_key` (or any custom-named copy of the active key) back into the data
-folder in three cases:
+`.fernet_key` back into the data folder in three cases:
 
 - `CASHPILOT_ENCRYPTION_KEY_FILE` points outside the data folder.
 - `CASHPILOT_ENCRYPTION_KEY` holds a valid key, `CASHPILOT_ENCRYPTION_KEY_FILE` is
@@ -104,6 +103,11 @@ folder in three cases:
 - Neither variable is set in the `restore-backup` process, the data folder has no
   `.fernet_key`, and `/data/backups/.key_policy` records that the server ran with
   an external or environment-only key.
+
+In the first two cases it also skips any custom-named file that holds the active
+key. In the third case `restore-backup` has no key to compare files against, so a
+custom-named copy of the key in the backup comes back. Run the restore with the
+key environment the service uses (step 2 below) to skip that copy too.
 
 It says so in its output (`Skipped .fernet_key` or `Skipped <filename>`), and
 verifies that `/data/.fernet_key` stays absent after restore. The backup itself
