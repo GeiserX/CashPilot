@@ -392,9 +392,8 @@ impl<'a> PairingStore<'a> {
 
     /// Read the active pairing and its matching credential.
     ///
-    /// If `promote` is true and the credential was read from a fallback file while the
-    /// pairing is not suspended, promotes it into the OS keychain and removes the fallback.
-    ///
+    /// The credential comes from the shared keychain slot when that slot holds one for
+    /// this pairing's revision (a read only), else from this folder's fallback file.
     /// `promote` is kept for Go's signature, but this store never writes a shared
     /// keychain entry, so a fallback credential stays in its file (module notes).
     pub fn read_pairing_credential(
