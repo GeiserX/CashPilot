@@ -212,7 +212,7 @@ pub fn remove_rule_script_owned(id: &str, owner: Option<&str>) -> String {
         "if ($null -ne $rule) {".to_owned(),
         format!(
             "  if ([string]$rule.Description -match {} -and ({theirs})) {{ throw 'The firewall rule belongs to another CashPilot data folder on this computer, so it stays in place.' }}",
-            ps_literal(&format!("^{}([0-9a-f]+)$", OWNER_TAG_PREFIX.replace(';', ";")))
+            ps_literal(&format!("^{OWNER_TAG_PREFIX}([0-9a-f]+)$"))
         ),
         "  $rule | Remove-NetFirewallRule".to_owned(),
         "}".to_owned(),

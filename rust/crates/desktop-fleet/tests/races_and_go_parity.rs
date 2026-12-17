@@ -1102,8 +1102,7 @@ impl MinerProbe for CancelAware {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, MinerSnapshot> {
         Box::pin(async move {
-            let mut snap = MinerSnapshot::default();
-            snap.devices = targets
+            let devices = targets
                 .iter()
                 .map(|t| cashpilot_desktop_fleet::MinerDevice {
                     target: t.url.clone(),
@@ -1117,7 +1116,10 @@ impl MinerProbe for CancelAware {
                     ..Default::default()
                 })
                 .collect();
-            snap
+            MinerSnapshot {
+                devices,
+                ..MinerSnapshot::default()
+            }
         })
     }
 }

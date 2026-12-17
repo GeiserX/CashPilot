@@ -255,7 +255,7 @@ impl<'a> PairingStore<'a> {
         _locks: &Locks,
         p: &Pairing,
     ) -> Result<(String, String, String), PairingStoreError> {
-        let res = (|| {
+        (|| {
             let mut cfg = load_or_default_config(&self.config_path())?;
             let prev = (
                 cfg.pairing_revision.clone(),
@@ -276,8 +276,7 @@ impl<'a> PairingStore<'a> {
                 seen.clear();
             }
             Ok(prev)
-        })();
-        res
+        })()
     }
 
     /// The caller holds both locks ([`Locks`]).
@@ -341,7 +340,7 @@ impl<'a> PairingStore<'a> {
         remove_firewall: bool,
         mut cred: PairingCredential,
     ) -> Result<Pairing, PairingStoreError> {
-        let res = (|| {
+        (|| {
             let current = self.read_pairing()?.unwrap_or_default();
             if current.revision != previous_revision {
                 return Err(PairingStoreError::Changed);
@@ -388,8 +387,7 @@ impl<'a> PairingStore<'a> {
                 let _ = fs::remove_file(self.app_dir.join(FIREWALL_PROMPT_FILE));
             }
             Ok(next)
-        })();
-        res
+        })()
     }
 
     /// Read the active pairing and its matching credential.
@@ -422,7 +420,7 @@ impl<'a> PairingStore<'a> {
         _locks: &Locks,
         _promote: bool,
     ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
-        let res = (|| {
+        (|| {
             let Some(p) = self.read_pairing()? else {
                 return Ok((
                     Pairing::default(),
@@ -474,8 +472,7 @@ impl<'a> PairingStore<'a> {
                 }
                 Err(_) => Err(PairingStoreError::CredentialUnavailable),
             }
-        })();
-        res
+        })()
     }
 
     /// Update only the named revision. If persisting a newly suspended state fails, revokes
@@ -507,7 +504,7 @@ impl<'a> PairingStore<'a> {
         revision: &str,
         change: impl FnOnce(&mut Pairing) -> Result<(), String>,
     ) -> Result<Pairing, PairingStoreError> {
-        let res = (|| {
+        (|| {
             let current = self.read_pairing()?.ok_or(PairingStoreError::Changed)?;
             if revision.is_empty() || current.revision != revision {
                 return Err(PairingStoreError::Changed);
@@ -527,8 +524,7 @@ impl<'a> PairingStore<'a> {
                 return Err(err);
             }
             Ok(next)
-        })();
-        res
+        })()
     }
 
     /// Re-mark `revision` in `config.json` after a superseded read that kept the pairing.

@@ -858,7 +858,7 @@ fn read_config_object(
 /// the publication before anything is written) and set `pairingRevision`,
 /// `upstreamUrl` and `mode`. Returns the three fields as they were.
 fn mark_config_locked(app_dir: &std::path::Path, revision: &str) -> Result<ConfigMarker, String> {
-    let result = (|| {
+    (|| {
         let path = app_dir.join(CONFIG_FILE);
         let mut obj = read_config_object(&path)?;
         let was = [
@@ -875,8 +875,7 @@ fn mark_config_locked(app_dir: &std::path::Path, revision: &str) -> Result<Confi
         write_private_atomic(&path, &bytes)
             .map_err(|e| format!("failed to write config.json: {e}"))?;
         Ok(was)
-    })();
-    result
+    })()
 }
 
 /// Go `markPairing`'s `unmark`: put back the three fields only, over the file as it is
