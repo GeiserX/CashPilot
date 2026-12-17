@@ -3934,6 +3934,34 @@ mod tests {
         );
     }
 
+    /// A damaged shared entry does not hide the committed credential in this folder's
+    /// fallback file; with no matching fallback the parse error stays.
+    #[test]
+    fn r6_read_pairing_uses_the_fallback_behind_a_damaged_shared_entry() {
+        let dir = tempfile::TempDir::new().unwrap();
+        seed_pairing(dir.path(), "rev-2", "https://hub.example.test:8443", false);
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, "{not json");
+        let err = read_pairing(dir.path(), &kc).unwrap_err();
+        assert!(err.contains("invalid pairing credential JSON"), "{err}");
+        std::fs::write(
+            dir.path().join(FALLBACK_PAIRING),
+            untagged_credential("rev-1"),
+        )
+        .unwrap();
+        assert!(
+            read_pairing(dir.path(), &kc).is_err(),
+            "a stale fallback was used"
+        );
+        std::fs::write(
+            dir.path().join(FALLBACK_PAIRING),
+            untagged_credential("rev-2"),
+        )
+        .unwrap();
+        let (_, cred) = read_pairing(dir.path(), &kc).unwrap().unwrap();
+        assert_eq!(cred.expect("credential found").revision, "rev-2");
+        assert_eq!(kc.entry(ACCOUNT_PAIRING).as_deref(), Some("{not json"));
+    }
+
     /// The reader takes the credential whose revision matches, from either store.
     #[test]
     fn r3_read_pairing_finds_the_fallback_credential_behind_an_older_entry() {
