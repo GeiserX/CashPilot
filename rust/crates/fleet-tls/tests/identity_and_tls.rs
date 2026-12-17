@@ -792,3 +792,98 @@ async fn read_http_response<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> 
         buf.extend_from_slice(&chunk[..n]);
     }
 }
+
+#[test]
+fn damaged_chain_pem_block_is_repaired_on_next_load() {
+    let tmp = tempfile::tempdir().unwrap();
+    let first = load_identity(tmp.path()).unwrap();
+    let chain_path = tmp.path().join(TLS_CHAIN_FILE);
+    let mut chain = fs::read(&chain_path).unwrap();
+    chain.extend_from_slice(b"-----BEGIN CERTIFICATE-----\nMIIB\n");
+    fs::write(&chain_path, &chain).unwrap();
+
+    let second = load_identity(tmp.path()).unwrap();
+    assert_eq!(second.endpoint_id(), first.endpoint_id());
+    assert_ne!(
+        fs::read(&chain_path).unwrap(),
+        chain,
+        "damaged chain must be rewritten"
+    );
+    cashpilot_fleet_tls::listener::server_config(&second)
+        .expect("repaired pair must build a TLS config");
+}
+
+#[test]
+fn clean_chain_is_not_rewritten() {
+    let tmp = tempfile::tempdir().unwrap();
+    load_identity(tmp.path()).unwrap();
+    let chain_path = tmp.path().join(TLS_CHAIN_FILE);
+    let before = fs::read(&chain_path).unwrap();
+    load_identity(tmp.path()).unwrap();
+    assert_eq!(fs::read(&chain_path).unwrap(), before);
+}
+
+#[test]
+fn tls_config_uses_the_pair_checked_at_load_not_the_files_later() {
+    let tmp = tempfile::tempdir().unwrap();
+    let id = load_identity(tmp.path()).unwrap();
+    // Another start rewrites the files after this one checked them.
+    fs::write(tmp.path().join(TLS_KEY_FILE), b"not a key").unwrap();
+    fs::write(tmp.path().join(TLS_CHAIN_FILE), b"not a chain").unwrap();
+    cashpilot_fleet_tls::listener::server_config(&id)
+        .expect("TLS config must come from the checked bytes");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stalled_request_body_is_closed_after_idle_timeout() {
+    use std::time::Duration;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let app = Router::new().route(
+        "/api/workers/heartbeat",
+        post(|Json(v): Json<serde_json::Value>| async move { Json(v) }),
+    );
+    let mut listener = FleetListener::start_with_timeouts(
+        tmp.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Some(0),
+        None,
+        app,
+        Duration::from_secs(10),
+        Duration::from_millis(300),
+    )
+    .await;
+    let status = listener.status();
+    assert_eq!(status.state, StatusState::Running);
+    let pin = parse_endpoint_id(&status.endpoint_id.unwrap()).unwrap();
+    let addr = listener.bound_addr().unwrap();
+
+    #[allow(deprecated)]
+    let provider = Arc::new(default_provider());
+    let client_cfg = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&TLS13])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinnedVerifier { expected_pin: pin }))
+        .with_no_client_auth();
+    let connector = TlsConnector::from(Arc::new(client_cfg));
+    let stream = TcpStream::connect(addr).await.unwrap();
+    let mut tls = connector
+        .connect(ServerName::try_from("localhost").unwrap(), stream)
+        .await
+        .unwrap();
+
+    tls.write_all(
+        b"POST /api/workers/heartbeat HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 100000\r\n\r\n{",
+    )
+    .await
+    .unwrap();
+    // The server must end the stalled upload; without an idle deadline this hangs.
+    let mut rest = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), tls.read_to_end(&mut rest))
+        .await
+        .expect("stalled body must be closed by the server");
+
+    listener.stop().await;
+}

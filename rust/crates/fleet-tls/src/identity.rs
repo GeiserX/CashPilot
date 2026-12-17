@@ -3,7 +3,7 @@
 use std::{
     fmt,
     fs::{self, File, OpenOptions},
-    io::{self, BufReader, Write},
+    io::{self, Write},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -58,6 +58,11 @@ pub struct Identity {
     raw_public_key: [u8; 32],
     pub tls_key_path: PathBuf,
     pub tls_chain_path: PathBuf,
+    /// The leaf key and chain as read and checked under the folder lock. The
+    /// listener builds its TLS config from these bytes, never by reopening the
+    /// files, so a later start that rewrites the pair cannot hand it a mismatch.
+    tls_key_pem: String,
+    tls_chain_pem: Vec<u8>,
 }
 
 impl fmt::Debug for Identity {
@@ -73,6 +78,16 @@ impl fmt::Debug for Identity {
 impl Identity {
     pub fn endpoint_id(&self) -> String {
         endpoint_id(&self.raw_public_key)
+    }
+
+    /// The checked TLS leaf key PEM that pairs with [`Identity::tls_chain_pem`].
+    pub fn tls_key_pem(&self) -> &str {
+        &self.tls_key_pem
+    }
+
+    /// The checked `[leaf, identity]` chain PEM that pairs with [`Identity::tls_key_pem`].
+    pub fn tls_chain_pem(&self) -> &[u8] {
+        &self.tls_chain_pem
     }
 
     pub fn raw_public_key(&self) -> &[u8; 32] {
@@ -208,6 +223,18 @@ fn fsync_dir(_folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Directory fsync errors that only mean "this filesystem does not do that":
+/// EINVAL, ENOTSUP and EOPNOTSUPP, as `_FSYNC_UNSUPPORTED` in app/fleet_tls.py.
+fn dir_sync_unsupported(err: &io::Error) -> bool {
+    const EINVAL: i32 = 22;
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    const NOT_SUPPORTED: &[i32] = &[45, 102];
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    const NOT_SUPPORTED: &[i32] = &[95];
+    err.raw_os_error()
+        .is_some_and(|code| code == EINVAL || NOT_SUPPORTED.contains(&code))
+}
+
 fn write_atomic(
     path: &Path,
     data: &[u8],
@@ -311,6 +338,22 @@ where
                 }
                 match ex.open(path) {
                     Ok(mut f) => {
+                        // Set the mode on the descriptor before writing, so a
+                        // restrictive umask cannot leave an unreadable key
+                        // (app/fleet_tls.py fchmod before write).
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            if let Err(source) = f.set_permissions(fs::Permissions::from_mode(mode))
+                            {
+                                drop(f);
+                                let _ = fs::remove_file(path);
+                                return Err(IdentityError::Io {
+                                    path: path.to_path_buf(),
+                                    source,
+                                });
+                            }
+                        }
                         if let Err(source) = f.write_all(data).and_then(|()| f.sync_all()) {
                             let _ = fs::remove_file(path);
                             return Err(IdentityError::Io {
@@ -332,10 +375,16 @@ where
         }
     };
     if won {
-        dir_sync(folder).map_err(|source| IdentityError::Io {
-            path: folder.to_path_buf(),
-            source,
-        })?;
+        match dir_sync(folder) {
+            Ok(()) => {}
+            Err(err) if dir_sync_unsupported(&err) => {}
+            Err(source) => {
+                return Err(IdentityError::Io {
+                    path: folder.to_path_buf(),
+                    source,
+                });
+            }
+        }
     }
     Ok(won)
 }
@@ -415,36 +464,34 @@ fn load_or_create_identity_key(folder: &Path, locked: bool) -> Result<KeyPair, I
     Ok(key)
 }
 
-fn leaf_matches(identity_raw: &[u8; 32], key_path: &Path, chain_path: &Path) -> bool {
+/// Read the stored leaf pair and return its bytes only when the key is private,
+/// the chain is exactly `[leaf, identity]` with no damaged PEM block, it pins
+/// `identity_raw`, and the leaf certificate carries the stored key.
+fn read_matching_leaf(
+    identity_raw: &[u8; 32],
+    key_path: &Path,
+    chain_path: &Path,
+) -> Option<(String, Vec<u8>)> {
     if !matches!(ensure_private(key_path), Ok(PrivateStatus::Private)) {
-        return false;
+        return None;
     }
-    let Ok(key_pem) = fs::read_to_string(key_path) else {
-        return false;
-    };
-    let Ok(leaf_key) = KeyPair::from_pem(&key_pem) else {
-        return false;
-    };
+    let key_pem = fs::read_to_string(key_path).ok()?;
+    let leaf_key = KeyPair::from_pem(&key_pem).ok()?;
     if leaf_key.algorithm() != &PKCS_ECDSA_P256_SHA256 {
-        return false;
+        return None;
     }
-    let Ok(chain_file) = File::open(chain_path) else {
-        return false;
-    };
-    let certs: Vec<Vec<u8>> = CertificateDer::pem_reader_iter(&mut BufReader::new(chain_file))
-        .filter_map(Result::ok)
-        .map(|c| c.as_ref().to_vec())
-        .collect();
+    let chain_pem = fs::read(chain_path).ok()?;
+    // Any PEM read error means a damaged chain that the listener would refuse.
+    let certs: Vec<Vec<u8>> = CertificateDer::pem_slice_iter(&chain_pem)
+        .map(|c| c.map(|c| c.as_ref().to_vec()))
+        .collect::<Result<_, _>>()
+        .ok()?;
     if certs.len() != 2 {
-        return false;
+        return None;
     }
-    if verify_pinned_chain(&certs, |raw| raw == identity_raw).is_err() {
-        return false;
-    }
-    let Ok(cert_spki) = cert_spki_der(&certs[0]) else {
-        return false;
-    };
-    cert_spki == leaf_key.public_key_der()
+    verify_pinned_chain(&certs, |raw| raw == identity_raw).ok()?;
+    let cert_spki = cert_spki_der(&certs[0]).ok()?;
+    (cert_spki == leaf_key.public_key_der()).then_some((key_pem, chain_pem))
 }
 
 fn ensure_leaf(
@@ -452,11 +499,11 @@ fn ensure_leaf(
     identity_raw: &[u8; 32],
     folder: &Path,
     locked: bool,
-) -> Result<(PathBuf, PathBuf), IdentityError> {
+) -> Result<(PathBuf, PathBuf, String, Vec<u8>), IdentityError> {
     let key_path = folder.join(TLS_KEY_FILE);
     let chain_path = folder.join(TLS_CHAIN_FILE);
-    if leaf_matches(identity_raw, &key_path, &chain_path) {
-        return Ok((key_path, chain_path));
+    if let Some((key_pem, chain_pem)) = read_matching_leaf(identity_raw, &key_path, &chain_path) {
+        return Ok((key_path, chain_path, key_pem, chain_pem));
     }
     if !locked {
         return Err(IdentityError::Io {
@@ -485,7 +532,7 @@ fn ensure_leaf(
     // Key first, matching app/fleet_tls.py:554-557.
     write_atomic(&key_path, key_pem.as_bytes(), 0o600, true, locked)?;
     write_atomic(&chain_path, chain_pem.as_bytes(), 0o644, true, locked)?;
-    Ok((key_path, chain_path))
+    Ok((key_path, chain_path, key_pem, chain_pem.into_bytes()))
 }
 
 fn check_platform_acl_support(path: &Path, supported: bool) -> Result<(), IdentityError> {
@@ -518,11 +565,14 @@ fn load_identity_with_acl_support(
                 path: folder.join(IDENTITY_KEY_FILE),
                 detail: "not a 32-byte Ed25519 key".into(),
             })?;
-    let (tls_key_path, tls_chain_path) = ensure_leaf(&key, &raw_public_key, folder, lock.locked)?;
+    let (tls_key_path, tls_chain_path, tls_key_pem, tls_chain_pem) =
+        ensure_leaf(&key, &raw_public_key, folder, lock.locked)?;
     Ok(Identity {
         raw_public_key,
         tls_key_path,
         tls_chain_path,
+        tls_key_pem,
+        tls_chain_pem,
     })
 }
 
@@ -623,6 +673,25 @@ mod tests {
                 !dir.path().join(name).exists(),
                 "must not mint {name} when platform ACL hardening is unsupported"
             );
+        }
+    }
+
+    #[test]
+    fn write_atomic_treats_unsupported_dir_sync_as_done() {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        let codes = [22, 45, 102];
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        let codes = [22, 95];
+        for code in codes {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(TLS_KEY_FILE);
+            let won =
+                write_atomic_with_dir_sync(&path, b"synthetic-leaf", 0o600, true, true, |_| {
+                    Err(io::Error::from_raw_os_error(code))
+                })
+                .unwrap_or_else(|e| panic!("errno {code} must count as unsupported, got {e:?}"));
+            assert!(won);
+            assert_eq!(fs::read(&path).unwrap(), b"synthetic-leaf");
         }
     }
 

@@ -1,14 +1,16 @@
 //! The 8443 TLS 1.3-only fleet listener forwarding only the two box routes.
 
 use std::{
-    fs::File,
-    io::{self, BufReader},
+    future::Future,
+    io,
     net::{IpAddr, SocketAddr},
     path::Path,
+    pin::Pin,
     sync::{
         Arc, RwLock,
         atomic::{AtomicBool, Ordering},
     },
+    task::{Context, Poll},
     time::Duration,
 };
 
@@ -31,6 +33,9 @@ use tower::ServiceExt;
 
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the identity load and TLS setup may take before the fleet port stays
+/// closed and the dashboard carries on (app/fleet_tls.py SETUP_TIMEOUT).
+const SETUP_TIMEOUT: Duration = Duration::from_secs(10);
 const ACCEPT_BACKOFF_INITIAL: Duration = Duration::from_millis(50);
 const ACCEPT_BACKOFF_MAX: Duration = Duration::from_secs(1);
 
@@ -41,14 +46,16 @@ use crate::{
 
 /// Build a TLS 1.3-only `ServerConfig` with session tickets disabled, ALPN `http/1.1`,
 /// chain `[leaf, identity]`, and no client certificate request.
+///
+/// It uses the key and chain bytes that `load_identity` checked under the folder
+/// lock, so it never reopens the files and always gets one generation of the pair.
 pub fn server_config(identity: &Identity) -> Result<ServerConfig, io::Error> {
-    let chain_file = File::open(&identity.tls_chain_path)?;
     let certs: Vec<CertificateDer<'static>> =
-        CertificateDer::pem_reader_iter(&mut BufReader::new(chain_file))
+        CertificateDer::pem_slice_iter(identity.tls_chain_pem())
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| io::Error::other(format!("load TLS chain: {e}")))?;
 
-    let key = PrivateKeyDer::from_pem_file(&identity.tls_key_path)
+    let key = PrivateKeyDer::from_pem_slice(identity.tls_key_pem().as_bytes())
         .map_err(|e| io::Error::other(format!("load TLS key: {e}")))?;
 
     #[allow(deprecated)]
@@ -133,6 +140,30 @@ impl FleetListener {
         handshake_timeout: Duration,
         header_read_timeout: Duration,
     ) -> Self {
+        Self::start_inner(
+            data_dir,
+            bind_ip,
+            port,
+            dashboard_port,
+            app,
+            handshake_timeout,
+            header_read_timeout,
+            SETUP_TIMEOUT,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn start_inner(
+        data_dir: &Path,
+        bind_ip: IpAddr,
+        port: Option<u16>,
+        dashboard_port: Option<u16>,
+        app: Router,
+        handshake_timeout: Duration,
+        header_read_timeout: Duration,
+        setup_timeout: Duration,
+    ) -> Self {
         let Some(port) = port else {
             return Self::inactive(Status::off());
         };
@@ -147,10 +178,25 @@ impl FleetListener {
         }
 
         let dir_owned = data_dir.to_path_buf();
-        let identity = match tokio::task::spawn_blocking(move || load_identity(&dir_owned)).await {
-            Ok(Ok(id)) => id,
-            Ok(Err(err)) => return Self::inactive(status_from_identity_error(port, err)),
-            Err(err) => {
+        // A stalled disk must not hold startup: give up after `setup_timeout` and
+        // leave the blocking load to finish on its own, as 3.x does.
+        let load = tokio::task::spawn_blocking(move || load_identity(&dir_owned));
+        let identity = match tokio::time::timeout(setup_timeout, load).await {
+            Ok(Ok(Ok(id))) => id,
+            Ok(Ok(Err(err))) => return Self::inactive(status_from_identity_error(port, err)),
+            Err(_elapsed) => {
+                return Self::inactive(Status {
+                    state: StatusState::ListenerFailed,
+                    port: Some(port),
+                    endpoint_id: None,
+                    path: None,
+                    error: Some(format!(
+                        "its key files and certificate were not ready within {} s",
+                        setup_timeout.as_secs_f64()
+                    )),
+                });
+            }
+            Ok(Err(err)) => {
                 return Self::inactive(Status {
                     state: StatusState::ListenerFailed,
                     port: Some(port),
@@ -241,7 +287,9 @@ impl FleetListener {
                                 let app = app.clone();
                                 let closed = Arc::clone(&closed);
                                 async move {
-                                    let req = req.map(Body::new);
+                                    let req = req.map(|body| {
+                                        Body::new(IdleBody::new(body, header_read_timeout))
+                                    });
                                     Ok::<_, std::convert::Infallible>(
                                         handle_fleet_request(app, &closed, req).await,
                                     )
@@ -314,6 +362,58 @@ impl Drop for FleetListener {
     }
 }
 
+/// A request body that fails once no data has arrived for `idle`. The deadline
+/// moves forward with every frame, so a slow upload that keeps sending still works.
+struct IdleBody {
+    inner: hyper::body::Incoming,
+    idle: Duration,
+    deadline: Pin<Box<tokio::time::Sleep>>,
+}
+
+impl IdleBody {
+    fn new(inner: hyper::body::Incoming, idle: Duration) -> Self {
+        Self {
+            inner,
+            idle,
+            deadline: Box::pin(tokio::time::sleep(idle)),
+        }
+    }
+}
+
+impl hyper::body::Body for IdleBody {
+    type Data = hyper::body::Bytes;
+    type Error = io::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        let this = &mut *self;
+        match Pin::new(&mut this.inner).poll_frame(cx) {
+            Poll::Ready(frame) => {
+                let next = tokio::time::Instant::now() + this.idle;
+                this.deadline.as_mut().reset(next);
+                Poll::Ready(frame.map(|r| r.map_err(io::Error::other)))
+            }
+            Poll::Pending => match this.deadline.as_mut().poll(cx) {
+                Poll::Ready(()) => Poll::Ready(Some(Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "request body stalled",
+                )))),
+                Poll::Pending => Poll::Pending,
+            },
+        }
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.inner.size_hint()
+    }
+}
+
 fn log_fleet_port_open(writer: &mut impl io::Write, bound_addr: SocketAddr, eid: &str) {
     let _ = writeln!(
         writer,
@@ -379,6 +479,47 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Err(io::Error::from(io::ErrorKind::BrokenPipe))
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stalled_identity_load_times_out_and_stays_nonfatal() {
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join(crate::IDENTITY_KEY_FILE);
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success(), "mkfifo failed");
+
+        let started = std::time::Instant::now();
+        let listener = FleetListener::start_inner(
+            dir.path(),
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            Some(0),
+            None,
+            Router::new(),
+            HANDSHAKE_TIMEOUT,
+            HEADER_READ_TIMEOUT,
+            Duration::from_millis(300),
+        )
+        .await;
+        let elapsed = started.elapsed();
+        let status = listener.status();
+        assert_eq!(status.state, StatusState::ListenerFailed);
+        assert!(
+            status
+                .error
+                .as_deref()
+                .unwrap_or("")
+                .contains("not ready within"),
+            "unexpected status: {status:?}"
+        );
+        assert!(listener.bound_addr().is_none());
+        assert!(elapsed < Duration::from_secs(5), "start waited {elapsed:?}");
+
+        // Unblock the stuck reader so the runtime can shut down.
+        drop(std::fs::OpenOptions::new().write(true).open(&fifo).unwrap());
     }
 
     #[test]
