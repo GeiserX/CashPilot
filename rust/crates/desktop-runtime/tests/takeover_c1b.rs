@@ -2983,8 +2983,36 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
         &clock,
     );
 
+    let schema_ro = |db: &Path| {
+        let conn = rusqlite::Connection::open_with_flags(
+            db,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        let mut stmt = conn
+            .prepare("SELECT type, name, IFNULL(sql, '') FROM sqlite_master ORDER BY type, name")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<std::collections::BTreeSet<(String, String, String)>, _>>()
+            .unwrap()
+    };
+    let fixture_schema = schema_ro(&db_path);
+
     // 1. Preflight + takeover migration succeed on the real Go 2.4.0 fixture.
     let out = takeover::run(&ctx).unwrap();
+    // The Go 2.4.0 file already carries the whole account layout, so takeover's
+    // migration leaves the schema as it was. Prove it read-only, and validate the
+    // migrated file read-only too, before any second schema writer opens it.
+    assert_eq!(schema_ro(&db_path), fixture_schema);
+    {
+        let conn = rusqlite::Connection::open_with_flags(
+            &db_path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        Store::validate_accounts_readonly(&conn).unwrap();
+    }
     assert_eq!(
         out.state,
         TakeoverState::Done,
@@ -2993,9 +3021,12 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
 
     // 2. Verify both accounts' obligation clocks and the late Secure VM sweep survived.
     let read_state = |dir: &Path| {
-        let store = Store::open_with_accounts(dir).unwrap();
-        let mut stmt = store
-            .connection()
+        let conn = rusqlite::Connection::open_with_flags(
+            dir.join(DATABASE_NAME),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        let mut stmt = conn
             .prepare(
                 "SELECT slug, rule, account_id, anchor_at, anchor_censored
                  FROM obligation_anchors ORDER BY account_id",
@@ -3008,8 +3039,7 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        let sweep: (String, i64, String) = store
-            .connection()
+        let sweep: (String, i64, String) = conn
             .query_row(
                 "SELECT install_id, done, late FROM securevm_sweeps WHERE install_id='install-240-fixture'",
                 [],
@@ -3017,7 +3047,6 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
             )
             .unwrap();
         drop(stmt);
-        store.close().unwrap();
         (anchors, sweep)
     };
 
@@ -3053,6 +3082,15 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
     let (anchors2, sweep2) = read_state(&data_dir);
     assert_eq!(anchors2, expected_anchors);
     assert_eq!(sweep2, expected_sweep);
+    // A writable reopen, as a separate step, keeps them too.
+    Store::open_with_accounts(&data_dir)
+        .unwrap()
+        .close()
+        .unwrap();
+    assert_eq!(
+        read_state(&data_dir),
+        (expected_anchors.clone(), expected_sweep.clone())
+    );
 
     // 4. Restore in c1b: c1b itself has no automated restore CLI yet (c2 adds backup
     //    writing and restore on top of `backup::pre_upgrade`). Copying the closed DB
