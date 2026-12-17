@@ -1,7 +1,7 @@
 name: XMRig (Monero CPU mining)
 slug: xmrig
 category: mining
-status: beta
+status: active
 website: https://xmrig.com
 description: >-
   Mine Monero with your CPU. CashPilot runs XMRig, and your chosen pool pays

@@ -1,6 +1,6 @@
 # HeroMiners Kaspa
 
-> **Category:** Mining | **Status:** Beta
+> **Category:** Mining | **Status:** Active
 >
 > **Website:** [HeroMiners Kaspa](https://kaspa.herominers.com/)
 

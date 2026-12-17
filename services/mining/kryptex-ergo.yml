@@ -1,7 +1,7 @@
 name: Kryptex Pool (Ergo)
 slug: kryptex-ergo
 category: mining
-status: beta
+status: active
 website: https://pool.kryptex.com/en/erg
 description: >-
   Mine Ergo with SRBMiner-Multi on one NVIDIA GPU. Kryptex converts the

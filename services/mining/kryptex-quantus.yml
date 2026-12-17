@@ -1,7 +1,7 @@
 name: Kryptex Pool (Quantus)
 slug: kryptex-quantus
 category: mining
-status: beta
+status: active
 website: https://pool.kryptex.com/en/qtc
 description: >-
   Mine Quantus with KRig on one NVIDIA GPU. Kryptex converts the rewards to

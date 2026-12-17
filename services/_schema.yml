@@ -13,7 +13,7 @@
 #   - dropped: evaluated then removed; hidden from catalog (alongside broken/dead)
 # payout_unverified: true   (optional, default false) the programme is live but nobody has
 #   proven it pays: no payout of our own and no independent report of one. Keying this on
-#   status beta would be wrong (every mining pool is beta because mining support is new,
+#   status beta would be wrong (a service can be beta because our integration is new,
 #   not because its payouts are unproven), and rating.verdicts.payout_record cannot tell
 #   the two apart either, so it is its own flag. The README lists mark the service with
 #   †. Remove it when a payout is proven; the rating's payout_record says how.
