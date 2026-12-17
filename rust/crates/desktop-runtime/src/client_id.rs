@@ -137,14 +137,36 @@ impl ClientIdentity {
     /// Mark the merge as confirmed by the server and persist `.client_id`.
     /// Call this ONLY after the server acknowledges a heartbeat carrying `new_client_id`.
     pub fn confirm_merge(&mut self, app_dir: &Path) -> Result<(), String> {
+        self.confirm_merge_with(app_dir, crate::crypto::write_private_atomic_report_published)
+    }
+
+    fn confirm_merge_with<F>(&mut self, app_dir: &Path, writer: F) -> Result<(), String>
+    where
+        F: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
+    {
         if self.merged {
             return Ok(());
         }
         let mut confirmed = self.clone();
         confirmed.merged = true;
-        confirmed.save(app_dir)?;
-        self.merged = true;
-        Ok(())
+        let path = Self::file_path(app_dir);
+        let bytes = serde_json::to_vec_pretty(&confirmed)
+            .map_err(|e| format!("failed to serialize .client_id: {e}"))?;
+        match writer(&path, &bytes) {
+            Ok(()) => {
+                self.merged = true;
+                Ok(())
+            }
+            Err((published, e)) => {
+                if published {
+                    // Rename succeeded, so `.client_id` on disk already carries `merged: true`.
+                    // Reconcile in-memory state with the published record while still surfacing
+                    // the parent-directory sync error.
+                    self.merged = true;
+                }
+                Err(format!("failed to write data/.client_id: {e}"))
+            }
+        }
     }
 
     fn save(&self, app_dir: &Path) -> Result<(), String> {
@@ -211,4 +233,40 @@ fn os_hostname() -> Option<String> {
 #[cfg(not(any(unix, windows)))]
 fn os_hostname() -> Option<String> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn r10_confirm_merge_reconciles_on_post_rename_sync_error() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut id = ClientIdentity::load_or_init(tmp.path(), Some("legacy-host")).unwrap();
+        assert!(!id.merged);
+
+        // Pre-rename failure leaves live identity unmerged.
+        let err = id
+            .confirm_merge_with(tmp.path(), |_path, _bytes| {
+                Err((false, std::io::Error::other("disk full before rename")))
+            })
+            .unwrap_err();
+        assert!(err.contains("disk full before rename"), "{err}");
+        assert!(!id.merged, "pre-rename failure must leave merged=false");
+        assert_eq!(id.heartbeat_identity().client_id, "legacy-host");
+
+        // Post-rename dir-sync failure still returns Err, but reconciles live identity.
+        let err = id
+            .confirm_merge_with(tmp.path(), |_path, _bytes| {
+                Err((true, std::io::Error::other("parent dir fsync failed")))
+            })
+            .unwrap_err();
+        assert!(err.contains("parent dir fsync failed"), "{err}");
+        assert!(
+            id.merged,
+            "post-rename sync failure must reconcile live identity with published record"
+        );
+        assert_eq!(id.heartbeat_identity().client_id, id.id);
+        assert!(id.heartbeat_identity().new_client_id.is_none());
+    }
 }

@@ -584,10 +584,14 @@ fn macos_stop_verified_pid(
 ) -> Result<(), String> {
     match probe_pid(pid) {
         LiveProcessProbe::NotFound => return Ok(()),
-        LiveProcessProbe::Alive(id)
-            if id.exe_path != expected_exe || id.create_time_ms != expected_create_time_ms =>
-        {
+        LiveProcessProbe::Alive(id) if id.create_time_ms != expected_create_time_ms => {
             return Ok(());
+        }
+        LiveProcessProbe::Alive(id) if id.exe_path != expected_exe => {
+            return Err(format!(
+                "pid {pid} kept creation time {expected_create_time_ms} but changed executable from {expected_exe} to {}; refusing to signal or treat as exited",
+                id.exe_path
+            ));
         }
         LiveProcessProbe::Alive(_) => {}
         LiveProcessProbe::Unreadable { reason, .. } => {
@@ -632,11 +636,11 @@ fn linux_stop_verified_pid(
 
     let verify_res = match probe_pid(pid) {
         LiveProcessProbe::NotFound => Ok(false),
-        LiveProcessProbe::Alive(id)
-            if id.exe_path != expected_exe || id.create_time_ms != expected_create_time_ms =>
-        {
-            Ok(false)
-        }
+        LiveProcessProbe::Alive(id) if id.create_time_ms != expected_create_time_ms => Ok(false),
+        LiveProcessProbe::Alive(id) if id.exe_path != expected_exe => Err(format!(
+            "pid {pid} kept creation time {expected_create_time_ms} but changed executable from {expected_exe} to {}; refusing to signal or treat as exited",
+            id.exe_path
+        )),
         LiveProcessProbe::Alive(_) => Ok(true),
         LiveProcessProbe::Unreadable { reason, .. } => Err(format!(
             "cannot re-verify pid {pid} before stopping: {reason}"

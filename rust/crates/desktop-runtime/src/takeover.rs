@@ -463,6 +463,7 @@ pub fn record_current_process_at_startup(app_dir: &Path) -> Result<(), String> {
         own_exe.as_deref(),
         TargetOs::current(),
         &procs,
+        false,
     )
 }
 
@@ -481,6 +482,7 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
         Some(ctx.own_exe),
         ctx.os,
         ctx.processes,
+        true,
     )
 }
 
@@ -491,10 +493,19 @@ fn record_process_entry(
     own_exe: Option<&str>,
     os: TargetOs,
     processes: &dyn ProcessTable,
+    create_app_dir: bool,
 ) -> Result<(), String> {
     let run_dir = app_dir.join(TAKEOVER_RUN_DIR);
-    fs::create_dir_all(&run_dir)
-        .map_err(|e| format!("failed to create {}: {e}", run_dir.display()))?;
+    if create_app_dir {
+        fs::create_dir_all(&run_dir)
+            .map_err(|e| format!("failed to create {}: {e}", run_dir.display()))?;
+    } else {
+        match fs::create_dir(&run_dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("failed to create {}: {e}", run_dir.display())),
+        }
+    }
 
     let lock_file = crate::crypto::open_regular_lock_file(&run_dir.join(PROCESSES_3X_LOCK), true)
         .map_err(|e| format!("failed to open 3x-processes lock: {e}"))?;

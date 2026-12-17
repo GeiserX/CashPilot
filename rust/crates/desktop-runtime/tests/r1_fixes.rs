@@ -7302,3 +7302,242 @@ fn r10_systemd_install_holds_the_unit_lock_across_write_reload_and_enable() {
         ]
     );
 }
+
+/// M11: startup process recording creates only `.takeover.run` and never recreates
+/// a missing installation folder that cleanup just erased.
+#[test]
+fn r10_startup_recorder_does_not_recreate_erased_app_dir() {
+    use cashpilot_desktop_runtime::takeover::record_current_process_at_startup;
+
+    let tmp = TempDir::new().unwrap();
+    let erased = tmp.path().join("erased-install");
+    assert!(!erased.exists());
+    let err = record_current_process_at_startup(&erased).unwrap_err();
+    assert!(!erased.exists(), "erased folder must not be recreated: {err}");
+}
+
+/// M12: when `--data-dir` is supplied explicitly, an undecodable `CASHPILOT_DESKTOP_DATA_DIR`
+/// is excluded from env validation, while other invalid `CASHPILOT_*` vars are still rejected.
+#[cfg(unix)]
+#[test]
+fn r10_cli_data_dir_overrides_undecodable_env_var() {
+    use cashpilot_desktop_runtime::config::env_map_from_for_cli;
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let bad = OsString::from_vec(vec![0xff, 0xfe]);
+    let vars = vec![
+        (OsString::from("CASHPILOT_DESKTOP_DATA_DIR"), bad.clone()),
+        (OsString::from("HOME"), OsString::from("/home/alice")),
+    ];
+    // Without --data-dir, invalid CASHPILOT_DESKTOP_DATA_DIR is still rejected.
+    assert!(env_map_from_for_cli(vars.clone(), None).is_err());
+    // With explicit --data-dir, CASHPILOT_DESKTOP_DATA_DIR is skipped.
+    let map = env_map_from_for_cli(vars, Some(Path::new("/tmp/custom"))).unwrap();
+    assert_eq!(map.get("HOME").map(String::as_str), Some("/home/alice"));
+    assert!(!map.contains_key("CASHPILOT_DESKTOP_DATA_DIR"));
+
+    // Other undecodable CASHPILOT_* variables are still rejected even with --data-dir.
+    let other_bad = vec![(OsString::from("CASHPILOT_PROXIED_ONLY"), bad)];
+    assert!(env_map_from_for_cli(other_bad, Some(Path::new("/tmp/custom"))).is_err());
+}
+
+/// M13: `--delete-data --delete-shared-keychain` on an already-missing folder fails
+/// instead of silently returning exit code 0 without erasing the shared keychain.
+#[test]
+fn r10_delete_shared_keychain_on_missing_folder_fails() {
+    let tmp = TempDir::new().unwrap();
+    let missing = tmp.path().join("CashPilot");
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    // Without --delete-shared-keychain, missing folder stays a no-op (exit 0).
+    let ok = run_uninstall(
+        &missing,
+        &UninstallOptions {
+            delete_data: true,
+            delete_shared_keychain: false,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(ok.exit_code, 0, "{ok:?}");
+
+    // With --delete-shared-keychain, missing folder must fail (exit 1).
+    let fail = run_uninstall(
+        &missing,
+        &UninstallOptions {
+            delete_data: true,
+            delete_shared_keychain: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(fail.exit_code, 1, "{fail:?}");
+    assert!(
+        fail.failures
+            .iter()
+            .any(|f| f.contains("--delete-shared-keychain")),
+        "{fail:?}"
+    );
+}
+
+/// M14: if a live process keeps the recorded creation time but changed its executable,
+/// ownership is Unknown (not NotOurs), so native state and earner folder are preserved.
+#[test]
+fn r10_same_create_time_changed_exe_is_unknown_and_preserves_native_state() {
+    use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
+    use cashpilot_desktop_runtime::uninstall::{
+        EntryOwnership, ProcessIdentity, ProcessProbe, check_entry_ownership,
+    };
+
+    struct ChangedExeHooks {
+        home: PathBuf,
+    }
+    impl UninstallHooks for ChangedExeHooks {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_alive(&self, _pid: i32) -> bool {
+            true
+        }
+        fn stop_native_process(&self, _slug: &str, _pid: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(
+            &self,
+            _slug: &str,
+            _bin_path: &str,
+        ) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::Removed(String::new()))
+        }
+        fn user_home(&self) -> Option<PathBuf> {
+            Some(self.home.clone())
+        }
+        fn process_identity(&self, pid: i32) -> ProcessProbe {
+            assert_eq!(pid, 4242);
+            ProcessProbe::Alive(ProcessIdentity {
+                exe_path: "/bin/sleep".to_owned(),
+                create_time_ms: 999_000,
+            })
+        }
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let hooks = ChangedExeHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let entry = NativeRegistryEntry {
+        slug: "demo".to_owned(),
+        pid: 4242,
+        bin_path: "/opt/demo/earner".to_owned(),
+        exe_path: "/opt/demo/earner".to_owned(),
+        create_time: 999_000,
+        ..Default::default()
+    };
+    assert!(
+        matches!(check_entry_ownership(&entry, &hooks), EntryOwnership::Unknown(_)),
+        "same creation time with changed exe must be Unknown, not NotOurs"
+    );
+}
+
+/// M16: a symlink at `native/state.json` pointing to another installation's registry
+/// is refused instead of followed to stop another installation's live earner.
+#[cfg(unix)]
+#[test]
+fn r10_native_state_symlink_is_refused_without_stopping_linked_earner() {
+    use cashpilot_desktop_runtime::crypto::load_native_registry;
+
+    let tmp = TempDir::new().unwrap();
+    let other = tmp.path().join("other");
+    let app = tmp.path().join("app");
+    fs::create_dir_all(other.join("native")).unwrap();
+    fs::create_dir_all(app.join("native")).unwrap();
+    let other_state = other.join("native").join("state.json");
+    fs::write(
+        &other_state,
+        r#"{"entries":{"demo":{"slug":"demo","pid":1234,"binPath":"/bin/x","exePath":"/bin/x","createTime":100}}}"#,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&other_state, app.join("native").join("state.json")).unwrap();
+
+    let err = load_native_registry(&app).unwrap_err();
+    assert!(err.contains("native/state.json"), "{err}");
+}
+
+/// M14 (stop recheck): on macOS/Linux, `stop_verified_pid` must return Err (not Ok(()))
+/// when the live process has the same creation time but a different executable path.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn r10_stop_verified_pid_rejects_same_create_time_changed_exe() {
+    use cashpilot_desktop_runtime::process_probe::{
+        LiveProcessProbe, probe_pid, stop_verified_pid,
+    };
+
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let pid = child.id() as i32;
+    let LiveProcessProbe::Alive(id) = probe_pid(pid) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("child must be alive");
+    };
+    let res = stop_verified_pid(
+        pid,
+        "/nonexistent/original/earner",
+        id.create_time_ms,
+        std::time::Duration::from_millis(500),
+    );
+    let still_alive = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(still_alive, "must not signal a process whose exe changed");
+    let err = res.expect_err("same create_time with changed exe must return Err, not Ok(())");
+    assert!(err.contains("changed executable"), "{err}");
+}
+
+/// M17: on Windows, `--delete-data` removes directory symlinks via `remove_dir` instead
+/// of failing on `remove_file`.
+#[cfg(windows)]
+#[test]
+fn r10_windows_delete_data_removes_directory_symlink() {
+    let tmp = TempDir::new().unwrap();
+    let target = tmp.path().join("external-target");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("keep.txt"), b"keep").unwrap();
+
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    let link = app.join("dir-link");
+    if std::os::windows::fs::symlink_dir(&target, &link).is_err() {
+        // Unprivileged Windows without Developer Mode cannot create symlinks.
+        return;
+    }
+
+    let hooks = DummyHooks {
+        home: tmp.path().to_path_buf(),
+    };
+    let report = run_uninstall(
+        &app,
+        &UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        },
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!app.exists());
+    assert!(target.join("keep.txt").exists(), "symlink target must not be deleted");
+}

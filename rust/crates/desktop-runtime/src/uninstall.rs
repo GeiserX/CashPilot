@@ -335,8 +335,17 @@ pub fn check_entry_ownership(
             // matching field with the other one missing cannot prove ownership either.
             let exe_differs = !entry.exe_path.is_empty() && live.exe_path != entry.exe_path;
             let time_differs = entry.create_time != 0 && live.create_time_ms != entry.create_time;
-            if exe_differs || time_differs {
+            if time_differs {
                 EntryOwnership::NotOurs
+            } else if exe_differs {
+                if entry.create_time != 0 {
+                    EntryOwnership::Unknown(format!(
+                        "pid {} kept creation time {} but changed executable from {} to {}; refusing to signal or remove native state",
+                        entry.pid, entry.create_time, entry.exe_path, live.exe_path
+                    ))
+                } else {
+                    EntryOwnership::NotOurs
+                }
             } else if entry.exe_path.is_empty() || entry.create_time == 0 {
                 EntryOwnership::Unknown(format!(
                     "entry for pid {} records only part of its identity; refusing to signal a process that may be ours",
@@ -1044,10 +1053,17 @@ pub fn run_uninstall(
             let vm_dir = hooks.secure_vm_dir();
             match fs::symlink_metadata(app_dir) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    report.lines.push(format!(
-                        "Data folder does not exist (no-op; keeping shared keychain entries): {}",
-                        app_dir.display()
-                    ));
+                    if opts.delete_shared_keychain {
+                        report.failures.push(format!(
+                            "refused --delete-shared-keychain because data folder {} does not exist; --delete-shared-keychain must accompany the initial --delete-data erase",
+                            app_dir.display()
+                        ));
+                    } else {
+                        report.lines.push(format!(
+                            "Data folder does not exist (no-op; keeping shared keychain entries): {}",
+                            app_dir.display()
+                        ));
+                    }
                 }
                 Err(e) => {
                     report.failures.push(format!(
@@ -1067,7 +1083,7 @@ pub fn run_uninstall(
                         // key. A folder-scoped erase never proves it is the last consumer,
                         // so it keeps them and needs no keychain access at all.
                         report.lines.push(
-                            "Kept the shared keychain entries: other CashPilot Desktop data folders of this account may use them. Add --delete-shared-keychain to remove them too."
+                            "Kept the shared keychain entries: other CashPilot Desktop data folders of this account may use them. Pass --delete-shared-keychain alongside the initial --delete-data erase to remove them too."
                                 .to_owned(),
                         );
                         delete_data_folder(app_dir, hooks, &mut installation_lock, &mut report);
@@ -1175,6 +1191,27 @@ fn delete_data_folder(
     }
 }
 
+fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::{FileTypeExt, MetadataExt};
+        const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+        if ft.is_symlink_dir() {
+            return true;
+        }
+        if ft.is_symlink() {
+            return fs::symlink_metadata(path)
+                .is_ok_and(|m| (m.file_attributes() & FILE_ATTRIBUTE_DIRECTORY) != 0);
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (ft, path);
+        false
+    }
+}
+
 /// Erase a validated data folder so that a retry can always finish: the erase marker
 /// is written first and removed last, together with `.takeover.lock`, which this
 /// process holds until it returns.
@@ -1198,12 +1235,13 @@ fn erase_data_folder(
             continue;
         }
         let path = entry.path();
-        let is_dir = entry
+        let ft = entry
             .file_type()
-            .map_err(|e| format!("{}: {e}", path.display()))?
-            .is_dir();
-        if is_dir {
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if ft.is_dir() {
             hooks.remove_dir_all(&path)?;
+        } else if is_windows_directory_symlink(&ft, &path) {
+            fs::remove_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         } else {
             fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         }

@@ -34,10 +34,24 @@ pub const LEGACY_1X_FILES: &[&str] = &[
 pub fn env_map_from(
     vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
 ) -> Result<BTreeMap<String, String>, String> {
+    env_map_from_for_cli(vars, None)
+}
+
+/// Like [`env_map_from`], but when an explicit `--data-dir` CLI path is supplied,
+/// excludes the superseded `CASHPILOT_DESKTOP_DATA_DIR` variable from Unicode
+/// validation so `--data-dir` can rescue a shell with an undecodable override.
+pub fn env_map_from_for_cli(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    cli_data_dir: Option<&Path>,
+) -> Result<BTreeMap<String, String>, String> {
     const PATH_VARS: [&str; 4] = ["HOME", "APPDATA", "XDG_DATA_HOME", "USERPROFILE"];
+    let skip_data_dir_env = cli_data_dir.is_some_and(|d| !d.to_string_lossy().trim().is_empty());
     let mut map = BTreeMap::new();
     for (key, value) in vars {
         let Ok(key) = key.into_string() else { continue };
+        if skip_data_dir_env && key == crate::paths::DATA_DIR_ENV {
+            continue;
+        }
         match value.into_string() {
             Ok(value) => {
                 map.insert(key, value);
@@ -56,6 +70,13 @@ pub fn env_map_from(
 /// [`env_map_from`] over the current process environment.
 pub fn current_env_map() -> Result<BTreeMap<String, String>, String> {
     env_map_from(std::env::vars_os())
+}
+
+/// [`env_map_from_for_cli`] over the current process environment.
+pub fn current_env_map_for_cli(
+    cli_data_dir: Option<&Path>,
+) -> Result<BTreeMap<String, String>, String> {
+    env_map_from_for_cli(std::env::vars_os(), cli_data_dir)
 }
 
 pub const ENV_PROXIED_ONLY: &str = "CASHPILOT_PROXIED_ONLY";
