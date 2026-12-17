@@ -962,9 +962,8 @@ fn check_done_record_generation(
         if generation.db_present != db_exists {
             return DoneGenerationCheck::Changed;
         }
-        if db_exists && let Err(e) = open_db_readonly_without_sidecars(&db_path) {
-            return DoneGenerationCheck::Unknown(format!("cannot open {}: {e}", db_path.display()));
-        }
+        // No snapshot here: a restore or replacement changes `.client_id` or the
+        // database's presence, and an open failure could only have warned.
         return DoneGenerationCheck::Matches;
     }
 

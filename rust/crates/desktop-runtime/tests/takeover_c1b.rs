@@ -4412,3 +4412,81 @@ fn r9_registration_arguments_read_back_as_rendered() {
     assert!(windows_task_args_match(&xml, &args));
     assert!(!windows_task_args_match(&xml, &args[..1]));
 }
+
+/// takeover.rs:914: a completed migrated install takes the fast path without staging a
+/// copy of its database. The child run has an unusable temporary folder, so a staged
+/// copy would fail and print the generation warning.
+#[cfg(unix)]
+#[test]
+fn r9_migrated_done_launch_stages_no_database_copy() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let clock = FakeClock::instant();
+    if let Some(dir) = std::env::var_os("CASHPILOT_R9_DONE_DIR") {
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let dir = PathBuf::from(dir);
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &dir,
+            None,
+            &env,
+            2000,
+            Some(1),
+            exe,
+            20000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        assert_eq!(takeover::run(&ctx).unwrap().state, TakeoverState::Done);
+        return;
+    }
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let reg = FakeRegistrar::empty();
+    let kc = FakeKeychain::with_master_key(&key);
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        1000,
+        Some(1),
+        exe,
+        10000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let first = takeover::run(&ctx).unwrap();
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert!(first.migrated);
+
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "r9_migrated_done_launch_stages_no_database_copy",
+            "--nocapture",
+        ])
+        .env("CASHPILOT_R9_DONE_DIR", tmp.path())
+        .env("TMPDIR", tmp.path().join("no-such-temp"))
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        !stderr.contains("could not verify Done generation"),
+        "{stderr}"
+    );
+}
