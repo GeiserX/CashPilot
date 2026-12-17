@@ -903,6 +903,10 @@ fn finish_missing_master_key(
     // Only a confirmed NotFound proves the shared slot is empty. After Unavailable the
     // slot may hold another data folder's key, so the new key goes to this folder's
     // fallback file and the slot is never written.
+    // Known limitation: nothing serialises this check and the write across data folders.
+    // Two new folders of one OS account that mint at the same moment can both see the
+    // slot empty, and the later write replaces the earlier key. Closing it needs an
+    // account-wide lock held from the slot read to the write.
     let slot_confirmed_empty = matches!(kc_err, KeychainError::NotFound);
     if !slot_confirmed_empty
         || backend
