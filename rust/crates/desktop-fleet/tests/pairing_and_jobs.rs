@@ -1049,7 +1049,7 @@ fn join_values() -> BTreeMap<String, String> {
 /// accepts it because the enroller reports the revision it published, which is the
 /// revision pairing.json and config.json carry.
 #[tokio::test]
-async fn f17_settings_enrolment_through_the_desktop_enroller_is_accepted() {
+async fn f06_settings_enrolment_through_the_desktop_enroller_is_accepted() {
     let dir = TempDir::new().unwrap();
     let app = app_with_enroller(dir.path(), |e| Arc::new(e));
     app.save_settings(&join_values())
@@ -1070,7 +1070,7 @@ async fn f17_settings_enrolment_through_the_desktop_enroller_is_accepted() {
 /// The enroller's receipt must name the revision it committed. A receipt for any
 /// other revision is refused, even though a matching pairing for the server is on disk.
 #[tokio::test]
-async fn f17_settings_enrolment_with_a_mismatched_revision_is_refused() {
+async fn f06_settings_enrolment_with_a_mismatched_revision_is_refused() {
     struct WrongReceipt(DesktopPairingEnroller);
     impl PairingEnroller for WrongReceipt {
         fn enrol<'a>(
