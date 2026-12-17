@@ -115,10 +115,11 @@ still holds its copy of the key.
 
 `restore-backup` refuses before changing any files in two cases:
 
-- `CASHPILOT_ENCRYPTION_KEY_FILE` is set, but the path cannot be resolved or the
-  file is missing, empty or invalid (for example, when `/run/secrets/...` is not
-  mounted). Mount the secret file or unset the variable, then run
-  `restore-backup` again.
+- `CASHPILOT_ENCRYPTION_KEY_FILE` points outside `/data` and the file is missing,
+  empty or invalid, or the path cannot be resolved at all (for example, when
+  `/run/secrets/...` is not mounted). Mount the secret file or unset the
+  variable, then run `restore-backup` again. A missing `/data/.fernet_key` is
+  not refused: it comes back from the backup.
 - `CASHPILOT_ENCRYPTION_KEY` holds an invalid value while `/data/.fernet_key` is
   absent and `/data/backups/.key_policy` exists. Fix the variable or unset it,
   then run `restore-backup` again.
