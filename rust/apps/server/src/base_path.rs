@@ -34,7 +34,7 @@ pub(super) fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Route
 // Both mounts own their entire subtree. All other parameters in this baseline
 // occupy one whole segment.
 fn server_paths(metrics: bool) -> Vec<String> {
-    let mut paths = Vec::new();
+    let mut paths = vec!["/api/version".to_owned()];
     #[cfg(feature = "demo")]
     paths.extend(crate::demo::paths().map(str::to_owned));
     for line in include_str!("../../../compat/http/routes.jsonl").lines() {

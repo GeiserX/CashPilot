@@ -19,6 +19,38 @@ pub(super) fn overview(summary: &Value, messages: &Catalog<'_>) -> impl IntoView
             {metric(group("fleet.col.containers", "fleet.row.not_reporting"), "unreachable_containers")}
             {metric(group("fleet.col.containers", "fleet.row.locked_out"), "locked_out_containers")}
         </dl>
+        {identity_block(&summary["fleet_identity"], messages)}
+    }
+}
+
+fn identity_block(fid: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> {
+    let state = fid["state"].as_str();
+    let eid = fid["endpoint_id"].as_str().filter(|s| !s.is_empty());
+    let ui_url = fid["ui_url"].as_str().unwrap_or("http://<ui-host>:8080");
+    match (state, eid) {
+        (Some("off"), _) => {
+            view! { <p class="cpf-muted">{text(messages, "fleet.identity.off")}</p> }.into_any()
+        }
+        (state, Some(eid)) => {
+            // 3.x fleet.html:251-258,293 shows the key label whenever endpoint_id is known,
+            // and shows the CASHPILOT_UI_KEY env block ONLY when the fleet port is running.
+            let env_block = (state == Some("running")).then(|| {
+                let text = format!(
+                    "CASHPILOT_UI_URL={ui_url}\nCASHPILOT_UI_KEY={eid}\nCASHPILOT_WORKER_NAME=server-name\nCASHPILOT_WORKER_URL=http://<box-ip>:8081\nCASHPILOT_WORKER_BIND_ADDR=<box-ip>"
+                );
+                view! { <pre class="cpf-worker-env"><code>{text}</code></pre> }
+            });
+            view! {
+                <section class="cpf-identity">
+                    <dl>
+                        {field(text(messages, "fleet.identity.label"), eid.to_owned())}
+                    </dl>
+                    {env_block}
+                </section>
+            }
+            .into_any()
+        }
+        _ => ().into_any(),
     }
 }
 

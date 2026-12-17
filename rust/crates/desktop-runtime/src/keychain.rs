@@ -357,6 +357,17 @@ fn read_stored_cell(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredCell> {
     })
 }
 
+/// The one rule for "this cell holds stored data", shared by sampling, the
+/// presence check and the full scan: text that is empty after Rust's `trim()` is
+/// not data, and bytes that are not UTF-8 always are.
+fn cell_is_stored(cell: &StoredCell) -> bool {
+    match cell {
+        StoredCell::Null => false,
+        StoredCell::Text(t) => !t.trim().is_empty(),
+        StoredCell::Opaque(_) => true,
+    }
+}
+
 pub fn collect_db_ciphertext_samples(
     db: &Connection,
     limit: usize,
@@ -389,9 +400,10 @@ pub fn collect_db_ciphertext_samples(
         if !col_exists {
             continue;
         }
-        let remaining = limit - samples.len();
+        // No SQL `trim()` or `LIMIT`: SQLite's `trim()` keeps a tab-only cell that
+        // Rust treats as empty, and such a cell must never take the only sample slot.
         let mut stmt = db.prepare(&format!(
-            "SELECT {column} FROM {table} WHERE {column} IS NOT NULL AND trim({column}) != '' LIMIT {remaining}"
+            "SELECT {column} FROM {table} WHERE {column} IS NOT NULL"
         ))?;
         // Read the raw value and propagate every row error: a value that cannot be
         // read as text (for example a BLOB in the non-STRICT column) is still stored
@@ -400,14 +412,15 @@ pub fn collect_db_ciphertext_samples(
         // can never authenticate.
         let rows = stmt.query_map([], read_stored_cell)?;
         for row in rows {
-            let sample = match row? {
-                StoredCell::Null => continue,
-                StoredCell::Text(t) => t,
-                StoredCell::Opaque(len) => format!("bytes:{len}"),
-            };
-            if sample.trim().is_empty() {
+            let cell = row?;
+            if !cell_is_stored(&cell) {
                 continue;
             }
+            let sample = match cell {
+                StoredCell::Text(t) => t,
+                StoredCell::Opaque(len) => format!("bytes:{len}"),
+                StoredCell::Null => continue,
+            };
             samples.push(sample);
             if samples.len() >= limit {
                 break;
@@ -448,19 +461,13 @@ pub fn db_has_ciphertext(db: &Connection) -> Result<bool, rusqlite::Error> {
         if !col_exists {
             continue;
         }
-        let exists: bool = db.query_row(
-            &format!(
-                "SELECT EXISTS(SELECT 1 FROM {table} WHERE {column} IS NOT NULL AND (\
-                    (typeof({column}) = 'text' AND trim({column}) != '') \
-                    OR (typeof({column}) = 'blob' AND length({column}) > 0) \
-                    OR typeof({column}) NOT IN ('text', 'blob', 'null')\
-                ))"
-            ),
-            [],
-            |row| row.get(0),
-        )?;
-        if exists {
-            return Ok(true);
+        let mut stmt = db.prepare(&format!(
+            "SELECT {column} FROM {table} WHERE {column} IS NOT NULL"
+        ))?;
+        for cell in stmt.query_map([], read_stored_cell)? {
+            if cell_is_stored(&cell?) {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
@@ -578,10 +585,10 @@ pub fn scan_ciphertexts_with_key(
                 .map_err(|e| e.to_string())?;
             for row_res in rows {
                 match row_res.map_err(|e| e.to_string())? {
-                    StoredCell::Null => {}
-                    StoredCell::Text(s) if s.trim().is_empty() => {}
+                    cell if !cell_is_stored(&cell) => {}
                     StoredCell::Text(s) if key.decrypt(&s).is_ok() => stats.decryptable += 1,
                     StoredCell::Text(_) | StoredCell::Opaque(_) => stats.undecryptable += 1,
+                    StoredCell::Null => {}
                 }
             }
         }

@@ -20,6 +20,7 @@ demo = [
 ]
 
 [dependencies]
+cashpilot-contracts = { workspace = true }
 cashpilot-dashboard = { path = "../../crates/dashboard", optional = true }
 cashpilot-dashboard-store = { path = "../../crates/dashboard-store", optional = true }
 cashpilot-demo = { path = "../../crates/demo", optional = true }

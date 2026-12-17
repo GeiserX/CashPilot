@@ -1025,9 +1025,11 @@ fn copy_quiescent_snapshot(
     Ok(())
 }
 
-/// Create a new staging directory that only the current user can enter. The name
-/// is random and creation fails on an existing path, so a directory planted in the
-/// shared temp root is never reused.
+/// Create a new staging directory under the temp root. On Unix it is mode 0700, so
+/// only the current user can enter it. On Windows it inherits the ACL of the temp
+/// root, which for the per-user `%TEMP%` (`%LOCALAPPDATA%\Temp`) grants only the
+/// user, SYSTEM and Administrators. The name is random and creation fails on an
+/// existing path, so a directory planted in a shared temp root is never reused.
 fn create_private_staging_dir() -> Result<PathBuf, String> {
     let root = std::env::temp_dir();
     for _ in 0..16 {

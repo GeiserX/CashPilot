@@ -4,7 +4,8 @@ mod demo;
 
 use axum::Router;
 use cashpilot_config::{Env, check};
-use cashpilot_health::{Server, run_disposable};
+use cashpilot_contracts::VersionInfo;
+use cashpilot_health::{Server, run_disposable, version_routes};
 use ipnet::IpNet;
 use std::process::ExitCode;
 
@@ -66,7 +67,12 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
 async fn configure(proxies: Vec<IpNet>, metrics: bool) -> impl FnOnce(Router) -> Router {
     #[cfg(feature = "demo")]
     let demo = demo::routes().await;
+    let version = version_routes(VersionInfo::server(
+        env!("CARGO_PKG_VERSION"),
+        vec!["protocol_v1".into()],
+    ));
     move |routes: Router| {
+        let routes = routes.merge(version);
         #[cfg(feature = "demo")]
         let routes = routes.merge(demo);
         base_path::apply(routes, proxies, metrics)
@@ -87,6 +93,7 @@ async fn default_build_serves_only_health() {
     let app = wrap(health);
     for (path, status) in [
         ("/api/health", StatusCode::SERVICE_UNAVAILABLE),
+        ("/api/version", StatusCode::OK),
         ("/_demo", StatusCode::NOT_FOUND),
         ("/_demo/dashboard.json", StatusCode::NOT_FOUND),
         ("/_demo/api/earnings/summary", StatusCode::NOT_FOUND),
@@ -109,5 +116,12 @@ async fn default_build_serves_only_health() {
         assert_eq!(response.status(), status, "{path}");
         assert!(!response.headers().contains_key(header::CONTENT_LANGUAGE));
         assert!(!response.headers().contains_key(header::VARY));
+        if path == "/api/version" {
+            let body = axum::body::to_bytes(response.into_body(), 1024 * 64)
+                .await
+                .unwrap();
+            let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["features"], serde_json::json!(["protocol_v1"]));
+        }
     }
 }

@@ -43,6 +43,8 @@
   "fleet.flag.docker_lost": "Docker unreachable",
   "fleet.flag.enrolling": "enrolling",
   "fleet.heading": "Fleet",
+  "fleet.identity.label": "This UI's key",
+  "fleet.identity.off": "The fleet port is off (CASHPILOT_FLEET_PORT=off).",
   "fleet.row.locked_out": "locked out",
   "fleet.row.not_reporting": "not reporting",
   "fleet.row.online": "online",

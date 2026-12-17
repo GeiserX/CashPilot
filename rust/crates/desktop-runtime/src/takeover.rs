@@ -227,6 +227,21 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(RewriteResult::Unchanged)
     }
 
+    /// Whether the registration starts the helper with exactly `args`, so it serves this
+    /// data folder. The registration is one per OS account: when it carries another
+    /// folder's arguments, it serves that folder. Test doubles that do not model the
+    /// arguments keep the default.
+    fn registered_args_match(&self, _args: &[String]) -> Result<bool, String> {
+        Ok(true)
+    }
+
+    /// Take the launch authority when no registration is on disk. On macOS launchd can
+    /// keep a legacy job loaded after its plist is gone; that job must be unloaded
+    /// before Step 6 as well. Other systems start nothing without a registration.
+    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Rewrite the helper registration on disk without stopping/restarting the job.
     /// When `force_reload` is true (takeover not yet `done`), Linux still runs
     /// `systemctl --user daemon-reload` even if the unit file is byte-equal (Finding 10).
@@ -408,7 +423,7 @@ pub fn read_takeover_record(app_dir: &Path) -> Option<TakeoverRecord> {
 /// overwritten with `Pending`.
 pub fn read_takeover_record_strict(app_dir: &Path) -> Result<Option<TakeoverRecord>, String> {
     let path = app_dir.join(TAKEOVER_STATE_REL);
-    let raw = match fs::read_to_string(&path) {
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => {
@@ -708,7 +723,7 @@ pub fn invalidate_takeover_marker(app_dir: &Path) -> Result<(), String> {
 
 fn read_existing_client_id(app_dir: &Path) -> Result<Option<String>, String> {
     let path = ClientIdentity::file_path(app_dir);
-    let raw = match fs::read_to_string(&path) {
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("failed to read data/.client_id: {e}")),
@@ -947,9 +962,8 @@ fn check_done_record_generation(
         if generation.db_present != db_exists {
             return DoneGenerationCheck::Changed;
         }
-        if db_exists && let Err(e) = open_db_readonly_without_sidecars(&db_path) {
-            return DoneGenerationCheck::Unknown(format!("cannot open {}: {e}", db_path.display()));
-        }
+        // No snapshot here: a restore or replacement changes `.client_id` or the
+        // database's presence, and an open failure could only have warned.
         return DoneGenerationCheck::Matches;
     }
 
@@ -1053,7 +1067,9 @@ fn verify_registration_when_done_locked(
         if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
             return Ok(lock_timeout_outcome());
         }
-        ctx.clock.sleep(ctx.poll_interval);
+        if sleep_until_next_poll(ctx, wait_started_mono_ms, timeout_ms) {
+            return Ok(lock_timeout_outcome());
+        }
     }
     if !lock_file_still_linked(&lock_file, &lock_path)? {
         let _ = lock_file.unlock();
@@ -1100,6 +1116,27 @@ fn lock_timeout_outcome() -> TakeoverOutcome {
     }
 }
 
+/// Whether the registration serves another data folder. The OS keeps one
+/// registration per account, so a folder only rewrites the one that serves it. The
+/// arguments decide, not the executable: Go 2.x only ever registers `[exe, --daemon]`,
+/// so a binding that names another folder with `--data-dir` belongs to another 3.x
+/// install wherever its binary lives. A completed folder (`done_path`) leaves any other
+/// arguments alone. A takeover may still take the 2.x form (C1B step 8).
+fn registration_serves_another_folder(
+    ctx: &TakeoverContext<'_>,
+    reg_exe: Option<&str>,
+    done_path: bool,
+) -> Result<bool, String> {
+    if reg_exe.is_none()
+        || ctx
+            .registrar
+            .registered_args_match(&helper_args(ctx.custom_data_dir))?
+    {
+        return Ok(false);
+    }
+    Ok(done_path || !ctx.registrar.registered_args_match(&helper_args(None))?)
+}
+
 fn verify_registration_when_done(
     ctx: &TakeoverContext<'_>,
     prev: &TakeoverRecord,
@@ -1111,6 +1148,11 @@ fn verify_registration_when_done(
     let reg_status = match reg_exe {
         None => RegistrationStatus::Unchanged,
         Some(existing_exe) if !same_path(&existing_exe, ctx.own_exe, ctx.os) => {
+            RegistrationStatus::Unchanged
+        }
+        Some(existing_exe)
+            if registration_serves_another_folder(ctx, Some(&existing_exe), true)? =>
+        {
             RegistrationStatus::Unchanged
         }
         Some(_) => {
@@ -1343,6 +1385,31 @@ fn record_is_fresh_for_waiter(
     }
 }
 
+/// Sleep one poll interval before the next lock attempt. A window caps the sleep at
+/// its remaining budget and returns `true` once the deadline has passed, so it never
+/// acts on a poll taken after its deadline (Go `filelock.Wait` selects on the
+/// deadline before it tries again). A daemon waits without a deadline.
+fn sleep_until_next_poll(
+    ctx: &TakeoverContext<'_>,
+    wait_started_mono_ms: u64,
+    timeout_ms: u64,
+) -> bool {
+    if ctx.role != CallerRole::Window {
+        ctx.clock.sleep(ctx.poll_interval);
+        return false;
+    }
+    let elapsed = ctx
+        .clock
+        .monotonic_ms()
+        .saturating_sub(wait_started_mono_ms);
+    let remaining = Duration::from_millis(timeout_ms.saturating_sub(elapsed));
+    ctx.clock.sleep(ctx.poll_interval.min(remaining));
+    ctx.clock
+        .monotonic_ms()
+        .saturating_sub(wait_started_mono_ms)
+        >= timeout_ms
+}
+
 /// Classify one non-blocking lock attempt in `wait_for_lock_holder`:
 /// - `Ok(())` -> `Ok(true)` (acquired)
 /// - `Err(TryLockError::WouldBlock)` -> `Ok(false)` (contention; keep waiting)
@@ -1419,7 +1486,9 @@ fn wait_for_lock_holder(
         if ctx.role == CallerRole::Window && elapsed >= timeout_ms {
             return Ok(lock_timeout_outcome());
         }
-        ctx.clock.sleep(ctx.poll_interval);
+        if sleep_until_next_poll(ctx, wait_started_mono_ms, timeout_ms) {
+            return Ok(lock_timeout_outcome());
+        }
     }
 }
 
@@ -1546,11 +1615,19 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
 
     // Step 5b: Prepare and validate the registration rewrite BEFORE stopping any old helper
     // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
-    let has_registration = match (
+    // A registration that serves another folder belongs to another install: it is neither
+    // ours to rewrite nor "no registration", so Step 5c must not fence its job either.
+    let (has_registration, serves_another_folder) = match (
         ctx.registrar.registered_exe(),
         read_helper_record_strict(ctx.app_dir),
     ) {
-        (Ok(reg), Ok(rec)) => reg.is_some() || rec.is_some(),
+        (Ok(reg), Ok(rec)) => {
+            match registration_serves_another_folder(ctx, reg.as_deref(), false) {
+                Ok(true) => (false, true),
+                Ok(false) => (reg.is_some() || rec.is_some(), false),
+                Err(e) => return refuse(ctx, "old_helper_alive", e, Vec::new()),
+            }
+        }
         (Err(e), _) | (_, Err(e)) => {
             return refuse(ctx, "old_helper_alive", e, Vec::new());
         }
@@ -1562,11 +1639,21 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         }
     }
 
+    // Step 5b': run the pre-stop scan now, before Step 5c changes the registration, so
+    // an open legacy window refuses with the old install untouched. Step 6 scans again.
+    if let Err((reason, detail, pids)) = scan_old_helpers(ctx) {
+        return refuse(ctx, &reason, detail, pids);
+    }
+
     // Step 5c: Fence the OS supervisor. From here on a supervisor start (KeepAlive,
     // Restart=always, RestartOnFailure) runs our executable, which waits for this lock,
     // or nothing at all on macOS until Step 8 loads the rewritten plist. A failure here
-    // refuses with nothing stopped and nothing migrated.
-    let fenced = if has_registration {
+    // refuses with nothing stopped and nothing migrated. The launch authority of a
+    // registration that serves another folder is another install's live helper: leave it
+    // alone (on macOS the unregistered fence would `launchctl bootout` it).
+    let fenced = if serves_another_folder {
+        RewriteResult::Unchanged
+    } else if has_registration {
         if let Err(err) = record_fenced_from(ctx) {
             return refuse(ctx, "old_helper_alive", err, Vec::new());
         }
@@ -1585,6 +1672,19 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             }
         }
     } else {
+        if let Err(err) = ctx
+            .registrar
+            .fence_unregistered_launch_authority(ctx.own_exe)
+        {
+            return refuse(
+                ctx,
+                "registration_failed",
+                format!(
+                    "could not take the background helper launch authority from the old version before stopping it: {err}"
+                ),
+                Vec::new(),
+            );
+        }
         RewriteResult::Unchanged
     };
 
@@ -1782,9 +1882,12 @@ fn collect_target_exes(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String>
     if !ctx.own_exe.trim().is_empty() {
         targets.push(ctx.own_exe.to_owned());
     }
+    // A registration that serves another folder starts another install's helper, never
+    // this folder's old one, so its executable is not a stop target.
     if let Some(reg_exe) = ctx.registrar.registered_exe()?
         && !reg_exe.trim().is_empty()
         && !matches_any_target(&reg_exe, &targets, ctx.os)
+        && !registration_serves_another_folder(ctx, Some(&reg_exe), false)?
     {
         targets.push(reg_exe);
     }
@@ -1866,9 +1969,13 @@ fn role_refusal_detail(ctx: &TakeoverContext<'_>, id: &ProcIdentity, pid: u32) -
     }
 }
 
-fn step_stop_old_helpers(
+/// The pre-stop scan: refuse when any unrecorded Window, Unknown, Other, deleted-exe
+/// or unreadable candidate process is alive, and return the daemon candidates. It
+/// signals nothing, so takeover also runs it before Step 5c changes the registration.
+#[allow(clippy::type_complexity)]
+fn scan_old_helpers(
     ctx: &TakeoverContext<'_>,
-) -> Result<Vec<u32>, (String, String, Vec<u32>)> {
+) -> Result<Vec<(u32, ProcIdentity)>, (String, String, Vec<u32>)> {
     let targets =
         collect_target_exes(ctx).map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
     let recorded = read_recorded_3x(ctx.app_dir)
@@ -1879,7 +1986,7 @@ fn step_stop_old_helpers(
         .list_pids()
         .map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
 
-    let mut stopped_pids = Vec::new();
+    let stopped_pids = Vec::new();
     let mut daemon_candidates: Vec<(u32, ProcIdentity)> = Vec::new();
 
     // M2: Pre-stop scan. If ANY unrecorded Window, Unknown, Other, deleted-exe, or
@@ -1957,6 +2064,17 @@ fn step_stop_old_helpers(
             }
         }
     }
+
+    Ok(daemon_candidates)
+}
+
+fn step_stop_old_helpers(
+    ctx: &TakeoverContext<'_>,
+) -> Result<Vec<u32>, (String, String, Vec<u32>)> {
+    let daemon_candidates = scan_old_helpers(ctx)?;
+    let targets =
+        collect_target_exes(ctx).map_err(|e| ("old_helper_alive".to_owned(), e, Vec::new()))?;
+    let mut stopped_pids = Vec::new();
 
     for (pid, id) in daemon_candidates {
         // Re-read exe path, start time, role, and 3x-processes.json immediately before signalling.
@@ -2203,8 +2321,9 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<usize, String> {
 }
 
 fn step_rewrite_registration(ctx: &TakeoverContext<'_>) -> Result<RegistrationStatus, String> {
-    let has_registration = ctx.registrar.registered_exe()?.is_some()
-        || read_helper_record_strict(ctx.app_dir)?.is_some();
+    let reg_exe = ctx.registrar.registered_exe()?;
+    let has_registration = !registration_serves_another_folder(ctx, reg_exe.as_deref(), false)?
+        && (reg_exe.is_some() || read_helper_record_strict(ctx.app_dir)?.is_some());
 
     // Finding 10: takeover is not yet `done`, so pass `force_reload = true` so Linux
     // still runs `systemctl --user daemon-reload` even if the unit file is byte-equal.
@@ -2334,6 +2453,75 @@ pub fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
     Some(xml_unescape(rest[..end].trim()))
 }
 
+/// Every `<string>` of `<key>ProgramArguments</key>`, XML-unescaped: the executable,
+/// then its arguments.
+pub fn extract_plist_program_args(plist: &str) -> Option<Vec<String>> {
+    let idx = plist.find("<key>ProgramArguments</key>")?;
+    let after = &plist[idx..];
+    let open = after.find("<array>")? + "<array>".len();
+    let close = open + after[open..].find("</array>")?;
+    let mut body = &after[open..close];
+    let mut out = Vec::new();
+    while let Some(start) = body.find("<string>") {
+        let rest = &body[start + "<string>".len()..];
+        let end = rest.find("</string>")?;
+        out.push(xml_unescape(rest[..end].trim()));
+        body = &rest[end + "</string>".len()..];
+    }
+    Some(out)
+}
+
+/// The executable and arguments of a systemd `ExecStart=` line, decoded the way
+/// `render_systemd_user_unit` encodes them: quoted tokens with C escapes, `%%` in
+/// every token and `$$` in the arguments.
+pub fn extract_systemd_exec_start_args(unit: &str) -> Option<Vec<String>> {
+    let line = unit
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("ExecStart="))?;
+    let mut tokens = Vec::new();
+    let mut chars = line.trim().chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+        let Some(&first) = chars.peek() else {
+            break;
+        };
+        let mut token = String::new();
+        if first == '"' {
+            chars.next();
+            loop {
+                match chars.next()? {
+                    '\\' => token.push(match chars.next()? {
+                        'n' => '\n',
+                        'r' => '\r',
+                        't' => '\t',
+                        other => other,
+                    }),
+                    '"' => break,
+                    ch => token.push(ch),
+                }
+            }
+        } else {
+            while let Some(&ch) = chars.peek() {
+                if ch.is_whitespace() {
+                    break;
+                }
+                token.push(ch);
+                chars.next();
+            }
+        }
+        tokens.push(token);
+    }
+    let mut tokens = tokens.into_iter();
+    let exe = tokens.next()?.replace("%%", "%");
+    Some(
+        std::iter::once(exe)
+            .chain(tokens.map(|t| t.replace("%%", "%").replace("$$", "$")))
+            .collect(),
+    )
+}
+
 /// Extract and unescape the executable path from a systemd `ExecStart=` line (Finding 15).
 ///
 /// systemd expands `%` specifiers in the executable path but not environment
@@ -2452,9 +2640,11 @@ pub fn windows_task_xml_matches(xml: &str, exec_path: &str, args: &[String]) -> 
     let Some(existing_cmd) = parse_windows_task_command(xml) else {
         return false;
     };
-    if !same_path(&existing_cmd, exec_path, TargetOs::Windows) {
-        return false;
-    }
+    same_path(&existing_cmd, exec_path, TargetOs::Windows) && windows_task_args_match(xml, args)
+}
+
+/// Compare the parsed `<Arguments>` of Windows Task Scheduler XML with `args`.
+pub fn windows_task_args_match(xml: &str, args: &[String]) -> bool {
     let existing_args = extract_xml_tag(xml, "Arguments").unwrap_or_default();
     let expected_args = args
         .iter()
@@ -2563,6 +2753,62 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("user")
                 .join(LINUX_UNIT_NAME);
             linux_registered_exe_from_path(&unit)
+        }
+    }
+
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading LaunchAgent plist".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            let raw = fs::read_to_string(&plist)
+                .map_err(|e| format!("cannot read LaunchAgent plist {}: {e}", plist.display()))?;
+            let registered = extract_plist_program_args(&raw).ok_or_else(|| {
+                format!(
+                    "LaunchAgent plist {} has no ProgramArguments",
+                    plist.display()
+                )
+            })?;
+            Ok(registered.get(1..) == Some(args))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Ok(query_windows_task_xml()?.is_some_and(|xml| windows_task_args_match(&xml, args)))
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
+            let unit = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            let raw = fs::read_to_string(&unit)
+                .map_err(|e| format!("cannot read systemd user unit {}: {e}", unit.display()))?;
+            let registered = extract_systemd_exec_start_args(&raw).ok_or_else(|| {
+                format!(
+                    "systemd user unit {} has no parseable ExecStart",
+                    unit.display()
+                )
+            })?;
+            Ok(registered.get(1..) == Some(args))
+        }
+    }
+
+    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            unload_foreign_launch_agent(exec_path, LAUNCHCTL_TIMEOUT).map(|_| ())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = exec_path;
+            Ok(())
         }
     }
 
