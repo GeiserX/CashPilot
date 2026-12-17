@@ -12,9 +12,31 @@
 
 use std::path::Path;
 
-/// Split one shell line into unquoted tokens, resolving single and double quotes
-/// (including inline quotes like `--package="cashpilot-desktop"` or `-p "cashpilot-desktop"`).
-fn shell_tokens(line: &str) -> Vec<String> {
+/// Join shell line continuations (`\` at end of line) into logical lines.
+fn logical_lines(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for raw_line in text.lines() {
+        let line = raw_line.trim_end_matches('\r');
+        if let Some(prefix) = line.strip_suffix('\\') {
+            cur.push_str(prefix);
+            cur.push(' ');
+        } else {
+            cur.push_str(line);
+            out.push(std::mem::take(&mut cur));
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// Split one logical shell line into command segments separated by unquoted `&&`, `||`,
+/// `;`, or `|`, resolving single and double quotes (including inline quotes like
+/// `--package="cashpilot-desktop"` or `-p "cashpilot-desktop"`).
+fn shell_commands(line: &str) -> Vec<Vec<String>> {
+    let mut commands = Vec::new();
     let mut tokens = Vec::new();
     let mut cur = String::new();
     let mut in_token = false;
@@ -44,6 +66,27 @@ fn shell_tokens(line: &str) -> Vec<String> {
                     in_token = true;
                 }
             }
+            ';' | '|' | '&' => {
+                let is_sep =
+                    c == ';' || c == '|' || (c == '&' && chars.peek().copied() == Some('&'));
+                if is_sep {
+                    if (c == '&' && chars.peek().copied() == Some('&'))
+                        || (c == '|' && chars.peek().copied() == Some('|'))
+                    {
+                        chars.next();
+                    }
+                    if in_token {
+                        tokens.push(std::mem::take(&mut cur));
+                        in_token = false;
+                    }
+                    if !tokens.is_empty() {
+                        commands.push(std::mem::take(&mut tokens));
+                    }
+                } else {
+                    cur.push(c);
+                    in_token = true;
+                }
+            }
             c if c.is_whitespace() => {
                 if in_token {
                     tokens.push(std::mem::take(&mut cur));
@@ -59,86 +102,142 @@ fn shell_tokens(line: &str) -> Vec<String> {
     if in_token {
         tokens.push(cur);
     }
-    tokens
+    if !tokens.is_empty() {
+        commands.push(tokens);
+    }
+    commands
+}
+
+fn flag_value_at<'a>(tokens: &'a [String], i: usize, flag: &str) -> Option<&'a str> {
+    let tok = &tokens[i];
+    if tok == flag {
+        return tokens.get(i + 1).map(String::as_str);
+    }
+    if let Some(rest) = tok.strip_prefix(flag) {
+        if let Some(eq_val) = rest.strip_prefix('=') {
+            return Some(eq_val);
+        }
+        // Short flag with attached value, e.g. `-pcashpilot-desktop` or `-pcashpilot-server`.
+        if flag.starts_with('-') && !flag.starts_with("--") && flag.len() == 2 && !rest.is_empty() {
+            return Some(rest);
+        }
+    }
+    None
 }
 
 fn line_has_flag_value(tokens: &[String], flags: &[&str], value: &str) -> bool {
-    for (i, tok) in tokens.iter().enumerate() {
+    for i in 0..tokens.len() {
         for flag in flags {
-            if tok == flag && tokens.get(i + 1).is_some_and(|v| v == value) {
+            if flag_value_at(tokens, i, flag) == Some(value) {
                 return true;
             }
-            if let Some(rest) = tok.strip_prefix(flag)
-                && let Some(eq_val) = rest.strip_prefix('=')
-                && eq_val == value
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-/// Whether a shell-tokenized line invokes `cargo [+toolchain] (build|b|zigbuild)`
-/// or `cross (build|b)`.
-fn line_is_cargo_build(tokens: &[String]) -> bool {
-    for (i, tok) in tokens.iter().enumerate() {
-        if tok == "cargo" {
-            let sub_idx = if tokens.get(i + 1).is_some_and(|t| t.starts_with('+')) {
-                i + 2
-            } else {
-                i + 1
-            };
-            if tokens
-                .get(sub_idx)
-                .is_some_and(|sub| matches!(sub.as_str(), "build" | "b" | "zigbuild"))
-            {
-                return true;
-            }
-        } else if tok == "cross"
-            && tokens
-                .get(i + 1)
-                .is_some_and(|sub| matches!(sub.as_str(), "build" | "b"))
-        {
-            return true;
         }
     }
     false
 }
 
 fn line_has_any_flag(tokens: &[String], flags: &[&str]) -> bool {
-    tokens.iter().any(|tok| {
-        flags.iter().any(|flag| {
-            tok == flag
-                || tok
-                    .strip_prefix(flag)
-                    .is_some_and(|rest| rest.starts_with('='))
-        })
-    })
+    for i in 0..tokens.len() {
+        let tok = &tokens[i];
+        for flag in flags {
+            if tok == flag || flag_value_at(tokens, i, flag).is_some() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Extract the cargo/cross subcommand after skipping optional `+toolchain`, global flags
+/// (such as `--locked`, `--offline`, `--frozen`, `--config <k=v>`, `-C <dir>`, `-Z <flag>`,
+/// `--color <when>`), and the `auditable` wrapper.
+fn cargo_subcommand(tokens: &[String]) -> Option<(&str, usize)> {
+    for (i, tok) in tokens.iter().enumerate() {
+        if tok == "cargo" {
+            let mut idx = i + 1;
+            if tokens.get(idx).is_some_and(|t| t.starts_with('+')) {
+                idx += 1;
+            }
+            while let Some(t) = tokens.get(idx) {
+                if !t.starts_with('-') {
+                    break;
+                }
+                if matches!(t.as_str(), "--config" | "--color" | "-C" | "-Z") {
+                    idx += 2;
+                } else {
+                    idx += 1;
+                }
+            }
+            if tokens.get(idx).is_some_and(|t| t == "auditable") {
+                idx += 1;
+                while let Some(t) = tokens.get(idx) {
+                    if !t.starts_with('-') {
+                        break;
+                    }
+                    idx += 1;
+                }
+            }
+            return tokens.get(idx).map(|s| (s.as_str(), idx));
+        } else if tok == "cross" {
+            let mut idx = i + 1;
+            if tokens.get(idx).is_some_and(|t| t.starts_with('+')) {
+                idx += 1;
+            }
+            while let Some(t) = tokens.get(idx) {
+                if !t.starts_with('-') {
+                    break;
+                }
+                idx += 1;
+            }
+            return tokens.get(idx).map(|s| (s.as_str(), idx));
+        }
+    }
+    None
 }
 
 /// Whether a workflow builds this crate. The package must match as a whole name after
-/// shell quoting is resolved, so `-p cashpilot-desktop-runtime` does not count while
-/// `-p "cashpilot-desktop"` and `-p cashpilot-desktop` both do. A `cargo build` / `cargo b`
-/// (with optional `+toolchain`) that does not restrict packages with `-p`/`--package`/`--bin`
+/// shell quoting and line continuations are resolved, so `-p cashpilot-desktop-runtime`
+/// does not count while `-p "cashpilot-desktop"`, `-pcashpilot-desktop`, and
+/// `-p cashpilot-desktop` all do. A `cargo [+toolchain] [global flags] [auditable] (build|b|zigbuild)`
+/// or `cross (build|b)` that does not restrict packages with `-p`/`--package`/`--bin`
 /// also builds the default workspace members, which include `cashpilot-desktop`, unless
-/// `--exclude cashpilot-desktop` is passed.
+/// `--exclude cashpilot-desktop` is passed. `cargo install` targeting `apps/desktop` or
+/// `cashpilot-desktop` also counts.
 fn builds_desktop(text: &str) -> bool {
-    let mut any_line_builds = false;
-    for line in text.lines() {
-        let tokens = shell_tokens(line);
-        let names_pkg = line_has_flag_value(&tokens, &["-p", "--package"], "cashpilot-desktop");
-        let names_bin = line_has_flag_value(&tokens, &["--bin"], "cashpilot-desktop");
-        let builds = line_is_cargo_build(&tokens);
-        let all = tokens.iter().any(|w| w == "--workspace" || w == "--all");
-        let has_pkg_or_bin = line_has_any_flag(&tokens, &["-p", "--package", "--bin"]);
-        let excludes = line_has_flag_value(&tokens, &["--exclude"], "cashpilot-desktop");
-        if names_pkg || names_bin || (builds && !excludes && (all || !has_pkg_or_bin)) {
-            any_line_builds = true;
-            break;
+    for line in logical_lines(text) {
+        for tokens in shell_commands(&line) {
+            let names_pkg = line_has_flag_value(&tokens, &["-p", "--package"], "cashpilot-desktop");
+            let names_bin = line_has_flag_value(&tokens, &["--bin"], "cashpilot-desktop");
+            if names_pkg || names_bin {
+                return true;
+            }
+            if let Some((sub, sub_idx)) = cargo_subcommand(&tokens) {
+                let tail = &tokens[sub_idx + 1..];
+                if matches!(sub, "build" | "b" | "zigbuild") {
+                    let all = tail.iter().any(|w| w == "--workspace" || w == "--all");
+                    let has_pkg_or_bin = line_has_any_flag(tail, &["-p", "--package", "--bin"]);
+                    let excludes = line_has_flag_value(tail, &["--exclude"], "cashpilot-desktop");
+                    if !excludes && (all || !has_pkg_or_bin) {
+                        return true;
+                    }
+                } else if sub == "install" {
+                    let installs_desktop_path = (0..tail.len()).any(|i| {
+                        flag_value_at(tail, i, "--path").is_some_and(|p| {
+                            let clean = p.trim_end_matches('/');
+                            clean == "apps/desktop"
+                                || clean.ends_with("/apps/desktop")
+                                || clean == "."
+                        })
+                    });
+                    let installs_desktop_pkg = tail.iter().any(|t| t == "cashpilot-desktop");
+                    if installs_desktop_path || installs_desktop_pkg {
+                        return true;
+                    }
+                }
+            }
         }
     }
-    any_line_builds || text.contains("apps/desktop/")
+    text.contains("apps/desktop/")
 }
 
 #[test]
@@ -146,6 +245,7 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
     for built in [
         "cargo build --release -p cashpilot-desktop\n",
         "cargo build --release -p cashpilot-desktop",
+        "cargo build --release -pcashpilot-desktop",
         "cargo build --release --features gui -p \"cashpilot-desktop\"",
         "cargo build --release -p 'cashpilot-desktop'",
         "cargo build --package cashpilot-desktop\n",
@@ -158,6 +258,13 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
         "cargo build --all --release",
         "cargo build --workspace --exclude cashpilot-desktop-runtime --release",
         "cargo build --release --locked",
+        "cargo --locked build --release",
+        "cargo --config net.git-fetch-with-cli=true build --release",
+        "cargo +1.100.1 --locked build --release",
+        "cargo auditable build --release",
+        "cargo install --path apps/desktop --locked",
+        "cargo install --path=rust/apps/desktop --locked",
+        "cd rust&&cargo build --release",
         "cargo +1.100.1 build --workspace --release",
         "cargo +1.100.1 build --release",
         "cargo b --workspace --release",
@@ -171,8 +278,11 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
         "cargo test -p \"cashpilot-desktop-runtime\"\n",
         "cargo test --package cashpilot-desktop-core --release",
         "cargo build --release -p cashpilot-server",
+        "cargo build --release -pcashpilot-server",
+        "cargo build --release \\\n  -p cashpilot-server",
         "cargo build --release --bin cashpilot-server",
         "cargo +1.100.1 b --release -p cashpilot-server",
+        "cargo install --path apps/server --locked",
         "cargo build --workspace --exclude cashpilot-desktop --release",
         "cargo build --workspace --exclude \"cashpilot-desktop\" --release",
         "cargo build --workspace --exclude=cashpilot-desktop",
