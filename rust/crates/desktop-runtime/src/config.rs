@@ -358,12 +358,27 @@ pub fn read_pairing(
             if parsed.revision == pairing.revision {
                 Some(parsed)
             } else {
-                None
+                // The shared keychain entry holds another generation (an older one, or
+                // another data folder's). The publisher may have committed this
+                // revision to this folder's fallback file while the keychain was down,
+                // so the credential is the one whose revision matches, in either store.
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)
             }
         }
         None => None,
     };
     Ok(Some((pairing, cred)))
+}
+
+/// This folder's fallback pairing credential, when it reads and carries `revision`.
+fn matching_fallback_credential(
+    app_dir: &Path,
+    fallback: &str,
+    revision: &str,
+) -> Option<PairingCredential> {
+    let raw = cashpilot_config::secrets::read_key_file(&app_dir.join(fallback)).ok()?;
+    let parsed: PairingCredential = serde_json::from_str(raw.trim()).ok()?;
+    (parsed.revision == revision).then_some(parsed)
 }
 
 /// Detect whether `app_dir` looks like a Desktop 1.x install (D5, matrix row 27).

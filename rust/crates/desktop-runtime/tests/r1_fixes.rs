@@ -6670,3 +6670,30 @@ fn r8_skipped_erase_names_the_keychain_only_when_it_was_asked_for() {
         assert!(a.join("config.json").exists());
     }
 }
+
+/// The shared pairing slot can hold another folder's revision while this folder's
+/// publication went to its fallback file; the reader takes the matching one.
+#[test]
+fn r8_pairing_reader_takes_the_fallback_credential_whose_revision_matches() {
+    use cashpilot_desktop_runtime::config::read_pairing;
+    use cashpilot_desktop_runtime::keychain::{ACCOUNT_PAIRING, FALLBACK_PAIRING};
+    let tmp = TempDir::new().unwrap();
+    fs::write(
+        tmp.path().join("pairing.json"),
+        r#"{"revision":"rev-mine"}"#,
+    )
+    .unwrap();
+    let kc = MemKeychain::with_entry(
+        KEYRING_SERVICE,
+        ACCOUNT_PAIRING,
+        r#"{"revision":"rev-other","worker":"w-other"}"#,
+    );
+    let fallback = tmp.path().join(FALLBACK_PAIRING);
+    fs::write(&fallback, r#"{"revision":"rev-mine","worker":"w-mine"}"#).unwrap();
+    let (_, cred) = read_pairing(tmp.path(), &kc).unwrap().unwrap();
+    assert_eq!(cred.expect("matching fallback").worker, "w-mine");
+
+    fs::write(&fallback, r#"{"revision":"rev-third","worker":"w-third"}"#).unwrap();
+    let (_, cred) = read_pairing(tmp.path(), &kc).unwrap().unwrap();
+    assert!(cred.is_none(), "no store holds this folder's revision");
+}
