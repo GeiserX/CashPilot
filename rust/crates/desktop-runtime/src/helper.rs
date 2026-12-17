@@ -81,7 +81,7 @@ pub fn read_helper_record(app_dir: &Path) -> Option<HelperRecord> {
 /// is absent (`ErrorKind::NotFound`), and propagates I/O or JSON parse errors.
 pub fn read_helper_record_strict(app_dir: &Path) -> Result<Option<HelperRecord>, String> {
     let path = app_dir.join(HELPER_RECORD_FILE);
-    let raw = match fs::read_to_string(&path) {
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("failed to read {HELPER_RECORD_FILE}: {e}")),

@@ -6915,3 +6915,36 @@ fn r9_explicit_data_dir_follows_the_target_os_path_rules() {
             .unwrap();
     assert_eq!(win, PathBuf::from(r"D:\cp-data"));
 }
+
+/// config.rs:541/337 and helper.rs:84: a FIFO in place of `config.json`,
+/// `pairing.json` or `helper-version` fails at once instead of waiting for a writer.
+#[cfg(unix)]
+#[test]
+fn r9_fifo_in_place_of_desktop_json_fails_without_blocking() {
+    use cashpilot_desktop_runtime::config::{load_config, read_pairing};
+    use cashpilot_desktop_runtime::helper::read_helper_record_strict;
+    for name in ["config.json", "pairing.json", "helper-version"] {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().to_path_buf();
+        let st = std::process::Command::new("mkfifo")
+            .arg(dir.join(name))
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let n = name.to_owned();
+        std::thread::spawn(move || {
+            let failed = match n.as_str() {
+                "config.json" => load_config(&dir).is_err(),
+                "pairing.json" => read_pairing(&dir, &MemKeychain::default()).is_err(),
+                _ => read_helper_record_strict(&dir).is_err(),
+            };
+            let _ = tx.send(failed);
+        });
+        let failed = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap_or_else(|_| panic!("{name}: the read waited for a FIFO writer"));
+        assert!(failed, "{name}: a FIFO must be refused");
+        drop(tmp);
+    }
+}

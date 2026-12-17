@@ -334,7 +334,7 @@ pub fn read_pairing(
     backend: &dyn KeychainBackend,
 ) -> Result<Option<(Pairing, Option<PairingCredential>)>, String> {
     let path = app_dir.join(PAIRING_FILE);
-    let raw = match fs::read_to_string(&path) {
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("failed to read pairing.json: {e}")),
@@ -538,7 +538,7 @@ fn parse_bool_uniform(raw: &str) -> Option<bool> {
 /// Load `config.json` from `app_dir`, returning defaults if the file does not exist yet.
 pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
     let path = app_dir.join(CONFIG_FILE);
-    let raw = match fs::read_to_string(&path) {
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Ok((DesktopConfig::default(), false));

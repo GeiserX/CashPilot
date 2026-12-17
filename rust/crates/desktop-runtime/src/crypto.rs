@@ -292,7 +292,7 @@ impl fmt::Debug for NativeRegistryEntry {
 
 /// Read a file as text, refusing anything but a regular file. On Unix the open does
 /// not wait for a writer, so a FIFO planted in its place fails at once.
-fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
+pub fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
     use std::io::Read;
     let mut opts = fs::OpenOptions::new();
     opts.read(true);
