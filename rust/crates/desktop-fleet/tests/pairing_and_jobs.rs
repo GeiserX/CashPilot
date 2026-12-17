@@ -3,13 +3,14 @@ use cashpilot_desktop_app::{
     SaveSettingsOutcome, UpstreamProvider,
 };
 use cashpilot_desktop_fleet::{
-    COMMAND_FEATURE, DEVICE_LINK_FIRST_RETRY, DEVICE_LINK_GIVE_UP, DEVICE_LINK_MAX_RETRY,
-    DesktopPairingEnroller, DesktopUpstreamManager, DeviceLinkRegistrar, DeviceLinkSpec,
-    FakeUpstreamTransport, HeartbeatPayload, HeartbeatResponse, MAX_HEARTBEAT_FOLLOW_UPS,
-    MODE_FOLLOWER, MODE_LEAD, MinerDevice, MinerProbe, MinerReader, MinerSnapshot, MinerTarget,
-    MinerTargetErrorKind, PairingStore, PairingStoreError, ProxiedCopyInfo, RegisterOutcome,
-    TransportError, UpstreamHealthSnapshot, acquire_heartbeat_turn, apply_live_units,
-    gave_up_notifications, get_mode_state, join_cashpilot, new_pending_device_link,
+    COMMAND_FEATURE, DEVICE_LINK_CALL_TIMEOUT, DEVICE_LINK_FIRST_RETRY, DEVICE_LINK_GIVE_UP,
+    DEVICE_LINK_MAX_RETRY, DEVICE_LINK_TICK, DesktopPairingEnroller, DesktopUpstreamManager,
+    DeviceLinkPassFn, DeviceLinkRegistrar, DeviceLinkRetry, DeviceLinkSpec, FakeUpstreamTransport,
+    HeartbeatPayload, HeartbeatResponse, MAX_HEARTBEAT_FOLLOW_UPS, MODE_FOLLOWER, MODE_LEAD,
+    MinerDevice, MinerProbe, MinerReader, MinerSnapshot, MinerTarget, MinerTargetErrorKind,
+    PairingStore, PairingStoreError, ProxiedCopyInfo, RegisterOutcome, TransportError,
+    UpstreamHealthSnapshot, acquire_heartbeat_turn, apply_live_units, gave_up_notifications,
+    get_mode_state, join_cashpilot, list_pending_device_links, new_pending_device_link,
     next_retry_wait, parse_join, parse_target_list, retry_device_links_once, short_container_id,
     start_as_lead, switch_to_lead, upsert_pending_device_link,
 };
@@ -454,6 +455,7 @@ async fn f28_device_link_retry_backoff_and_give_up() {
         BTreeMap::from([("EARNAPP_UUID".to_owned(), "dev-1".to_owned())]),
     );
 
+    let conn = std::sync::Mutex::new(conn);
     let reg = FakeRegistrar {
         outcome: std::sync::Mutex::new(RegisterOutcome::RetryLater),
     };
@@ -482,7 +484,7 @@ async fn f28_device_link_retry_backoff_and_give_up() {
     )
     .await
     .unwrap();
-    let notes = gave_up_notifications(&conn, &specs, &creds, &reg).unwrap();
+    let notes = gave_up_notifications(&conn.lock().unwrap(), &specs, &creds, &reg).unwrap();
     assert_eq!(notes.len(), 1);
     assert!(notes[0].message.contains("https://earnapp.com/r/dev-1"));
 }
@@ -737,4 +739,259 @@ async fn mf_firewall_removal_publish_goes_through_pairing_store() {
         );
     }
     assert!(!dir.path().join(".upstream_worker_key").exists());
+}
+
+/// A pass that records the paused clock's offset from `t0` each time it runs.
+fn recording_pass(
+    t0: tokio::time::Instant,
+    runs: Arc<std::sync::Mutex<Vec<Duration>>>,
+    first_run_takes: Duration,
+) -> Arc<DeviceLinkPassFn> {
+    Arc::new(move |_now, _cancel| {
+        let runs = Arc::clone(&runs);
+        Box::pin(async move {
+            let first = {
+                let mut runs = runs.lock().unwrap();
+                runs.push(t0.elapsed());
+                runs.len() == 1
+            };
+            if first {
+                tokio::time::sleep(first_run_takes).await;
+            }
+        })
+    })
+}
+
+/// F28: the retry loop runs a pass at once and then every 3 minutes (Go
+/// `startDeviceLinkRetry`, app_device_links.go:149-170, `deviceLinkTick`), and nothing
+/// runs after `stop`.
+#[tokio::test(start_paused = true)]
+async fn f28_retry_loop_runs_at_once_then_on_every_tick() {
+    assert_eq!(DEVICE_LINK_TICK, Duration::from_secs(3 * 60));
+    let t0 = tokio::time::Instant::now();
+    let runs = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let parent = CancellationToken::new();
+    let retry = DeviceLinkRetry::start(
+        &parent,
+        DEVICE_LINK_TICK,
+        recording_pass(t0, Arc::clone(&runs), Duration::ZERO),
+    );
+    tokio::time::sleep(DEVICE_LINK_TICK * 3 + Duration::from_secs(1)).await;
+    let minute = Duration::from_secs(60);
+    assert_eq!(
+        *runs.lock().unwrap(),
+        vec![Duration::ZERO, minute * 3, minute * 6, minute * 9]
+    );
+    retry.stop().await;
+    tokio::time::sleep(DEVICE_LINK_TICK * 5).await;
+    assert_eq!(runs.lock().unwrap().len(), 4, "a pass ran after stop");
+}
+
+/// F28: a pass longer than a tick is followed by one pass at once, then the loop keeps
+/// its 3-minute beat; the missed ticks are dropped, as Go's `time.Ticker` drops them.
+#[tokio::test(start_paused = true)]
+async fn f28_a_long_pass_drops_the_missed_ticks() {
+    let t0 = tokio::time::Instant::now();
+    let runs = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let minute = Duration::from_secs(60);
+    let retry = DeviceLinkRetry::start(
+        &CancellationToken::new(),
+        DEVICE_LINK_TICK,
+        recording_pass(t0, Arc::clone(&runs), minute * 7),
+    );
+    tokio::time::sleep(minute * 10).await;
+    assert_eq!(
+        *runs.lock().unwrap(),
+        vec![Duration::ZERO, minute * 7, minute * 9]
+    );
+    retry.stop().await;
+}
+
+/// F28: `stop` cancels the pass in flight and returns only once it has finished (Go
+/// `stopDeviceLinkRetry`: Shutdown never closes the store under a retry being written),
+/// and the app's own end stops the loop too.
+#[tokio::test(start_paused = true)]
+async fn f28_stop_waits_for_the_pass_in_flight() {
+    let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let done = Arc::clone(&finished);
+    let pass: Arc<DeviceLinkPassFn> = Arc::new(move |_now, cancel| {
+        let done = Arc::clone(&done);
+        Box::pin(async move {
+            cancel.cancelled().await;
+            // The write that was under way when the stop came.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        })
+    });
+    let retry = DeviceLinkRetry::start(&CancellationToken::new(), DEVICE_LINK_TICK, pass);
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(!finished.load(std::sync::atomic::Ordering::SeqCst));
+    retry.stop().await;
+    assert!(finished.load(std::sync::atomic::Ordering::SeqCst));
+
+    // The parent's end stops the loop as well.
+    let t0 = tokio::time::Instant::now();
+    let runs = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let parent = CancellationToken::new();
+    let retry = DeviceLinkRetry::start(
+        &parent,
+        DEVICE_LINK_TICK,
+        recording_pass(t0, Arc::clone(&runs), Duration::ZERO),
+    );
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    parent.cancel();
+    tokio::time::sleep(DEVICE_LINK_TICK * 3).await;
+    assert_eq!(runs.lock().unwrap().len(), 1);
+    retry.stop().await;
+}
+
+struct CountingRegistrar {
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl DeviceLinkRegistrar for CountingRegistrar {
+    fn register_device<'a>(
+        &'a self,
+        slug: &'a str,
+        _creds: &'a BTreeMap<String, String>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, RegisterOutcome> {
+        Box::pin(async move {
+            self.asked.lock().unwrap().push(slug.to_owned());
+            RegisterOutcome::Added
+        })
+    }
+    fn unlinked_devices(&self, _slug: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// F28 end to end over the store, ported from Go `TestTheRetryRunsOnItsOwnLoop`
+/// (device_link_retry_test.go:244-256): a registration due ten minutes ago is added by
+/// the loop's first pass.
+#[tokio::test(flavor = "multi_thread")]
+async fn f28_the_retry_runs_on_its_own_loop() {
+    let (dir, conn) = open_test_db();
+    conn.execute(
+        "INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at) \
+         VALUES('earnapp','c1','ea','img','running','docker',datetime('now'),datetime('now'))",
+        [],
+    )
+    .unwrap();
+    let due = Utc::now().timestamp() - 10 * 60;
+    let mut row = new_pending_device_link("earnapp", "dev-1", due);
+    row.next_at = due;
+    upsert_pending_device_link(&conn, &row).unwrap();
+
+    let specs = Arc::new(BTreeMap::from([(
+        "earnapp".to_owned(),
+        DeviceLinkSpec {
+            slug: "earnapp".to_owned(),
+            service_name: "EarnApp".to_owned(),
+            id_env: "EARNAPP_UUID".to_owned(),
+            url_template: "https://earnapp.com/r/${EARNAPP_UUID}".to_owned(),
+            steps: "Open link".to_owned(),
+        },
+    )]));
+    let creds = Arc::new(BTreeMap::from([(
+        "earnapp".to_owned(),
+        BTreeMap::from([("EARNAPP_UUID".to_owned(), "dev-1".to_owned())]),
+    )]));
+    let registrar = Arc::new(CountingRegistrar {
+        asked: std::sync::Mutex::new(Vec::new()),
+    });
+    let db = dir.path().join(cashpilot_store_desktop::DATABASE_NAME);
+    let reg = Arc::clone(&registrar);
+    let pass: Arc<DeviceLinkPassFn> = Arc::new(move |now, cancel| {
+        let (db, specs, creds, reg) = (
+            db.clone(),
+            Arc::clone(&specs),
+            Arc::clone(&creds),
+            Arc::clone(&reg),
+        );
+        Box::pin(async move {
+            let conn = std::sync::Mutex::new(Connection::open(db).unwrap());
+            let _ = retry_device_links_once(&conn, &specs, &creds, reg.as_ref(), now, cancel).await;
+        })
+    });
+    let retry = DeviceLinkRetry::start(&CancellationToken::new(), DEVICE_LINK_TICK, pass);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !list_pending_device_links(&conn).unwrap().is_empty()
+        && std::time::Instant::now() < deadline
+    {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    retry.stop().await;
+    assert_eq!(*registrar.asked.lock().unwrap(), vec!["earnapp".to_owned()]);
+    assert!(list_pending_device_links(&conn).unwrap().is_empty());
+}
+
+/// A provider that never answers.
+struct SilentRegistrar;
+
+impl DeviceLinkRegistrar for SilentRegistrar {
+    fn register_device<'a>(
+        &'a self,
+        _slug: &'a str,
+        _creds: &'a BTreeMap<String, String>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, RegisterOutcome> {
+        Box::pin(async move {
+            cancel.cancelled().await;
+            RegisterOutcome::Added
+        })
+    }
+    fn unlinked_devices(&self, _slug: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// F28: each provider call of a pass gets 20 s (Go `context.WithTimeout(ctx,
+/// 20*time.Second)`, app_device_links.go:120); a call that runs out is a refusal, so
+/// the row backs off and the pass, and the loop's stop, are not held up.
+#[tokio::test(start_paused = true)]
+async fn f28_a_silent_provider_call_runs_out_after_20s() {
+    assert_eq!(DEVICE_LINK_CALL_TIMEOUT, Duration::from_secs(20));
+    let (_dir, conn) = open_test_db();
+    conn.execute(
+        "INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at) \
+         VALUES('earnapp','c1','ea','img','running','docker',datetime('now'),datetime('now'))",
+        [],
+    )
+    .unwrap();
+    let t0 = 1_700_000_000i64;
+    upsert_pending_device_link(&conn, &new_pending_device_link("earnapp", "dev-1", t0)).unwrap();
+    let specs = BTreeMap::from([(
+        "earnapp".to_owned(),
+        DeviceLinkSpec {
+            slug: "earnapp".to_owned(),
+            service_name: "EarnApp".to_owned(),
+            id_env: "EARNAPP_UUID".to_owned(),
+            url_template: String::new(),
+            steps: String::new(),
+        },
+    )]);
+    let creds = BTreeMap::from([(
+        "earnapp".to_owned(),
+        BTreeMap::from([("EARNAPP_UUID".to_owned(), "dev-1".to_owned())]),
+    )]);
+    let conn = std::sync::Mutex::new(conn);
+    let started = tokio::time::Instant::now();
+    let now = t0 + DEVICE_LINK_FIRST_RETRY.as_secs() as i64;
+    let linked = retry_device_links_once(
+        &conn,
+        &specs,
+        &creds,
+        &SilentRegistrar,
+        now,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(linked.is_empty());
+    assert_eq!(started.elapsed(), Duration::from_secs(20));
+    let rows = list_pending_device_links(&conn.lock().unwrap()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].attempts, 1);
+    assert_eq!(rows[0].next_at, now + 12 * 60);
 }

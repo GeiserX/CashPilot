@@ -7,6 +7,8 @@
 //! - Leaves rows whose `device_id` no longer matches saved credentials untouched.
 //! - On `RegisterOutcome::Added`, deletes the pending row and records a `device_linked` event.
 //! - Emits a warning notification for each `gave_up` row still running here and reported unlinked.
+//! - [`DeviceLinkRetry`] runs the pass at once and then every [`DEVICE_LINK_TICK`] until it
+//!   is stopped, and its stop waits for the pass in flight.
 
 use crate::store_fleet::{
     PendingDeviceLinkRow, delete_pending_device_link, has_deployment, list_pending_device_links,
@@ -15,7 +17,9 @@ use crate::store_fleet::{
 use cashpilot_desktop_app::{BoxFuture, Notification};
 use rusqlite::Connection;
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 pub const DEVICE_LINK_FIRST_RETRY: Duration = Duration::from_secs(6 * 60);
@@ -65,16 +69,28 @@ pub fn next_retry_wait(attempts: i64) -> Duration {
     Duration::from_secs(shifted.min(DEVICE_LINK_MAX_RETRY.as_secs()))
 }
 
-/// Run one retry pass over `pending_device_links` at Unix timestamp `now_unix` (F28).
+/// Go gives each provider call of a retry pass this long (app_device_links.go:120).
+pub const DEVICE_LINK_CALL_TIMEOUT: Duration = Duration::from_secs(20);
+
+fn lock_conn(conn: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+    conn.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Run one retry pass over `pending_device_links` at Unix timestamp `now_unix` (F28, Go
+/// `retryDeviceLinks`, app_device_links.go:93-145).
+///
+/// The store sits behind a lock that is never held across the provider call, so a pass
+/// can run on the retry loop's own task ([`DeviceLinkRetry`]). Each provider call gets
+/// [`DEVICE_LINK_CALL_TIMEOUT`]; a call that runs out counts as a refusal to retry.
 pub async fn retry_device_links_once(
-    conn: &Connection,
+    conn: &Mutex<Connection>,
     specs: &BTreeMap<String, DeviceLinkSpec>,
     credentials: &BTreeMap<String, BTreeMap<String, String>>,
     registrar: &dyn DeviceLinkRegistrar,
     now_unix: i64,
     cancel: CancellationToken,
 ) -> Result<Vec<String>, String> {
-    let rows = list_pending_device_links(conn)?;
+    let rows = list_pending_device_links(&lock_conn(conn))?;
     let mut linked = Vec::new();
 
     for row in rows {
@@ -84,9 +100,12 @@ pub async fn retry_device_links_once(
         let Some(spec) = specs.get(&row.slug) else {
             continue;
         };
-        if !has_deployment(conn, &row.slug)? {
-            delete_pending_device_link(conn, &row.slug, &row.device_id)?;
-            continue;
+        {
+            let c = lock_conn(conn);
+            if !has_deployment(&c, &row.slug)? {
+                delete_pending_device_link(&c, &row.slug, &row.device_id)?;
+                continue;
+            }
         }
         let Some(creds) = credentials.get(&row.slug) else {
             continue;
@@ -96,13 +115,19 @@ pub async fn retry_device_links_once(
             continue;
         }
 
-        let outcome = registrar
-            .register_device(&row.slug, creds, cancel.clone())
-            .await;
+        let call = cancel.child_token();
+        let outcome = tokio::time::timeout(
+            DEVICE_LINK_CALL_TIMEOUT,
+            registrar.register_device(&row.slug, creds, call.clone()),
+        )
+        .await
+        .unwrap_or(RegisterOutcome::RetryLater);
+        call.cancel();
+        let c = lock_conn(conn);
         if outcome == RegisterOutcome::Added {
-            delete_pending_device_link(conn, &row.slug, &row.device_id)?;
+            delete_pending_device_link(&c, &row.slug, &row.device_id)?;
             record_runtime_event(
-                conn,
+                &c,
                 &row.slug,
                 "device_linked",
                 &format!("{} added to the account", row.device_id),
@@ -113,22 +138,58 @@ pub async fn retry_device_links_once(
 
         let attempts = row.attempts + 1;
         if now_unix.saturating_sub(row.first_at) >= DEVICE_LINK_GIVE_UP.as_secs() as i64 {
-            update_pending_device_link(
-                conn,
-                &row.slug,
-                &row.device_id,
-                attempts,
-                row.next_at,
-                true,
-            )?;
+            update_pending_device_link(&c, &row.slug, &row.device_id, attempts, row.next_at, true)?;
             continue;
         }
         let wait = next_retry_wait(attempts);
         let next_at = now_unix.saturating_add(wait.as_secs() as i64);
-        update_pending_device_link(conn, &row.slug, &row.device_id, attempts, next_at, false)?;
+        update_pending_device_link(&c, &row.slug, &row.device_id, attempts, next_at, false)?;
     }
 
     Ok(linked)
+}
+
+/// One retry pass of the loop, at Unix time `now_unix`, that stops early once `cancel`
+/// fires. The shell builds it over [`retry_device_links_once`] with the store, the
+/// catalog's device links, the saved credentials and the collectors' registrar of the
+/// moment, as Go `retryDeviceLinks` reads them on each pass.
+pub type DeviceLinkPassFn = dyn Fn(i64, CancellationToken) -> BoxFuture<'static, ()> + Send + Sync;
+
+/// The device-link retry loop (Go `startDeviceLinkRetry` and `stopDeviceLinkRetry`,
+/// app_device_links.go:149-182).
+pub struct DeviceLinkRetry {
+    cancel: CancellationToken,
+    task: JoinHandle<()>,
+}
+
+impl DeviceLinkRetry {
+    /// Run `pass` at once, then on every `tick` ([`DEVICE_LINK_TICK`] in the app), until
+    /// `parent` ends or [`DeviceLinkRetry::stop`]. A pass that runs past a tick is
+    /// followed by one pass at once and the rest of the missed ticks are dropped, as Go's
+    /// `time.Ticker` drops them.
+    pub fn start(parent: &CancellationToken, tick: Duration, pass: Arc<DeviceLinkPassFn>) -> Self {
+        let cancel = parent.child_token();
+        let loop_cancel = cancel.clone();
+        let task = tokio::spawn(async move {
+            let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + tick, tick);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                pass(chrono::Utc::now().timestamp(), loop_cancel.clone()).await;
+                tokio::select! {
+                    _ = loop_cancel.cancelled() => return,
+                    _ = ticker.tick() => {}
+                }
+            }
+        });
+        Self { cancel, task }
+    }
+
+    /// Stop the loop and wait for it, so the app never closes the store under a retry
+    /// being written (Go `stopDeviceLinkRetry`).
+    pub async fn stop(self) {
+        self.cancel.cancel();
+        let _ = self.task.await;
+    }
 }
 
 /// Build warning notifications for gave-up device links still running and unlinked.
