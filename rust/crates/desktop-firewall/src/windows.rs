@@ -5,15 +5,18 @@
 //!   (U+2018..=U+201B), preventing injection from user paths like `O’Brien`.
 //! - Before the scoped Allow rule is created or updated, the inbound Block rules for
 //!   this program that cover TCP on the port, on a profile the Allow rule uses, are
-//!   checked. A failed lookup stops the install. Only a Block rule Windows made from its
-//!   own prompt (`TCP Query User{...}`) whose scope is exactly this program, TCP on this
-//!   port (or any port) and the Allow rule's profiles is removed, as Go removes them.
-//!   Any other Block rule is left in place and the install stops with an error naming it.
+//!   checked. A failed lookup stops the install. A Block rule Windows made from its own
+//!   prompt (`TCP Query User{...}`) is removed only when its whole scope is the prompt
+//!   rule's default: this program alone, TCP on this port or any port, the Allow rule's
+//!   profiles, any address, any remote port, every service, interface and interface
+//!   type, no security conditions ([`PROMPT_RULE_IS_OURS`], [`NO_EXTRA_SCOPE`]). Any
+//!   other Block rule is left in place and the install stops with an error naming it.
 //! - The Allow rule carries an owner tag for the data folder that installed it (in its
 //!   Description). The rule name is the same for every data folder on the computer, so
-//!   an install updates and a removal deletes only a rule with an empty Description
-//!   (Go's, or one from before the tag) or this folder's exact tag. Anything else stops
-//!   the script. Every install and removal runs under one host-wide mutex.
+//!   an install updates and a removal deletes only a rule with this folder's exact tag,
+//!   or an untagged rule whose whole scope is the rule Go CashPilot made for this
+//!   program ([`LEGACY_RULE`]). Anything else stops the script. Every install and
+//!   removal runs under one host-wide mutex.
 //! - Elevated writes take `<pairing.json>.lock` and verify the pairing revision before
 //!   mutating the firewall, so a stale UAC prompt cannot race a newer pairing.
 //! - Always invokes `powershell.exe` from `%SystemRoot%\System32\WindowsPowerShell\v1.0`
@@ -153,7 +156,8 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
 
     let program = ps_literal(&spec.program);
     let port = spec.port;
-    let mut body = vec![
+    let mut body = legacy_values();
+    body.extend([
         format!("$program = {program}"),
         format!(
             "$ours = @({})",
@@ -171,7 +175,7 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
         format!(
             "$conflicts = @($rules | Where-Object {{ [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' -and (Test-SharesProfile $_.Profile $ours) -and (Test-CoversPort ($_ | Get-NetFirewallPortFilter) {port}) }})"
         ),
-    ];
+    ]);
     if spec.remove_conflicting_blocks {
         body.push(format!(
             "$fromPrompt = @($conflicts | Where-Object {{ Test-PromptRuleIsOurs $_ $program {port} $ours }})"
@@ -187,8 +191,8 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
         "$existing = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -eq $id })".to_owned(),
     );
     body.push(format!(
-        "if ($existing.Count -gt 0 -and -not {}) {{ throw 'The CashPilot server commands firewall rule belongs to another CashPilot data folder on this computer, or its description was changed, so it stays as it is. Turn server commands off in that data folder, or remove the rule in Windows Defender Firewall > Inbound Rules, then try again.' }}",
-        owned_description(owner, "$existing[0]")
+        "if ($existing.Count -gt 0 -and -not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilot made. It stays as it is. Turn server commands off in the data folder that made it, or remove the rule in Windows Defender Firewall > Inbound Rules, then try again.' }}",
+        owned_rule(owner, "$existing[0]", true)
     ));
     body.push("$fromPrompt | Remove-NetFirewallRule".to_owned());
     body.push("if ($existing.Count -gt 0) {".to_owned());
@@ -203,7 +207,10 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
         "$ErrorActionPreference = 'Stop'".to_owned(),
         BLOCKS_PORT_FILTER.to_owned(),
         SHARES_PROFILE.to_owned(),
+        NO_EXTRA_SCOPE.to_owned(),
         PROMPT_RULE_IS_OURS.to_owned(),
+        LEGACY_RULE.to_owned(),
+        format!("$legacyProgram = {program}"),
         format!("$id = {id}"),
     ];
     lines.extend(host_serialized(body));
@@ -235,18 +242,124 @@ fn host_serialized(body: Vec<String>) -> Vec<String> {
 }
 
 /// PowerShell condition: the rule in `var` is one this data folder may change. Its
-/// Description is empty (Go makes the rule with none, `worker_api_firewall.go:80-82`,
-/// and so did this app before the tag) or is exactly this folder's tag. A foreign tag,
-/// a malformed tag or any other text is not proven to be ours. With no owner to prove,
-/// only an empty Description qualifies.
-fn owned_description(owner: Option<&str>, var: &str) -> String {
-    match owner {
-        Some(tag) => format!(
-            "([string]{var}.Description -eq '' -or [string]{var}.Description -ceq {})",
+/// Description is exactly this folder's tag, or, when `legacy` is set, it has no
+/// Description and its whole scope is the rule Go CashPilot made for
+/// `$legacyProgram` ([`LEGACY_RULE`]; Go sets no Description,
+/// `worker_api_firewall.go:80-82`). An empty Description alone is not proof: any rule
+/// can carry the reserved name. A foreign tag, a malformed tag or any other text is
+/// never ours.
+fn owned_rule(owner: Option<&str>, var: &str, legacy: bool) -> String {
+    let mut any = Vec::new();
+    if let Some(tag) = owner {
+        any.push(format!(
+            "[string]{var}.Description -ceq {}",
             ps_literal(&format!("{OWNER_TAG_PREFIX}{tag}"))
-        ),
-        None => format!("([string]{var}.Description -eq '')"),
+        ));
     }
+    if legacy {
+        any.push(format!("(Test-IsLegacyRule {var} $legacyProgram)"));
+    }
+    if any.is_empty() {
+        return "$false".to_owned();
+    }
+    format!("({})", any.join(" -or "))
+}
+
+/// Remote addresses as Windows reports them, mapped to the CIDR they stand for:
+/// Windows shows `10.0.0.0/8` as `10.0.0.0/255.0.0.0`; IPv6 prefixes stay as given.
+fn remote_address_map(subnets: &[&str]) -> String {
+    let mut pairs = Vec::new();
+    for s in subnets {
+        pairs.push(format!("{} = {}", ps_literal(s), ps_literal(s)));
+        if let Some((addr, len)) = s.split_once('/')
+            && let (Ok(std::net::IpAddr::V4(_)), Ok(len)) =
+                (addr.parse::<std::net::IpAddr>(), len.parse::<u32>())
+            && len <= 32
+        {
+            let mask = if len == 0 { 0 } else { u32::MAX << (32 - len) };
+            let mask = std::net::Ipv4Addr::from(mask);
+            pairs.push(format!(
+                "{} = {}",
+                ps_literal(&format!("{addr}/{mask}")),
+                ps_literal(s)
+            ));
+        }
+    }
+    format!("@{{ {} }}", pairs.join("; "))
+}
+
+/// Helper PowerShell functions: whether a rule has nothing beyond the default scope
+/// outside its program, ports, profiles and remote addresses. Local address any,
+/// remote port any, every service, interface and interface type, no package, no
+/// owner, no source mapping, and no security conditions (authentication, encryption,
+/// block override, users, machines). `$edges` lists the edge traversal values the
+/// caller accepts.
+pub const NO_EXTRA_SCOPE: &str = r#"function Test-OnlyAny($values) {
+  $v = @(@($values) | ForEach-Object { [string]$_ })
+  return ($v.Count -eq 1 -and $v[0] -eq 'Any')
+}
+function Test-NoExtraScope($rule, $edges) {
+  if (@($edges) -notcontains [string]$rule.EdgeTraversalPolicy) { return $false }
+  if (-not [string]::IsNullOrEmpty([string]$rule.Owner)) { return $false }
+  if ([string]$rule.LooseSourceMapping -eq 'True' -or [string]$rule.LocalOnlyMapping -eq 'True') { return $false }
+  $apps = @($rule | Get-NetFirewallApplicationFilter)
+  if ($apps.Count -ne 1 -or -not [string]::IsNullOrEmpty([string]$apps[0].Package)) { return $false }
+  $af = @($rule | Get-NetFirewallAddressFilter)
+  if ($af.Count -ne 1 -or -not (Test-OnlyAny $af[0].LocalAddress)) { return $false }
+  $pf = @($rule | Get-NetFirewallPortFilter)
+  if ($pf.Count -ne 1 -or -not (Test-OnlyAny $pf[0].RemotePort)) { return $false }
+  if ($null -ne $pf[0].DynamicTarget -and -not (Test-OnlyAny $pf[0].DynamicTarget)) { return $false }
+  $sf = @($rule | Get-NetFirewallServiceFilter)
+  if ($sf.Count -ne 1 -or -not (Test-OnlyAny $sf[0].Service)) { return $false }
+  $nf = @($rule | Get-NetFirewallInterfaceFilter)
+  if ($nf.Count -ne 1 -or -not (Test-OnlyAny $nf[0].InterfaceAlias)) { return $false }
+  $tf = @($rule | Get-NetFirewallInterfaceTypeFilter)
+  if ($tf.Count -ne 1 -or -not (Test-OnlyAny $tf[0].InterfaceType)) { return $false }
+  $sec = @($rule | Get-NetFirewallSecurityFilter)
+  if ($sec.Count -ne 1) { return $false }
+  $x = $sec[0]
+  if ([string]$x.Authentication -ne 'NotRequired' -or [string]$x.Encryption -ne 'NotRequired' -or [string]$x.OverrideBlockRules -ne 'False') { return $false }
+  if (-not (Test-OnlyAny $x.LocalUser) -or -not (Test-OnlyAny $x.RemoteUser) -or -not (Test-OnlyAny $x.RemoteMachine)) { return $false }
+  return $true
+}"#;
+
+/// Helper PowerShell function: whether an untagged rule with the reserved name is the
+/// rule Go CashPilot made for `$program` (`worker_api_firewall.go:63-89`): no
+/// Description, inbound, Allow, TCP on the worker API port and no other, the Private
+/// profile only, remote addresses exactly the private LAN and Tailscale ranges, and
+/// the default scope everywhere else ([`NO_EXTRA_SCOPE`], edge traversal Block, the
+/// default for a new rule). `$LegacyRemote` maps each reported remote address to its
+/// range.
+pub const LEGACY_RULE: &str = r#"function Test-IsLegacyRule($rule, $program) {
+  if ([string]::IsNullOrEmpty($program)) { return $false }
+  if ([string]$rule.Description -ne '') { return $false }
+  if ([string]$rule.Direction -ne 'Inbound' -or [string]$rule.Action -ne 'Allow' -or [string]$rule.Profile -ne 'Private') { return $false }
+  $apps = @($rule | Get-NetFirewallApplicationFilter)
+  if ($apps.Count -ne 1 -or [string]$apps[0].Program -ne $program) { return $false }
+  $pf = @($rule | Get-NetFirewallPortFilter)
+  if ($pf.Count -ne 1 -or @('TCP', '6') -notcontains [string]$pf[0].Protocol) { return $false }
+  $ports = @(@($pf[0].LocalPort) | ForEach-Object { [string]$_ })
+  if ($ports.Count -ne 1 -or $ports[0] -ne [string]$LegacyPort) { return $false }
+  $af = @($rule | Get-NetFirewallAddressFilter)
+  if ($af.Count -ne 1) { return $false }
+  $seen = @(@($af[0].RemoteAddress) | ForEach-Object { $k = [string]$_; if ($LegacyRemote.ContainsKey($k)) { $LegacyRemote[$k] } else { '?' + $k } })
+  $want = @($LegacyRemote.Values | Sort-Object -Unique)
+  $got = @($seen | Sort-Object -Unique)
+  if ($seen.Count -ne $want.Count -or $got.Count -ne $want.Count) { return $false }
+  foreach ($g in $got) { if ($want -notcontains $g) { return $false } }
+  return (Test-NoExtraScope $rule @('Block'))
+}"#;
+
+/// PowerShell lines that set the legacy rule's port and remote ranges for
+/// [`LEGACY_RULE`], from Go's values (`WORKER_API_PORT`, `PRIVATE_SUBNETS`).
+fn legacy_values() -> Vec<String> {
+    vec![
+        format!("$LegacyPort = {}", crate::WORKER_API_PORT),
+        format!(
+            "$LegacyRemote = {}",
+            remote_address_map(crate::PRIVATE_SUBNETS)
+        ),
+    ]
 }
 
 /// Helper PowerShell function: whether a rule's profiles share one with `$ours`. A Block
@@ -260,10 +373,13 @@ pub const SHARES_PROFILE: &str = r#"function Test-SharesProfile($ruleProfile, $o
 }"#;
 
 /// Helper PowerShell function: whether a covering Block rule is one Windows made from
-/// its own prompt for this program alone, so removing it opens nothing but this
-/// program. It must be named `TCP Query User{...}`, filter exactly one program (ours),
-/// take TCP on exactly our port or on any port (Windows makes prompt rules for the
-/// whole program), and use only profiles the Allow rule also uses.
+/// its own prompt for this program alone, with the prompt rule's default scope, so
+/// removing it opens nothing but this program. It must be named `TCP Query User{...}`,
+/// filter exactly one program (ours), take TCP on exactly our port or on any port
+/// (Windows makes prompt rules for the whole program), use only profiles the Allow
+/// rule also uses, take any remote address, and have nothing else in its scope
+/// ([`NO_EXTRA_SCOPE`]; edge traversal Block or DeferToUser, neither of which lets
+/// traffic through a Block rule).
 pub const PROMPT_RULE_IS_OURS: &str = r#"function Test-PromptRuleIsOurs($rule, $program, [int]$port, $ours) {
   if (-not ([string]$rule.Name -like 'TCP Query User{*')) { return $false }
   $apps = @($rule | Get-NetFirewallApplicationFilter)
@@ -274,40 +390,58 @@ pub const PROMPT_RULE_IS_OURS: &str = r#"function Test-PromptRuleIsOurs($rule, $
   if ($ports.Count -ne 1 -or @('Any', [string]$port) -notcontains $ports[0]) { return $false }
   $theirs = @(([string]$rule.Profile) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
   if ($theirs.Count -eq 0) { return $false }
-  if ($ours -contains 'Any') { return $true }
-  foreach ($p in $theirs) { if ($ours -notcontains $p) { return $false } }
-  return $true
+  if ($ours -notcontains 'Any') {
+    foreach ($p in $theirs) { if ($ours -notcontains $p) { return $false } }
+  }
+  $af = @($rule | Get-NetFirewallAddressFilter)
+  if ($af.Count -ne 1 -or -not (Test-OnlyAny $af[0].RemoteAddress)) { return $false }
+  return (Test-NoExtraScope $rule @('Block', 'DeferToUser'))
 }"#;
 
 /// Build the PowerShell script that deletes a named firewall rule. Same as
-/// [`remove_rule_script_owned`] with no owner tag.
+/// [`remove_rule_script_owned`] with no owner tag and no legacy program, so it deletes
+/// nothing that exists.
 pub fn remove_rule_script(id: &str) -> String {
-    remove_rule_script_owned(id, None)
+    remove_rule_script_owned(id, None, None)
 }
 
 /// Build the PowerShell script that deletes a named firewall rule.
 ///
 /// The lookup reports its errors, as the inspection does: only a lookup that worked
 /// and found nothing is an idempotent success. The rule name is shared by every data
-/// folder on the computer, so a rule is deleted only when its Description is empty (a
-/// rule from Go or from before the tag) or is exactly `owner`'s tag. A rule with any
-/// other Description (another folder's tag, a malformed tag, other text) is left in
-/// place and the script fails. It runs under [`HOST_MUTEX`].
-pub fn remove_rule_script_owned(id: &str, owner: Option<&str>) -> String {
-    let body = vec![
+/// folder on the computer, so a rule is deleted only when its Description is exactly
+/// `owner`'s tag, or when it is the untagged rule Go CashPilot made for
+/// `legacy_program` ([`LEGACY_RULE`]). Any other rule (another folder's tag, a
+/// malformed tag, other text, or no tag with any other scope) is left in place and the
+/// script fails. It runs under [`HOST_MUTEX`].
+pub fn remove_rule_script_owned(
+    id: &str,
+    owner: Option<&str>,
+    legacy_program: Option<&str>,
+) -> String {
+    let mut body = legacy_values();
+    body.push(format!(
+        "$legacyProgram = {}",
+        ps_literal(legacy_program.unwrap_or(""))
+    ));
+    body.extend([
         format!(
             "$rule = Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object {{ $_.Name -eq {} }} | Select-Object -First 1",
             ps_literal(id)
         ),
         "if ($null -ne $rule) {".to_owned(),
         format!(
-            "  if (-not {}) {{ throw 'The firewall rule belongs to another CashPilot data folder on this computer, or its description was changed, so it stays in place.' }}",
-            owned_description(owner, "$rule")
+            "  if (-not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilot made. It stays in place; remove it in Windows Defender Firewall > Inbound Rules if it is not wanted.' }}",
+            owned_rule(owner, "$rule", legacy_program.is_some())
         ),
         "  $rule | Remove-NetFirewallRule".to_owned(),
         "}".to_owned(),
+    ]);
+    let mut lines = vec![
+        "$ErrorActionPreference = 'Stop'".to_owned(),
+        NO_EXTRA_SCOPE.to_owned(),
+        LEGACY_RULE.to_owned(),
     ];
-    let mut lines = vec!["$ErrorActionPreference = 'Stop'".to_owned()];
     lines.extend(host_serialized(body));
     lines.push("exit 0".to_owned());
     lines.join("\n")
@@ -744,13 +878,18 @@ pub(crate) async fn remove_rule_os(
     guard: Option<&FirewallRuleGuard>,
     cancel: CancellationToken,
 ) -> Result<(), FirewallError> {
+    // The untagged rule Go made is recognised only for this program: the trait gives
+    // removal no program, and Go made the rule for the program that runs CashPilot.
+    let program = std::env::current_exe()
+        .ok()
+        .map(|p| p.display().to_string());
     let script = match guard {
         Some(g) => guarded_script(
-            &remove_rule_script_owned(id, Some(&owner_tag(&g.pairing_path))),
+            &remove_rule_script_owned(id, Some(&owner_tag(&g.pairing_path)), program.as_deref()),
             g,
             None,
         ),
-        None => remove_rule_script(id),
+        None => remove_rule_script_owned(id, None, program.as_deref()),
     };
     let _ = run_powershell_elevated(&script, cancel).await?;
     Ok(())

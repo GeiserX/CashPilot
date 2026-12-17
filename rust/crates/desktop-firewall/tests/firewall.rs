@@ -931,7 +931,8 @@ fn windows_install_discovery_fails_closed() {
 
 /// The rule name is the same for every data folder on the computer. The install tags
 /// the rule with its folder; an install updates and a removal deletes only a rule with
-/// an empty Description (Go's, or one from before the tag) or its own folder's exact tag.
+/// its own folder's exact tag, or an untagged rule whose whole scope is the rule Go
+/// made for this program. An empty Description alone proves nothing.
 #[test]
 fn windows_removal_deletes_only_this_folders_rule() {
     let a = windows::owner_tag(Path::new("C:\\Users\\a\\CashPilot\\pairing.json"));
@@ -948,27 +949,68 @@ fn windows_removal_deletes_only_this_folders_rule() {
     let install = windows::add_rule_script_owned(&spec, Some(&a));
     assert!(install.contains(&format!("-Description {tag}")));
     assert!(install.contains(&format!(
-        "if ($existing.Count -gt 0 -and -not ([string]$existing[0].Description -eq '' -or [string]$existing[0].Description -ceq {tag})) {{ throw"
+        "if ($existing.Count -gt 0 -and -not ([string]$existing[0].Description -ceq {tag} -or (Test-IsLegacyRule $existing[0] $legacyProgram))) {{ throw"
     )), "{install}");
+    assert!(
+        install.contains("$legacyProgram = 'C:\\cp.exe'"),
+        "{install}"
+    );
+    assert!(!install.contains("Description -eq '' -or"), "{install}");
 
-    let remove = windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some(&a));
+    let remove =
+        windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some(&a), Some("C:\\cp.exe"));
     assert!(remove.contains(&format!(
-        "  if (-not ([string]$rule.Description -eq '' -or [string]$rule.Description -ceq {tag})) {{ throw"
+        "  if (-not ([string]$rule.Description -ceq {tag} -or (Test-IsLegacyRule $rule $legacyProgram))) {{ throw"
     )), "{remove}");
     let check = remove.find("$rule.Description").unwrap();
     let delete = remove.find("$rule | Remove-NetFirewallRule").unwrap();
     assert!(check < delete, "{remove}");
 
-    // With no folder to prove, only an untagged rule may go or be updated.
-    let untagged_only = windows::remove_rule_script(SERVER_COMMANDS_RULE_ID);
-    assert!(
-        untagged_only.contains("if (-not ([string]$rule.Description -eq '')) { throw"),
-        "{untagged_only}"
-    );
+    // The legacy rule is Go's whole scope, not only an empty Description.
+    for needle in [
+        "[string]$rule.Direction -ne 'Inbound' -or [string]$rule.Action -ne 'Allow' -or [string]$rule.Profile -ne 'Private'",
+        "$ports[0] -ne [string]$LegacyPort",
+        "$LegacyPort = 8086",
+        "'10.0.0.0/255.0.0.0' = '10.0.0.0/8'",
+        "'fc00::/7' = 'fc00::/7'",
+        "return (Test-NoExtraScope $rule @('Block'))",
+    ] {
+        assert!(remove.contains(needle), "missing {needle}:\n{remove}");
+    }
+
+    // With no folder and no program to prove, nothing that exists is deleted.
+    let nothing = windows::remove_rule_script(SERVER_COMMANDS_RULE_ID);
+    assert!(nothing.contains("if (-not $false) { throw"), "{nothing}");
+    // With no folder, an install updates only the legacy rule.
     let untagged_install = windows::add_rule_script(&spec);
     assert!(
-        untagged_install.contains("-and -not ([string]$existing[0].Description -eq '')) { throw")
+        untagged_install
+            .contains("-and -not ((Test-IsLegacyRule $existing[0] $legacyProgram))) { throw"),
+        "{untagged_install}"
     );
+}
+
+/// A prompt rule is removed only with its whole default scope: the check covers every
+/// address, port, service, interface, interface type, security and edge field.
+#[test]
+fn windows_prompt_rule_check_covers_the_whole_scope() {
+    let script = windows::add_rule_script(&server_commands_rule_spec("C:\\cp.exe"));
+    for needle in [
+        "if ($af.Count -ne 1 -or -not (Test-OnlyAny $af[0].RemoteAddress)) { return $false }",
+        "return (Test-NoExtraScope $rule @('Block', 'DeferToUser'))",
+        "Test-OnlyAny $af[0].LocalAddress",
+        "Test-OnlyAny $pf[0].RemotePort",
+        "Test-OnlyAny $sf[0].Service",
+        "Test-OnlyAny $nf[0].InterfaceAlias",
+        "Test-OnlyAny $tf[0].InterfaceType",
+        "[string]$x.Authentication -ne 'NotRequired'",
+        "[string]$x.OverrideBlockRules -ne 'False'",
+        "Test-OnlyAny $x.RemoteUser",
+        "@($edges) -notcontains [string]$rule.EdgeTraversalPolicy",
+        "[string]::IsNullOrEmpty([string]$apps[0].Package)",
+    ] {
+        assert!(script.contains(needle), "missing {needle}:\n{script}");
+    }
 }
 
 /// Every install and removal runs inside the host-wide mutex: taken before the first
@@ -978,7 +1020,11 @@ fn windows_scripts_run_under_the_host_mutex() {
     let spec = server_commands_rule_spec("C:\\cp.exe");
     for script in [
         windows::add_rule_script_owned(&spec, Some("0123456789abcdef")),
-        windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some("0123456789abcdef")),
+        windows::remove_rule_script_owned(
+            SERVER_COMMANDS_RULE_ID,
+            Some("0123456789abcdef"),
+            Some("C:\\cp.exe"),
+        ),
     ] {
         let take = script
             .find("$hostLock = New-Object System.Threading.Mutex($false, 'Global\\CashPilotServerCommandsFirewall')")
@@ -1194,10 +1240,14 @@ mod mocked_powershell {
     /// lookup fail. With `$env:CP_MOCK_PROBE`, each change also records whether another
     /// process could take the host mutex at that moment.
     const MOCKS: &str = r#"trap { [Console]::Error.WriteLine('ERROR: ' + $_.Exception.Message); exit 1 }
+$__defaults = @{ Name = ''; Direction = 'Inbound'; Action = 'Block'; Profile = 'Private'; Description = ''; Program = ''; Package = ''; Protocol = 'TCP'; LocalPort = 'Any'; RemotePort = 'Any'; DynamicTarget = 'Any'; LocalAddress = 'Any'; RemoteAddress = 'Any'; Service = 'Any'; InterfaceAlias = 'Any'; InterfaceType = 'Any'; Authentication = 'NotRequired'; Encryption = 'NotRequired'; OverrideBlockRules = $false; LocalUser = 'Any'; RemoteUser = 'Any'; RemoteMachine = 'Any'; EdgeTraversalPolicy = 'Block'; Owner = ''; LooseSourceMapping = $false; LocalOnlyMapping = $false }
 $__rules = @()
 foreach ($x in (ConvertFrom-Json (Get-Content -Raw -LiteralPath $env:CP_MOCK_RULES))) {
   if ($null -eq $x) { continue }
-  $__rules += [pscustomobject]@{ Name = $x.Name; DisplayName = $x.Name; Direction = $x.Direction; Action = $x.Action; Profile = $x.Profile; Description = $x.Description; __Program = $x.Program; __Protocol = $x.Protocol; __Ports = @($x.LocalPort) }
+  $h = $__defaults.Clone()
+  foreach ($p in $x.PSObject.Properties) { $h[$p.Name] = $p.Value }
+  $h['DisplayName'] = $h['Name']
+  $__rules += [pscustomobject]$h
 }
 function __log($m) {
   if ($env:CP_MOCK_PROBE) {
@@ -1209,8 +1259,8 @@ function __log($m) {
 function Get-NetFirewallApplicationFilter {
   [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject, [string]$Program)
   begin { $any = $false; $failed = $env:CP_MOCK_FAIL -eq 'appfilter'; if ($failed) { Write-Error 'mock: the firewall service did not answer' } }
-  process { if ($failed) { return }; if ($null -ne $InputObject) { $any = $true; [pscustomobject]@{ Program = $InputObject.__Program; __Rule = $InputObject } } }
-  end { if ($failed -or $any) { return }; foreach ($r in $__rules) { if (-not $Program -or $r.__Program -eq $Program) { [pscustomobject]@{ Program = $r.__Program; __Rule = $r } } } }
+  process { if ($failed) { return }; if ($null -ne $InputObject) { $any = $true; [pscustomobject]@{ Program = $InputObject.Program; Package = $InputObject.Package; __Rule = $InputObject } } }
+  end { if ($failed -or $any) { return }; foreach ($r in $__rules) { if (-not $Program -or $r.Program -eq $Program) { [pscustomobject]@{ Program = $r.Program; Package = $r.Package; __Rule = $r } } } }
 }
 function Get-NetFirewallRule {
   [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject, [string]$PolicyStore, [string]$Name)
@@ -1220,7 +1270,27 @@ function Get-NetFirewallRule {
 }
 function Get-NetFirewallPortFilter {
   [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject)
-  process { if ($env:CP_MOCK_FAIL -eq 'ports') { Write-Error 'mock: the port lookup failed'; return }; [pscustomobject]@{ Protocol = $InputObject.__Protocol; LocalPort = $InputObject.__Ports } }
+  process { if ($env:CP_MOCK_FAIL -eq 'ports') { Write-Error 'mock: the port lookup failed'; return }; [pscustomobject]@{ Protocol = $InputObject.Protocol; LocalPort = $InputObject.LocalPort; RemotePort = $InputObject.RemotePort; DynamicTarget = $InputObject.DynamicTarget } }
+}
+function Get-NetFirewallAddressFilter {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject)
+  process { if ($env:CP_MOCK_FAIL -eq 'address') { Write-Error 'mock: the address lookup failed'; return }; [pscustomobject]@{ LocalAddress = $InputObject.LocalAddress; RemoteAddress = $InputObject.RemoteAddress } }
+}
+function Get-NetFirewallServiceFilter {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject)
+  process { [pscustomobject]@{ Service = $InputObject.Service } }
+}
+function Get-NetFirewallInterfaceFilter {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject)
+  process { [pscustomobject]@{ InterfaceAlias = $InputObject.InterfaceAlias } }
+}
+function Get-NetFirewallInterfaceTypeFilter {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject)
+  process { [pscustomobject]@{ InterfaceType = $InputObject.InterfaceType } }
+}
+function Get-NetFirewallSecurityFilter {
+  [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject)
+  process { [pscustomobject]@{ Authentication = $InputObject.Authentication; Encryption = $InputObject.Encryption; OverrideBlockRules = $InputObject.OverrideBlockRules; LocalUser = $InputObject.LocalUser; RemoteUser = $InputObject.RemoteUser; RemoteMachine = $InputObject.RemoteMachine } }
 }
 function Set-NetFirewallRule { __log ('SET ' + ($args -join ' ')) }
 function New-NetFirewallRule { __log ('NEW ' + ($args -join ' ')) }
@@ -1268,6 +1338,49 @@ function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE '
 
     fn ours(desc: &str) -> serde_json::Value {
         rule(SERVER_COMMANDS_RULE_ID, "Allow", "Private", "8086", desc)
+    }
+
+    /// The rule Go CashPilot made (`worker_api_firewall.go:63-89`), as Windows reports
+    /// it: no Description, the private ranges shown as address and mask.
+    fn legacy() -> serde_json::Value {
+        let mut r = ours("");
+        r["RemoteAddress"] = serde_json::json!([
+            "10.0.0.0/255.0.0.0",
+            "172.16.0.0/255.240.0.0",
+            "192.168.0.0/255.255.0.0",
+            "100.64.0.0/255.192.0.0",
+            "fc00::/7"
+        ]);
+        r
+    }
+
+    fn with(mut r: serde_json::Value, key: &str, value: serde_json::Value) -> serde_json::Value {
+        r[key] = value;
+        r
+    }
+
+    /// One change each away from the default scope, outside program, ports and profiles.
+    fn extra_scopes() -> Vec<(&'static str, serde_json::Value)> {
+        use serde_json::json;
+        vec![
+            ("LocalAddress", json!("192.168.1.5")),
+            ("RemotePort", json!("443")),
+            ("DynamicTarget", json!("ProximityApps")),
+            ("Service", json!("Spooler")),
+            ("InterfaceAlias", json!("Wi-Fi")),
+            ("InterfaceType", json!("Wireless")),
+            ("Authentication", json!("Required")),
+            ("Encryption", json!("Required")),
+            ("OverrideBlockRules", json!(true)),
+            ("LocalUser", json!("O:LSD:(A;;CC;;;S-1-5-21-1)")),
+            ("RemoteUser", json!("O:LSD:(A;;CC;;;S-1-5-21-2)")),
+            ("RemoteMachine", json!("O:LSD:(A;;CC;;;S-1-5-21-3)")),
+            ("Package", json!("S-1-15-2-1")),
+            ("Owner", json!("S-1-5-21-4")),
+            ("LooseSourceMapping", json!(true)),
+            ("LocalOnlyMapping", json!(true)),
+            ("EdgeTraversalPolicy", json!("Allow")),
+        ]
     }
 
     fn tag(t: &str) -> String {
@@ -1324,7 +1437,7 @@ function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE '
     }
 
     fn removal() -> String {
-        windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some(OURS))
+        windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some(OURS), Some(PROGRAM))
     }
 
     #[test]
@@ -1438,11 +1551,11 @@ function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE '
     /// (no Description). Another folder's tag or any other Description refuses.
     #[test]
     fn an_existing_rule_is_updated_only_when_it_is_ours() {
-        for desc in [tag(OURS), String::new()] {
-            let Some(r) = run(&install(), serde_json::json!([ours(&desc)]), &[]) else {
+        for (what, existing) in [("tagged", ours(&tag(OURS))), ("legacy", legacy())] {
+            let Some(r) = run(&install(), serde_json::json!([existing]), &[]) else {
                 return;
             };
-            assert!(r.ok, "{desc:?}: {}", r.output);
+            assert!(r.ok, "{what}: {}", r.output);
             assert_eq!(r.log.len(), 1, "{:?}", r.log);
             assert!(
                 r.log[0].starts_with(&format!("SET -Name {SERVER_COMMANDS_RULE_ID}")),
@@ -1451,61 +1564,187 @@ function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE '
             );
             assert!(r.log[0].contains(&tag(OURS)), "{:?}", r.log);
         }
-        for desc in [tag(THEIRS), tag("XYZ"), "edited by hand".to_owned()] {
-            let Some(r) = run(&install(), serde_json::json!([ours(&desc)]), &[]) else {
+        for (what, existing) in not_ours() {
+            let Some(r) = run(&install(), serde_json::json!([existing]), &[]) else {
                 return;
             };
-            assert!(!r.ok, "{desc:?}: {}", r.output);
-            assert!(r.log.is_empty(), "{desc:?}: {:?}", r.log);
+            assert!(!r.ok, "{what}: {}", r.output);
+            assert!(r.log.is_empty(), "{what}: {:?}", r.log);
+            // A reserved-name Block rule is refused as a conflict before the owner check.
             assert!(
-                r.output.contains("another CashPilot data folder"),
-                "{}",
+                r.output.contains("not proven to be this data folder")
+                    || r.output.contains("cannot prove it made that rule"),
+                "{what}: {}",
                 r.output
             );
         }
-        // With no folder to prove, a tagged rule is not updated.
+        // With no folder to prove, a tagged rule is not updated; the legacy one is.
         let script = windows::add_rule_script(&server_commands_rule_spec(PROGRAM));
         let Some(r) = run(&script, serde_json::json!([ours(&tag(OURS))]), &[]) else {
             return;
         };
         assert!(!r.ok && r.log.is_empty(), "{} {:?}", r.output, r.log);
+        let Some(r) = run(&script, serde_json::json!([legacy()]), &[]) else {
+            return;
+        };
+        assert!(r.ok && r.log.len() == 1, "{} {:?}", r.output, r.log);
     }
 
-    /// Removal deletes only Go's untagged rule or this folder's exact tag. A foreign
-    /// tag, a malformed tag or other text refuses; a failed lookup fails.
+    /// Rules with the reserved name that are not this folder's: another folder's tag, a
+    /// malformed tag, other text, and an untagged rule whose scope differs in any way
+    /// from the rule Go made.
+    fn not_ours() -> Vec<(String, serde_json::Value)> {
+        use serde_json::json;
+        let mut out = vec![
+            ("their tag".to_owned(), ours(&tag(THEIRS))),
+            ("malformed tag".to_owned(), ours(&tag("XYZ"))),
+            (
+                "upper-case tag".to_owned(),
+                ours(&tag(&OURS.to_uppercase())),
+            ),
+            ("other text".to_owned(), ours("edited by hand")),
+            ("untagged, any address".to_owned(), ours("")),
+            (
+                "untagged, other program".to_owned(),
+                with(legacy(), "Program", json!("C:\\other.exe")),
+            ),
+            (
+                "untagged, Block".to_owned(),
+                with(legacy(), "Action", json!("Block")),
+            ),
+            (
+                "untagged, outbound".to_owned(),
+                with(legacy(), "Direction", json!("Outbound")),
+            ),
+            (
+                "untagged, UDP".to_owned(),
+                with(legacy(), "Protocol", json!("UDP")),
+            ),
+            (
+                "untagged, other port".to_owned(),
+                with(legacy(), "LocalPort", json!("8087")),
+            ),
+            (
+                "untagged, more profiles".to_owned(),
+                with(legacy(), "Profile", json!("Private, Public")),
+            ),
+            (
+                "untagged, extra range".to_owned(),
+                with(
+                    legacy(),
+                    "RemoteAddress",
+                    json!([
+                        "10.0.0.0/255.0.0.0",
+                        "172.16.0.0/255.240.0.0",
+                        "192.168.0.0/255.255.0.0",
+                        "100.64.0.0/255.192.0.0",
+                        "fc00::/7",
+                        "203.0.113.0/255.255.255.0"
+                    ]),
+                ),
+            ),
+            (
+                "untagged, missing range".to_owned(),
+                with(
+                    legacy(),
+                    "RemoteAddress",
+                    json!([
+                        "10.0.0.0/255.0.0.0",
+                        "172.16.0.0/255.240.0.0",
+                        "192.168.0.0/255.255.0.0",
+                        "100.64.0.0/255.192.0.0",
+                        "100.64.0.0/255.192.0.0"
+                    ]),
+                ),
+            ),
+        ];
+        for (key, value) in extra_scopes() {
+            out.push((format!("untagged, {key}"), with(legacy(), key, value)));
+        }
+        out
+    }
+
+    /// Removal deletes only this folder's exact tag or Go's untagged rule with Go's
+    /// whole scope. Anything else refuses; a failed lookup fails.
     #[test]
     fn removal_deletes_only_a_recognized_rule() {
-        for desc in [tag(OURS), String::new()] {
-            let Some(r) = run(&removal(), serde_json::json!([ours(&desc)]), &[]) else {
+        for (what, existing) in [("tagged", ours(&tag(OURS))), ("legacy", legacy())] {
+            let Some(r) = run(&removal(), serde_json::json!([existing]), &[]) else {
                 return;
             };
-            assert!(r.ok, "{desc:?}: {}", r.output);
+            assert!(r.ok, "{what}: {}", r.output);
             assert_eq!(r.log, vec![format!("REMOVE {SERVER_COMMANDS_RULE_ID}")]);
         }
-        for desc in [
-            tag(THEIRS),
-            tag("XYZ"),
-            tag(&OURS.to_uppercase()),
-            "edited by hand".to_owned(),
-        ] {
-            let Some(r) = run(&removal(), serde_json::json!([ours(&desc)]), &[]) else {
+        for (what, existing) in not_ours() {
+            let Some(r) = run(&removal(), serde_json::json!([existing]), &[]) else {
                 return;
             };
-            assert!(!r.ok, "{desc:?}: {}", r.output);
-            assert!(r.log.is_empty(), "{desc:?}: {:?}", r.log);
+            assert!(!r.ok, "{what}: {}", r.output);
+            assert!(r.log.is_empty(), "{what}: {:?}", r.log);
         }
+        // Without a program, the legacy rule cannot be proven, so it stays.
+        let script = windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some(OURS), None);
+        let Some(r) = run(&script, serde_json::json!([legacy()]), &[]) else {
+            return;
+        };
+        assert!(!r.ok && r.log.is_empty(), "{} {:?}", r.output, r.log);
         let Some(r) = run(&removal(), serde_json::json!([]), &[]) else {
             return;
         };
         assert!(r.ok && r.log.is_empty(), "{} {:?}", r.output, r.log);
         let Some(r) = run(
             &removal(),
-            serde_json::json!([ours("")]),
+            serde_json::json!([legacy()]),
             &[("CP_MOCK_FAIL", "rules")],
         ) else {
             return;
         };
         assert!(!r.ok && r.log.is_empty(), "{} {:?}", r.output, r.log);
+    }
+
+    /// A prompt rule with anything beyond the default scope stays, and the install
+    /// stops; edge traversal DeferToUser is the one other value Windows uses and is
+    /// accepted.
+    #[test]
+    fn a_prompt_rule_with_any_extra_scope_stays() {
+        let mut cases: Vec<(String, serde_json::Value)> = extra_scopes()
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), with(prompt("Private", "Any"), k, v)))
+            .collect();
+        cases.push((
+            "RemoteAddress".to_owned(),
+            with(
+                prompt("Private", "Any"),
+                "RemoteAddress",
+                serde_json::json!("192.168.1.0/255.255.255.0"),
+            ),
+        ));
+        for (what, r) in cases {
+            let Some(out) = run(&install(), serde_json::json!([r]), &[]) else {
+                return;
+            };
+            assert!(!out.ok, "{what}: {}", out.output);
+            assert!(out.log.is_empty(), "{what}: {:?}", out.log);
+            assert!(
+                out.output.contains("TCP Query User{1D2C}"),
+                "{what}: {}",
+                out.output
+            );
+        }
+        let defer = with(
+            prompt("Private", "Any"),
+            "EdgeTraversalPolicy",
+            serde_json::json!("DeferToUser"),
+        );
+        let Some(out) = run(&install(), serde_json::json!([defer]), &[]) else {
+            return;
+        };
+        assert!(out.ok, "{}", out.output);
+        assert!(
+            out.log[0].starts_with("REMOVE TCP Query User"),
+            "{:?}",
+            out.log
+        );
     }
 
     /// While the install or removal changes the rule, no other process can take the
@@ -1522,7 +1761,7 @@ function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE '
         };
         assert!(r.ok, "{}", r.output);
         assert_eq!(r.log.len(), 2, "{:?}", r.log);
-        let Some(rm) = run(&removal(), serde_json::json!([ours("")]), &probe) else {
+        let Some(rm) = run(&removal(), serde_json::json!([legacy()]), &probe) else {
             return;
         };
         assert!(rm.ok, "{}", rm.output);
