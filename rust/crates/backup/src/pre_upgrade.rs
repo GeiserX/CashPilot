@@ -1788,8 +1788,11 @@ fn manifest_matches_scope(spec: &BackupSpec, existing: &BackupManifest) -> bool 
             // Legacy manifests written before `scope` was recorded could come from either
             // file-mode (`database-only`) or folder-mode (`data-dir`) backups, so never assume
             // a scope-less manifest is full-folder. Infer scope from the manifest's file list:
-            // - `data-dir` matches only when at least one non-SQLite file is listed (which keeps
-            //   legacy worker folder snapshots intact while rejecting legacy DB-only snapshots).
+            // - `data-dir` matches an empty fresh-install manifest (`files` empty and no source
+            //   DB, which is handled separately by the server empty-manifest guard and keeps
+            //   fresh-install worker manifests valid) or a manifest listing at least one
+            //   non-SQLite file (keeping legacy worker and folder snapshots intact while
+            //   rejecting legacy DB-only snapshots).
             // - `database-only` matches only when every listed file is one of the spec's SQLite
             //   entries.
             let spec_sqlite: BTreeSet<&str> = spec
@@ -1801,10 +1804,13 @@ fn manifest_matches_scope(spec: &BackupSpec, existing: &BackupManifest) -> bool 
                 })
                 .collect();
             match requested {
-                BackupScope::DataDir => existing
-                    .files
-                    .keys()
-                    .any(|k| !spec_sqlite.contains(k.as_str())),
+                BackupScope::DataDir => {
+                    (existing.files.is_empty() && !existing.source_db_present)
+                        || existing
+                            .files
+                            .keys()
+                            .any(|k| !spec_sqlite.contains(k.as_str()))
+                }
                 BackupScope::DatabaseOnly => existing
                     .files
                     .keys()
