@@ -176,12 +176,7 @@ fn run_background_workload() -> ExitCode {
     }
 }
 
-fn run_uninstall_cmd(
-    remove_earners: bool,
-    delete_data: bool,
-    delete_shared_keychain: bool,
-    data_dir: Option<&Path>,
-) -> ExitCode {
+fn run_uninstall_cmd(opts: UninstallOptions, data_dir: Option<&Path>) -> ExitCode {
     let app_dir = match resolve_app_dir(data_dir) {
         Ok(dir) => dir,
         Err(err) => {
@@ -190,17 +185,7 @@ fn run_uninstall_cmd(
         }
     };
     let helper = OsHelperManager::new(&app_dir);
-    let report = run_uninstall(
-        &app_dir,
-        &UninstallOptions {
-            remove_earners,
-            delete_data,
-            delete_shared_keychain,
-        },
-        &helper,
-        &OsKeychain,
-        &LiveUninstallHooks,
-    );
+    let report = run_uninstall(&app_dir, &opts, &helper, &OsKeychain, &LiveUninstallHooks);
     for line in &report.lines {
         println!("{line}");
     }
@@ -299,12 +284,16 @@ fn main() -> ExitCode {
             remove_earners,
             delete_data,
             delete_shared_keychain,
+            remove_all_desktop_containers,
             data_dir,
         }) => {
             return run_uninstall_cmd(
-                remove_earners,
-                delete_data,
-                delete_shared_keychain,
+                UninstallOptions {
+                    remove_earners,
+                    delete_data,
+                    delete_shared_keychain,
+                    remove_all_desktop_containers,
+                },
                 data_dir.as_deref(),
             );
         }

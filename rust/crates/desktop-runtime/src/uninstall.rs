@@ -3,8 +3,10 @@
 //!
 //! Mirrors Go `uninstall.go`:
 //! - Always stops & removes the background helper and disarms the Windows RunOnce entry.
-//! - Removes earner containers only with `--remove-earners` (reporting unreachable Docker as
-//!   an error with the manual cleanup command, M6).
+//! - Removes Docker earner containers only with `--remove-all-desktop-containers`, a
+//!   daemon-wide choice: their labels name no data folder, so `--remove-earners` keeps
+//!   them and prints the manual command (unreachable Docker is an error with that
+//!   command, M6).
 //! - Verifies `entry_is_ours` (exe path + process creation time) before signalling any
 //!   native earner PID, removes its Windows Firewall rule using Go's exact display name
 //!   `CashPilot: block {slug} from private networks ({sha8})`, notes any expected rule that
@@ -51,6 +53,12 @@ pub struct UninstallOptions {
     /// They are shared by every data folder of this OS account, so a folder-scoped
     /// `--delete-data` never removes them: another folder may still need the master key.
     pub delete_shared_keychain: bool,
+    /// Remove every CashPilot Desktop earner container on the caller's Docker daemon.
+    /// The containers carry no data-folder identity (only `cashpilot.runtime=existing-docker`),
+    /// so cleanup for one folder cannot tell its containers from another installation's
+    /// on the same daemon. `--remove-earners` therefore keeps them; this separate,
+    /// daemon-wide choice removes them.
+    pub remove_all_desktop_containers: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -952,8 +960,15 @@ pub fn run_uninstall(
             .push(format!("failed to remove RunOnce entry: {err}")),
     }
 
-    // 3. Optionally remove Docker earners.
-    if opts.remove_earners {
+    // 3. Docker earners. Their labels name no data folder, so they are removed only by
+    //    the explicit daemon-wide choice, and only once the helper (which could start
+    //    them again) is confirmed stopped.
+    if opts.remove_all_desktop_containers && helper_shutdown_unconfirmed {
+        report.failures.push(
+            "skipped removing Docker earner containers because background helper shutdown could not be confirmed"
+                .to_owned(),
+        );
+    } else if opts.remove_all_desktop_containers {
         match hooks.remove_containers() {
             Ok(names) if names.is_empty() => {
                 report
@@ -971,6 +986,10 @@ pub fn run_uninstall(
                 .failures
                 .push(format!("failed to remove earner containers: {err}")),
         }
+    } else if opts.remove_earners {
+        report.lines.push(format!(
+            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilot Desktop container on this Docker daemon, or run: {MANUAL_DOCKER_REMOVE_CMD}"
+        ));
     } else {
         report
             .lines
@@ -1092,21 +1111,15 @@ pub fn run_uninstall(
                         );
                         delete_data_folder(app_dir, hooks, &mut installation_lock, &mut report);
                     }
-                    Ok(()) => match delete_all_keychain_secrets(keychain) {
-                        Ok(()) => {
-                            report.lines.push(
-                                "Removed the shared keychain entries of this account.".to_owned(),
-                            );
-                            delete_data_folder(app_dir, hooks, &mut installation_lock, &mut report);
-                        }
-                        // Keep the folder: it is the marker that makes a retry delete the
-                        // keychain entries again. Without it, a retry takes the
-                        // missing-folder no-op and reports success with secrets left.
-                        Err(err) => report.failures.push(format!(
-                            "could not confirm that the shared keychain entries were removed ({err}); kept data folder {} so a retry can finish the erasure, or omit --delete-shared-keychain to erase only this folder",
-                            app_dir.display()
-                        )),
-                    },
+                    Ok(()) => {
+                        erase_shared_keychain_then_folder(
+                            app_dir,
+                            keychain,
+                            hooks,
+                            &mut installation_lock,
+                            &mut report,
+                        );
+                    }
                 },
             }
         }
@@ -1128,6 +1141,49 @@ pub fn run_uninstall(
 
     report.exit_code = if report.failures.is_empty() { 0 } else { 1 };
     report
+}
+
+/// `--delete-data --delete-shared-keychain` on a folder that passed every check. Deleting
+/// the master key cannot be undone and leaves this folder's ciphertext unreadable, so the
+/// erase is recorded first: `.cashpilot-erasing` is written (under `.takeover.lock`)
+/// before any key goes. From then on CashPilot refuses to open the folder (`erasing`)
+/// and a retry of the same cleanup finishes both steps. Nothing is deleted when the
+/// folder is not locked or the marker cannot be written.
+fn erase_shared_keychain_then_folder(
+    app_dir: &Path,
+    keychain: &dyn KeychainBackend,
+    hooks: &dyn UninstallHooks,
+    installation_lock: &mut Option<fs::File>,
+    report: &mut UninstallReport,
+) {
+    if installation_lock.is_none() {
+        report.failures.push(format!(
+            "refused --delete-shared-keychain: {} appeared while cleanup ran and is not locked; nothing was deleted, run the cleanup again",
+            app_dir.display()
+        ));
+        return;
+    }
+    if let Err(e) = write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n") {
+        report.failures.push(format!(
+            "could not mark data folder {} for erasing ({e}); deleted no keychain entry and no data",
+            app_dir.display()
+        ));
+        return;
+    }
+    match delete_all_keychain_secrets(keychain) {
+        Ok(()) => {
+            report
+                .lines
+                .push("Removed the shared keychain entries of this account.".to_owned());
+            delete_data_folder(app_dir, hooks, installation_lock, report);
+        }
+        // Keep the folder with its marker: some keys may be gone already, so the folder
+        // is never opened again, and a retry deletes the remaining keys and the folder.
+        Err(err) => report.failures.push(format!(
+            "could not confirm that the shared keychain entries were removed ({err}); data folder {} is marked for erasing and CashPilot will not open it. Run the same cleanup again (with --delete-shared-keychain) to finish",
+            app_dir.display()
+        )),
+    }
 }
 
 /// Lock `<app_dir>/.takeover.lock` (the takeover's lock) and keep it until the returned
@@ -1188,11 +1244,28 @@ fn delete_data_folder(
         Ok(()) => report
             .lines
             .push(format!("Deleted data folder: {}", app_dir.display())),
-        Err(err) => report.failures.push(format!(
+        Err(EraseError::InPlace(err)) => report.failures.push(format!(
             "failed to delete data folder {}: {err}; run the cleanup again to finish",
             app_dir.display()
         )),
+        // The data folder path is free again and may already hold a new installation,
+        // so the recovery step names the renamed folder, never the original path.
+        Err(EraseError::Tombstone { path, err }) => report.failures.push(format!(
+            "moved data folder {} to {} for erasing, but could not delete it ({err}); delete {} to finish",
+            app_dir.display(),
+            path.display(),
+            path.display()
+        )),
     }
+}
+
+/// Why an erase stopped, and where what is left of the old folder sits.
+enum EraseError {
+    /// Nothing was moved: what is left (with its erase marker) is still at `app_dir`.
+    InPlace(String),
+    /// The folder was renamed to the tombstone `path`, which could not be removed.
+    /// `app_dir` is free again and may hold a new installation already.
+    Tombstone { path: PathBuf, err: String },
 }
 
 fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
@@ -1216,19 +1289,72 @@ fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
     }
 }
 
-/// Erase a validated data folder so that a retry can always finish: the erase marker
-/// is written first and removed last, together with `.takeover.lock`, which this
-/// process holds until it returns.
+/// Erase a validated data folder so that a retry can always finish, and so that no
+/// launch can start in it while it goes:
+/// 1. write `.cashpilot-erasing` (a takeover that sees it refuses with `erasing`);
+/// 2. remove every other entry while `.takeover.lock` is held;
+/// 3. rename the folder, with the marker and the lock file still inside, to a sibling
+///    tombstone. On Unix the lock is held across the rename. Windows refuses to rename
+///    a folder with an open handle inside, so the lock is released just before the
+///    single atomic rename; a takeover in between finds the marker and refuses, and a
+///    lock it holds makes the rename fail, which leaves the marker in place;
+/// 4. delete only the tombstone.
+///
+/// The marker and the lock file are never unlinked from `app_dir` itself, so a launch
+/// can never take a fresh lock there and start work while the old folder is deleted.
+/// After the rename, a failure concerns the tombstone only: `app_dir` is left alone,
+/// because a new installation may already be there.
 fn erase_data_folder(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
     installation_lock: &mut Option<fs::File>,
-) -> Result<(), String> {
+) -> Result<(), EraseError> {
     match fs::symlink_metadata(app_dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(EraseError::InPlace(e.to_string())),
         Ok(_) => {}
     }
+    let res = clear_and_rename_to_tombstone(app_dir, hooks, installation_lock);
+    let tombstone = match res {
+        Ok(tombstone) => tombstone,
+        Err(err) => {
+            // Nothing was renamed. A removal can fail after it unlinked entries; put the
+            // marker back (it is never removed here, but a failed write may have left it
+            // missing) so a retry after the cause is fixed is still authorized to finish.
+            if fs::symlink_metadata(app_dir).is_ok() {
+                let _ = write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n");
+            }
+            return Err(EraseError::InPlace(err));
+        }
+    };
+    let _ = fs::remove_file(tombstone.join(TAKEOVER_LOCK_FILE));
+    if let Err(err) = hooks.remove_dir_all(&tombstone) {
+        if fs::symlink_metadata(&tombstone).is_ok() {
+            let _ = write_private_atomic(&tombstone.join(ERASE_MARKER_FILE), b"--delete-data\n");
+        }
+        return Err(EraseError::Tombstone {
+            path: tombstone,
+            err,
+        });
+    }
+    Ok(())
+}
+
+/// Steps 1-3 of [`erase_data_folder`]. Returns the tombstone path once the folder is
+/// renamed; any error means `app_dir` was not renamed.
+fn clear_and_rename_to_tombstone(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+    installation_lock: &mut Option<fs::File>,
+) -> Result<PathBuf, String> {
+    let Some(lock) = installation_lock.take() else {
+        // The folder existed when cleanup began only if it was locked then. One that
+        // appeared since is not erased without holding its lock.
+        return Err(format!(
+            "{} appeared while cleanup ran and is not locked; run the cleanup again",
+            app_dir.display()
+        ));
+    };
     write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n")
         .map_err(|e| format!("cannot write {ERASE_MARKER_FILE}: {e}"))?;
     let entries = fs::read_dir(app_dir).map_err(|e| e.to_string())?;
@@ -1250,73 +1376,30 @@ fn erase_data_folder(
             fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         }
     }
-    // Without POSIX delete semantics (FAT32, exFAT, SMB, Windows before 1903) the open
-    // lock file keeps `app_dir` from being removed while `.takeover.lock` is open.
-    // Never retry `remove_dir_all(app_dir)` after dropping the lock: recursive removal
-    // unlinks `.cashpilot-erasing` before removing the directory, which would let a
-    // racing takeover create a fresh install inside `app_dir` right before the retry
-    // deletes it. Instead, ensure `.cashpilot-erasing` is on disk (failing on error),
-    // atomically rename `app_dir` to a sibling tombstone (on Unix while `.takeover.lock`
-    // is still held; on Windows immediately after dropping `.takeover.lock` because NTFS
-    // rejects directory rename with an open handle inside, while `.cashpilot-erasing`
-    // stays intact across the single atomic rename), and then delete only the tombstone.
-    // If the rename fails, return an error without an unlocked retry on `app_dir`.
-    let res = hooks
-        .remove_dir_all(app_dir)
-        .or_else(|first| match installation_lock.take() {
-            Some(lock) => {
-                if fs::symlink_metadata(app_dir).is_ok() {
-                    write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n")
-                        .map_err(|e| {
-                            format!(
-                                "{first}; also failed to rewrite {ERASE_MARKER_FILE} before releasing lock: {e}"
-                            )
-                        })?;
-                }
-                let Some(tombstone) = tombstone_path_for(app_dir) else {
-                    drop(lock);
-                    return Err(format!(
-                        "{first}; cannot compute tombstone path to finish erase safely"
-                    ));
-                };
-                #[cfg(target_os = "windows")]
-                {
-                    drop(lock);
-                    if let Err(rename_err) = hooks.rename_dir(app_dir, &tombstone) {
-                        return Err(format!(
-                            "{first}; tombstone rename failed ({rename_err}); refusing unlocked retry"
-                        ));
-                    }
-                }
-                #[cfg(not(target_os = "windows"))]
-                {
-                    if let Err(rename_err) = hooks.rename_dir(app_dir, &tombstone) {
-                        drop(lock);
-                        return Err(format!(
-                            "{first}; tombstone rename failed while holding lock ({rename_err}); refusing unlocked retry"
-                        ));
-                    }
-                    drop(lock);
-                }
-                let _ = fs::remove_file(tombstone.join(TAKEOVER_LOCK_FILE));
-                let rm_res = hooks.remove_dir_all(&tombstone);
-                if rm_res.is_err() && fs::symlink_metadata(&tombstone).is_ok() {
-                    let _ = write_private_atomic(
-                        &tombstone.join(ERASE_MARKER_FILE),
-                        b"--delete-data\n",
-                    );
-                }
-                rm_res
-            }
-            None => Err(first),
-        });
-    // The recursive removal can unlink the marker and still fail on the folder itself
-    // (its parent is read-only, say). Put the marker back so a retry after the cause
-    // is fixed is still authorized to finish.
-    if res.is_err() && fs::symlink_metadata(app_dir).is_ok() {
-        let _ = write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n");
+    let tombstone = tombstone_path_for(app_dir)
+        .ok_or_else(|| "cannot compute a tombstone path to finish the erase".to_owned())?;
+    #[cfg(target_os = "windows")]
+    {
+        drop(lock);
+        hooks.rename_dir(app_dir, &tombstone).map_err(|e| {
+            format!(
+                "could not rename the folder to {} ({e}); the erase marker stays in place",
+                tombstone.display()
+            )
+        })?;
     }
-    res
+    #[cfg(not(target_os = "windows"))]
+    {
+        let renamed = hooks.rename_dir(app_dir, &tombstone);
+        drop(lock);
+        renamed.map_err(|e| {
+            format!(
+                "could not rename the folder to {} ({e}); the erase marker stays in place",
+                tombstone.display()
+            )
+        })?;
+    }
+    Ok(tombstone)
 }
 
 fn tombstone_path_for(app_dir: &Path) -> Option<PathBuf> {

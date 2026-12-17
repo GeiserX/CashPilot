@@ -71,10 +71,13 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
 - Uninstall calls the installed executable with `--uninstall-cleanup` to stop
   and remove the helper and clear the `!CashPilotResumeSetup` RunOnce value.
   Default removal keeps earners and data. `/REMOVEEARNERS` adds
-  `--remove-earners` for Desktop-owned containers, preserving worker and
-  unrelated containers. `/DELETEDATA` adds `--delete-data` for settings,
-  stored app secrets and data. Either option removes native earners and
-  their firewall rules. Secure VM data stays.
+  `--remove-earners`. `/DELETEDATA` adds `--delete-data` for settings,
+  stored app secrets and data. Either option removes the folder's native
+  earners and their firewall rules. Secure VM data stays. Docker earner
+  containers carry no data-folder label, so the 3.x cleanup keeps them and
+  prints how to remove them: `--remove-all-desktop-containers` removes every
+  CashPilot Desktop container on the Docker daemon, worker and unrelated
+  containers excluded.
 - On cleanup failure the uninstaller sets exit code 2 and continues removing
   its files, both shortcut names and the user entry. It removes the install
   directory only if empty. The installed WebView2 cache always goes and the
