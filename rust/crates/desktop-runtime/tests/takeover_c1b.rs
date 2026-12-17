@@ -3703,15 +3703,53 @@ fn x13_classify_process_argv_and_live_probe_role() {
             .expect("cc must be available to compile test helper");
         assert!(cc_status.success(), "cc failed to compile sleeper helper");
 
-        let mut win_child = Command::new(&bin).spawn().unwrap();
-        let mut daemon_child = Command::new(&bin).arg("--daemon").spawn().unwrap();
+        // Reaps every child on every path, a failed assertion included.
+        struct Reap(Vec<std::process::Child>);
+        impl Drop for Reap {
+            fn drop(&mut self) {
+                for child in &mut self.0 {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+        }
+        // A child is probed only once its command line is the helper's: right after
+        // `spawn` it may not have run `exec` yet and still shows the parent's arguments.
+        let wait_for_exec = |pid: u32, want_daemon: bool| {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                let out = Command::new("ps")
+                    .args(["-o", "args=", "-p", &pid.to_string()])
+                    .output()
+                    .expect("ps must run");
+                let last = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+                let mut words = last.split_whitespace();
+                let exec_done = words.next().is_some_and(|w| w.ends_with("CashPilotClub"));
+                let daemon_seen = words.any(|w| w == "--daemon");
+                if exec_done && daemon_seen == want_daemon {
+                    return;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "child {pid} did not show the helper command line within 10 s (last: {last:?})"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
 
-        let win_probe = probe_pid(win_child.id() as i32);
-        let daemon_probe = probe_pid(daemon_child.id() as i32);
-        let _ = win_child.kill();
-        let _ = win_child.wait();
-        let _ = daemon_child.kill();
-        let _ = daemon_child.wait();
+        let mut children = Reap(Vec::new());
+        children.0.push(Command::new(&bin).spawn().unwrap());
+        children
+            .0
+            .push(Command::new(&bin).arg("--daemon").spawn().unwrap());
+        let win_pid = children.0[0].id();
+        let daemon_pid = children.0[1].id();
+        wait_for_exec(win_pid, false);
+        wait_for_exec(daemon_pid, true);
+
+        let win_probe = probe_pid(win_pid as i32);
+        let daemon_probe = probe_pid(daemon_pid as i32);
+        drop(children);
 
         let LiveProcessProbe::Alive(win_id) = win_probe else {
             panic!("expected Alive for window child, got {win_probe:?}");
