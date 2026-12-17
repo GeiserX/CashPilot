@@ -144,19 +144,24 @@ pub fn remove_rule_script(id: &str) -> String {
 }
 
 /// Build the PowerShell script that inspects a named firewall rule and prints JSON.
+///
+/// Go `namedFirewallRuleScript` (`internal/runtime/firewall.go:205-217`) lists the
+/// persistent rules and filters them by name, under `$ErrorActionPreference = 'Stop'`:
+/// a lookup that fails ends the script with an error, so the caller keeps a pending
+/// removal. Only an empty result prints `Found = false`.
 pub fn named_firewall_rule_script(id: &str) -> String {
     format!(
         r#"$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$rule = Get-NetFirewallRule -Name {id} -ErrorAction SilentlyContinue | Select-Object -First 1
+$rule = Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object {{ $_.Name -eq {id} }} | Select-Object -First 1
 if ($null -eq $rule) {{
   @{{ Found = $false }} | ConvertTo-Json -Compress
   exit 0
 }}
-$app = $rule | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Select-Object -First 1
-$pf = $rule | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue | Select-Object -First 1
-$af = $rule | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue | Select-Object -First 1
+$app = $rule | Get-NetFirewallApplicationFilter | Select-Object -First 1
+$pf = $rule | Get-NetFirewallPortFilter | Select-Object -First 1
+$af = $rule | Get-NetFirewallAddressFilter | Select-Object -First 1
 @{{
   Found = $true
   Program = [string]$app.Program
@@ -452,26 +457,9 @@ async fn run_powershell_args(
     }
     let mut cmd = Command::new(powershell_exe());
     cmd.args(["-NoProfile", "-NonInteractive"]).args(args);
-    let child = cmd
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|e| FirewallError::Failed(format!("failed to start PowerShell: {e}")))?;
-
-    let wait_fut = async {
-        tokio::select! {
-            _ = cancel.cancelled() => Err(FirewallError::Cancelled),
-            res = child.wait_with_output() => {
-                res.map_err(|e| FirewallError::Failed(format!("PowerShell execution failed: {e}")))
-            }
-        }
-    };
-    let output = match timeout {
-        Some(limit) => tokio::time::timeout(limit, wait_fut).await.map_err(|_| {
-            FirewallError::Failed(format!("PowerShell timed out after {}s", limit.as_secs()))
-        })??,
-        None => wait_fut.await?,
-    };
+    // Go `exec.CommandContext` (`internal/runtime/powershell_windows.go:30`): the
+    // process stops when the call is cancelled or times out.
+    let output = crate::process::run_to_output(cmd, "PowerShell", timeout, cancel).await?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         if output.status.code() == Some(EXIT_CANCELLED)

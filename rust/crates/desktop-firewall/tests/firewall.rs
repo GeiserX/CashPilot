@@ -1,8 +1,8 @@
 use cashpilot_desktop_app::{FakeFirewall, Firewall, FirewallError, FirewallRuleGuard};
 use cashpilot_desktop_firewall::{
     FirewallCleanupStatus, FirewallStatus, OsFirewall, PRIVATE_SUBNETS, SERVER_COMMANDS_RULE_ID,
-    ServerCommandsFirewall, WORKER_API_PORT, linux, macos, same_program, server_commands_rule_name,
-    server_commands_rule_spec, windows,
+    ServerCommandsFirewall, WORKER_API_PORT, file_lock, linux, macos, same_program,
+    server_commands_rule_name, server_commands_rule_spec, windows,
 };
 use cashpilot_desktop_runtime::config::{PAIRING_FILE, Pairing};
 use std::fs;
@@ -131,9 +131,11 @@ ALF: total number of apps = 1
     );
 
     let spec = server_commands_rule_spec("/usr/bin/cashpilot");
-    let nft_args = linux::build_nft_rule_args(&spec).unwrap();
-    assert!(nft_args.contains(&"8086".to_owned()));
-    assert!(nft_args.iter().any(|a| a.contains("cashpilot:")));
+    let nft_rules = linux::build_nft_rule_args(&spec).unwrap();
+    for nft_args in &nft_rules {
+        assert!(nft_args.contains(&"8086".to_owned()));
+        assert!(nft_args.iter().any(|a| a.contains("cashpilot:")));
+    }
 
     let chain = format!(
         "table inet cashpilot {{\n  chain input {{\n    tcp dport 8086 accept comment \"{}\" # handle 17\n  }}\n}}\n",
@@ -387,8 +389,9 @@ fn m4_linux_nft_builder_rejects_injection_tokens() {
 
     let mut v6_only = server_commands_rule_spec("/usr/bin/cashpilot");
     v6_only.remote_subnets = vec!["fc00::/7".to_owned()];
-    let args = linux::build_nft_rule_args(&v6_only).unwrap();
-    assert!(args.contains(&"ip6".to_owned()));
+    let rules = linux::build_nft_rule_args(&v6_only).unwrap();
+    assert_eq!(rules.len(), 1);
+    assert!(rules[0].contains(&"ip6".to_owned()));
 }
 
 /// M-F: without a publisher, the removal revision still marks config.json the way Go
@@ -420,7 +423,17 @@ async fn mf_removal_publish_waits_for_config_lock_and_keeps_other_fields() {
         let fw = ServerCommandsFirewall::new(&path, &fake, "C:\\cp.exe");
         fw.recover_at_start(true, CancellationToken::new()).await
     });
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    // Wait until recovery has really tried config.json.lock and found it held, so the
+    // assertions below run while it waits, never before it started.
+    let lock_path = dir.path().join("config.json.lock");
+    let waited = std::time::Instant::now();
+    while file_lock::contested::count(&lock_path) == 0 {
+        assert!(
+            waited.elapsed() < std::time::Duration::from_secs(5),
+            "recovery never tried config.json.lock while it was held"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     // Another writer (the window) changes config.json while it holds the lock.
     fs::write(
         &cfg_path,
@@ -621,4 +634,207 @@ mod windows_dacl {
         assert_eq!(fs::read(&loose).unwrap(), b"{\"new\":1}");
         assert_eq!(dacl_problem(&loose), None);
     }
+}
+
+/// An nft rule's verdict decides Allow or Block, never its comment: the comment of a
+/// rule whose ID contains "drop" must not make an accept rule read as a block.
+#[test]
+fn linux_nft_reads_the_verdict_not_the_comment() {
+    let id = "backup-drop";
+    let comment = linux::nft_comment(id);
+    let accept = format!("    tcp dport 9000 accept comment \"{comment}\" # handle 4\n");
+    let state = linux::parse_nft_chain_output(&accept, id);
+    assert!(state.found);
+    assert_eq!(state.action, "Allow", "{accept}");
+    for verdict in ["drop", "reject"] {
+        let block = format!("    tcp dport 9000 {verdict} comment \"{comment}\" # handle 5\n");
+        assert_eq!(
+            linux::parse_nft_chain_output(&block, id).action,
+            "Block",
+            "{block}"
+        );
+    }
+}
+
+/// The server-commands spec lists IPv4 subnets and `fc00::/7`. nft takes one family
+/// per rule, so the builder returns an `ip` rule and an `ip6` rule, and drops neither.
+#[test]
+fn linux_nft_mixed_subnets_get_one_rule_per_family() {
+    let rules = linux::build_nft_rule_args(&server_commands_rule_spec("/usr/bin/cp")).unwrap();
+    assert_eq!(rules.len(), 2, "{rules:?}");
+    let v4 = &rules[0];
+    let v6 = &rules[1];
+    assert_eq!(&v4[5..7], ["ip", "saddr"]);
+    assert_eq!(
+        v4[7],
+        "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 }"
+    );
+    assert_eq!(&v6[5..7], ["ip6", "saddr"]);
+    assert_eq!(v6[7], "{ fc00::/7 }");
+
+    let mut v4_only = server_commands_rule_spec("/usr/bin/cp");
+    v4_only.remote_subnets = vec!["10.0.0.0/8".to_owned()];
+    assert_eq!(linux::build_nft_rule_args(&v4_only).unwrap().len(), 1);
+    let mut any_source = server_commands_rule_spec("/usr/bin/cp");
+    any_source.remote_subnets.clear();
+    let rules = linux::build_nft_rule_args(&any_source).unwrap();
+    assert_eq!(rules.len(), 1);
+    assert!(!rules[0].iter().any(|a| a == "saddr"));
+}
+
+/// Go `namedFirewallRuleScript` (`internal/runtime/firewall.go:205-217`) lists the
+/// persistent rules under `$ErrorActionPreference = 'Stop'`, so a failed lookup ends
+/// the script with an error and the pending removal stays. A lookup that hides its
+/// error prints `Found = false` and clears the removal while the rule stays open.
+#[test]
+fn windows_rule_inspection_fails_when_the_lookup_fails() {
+    let script = windows::named_firewall_rule_script(SERVER_COMMANDS_RULE_ID);
+    assert!(script.starts_with("$ErrorActionPreference = 'Stop'"));
+    assert!(
+        !script.contains("-ErrorAction SilentlyContinue"),
+        "a failed lookup must not read as an absent rule:\n{script}"
+    );
+    assert!(script.contains(
+        "Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -eq 'CashPilot.Desktop.ServerCommands' }"
+    ));
+}
+
+/// A cancelled or timed-out helper process is killed before the call returns (Go
+/// `exec.CommandContext`). Otherwise a firewall change could still land after the
+/// caller was told it was cancelled.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_cancelled_helper_process_is_stopped() {
+    use cashpilot_desktop_firewall::process::run_to_output;
+    let dir = TempDir::new().unwrap();
+    let marker = dir.path().join("ran-on");
+    for timeout in [None, Some(std::time::Duration::from_millis(200))] {
+        let _ = fs::remove_file(&marker);
+        let mut cmd = tokio::process::Command::new("/bin/sh");
+        cmd.arg("-c")
+            .arg(format!("sleep 1; touch '{}'", marker.display()));
+        let cancel = CancellationToken::new();
+        if timeout.is_none() {
+            let c = cancel.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                c.cancel();
+            });
+        }
+        let res = run_to_output(cmd, "sh", timeout, cancel).await;
+        match timeout {
+            None => assert_eq!(res.unwrap_err(), FirewallError::Cancelled),
+            Some(_) => assert!(res.is_err()),
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        assert!(
+            !marker.exists(),
+            "the process kept running after the call returned (timeout {timeout:?})"
+        );
+    }
+    let mut ok = tokio::process::Command::new("/bin/sh");
+    ok.arg("-c").arg("printf hi; printf err >&2");
+    let out = run_to_output(ok, "sh", None, CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"hi");
+    assert_eq!(out.stderr, b"err");
+}
+
+/// A recovery whose firewall read was cancelled learned nothing about the rule, so it
+/// publishes nothing: no removal revision, no config.json change.
+#[tokio::test]
+async fn a_cancelled_recovery_publishes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let cfg = br#"{"mode":"lead"}"#;
+    fs::write(dir.path().join("config.json"), cfg).unwrap();
+    let fake = FakeFirewall::new(true);
+    fake.set_failure(Some(FirewallError::Cancelled));
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let fw = ServerCommandsFirewall::new(dir.path(), &fake, "C:\\cp.exe");
+    let _ = fw.recover_at_start(true, cancel).await;
+    assert!(
+        !dir.path().join(PAIRING_FILE).exists(),
+        "a cancelled recovery published a removal revision"
+    );
+    assert_eq!(fs::read(dir.path().join("config.json")).unwrap(), cfg);
+}
+
+/// A firewall that answers a read only after yielding to the executor.
+struct YieldingFirewall;
+
+impl Firewall for YieldingFirewall {
+    fn rule_needed(&self) -> bool {
+        true
+    }
+    fn read_rule<'a>(
+        &'a self,
+        _id: &'a str,
+        _cancel: CancellationToken,
+    ) -> cashpilot_desktop_app::BoxFuture<
+        'a,
+        Result<cashpilot_desktop_app::FirewallRuleState, FirewallError>,
+    > {
+        Box::pin(async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            Ok(cashpilot_desktop_app::FirewallRuleState::default())
+        })
+    }
+    fn ensure_rule<'a>(
+        &'a self,
+        _spec: &'a cashpilot_desktop_app::FirewallRuleSpec,
+        _guard: Option<&'a FirewallRuleGuard>,
+        _cancel: CancellationToken,
+    ) -> cashpilot_desktop_app::BoxFuture<'a, Result<(), FirewallError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn remove_rule<'a>(
+        &'a self,
+        _id: &'a str,
+        _guard: Option<&'a FirewallRuleGuard>,
+        _cancel: CancellationToken,
+    ) -> cashpilot_desktop_app::BoxFuture<'a, Result<(), FirewallError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// Two cleanup probes on one current-thread runtime: the first holds pairing.json.lock
+/// across its firewall read. The second must wait for the lock without blocking the
+/// thread, or the first read never resumes to release it.
+#[test]
+fn concurrent_cleanup_probes_do_not_block_the_executor() {
+    let dir = TempDir::new().unwrap();
+    write_pairing(
+        dir.path(),
+        &Pairing {
+            revision: "r1".to_owned(),
+            remove_firewall: true,
+            ..Pairing::default()
+        },
+    );
+    let path = dir.path().to_path_buf();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let statuses = rt.block_on(async {
+            let fw = ServerCommandsFirewall::new(&path, &YieldingFirewall, "C:\\cp.exe");
+            tokio::join!(
+                fw.cleanup_status(CancellationToken::new()),
+                fw.cleanup_status(CancellationToken::new())
+            )
+        });
+        let _ = tx.send(statuses);
+    });
+    let statuses = rx
+        .recv_timeout(std::time::Duration::from_secs(15))
+        .expect("the second probe blocked the executor while the first held the lock");
+    assert_eq!(
+        statuses,
+        (FirewallCleanupStatus::None, FirewallCleanupStatus::None)
+    );
 }

@@ -16,12 +16,15 @@ pub fn nft_comment(id: &str) -> String {
     format!("cashpilot:{clean}")
 }
 
-/// Build an `nft` rule specification for an inbound allow rule on `spec.port`.
+/// Build the `nft` rule specifications for an inbound allow rule on `spec.port`: one
+/// rule per address family. `nft` cannot match `ip saddr` and `ip6 saddr` in one rule,
+/// so a spec with IPv4 and IPv6 subnets (the server-commands spec has both) gets an
+/// `ip` rule and an `ip6` rule. A spec with no subnets gets one rule for every source.
 ///
 /// Validates `protocol` (`tcp` or `udp` only) and every subnet in `remote_subnets`
 /// as a strict CIDR before emitting `nft` tokens so untrusted input can never inject
 /// `nft` syntax.
-pub fn build_nft_rule_args(spec: &FirewallRuleSpec) -> Result<Vec<String>, FirewallError> {
+pub fn build_nft_rule_args(spec: &FirewallRuleSpec) -> Result<Vec<Vec<String>>, FirewallError> {
     if spec.port == 0 {
         return Err(FirewallError::Failed(
             "Linux firewall rule requires a non-zero port".to_owned(),
@@ -38,49 +41,61 @@ pub fn build_nft_rule_args(spec: &FirewallRuleSpec) -> Result<Vec<String>, Firew
             spec.protocol
         )));
     }
-    let mut args = vec![
-        "add".to_owned(),
-        "rule".to_owned(),
-        "inet".to_owned(),
-        "cashpilot".to_owned(),
-        "input".to_owned(),
-    ];
-    if !spec.remote_subnets.is_empty() {
-        let mut v4: Vec<String> = Vec::new();
-        let mut v6: Vec<String> = Vec::new();
-        for raw in &spec.remote_subnets {
-            let norm = crate::windows::normalize_cidr_or_mask(raw).ok_or_else(|| {
-                FirewallError::Failed(format!("invalid Linux firewall subnet {raw:?}"))
-            })?;
-            if norm.contains(':') {
-                v6.push(norm);
-            } else {
-                v4.push(norm);
-            }
-        }
-        if !v4.is_empty() && !v6.is_empty() {
-            // `nft` cannot combine `ip saddr` and `ip6 saddr` in a single rule; use the IPv4
-            // set here and emit IPv6 separately if needed.
-            args.push("ip".to_owned());
-            args.push("saddr".to_owned());
-            args.push(format!("{{ {} }}", v4.join(", ")));
-        } else if !v4.is_empty() {
-            args.push("ip".to_owned());
-            args.push("saddr".to_owned());
-            args.push(format!("{{ {} }}", v4.join(", ")));
-        } else if !v6.is_empty() {
-            args.push("ip6".to_owned());
-            args.push("saddr".to_owned());
-            args.push(format!("{{ {} }}", v6.join(", ")));
+    let mut v4: Vec<String> = Vec::new();
+    let mut v6: Vec<String> = Vec::new();
+    for raw in &spec.remote_subnets {
+        let norm = crate::windows::normalize_cidr_or_mask(raw).ok_or_else(|| {
+            FirewallError::Failed(format!("invalid Linux firewall subnet {raw:?}"))
+        })?;
+        if norm.contains(':') {
+            v6.push(norm);
+        } else {
+            v4.push(norm);
         }
     }
-    args.push(proto);
-    args.push("dport".to_owned());
-    args.push(spec.port.to_string());
-    args.push("accept".to_owned());
-    args.push("comment".to_owned());
-    args.push(format!("\"{}\"", nft_comment(&spec.id)));
-    Ok(args)
+    let rule = |source: Option<(&str, &[String])>| {
+        let mut args = vec![
+            "add".to_owned(),
+            "rule".to_owned(),
+            "inet".to_owned(),
+            "cashpilot".to_owned(),
+            "input".to_owned(),
+        ];
+        if let Some((family, nets)) = source {
+            args.push(family.to_owned());
+            args.push("saddr".to_owned());
+            args.push(format!("{{ {} }}", nets.join(", ")));
+        }
+        args.push(proto.clone());
+        args.push("dport".to_owned());
+        args.push(spec.port.to_string());
+        args.push("accept".to_owned());
+        args.push("comment".to_owned());
+        args.push(format!("\"{}\"", nft_comment(&spec.id)));
+        args
+    };
+    let mut rules = Vec::new();
+    if !v4.is_empty() {
+        rules.push(rule(Some(("ip", &v4))));
+    }
+    if !v6.is_empty() {
+        rules.push(rule(Some(("ip6", &v6))));
+    }
+    if rules.is_empty() {
+        rules.push(rule(None));
+    }
+    Ok(rules)
+}
+
+/// The verdict of one `nft list` rule line: the statement words before the rule's
+/// `comment "..."` and `# handle` parts, so a comment that contains `drop` cannot turn
+/// an `accept` rule into a block.
+fn nft_verdict_is_block(line: &str) -> bool {
+    let statement = line.split(" comment \"").next().unwrap_or(line);
+    let statement = statement.split(" # handle ").next().unwrap_or(statement);
+    statement
+        .split_whitespace()
+        .any(|word| word == "drop" || word == "reject")
 }
 
 /// Parse `nft -a list chain inet cashpilot input` output for a tagged rule.
@@ -88,7 +103,7 @@ pub fn parse_nft_chain_output(output: &str, id: &str) -> FirewallRuleState {
     let needle = format!("comment \"{}\"", nft_comment(id));
     for line in output.lines() {
         if line.contains(&needle) {
-            let action = if line.contains("drop") || line.contains("reject") {
+            let action = if nft_verdict_is_block(line) {
                 "Block"
             } else {
                 "Allow"

@@ -11,9 +11,11 @@
 
 #![deny(unsafe_code)]
 
+pub mod file_lock;
 pub mod fs_atomic;
 pub mod linux;
 pub mod macos;
+pub mod process;
 pub mod windows;
 
 use base64::Engine;
@@ -298,14 +300,7 @@ impl<'a> ServerCommandsFirewall<'a> {
     ) -> Result<Pairing, String> {
         let path = self.pairing_path();
         let lock_path = self.app_dir.join(format!("{PAIRING_FILE}.lock"));
-        let lock_file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&lock_path)
-            .map_err(|e| format!("could not open pairing lock: {e}"))?;
-        lock_file
-            .lock()
+        let lock_file = file_lock::acquire_blocking(&lock_path, file_lock::LOCK_WAIT)
             .map_err(|e| format!("could not lock pairing: {e}"))?;
 
         let result = (|| {
@@ -343,14 +338,7 @@ impl<'a> ServerCommandsFirewall<'a> {
         }
         let path = self.pairing_path();
         let lock_path = self.app_dir.join(format!("{PAIRING_FILE}.lock"));
-        let lock_file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&lock_path)
-            .map_err(|e| format!("could not open pairing lock: {e}"))?;
-        lock_file
-            .lock()
+        let lock_file = file_lock::acquire_blocking(&lock_path, file_lock::LOCK_WAIT)
             .map_err(|e| format!("could not lock pairing: {e}"))?;
 
         let result = (|| {
@@ -428,14 +416,11 @@ impl<'a> ServerCommandsFirewall<'a> {
     ) -> Result<bool, String> {
         let path = self.pairing_path();
         let lock_path = self.app_dir.join(format!("{PAIRING_FILE}.lock"));
-        let lock_file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&lock_path)
-            .map_err(|e| format!("could not open pairing lock: {e}"))?;
-        lock_file
-            .lock()
+        // The lock is held across the firewall read below: wait for it with the async
+        // timer, so a second probe on the same runtime cannot block the thread this
+        // holder needs to finish its read.
+        let lock_file = file_lock::acquire(&lock_path, file_lock::LOCK_WAIT, &cancel)
+            .await
             .map_err(|e| format!("could not lock pairing: {e}"))?;
 
         let actual_res = self
@@ -673,8 +658,15 @@ impl<'a> ServerCommandsFirewall<'a> {
                 .await
             {
                 Ok(state) => state.found,
+                // A read stopped by cancellation learned nothing about the rule: the
+                // app is stopping, and the next start inspects it again. Only a read
+                // that failed on its own takes the conservative path below.
+                Err(FirewallError::Cancelled) => return Ok(()),
                 Err(_) => true,
             };
+            if cancel.is_cancelled() {
+                return Ok(());
+            }
             if needs_cleanup {
                 pairing = Some(self.publish_removal_revision()?);
             }
@@ -712,15 +704,8 @@ impl<'a> ServerCommandsFirewall<'a> {
 type ConfigMarker = [(&'static str, Option<serde_json::Value>); 3];
 
 fn lock_config(app_dir: &std::path::Path) -> Result<fs::File, String> {
-    let lock = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(app_dir.join(CONFIG_LOCK_FILE))
-        .map_err(|e| format!("could not open config lock: {e}"))?;
-    lock.lock()
-        .map_err(|e| format!("could not lock config: {e}"))?;
-    Ok(lock)
+    file_lock::acquire_blocking(&app_dir.join(CONFIG_LOCK_FILE), file_lock::LOCK_WAIT)
+        .map_err(|e| format!("could not lock config: {e}"))
 }
 
 fn read_config_object(
