@@ -477,3 +477,36 @@ fn cr_fallback_writes_by_the_3x_worker_take_a_fresh_snapshot() {
     let (_store, report) = open();
     assert_eq!(report.backup, BackupOutcome::AlreadyExists);
 }
+
+/// CodeRabbit (#1451, round 5, Minor): a baseline seal must be written immediately after
+/// snapshot creation succeeds and before fallible startup loads (`.worker_id`, `.worker_key`),
+/// so an unchanged retry after a failed startup reuses the snapshot instead of archiving and
+/// duplicating it on every retry.
+#[test]
+fn r5_worker_failed_startup_reuses_snapshot_on_retry() {
+    let dir = tempdir().unwrap();
+    let data = dir.path();
+    // Invalid UTF-8 in `.worker_id` causes startup to fail after snapshot creation.
+    fs::write(data.join(WORKER_ID_FILENAME), [0xffu8, 0xfe]).unwrap();
+
+    let first = WorkerStore::open(data, "worker", false);
+    assert!(first.is_err(), "invalid UTF-8 .worker_id must fail open");
+    assert!(
+        data.join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join(cashpilot_backup::MANIFEST_FILENAME)
+            .is_file(),
+        "first attempt must have created the pre-4.0.0 snapshot"
+    );
+
+    // Unchanged retry must reuse `pre-4.0.0` instead of archiving it into `pre-4.0.0-1`.
+    let second = WorkerStore::open(data, "worker", false);
+    assert!(second.is_err(), "unchanged retry must still fail open");
+    assert!(
+        !data
+            .join("backups")
+            .join(format!("{PRE_4_0_BACKUP_NAME}-1"))
+            .exists(),
+        "unchanged retry after failed startup must reuse snapshot, not archive a duplicate"
+    );
+}

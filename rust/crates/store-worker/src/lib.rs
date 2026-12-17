@@ -168,6 +168,7 @@ impl WorkerStore {
 
         // 1. Exclusive process-lifetime lock, incomplete-restore guard, + one-time pre-4.0.0 backup (§5.1, C1, N3)
         let lock = MigrateLock::try_acquire(&data_dir)?;
+        let data_dir = lock.root().to_path_buf();
         check_no_restore_in_progress(&data_dir)?;
         let spec = BackupSpec::worker(&data_dir, PRE_4_0_BACKUP_NAME);
         // The worker has no schema version, so only the seal tells a restart from a start after
@@ -177,6 +178,10 @@ impl WorkerStore {
             mark_snapshot_stale(&data_dir, &lock)?;
         }
         let backup = create_pre_upgrade_backup(&spec, &lock)?;
+        // Record a baseline seal immediately after snapshot creation succeeds, before fallible
+        // startup loads (.worker_key, .worker_id), so an unchanged retry reuses the snapshot
+        // instead of archiving and duplicating it.
+        write_seal(&data_dir)?;
 
         // 2. Load .worker_key if present (never modified unless enrolled/discarded)
         let worker_key = load_worker_key(&data_dir)?;
