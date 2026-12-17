@@ -22,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use aes::Aes128;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE;
-use cashpilot_config::secrets::{decode_fernet_base64, read_key_file};
+use cashpilot_config::secrets::{FileError, decode_fernet_base64, read_key_file};
 use cbc::cipher::block_padding::Pkcs7;
 use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use hmac::{Hmac, KeyInit, Mac};
@@ -789,6 +789,7 @@ pub fn data_key_has_usable_copy(data_key_path: &Path) -> Result<bool, String> {
     }
     match read_key_file(data_key_path) {
         Ok(raw) => Ok(!raw.trim().is_empty()),
+        Err(FileError::Io(io::ErrorKind::NotFound)) => Ok(false),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -2604,5 +2605,57 @@ mod tests {
         assert!(padded.len() > 256);
         fs::write(snap.join("key.txt"), &padded).unwrap();
         assert!(has_backup_key_copy(dir.path(), &key));
+    }
+
+    /// Round 10 (PRRT_kwDORwZVOM7F1QRt): a dangling `/data/.fernet_key` symlink yields
+    /// `FileError::Io(NotFound)` from `read_key_file` and must be treated as absent (`Ok(false)`)
+    /// by `data_key_has_usable_copy` and `sync_recorded_key_policy`, matching the resolver, while
+    /// non-regular, oversized, and symlink-loop targets still return `Err`.
+    #[cfg(unix)]
+    #[test]
+    fn r10_dangling_data_key_symlink_is_absent_for_policy_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let ext_dir = dir.path().join("secrets");
+        fs::create_dir_all(data_dir.join("backups")).unwrap();
+        fs::create_dir_all(&ext_dir).unwrap();
+
+        let ext_key = ext_dir.join("key.txt");
+        let key = FernetKey::generate().unwrap();
+        fs::write(&ext_key, key.as_base64()).unwrap();
+
+        let data_key = data_dir.join(FERNET_KEY_FILENAME);
+        std::os::unix::fs::symlink(data_dir.join("missing-target"), &data_key).unwrap();
+
+        assert_eq!(
+            data_key_has_usable_copy(&data_key),
+            Ok(false),
+            "dangling .fernet_key symlink must be treated as absent"
+        );
+
+        let db_path = data_dir.join("cashpilot.db");
+        let resolved =
+            resolve_fernet_key_for_db(&data_dir, &db_path, Some(&ext_key), None, false, false)
+                .unwrap();
+        sync_recorded_key_policy(&data_dir, &resolved)
+            .expect("dangling .fernet_key symlink must not block policy sync");
+        assert_eq!(
+            read_recorded_key_policy_strict(&data_dir).unwrap(),
+            Some(RecordedKeyPolicy::ExternalFile)
+        );
+
+        // Control: non-regular (directory), oversized, and symlink loop still fail closed.
+        let dir_case = dir.path().join("dir-key");
+        fs::create_dir(&dir_case).unwrap();
+        assert!(data_key_has_usable_copy(&dir_case).is_err());
+
+        let big_case = dir.path().join("big-key");
+        let limit = cashpilot_config::secrets::KEY_FILE_LIMIT as usize;
+        fs::write(&big_case, vec![b'a'; limit + 1]).unwrap();
+        assert!(data_key_has_usable_copy(&big_case).is_err());
+
+        let loop_case = dir.path().join("loop-key");
+        std::os::unix::fs::symlink(&loop_case, &loop_case).unwrap();
+        assert!(data_key_has_usable_copy(&loop_case).is_err());
     }
 }
