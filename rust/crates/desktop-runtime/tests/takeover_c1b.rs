@@ -216,6 +216,7 @@ struct FakeRegistrar {
     current_content: Mutex<Option<String>>,
     writes: Mutex<Vec<(String, Vec<String>)>>,
     reloads: AtomicUsize,
+    unregistered_fences: AtomicUsize,
 }
 
 impl FakeRegistrar {
@@ -226,6 +227,7 @@ impl FakeRegistrar {
             current_content: Mutex::new(None),
             writes: Mutex::new(Vec::new()),
             reloads: AtomicUsize::new(0),
+            unregistered_fences: AtomicUsize::new(0),
         }
     }
 
@@ -236,6 +238,7 @@ impl FakeRegistrar {
             current_content: Mutex::new(Some(format!("2x:{exe} --daemon"))),
             writes: Mutex::new(Vec::new()),
             reloads: AtomicUsize::new(0),
+            unregistered_fences: AtomicUsize::new(0),
         }
     }
 
@@ -246,6 +249,7 @@ impl FakeRegistrar {
             current_content: Mutex::new(None),
             writes: Mutex::new(Vec::new()),
             reloads: AtomicUsize::new(0),
+            unregistered_fences: AtomicUsize::new(0),
         }
     }
 
@@ -263,6 +267,29 @@ impl FakeRegistrar {
 }
 
 impl HelperRegistrar for FakeRegistrar {
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        // "2x:<exe> <args>" or "3x:<exe> <args>"; the exe may contain spaces.
+        let exe = self
+            .registered_exe
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_default();
+        let cur = self.current_content.lock().unwrap();
+        let registered = cur
+            .as_deref()
+            .and_then(|c| c.get(3..))
+            .and_then(|c| c.strip_prefix(exe.as_str()))
+            .map(|a| a.trim().to_owned())
+            .unwrap_or_default();
+        Ok(registered == args.join(" "))
+    }
+
+    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<(), String> {
+        self.unregistered_fences.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
     fn registered_exe(&self) -> Result<Option<String>, String> {
         if let Some(err) = self.registered_exe_err.lock().unwrap().clone() {
             return Err(err);
@@ -4238,4 +4265,150 @@ fn r8_loaded_launch_agent_through_a_symlink_is_ours() {
             "case-insensitive volume"
         );
     }
+}
+
+/// Architecture review (#1434 r8): the registration is one per OS account. A completed
+/// folder must not re-point a registration of this executable that serves another
+/// folder.
+#[test]
+fn r9_done_folder_never_rebinds_a_registration_serving_another_folder() {
+    let tmp = TempDir::new().unwrap();
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::empty();
+    let kc = FakeKeychain::default();
+    let clock = FakeClock::instant();
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let run = |pid: u32| {
+        takeover::run(&TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            tmp.path(),
+            Some(tmp.path()),
+            &env,
+            pid,
+            Some(1),
+            exe,
+            1000 + i64::from(pid),
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        ))
+        .unwrap()
+    };
+    assert_eq!(run(100).state, TakeoverState::Done);
+    let other = format!("3x:{exe} --daemon --data-dir /Users/me/other-folder");
+    *reg.current_content.lock().unwrap() = Some(other.clone());
+    *reg.registered_exe.lock().unwrap() = Some(exe.to_owned());
+
+    let out = run(101);
+    assert_eq!(out.state, TakeoverState::Done);
+    assert_eq!(out.registration, RegistrationStatus::Unchanged);
+    assert_eq!(reg.write_count(), 0);
+    assert_eq!(
+        reg.current_content.lock().unwrap().as_deref(),
+        Some(other.as_str())
+    );
+}
+
+/// The same rule on a first takeover: a 2.x folder whose helper registration was
+/// already taken by another folder's 4.0 does not take it back.
+#[test]
+fn r9_takeover_never_rebinds_a_registration_serving_another_folder() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let other = format!("3x:{exe} --daemon --data-dir /Users/me/other-folder");
+    let reg = FakeRegistrar::with_2x(exe);
+    *reg.current_content.lock().unwrap() = Some(other.clone());
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        1000,
+        Some(1),
+        exe,
+        10000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(reg.write_count(), 0);
+    assert_eq!(
+        reg.current_content.lock().unwrap().as_deref(),
+        Some(other.as_str())
+    );
+}
+
+/// Architecture review (#1434 r8): on macOS launchd can keep a legacy job loaded
+/// after its plist is gone. With no registration on disk and no helper record,
+/// takeover still fences the loaded job before it stops anything.
+#[test]
+fn r9_takeover_fences_a_loaded_job_without_any_registration_file() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    fs::remove_file(tmp.path().join("helper-version")).unwrap();
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::empty();
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::MacOs,
+        tmp.path(),
+        None,
+        &env,
+        1000,
+        Some(1),
+        exe,
+        10000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(reg.unregistered_fences.load(Ordering::SeqCst), 1);
+}
+
+/// The registration readers decode exactly what the renderers write, so a folder
+/// recognises its own arguments on every system.
+#[test]
+fn r9_registration_arguments_read_back_as_rendered() {
+    use cashpilot_desktop_runtime::helper::{
+        render_launch_agent_plist, render_systemd_user_unit, render_windows_task_xml,
+    };
+    use cashpilot_desktop_runtime::takeover::{
+        extract_plist_program_args, extract_systemd_exec_start_args, windows_task_args_match,
+    };
+    let exe = "/opt/Cash Pilot/cashpilot-desktop";
+    let args: Vec<String> = ["--daemon", "--data-dir", r#"/data/a b$HOME%i "q" \x"#]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let mut full = vec![exe.to_owned()];
+    full.extend(args.iter().cloned());
+
+    let plist = render_launch_agent_plist("l", exe, &args, "/o", "/e");
+    assert_eq!(extract_plist_program_args(&plist), Some(full.clone()));
+    let unit = render_systemd_user_unit(exe, &args, "d");
+    assert_eq!(extract_systemd_exec_start_args(&unit), Some(full));
+    let xml = render_windows_task_xml(r"C:\Program Files\CashPilot\c.exe", &args, "u", "d");
+    assert!(windows_task_args_match(&xml, &args));
+    assert!(!windows_task_args_match(&xml, &args[..1]));
 }

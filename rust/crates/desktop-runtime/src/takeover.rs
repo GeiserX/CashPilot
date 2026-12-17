@@ -227,6 +227,21 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(RewriteResult::Unchanged)
     }
 
+    /// Whether the registration starts the helper with exactly `args`, so it serves this
+    /// data folder. The registration is one per OS account: when it carries another
+    /// folder's arguments, it serves that folder. Test doubles that do not model the
+    /// arguments keep the default.
+    fn registered_args_match(&self, _args: &[String]) -> Result<bool, String> {
+        Ok(true)
+    }
+
+    /// Take the launch authority when no registration is on disk. On macOS launchd can
+    /// keep a legacy job loaded after its plist is gone; that job must be unloaded
+    /// before Step 6 as well. Other systems start nothing without a registration.
+    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Rewrite the helper registration on disk without stopping/restarting the job.
     /// When `force_reload` is true (takeover not yet `done`), Linux still runs
     /// `systemctl --user daemon-reload` even if the unit file is byte-equal (Finding 10).
@@ -1100,6 +1115,29 @@ fn lock_timeout_outcome() -> TakeoverOutcome {
     }
 }
 
+/// Whether the registration starts this executable for another data folder. The OS
+/// keeps one registration per account, so a folder only rewrites the one that serves
+/// it. A completed folder (`done_path`) leaves any other arguments alone. A takeover
+/// may still take the 2.x form `[exe, --daemon]` (C1B step 8), but never a binding
+/// that names another folder with `--data-dir`.
+fn registration_serves_another_folder(
+    ctx: &TakeoverContext<'_>,
+    reg_exe: Option<&str>,
+    done_path: bool,
+) -> Result<bool, String> {
+    let Some(exe) = reg_exe else {
+        return Ok(false);
+    };
+    if !same_path(exe, ctx.own_exe, ctx.os)
+        || ctx
+            .registrar
+            .registered_args_match(&helper_args(ctx.custom_data_dir))?
+    {
+        return Ok(false);
+    }
+    Ok(done_path || !ctx.registrar.registered_args_match(&helper_args(None))?)
+}
+
 fn verify_registration_when_done(
     ctx: &TakeoverContext<'_>,
     prev: &TakeoverRecord,
@@ -1111,6 +1149,11 @@ fn verify_registration_when_done(
     let reg_status = match reg_exe {
         None => RegistrationStatus::Unchanged,
         Some(existing_exe) if !same_path(&existing_exe, ctx.own_exe, ctx.os) => {
+            RegistrationStatus::Unchanged
+        }
+        Some(existing_exe)
+            if registration_serves_another_folder(ctx, Some(&existing_exe), true)? =>
+        {
             RegistrationStatus::Unchanged
         }
         Some(_) => {
@@ -1550,7 +1593,13 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         ctx.registrar.registered_exe(),
         read_helper_record_strict(ctx.app_dir),
     ) {
-        (Ok(reg), Ok(rec)) => reg.is_some() || rec.is_some(),
+        (Ok(reg), Ok(rec)) => {
+            match registration_serves_another_folder(ctx, reg.as_deref(), false) {
+                Ok(true) => false,
+                Ok(false) => reg.is_some() || rec.is_some(),
+                Err(e) => return refuse(ctx, "old_helper_alive", e, Vec::new()),
+            }
+        }
         (Err(e), _) | (_, Err(e)) => {
             return refuse(ctx, "old_helper_alive", e, Vec::new());
         }
@@ -1585,6 +1634,19 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             }
         }
     } else {
+        if let Err(err) = ctx
+            .registrar
+            .fence_unregistered_launch_authority(ctx.own_exe)
+        {
+            return refuse(
+                ctx,
+                "registration_failed",
+                format!(
+                    "could not take the background helper launch authority from the old version before stopping it: {err}"
+                ),
+                Vec::new(),
+            );
+        }
         RewriteResult::Unchanged
     };
 
@@ -2203,8 +2265,9 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<usize, String> {
 }
 
 fn step_rewrite_registration(ctx: &TakeoverContext<'_>) -> Result<RegistrationStatus, String> {
-    let has_registration = ctx.registrar.registered_exe()?.is_some()
-        || read_helper_record_strict(ctx.app_dir)?.is_some();
+    let reg_exe = ctx.registrar.registered_exe()?;
+    let has_registration = !registration_serves_another_folder(ctx, reg_exe.as_deref(), false)?
+        && (reg_exe.is_some() || read_helper_record_strict(ctx.app_dir)?.is_some());
 
     // Finding 10: takeover is not yet `done`, so pass `force_reload = true` so Linux
     // still runs `systemctl --user daemon-reload` even if the unit file is byte-equal.
@@ -2334,6 +2397,75 @@ pub fn extract_plist_first_program_arg(plist: &str) -> Option<String> {
     Some(xml_unescape(rest[..end].trim()))
 }
 
+/// Every `<string>` of `<key>ProgramArguments</key>`, XML-unescaped: the executable,
+/// then its arguments.
+pub fn extract_plist_program_args(plist: &str) -> Option<Vec<String>> {
+    let idx = plist.find("<key>ProgramArguments</key>")?;
+    let after = &plist[idx..];
+    let open = after.find("<array>")? + "<array>".len();
+    let close = open + after[open..].find("</array>")?;
+    let mut body = &after[open..close];
+    let mut out = Vec::new();
+    while let Some(start) = body.find("<string>") {
+        let rest = &body[start + "<string>".len()..];
+        let end = rest.find("</string>")?;
+        out.push(xml_unescape(rest[..end].trim()));
+        body = &rest[end + "</string>".len()..];
+    }
+    Some(out)
+}
+
+/// The executable and arguments of a systemd `ExecStart=` line, decoded the way
+/// `render_systemd_user_unit` encodes them: quoted tokens with C escapes, `%%` in
+/// every token and `$$` in the arguments.
+pub fn extract_systemd_exec_start_args(unit: &str) -> Option<Vec<String>> {
+    let line = unit
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("ExecStart="))?;
+    let mut tokens = Vec::new();
+    let mut chars = line.trim().chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+        let Some(&first) = chars.peek() else {
+            break;
+        };
+        let mut token = String::new();
+        if first == '"' {
+            chars.next();
+            loop {
+                match chars.next()? {
+                    '\\' => token.push(match chars.next()? {
+                        'n' => '\n',
+                        'r' => '\r',
+                        't' => '\t',
+                        other => other,
+                    }),
+                    '"' => break,
+                    ch => token.push(ch),
+                }
+            }
+        } else {
+            while let Some(&ch) = chars.peek() {
+                if ch.is_whitespace() {
+                    break;
+                }
+                token.push(ch);
+                chars.next();
+            }
+        }
+        tokens.push(token);
+    }
+    let mut tokens = tokens.into_iter();
+    let exe = tokens.next()?.replace("%%", "%");
+    Some(
+        std::iter::once(exe)
+            .chain(tokens.map(|t| t.replace("%%", "%").replace("$$", "$")))
+            .collect(),
+    )
+}
+
 /// Extract and unescape the executable path from a systemd `ExecStart=` line (Finding 15).
 ///
 /// systemd expands `%` specifiers in the executable path but not environment
@@ -2452,9 +2584,11 @@ pub fn windows_task_xml_matches(xml: &str, exec_path: &str, args: &[String]) -> 
     let Some(existing_cmd) = parse_windows_task_command(xml) else {
         return false;
     };
-    if !same_path(&existing_cmd, exec_path, TargetOs::Windows) {
-        return false;
-    }
+    same_path(&existing_cmd, exec_path, TargetOs::Windows) && windows_task_args_match(xml, args)
+}
+
+/// Compare the parsed `<Arguments>` of Windows Task Scheduler XML with `args`.
+pub fn windows_task_args_match(xml: &str, args: &[String]) -> bool {
     let existing_args = extract_xml_tag(xml, "Arguments").unwrap_or_default();
     let expected_args = args
         .iter()
@@ -2563,6 +2697,62 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("user")
                 .join(LINUX_UNIT_NAME);
             linux_registered_exe_from_path(&unit)
+        }
+    }
+
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading LaunchAgent plist".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            let raw = fs::read_to_string(&plist)
+                .map_err(|e| format!("cannot read LaunchAgent plist {}: {e}", plist.display()))?;
+            let registered = extract_plist_program_args(&raw).ok_or_else(|| {
+                format!(
+                    "LaunchAgent plist {} has no ProgramArguments",
+                    plist.display()
+                )
+            })?;
+            Ok(registered.get(1..) == Some(args))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Ok(query_windows_task_xml()?.is_some_and(|xml| windows_task_args_match(&xml, args)))
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
+            let unit = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            let raw = fs::read_to_string(&unit)
+                .map_err(|e| format!("cannot read systemd user unit {}: {e}", unit.display()))?;
+            let registered = extract_systemd_exec_start_args(&raw).ok_or_else(|| {
+                format!(
+                    "systemd user unit {} has no parseable ExecStart",
+                    unit.display()
+                )
+            })?;
+            Ok(registered.get(1..) == Some(args))
+        }
+    }
+
+    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            unload_foreign_launch_agent(exec_path, LAUNCHCTL_TIMEOUT).map(|_| ())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = exec_path;
+            Ok(())
         }
     }
 
