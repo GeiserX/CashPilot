@@ -708,7 +708,10 @@ impl DesktopApp {
     /// Admit one config commit. The guard is held through the write and the install, so
     /// shutdown waits for an admitted commit, and a commit that comes after shutdown
     /// started is refused before it writes anything.
-    fn admit_commit(&self) -> Result<std::sync::RwLockReadGuard<'_, bool>, String> {
+    /// Admit one commit. While the returned guard lives on this thread, an account-lock
+    /// wait stops when the app is cancelled, so a lock held by another data folder
+    /// never keeps Quit waiting on this commit.
+    fn admit_commit(&self) -> Result<Admitted<'_>, String> {
         let open = self
             .commit_gate
             .read()
@@ -716,7 +719,10 @@ impl DesktopApp {
         if !*open || self.cancel.is_cancelled() {
             return Err("app has stopped".to_owned());
         }
-        Ok(open)
+        Ok(Admitted {
+            _scope: AccountLockCancelScope::set(self.cancel.clone()),
+            _gate: open,
+        })
     }
 
     /// Deliver the effects of a pairing publication that startup completed (a Leave's
@@ -1658,6 +1664,33 @@ struct AccountKeychainGuard {
     file: Option<std::fs::File>,
 }
 
+thread_local! {
+    /// Cancellation for account-lock waits on this thread, set while a commit is admitted.
+    static ACCOUNT_LOCK_CANCEL: RefCell<Option<CancellationToken>> = const { RefCell::new(None) };
+}
+
+/// Sets this thread's account-lock cancellation and restores the previous one on drop.
+struct AccountLockCancelScope(Option<CancellationToken>);
+
+impl AccountLockCancelScope {
+    fn set(cancel: CancellationToken) -> Self {
+        Self(ACCOUNT_LOCK_CANCEL.with(|c| c.borrow_mut().replace(cancel)))
+    }
+}
+
+impl Drop for AccountLockCancelScope {
+    fn drop(&mut self) {
+        let prev = self.0.take();
+        ACCOUNT_LOCK_CANCEL.with(|c| *c.borrow_mut() = prev);
+    }
+}
+
+/// An admitted commit: the commit gate stays open for shutdown until this drops.
+struct Admitted<'a> {
+    _scope: AccountLockCancelScope,
+    _gate: std::sync::RwLockReadGuard<'a, bool>,
+}
+
 impl Drop for AccountKeychainGuard {
     fn drop(&mut self) {
         if let Some(file) = self.file.take() {
@@ -1688,8 +1721,26 @@ fn lock_account_keychain(path: &KeychainLockPath) -> Result<AccountKeychainGuard
         .truncate(false)
         .open(path)
         .map_err(|e| format!("failed to open the keychain lock: {e}"))?;
-    file.lock()
-        .map_err(|e| format!("failed to lock the keychain lock: {e}"))?;
+    match ACCOUNT_LOCK_CANCEL.with(|c| c.borrow().clone()) {
+        // An admitted commit waits in short steps and stops when the app is cancelled.
+        Some(cancel) => loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    if cancel.is_cancelled() {
+                        return Err("app has stopped".to_owned());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(std::fs::TryLockError::Error(e)) => {
+                    return Err(format!("failed to lock the keychain lock: {e}"));
+                }
+            }
+        },
+        None => file
+            .lock()
+            .map_err(|e| format!("failed to lock the keychain lock: {e}"))?,
+    }
     Ok(AccountKeychainGuard { file: Some(file) })
 }
 
@@ -4395,5 +4446,46 @@ mod tests {
             .await
             .expect_err("another enrolment's pairing was taken as this one's");
         assert!(err.contains("no matching pairing was published"), "{err}");
+    }
+
+    /// Quit while a save waits for the account lock another data folder holds: the wait
+    /// stops on cancellation, so shutdown is not held behind the commit gate.
+    #[test]
+    fn r6_quit_is_not_blocked_by_an_account_lock_wait() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let locks = tempfile::TempDir::new().unwrap();
+        let lock_path = locks.path().join("k.lock");
+        let (engines, kc, _) = test_engines();
+        kc.set_account_lock_path(Some(lock_path.clone()));
+        let app = Arc::new(DesktopApp::new(
+            engines,
+            Arc::new(crate::events::NoopEventSink),
+        ));
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+
+        let holder = lock_account_keychain(&Ok(Some(lock_path))).unwrap();
+        let saver = Arc::clone(&app);
+        let save = std::thread::spawn(move || {
+            let mut vals = BTreeMap::new();
+            vals.insert(
+                "upstreamUrl".to_owned(),
+                "https://hub.example.test:8443".to_owned(),
+            );
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(saver.save_settings(&vals))
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let quitter = Arc::clone(&app);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(quitter.shutdown());
+        });
+        let quit = rx.recv_timeout(std::time::Duration::from_secs(5));
+        drop(holder);
+        assert!(quit.is_ok(), "Quit waited for the account lock");
+        assert!(save.join().unwrap().is_err(), "the save was not stopped");
     }
 }
