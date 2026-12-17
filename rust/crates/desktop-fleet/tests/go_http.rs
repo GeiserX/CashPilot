@@ -86,8 +86,15 @@ async fn start(t: GoServerTimeouts) -> (SocketAddr, CancellationToken) {
 }
 
 /// Read one HTTP/1.1 response with a Content-Length body; `None` when the server
-/// closed the connection first.
+/// closed the connection first. A server that neither answers nor closes within 10 s
+/// fails the test instead of hanging the suite (the slowest reply here takes 1.8 s).
 async fn read_response(s: &mut TcpStream) -> Option<String> {
+    tokio::time::timeout(Duration::from_secs(10), read_response_unbounded(s))
+        .await
+        .expect("no response within 10 s")
+}
+
+async fn read_response_unbounded(s: &mut TcpStream) -> Option<String> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     loop {

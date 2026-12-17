@@ -1206,6 +1206,7 @@ async fn mg_serve_hub_gives_every_request_its_peer_address() {
         cancel.clone(),
     ));
     let resp = cashpilot_desktop_fleet::protocol::http_client_builder()
+        .no_proxy()
         .build()
         .unwrap()
         .post(format!("http://{addr}/api/workers/heartbeat"))

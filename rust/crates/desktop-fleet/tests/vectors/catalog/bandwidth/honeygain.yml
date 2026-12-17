@@ -1,0 +1,294 @@
+name: Honeygain
+slug: honeygain
+category: bandwidth
+status: active
+priority: 1
+website: https://www.honeygain.com
+description: >
+  Share your unused internet bandwidth and earn passive income. Honeygain routes
+  web intelligence, content delivery, and market research traffic through your
+  connection. One of the most established bandwidth-sharing platforms with 12M+
+  users and over 1M payouts completed.
+short_description: Bandwidth sharing - most established platform
+
+referral:
+  signup_url: "https://dashboard.honeygain.com/ref/SERGIB4014"
+  code: "SERGIB4014"
+  bonus:
+    referrer: "Up to 25% in Honeygain mode"
+    referee: "$3 sign-up bonus with this link"
+
+docker:
+  image: honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4
+  platforms: [linux/amd64, linux/arm64, linux/arm/v7]
+  resources:
+    mem_limit: "256m"
+    oom_score_adj: 200
+  env:
+    - key: HONEYGAIN_EMAIL
+      label: "Email"
+      required: true
+      secret: false
+      description: "Your Honeygain account email"
+    - key: HONEYGAIN_PASSWORD
+      label: "Password"
+      required: true
+      secret: true
+      description: "Your Honeygain account password"
+    - key: HONEYGAIN_DEVICE_NAME
+      identifier: true
+      label: "Device name"
+      required: false
+      secret: false
+      description: "Name shown in your Honeygain dashboard"
+      default: "cashpilot-{hostname}"
+  ports: []
+  volumes: []
+  command: "-tou-accept -email ${HONEYGAIN_EMAIL} -pass ${HONEYGAIN_PASSWORD} -device ${HONEYGAIN_DEVICE_NAME}"
+  network_mode: ""
+  privileged: false
+  # A copy can stay connected and get no work for days while the other copies
+  # stay busy. Only its traffic shows it, so CashPilot alerts on that.
+  traffic_stall:
+    share: 0.05
+    peer_min_mb_per_hour: 10
+    hours: 12
+
+requirements:
+  residential_ip: true
+  vps_ip: false
+  devices_per_account: 10
+  devices_per_ip: 1
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+  # Honeygain's help centre strictly prohibits VPNs and can suspend the account,
+  # so a copy behind a proxy runs only after its owner ticks that risk
+  # (app/proxies.acknowledgements).
+  proxy_risk:
+    source: "https://support.honeygain.com/hc/en-us/articles/30688484350492-Does-Honeygain-work-with-VPNs"
+
+payment:
+  # Honeygain mode pays PayPal through Tipalti ($20 minimum). JumpTask mode
+  # pays gift cards, prepaid wallets, and crypto (BTC, ETH, TRX, USDC) through
+  # GIFQ ($0.50 minimum; $1 for the first payout). JumpTask retired JMPT on
+  # 2026-08-10 and replaced it with fixed-rate credits (1,000 credits = $1.00),
+  # keeping crypto cash-outs through GIFQ. Sources (checked 2026-12-14):
+  # https://jumptask.io/blog/jumptask-new-payout-system/
+  # https://jumptask.io/payouts/
+  # https://support.honeygain.com/hc/en-us/articles/30688405604252-What-is-the-minimum-payout-threshold
+  methods: [paypal, giftcard, crypto]
+  minimum_payout: "$20 (Honeygain mode / PayPal); $0.50 via JumpTask ($1 first payout)"
+  currency: USD
+  frequency: "On request"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 5
+  currency: USD
+  per: "device"
+  notes: "Varies by location. US/EU IPs earn more. Max 10 devices per account."
+
+cashout:
+  method: redirect
+  dashboard_url: "https://dashboard.honeygain.com/payout/request"
+  min_amount: 20.0
+  currency: USD
+  notes: >-
+    Two modes with separate minimums. In Honeygain mode, the minimum is $20
+    (20,000 credits), paid to PayPal through Tipalti (about 15% fee) or
+    transferred to JumpTask. In JumpTask mode, earnings accrue as fixed-rate
+    JumpTask credits (1,000 credits = $1.00) with no Honeygain transfer fee and
+    cash out through GIFQ (redeem.gifq.com) as gift cards, prepaid wallets, or
+    crypto (Bitcoin, Ethereum, Tron, USDC) from $0.50 ($1 for the first payout;
+    some options set a higher minimum). A Honeygain payout request needs a
+    6-digit code sent by email. The first PayPal payout stays "waiting for
+    details" until you register on Tipalti from the link they email. That link
+    works only once, so open it when you can finish in one sitting and have your
+    phone at hand: after setting a password, Tipalti makes you confirm a mobile
+    number by SMS (the codes expire within minutes), then asks for your name,
+    address, country and date of birth, and your PayPal address. Tipalti charges
+    $2.02 per payment; choose USD to avoid its 1.9-3% currency conversion fee.
+    Payment follows within 2 business days. The balance leaves your account as
+    soon as you request, even while the payout waits for Tipalti. Each later
+    Tipalti login sends a new SMS code unless you tick the option to remember
+    the device for 30 days. In October 2026 Tipalti did not ask a payee in Spain
+    for a tax form.
+
+platforms: [docker, windows, macos, linux, android]
+
+collector:
+  type: api
+  notes: "Email and password login at /api/v1/users/tokens returns a JWT; the balance is data.payout.usd_cents from /api/v1/users/balances. Logs in again on a 401."
+  credential_hint: "Use your Honeygain account email and password."
+
+payout:
+  model: internal
+  notes: "Balance held by Honeygain; withdrawn on request."
+
+disclosure:
+  sells: >-
+    Bandwidth. Honeygain routes web intelligence, content delivery, and market
+    research traffic for business clients through your connection.
+  third_party_traffic: >-
+    Yes. Honeygain's business clients route traffic through your IP address,
+    and you cannot see which client uses your connection.
+  data_collected: >-
+    Your account email, device name, IP address, and connection metadata.
+    PayPal payouts via Tipalti also require your name, address, date of birth,
+    and SMS phone verification; the client is closed source.
+  isp_risk: >-
+    Real on home connections. Third-party web-scraping and proxy traffic exits
+    from your IP, which many consumer ISP contracts prohibit and can trigger
+    abuse notices or IP reputation blocks.
+  account_rules: >-
+    Max 10 devices per account and 1 device per residential IP. VPNs, proxies,
+    and datacenter IPs are prohibited and can lead to account suspension;
+    earnings not cashed out within 24 months or after 6 months of inactivity
+    can expire.
+
+# Reminders before money is lost (services/_schema.yml obligations:, docs/reminders.md).
+obligations:
+  - id: withdraw-before-24-month-write-off
+    action: withdraw
+    title: Withdraw your Honeygain balance
+    loss: Earnings stay valid for 24 months after they reach the $20 minimum. Honeygain may then write
+      off what was not paid out.
+    url: https://dashboard.honeygain.com/payout/request
+    when: {since: over_minimum, days: 730}
+    warn_days: [180, 60, 30]  # at 18, 22 and 23 months
+    source: https://www.honeygain.com/terms-of-use/
+    checked: "2026-11-24"
+  - id: keep-active-6-months
+    action: keep-active
+    title: Keep a Honeygain device sharing, or make a payout
+    loss: If the app is not used for more than 6 months, Honeygain treats the unpaid balance as
+      expired, even under $20.
+    how: Keep a device sharing, or request a payout. In JumpTask mode a flat balance is normal, so
+      mute this reminder.
+    when: {since: last_activity, days: 180}
+    warn_days: [90, 30, 7]
+    source: https://www.honeygain.com/terms-of-use/
+    checked: "2026-11-24"
+
+# Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
+# published at docs/ratings.md). The grade itself is computed, never written here.
+rating:
+  reviewed_on: "2026-12-03"
+  verdicts:
+    payout_record: good
+    payout_terms: poor
+    account_safety: fair
+    terms_fit: good
+    traffic_transparency: good
+    privacy: fair
+    identity_checks: fair
+    support: fair
+    earnings_realism: fair
+    longevity: good
+  notes:
+    payout_record: Our two PayPal payouts arrived in about a day each.
+    payout_terms: Unpaid earnings can be written off after 24 months
+    account_safety: Can suspend accounts and withhold or write off earnings
+    terms_fit: Own Docker image, honeygain/honeygain
+    traffic_transparency: Honeygain names buyer categories and says it screens business clients before
+      giving access.
+    privacy: The privacy policy covers device telemetry and app analytics.
+    identity_checks: Tipalti needs SMS, name, address and date of birth before PayPal
+    support: Honeygain's help centre warns of a several-business-day reply time.
+    earnings_realism: Earnings depend on demand and location, slow to reach $20
+    longevity: Run by Honeygain UAB (Lithuania), founded 2019
+  cons:
+  - text: The terms let Honeygain write off earnings that reached the $20 threshold and were not paid
+      out within 24 months, and treat earnings as expired after six months without use.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.honeygain.com/terms-of-use/
+    checked_on: "2026-11-04"
+  - text: The minimum is $20, and PayPal payouts go through Tipalti, which charges $2.02 per payment.
+    criterion: payout_terms
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/honeygain.yml
+    checked_on: "2026-11-04"
+  - text: The terms let Honeygain suspend an account and withhold or write off earnings it considers accumulated
+      under false pretenses.
+    criterion: account_safety
+    kind: terms
+    source: https://www.honeygain.com/terms-of-use/
+    checked_on: "2026-11-04"
+  - text: Before the first PayPal payout, Tipalti makes you confirm a mobile number by SMS and give your
+      name, address and date of birth.
+    criterion: identity_checks
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/honeygain.yml
+    checked_on: "2026-11-04"
+  - text: Honeygain's own replies to low-earnings reviews say earnings depend on network demand and location;
+      reviewers report taking a very long time to reach the $20 minimum.
+    criterion: earnings_realism
+    kind: provider_reply
+    source: https://www.trustpilot.com/review/honeygain.com
+    checked_on: "2026-11-04"
+  - text: The privacy policy lists device details, approximate location, when the app was last seen and
+      usage analytics.
+    criterion: privacy
+    kind: terms
+    source: https://www.honeygain.com/privacy-policy/
+    checked_on: "2026-12-03"
+  - text: The help centre warns that support replies take four to five business days during high demand.
+    criterion: support
+    kind: terms
+    source: https://support.honeygain.com/hc/en-us/articles/30688365946908-What-is-Tipalti-and-how-do-I-register
+    checked_on: "2026-12-03"
+  pros:
+  - text: Honeygain publishes its own Docker image, honeygain/honeygain.
+    criterion: terms_fit
+    kind: terms
+    source: https://hub.docker.com/r/honeygain/honeygain
+    checked_on: "2026-11-04"
+  - text: The terms name the operator, Honeygain UAB, registered in Vilnius, Lithuania.
+    criterion: longevity
+    kind: terms
+    source: https://www.honeygain.com/terms-of-use/
+    checked_on: "2026-11-04"
+  - text: Honeygain's press page says it was founded in 2019.
+    criterion: longevity
+    kind: terms
+    source: https://www.honeygain.com/press-area/
+    checked_on: "2026-11-04"
+  - text: Both of our PayPal payouts arrived in about one day through Tipalti.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: Honeygain says PayPal payouts usually take two to three business days after Tipalti registration.
+    criterion: payout_record
+    kind: terms
+    source: https://support.honeygain.com/hc/en-us/articles/30688365946908-What-is-Tipalti-and-how-do-I-register
+    checked_on: "2026-12-03"
+  - text: Honeygain's terms name market research, brand protection and web analytics companies as buyers.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.honeygain.com/terms-of-use/
+    checked_on: "2026-12-03"
+  - text: Honeygain says it asks businesses how they will use the traffic before granting access. It requires
+      lawful use.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://support.honeygain.com/hc/en-us/articles/30688324352668-Is-Honeygain-safe
+    checked_on: "2026-12-03"
+
+# A reward the user must act to collect (services/_schema.yml daily_reward).
+daily_reward:
+  exists: true
+  what: "Lucky Pot: a random credit prize once a day, on a day you shared at least 1 MB."
+  how: "Open the Honeygain dashboard and press Open Lucky Pot."
+  window: day
+  claim: dashboard
+  url: https://dashboard.honeygain.com/
+  source: https://support.honeygain.com/hc/en-us/articles/30688554635292-What-is-Lucky-Pot
+  checked: "2026-12-09"
+  auto_claim:
+    verdict: forbidden
+    source: https://www.honeygain.com/terms-of-use/
+    clause: "access your account using any method not established in this Agreement, Dashboard, or Honeygain’s website"
+    checked: "2026-12-09"

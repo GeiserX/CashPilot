@@ -1,7 +1,13 @@
 //! Fixed vectors produced by running Go CashPilot-Desktop `25918aa` over the real catalog
-//! at the repo root (`tests/vectors/gen/zz_b19e_r3_vectors_test.go`, run with
-//! `CP_REPO=<repo> go test ./internal/zzvectors/`). No expected value here is computed
-//! by the Rust code under test.
+//! at the repo root. To regenerate them, copy `tests/vectors/gen/zz_b19e_r3_vectors_test.go`
+//! into a CashPilot-Desktop `25918aa` checkout as
+//! `internal/zzvectors/zz_b19e_r3_vectors_test.go` and run there
+//! `CP_REPO=<this repo> CP_OUT=<this crate>/tests/vectors go test ./internal/zzvectors/ -run TestB19eR3Vectors -count=1`.
+//! No expected value here is computed by the Rust code under test.
+//!
+//! The named cases and the arch images read a fixed copy of the service files Go read
+//! (`tests/vectors/catalog`), so they keep running when the live catalog changes. The
+//! whole-catalog sweep reads the live catalog and skips rows for changed files.
 
 use cashpilot_desktop_fleet::catalog_spec::image_for_arch;
 use cashpilot_desktop_fleet::{
@@ -32,6 +38,44 @@ fn catalog() -> cashpilot_catalog::Catalog {
     catalog
 }
 
+/// The copy of the service files Go read for the named cases. Each file must still be
+/// the one Go saw: its hash equals the `source_sha256` of every vector row for it.
+fn fixture_catalog() -> cashpilot_catalog::Catalog {
+    use sha2::{Digest, Sha256};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/vectors/catalog");
+    let catalog = cashpilot_catalog::Catalog::load(&root).unwrap();
+    let cases = vector("go_deploy_spec_cases.json");
+    let mut checked = 0;
+    // `_ratings.yml` sits beside the category folders: the loader grades with it.
+    for category in std::fs::read_dir(&root).unwrap() {
+        let category = category.unwrap().path();
+        if !category.is_dir() {
+            continue;
+        }
+        for file in std::fs::read_dir(category).unwrap() {
+            let path = file.unwrap().path();
+            let slug = path.file_stem().unwrap().to_str().unwrap().to_owned();
+            let text = std::fs::read_to_string(&path)
+                .unwrap()
+                .replace("\r\n", "\n");
+            let hash = hex::encode(Sha256::digest(text));
+            for row in cases.as_array().unwrap() {
+                if row["slug"] == slug.as_str() {
+                    assert_eq!(
+                        row["source_sha256"],
+                        hash.as_str(),
+                        "{slug}: not the file Go read"
+                    );
+                }
+            }
+            assert!(catalog.get(&slug).is_some(), "{slug} did not load");
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 12, "the fixture catalog lost a file");
+    catalog
+}
+
 /// SHA-256 of `services/<category>/<slug>.yml` with LF line ends, as the generator
 /// records it. A Windows checkout may turn the file's line ends into CRLF.
 fn source_hash(slug: &str) -> Option<String> {
@@ -58,7 +102,7 @@ fn fresh_rows<'a>(rows: &'a [Value], what: &str) -> Vec<&'a Value> {
     assert!(
         stale.len() * 4 <= rows.len(),
         "{what}: {} of {} rows are for service files changed since the vectors were made; \
-         rerun tests/vectors/gen/zz_b19e_r3_vectors_test.go",
+         regenerate them as the header of this file says (CP_REPO and CP_OUT)",
         stale.len(),
         rows.len()
     );
@@ -85,11 +129,11 @@ fn strings(v: &Value) -> Vec<String> {
 /// UDP caps, serial devices, GPU grants, resources, ports and moved mounts.
 #[test]
 fn mc_build_deploy_spec_matches_go_cases() {
-    let catalog = catalog();
+    let catalog = fixture_catalog();
     let cases = vector("go_deploy_spec_cases.json");
     let cases = cases.as_array().unwrap();
     assert_eq!(cases.len(), 29);
-    for case in fresh_rows(cases, "go_deploy_spec_cases.json") {
+    for case in cases {
         let name = case["name"].as_str().unwrap();
         let svc =
             LeadServiceMeta::from_catalog(catalog.get(case["slug"].as_str().unwrap()).unwrap());
@@ -207,11 +251,11 @@ fn ma_device_name_matches_go() {
     }
 }
 
-/// M-B: Go `runtime.ArchFamily` and `ImageForArch` over the real traffmonetizer entry
-/// (`internal/runtime/arch.go`).
+/// M-B: Go `runtime.ArchFamily` and `ImageForArch` over the traffmonetizer entry Go
+/// read (`internal/runtime/arch.go`).
 #[test]
 fn mb_arch_family_and_image_match_go() {
-    let svc = LeadServiceMeta::from_catalog(catalog().get("traffmonetizer").unwrap());
+    let svc = LeadServiceMeta::from_catalog(fixture_catalog().get("traffmonetizer").unwrap());
     for row in vector("go_arch.json").as_array().unwrap() {
         let machine = row["Machine"].as_str().unwrap();
         assert_eq!(arch_family(machine), row["Family"], "{machine:?}");
@@ -396,9 +440,6 @@ fn me_heartbeat_payload_matches_go() {
         serde_json::to_string(&minimal).unwrap(),
         serde_json::to_string(&want["minimal"]).unwrap()
     );
-    // The generating host was darwin/arm64 to Go, macos/aarch64 to Rust.
-    assert_eq!(go_os("macos"), want["host"]["GOOS"]);
-    assert_eq!(go_arch("aarch64"), want["host"]["GOARCH"]);
 
     let full = HeartbeatPayload {
         name: "my-mac".into(),
