@@ -83,10 +83,14 @@ Without the dashboard, read the key with
 `docker exec cashpilot-ui rm /data/.fernet_key` after the UI has started on the
 key from outside.
 
-`restore-backup` keeps this choice. When `CASHPILOT_ENCRYPTION_KEY_FILE` points
-outside the data folder, a restore does not write the backup's `.fernet_key`
-back into the data folder. It says so in its output: `Skipped .fernet_key`. The
-backup itself still holds its copy of the key.
+`restore-backup` keeps this choice. A restore does not write the backup's
+`.fernet_key` back into the data folder in two cases:
+
+- `CASHPILOT_ENCRYPTION_KEY_FILE` points outside the data folder.
+- `CASHPILOT_ENCRYPTION_KEY` holds a valid key and the data folder has no copy.
+
+It says so in its output: `Skipped .fernet_key`. The backup itself still holds
+its copy of the key.
 
 ## Recipe: Docker secrets with Compose
 

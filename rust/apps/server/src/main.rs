@@ -5,7 +5,7 @@ mod demo;
 use axum::Router;
 use cashpilot_config::{Env, Redacted, ServerSettings, check};
 use cashpilot_health::{Server, run_disposable};
-use cashpilot_store_server::{FERNET_KEY_FILENAME, restore_backup_keeping_live};
+use cashpilot_store_server::{FERNET_KEY_FILENAME, FernetKey, restore_backup_keeping_live};
 use ipnet::IpNet;
 use std::path::Path;
 use std::process::ExitCode;
@@ -66,17 +66,12 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
     }
     let data_dir = ServerSettings::read(env).data_dir;
     let display_dir = data_dir.display().to_string();
-    // An operator who keeps the key outside the data directory removed the live copy on
-    // purpose: never write the snapshot's `.fernet_key` back into the live directory.
-    // Read the value the way the key resolver does: trimmed, and blank means unset.
-    let external_key = std::env::var_os("CASHPILOT_ENCRYPTION_KEY_FILE").is_some_and(|raw| {
-        let path = match raw.to_str() {
-            Some(text) => std::path::PathBuf::from(text.trim()),
-            None => std::path::PathBuf::from(raw),
-        };
-        is_outside_data_dir(&path, &data_dir)
-    });
-    let keep_live: &[&str] = if external_key {
+    let policy = key_policy(
+        std::env::var_os("CASHPILOT_ENCRYPTION_KEY_FILE").as_deref(),
+        std::env::var("CASHPILOT_ENCRYPTION_KEY").ok().as_deref(),
+        &data_dir,
+    );
+    let keep_live: &[&str] = if policy.is_some() {
         &[FERNET_KEY_FILENAME]
     } else {
         &[]
@@ -92,9 +87,14 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
             );
             for kept in &report.kept_live {
                 if kept.eq_ignore_ascii_case(FERNET_KEY_FILENAME) {
-                    println!(
-                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY_FILE points outside the data directory, so the key stays there; the backup still holds its copy"
-                    );
+                    match policy {
+                        Some(KeyPolicy::ExternalFile) => println!(
+                            "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY_FILE points outside the data directory, so the key stays there; the backup still holds its copy"
+                        ),
+                        _ => println!(
+                            "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY supplies the key and the data directory has no copy, so restore does not add one; the backup still holds its copy"
+                        ),
+                    }
                 } else {
                     println!("Kept the live {kept}");
                 }
@@ -112,6 +112,43 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
     }
 }
 
+/// Where the operator keeps the encryption key instead of `<data_dir>/.fernet_key`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum KeyPolicy {
+    /// `CASHPILOT_ENCRYPTION_KEY_FILE` names a file outside the data directory.
+    ExternalFile,
+    /// `CASHPILOT_ENCRYPTION_KEY` holds a valid key and the data directory has no copy.
+    EnvironmentOnly,
+}
+
+/// The key policy restore must keep, if any. A restore must not write the snapshot's
+/// `.fernet_key` back when the operator moved the key out of the data directory on purpose,
+/// either to an external file or to the environment variable alone (a restored file would
+/// outrank the variable and put a key copy next to the database again). Values are read the
+/// way the key resolver reads them: trimmed, and blank means unset. An environment value that
+/// is not a valid key does not count: restoring the key is then the safe default.
+fn key_policy(
+    key_file_env: Option<&std::ffi::OsStr>,
+    key_env: Option<&str>,
+    data_dir: &Path,
+) -> Option<KeyPolicy> {
+    let external_file = key_file_env.is_some_and(|raw| {
+        let path = match raw.to_str() {
+            Some(text) => std::path::PathBuf::from(text.trim()),
+            None => std::path::PathBuf::from(raw),
+        };
+        is_outside_data_dir(&path, data_dir)
+    });
+    if external_file {
+        return Some(KeyPolicy::ExternalFile);
+    }
+    let env_key = key_env
+        .map(str::trim)
+        .is_some_and(|k| !k.is_empty() && FernetKey::from_base64(k).is_ok());
+    let live_copy = std::fs::symlink_metadata(data_dir.join(FERNET_KEY_FILENAME)).is_ok();
+    (env_key && !live_copy).then_some(KeyPolicy::EnvironmentOnly)
+}
+
 /// True only when `key_file` provably resolves outside `data_dir`. The key resolver reads a
 /// relative path against the current directory, so this does too (an empty parent is the
 /// current directory). When either path cannot be resolved, the answer is false: restoring
@@ -122,6 +159,13 @@ fn is_outside_data_dir(key_file: &Path, data_dir: &Path) -> bool {
     }
     let resolve = |p: &Path| {
         std::fs::canonicalize(p).ok().or_else(|| {
+            // Only a path with no directory entry at all resolves through its parent. A
+            // dangling symlink has an entry: its target, not its parent, says where the key
+            // is, so it cannot be resolved here.
+            match std::fs::symlink_metadata(p) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                _ => return None,
+            }
             let parent = p
                 .parent()
                 .filter(|d| !d.as_os_str().is_empty())
@@ -211,31 +255,85 @@ async fn default_build_serves_only_health() {
 
 #[cfg(test)]
 mod tests {
-    use super::is_outside_data_dir;
+    use super::{KeyPolicy, is_outside_data_dir, key_policy};
     use std::path::Path;
 
     /// A bare relative key file name that does not exist yet resolves against the current
-    /// directory, like the key resolver; one that cannot be resolved is never "outside".
+    /// directory, like the key resolver; one that cannot be resolved is never "outside". Every
+    /// data and key folder is made here, so the answer never depends on the checkout location.
     #[test]
     fn key_file_resolves_like_the_key_resolver() {
         let cwd = std::env::current_dir().unwrap();
+        let base = tempfile::tempdir().unwrap();
+        let data = base.path().join("data");
+        let keys = base.path().join("keys");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&keys).unwrap();
         assert!(!is_outside_data_dir(
             Path::new("no-such-key-file-1451"),
             &cwd
         ));
         assert!(!is_outside_data_dir(
             Path::new("/no/such/parent/1451/key.txt"),
-            &cwd
+            &data
         ));
-        // The same bare name, read against the current directory, is outside another folder.
+        // The same bare name, read against the current directory, is outside a new folder.
         assert!(is_outside_data_dir(
             Path::new("no-such-key-file-1451"),
-            &std::env::temp_dir()
+            &data
         ));
-        // Control: a key file in another existing folder is outside.
-        assert!(is_outside_data_dir(
-            &std::env::temp_dir().join("key-1451.txt"),
-            &cwd
-        ));
+        // Control: a key file in a sibling folder is outside; one in the data folder is not.
+        assert!(is_outside_data_dir(&keys.join("key-1451.txt"), &data));
+        assert!(!is_outside_data_dir(&data.join("key-1451.txt"), &data));
+    }
+
+    /// CodeRabbit (#1451, main.rs:129): a dangling symlink is classified by where it points,
+    /// never by its parent folder. One that points at the data folder's missing key is not
+    /// outside, so restore puts the key back where the configured path reads it.
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_is_not_classified_by_its_parent() {
+        let base = tempfile::tempdir().unwrap();
+        let data = base.path().join("data");
+        let secrets = base.path().join("secrets");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&secrets).unwrap();
+        let link = secrets.join("key");
+        std::os::unix::fs::symlink(data.join(".fernet_key"), &link).unwrap();
+        assert!(!is_outside_data_dir(&link, &data));
+        // Control: once the target exists the link resolves, and it is inside.
+        std::fs::write(data.join(".fernet_key"), b"k").unwrap();
+        assert!(!is_outside_data_dir(&link, &data));
+        // Control: a link to a real file outside is outside.
+        std::fs::write(secrets.join("real"), b"k").unwrap();
+        let outside = secrets.join("outside");
+        std::os::unix::fs::symlink(secrets.join("real"), &outside).unwrap();
+        assert!(is_outside_data_dir(&outside, &data));
+    }
+
+    /// CodeRabbit (#1451, architecture Minor): with the key only in CASHPILOT_ENCRYPTION_KEY
+    /// and no copy in the data folder, restore keeps it that way. A live copy, a blank or an
+    /// invalid value restores the key as before.
+    #[test]
+    fn environment_only_key_policy_is_kept() {
+        let base = tempfile::tempdir().unwrap();
+        let data = base.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let key = "A".repeat(43) + "=";
+        assert_eq!(
+            key_policy(None, Some(&format!(" {key}\n")), &data),
+            Some(KeyPolicy::EnvironmentOnly)
+        );
+        assert_eq!(key_policy(None, Some("   "), &data), None);
+        assert_eq!(key_policy(None, Some("not-a-key"), &data), None);
+        assert_eq!(key_policy(None, None, &data), None);
+        std::fs::write(data.join(".fernet_key"), &key).unwrap();
+        assert_eq!(key_policy(None, Some(&key), &data), None);
+        // The external file wins over the environment, as in the key resolver.
+        let external = base.path().join("key.txt");
+        assert_eq!(
+            key_policy(Some(external.as_os_str()), Some(&key), &data),
+            Some(KeyPolicy::ExternalFile)
+        );
     }
 }
