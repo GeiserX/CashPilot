@@ -2407,8 +2407,8 @@ fn restore_backup_inner(
     // Skip only exact manifest keys (and live Docker records) at preflight — never skip based
     // on pre-restore inode identity, because a separate hard link to a restored entry retains
     // the pre-restore inode after `fs::rename` replaces the manifest pathname. Post-rename
-    // `manifest_dest_ids` distinguishes a genuine case-insensitive alias of a restored entry
-    // from a separate hard link.
+    // `restored_ids` distinguishes a genuine case-insensitive alias of a restored entry
+    // from a separate hard link (and never includes kept-live records).
     let mut omitted_to_remove: Vec<(PathBuf, bool)> = Vec::new();
     for &rel_key in remove_omitted {
         if manifest.files.contains_key(rel_key)
@@ -2541,7 +2541,12 @@ fn restore_backup_inner(
     }
 
     // Commit phase: re-verify destination path safety and parent identity before each atomic rename.
+    // Record each replaced destination's filesystem identity immediately after its rename so that on
+    // case-insensitive filesystems a newly restored case-variant entry (e.g. `.WORKER_KEY`) is never
+    // deleted by an omitted-identity removal (e.g. `.worker_key`), while aliases hard-linked to kept
+    // live records (which are never renamed) are still removed.
     let mut synced_dirs = created_ancestor_dirs;
+    let mut restored_ids: BTreeSet<FileIdentity> = BTreeSet::new();
     for (rel_key, tmp, dest, expected_parent_id, _) in staged {
         let (_, current_parent_id) = ensure_restore_dest_safe(root, &rel_key, false, None)?;
         if expected_parent_id.is_some() && current_parent_id != expected_parent_id {
@@ -2550,23 +2555,17 @@ fn restore_backup_inner(
             )));
         }
         fs::rename(&tmp, &dest)?;
+        if let Some(id) = file_identity_no_follow(&dest) {
+            restored_ids.insert(id);
+        }
         if let Some(parent) = dest.parent() {
             synced_dirs.insert(parent.to_path_buf());
         }
     }
-    // Collect the filesystem identities of every manifest entry now in place (restored or kept
-    // live) so that on case-insensitive filesystems a newly restored case-variant entry (e.g.
-    // `.WORKER_KEY`) is never deleted by an omitted-identity removal (e.g. `.worker_key`), while
-    // distinct files on case-sensitive filesystems are still removed.
-    let manifest_dest_ids: BTreeSet<FileIdentity> = manifest
-        .files
-        .keys()
-        .filter_map(|k| file_identity_no_follow(&root.join(k)))
-        .collect();
     // Remove omitted live identity files (and any SQLite sidecars) so the restored state matches
     // the snapshot's identity file set rather than keeping 4.0-created files.
     for (dest, is_sqlite) in &omitted_to_remove {
-        if file_identity_no_follow(dest).is_some_and(|id| manifest_dest_ids.contains(&id)) {
+        if file_identity_no_follow(dest).is_some_and(|id| restored_ids.contains(&id)) {
             continue;
         }
         if *is_sqlite {
@@ -5837,5 +5836,39 @@ mod tests {
             matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(db_name)),
             "expected CorruptBackup naming {db_name}, got {err:?}"
         );
+    }
+
+    /// Round 10 (PRRT_kwDORwZVOM7F1QRh): omitted-file cleanup must compare against identities
+    /// actually replaced during the staged rename loop, not kept-live manifest entries. A live
+    /// `.worker_key` hard-linked to a kept `.routed` must still be removed while `.routed` stays.
+    #[test]
+    fn r10_omitted_identity_hard_linked_to_kept_live_record_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join(".routed"), b"route-v3\n").unwrap();
+        fs::write(root.join("settings.json"), b"old").unwrap();
+        let spec = BackupSpec::worker(root, PRE_4_0_BACKUP_NAME);
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            create_pre_upgrade_backup(&spec, &lock).unwrap();
+        }
+
+        // Live `.routed` advances and an omitted `.worker_key` is hard-linked to its inode.
+        fs::write(root.join(".routed"), b"route-v4\n").unwrap();
+        fs::write(root.join("settings.json"), b"new").unwrap();
+        fs::hard_link(root.join(".routed"), root.join(".worker_key")).unwrap();
+
+        restore_worker_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+
+        assert!(
+            !root.join(".worker_key").exists(),
+            "omitted .worker_key hard-linked to kept .routed must be removed"
+        );
+        assert_eq!(
+            fs::read(root.join(".routed")).unwrap(),
+            b"route-v4\n",
+            "kept live .routed must remain intact"
+        );
+        assert_eq!(fs::read(root.join("settings.json")).unwrap(), b"old");
     }
 }
