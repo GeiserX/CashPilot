@@ -7075,3 +7075,79 @@ fn r9_failed_final_removal_keeps_the_erase_authorization() {
     assert_eq!(retry.exit_code, 0, "{retry:?}");
     assert!(!app.exists());
 }
+
+/// helper.rs:900: the checked LaunchAgent renderer parses the whole plist, nested
+/// values included, so malformed XML inside `EnvironmentVariables` (or anywhere else)
+/// is refused before takeover stops anything or rewrites the file, while a valid
+/// environment of any plist value type is still copied byte for byte.
+#[test]
+fn r9d_malformed_nested_plist_xml_is_refused_before_rewrite() {
+    use cashpilot_desktop_runtime::helper::try_render_launch_agent_plist_preserving_env;
+    let render = |plist: &str| {
+        try_render_launch_agent_plist_preserving_env(
+            "cloud.cashpilot.desktop.helper",
+            "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+            &["--daemon".to_owned()],
+            "/tmp/out.log",
+            "/tmp/err.log",
+            Some(plist),
+        )
+    };
+    let wrap = |inner: &str| {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>x</string>{inner}</dict></plist>"#
+        )
+    };
+    let malformed = [
+        (
+            "mismatched close tag in an env value",
+            wrap(
+                "<key>EnvironmentVariables</key><dict><key>A</key><string>1</strung><key>B</key><string>2</string></dict>",
+            ),
+        ),
+        (
+            "env value closed by another element's tag",
+            wrap("<key>EnvironmentVariables</key><dict><key>A</key><integer>1</string></dict>"),
+        ),
+        (
+            "env key without a value",
+            wrap("<key>EnvironmentVariables</key><dict><key>A</key></dict>"),
+        ),
+        (
+            "unknown element in the env dict",
+            wrap("<key>EnvironmentVariables</key><dict><key>A</key><bogus>1</bogus></dict>"),
+        ),
+        (
+            "stray close tag in the env dict",
+            wrap(
+                "<key>EnvironmentVariables</key><dict><key>A</key><string>1</string></array></dict>",
+            ),
+        ),
+        (
+            "markup inside another top-level value",
+            wrap(
+                "<key>Other</key><string>a<b/>c</string><key>EnvironmentVariables</key><dict><key>A</key><string>1</string></dict>",
+            ),
+        ),
+        (
+            "content after the root element",
+            format!(
+                "{}<junk/>",
+                wrap("<key>EnvironmentVariables</key><dict><key>A</key><string>1</string></dict>")
+            ),
+        ),
+    ];
+    for (name, plist) in &malformed {
+        assert!(
+            render(plist).is_err(),
+            "{name}: a malformed plist must be refused before any rewrite"
+        );
+    }
+
+    // Positive control: every plist value type, a CDATA value, a comment and nesting
+    // are valid and copied verbatim.
+    let env = "<dict><!-- note --><key>A</key><string><![CDATA[a<b]]></string><key>B</key><integer>-3</integer><key>C</key><real>1.5</real><key>D</key><true/><key>E</key><false/><key>F</key><array><string>x</string><dict/><date>2026-12-17T00:00:00Z</date><data>AA==</data></array><key>G</key><string/></dict>";
+    let out = render(&wrap(&format!("<key>EnvironmentVariables</key>{env}")))
+        .expect("a valid environment must render");
+    assert!(out.contains(env), "{out}");
+}
