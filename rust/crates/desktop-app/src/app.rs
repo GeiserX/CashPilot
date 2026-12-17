@@ -2123,13 +2123,41 @@ struct StoredSlot {
     owner: String,
 }
 
-/// Client ID of this data folder, used as the pairing credential owner. Empty when no
-/// identity can be read or created; an empty owner protects nothing and is never
-/// treated as foreign.
+/// Owner tag of this data folder's pairing credential: its client ID plus the
+/// identity of the folder itself. A copied folder keeps the client ID file but is a
+/// different folder, so it never proves the original's credential its own. Empty
+/// when either part cannot be read; an empty owner matches no tag.
 fn pairing_owner_id(app_dir: &Path) -> String {
-    cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(app_dir, None)
+    let id = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(app_dir, None)
         .map(|id| id.id)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    match folder_identity(app_dir) {
+        Some(folder) if !id.is_empty() => format!("{id}@{folder}"),
+        _ => String::new(),
+    }
+}
+
+/// The file-system identity of a folder: device and inode on Unix, which a rename on
+/// one volume keeps and a copy does not.
+#[cfg(unix)]
+fn folder_identity(dir: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::metadata(dir).ok()?;
+    Some(format!("{:x}:{:x}", meta.dev(), meta.ino()))
+}
+
+/// The file-system identity of a folder: its creation time on Windows, which a rename
+/// keeps and a copy does not.
+#[cfg(windows)]
+fn folder_identity(dir: &Path) -> Option<String> {
+    use std::os::windows::fs::MetadataExt;
+    let meta = std::fs::metadata(dir).ok()?;
+    Some(format!("{:x}", meta.creation_time()))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn folder_identity(_: &Path) -> Option<String> {
+    None
 }
 
 /// Who holds a pairing slot, as far as this data folder can prove it.
@@ -4518,6 +4546,66 @@ mod tests {
             held,
             Ok(true),
             "the fallback read blocked or counted as missing"
+        );
+    }
+
+    fn copy_tree(from: &Path, to: &Path) {
+        for entry in std::fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let dest = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                std::fs::create_dir_all(&dest).unwrap();
+                copy_tree(&entry.path(), &dest);
+            } else {
+                std::fs::copy(entry.path(), &dest).unwrap();
+            }
+        }
+    }
+
+    /// A copy of a joined data folder keeps its client ID file. Leaving from the copy
+    /// must not delete the original folder's shared credential.
+    #[test]
+    fn r6_a_copied_folder_never_retires_the_original_credential() {
+        let kc = SharedSlots::default();
+        let dir_a = tempfile::TempDir::new().unwrap();
+        let mut cfg_a = fresh_lead(dir_a.path());
+        let rev_a = publish_pairing_locked_with(
+            dir_a.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg_a,
+            "",
+            "https://a.example.test:8443",
+            "",
+            "wk-a",
+            false,
+            write_file_atomic,
+        )
+        .unwrap();
+        let dir_b = tempfile::TempDir::new().unwrap();
+        copy_tree(dir_a.path(), dir_b.path());
+        let (mut cfg_b, _) = load_config(dir_b.path()).unwrap();
+        publish_pairing_locked_with(
+            dir_b.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg_b,
+            &rev_a,
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .unwrap();
+        let (_, cred_a) = read_pairing(dir_a.path(), &kc).unwrap().unwrap();
+        assert_eq!(
+            cred_a
+                .expect("the copy's Leave deleted the original credential")
+                .worker,
+            "wk-a"
         );
     }
 }
