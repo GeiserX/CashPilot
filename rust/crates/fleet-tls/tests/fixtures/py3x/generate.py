@@ -5,16 +5,15 @@ Derives both synthetic test keys from fixed low-entropy labels, builds the publi
 certificate chain with CashPilot 3.x `app.fleet_tls`, and writes ONLY public outputs:
   - endpoint_id.txt  (64-hex Ed25519 public key)
   - .tls_chain.pem   (public leaf + identity X.509 certificates; no private material)
-  - key_hashes.json  (SHA-256 hex digests of Python 3.x's PKCS#8 PEM encodings)
+  - sha256sums.txt   (SHA-256 hex digests of Python 3.x's PKCS#8 PEM encodings)
 
 The Rust test derives the same keys at runtime, asserts byte-for-byte SHA-256 parity
-with `key_hashes.json`, and loads the temporary folder through `cashpilot_fleet_tls`.
+with `sha256sums.txt`, and loads the temporary folder through `cashpilot_fleet_tls`.
 """
 
 from __future__ import annotations
 
 import hashlib
-import json
 import sys
 from pathlib import Path
 
