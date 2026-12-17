@@ -2506,13 +2506,17 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
     // - Counts probes per PID: PID 4001 is ALREADY recorded before scan -> Guard A (first scan)
     //   must skip it after 1 probe (proving Guard A independently; mutating Guard A -> false
     //   causes a 2nd probe!).
-    // - PID 4002 is NOT recorded during first scan, then records itself on its 1st probe ->
-    //   Guard B (pre-signal re-read) must catch it and NOT signal it!
+    // - PID 4002 is NOT recorded when the pre-fence scan or the Step 6 scan reads the list.
+    //   It records itself while the Step 6 scan probes it (its 2nd probe: the pre-fence scan
+    //   is the 1st), after Step 6 took its snapshot of the list. Guard B (the pre-signal
+    //   re-read) is then the only check that can see the record, so it must catch it and
+    //   NOT signal it.
     struct M5ProcessTable {
         helper_env: BTreeMap<String, String>,
         app_dir: PathBuf,
         exe: String,
         probes_4001: AtomicUsize,
+        probes_4002: AtomicUsize,
         signals: Mutex<Vec<u32>>,
     }
 
@@ -2545,12 +2549,22 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
                     })
                 }
                 4002 => {
-                    // Simulate 4002 finishing its self-record right after the initial scan!
+                    // Publish the record during the Step 6 scan, after its snapshot.
+                    let n = self.probes_4002.fetch_add(1, Ordering::SeqCst) + 1;
                     let list_path = self.app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
-                    let _ = fs::write(
+                    let recorded = fs::read_to_string(&list_path).unwrap_or_default();
+                    assert_eq!(
+                        recorded.contains("4002"),
+                        n > 2,
+                        "4002 must stay unrecorded until the Step 6 scan probes it (probe {n})"
+                    );
+                    if n == 2 {
+                        fs::write(
                         list_path,
                         r#"{"entries":[{"pid":4000,"startTimeMs":5000},{"pid":4001,"startTimeMs":4000},{"pid":4002,"startTimeMs":4500}]}"#,
-                    );
+                        )
+                        .unwrap();
+                    }
                     ProcProbe::Alive(ProcIdentity {
                         exe_path: self.exe.clone(),
                         start_time_ms: 4500,
@@ -2590,6 +2604,7 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
         app_dir: tmp.path().to_path_buf(),
         exe: exe.to_owned(),
         probes_4001: AtomicUsize::new(0),
+        probes_4002: AtomicUsize::new(0),
         signals: Mutex::new(Vec::new()),
     };
     let env = BTreeMap::new();
@@ -2623,6 +2638,12 @@ fn m5_first_scan_and_presignal_reread_guards_proven_independently() {
         procs.probes_4001.load(Ordering::SeqCst),
         4,
         "Guard A must skip already-recorded 4001 without pre-signal re-probe (kills M5)"
+    );
+    // 4002 reached the pre-signal probe (its 3rd) after publishing on its 2nd.
+    assert!(
+        procs.probes_4002.load(Ordering::SeqCst) >= 3,
+        "4002 must reach the pre-signal probe, got {} probes",
+        procs.probes_4002.load(Ordering::SeqCst)
     );
 }
 
