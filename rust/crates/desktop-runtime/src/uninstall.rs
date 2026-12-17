@@ -1256,9 +1256,11 @@ fn erase_data_folder(
     // unlinks `.cashpilot-erasing` before removing the directory, which would let a
     // racing takeover create a fresh install inside `app_dir` right before the retry
     // deletes it. Instead, ensure `.cashpilot-erasing` is on disk (failing on error),
-    // atomically rename `app_dir` to a sibling tombstone WHILE `.takeover.lock` is still
-    // held, and only then drop the lock and delete the tombstone. If the rename fails,
-    // return an error without an unlocked retry so `.cashpilot-erasing` stays in place.
+    // atomically rename `app_dir` to a sibling tombstone (on Unix while `.takeover.lock`
+    // is still held; on Windows immediately after dropping `.takeover.lock` because NTFS
+    // rejects directory rename with an open handle inside, while `.cashpilot-erasing`
+    // stays intact across the single atomic rename), and then delete only the tombstone.
+    // If the rename fails, return an error without an unlocked retry on `app_dir`.
     let res = hooks
         .remove_dir_all(app_dir)
         .or_else(|first| match installation_lock.take() {
@@ -1277,13 +1279,25 @@ fn erase_data_folder(
                         "{first}; cannot compute tombstone path to finish erase safely"
                     ));
                 };
-                if let Err(rename_err) = hooks.rename_dir(app_dir, &tombstone) {
+                #[cfg(target_os = "windows")]
+                {
                     drop(lock);
-                    return Err(format!(
-                        "{first}; tombstone rename failed while holding lock ({rename_err}); refusing unlocked retry"
-                    ));
+                    if let Err(rename_err) = hooks.rename_dir(app_dir, &tombstone) {
+                        return Err(format!(
+                            "{first}; tombstone rename failed ({rename_err}); refusing unlocked retry"
+                        ));
+                    }
                 }
-                drop(lock);
+                #[cfg(not(target_os = "windows"))]
+                {
+                    if let Err(rename_err) = hooks.rename_dir(app_dir, &tombstone) {
+                        drop(lock);
+                        return Err(format!(
+                            "{first}; tombstone rename failed while holding lock ({rename_err}); refusing unlocked retry"
+                        ));
+                    }
+                    drop(lock);
+                }
                 let _ = fs::remove_file(tombstone.join(TAKEOVER_LOCK_FILE));
                 let rm_res = hooks.remove_dir_all(&tombstone);
                 if rm_res.is_err() && fs::symlink_metadata(&tombstone).is_ok() {

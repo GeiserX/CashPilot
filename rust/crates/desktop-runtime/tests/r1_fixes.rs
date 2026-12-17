@@ -8048,9 +8048,10 @@ fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
     );
     assert_eq!(report.exit_code, 0, "{report:?}");
     assert_eq!(hooks.attempts.load(Ordering::SeqCst), 2);
+    #[cfg(unix)]
     assert!(
         hooks.lock_held_during_rename.load(Ordering::SeqCst),
-        ".takeover.lock must still be held during tombstone rename"
+        ".takeover.lock must still be held during tombstone rename on Unix"
     );
     let tombstone = hooks
         .retry_target
