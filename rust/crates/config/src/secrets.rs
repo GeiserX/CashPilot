@@ -559,7 +559,7 @@ pub fn fernet_key(raw: &str) -> bool {
 }
 
 /// The largest key or secret file read. Real ones hold a few hundred bytes.
-const KEY_FILE_LIMIT: u64 = 64 * 1024;
+pub const KEY_FILE_LIMIT: u64 = 64 * 1024;
 
 /// Why a key or secret file could not be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

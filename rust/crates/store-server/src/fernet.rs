@@ -1185,8 +1185,9 @@ fn scan_backup_dir_for_key(dir: &Path, active_key: &FernetKey) -> bool {
     false
 }
 
-/// A Fernet key file is 44 base64 characters plus whitespace; larger files are not key copies.
-const KEY_COPY_CANDIDATE_MAX_BYTES: u64 = 256;
+/// The largest file the key resolver reads ([`read_key_file`]): a key with surrounding
+/// whitespace up to that size is a key the resolver accepts, so it is a key copy too.
+const KEY_COPY_CANDIDATE_MAX_BYTES: u64 = cashpilot_config::secrets::KEY_FILE_LIMIT;
 
 fn cleanup_temp_key_files(dir: &Path, active_key: &FernetKey) -> Result<(), String> {
     let entries = match fs::read_dir(dir) {
@@ -2349,6 +2350,25 @@ mod tests {
         fs::write(snap.join("blob.bin"), [0xff_u8, 0xfe, 0x00, 0x81]).unwrap();
         assert!(!has_backup_key_copy(dir.path(), &key));
         fs::write(snap.join("key.txt"), format!("{}\n", key.as_base64())).unwrap();
+        assert!(has_backup_key_copy(dir.path(), &key));
+    }
+
+    /// CodeRabbit (#1451, fernet.rs:1164/1182): the resolver reads key files up to 64 KiB and
+    /// trims whitespace, so a valid key padded past 256 bytes under a custom name is a copy.
+    /// A file past the resolver's limit could never have been the key, and is skipped.
+    #[test]
+    fn cr_padded_custom_named_key_copy_past_256_bytes_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = FernetKey::generate().unwrap();
+        let snap = dir.path().join("backups").join("pre-4.0.0");
+        fs::create_dir_all(&snap).unwrap();
+        let limit = cashpilot_config::secrets::KEY_FILE_LIMIT as usize;
+        let too_big = format!("{}{}", key.as_base64(), " ".repeat(limit));
+        fs::write(snap.join("big.txt"), &too_big).unwrap();
+        assert!(!has_backup_key_copy(dir.path(), &key));
+        let padded = format!("{}{}\n", key.as_base64(), " ".repeat(300));
+        assert!(padded.len() > 256);
+        fs::write(snap.join("key.txt"), &padded).unwrap();
         assert!(has_backup_key_copy(dir.path(), &key));
     }
 }

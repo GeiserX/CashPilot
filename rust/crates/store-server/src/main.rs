@@ -16,11 +16,22 @@ fn env_flag(name: &str) -> bool {
     })
 }
 
-fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
-    let data_dir = db_path
+/// The data directory that holds `db_path`.
+fn db_data_dir(db_path: &Path) -> &Path {
+    db_path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
+        .unwrap_or_else(|| Path::new("."))
+}
+
+/// An error message as logs show it: the data directory it names goes through redaction, so a
+/// credential in that path (`/srv/u:secret@host-data`) never reaches stderr.
+fn shown_error(error: &str, data_dir: &Path) -> String {
+    cashpilot_config::redact_message_naming_dir(error, data_dir)
+}
+
+fn upgrade_database_and_credentials(db_path: &Path) -> Result<(), String> {
+    let data_dir = db_data_dir(db_path);
     // Hold `.migrate.lock` from validation through credential conversion, so a concurrent
     // `restore-backup` cannot swap the DB or `.fernet_key` underneath, and refuse to upgrade
     // a data directory whose last restore did not finish.
@@ -110,7 +121,10 @@ fn main() -> ExitCode {
             match compat_upgrade_data_dir(Path::new(dir)) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("Server 4.0 compat upgrade failed: {error}");
+                    eprintln!(
+                        "Server 4.0 compat upgrade failed: {}",
+                        shown_error(&error, Path::new(dir))
+                    );
                     ExitCode::FAILURE
                 }
             }
@@ -119,7 +133,10 @@ fn main() -> ExitCode {
             match upgrade_database_and_credentials(Path::new(path)) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("Server 4.0 upgrade failed: {error}");
+                    eprintln!(
+                        "Server 4.0 upgrade failed: {}",
+                        shown_error(&error, db_data_dir(Path::new(path)))
+                    );
                     ExitCode::FAILURE
                 }
             }
