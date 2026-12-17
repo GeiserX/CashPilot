@@ -104,6 +104,15 @@ pub fn effective_fleet_status(
     }
 }
 
+/// Read a `fleet_devices.services` value as Go's `json.Unmarshal` into a `[]string`
+/// does. Go stores `null` for a device that reported no services (`heartbeatServices`
+/// returns nil, fleet_server.go:536-554, and `UpsertFleetHeartbeat` marshals it,
+/// internal/store/store.go:1109), and unmarshalling `null` gives an empty list. Any
+/// other value that is not a list of strings is an error, as in Go.
+fn decode_services(raw: &str) -> Result<Vec<String>, serde_json::Error> {
+    Ok(serde_json::from_str::<Option<Vec<String>>>(raw)?.unwrap_or_default())
+}
+
 /// List all remote fleet devices ordered by `id ASC`.
 pub fn list_fleet_devices(conn: &Connection) -> Result<Vec<FleetDevice>, String> {
     let mut stmt = conn
@@ -115,7 +124,7 @@ pub fn list_fleet_devices(conn: &Connection) -> Result<Vec<FleetDevice>, String>
     let rows = stmt
         .query_map([], |row| {
             let services_raw: String = row.get(7)?;
-            let services: Vec<String> = serde_json::from_str(&services_raw).unwrap_or_default();
+            let services = decode_services(&services_raw).unwrap_or_default();
             Ok(FleetDevice {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -425,8 +434,7 @@ pub fn mark_fleet_copy(
         let mut services: Vec<String> = if raw_services.is_empty() {
             Vec::new()
         } else {
-            serde_json::from_str(&raw_services)
-                .map_err(|e| format!("mark_fleet_copy services: {e}"))?
+            decode_services(&raw_services).map_err(|e| format!("mark_fleet_copy services: {e}"))?
         };
         if !services.iter().any(|s| s == slug) {
             services.push(slug.to_owned());
@@ -465,7 +473,7 @@ pub fn drop_fleet_service(conn: &Connection, id: i64, slug: &str) -> Result<(), 
     let services: Vec<String> = if raw.is_empty() {
         Vec::new()
     } else {
-        serde_json::from_str(&raw).map_err(|e| format!("drop_fleet_service services: {e}"))?
+        decode_services(&raw).map_err(|e| format!("drop_fleet_service services: {e}"))?
     };
     let kept: Vec<&String> = services.iter().filter(|have| *have != slug).collect();
     let updated = serde_json::to_string(&kept).map_err(|e| format!("encode services: {e}"))?;
@@ -515,7 +523,7 @@ pub fn copies_left(conn: &Connection, slug: &str) -> Result<bool, String> {
         .map_err(|e| format!("query copies_left: {e}"))?;
     for r in rows {
         let (name, status, raw, last_seen) = r.map_err(|e| format!("scan fleet_device: {e}"))?;
-        let services: Vec<String> = serde_json::from_str(&raw)
+        let services = decode_services(&raw)
             .map_err(|e| format!("fleet device {name}: its service list does not read ({e})"))?;
         let confirmed = status == "online" || DateTime::parse_from_rfc3339(&last_seen).is_ok();
         if confirmed && services.iter().any(|s| s == slug) {

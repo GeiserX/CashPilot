@@ -9,8 +9,9 @@ use cashpilot_desktop_fleet::{
     WorkerDeployRequest, WorkerDeployResult, add_fleet_device, after_remote_remove,
     build_deploy_spec, classify_fleet_auth, command_worker_copy, copies_left, deploy_to_worker,
     drop_fleet_service, ensure_fleet_api_key, fleet_reach, fleet_reports, fleet_url_for,
-    get_fleet_state, hash_fleet_key, hub_router, list_fleet_devices, remove_fleet_device,
-    sign_step_up_with_nonce, step_up_deploy_target, upsert_fleet_device, valid_worker_base_url,
+    get_fleet_state, hash_fleet_key, hub_router, list_fleet_devices, mark_fleet_copy,
+    remove_fleet_device, sign_step_up_with_nonce, step_up_deploy_target, upsert_fleet_device,
+    valid_worker_base_url,
 };
 use cashpilot_desktop_runtime::keychain::{FALLBACK_FLEET_KEY, Secret};
 use cashpilot_store_desktop::Store;
@@ -1391,6 +1392,113 @@ async fn f12_after_remote_remove_follows_go() {
     assert_eq!(errors.lock().unwrap()[0].0, "worker-command");
     assert!(!copies.is_removed(9999, "honeygain"));
     assert!(drop_fleet_service(&conn, 9999, "honeygain").is_err());
+}
+
+fn services_column(conn: &Connection, id: i64) -> String {
+    conn.query_row(
+        "SELECT services FROM fleet_devices WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+/// A worker row whose `services` column holds `raw`, byte for byte.
+fn device_with_raw_services(conn: &Connection, name: &str, raw: &str) -> i64 {
+    let d = upsert_fleet_device(conn, device(name, "worker", "online", "", &[])).unwrap();
+    conn.execute(
+        "UPDATE fleet_devices SET services = ?1 WHERE id = ?2",
+        rusqlite::params![raw, d.id],
+    )
+    .unwrap();
+    d.id
+}
+
+/// The `services` column as Go's store leaves it. Go's `heartbeatServices`
+/// (fleet_server.go:536-554) returns nil for a worker that runs nothing, and
+/// `UpsertFleetHeartbeat` (store.go:1109) stores `json.Marshal(nil)`, the text `null`.
+/// Go's `MarkFleetCopy`, `DropFleetService` and strict `FleetDevices` read that as no
+/// services. Every value here was produced by Go's own store
+/// (`tests/vectors/gen/zz_b19e_r5_vectors_test.go`, `go_r5_services.json`).
+#[test]
+fn f12_services_column_reads_and_writes_as_go_store() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/vectors/go_r5_services.json");
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(v["idle_heartbeat_services"], "null");
+    let cases = v["cases"].as_array().unwrap();
+    assert!(cases.iter().any(|c| c["raw"] == "null"));
+    // Every path is checked for every value before the test fails, so one run shows
+    // each mismatch.
+    let mut wrong = Vec::new();
+    for c in cases {
+        let raw = c["raw"].as_str().unwrap();
+
+        let (_dir, conn) = open_test_db();
+        let id = device_with_raw_services(&conn, "w", raw);
+        let got = mark_fleet_copy(&conn, id, "svc", 1, "running");
+        let column = services_column(&conn, id);
+        if got.is_err() != (c["mark_err"] == true) || column != c["mark_services"] {
+            wrong.push(format!(
+                "mark_fleet_copy {raw:?}: {got:?}, column {column:?}"
+            ));
+        }
+
+        let (_dir, conn) = open_test_db();
+        let id = device_with_raw_services(&conn, "w", raw);
+        let got = drop_fleet_service(&conn, id, "svc");
+        let column = services_column(&conn, id);
+        if got.is_err() != (c["drop_err"] == true) || column != c["drop_services"] {
+            wrong.push(format!(
+                "drop_fleet_service {raw:?}: {got:?}, column {column:?}"
+            ));
+        }
+
+        // copiesLeft reads FleetDevices strictly; the worker is online, so it counts.
+        let (_dir, conn) = open_test_db();
+        device_with_raw_services(&conn, "w", raw);
+        let got = copies_left(&conn, "svc");
+        let ok = if c["read_err"] == true {
+            got.is_err()
+        } else {
+            let want = c["read_services"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == "svc");
+            got == Ok(want)
+        };
+        if !ok {
+            wrong.push(format!("copies_left {raw:?}: {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "not as Go's store:\n{}", wrong.join("\n"));
+}
+
+/// The review's scenario: a Go database with an idle worker (`services` = `null`). Removing
+/// the last copy elsewhere still marks the removal, and a first deploy to the idle worker
+/// records its copy, as Go does.
+#[tokio::test]
+async fn f12_an_idle_go_worker_does_not_stop_removal_or_deploy() {
+    let (_dir, conn) = open_test_db();
+    let garage = upsert_fleet_device(
+        &conn,
+        device("garage", "worker", "online", "", &["honeygain"]),
+    )
+    .unwrap();
+    let idle = device_with_raw_services(&conn, "idle", "null");
+    let (copies, announced, errors) = counted_copies();
+    after_remote_remove(&conn, &copies, garage.id, "honeygain");
+    assert!(
+        errors.lock().unwrap().is_empty(),
+        "{:?}",
+        errors.lock().unwrap()
+    );
+    assert!(is_marked_removed(&conn, "honeygain"));
+    assert_eq!(announced.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    mark_fleet_copy(&conn, idle, "honeygain", 1, "running").unwrap();
+    assert_eq!(services_column(&conn, idle), r#"["honeygain"]"#);
 }
 
 /// F12 through `CommandWorkerCopy` and the hub, ported from Go's
