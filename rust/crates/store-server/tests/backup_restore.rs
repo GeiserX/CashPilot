@@ -2711,3 +2711,54 @@ fn cr_table_free_snapshot_does_not_block_next_start() {
     .expect("a table-free snapshot of a table-free live DB must not block startup");
     drop(store);
 }
+
+/// Round 3 review (surviving mutation): an interrupted restore records the files it keeps
+/// live in its marker. With a non-empty list (a worker Docker record), a retry that would keep
+/// another file is refused, and the identical retry completes.
+#[test]
+fn r3_interrupted_restore_records_a_non_empty_kept_list() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join(".fence_gated_stopped"), b"node-a\n").unwrap();
+    fs::write(dir.path().join("a.txt"), b"old").unwrap();
+    let spec = BackupSpec::worker(dir.path(), PRE_4_0_BACKUP_NAME);
+    {
+        let lock = MigrateLock::try_acquire(dir.path()).unwrap();
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+    }
+    fs::write(dir.path().join("a.txt"), b"new").unwrap();
+
+    let err = restore_backup_with_fault(
+        dir.path(),
+        PRE_4_0_BACKUP_NAME,
+        Some(BackupFault::BeforeRestoreRenames),
+    )
+    .unwrap_err();
+    assert!(matches!(err, BackupError::Interrupted), "got {err:?}");
+    let marker_path = dir.path().join(RESTORE_IN_PROGRESS_FILENAME);
+    let marker: serde_json::Value =
+        serde_json::from_slice(&fs::read(&marker_path).unwrap()).unwrap();
+    assert_eq!(
+        marker["kept_live"],
+        serde_json::json!([".fence_gated_stopped"])
+    );
+
+    let err = cashpilot_store_server::restore_backup_keeping_live(
+        dir.path(),
+        PRE_4_0_BACKUP_NAME,
+        &["a.txt"],
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, BackupError::RestoreInProgress(_)),
+        "got {err:?}"
+    );
+    assert_eq!(fs::read(dir.path().join("a.txt")).unwrap(), b"new");
+
+    restore_backup(dir.path(), PRE_4_0_BACKUP_NAME).unwrap();
+    assert!(!marker_path.exists());
+    assert_eq!(fs::read(dir.path().join("a.txt")).unwrap(), b"old");
+    assert_eq!(
+        fs::read(dir.path().join(".fence_gated_stopped")).unwrap(),
+        b"node-a\n"
+    );
+}

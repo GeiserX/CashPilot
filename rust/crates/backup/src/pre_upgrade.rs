@@ -70,14 +70,15 @@ pub const WORKER_DOCKER_RECORD_FILENAMES: [&str; 2] =
 pub const WORKER_DOCKER_RECORD_DIR: &str = ".fence_gated_identity";
 /// Prefix of the top-level proxy and tunnel records (see [`WORKER_DOCKER_RECORD_FILENAMES`]).
 pub const WORKER_DOCKER_RECORD_PREFIX: &str = ".proxied_";
-/// `backups/.restored-<label>` is written once a worker restore of `<label>` began
-/// ([`restore_worker_backup`]). The worker's next start then takes a fresh snapshot, because
-/// the old one can be older than what ran after the rollback. It sits beside the snapshot, never
-/// in it, so a restore leaves the snapshot folder unchanged.
-pub const RESTORED_STAMP_PREFIX: &str = ".restored-";
+/// `backups/.restored` is written once any worker restore began ([`restore_worker_backup`]),
+/// whichever folder it restored: a numbered archive rolls `/data` back just as much. The
+/// worker's next start then takes a fresh automatic snapshot, because the current one can be
+/// older than what ran after the rollback. It sits beside the snapshots, never in one, so a
+/// restore leaves every snapshot folder unchanged.
+pub const RESTORED_STAMP_FILENAME: &str = ".restored";
 
-fn restored_stamp_path(backups_root: &Path, label: &str) -> PathBuf {
-    backups_root.join(format!("{RESTORED_STAMP_PREFIX}{label}"))
+fn restored_stamp_path(backups_root: &Path) -> PathBuf {
+    backups_root.join(RESTORED_STAMP_FILENAME)
 }
 
 /// True for a manifest key that a `/data` restore keeps live: the worker's record of unfinished
@@ -1033,7 +1034,8 @@ pub fn estimate_backup_bytes(spec: &BackupSpec) -> Result<u64, PreUpgradeError> 
         if let Ok(meta) = fs::symlink_metadata(&entry.abs_path) {
             total = total.saturating_add(meta.len());
         }
-        if entry.is_sqlite {
+        // Every known database is copied through SQLite, which takes its WAL along.
+        if entry.is_sqlite || is_known_sqlite_name(&entry.rel_key) {
             let wal = path_with_suffix(&entry.abs_path, "-wal");
             if let Ok(meta) = fs::symlink_metadata(&wal) {
                 total = total.saturating_add(meta.len());
@@ -1162,7 +1164,7 @@ fn create_pre_upgrade_backup_inner(
             // restart, except this: once the snapshot was restored, what ran after the
             // rollback may have written newer files (a new worker key, new account IDs), so
             // this attempt needs its own snapshot. The old one is kept under `<label>-<n>`.
-            if !restored_stamp_path(&backups_root, &spec.label).exists() {
+            if !restored_stamp_path(&backups_root).exists() {
                 return Ok(BackupOutcome::AlreadyExists);
             }
             archive_stale = true;
@@ -1256,13 +1258,18 @@ fn create_pre_upgrade_backup_inner(
             // A second file with a known database name, found by a folder walk. The walk
             // skips its sidecars, so copy it through SQLite to take any committed WAL frames
             // with it, and list it so restore removes its sidecars too. A file SQLite cannot
-            // read as a database is copied as it is.
+            // read as a database, because its header is not SQLite's, is copied as it is. Any
+            // other failure (an unreadable WAL, I/O, corruption) stops the backup: a plain copy
+            // would drop the committed rows in the WAL and still verify.
             if let Err(err) = sqlite_backup_file_synced(&entry.abs_path, &dest) {
+                let _ = fs::remove_file(&dest);
+                if has_sqlite_header(&entry.abs_path)? {
+                    return Err(err);
+                }
                 eprintln!(
                     "cashpilot-backup: warning: '{}' is not a readable database ({err}); copying it as a plain file",
                     entry.rel_key
                 );
-                let _ = fs::remove_file(&dest);
                 copy_file_synced(&entry.abs_path, &dest, Some(0o600))?;
             }
             sqlite_files.push(entry.rel_key.clone());
@@ -1296,7 +1303,7 @@ fn create_pre_upgrade_backup_inner(
     };
     write_manifest(&backup_dir, &manifest)?;
     // Only once the fresh snapshot is published: a crash before this archives it once more.
-    remove_sidecar_strict(&restored_stamp_path(&backups_root, &spec.label))?;
+    remove_sidecar_strict(&restored_stamp_path(&backups_root))?;
     sync_dir(&backups_root)?;
     sync_dir(&spec.root)?;
 
@@ -1756,11 +1763,7 @@ fn restore_backup_inner(
     // From here the live data may differ from what ran before, so the worker's next start takes
     // a fresh snapshot instead of trusting this one.
     if stamp_restored {
-        atomic_write_synced(
-            &restored_stamp_path(&root.join("backups"), backup_name),
-            b"",
-            0o600,
-        )?;
+        atomic_write_synced(&restored_stamp_path(&root.join("backups")), b"", 0o600)?;
     }
 
     // N1 + N3: Remove SQLite sidecars (-wal, -shm, -journal) strictly (any error except NotFound
@@ -2152,6 +2155,21 @@ fn sqlite_backup_file_synced(src: &Path, dest: &Path) -> Result<(), PreUpgradeEr
     // N2: Open write(true) so FlushFileBuffers succeeds on Windows as well as Unix.
     fs::OpenOptions::new().write(true).open(dest)?.sync_all()?;
     Ok(())
+}
+
+/// True when `path` starts with SQLite's 16-byte header. A read error propagates.
+fn has_sqlite_header(path: &Path) -> Result<bool, PreUpgradeError> {
+    let mut header = [0u8; 16];
+    let mut file = File::open(path)?;
+    let mut len = 0;
+    while len < header.len() {
+        let n = file.read(&mut header[len..])?;
+        if n == 0 {
+            break;
+        }
+        len += n;
+    }
+    Ok(len == header.len() && &header == b"SQLite format 3\0")
 }
 
 fn sha256_file(path: &Path) -> Result<(String, u64), PreUpgradeError> {
@@ -3327,5 +3345,119 @@ mod tests {
         fs::remove_dir(root.join(WORKER_RESTORE_RECORD_FILENAME)).unwrap();
         restore_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
         assert_eq!(fs::read(root.join("settings.json")).unwrap(), b"old");
+    }
+
+    /// Round 3 review (blocker 1): when SQLite cannot read a second known database (here its
+    /// WAL is unreadable), the backup must fail, not fall back to a plain copy that drops the
+    /// committed WAL rows and still verifies. Control: a file without SQLite's header is still
+    /// copied as it is.
+    #[cfg(unix)]
+    #[test]
+    fn r3_unreadable_secondary_wal_never_publishes_a_backup() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        {
+            let c = Connection::open(root.join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+        }
+        let holder = Connection::open(root.join(".node-accounts.db")).unwrap();
+        holder.pragma_update(None, "journal_mode", "WAL").unwrap();
+        holder
+            .execute_batch(
+                "PRAGMA wal_autocheckpoint = 0;
+                 CREATE TABLE accounts (slug TEXT, account_id TEXT);
+                 PRAGMA wal_checkpoint(TRUNCATE);
+                 INSERT INTO accounts VALUES ('s', 'a-1');",
+            )
+            .unwrap();
+        let wal = root.join(".node-accounts.db-wal");
+        let shm = root.join(".node-accounts.db-shm");
+        fs::set_permissions(&wal, fs::Permissions::from_mode(0o000)).unwrap();
+        fs::set_permissions(&shm, fs::Permissions::from_mode(0o000)).unwrap();
+
+        let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+        let result = {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            create_pre_upgrade_backup(&spec, &lock)
+        };
+        fs::set_permissions(&wal, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::set_permissions(&shm, fs::Permissions::from_mode(0o600)).unwrap();
+        drop(holder);
+        assert!(result.is_err(), "got {result:?}");
+        assert!(
+            !root
+                .join("backups")
+                .join(PRE_4_0_BACKUP_NAME)
+                .join(MANIFEST_FILENAME)
+                .exists(),
+            "a backup that lost committed rows must never be published"
+        );
+
+        // Control: junk under a known name is not a database, and is copied as it is.
+        let junk = tempfile::tempdir().unwrap();
+        {
+            let c = Connection::open(junk.path().join("cashpilot.db")).unwrap();
+            c.pragma_update(None, "user_version", 22).unwrap();
+        }
+        fs::write(
+            junk.path().join(".node-accounts.db"),
+            b"stray bytes, no header",
+        )
+        .unwrap();
+        let spec = BackupSpec::server(junk.path(), PRE_4_0_BACKUP_NAME);
+        let lock = MigrateLock::try_acquire(junk.path()).unwrap();
+        create_pre_upgrade_backup(&spec, &lock).unwrap();
+        assert_eq!(
+            fs::read(
+                junk.path()
+                    .join("backups")
+                    .join(PRE_4_0_BACKUP_NAME)
+                    .join(".node-accounts.db")
+            )
+            .unwrap(),
+            b"stray bytes, no header"
+        );
+    }
+
+    /// Round 3 review (blocker 2): restoring a numbered archive rolls `/data` back too, so the
+    /// worker's automatic snapshot must be retaken on the next start; a later default restore
+    /// must then bring back the key saved after that rollback, never an older one.
+    #[test]
+    fn r3_restoring_a_numbered_archive_refreshes_the_worker_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let spec = BackupSpec::worker(root, PRE_4_0_BACKUP_NAME);
+        let snapshot = || {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            create_pre_upgrade_backup(&spec, &lock).unwrap()
+        };
+        fs::write(root.join(".worker_key"), b"key-1").unwrap();
+        snapshot();
+        restore_worker_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+        fs::write(root.join(".worker_key"), b"key-2").unwrap();
+        assert!(matches!(snapshot(), BackupOutcome::Created { .. }));
+        // Roll back to the archived first generation, then the rolled-back worker saves key 3.
+        restore_worker_backup(root, "pre-4.0.0-1").unwrap();
+        assert_eq!(fs::read(root.join(".worker_key")).unwrap(), b"key-1");
+        fs::write(root.join(".worker_key"), b"key-3").unwrap();
+        assert!(
+            matches!(snapshot(), BackupOutcome::Created { .. }),
+            "a restore of any folder must refresh the automatic snapshot"
+        );
+        restore_worker_backup(root, PRE_4_0_BACKUP_NAME).unwrap();
+        assert_eq!(fs::read(root.join(".worker_key")).unwrap(), b"key-3");
+    }
+
+    /// Round 3 review (finding 5): the free-space estimate counts a second known database's
+    /// WAL, because the backup copies that database through SQLite with its WAL frames.
+    #[test]
+    fn r3_estimate_counts_a_secondary_database_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join(".node-accounts.db"), b"db").unwrap();
+        fs::write(root.join(".node-accounts.db-wal"), vec![0u8; 1 << 20]).unwrap();
+        let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+        assert!(estimate_backup_bytes(&spec).unwrap() >= SAFETY_MARGIN_BYTES + (1 << 20));
     }
 }
