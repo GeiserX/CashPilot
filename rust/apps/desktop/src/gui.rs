@@ -171,10 +171,26 @@ struct StartupThreadHandle(Mutex<Option<std::thread::JoinHandle<()>>>);
 
 struct DesktopAppState(Arc<DesktopApp>);
 
-fn allowlisted_startup_env() -> BTreeMap<String, String> {
-    std::env::vars()
-        .filter(|(k, _)| k.starts_with("CASHPILOT_"))
-        .collect()
+/// The `CASHPILOT_*` variables, read as raw OS strings so an unrelated variable that
+/// is not valid Unicode never aborts startup. A relevant entry that is not valid
+/// Unicode is an explicit error.
+fn allowlisted_startup_env(
+    vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut env = BTreeMap::new();
+    for (key, value) in vars {
+        if !key.as_encoded_bytes().starts_with(b"CASHPILOT_") {
+            continue;
+        }
+        let key = key
+            .into_string()
+            .map_err(|k| format!("environment variable {k:?} is not valid Unicode"))?;
+        let value = value
+            .into_string()
+            .map_err(|_| format!("environment variable {key} is not valid Unicode"))?;
+        env.insert(key, value);
+    }
+    Ok(env)
 }
 
 struct TauriEventSink(AppHandle);
@@ -220,21 +236,35 @@ async fn get_language_state(
         .map_err(|e| format!("language state task failed: {e}"))?
 }
 
+/// Relabel the tray in the app's active language. The labels are applied on the UI
+/// thread from the locale active when that task runs, not from a caller's result, so
+/// two language changes that finish out of order still leave the newest labels.
+fn relabel_tray(handle: &AppHandle, app: Arc<DesktopApp>) {
+    let ui = handle.clone();
+    let _ = handle.run_on_main_thread(move || {
+        if let Some(active) = app.active_locale()
+            && let Some((show, quit)) = tray::labels(&active)
+            && let Some(items) = ui.try_state::<TrayItems>()
+        {
+            let _ = items.show.set_text(show);
+            let _ = items.quit.set_text(quit);
+        }
+    });
+}
+
 #[tauri::command]
 async fn set_language(
     code: String,
     webview: Vec<String>,
     app_state: State<'_, DesktopAppState>,
-    items: State<'_, TrayItems>,
+    handle: AppHandle,
 ) -> Result<LanguageState, String> {
     let app = Arc::clone(&app_state.0);
-    let state = tauri::async_runtime::spawn_blocking(move || app.set_language(&code, &webview))
+    let worker = Arc::clone(&app);
+    let state = tauri::async_runtime::spawn_blocking(move || worker.set_language(&code, &webview))
         .await
         .map_err(|e| format!("set language task failed: {e}"))??;
-    if let Some((show, quit)) = tray::labels(&state.active) {
-        let _ = items.show.set_text(show);
-        let _ = items.quit.set_text(quit);
-    }
+    relabel_tray(&handle, app);
     Ok(state)
 }
 
@@ -352,7 +382,22 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 let h = (wa.size.height as f64 / scale) as i32;
                 (x, y, w, h)
             });
-            let plan = desktop_app.dom_ready(primary_work.map(|(_, _, w, h)| (w, h)));
+            // The fit sizes the client area, so the title bar and frame must fit in the
+            // work area too: subtract their logical extents before fitting.
+            let (deco_w, deco_h) = match (
+                window.outer_size(),
+                window.inner_size(),
+                window.scale_factor(),
+            ) {
+                (Ok(outer), Ok(inner), Ok(scale)) if scale > 0.0 => (
+                    (f64::from(outer.width.saturating_sub(inner.width)) / scale) as i32,
+                    (f64::from(outer.height.saturating_sub(inner.height)) / scale) as i32,
+                ),
+                _ => (0, 0),
+            };
+            let plan = desktop_app.dom_ready(
+                primary_work.map(|(_, _, w, h)| ((w - deco_w).max(0), (h - deco_h).max(0))),
+            );
             if plan.resize_needed {
                 let _ = window.set_min_size(Some(Size::Logical(LogicalSize::new(
                     f64::from(plan.fit.min_w),
@@ -365,8 +410,9 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             }
             if plan.position_primary {
                 if let Some((wx, wy, ww, wh)) = primary_work {
-                    let pos_x = wx + f64::from((ww - plan.fit.w).max(0)) / 2.0;
-                    let pos_y = wy + f64::from((wh - plan.fit.h).max(0)) / 2.0;
+                    // Center the outer window: client size plus decorations.
+                    let pos_x = wx + f64::from((ww - plan.fit.w - deco_w).max(0)) / 2.0;
+                    let pos_y = wy + f64::from((wh - plan.fit.h - deco_h).max(0)) / 2.0;
                     let _ =
                         window.set_position(Position::Logical(LogicalPosition::new(pos_x, pos_y)));
                 } else {
@@ -405,21 +451,23 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                     }
                 } else {
                     match cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
-                    {
-                        Ok(app_dir) => {
+                        .and_then(|app_dir| {
+                            allowlisted_startup_env(std::env::vars_os()).map(|env| (app_dir, env))
+                        }) {
+                        Ok((app_dir, env)) => {
                             let mut opts = StartupOptions::new(app_dir);
-                            opts.env = allowlisted_startup_env();
+                            opts.env = env;
                             opts.os_locales = sys_locale::get_locales().collect();
                             match desktop_app.startup(opts) {
                                 Ok(()) => {
                                     // P1 #11: relabel tray in the active language after startup.
-                                    if let Some(active) = desktop_app.active_locale()
-                                        && let Some((show, quit)) = tray::labels(&active)
-                                        && let Some(items) = handle.try_state::<TrayItems>()
-                                    {
-                                        let _ = items.show.set_text(show);
-                                        let _ = items.quit.set_text(quit);
-                                    }
+                                    relabel_tray(&handle, Arc::clone(&desktop_app));
+                                    // Deliver the effects of a pairing change that startup
+                                    // completed (a Leave's firewall removal included).
+                                    let effects_app = Arc::clone(&desktop_app);
+                                    tauri::async_runtime::spawn(async move {
+                                        effects_app.deliver_startup_effects().await;
+                                    });
                                     StartupUiStatus {
                                         state: "ready".to_owned(),
                                         error: String::new(),
@@ -587,6 +635,31 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An unrelated variable that is not valid Unicode never aborts startup; a
+    /// relevant one is an explicit error.
+    #[cfg(unix)]
+    #[test]
+    fn startup_env_skips_unrelated_non_unicode_variables() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let bad = || OsString::from_vec(vec![0x66, 0x6f, 0xff]);
+        let env = allowlisted_startup_env(
+            vec![
+                (OsString::from("UNRELATED"), bad()),
+                (bad(), OsString::from("x")),
+                (OsString::from("CASHPILOT_MODE"), OsString::from("lead")),
+            ]
+            .into_iter(),
+        )
+        .unwrap();
+        assert_eq!(env.len(), 1);
+        assert_eq!(env["CASHPILOT_MODE"], "lead");
+        let err =
+            allowlisted_startup_env(vec![(OsString::from("CASHPILOT_MODE"), bad())].into_iter())
+                .unwrap_err();
+        assert!(err.contains("CASHPILOT_MODE"), "{err}");
+    }
 
     #[test]
     fn only_the_bundled_origin_can_navigate() {

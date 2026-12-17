@@ -353,8 +353,16 @@ pub fn read_pairing(
         .map_err(|e| format!("failed to read pairing credential: {e}"))?;
     let cred = match secret {
         Some(s) => {
-            let parsed: PairingCredential = serde_json::from_str(s.expose())
-                .map_err(|_| "invalid pairing credential JSON".to_owned())?;
+            let parsed: PairingCredential = match serde_json::from_str(s.expose()) {
+                Ok(parsed) => parsed,
+                // A damaged shared entry does not hide a committed generation in this
+                // folder's fallback file: use it when its revision matches.
+                Err(_) => {
+                    return matching_fallback_credential(app_dir, fallback, &pairing.revision)
+                        .map(|cred| Some((pairing, Some(cred))))
+                        .ok_or_else(|| "invalid pairing credential JSON".to_owned());
+                }
+            };
             if parsed.revision == pairing.revision {
                 Some(parsed)
             } else {

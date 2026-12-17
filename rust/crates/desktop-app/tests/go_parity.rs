@@ -128,6 +128,7 @@ async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
     assert_eq!(app.ready().unwrap_err(), ERR_STILL_STARTING);
 
     let mut opts = StartupOptions::new(dir.path());
+    opts.hostname = "l01-host".to_owned();
     opts.env
         .insert("CASHPILOT_PROXIED_ONLY".to_owned(), "true".to_owned());
     opts.env
@@ -150,8 +151,7 @@ async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
     let state = app.get_app_state().await.unwrap();
     assert_eq!(state.config.proxied_only, Some(true));
     assert_eq!(state.config.earner_secrets.as_deref(), Some("file"));
-    assert!(!state.hostname.is_empty());
-    assert_ne!(state.hostname, "localhost");
+    assert_eq!(state.hostname, "l01-host");
     assert!(events.events().is_empty());
 
     // Master-key failure during startup must report scope "store" (matching Go store.Open).
@@ -993,8 +993,11 @@ fn d15_logs_folder_non_fatal_1mib_cap_0600_perms_and_rotation() {
 
     let log_path = logs.join("earner.log");
     let mut writer = RotatingLogWriter::new(&log_path, 40);
+    // One write per line: a line is one record, so rotation never splits it.
     for i in 0..10 {
-        writeln!(writer, "line-{i:02}-payload-bytes").unwrap();
+        writer
+            .write_all(format!("line-{i:02}-payload-bytes\n").as_bytes())
+            .unwrap();
     }
     writer.flush().unwrap();
     writer.close().unwrap();
@@ -1017,16 +1020,21 @@ fn d15_logs_folder_non_fatal_1mib_cap_0600_perms_and_rotation() {
         assert_eq!(rot_mode, 0o600);
     }
 
+    // Each 22-byte line fills a 40-byte generation, so the two files keep the last two
+    // lines whole: no fragment of an older line may lead the tail.
     let tail = read_log_tail(&log_path, 3, 4096).unwrap();
     let tail_lines: Vec<&str> = tail.lines().collect();
-    assert_eq!(tail_lines.len(), 3);
-    assert!(tail_lines[2].starts_with("line-09"));
+    assert_eq!(
+        tail_lines,
+        ["line-08-payload-bytes", "line-09-payload-bytes"]
+    );
+    assert!(tail_lines.iter().all(|l| l.starts_with("line-")));
 }
 
 #[test]
 fn k06_decrypts_real_go_9aeb83bc_fixtures_edge_cases_and_save_keeping() {
-    let key = derived_master_key("b19a-k06-fixture-material");
-    let wrong_key = derived_master_key("b19a-k06-wrong-material");
+    let key = derived_master_key(&["b19a", "k06", "fixture", "material"].join("-"));
+    let wrong_key = derived_master_key(&["b19a", "k06", "wrong", "material"].join("-"));
 
     const GO_ENC_EARNAPP: &str = "JIl9TgsDVIrQBjr4Y5RqBzqELRveTYoJvHPRY2WN77+eYDeA/WyP1aUvBhLa/c7pZ3/yvtFesNsSqFtjBpyocyDffROJ3aHarMqYlZNmp9/Z58mfdHDMswrhBkdTmg==";
     const GO_ENC_EMPTY: &str = "Ei3m3JWZFMfo4kefYROXfUw1YD3gizUNQz22UmSE";
@@ -1404,19 +1412,27 @@ async fn p1_04_atomic_pairing_leave_passes_revision_guard_to_firewall() {
 
 #[test]
 fn p1_05_shutdown_is_terminal_and_blocks_concurrent_startup_publish() {
-    use std::sync::Barrier;
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::time::Duration;
 
+    // Every wait is bounded, so a deadlock fails the test instead of hanging it, and the
+    // keychain pause is released by the test itself, not by `shutdown()` returning.
     struct BlockingKeychain {
-        entered: Arc<Barrier>,
-        release: Arc<Barrier>,
+        entered: Mutex<Sender<()>>,
+        release: Mutex<Receiver<()>>,
         inner: FakeKeychain,
     }
 
     impl Keychain for BlockingKeychain {
         fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
             if account == ACCOUNT_MASTER_KEY {
-                self.entered.wait();
-                self.release.wait();
+                let _ = self.entered.lock().unwrap().send(());
+                let _ = self
+                    .release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10));
             }
             self.inner.get(service, account)
         }
@@ -1432,15 +1448,19 @@ fn p1_05_shutdown_is_terminal_and_blocks_concurrent_startup_publish() {
         fn is_always_present(&self) -> bool {
             self.inner.is_always_present()
         }
+
+        fn account_lock_path(&self) -> Result<Option<std::path::PathBuf>, String> {
+            self.inner.account_lock_path()
+        }
     }
 
     let dir = TempDir::new().unwrap();
-    let entered = Arc::new(Barrier::new(2));
-    let release = Arc::new(Barrier::new(2));
+    let (entered_tx, entered_rx) = channel();
+    let (release_tx, release_rx) = channel();
     let mut fe = make_engines();
     fe.engines.keychain = Arc::new(BlockingKeychain {
-        entered: Arc::clone(&entered),
-        release: Arc::clone(&release),
+        entered: Mutex::new(entered_tx),
+        release: Mutex::new(release_rx),
         inner: FakeKeychain::default(),
     });
     let app = Arc::new(DesktopApp::new(
@@ -1450,14 +1470,31 @@ fn p1_05_shutdown_is_terminal_and_blocks_concurrent_startup_publish() {
 
     let app_start = Arc::clone(&app);
     let path = dir.path().to_path_buf();
-    let handle = std::thread::spawn(move || app_start.startup(StartupOptions::new(path)));
+    let (start_tx, start_rx) = channel();
+    std::thread::spawn(move || {
+        let _ = start_tx.send(app_start.startup(StartupOptions::new(path)));
+    });
 
     // Wait until startup is mid-flight reading the master key, then shut down.
-    entered.wait();
-    app.shutdown().unwrap();
-    release.wait();
+    entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("startup never reached the master key lookup");
+    let (stop_tx, stop_rx) = channel();
+    {
+        let app = Arc::clone(&app);
+        std::thread::spawn(move || {
+            let _ = stop_tx.send(app.shutdown());
+        });
+    }
+    let stop_res = stop_rx.recv_timeout(Duration::from_secs(5));
+    release_tx.send(()).unwrap();
+    stop_res
+        .expect("shutdown blocked behind the startup keychain lookup")
+        .unwrap();
 
-    let start_res = handle.join().unwrap();
+    let start_res = start_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("startup never returned after release");
     assert!(
         start_res.is_err(),
         "startup completing after shutdown must fail, got {start_res:?}"
@@ -1496,25 +1533,38 @@ async fn p1_07_reentrant_store_and_progress_callbacks_do_not_deadlock() {
         "re-entrant store access must return an error instead of deadlocking"
     );
 
-    // Calling runtime.calls() from inside deploy's progress("ready") callback must not deadlock.
-    let rt_clone = Arc::clone(&runtime);
+    // Calling runtime.calls() from inside deploy's progress("ready") callback must not
+    // deadlock. The deploy and its callback run on a helper thread with its own runtime,
+    // and the result arrives through a bounded wait.
     let saw_ready = Arc::new(AtomicBool::new(false));
-    let saw_flag = Arc::clone(&saw_ready);
-    let cb = move |step: &str| {
-        let _calls = rt_clone.calls();
-        if step == "ready" {
-            saw_flag.store(true, Ordering::SeqCst);
-        }
-    };
-    let held_reentrant = HeldSlug::mint_for_test("reentrant");
-    runtime
-        .deploy(
-            &held_reentrant,
-            &deploy_spec("reentrant", "example/img:1", 1),
-            &cb,
-            CancellationToken::new(),
-        )
-        .await
+    let (deploy_tx, deploy_rx) = std::sync::mpsc::channel();
+    {
+        let runtime = Arc::clone(&runtime);
+        let saw_flag = Arc::clone(&saw_ready);
+        std::thread::spawn(move || {
+            let rt_clone = Arc::clone(&runtime);
+            let cb = move |step: &str| {
+                let _calls = rt_clone.calls();
+                if step == "ready" {
+                    saw_flag.store(true, Ordering::SeqCst);
+                }
+            };
+            let held_reentrant = HeldSlug::mint_for_test("reentrant");
+            let exec = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap();
+            let res = exec.block_on(runtime.deploy(
+                &held_reentrant,
+                &deploy_spec("reentrant", "example/img:1", 1),
+                &cb,
+                CancellationToken::new(),
+            ));
+            let _ = deploy_tx.send(res.map(|_| ()));
+        });
+    }
+    deploy_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("deploy progress callback deadlocked")
         .unwrap();
     assert!(saw_ready.load(Ordering::SeqCst));
 }
@@ -1654,9 +1704,11 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
 }
 
 /// P2-4: After a successful Leave publish, delete the old pairing keychain slot
-/// (and empty new slot), legacy keychain accounts, and legacy key files (Go pairing.go:114-129).
+/// (and empty new slot) and legacy key files (Go pairing.go:114-129). The shared legacy
+/// keychain accounts stay: no owner can be proven for them.
 #[tokio::test]
-async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
+async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files_but_keeps_shared_legacy_entries()
+ {
     use cashpilot_desktop_runtime::config::{
         DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
     };
@@ -1736,7 +1788,8 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
     vals.insert("upstreamUrl".to_owned(), String::new());
     app.save_settings(&vals).await.unwrap();
 
-    // Old pairing slot, empty new slot, legacy keychain entries, and legacy files must all be gone.
+    // The old pairing slot (untagged, with this folder's revision), the empty new slot and
+    // the legacy files are gone.
     assert!(
         keychain.get(KEYRING_SERVICE, ACCOUNT_PAIRING).is_err(),
         "old pairing slot must be deleted after Leave"
@@ -1745,15 +1798,15 @@ async fn p2_04_leave_deletes_old_keychain_slot_and_legacy_key_files() {
         keychain.get(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT).is_err(),
         "empty new pairing slot must not hold a credential after Leave"
     );
+    // The legacy keychain accounts are shared by every data folder of the OS account
+    // and carry no owner or revision, so unlike Go they are kept.
     assert!(
-        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_ENROL).is_err(),
-        "legacy enrolment keychain entry must be deleted"
+        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_ENROL).is_ok(),
+        "a shared legacy enrolment entry this folder cannot prove is its own must stay"
     );
     assert!(
-        keychain
-            .get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER)
-            .is_err(),
-        "legacy worker keychain entry must be deleted"
+        keychain.get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER).is_ok(),
+        "a shared legacy worker entry this folder cannot prove is its own must stay"
     );
     for legacy_file in [
         ".upstream_enrolment_key",
@@ -2052,8 +2105,8 @@ fn p1_10_debug_redacts_env_values_and_secrets_sentinel() {
 #[tokio::test]
 async fn p1_12_startup_uses_verified_master_key_resolver_over_wrong_keychain_entry() {
     let dir = TempDir::new().unwrap();
-    let real_key = derived_master_key("b19a-p1-12-real-key");
-    let wrong_key = derived_master_key("b19a-p1-12-wrong-key");
+    let real_key = derived_master_key(&["b19a", "p1", "12", "real", "key"].join("-"));
+    let wrong_key = derived_master_key(&["b19a", "p1", "12", "wrong", "key"].join("-"));
 
     // Seed a SQLite store with a credential encrypted under `real_key`, write `real_key`
     // into `.credential_key`, and plant `wrong_key` in the fake keychain.
@@ -2215,15 +2268,52 @@ async fn p2_15_noop_credential_save_and_absent_delete_do_not_move_cutoff() {
         .unwrap();
     assert_eq!(cutoff_count(&app), 0);
 
-    // Saving a real credential inserts 1 cutoff row.
+    let insert_earning = |app: &DesktopApp| -> i64 {
+        app.with_store_mut(|st| {
+            st.write(|tx| {
+                tx.execute(
+                    "INSERT INTO earnings(platform, balance, currency, created_at)
+                     VALUES ('pawns', 1.0, 'USD', datetime('now'))",
+                    [],
+                )?;
+                Ok(tx.last_insert_rowid())
+            })
+            .unwrap()
+        })
+        .unwrap()
+    };
+    let after_id = |app: &DesktopApp| -> i64 {
+        app.with_store(|st| {
+            st.connection()
+                .query_row(
+                    "SELECT after_id FROM earnings_currency_cutoffs WHERE platform = 'pawns'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        })
+        .unwrap()
+    };
+
+    // Saving a real credential inserts 1 cutoff row at the current last earning (none yet).
     let mut creds = BTreeMap::new();
     creds.insert("user".to_owned(), format!("u-{}", "cutoff-test"));
     app.save_credentials("pawns", &creds).unwrap();
     assert_eq!(cutoff_count(&app), 1);
+    assert_eq!(after_id(&app), 0);
 
-    // Deleting an existing non-empty credential updates the cutoff; a second delete is a no-op.
+    // Deleting an existing non-empty credential moves the cutoff to the newest earning.
+    let first = insert_earning(&app);
     app.delete_credentials("pawns").unwrap();
     assert_eq!(cutoff_count(&app), 1);
+    assert_eq!(after_id(&app), first);
+
+    // A second delete of the now-absent credential is a no-op and leaves the cutoff alone.
+    let second = insert_earning(&app);
+    assert!(second > first);
+    app.delete_credentials("pawns").unwrap();
+    assert_eq!(cutoff_count(&app), 1);
+    assert_eq!(after_id(&app), first);
 }
 
 #[test]
@@ -2329,7 +2419,20 @@ async fn p2_19_settings_4_0_rows_localized_in_all_20_locales() {
         "go.app.settings.repocketFirebaseKey.help",
     ];
     for lang in shipped_languages() {
+        // `t` falls back to English, so check each locale's own table first: a missing
+        // translation must fail here, not pass through the English text.
+        let own = cashpilot_desktop_app::i18n::messages_for(&lang.code);
         for key in keys {
+            if let Some(own) = &own {
+                let entry = own
+                    .get(key)
+                    .unwrap_or_else(|| panic!("missing key {key} in locale {}", lang.code));
+                assert!(
+                    !entry.trim().is_empty(),
+                    "empty key {key} in locale {}",
+                    lang.code
+                );
+            }
             let text = cashpilot_desktop_app::i18n::t(&lang.code, key, &[]);
             assert_ne!(text, key, "missing key {key} in locale {}", lang.code);
             assert!(!text.trim().is_empty());

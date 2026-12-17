@@ -5,6 +5,7 @@ use cashpilot_desktop_runtime::keychain::{
     KeychainBackend, KeychainError as RuntimeKeychainError, Secret,
 };
 use std::fmt;
+use std::path::{Path, PathBuf};
 
 /// Keychain error distinguishing Windows error 1312 (`NoLogonSession`, CARRIED E)
 /// from locked/denied and unavailable errors.
@@ -73,6 +74,123 @@ pub trait Keychain: Send + Sync {
     fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError>;
     /// Whether non-`NotFound` errors must refuse key regeneration (macOS/Windows).
     fn is_always_present(&self) -> bool;
+    /// Path of the lock file that serializes changes to this keychain's entries across
+    /// processes. The OS keychain is shared by every data folder of one OS account, so
+    /// its lock is [`account_keychain_lock_path`]. `Ok(None)` means the keychain is
+    /// private to this process (an in-memory fake). `Err` means the lock cannot be
+    /// located; shared entries are then never changed.
+    fn account_lock_path(&self) -> Result<Option<PathBuf>, String>;
+}
+
+/// The account-wide keychain lock file of the OS account running this process.
+///
+/// The OS keychain belongs to the OS account, so its lock does too. The folder comes
+/// from the OS account record, never from the process environment: the home folder
+/// in the user database for the real user ID on Unix (`getpwuid_r`), and the
+/// profile folder of the process token on Windows (`GetUserProfileDirectoryW`, which
+/// reads the account's registry profile record), plus `AppData\Local`. Two processes of one
+/// account therefore find the same file even when `HOME`, `USERPROFILE`, `APPDATA`,
+/// `LOCALAPPDATA`, the XDG variables, `--data-dir` or `CASHPILOT_DESKTOP_DATA_DIR`
+/// differ. When the account folder cannot be resolved, this returns an error and
+/// shared keychain entries are left alone.
+pub fn account_keychain_lock_path() -> Result<PathBuf, String> {
+    let base = os_account_folder()
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| "cannot find the folder of this OS account".to_owned())?;
+    Ok(account_keychain_lock_path_in(&base))
+}
+
+/// [`account_keychain_lock_path`] under `base`: the OS account's home folder on Unix,
+/// its `AppData\Local` folder on Windows.
+pub fn account_keychain_lock_path_in(base: &Path) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        base.join("Library")
+            .join("Application Support")
+            .join("com.cashpilot.desktop.keychain.lock")
+    }
+    #[cfg(target_os = "windows")]
+    {
+        base.join("CashPilot Desktop").join("keychain.lock")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        base.join(".config")
+            .join("cashpilot-desktop")
+            .join("keychain.lock")
+    }
+}
+
+/// Home folder of the real user ID, from the user database (not `HOME`).
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn os_account_folder() -> Option<PathBuf> {
+    use std::ffi::{CStr, OsStr};
+    use std::os::unix::ffi::OsStrExt;
+
+    // SAFETY: `getuid` has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let mut buf: Vec<libc::c_char> = vec![0; 4096];
+    loop {
+        // SAFETY: an all-zero `passwd` is a valid value for the out-parameter.
+        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut result: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: every pointer is valid for the call; `buf.len()` is the length of
+        // `buf`, which outlives every use of the strings `pwd` points into.
+        let rc =
+            unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
+        if rc == libc::ERANGE && buf.len() < (1 << 20) {
+            buf.resize(buf.len() * 2, 0);
+            continue;
+        }
+        if rc != 0 || result.is_null() || pwd.pw_dir.is_null() {
+            return None;
+        }
+        // SAFETY: on success `pw_dir` is a NUL-terminated string inside `buf`.
+        let dir = unsafe { CStr::from_ptr(pwd.pw_dir) }.to_bytes();
+        if dir.is_empty() {
+            return None;
+        }
+        return Some(PathBuf::from(OsStr::from_bytes(dir)));
+    }
+}
+
+/// The profile folder of this process's account, from the account record (not
+/// `USERPROFILE`). `SHGetKnownFolderPath` is not used: it expands `%USERPROFILE%` from
+/// the process environment.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn os_account_folder() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::TOKEN_QUERY;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows_sys::Win32::UI::Shell::GetUserProfileDirectoryW;
+
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: `GetCurrentProcess` returns a pseudo-handle; `token` is a valid
+    // out-pointer and is closed below when the call succeeds.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; 32_768];
+    let mut len = buf.len() as u32;
+    // SAFETY: `buf` holds `len` UTF-16 units and outlives the call; `token` is open.
+    let ok = unsafe { GetUserProfileDirectoryW(token, buf.as_mut_ptr(), &mut len) };
+    // SAFETY: `token` was opened above and is not used after this.
+    unsafe { CloseHandle(token) };
+    if ok == 0 {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let profile = PathBuf::from(std::ffi::OsString::from_wide(&buf[..end]));
+    (!profile.as_os_str().is_empty()).then(|| profile.join("AppData").join("Local"))
+}
+
+/// Other platforms have no per-account record this crate can read.
+#[cfg(not(any(unix, windows)))]
+fn os_account_folder() -> Option<PathBuf> {
+    None
 }
 
 /// Bridges any `&dyn Keychain` into `cashpilot_desktop_runtime::keychain::KeychainBackend`.
@@ -156,6 +274,10 @@ impl Keychain for OsKeychainEngine {
     fn is_always_present(&self) -> bool {
         cashpilot_desktop_runtime::keychain::OsKeychain.is_always_present()
     }
+
+    fn account_lock_path(&self) -> Result<Option<PathBuf>, String> {
+        account_keychain_lock_path().map(Some)
+    }
 }
 
 #[cfg(any(test, feature = "fakes"))]
@@ -170,6 +292,7 @@ mod fake {
         always_present: bool,
         get_error: Option<KeychainError>,
         set_error: Option<KeychainError>,
+        account_lock: Option<PathBuf>,
     }
 
     /// In-memory fake implementation of [`Keychain`].
@@ -199,6 +322,12 @@ mod fake {
 
         pub fn set_set_error(&self, err: Option<KeychainError>) {
             self.inner.lock().unwrap().set_error = err;
+        }
+
+        /// Share an account-wide lock file, as the OS keychain does. Without one the
+        /// fake is private to the process and no account lock is taken.
+        pub fn set_account_lock_path(&self, path: Option<PathBuf>) {
+            self.inner.lock().unwrap().account_lock = path;
         }
 
         pub fn len(&self) -> usize {
@@ -243,6 +372,10 @@ mod fake {
 
         fn is_always_present(&self) -> bool {
             self.inner.lock().unwrap().always_present
+        }
+
+        fn account_lock_path(&self) -> Result<Option<PathBuf>, String> {
+            Ok(self.inner.lock().unwrap().account_lock.clone())
         }
     }
 }
