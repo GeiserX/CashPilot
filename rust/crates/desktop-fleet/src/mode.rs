@@ -443,7 +443,8 @@ pub async fn switch_to_lead(
             .map_err(|e| e.to_string())?;
     }
 
-    let fw = ServerCommandsFirewall::new(app_dir, firewall, program_path);
+    let fw =
+        ServerCommandsFirewall::new(app_dir, firewall, program_path).with_publisher(&pairing_store);
     if let Err(err) = fw.remove_rule_for_leave(false, cancel).await {
         out.firewall_error = err;
     }

@@ -215,8 +215,8 @@ impl DesktopUpstreamManager {
             containers: extras.stored_containers,
             apps: Vec::new(),
             system_info: HeartbeatSystemInfo {
-                os: std::env::consts::OS.to_owned(),
-                arch: std::env::consts::ARCH.to_owned(),
+                os: crate::protocol::go_os(std::env::consts::OS).to_owned(),
+                arch: crate::protocol::go_arch(std::env::consts::ARCH).to_owned(),
                 hostname: self.worker_name.clone(),
                 device_type: "desktop".to_owned(),
                 version: extras.version,

@@ -3,13 +3,13 @@ use axum::http::{Request, StatusCode};
 use cashpilot_desktop_app::{BoxFuture, FakeKeychain, KeychainError};
 use cashpilot_desktop_fleet::{
     ACTION_CUSTOM_IMAGE, ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP, ASK_WORKER_CHANGED, CMD_REMOVE,
-    CMD_STOP, EnvVarMeta, FleetAuthAction, FleetStateInputs, HubState, LEGACY_DESKTOP_MARKER,
-    LeadServiceMeta, MountSpec, RemoteDeployAnswer, RemoteDeploySpec, RemoteDeployState,
-    WorkerClientError, WorkerCommandTransport, WorkerDeployRequest, add_fleet_device,
-    build_remote_deploy_spec, classify_fleet_auth, command_worker_copy, deploy_to_worker,
-    ensure_fleet_api_key, fleet_reach, fleet_reports, fleet_url_for, get_fleet_state,
-    hash_fleet_key, hub_router, remove_fleet_device, sign_step_up_with_nonce,
-    step_up_deploy_target, valid_worker_base_url,
+    CMD_STOP, FleetAuthAction, FleetStateInputs, HubState, KeptMount, LEGACY_DESKTOP_MARKER,
+    LeadDeployHost, LeadServiceMeta, MountSpec, RemoteDeployAnswer, RemoteDeploySpec,
+    RemoteDeployState, SpecInput, WorkerClientError, WorkerCommandTransport, WorkerDeployRequest,
+    WorkerDeployResult, add_fleet_device, build_deploy_spec, classify_fleet_auth,
+    command_worker_copy, deploy_to_worker, ensure_fleet_api_key, fleet_reach, fleet_reports,
+    fleet_url_for, get_fleet_state, hash_fleet_key, hub_router, remove_fleet_device,
+    sign_step_up_with_nonce, step_up_deploy_target, valid_worker_base_url,
 };
 use cashpilot_desktop_runtime::keychain::{FALLBACK_FLEET_KEY, Secret};
 use cashpilot_store_desktop::Store;
@@ -19,6 +19,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
@@ -342,10 +343,21 @@ fn f31_ensure_fleet_api_key_refuses_locked_keychain_and_reuses() {
     assert_eq!(reused.expose(), minted.expose());
 }
 
+/// The real catalog from the repo root (never Go's embedded copy).
+fn catalog_service(slug: &str) -> LeadServiceMeta {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+    let catalog = cashpilot_catalog::Catalog::load(&root).expect("load repo catalog");
+    LeadServiceMeta::from_catalog(catalog.get(slug).expect("catalog slug"))
+}
+
+#[derive(Default)]
 struct FakeWorkerTransport {
     state: Mutex<RemoteDeployState>,
-    deployed: Mutex<Vec<(String, RemoteDeploySpec)>>,
-    commands: Mutex<Vec<(String, String, i32)>>,
+    legacy_exists: Mutex<bool>,
+    legacy_error: Mutex<Option<WorkerClientError>>,
+    deploy_error: Mutex<Option<WorkerClientError>>,
+    deployed: Mutex<Vec<(String, RemoteDeploySpec, bool, Duration)>>,
+    commands: Mutex<Vec<(String, String, i32, Duration)>>,
 }
 
 impl WorkerCommandTransport for FakeWorkerTransport {
@@ -359,27 +371,52 @@ impl WorkerCommandTransport for FakeWorkerTransport {
         Box::pin(async move { Ok(self.state.lock().unwrap().clone()) })
     }
 
+    fn legacy_deploy_target_exists<'a>(
+        &'a self,
+        _base_url: &'a str,
+        _auth_key: &'a str,
+        _slug: &'a str,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<bool, WorkerClientError>> {
+        Box::pin(async move {
+            if let Some(err) = self.legacy_error.lock().unwrap().take() {
+                return Err(err);
+            }
+            Ok(*self.legacy_exists.lock().unwrap())
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn deploy<'a>(
         &'a self,
         _base_url: &'a str,
         _auth_key: &'a str,
         slug: &'a str,
         spec: &'a RemoteDeploySpec,
-        _checked: bool,
+        checked: bool,
+        timeout: Duration,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemoteDeployAnswer, WorkerClientError>> {
         Box::pin(async move {
             self.deployed
                 .lock()
                 .unwrap()
-                .push((slug.to_owned(), spec.clone()));
+                .push((slug.to_owned(), spec.clone(), checked, timeout));
+            if let Some(err) = self.deploy_error.lock().unwrap().take() {
+                return Err(err);
+            }
             Ok(RemoteDeployAnswer {
                 container_id: "abcdef1234567890".to_owned(),
-                kept_mounts: Vec::new(),
+                kept_mounts: vec![KeptMount {
+                    target: "/data".to_owned(),
+                    kept: "old-vol".to_owned(),
+                    requested: "new-vol".to_owned(),
+                }],
             })
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn command<'a>(
         &'a self,
         _base_url: &'a str,
@@ -387,232 +424,335 @@ impl WorkerCommandTransport for FakeWorkerTransport {
         slug: &'a str,
         command: &'a str,
         instance: i32,
+        timeout: Duration,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), WorkerClientError>> {
         Box::pin(async move {
-            self.commands
-                .lock()
-                .unwrap()
-                .push((slug.to_owned(), command.to_owned(), instance));
+            self.commands.lock().unwrap().push((
+                slug.to_owned(),
+                command.to_owned(),
+                instance,
+                timeout,
+            ));
             Ok(())
         })
     }
 }
 
-/// F11 & F12: DeployToWorker (worker_changed, replace_existing, identity_in_use, step_up_required
-/// with HMAC signing) and CommandWorkerCopy (stop/remove updating stored report).
-#[tokio::test]
-async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
-    let (_dir, conn) = open_test_db();
-    let master = [5u8; 32];
-    let now = Utc::now();
+/// A Desktop's credential store, hostname and prefix (Go `a.store`, `DeviceHostname`,
+/// `cfg.HostnamePrefix`).
+struct FakeHost {
+    stored: Mutex<BTreeMap<String, BTreeMap<String, String>>>,
+    fail_save: bool,
+    hostname: String,
+    prefix: String,
+}
 
-    // Seed an online worker with a confirmed per-worker key.
+impl FakeHost {
+    fn new(hostname: &str, prefix: &str) -> Self {
+        Self {
+            stored: Mutex::new(BTreeMap::new()),
+            fail_save: false,
+            hostname: hostname.to_owned(),
+            prefix: prefix.to_owned(),
+        }
+    }
+}
+
+impl LeadDeployHost for FakeHost {
+    fn stored_credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
+        Ok(self
+            .stored
+            .lock()
+            .unwrap()
+            .get(slug)
+            .cloned()
+            .unwrap_or_default())
+    }
+    fn save_credentials(
+        &self,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        if self.fail_save {
+            return Err("keychain locked".to_owned());
+        }
+        self.stored
+            .lock()
+            .unwrap()
+            .insert(slug.to_owned(), values.clone());
+        Ok(())
+    }
+    fn local_hostname(&self) -> String {
+        self.hostname.clone()
+    }
+    fn hostname_prefix(&self) -> String {
+        self.prefix.clone()
+    }
+}
+
+/// Seed one online worker with a confirmed per-worker key through the real hub.
+async fn seed_worker(client_id: &str, arch: &str) -> (TempDir, Connection, i64) {
+    let (dir, conn) = open_test_db();
     let hub = Arc::new(HubState::new(
         conn,
-        master,
+        [5u8; 32],
         true,
         false,
         Some(Secret::new("shared-key".to_owned())),
     ));
     let app = hub_router(Arc::clone(&hub));
-    let (st, body) = send_json(
+    let body = json!({
+        "name": "worker-1",
+        "url": "http://192.168.1.80:8081",
+        "client_id": client_id,
+        "containers": [],
+        "system_info": {"arch": arch},
+    });
+    let (st, resp) = send_json(
         &app,
         "POST",
         "/api/workers/heartbeat",
         Some("Bearer shared-key"),
-        Some(json!({
-            "name": "worker-1",
-            "url": "http://192.168.1.80:8081",
-            "client_id": "cid-w1",
-            "containers": []
-        })),
+        Some(body.clone()),
     )
     .await;
-    assert_eq!(st, StatusCode::OK);
-    let worker_id = body["worker_id"].as_i64().unwrap();
-    let worker_key = body["worker_key"].as_str().unwrap().to_owned();
+    assert_eq!(st, StatusCode::OK, "{resp}");
+    let worker_id = resp["worker_id"].as_i64().unwrap();
+    let worker_key = resp["worker_key"].as_str().unwrap().to_owned();
     let (st, _) = send_json(
         &app,
         "POST",
         "/api/workers/heartbeat",
         Some(&format!("Bearer {worker_key}")),
-        Some(json!({
-            "name": "worker-1",
-            "url": "http://192.168.1.80:8081",
-            "client_id": "cid-w1",
-            "containers": []
-        })),
+        Some(body),
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-
-    let transport = FakeWorkerTransport {
-        state: Mutex::new(RemoteDeployState {
-            checked: true,
-            exists: true,
-            container: "11223344556677889900".to_owned(),
-        }),
-        deployed: Mutex::new(Vec::new()),
-        commands: Mutex::new(Vec::new()),
-    };
-    let svc = LeadServiceMeta {
-        slug: "earnapp".to_owned(),
-        name: "EarnApp".to_owned(),
-        default_image: "earnapp/earnapp:latest".to_owned(),
-        keeps_identity: true,
-        per_device_keys: vec!["EARNAPP_UUID".to_owned()],
-        ..LeadServiceMeta::default()
-    };
     drop(app);
-    let conn_guard = Arc::try_unwrap(hub)
+    let conn = Arc::try_unwrap(hub)
         .ok()
         .unwrap()
         .conn
         .into_inner()
         .unwrap();
+    (dir, conn, worker_id)
+}
 
-    // 1. Stale worker_identity -> asks worker_changed.
-    let r_changed = deploy_to_worker(
-        &conn_guard,
-        &master,
+async fn deploy(
+    conn: &Connection,
+    svc: &LeadServiceMeta,
+    req: WorkerDeployRequest,
+    host: &FakeHost,
+    transport: &FakeWorkerTransport,
+) -> Result<WorkerDeployResult, String> {
+    deploy_to_worker(
+        conn,
+        &[5u8; 32],
         "shared-key",
         false,
         true,
+        svc,
+        &req,
+        host,
+        transport,
+        Utc::now(),
+        CancellationToken::new(),
+    )
+    .await
+}
+
+const NAMED: &str = "1122334455667788990011223344556677889900112233445566778899001122";
+
+/// F11 & F12 over the real catalog's EarnApp: every ask in Go's order and wording
+/// (`lead_workers.go:297-396`, `frontend/src/locales/en.json` `ask.*`), then a deploy and
+/// its side effects, then CommandWorkerCopy with Go's timeouts and text
+/// (`lead_workers.go:544-571`, `client.go:105-123`).
+#[tokio::test]
+async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
+    let (_dir, conn, worker_id) = seed_worker("cid-w1", "x86_64").await;
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: true,
+            container: NAMED.to_owned(),
+        }),
+        ..FakeWorkerTransport::default()
+    };
+    let host = FakeHost::new("my-mac", "cashpilot");
+    let svc = catalog_service("earnapp");
+
+    // 1. Stale worker_identity -> worker_changed, Go en.json `ask.otherWorker`.
+    let r = deploy(
+        &conn,
         &svc,
-        &WorkerDeployRequest {
+        WorkerDeployRequest {
             worker_id,
             worker_identity: "other@http://192.168.1.99:8081".to_owned(),
             ..WorkerDeployRequest::default()
         },
+        &host,
         &transport,
-        now,
-        CancellationToken::new(),
     )
     .await
     .unwrap();
-    assert_eq!(r_changed.ask, ASK_WORKER_CHANGED);
-    let good_identity = r_changed.worker_identity.clone();
-
-    // 2. Existing container without replace_existing -> asks replace_existing naming the container.
-    let r_replace = deploy_to_worker(
-        &conn_guard,
-        &master,
-        "shared-key",
-        false,
-        true,
+    assert_eq!(r.ask, ASK_WORKER_CHANGED);
+    assert_eq!(
+        r.message,
+        "worker-1 is not the worker you answered about: another CashPilotClub worker now reports under that name, at http://192.168.1.80:8081. Your answers so far do not count for it. Deploy EarnApp to it?"
+    );
+    let identity = r.worker_identity.clone();
+    // Same client at another address -> `ask.newAddress`.
+    let r = deploy(
+        &conn,
         &svc,
-        &WorkerDeployRequest {
+        WorkerDeployRequest {
             worker_id,
-            worker_identity: good_identity.clone(),
+            worker_identity: "cid-w1@http://192.168.1.99:8081".to_owned(),
             ..WorkerDeployRequest::default()
         },
+        &host,
         &transport,
-        now,
-        CancellationToken::new(),
     )
     .await
     .unwrap();
-    assert_eq!(r_replace.ask, ASK_REPLACE);
-    assert_eq!(r_replace.expected_container, "11223344556677889900");
+    assert_eq!(
+        r.message,
+        "worker-1 now reports at a new address, http://192.168.1.80:8081. Your answers so far do not count for it. Deploy EarnApp to it?"
+    );
 
-    // 3. Shared identity when local deployment exists -> asks identity_in_use.
-    conn_guard
-        .execute(
-            "INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at) \
-             VALUES('earnapp','local1','ea','img','running','docker',datetime('now'),datetime('now'))",
-            [],
-        )
-        .unwrap();
+    // 2. A named container -> `ask.replaceNamed` with the 12-char short ID.
     let mut vals = BTreeMap::new();
-    vals.insert("EARNAPP_UUID".to_owned(), "sdk-node-123".to_owned());
-    let r_ident = deploy_to_worker(
-        &conn_guard,
-        &master,
-        "shared-key",
-        false,
-        true,
+    vals.insert(
+        "EARNAPP_UUID".to_owned(),
+        "sdk-node-0123456789abcdef0123456789abcdef".to_owned(),
+    );
+    let r = deploy(
+        &conn,
         &svc,
-        &WorkerDeployRequest {
+        WorkerDeployRequest {
             worker_id,
-            worker_identity: good_identity.clone(),
-            replace_existing: true,
-            expected_container: "11223344556677889900".to_owned(),
+            worker_identity: identity.clone(),
             values: vals.clone(),
             ..WorkerDeployRequest::default()
         },
+        &host,
         &transport,
-        now,
-        CancellationToken::new(),
     )
     .await
     .unwrap();
-    assert_eq!(r_ident.ask, ASK_IDENTITY);
+    assert_eq!(r.ask, ASK_REPLACE);
+    assert_eq!(r.expected_container, NAMED);
+    assert_eq!(
+        r.message,
+        "Redeploy EarnApp on worker-1? The existing container (112233445566) will be replaced, but its volumes are kept."
+    );
 
-    // 4. Custom image on identity-keeping service without confirmed -> asks step_up_required.
-    let r_step = deploy_to_worker(
-        &conn_guard,
-        &master,
-        "shared-key",
-        false,
-        true,
+    // 3. The device id already runs here -> `ask.sharedIdentity`.
+    conn.execute(
+        "INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at) \
+         VALUES('earnapp','local1','ea','img','running','docker',datetime('now'),datetime('now'))",
+        [],
+    )
+    .unwrap();
+    let approved = WorkerDeployRequest {
+        worker_id,
+        worker_identity: identity.clone(),
+        replace_existing: true,
+        expected_container: NAMED.to_owned(),
+        values: vals.clone(),
+        ..WorkerDeployRequest::default()
+    };
+    let r = deploy(&conn, &svc, approved.clone(), &host, &transport)
+        .await
+        .unwrap();
+    assert_eq!(r.ask, ASK_IDENTITY);
+    assert_eq!(
+        r.message,
+        "The Node UUID for EarnApp already runs on this computer. Two boxes on one device id look to the provider like one device, which it may merge or ban."
+    );
+
+    // 4. Another image for a service paid by device id -> `ask.stepUpDeviceID`.
+    let r = deploy(
+        &conn,
         &svc,
-        &WorkerDeployRequest {
-            worker_id,
-            worker_identity: good_identity.clone(),
-            replace_existing: true,
-            expected_container: "11223344556677889900".to_owned(),
+        WorkerDeployRequest {
             allow_shared_identity: true,
-            values: vals.clone(),
             image: "custom/earnapp:dev".to_owned(),
-            confirmed: false,
+            ..approved.clone()
         },
+        &host,
         &transport,
-        now,
-        CancellationToken::new(),
     )
     .await
     .unwrap();
-    assert_eq!(r_step.ask, ASK_STEP_UP);
+    assert_eq!(r.ask, ASK_STEP_UP);
+    assert_eq!(
+        r.message,
+        "EarnApp runs with a device id the provider pays by, so running another image than the catalog's needs your yes. Whatever runs in its container can read or replace it."
+    );
+    assert!(transport.deployed.lock().unwrap().is_empty());
 
-    // 5. All approvals given -> deploys with signed approval & marks copy running.
-    let r_ok = deploy_to_worker(
-        &conn_guard,
-        &master,
-        "shared-key",
-        false,
-        true,
+    // 5. Every yes given -> deploys with the expected container and Go's timeout
+    // (`DeployTimeout(0)` = 210 s, go_timeouts.json), saves the typed values,
+    // clears the removal mark and keeps the kept-mount note.
+    conn.execute(
+        "INSERT INTO removed_services(slug, removed_at) VALUES('earnapp', datetime('now'))",
+        [],
+    )
+    .unwrap();
+    let r = deploy(
+        &conn,
         &svc,
-        &WorkerDeployRequest {
-            worker_id,
-            worker_identity: good_identity,
-            replace_existing: true,
-            expected_container: "11223344556677889900".to_owned(),
+        WorkerDeployRequest {
             allow_shared_identity: true,
-            values: vals,
             image: "custom/earnapp:dev".to_owned(),
             confirmed: true,
+            ..approved
         },
+        &host,
         &transport,
-        now,
-        CancellationToken::new(),
     )
     .await
     .unwrap();
-    assert!(r_ok.ask.is_empty());
-    assert_eq!(r_ok.container_id, "abcdef1234567890");
-    let sent_approval = transport.deployed.lock().unwrap()[0].1.approval.clone();
-    let (body_b64, sig_hex) = sent_approval
-        .split_once('.')
-        .expect("step-up approval must be base64url.hex");
-    assert!(!body_b64.is_empty());
-    assert_eq!(sig_hex.len(), 64);
-    assert!(sig_hex.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert!(r.ask.is_empty(), "{r:?}");
+    assert_eq!(r.container_id, "abcdef1234567890");
+    assert_eq!(
+        r.notes,
+        Some(vec![
+            "/data stays on old-vol, where the running container keeps it, instead of new-vol"
+                .to_owned()
+        ])
+    );
+    assert!(r.credential_warning.is_empty());
+    {
+        let deployed = transport.deployed.lock().unwrap();
+        let (_, spec, checked, timeout) = &deployed[0];
+        assert!(*checked);
+        assert_eq!(*timeout, Duration::from_secs(210));
+        assert_eq!(spec.expected_container, NAMED);
+        assert_eq!(spec.image, "custom/earnapp:dev");
+        // EarnApp keeps no wallet identity: Go signs only critical services (`:398`).
+        assert!(spec.approval.is_empty());
+    }
+    let removed: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM removed_services WHERE slug='earnapp'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(removed, 0, "Go ClearRemovedMark (services/manager.go:1185)");
+    assert_eq!(
+        host.stored.lock().unwrap()["earnapp"]["EARNAPP_UUID"],
+        "sdk-node-0123456789abcdef0123456789abcdef"
+    );
 
-    // F12: CommandWorkerCopy stop -> marks exited; remove -> drops copy from report.
+    // F12: stop -> exited, Go `CommandTimeout("stop", 0, false)` = 60 s (go_timeouts.json);
+    // the text is en.json `commandDone`.
     let msg = command_worker_copy(
-        &conn_guard,
-        &master,
+        &conn,
+        &[5u8; 32],
         "shared-key",
         false,
         true,
@@ -620,34 +760,260 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
         "earnapp",
         CMD_STOP,
         1,
+        Some(&svc),
         &transport,
-        now,
+        Utc::now(),
         CancellationToken::new(),
     )
     .await
     .unwrap();
-    assert!(msg.contains("stop"));
-    let reps = fleet_reports(&conn_guard).unwrap();
+    assert_eq!(msg, "earnapp on worker-1 stopped.");
+    assert_eq!(
+        transport.commands.lock().unwrap()[0].3,
+        Duration::from_secs(60)
+    );
+    let reps = fleet_reports(&conn).unwrap();
     assert_eq!(reps[&worker_id].containers[0].status, "exited");
 
-    let _ = command_worker_copy(
-        &conn_guard,
-        &master,
+    let msg = command_worker_copy(
+        &conn,
+        &[5u8; 32],
         "shared-key",
         false,
         true,
         worker_id,
         "earnapp",
         CMD_REMOVE,
-        1,
+        2,
+        Some(&svc),
         &transport,
-        now,
+        Utc::now(),
         CancellationToken::new(),
     )
     .await
     .unwrap();
-    let reps2 = fleet_reports(&conn_guard).unwrap();
-    assert!(reps2[&worker_id].containers.is_empty());
+    assert_eq!(
+        msg,
+        "Copy 2 of earnapp on worker-1 removed; its data is kept for a later deploy."
+    );
+    let err = command_worker_copy(
+        &conn,
+        &[5u8; 32],
+        "shared-key",
+        false,
+        true,
+        worker_id,
+        "earnapp",
+        "kill",
+        1,
+        None,
+        &transport,
+        Utc::now(),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err,
+        "unknown command \"kill\": use stop, start, restart or remove"
+    );
+}
+
+/// M-A, M-B, M-C end to end: the spec DeployToWorker sends for the Go vector case
+/// `tm_desktop_fallback_prefill` (worker 1, client `c1`, arch `ARM64`, prefix `a--b`,
+/// no local hostname) is byte-for-byte the spec Go's `BuildDeploySpec` produced
+/// (`client_spec.go`, `lead_workers.go:307-327`, go_deploy_spec_cases.json).
+#[tokio::test]
+async fn ma_deploy_sends_go_spec_for_worker_arch_prefix_and_stored_token() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("vectors/go_deploy_spec_cases.json")).unwrap();
+    let case = cases
+        .iter()
+        .find(|c| c["name"] == "tm_desktop_fallback_prefill")
+        .unwrap();
+    let (_dir, conn, worker_id) = seed_worker("c1", "ARM64").await;
+    assert_eq!(worker_id, case["worker_id"].as_i64().unwrap());
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: false,
+            container: "none".to_owned(),
+        }),
+        ..FakeWorkerTransport::default()
+    };
+    let host = FakeHost::new("", "a--b");
+    let typed: BTreeMap<String, String> = serde_json::from_value(case["typed"].clone()).unwrap();
+    let svc = catalog_service("traffmonetizer");
+    let r = deploy(
+        &conn,
+        &svc,
+        WorkerDeployRequest {
+            worker_id,
+            values: typed,
+            ..WorkerDeployRequest::default()
+        },
+        &host,
+        &transport,
+    )
+    .await
+    .unwrap();
+    assert!(r.ask.is_empty(), "{r:?}");
+    let deployed = transport.deployed.lock().unwrap();
+    let mut sent = serde_json::to_value(&deployed[0].1).unwrap();
+    // Go sends `expected_container: "none"` for an absent named container (:410-412);
+    // the vector is BuildDeploySpec's output before that step.
+    assert_eq!(sent["expected_container"], "none");
+    sent.as_object_mut().unwrap().remove("expected_container");
+    assert_eq!(sent, case["spec"]);
+
+    // M-A: a token only in this Desktop's store reaches the worker (Go
+    // `tm_token_only_in_store`), with the same prefix and arch logic.
+    let case = cases
+        .iter()
+        .find(|c| c["name"] == "tm_token_only_in_store")
+        .unwrap();
+    let stored: BTreeMap<String, String> = serde_json::from_value(case["stored"].clone()).unwrap();
+    let host = FakeHost::new("my-mac", "cashpilot");
+    host.stored
+        .lock()
+        .unwrap()
+        .insert("traffmonetizer".to_owned(), stored);
+    let spec = build_deploy_spec(
+        &svc,
+        &SpecInput {
+            typed: &BTreeMap::new(),
+            stored: &host.stored_credentials("traffmonetizer").unwrap(),
+            local_hostname: "my-mac",
+            device_name: case["device_name"].as_str().unwrap(),
+            worker_arch: case["worker_arch"].as_str().unwrap(),
+            worker_features: &[],
+            worker_gpu_grants: None,
+            custom_image: "",
+        },
+    )
+    .unwrap();
+    assert_eq!(serde_json::to_value(&spec).unwrap(), case["spec"]);
+}
+
+/// M-G: a credential save that fails still deploys and returns Go's warning
+/// (`lead_workers.go:487-494`, en.json `credentialsNotSaved`).
+#[tokio::test]
+async fn mg_credential_save_failure_is_a_warning() {
+    let (_dir, conn, worker_id) = seed_worker("cid-w1", "x86_64").await;
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: false,
+            container: "none".to_owned(),
+        }),
+        ..FakeWorkerTransport::default()
+    };
+    let mut host = FakeHost::new("my-mac", "cashpilot");
+    host.fail_save = true;
+    let mut vals = BTreeMap::new();
+    vals.insert("TRAFFMONETIZER_TOKEN".to_owned(), "tok".to_owned());
+    let r = deploy(
+        &conn,
+        &catalog_service("traffmonetizer"),
+        WorkerDeployRequest {
+            worker_id,
+            values: vals,
+            ..WorkerDeployRequest::default()
+        },
+        &host,
+        &transport,
+    )
+    .await
+    .unwrap();
+    assert_eq!(r.container_id, "abcdef1234567890");
+    assert_eq!(
+        r.credential_warning,
+        "CashPilotClub could not save the credentials on this computer."
+    );
+}
+
+/// m-h: a worker that cannot name its container answers a legacy lookup; a failed
+/// lookup is an error (Go `:357-360`), and a refusal re-reads the deploy state
+/// (`:421-451`).
+#[tokio::test]
+async fn mh_legacy_lookup_and_refusal_follow_go() {
+    let (_dir, conn, worker_id) = seed_worker("cid-w1", "x86_64").await;
+    let host = FakeHost::new("my-mac", "cashpilot");
+    let svc = catalog_service("traffmonetizer");
+    let mut vals = BTreeMap::new();
+    vals.insert("TRAFFMONETIZER_TOKEN".to_owned(), "tok".to_owned());
+
+    // A worker that cannot check and whose container list fails: an error, never a
+    // guess (Go `:357-360`, en.json `checkFailed`).
+    let transport = FakeWorkerTransport {
+        legacy_error: Mutex::new(Some(WorkerClientError::failed("boom"))),
+        ..FakeWorkerTransport::default()
+    };
+    let err = deploy(
+        &conn,
+        &svc,
+        WorkerDeployRequest {
+            worker_id,
+            values: vals.clone(),
+            ..WorkerDeployRequest::default()
+        },
+        &host,
+        &transport,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err,
+        "could not check for an existing Traffmonetizer container on worker-1: boom"
+    );
+
+    // An old worker (no expected_container) with the container -> replace + update hint.
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: true,
+            container: String::new(),
+        }),
+        ..FakeWorkerTransport::default()
+    };
+    let req = WorkerDeployRequest {
+        worker_id,
+        values: vals.clone(),
+        ..WorkerDeployRequest::default()
+    };
+    let r = deploy(&conn, &svc, req.clone(), &host, &transport)
+        .await
+        .unwrap();
+    assert_eq!(r.ask, ASK_REPLACE);
+    assert_eq!(
+        r.message,
+        "Redeploy Traffmonetizer on worker-1? The existing container will be replaced, but its volumes are kept. Update CashPilotClub on worker-1 so it can confirm the exact container before replacing it."
+    );
+
+    // The worker refuses with replace_existing and now names a container -> the refusal
+    // text and `ask.replaceNamed` about the current container.
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: false,
+            container: "none".to_owned(),
+        }),
+        deploy_error: Mutex::new(Some(WorkerClientError {
+            status: 409,
+            code: ASK_REPLACE.to_owned(),
+            message: "a container appeared".to_owned(),
+            current_container: NAMED.to_owned(),
+            ..WorkerClientError::default()
+        })),
+        ..FakeWorkerTransport::default()
+    };
+    let r = deploy(&conn, &svc, req, &host, &transport).await.unwrap();
+    assert_eq!(r.ask, ASK_REPLACE);
+    assert_eq!(r.expected_container, "none");
+    assert_eq!(
+        r.message,
+        "worker-1 refused the deploy (replace_existing): a container appeared\n\nDeploy Traffmonetizer on worker-1? No Traffmonetizer container is there now."
+    );
 }
 
 /// C1: Step-up HMAC must be byte-identical to Go `workerapi.Sign` / Python `app/step_up.py`
@@ -691,88 +1057,10 @@ fn c1_step_up_hmac_matches_python_and_go_vector() {
     );
 }
 
-/// M6 & m1: Lead deploy refuses wallet-seed-file services, builds full catalog spec
-/// (env defaults, {hostname} -> device_name, volumes, ports, command, moved_mounts), and
-/// valid_worker_base_url rejects IPv6 loopback, IPv4-mapped loopback, user-info, and query.
+/// m1: the worker URL validator rejects IPv6 loopback, IPv4-mapped loopback,
+/// user-info, query and fragment.
 #[test]
-fn m6_and_m1_catalog_spec_wallet_refusal_and_worker_url_validation() {
-    let wallet_svc = LeadServiceMeta {
-        slug: "seed-wallet".to_owned(),
-        name: "SeedWallet".to_owned(),
-        default_image: "wallet/seed:1".to_owned(),
-        wallet_seed_file: true,
-        ..LeadServiceMeta::default()
-    };
-    let err = build_remote_deploy_spec(
-        &wallet_svc,
-        &BTreeMap::new(),
-        &BTreeMap::new(),
-        "my-mac",
-        "cashpilot-12345678",
-        "amd64",
-        "",
-    )
-    .unwrap_err();
-    assert!(
-        err.contains("keeps its wallet seed phrase in a file on the machine that runs it"),
-        "unexpected wallet refusal: {err}"
-    );
-
-    let mut volumes = BTreeMap::new();
-    volumes.insert(
-        "${DATA_DIR}".to_owned(),
-        MountSpec {
-            bind: "/data".to_owned(),
-            mode: "rw".to_owned(),
-        },
-    );
-    let mut ports = BTreeMap::new();
-    ports.insert("8080/tcp".to_owned(), json!(8080));
-    let svc = LeadServiceMeta {
-        slug: "honeygain".to_owned(),
-        name: "Honeygain".to_owned(),
-        default_image: "honeygain/honeygain:latest".to_owned(),
-        env_vars: vec![
-            EnvVarMeta {
-                key: "DEVICE_NAME".to_owned(),
-                label: "Device name".to_owned(),
-                default: "cp-{hostname}".to_owned(),
-                required: true,
-                per_device: false,
-            },
-            EnvVarMeta {
-                key: "DATA_DIR".to_owned(),
-                label: "Data dir".to_owned(),
-                default: "/var/lib/hg".to_owned(),
-                required: false,
-                per_device: false,
-            },
-        ],
-        ports,
-        volumes,
-        cap_add: vec!["NET_BIND_SERVICE".to_owned()],
-        command: Some("--dir ${DATA_DIR}".to_owned()),
-        ..LeadServiceMeta::default()
-    };
-    let mut typed = BTreeMap::new();
-    typed.insert("DATA_DIR".to_owned(), "/mnt/custom".to_owned());
-    let spec = build_remote_deploy_spec(
-        &svc,
-        &typed,
-        &BTreeMap::new(),
-        "my-mac",
-        "cashpilot-abcd1234",
-        "amd64",
-        "",
-    )
-    .unwrap();
-    assert_eq!(spec.env["DEVICE_NAME"], "cp-cashpilot-abcd1234");
-    assert_eq!(spec.command.as_deref(), Some("--dir /mnt/custom"));
-    assert!(spec.volumes.contains_key("/mnt/custom"));
-    assert_eq!(spec.moved_mounts, vec!["/data".to_owned()]);
-    assert_eq!(spec.cap_add, vec!["NET_BIND_SERVICE".to_owned()]);
-
-    // m1: URL validator rejects IPv6 loopback, IPv4-mapped loopback, user-info, query, fragment.
+fn m1_worker_url_validation() {
     for bad in [
         "http://[::1]:8086",
         "http://[::ffff:127.0.0.1]:8086",

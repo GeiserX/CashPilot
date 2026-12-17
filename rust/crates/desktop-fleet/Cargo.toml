@@ -12,6 +12,7 @@ fakes = ["cashpilot-desktop-app/fakes", "cashpilot-desktop-firewall/fakes"]
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 base64 = "0.22"
+cashpilot-catalog = { path = "../catalog" }
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-firewall = { path = "../desktop-firewall" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
@@ -30,6 +31,7 @@ sha2 = "0.10"
 subtle = "2.6"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7"
+regex = "1"
 url = "2"
 
 [dev-dependencies]

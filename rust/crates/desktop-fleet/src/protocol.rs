@@ -52,13 +52,16 @@ pub struct FailureExplanation {
     pub message: String,
 }
 
-/// Outbound heartbeat payload sent to `POST /api/workers/heartbeat`.
+/// Outbound heartbeat payload sent to `POST /api/workers/heartbeat`, in Go
+/// `upstream.Payload`'s shape (`internal/upstream/upstream.go:50-153`): the same keys, the
+/// same `null`s and the same order (go_heartbeat.json).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HeartbeatPayload {
     pub name: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub url: String,
     pub client_id: String,
+    /// The web server's phone re-key field; a Desktop never sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_client_id: Option<String>,
     #[serde(default)]
@@ -69,23 +72,25 @@ pub struct HeartbeatPayload {
     pub system_info: HeartbeatSystemInfo,
 }
 
+/// Go `upstream.Container`: an unread counter is `null`, never left out.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HeartbeatContainer {
     pub slug: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub status: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub container_id: String,
-    #[serde(default = "default_instance")]
+    #[serde(default = "default_instance", skip_serializing_if = "is_zero")]
     pub instance: i32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub cpu_percent: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub memory_mb: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub net_rx_bytes: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub net_tx_bytes: Option<u64>,
 }
 
@@ -93,49 +98,57 @@ fn default_instance() -> i32 {
     1
 }
 
+fn is_zero(n: &i32) -> bool {
+    *n == 0
+}
+
+/// Go `upstream.Proxied`: every field but the exit is always sent.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HeartbeatProxied {
     pub slug: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub status: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub container_id: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub tunnel_status: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub tunnel_container_id: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub tunnel_started_at: String,
+    #[serde(default)]
+    pub net_rx_bytes: Option<u64>,
+    #[serde(default)]
+    pub net_tx_bytes: Option<u64>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub exit_ip: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub exit_country: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub net_rx_bytes: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub net_tx_bytes: Option<u64>,
 }
 
+/// Go `upstream.SystemInfo`. `proxied` is `null` when it could not be read and
+/// `gpu_grants` is `null` when there are none, as Go sends them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct HeartbeatSystemInfo {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub os: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub arch: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub hostname: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub device_type: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub version: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub egress_ip: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub containers_listed: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub proxied: Option<Vec<HeartbeatProxied>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub containers_listed: Option<bool>,
+    #[serde(default)]
     pub gpu_grants: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub earner_secrets: Option<Value>,
@@ -143,6 +156,28 @@ pub struct HeartbeatSystemInfo {
     pub features: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub miners: Option<Value>,
+}
+
+/// Go `runtime.GOOS` for a Rust `std::env::consts::OS` (the heartbeat's `os`, Go
+/// `upstream_client.go:664`).
+pub fn go_os(rust_os: &str) -> &str {
+    match rust_os {
+        "macos" => "darwin",
+        other => other,
+    }
+}
+
+/// Go `runtime.GOARCH` for a Rust `std::env::consts::ARCH` (the heartbeat's `arch`,
+/// Go `upstream_client.go:665`).
+pub fn go_arch(rust_arch: &str) -> &str {
+    match rust_arch {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        "x86" => "386",
+        "powerpc64" => "ppc64",
+        "loongarch64" => "loong64",
+        other => other,
+    }
 }
 
 /// Server reply to `POST /api/workers/heartbeat`. Custom `Debug` redacts `worker_key`.

@@ -1,0 +1,1310 @@
+[
+  {
+    "slug": "2miners-etc",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-126936f0",
+    "empty_spec": null,
+    "empty_error": "2Miners ETC has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "2Miners ETC has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "antgain",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-d8c06914",
+    "empty_spec": null,
+    "empty_error": "missing required fields: API key",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Update the client at start"
+  },
+  {
+    "slug": "anyone-protocol",
+    "keeps_identity": true,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-fb170905",
+    "empty_spec": {
+      "image": "drumsergio/cashpilot-anyone:0.4.11.0-r1@sha256:393c875fb9b0089195c51d1eb089ec334e7457e28f81d452f6e993c6998d95c6",
+      "env": {},
+      "hostname": null,
+      "ports": {
+        "9001/tcp": 9001
+      },
+      "volumes": {
+        "anon-config": {
+          "bind": "/etc/anon",
+          "mode": "rw"
+        },
+        "anon-data": {
+          "bind": "/var/lib/anon",
+          "mode": "rw"
+        },
+        "anon-run": {
+          "bind": "/run/anon",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "1536m",
+        "oom_score_adj": -100
+      },
+      "moved_mounts": []
+    },
+    "empty_error": "",
+    "filled_spec": {
+      "image": "drumsergio/cashpilot-anyone:0.4.11.0-r1@sha256:393c875fb9b0089195c51d1eb089ec334e7457e28f81d452f6e993c6998d95c6",
+      "env": {},
+      "hostname": null,
+      "ports": {
+        "9001/tcp": 9001
+      },
+      "volumes": {
+        "anon-config": {
+          "bind": "/etc/anon",
+          "mode": "rw"
+        },
+        "anon-data": {
+          "bind": "/var/lib/anon",
+          "mode": "rw"
+        },
+        "anon-run": {
+          "bind": "/run/anon",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "1536m",
+        "oom_score_adj": -100
+      },
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "bitping",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-57f99a07",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Email, Password",
+    "filled_spec": {
+      "image": "bitping/bitpingd@sha256:2fe266df07a8c9044ec2461381a9b14dd4f382d1ea5e429da2b19ce532798f83",
+      "env": {
+        "BITPING_EMAIL": "v",
+        "BITPING_PASSWORD": "v"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "bitping-data": {
+          "bind": "/root/.bitpingd",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": [
+        "NET_RAW"
+      ],
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "192m",
+        "oom_score_adj": 200
+      },
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "blockcast",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-98510fd7",
+    "empty_spec": null,
+    "empty_error": "Blockcast (BEACON) has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Blockcast (BEACON) has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "blockmesh",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-0a203475",
+    "empty_spec": null,
+    "empty_error": "BlockMesh (Perceptron Network) has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "BlockMesh (Perceptron Network) has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "bytebenefit",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-db934e86",
+    "empty_spec": null,
+    "empty_error": "Bytebenefit has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Bytebenefit has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "bytelixir",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-f3f661bd",
+    "empty_spec": null,
+    "empty_error": "Bytelixir has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Bytelixir has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "clore-ai",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-c8859dbc",
+    "empty_spec": null,
+    "empty_error": "Clore.ai has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Clore.ai has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "dawn",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-9d8fc842",
+    "empty_spec": null,
+    "empty_error": "Dawn Internet has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Dawn Internet has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "deeper-network",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-45f6438c",
+    "empty_spec": null,
+    "empty_error": "Deeper Network has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Deeper Network has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "earnapp",
+    "keeps_identity": false,
+    "per_device_keys": [
+      "EARNAPP_UUID"
+    ],
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-a04b44ae",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Node UUID",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Node UUID"
+  },
+  {
+    "slug": "earncc",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-e5416947",
+    "empty_spec": null,
+    "empty_error": "earn.cc has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "earn.cc has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "earnfm",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-7a8a1345",
+    "empty_spec": null,
+    "empty_error": "missing required fields: API Key",
+    "filled_spec": {
+      "image": "earnfm/earnfm-client@sha256:9c125237983539f2e7b898be9d7c2432735b08a41e74149f8310a0c6973a75bd",
+      "env": {
+        "EARNFM_TOKEN": "v"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "256m",
+        "oom_score_adj": 200
+      },
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "ebesucher",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-2bc27fa2",
+    "empty_spec": null,
+    "empty_error": "Ebesucher has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Ebesucher has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "flux",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-572b0571",
+    "empty_spec": null,
+    "empty_error": "Flux has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Flux has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "gaganode",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-6d42d31c",
+    "empty_spec": null,
+    "empty_error": "GagaNode has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "GagaNode has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "golem",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-6604cb8c",
+    "empty_spec": null,
+    "empty_error": "Golem Network has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Golem Network has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "gradient",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-e5852fba",
+    "empty_spec": null,
+    "empty_error": "Gradient Network has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Gradient Network has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "grass",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-bea33cb0",
+    "empty_spec": null,
+    "empty_error": "Grass has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Grass has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "helium",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-9d997985",
+    "empty_spec": null,
+    "empty_error": "Helium has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Helium has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "herominers-kas",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-b498ed40",
+    "empty_spec": null,
+    "empty_error": "HeroMiners Kaspa has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "HeroMiners Kaspa has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "honeygain",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-c38f8442",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Email, Password",
+    "filled_spec": {
+      "image": "honeygain/honeygain@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "env": {
+        "HONEYGAIN_DEVICE_NAME": "v",
+        "HONEYGAIN_EMAIL": "v",
+        "HONEYGAIN_PASSWORD": "v"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "256m",
+        "oom_score_adj": 200
+      },
+      "command": "-tou-accept -email v -pass v -device v",
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "idlepay",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-16e60927",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Enrollment key",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Enrollment key"
+  },
+  {
+    "slug": "ionet",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-ef4b94b4",
+    "empty_spec": null,
+    "empty_error": "io.net has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "io.net has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "iproyal",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-2b0a31cc",
+    "empty_spec": null,
+    "empty_error": "IPRoyal Pawns is no longer available for deployment (dead)",
+    "filled_spec": null,
+    "filled_error": "IPRoyal Pawns is no longer available for deployment (dead)"
+  },
+  {
+    "slug": "koii",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-a468979c",
+    "empty_spec": null,
+    "empty_error": "Koii Network has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Koii Network has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "kryptex-conflux",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-8037ec9e",
+    "empty_spec": null,
+    "empty_error": "Kryptex Pool (Conflux) has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Kryptex Pool (Conflux) has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "kryptex-ergo",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-48d9c65d",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Kryptex account email, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Kryptex account email"
+  },
+  {
+    "slug": "kryptex-etc",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-dd18f08e",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Kryptex account email, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Kryptex account email"
+  },
+  {
+    "slug": "kryptex-nexa",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-2b908b31",
+    "empty_spec": null,
+    "empty_error": "Kryptex Pool (Nexa) has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Kryptex Pool (Nexa) has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "kryptex-pearl",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-2fd6a553",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Kryptex account email, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Kryptex account email"
+  },
+  {
+    "slug": "kryptex-quai",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-75a02d30",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Quai address, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Quai address"
+  },
+  {
+    "slug": "kryptex-quantus",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-64de89ad",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Kryptex account email, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Kryptex account email"
+  },
+  {
+    "slug": "kryptex-ravencoin",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-aa60f67a",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Kryptex account email, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Kryptex account email"
+  },
+  {
+    "slug": "kryptex-tari-cuckaroo29",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-aca121ad",
+    "empty_spec": null,
+    "empty_error": "Kryptex Pool (Tari Cuckaroo29) has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Kryptex Pool (Tari Cuckaroo29) has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "kryptex-tari-randomx",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-14732297",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Kryptex mining username, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Kryptex mining username, Max CPU threads (%), RandomX mode"
+  },
+  {
+    "slug": "kryptex-xelis",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-81e8eecc",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Kryptex account email, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Kryptex account email"
+  },
+  {
+    "slug": "kryptex-xmr",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-f0dcaaf2",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Kryptex account email, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Kryptex account email, Max CPU threads (%), RandomX mode"
+  },
+  {
+    "slug": "mysterium",
+    "keeps_identity": true,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": true,
+    "device_name": "cashpilot-e0c8012c",
+    "empty_spec": {
+      "image": "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564",
+      "env": {
+        "UDP_PORTS": "23000:23029",
+        "UI_ADDRESS": "127.0.0.1"
+      },
+      "hostname": null,
+      "ports": {
+        "23000/udp": 23000,
+        "23001/udp": 23001,
+        "23002/udp": 23002,
+        "23003/udp": 23003,
+        "23004/udp": 23004,
+        "23005/udp": 23005,
+        "23006/udp": 23006,
+        "23007/udp": 23007,
+        "23008/udp": 23008,
+        "23009/udp": 23009,
+        "23010/udp": 23010,
+        "23011/udp": 23011,
+        "23012/udp": 23012,
+        "23013/udp": 23013,
+        "23014/udp": 23014,
+        "23015/udp": 23015,
+        "23016/udp": 23016,
+        "23017/udp": 23017,
+        "23018/udp": 23018,
+        "23019/udp": 23019,
+        "23020/udp": 23020,
+        "23021/udp": 23021,
+        "23022/udp": 23022,
+        "23023/udp": 23023,
+        "23024/udp": 23024,
+        "23025/udp": 23025,
+        "23026/udp": 23026,
+        "23027/udp": 23027,
+        "23028/udp": 23028,
+        "23029/udp": 23029,
+        "4449/tcp": [
+          "127.0.0.1",
+          4449
+        ]
+      },
+      "volumes": {
+        "mysterium-data": {
+          "bind": "/var/lib/mysterium-node",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": [
+        "NET_ADMIN",
+        "SETUID",
+        "SETGID"
+      ],
+      "devices": [
+        "/dev/net/tun"
+      ],
+      "privileged": false,
+      "resources": {
+        "mem_limit": "768m",
+        "oom_score_adj": -100
+      },
+      "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --agreed-terms-and-conditions",
+      "moved_mounts": []
+    },
+    "empty_error": "",
+    "filled_spec": null,
+    "filled_error": "invalid value for: WebUI address, UDP port range"
+  },
+  {
+    "slug": "network3",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-bd29a51b",
+    "empty_spec": null,
+    "empty_error": "Network3 has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Network3 has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "nodepay",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-5b79e041",
+    "empty_spec": null,
+    "empty_error": "Nodepay has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Nodepay has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "noderr",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-5c7d2f20",
+    "empty_spec": null,
+    "empty_error": "Noderr Micronodes has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Noderr Micronodes has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "nodle",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-1520e27e",
+    "empty_spec": null,
+    "empty_error": "Nodle has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Nodle has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "nosana",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-ecf7c9a6",
+    "empty_spec": null,
+    "empty_error": "Nosana has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Nosana has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "ocean",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-1464dee4",
+    "empty_spec": null,
+    "empty_error": "OCEAN has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "OCEAN has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "onocoy",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-4fccc5cc",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Mountpoint username, Mountpoint password",
+    "filled_spec": null,
+    "filled_error": "invalid value for: GNSS Receiver Serial Device, Receiver baud rate"
+  },
+  {
+    "slug": "packetshare",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-4d0effc6",
+    "empty_spec": null,
+    "empty_error": "PacketShare is no longer available for deployment (dead)",
+    "filled_spec": null,
+    "filled_error": "PacketShare is no longer available for deployment (dead)"
+  },
+  {
+    "slug": "packetstream",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-9ece9e64",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Client ID",
+    "filled_spec": {
+      "image": "packetstream/psclient@sha256:d606cb554996f6d08952bf102f46f48c13776d5fc70f05e5292b5d9bf1e1a522",
+      "env": {
+        "CID": "v"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "passiveapp",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-858378fa",
+    "empty_spec": null,
+    "empty_error": "PassiveApp has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "PassiveApp has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "peer2profit",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-01de8f71",
+    "empty_spec": null,
+    "empty_error": "Peer2Profit is no longer available for deployment (dead)",
+    "filled_spec": null,
+    "filled_error": "Peer2Profit is no longer available for deployment (dead)"
+  },
+  {
+    "slug": "presearch",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-a3c5e919",
+    "empty_spec": null,
+    "empty_error": "Presearch is no longer available for deployment (dead)",
+    "filled_spec": null,
+    "filled_error": "Presearch is no longer available for deployment (dead)"
+  },
+  {
+    "slug": "proxybase",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-7371b968",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Access Token",
+    "filled_spec": {
+      "image": "ghcr.io/proxybaseorg/peer-cli@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e",
+      "env": {
+        "ID": "v",
+        "NAME": "v"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "v v",
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "proxybase-xyz",
+    "keeps_identity": true,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-98177864",
+    "empty_spec": {
+      "image": "ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
+      "env": {
+        "PROXYBASE_BACKEND": "https://api.proxybase.xyz"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "proxybase-data": {
+          "bind": "/home/proxybase/.proxybase",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "proxybase-cli seller start --foreground",
+      "moved_mounts": []
+    },
+    "empty_error": "",
+    "filled_spec": {
+      "image": "ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
+      "env": {
+        "PROXYBASE_BACKEND": "v"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "proxybase-data": {
+          "bind": "/home/proxybase/.proxybase",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "proxybase-cli seller start --foreground",
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "proxylite",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-a25acaa8",
+    "empty_spec": null,
+    "empty_error": "missing required fields: User ID",
+    "filled_spec": {
+      "image": "proxylite/proxyservice@sha256:e6da7e1793a0777b2c4aea2fe69ed7d7aa664777857271b19dc3d72405b86133",
+      "env": {
+        "USER_ID": "v"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "proxyrack",
+    "keeps_identity": false,
+    "per_device_keys": [
+      "UUID"
+    ],
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-0f0b7493",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Device UUID",
+    "filled_spec": {
+      "image": "proxyrack/pop@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
+      "env": {
+        "API_KEY": "v",
+        "DEVICE_NAME": "v",
+        "UUID": "v"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "256m",
+        "oom_score_adj": 300
+      },
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "repocket",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-1166a9a8",
+    "empty_spec": null,
+    "empty_error": "missing required fields: API Key (UUIDv4, not your password)",
+    "filled_spec": null,
+    "filled_error": "invalid value for: API Key (UUIDv4, not your password)"
+  },
+  {
+    "slug": "salad",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-25846259",
+    "empty_spec": null,
+    "empty_error": "Salad has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Salad has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "sentinel-dvpn",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-9a8f8e57",
+    "empty_spec": null,
+    "empty_error": "Sentinel dVPN has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Sentinel dVPN has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "sia-hostd",
+    "keeps_identity": true,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-72e4c870",
+    "empty_spec": null,
+    "empty_error": "Sia (hostd) keeps its wallet seed phrase in a file on the machine that runs it, so it runs only on this computer for now. Choose This computer in Where. Nothing was deployed",
+    "filled_spec": null,
+    "filled_error": "Sia (hostd) keeps its wallet seed phrase in a file on the machine that runs it, so it runs only on this computer for now. Choose This computer in Where. Nothing was deployed"
+  },
+  {
+    "slug": "speedshare",
+    "keeps_identity": false,
+    "per_device_keys": [
+      "SPEEDSHARE_UUID"
+    ],
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-90252aa8",
+    "empty_spec": null,
+    "empty_error": "SpeedShare is no longer available for deployment (dead)",
+    "filled_spec": null,
+    "filled_error": "SpeedShare is no longer available for deployment (dead)"
+  },
+  {
+    "slug": "spide",
+    "keeps_identity": false,
+    "per_device_keys": [
+      "SPIDE_MACHINE_ID"
+    ],
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-8f6138b3",
+    "empty_spec": null,
+    "empty_error": "Spide has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Spide has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "srbminer-multi",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-705b8561",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Payout address, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Payout address, Algorithm, Pool (host:port), Encrypt the pool connection (TLS)"
+  },
+  {
+    "slug": "storj",
+    "keeps_identity": true,
+    "per_device_keys": null,
+    "stop_timeout": 300,
+    "fence_gated": false,
+    "device_name": "cashpilot-70b26885",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Wallet address, Email, External address, Identity directory, Storage directory",
+    "filled_spec": {
+      "image": "storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb",
+      "env": {
+        "ADDRESS": "v",
+        "EMAIL": "v",
+        "IDENTITY_DIR": "v",
+        "STORAGE": "v",
+        "STORAGE_DIR": "v",
+        "WALLET": "v"
+      },
+      "hostname": null,
+      "ports": {
+        "14002/tcp": 14002,
+        "28967/tcp": 28967,
+        "28967/udp": 28967
+      },
+      "volumes": {
+        "v": {
+          "bind": "/app/config",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "2g",
+        "oom_score_adj": -100,
+        "cpu_shares": 4096
+      },
+      "moved_mounts": [
+        "/app/config",
+        "/app/identity"
+      ]
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "supportxmr",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-8e2c042d",
+    "empty_spec": null,
+    "empty_error": "SupportXMR has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "SupportXMR has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "swarm-bee",
+    "keeps_identity": true,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-31de92aa",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Gnosis Chain RPC endpoint, Keystore password",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Withdrawal wallet address"
+  },
+  {
+    "slug": "teneo",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-6cb05b3a",
+    "empty_spec": null,
+    "empty_error": "Teneo Protocol has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Teneo Protocol has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "theta-edge",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-48ae2b98",
+    "empty_spec": null,
+    "empty_error": "Theta Edge Node has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Theta Edge Node has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "titan",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-c1b15118",
+    "empty_spec": null,
+    "empty_error": "Titan Network has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Titan Network has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "traffmonetizer",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-c5f6b30a",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Token",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Data folder"
+  },
+  {
+    "slug": "trees-app",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-8f0da1d1",
+    "empty_spec": null,
+    "empty_error": "Trees App has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Trees App has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "unmineable",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-922341a7",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Payout coin, Payout address, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Payout coin, Payout address, Max CPU threads (%), RandomX mode"
+  },
+  {
+    "slug": "uprock",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-9f9f012e",
+    "empty_spec": null,
+    "empty_error": "Uprock has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Uprock has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "urnetwork",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-87954695",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Email, Password",
+    "filled_spec": {
+      "image": "bringyour/community-provider:g4-latest@sha256:e696ff8a6570899b3b9ff94013396cf2f7ab99c6e93de6226c01ca8d5b8e73ed",
+      "env": {
+        "UR_PASSWORD": "v",
+        "UR_USER_AUTH": "v"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "urnetwork-data": {
+          "bind": "/root/.urnetwork",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "auth-provide --user_auth=v --password=v",
+      "moved_mounts": []
+    },
+    "filled_error": ""
+  },
+  {
+    "slug": "vast-ai",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-c3f2aed1",
+    "empty_spec": null,
+    "empty_error": "Vast.ai has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Vast.ai has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "wipter",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-8a4539d4",
+    "empty_spec": null,
+    "empty_error": "Wipter has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "Wipter has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "wizardgain",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-c7156419",
+    "empty_spec": null,
+    "empty_error": "WizardGain is no longer available for deployment (dead)",
+    "filled_spec": null,
+    "filled_error": "WizardGain is no longer available for deployment (dead)"
+  },
+  {
+    "slug": "xmrig",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-93afc791",
+    "empty_spec": null,
+    "empty_error": "missing required fields: Monero address, Worker name",
+    "filled_spec": null,
+    "filled_error": "invalid value for: Monero address, Pool, Max CPU threads (%), RandomX mode"
+  }
+]

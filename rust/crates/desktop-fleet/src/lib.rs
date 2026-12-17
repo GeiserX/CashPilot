@@ -20,6 +20,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod catalog_spec;
 pub mod device_links;
 pub mod fleet_state;
 pub mod hub;
@@ -43,6 +44,11 @@ use std::fs::{self, OpenOptions};
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
+pub use catalog_spec::{
+    EnvVarMeta, GpuMeta, LeadServiceMeta, MountSpec, RemoteDeploySpec, SpecInput, SpecResources,
+    arch_family, build_deploy_spec, check_remote_wallet_deploy, command_timeout, deploy_timeout,
+    device_name, validate_image,
+};
 pub use device_links::{
     DEVICE_LINK_FIRST_RETRY, DEVICE_LINK_GIVE_UP, DEVICE_LINK_MAX_RETRY, DEVICE_LINK_TICK,
     DeviceLinkRegistrar, DeviceLinkSpec, RegisterOutcome, drop_other_device_links,
@@ -60,18 +66,18 @@ pub use hub::{
 pub use lead_workers::{
     ACTION_CUSTOM_IMAGE, APPROVAL_TTL_SECS, ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP,
     ASK_WORKER_CHANGED, CMD_REMOVE, CMD_RESTART, CMD_START, CMD_STOP, CODE_TARGET_CHANGED,
-    EnvVarMeta, HttpWorkerCommandTransport, LeadServiceMeta, MountSpec, RemoteDeployAnswer,
-    RemoteDeploySpec, RemoteDeployState, WorkerClientError, WorkerCommandTransport,
-    WorkerDeployRequest, WorkerDeployResult, WorkerTarget, build_remote_deploy_spec,
-    check_remote_wallet_deploy, command_worker_copy, deploy_to_worker, device_name, py_string,
-    sign_step_up_approval, sign_step_up_with_nonce, step_up_deploy_target, valid_worker_base_url,
-    validate_custom_image, worker_identity, worker_reason,
+    DesktopAppDeployHost, HttpWorkerCommandTransport, KeptMount, LeadDeployHost,
+    RemoteDeployAnswer, RemoteDeployState, WorkerClientError, WorkerCommandTransport,
+    WorkerDeployRequest, WorkerDeployResult, WorkerTarget, command_worker_copy, deploy_to_worker,
+    py_string, save_worker_credentials, sign_step_up_approval, sign_step_up_with_nonce,
+    step_up_deploy_target, valid_worker_base_url, worker_identity, worker_reason,
 };
 pub use miners::{
     MAX_MINER_DEVICES, MINER_READ_BUDGET, MINER_READ_INTERVAL, MINER_READ_TIMEOUT, MinerDevice,
     MinerProbe, MinerReader, MinerResolver, MinerSnapshot, MinerTarget, MinerTargetError,
-    MinerTargetErrorKind, NetworkMinerProbe, miner_addr_allowed, parse_target_list,
-    sanitize_snapshot, start_list,
+    MinerTargetErrorKind, NetworkMinerProbe, decode_object, miner_addr_allowed, parse_axeos,
+    parse_cgminer, parse_target_list, parse_targets, py_iso, sanitize_row, sanitize_snapshot,
+    sanitize_snapshot_bytes, start_list,
 };
 pub use mode::{
     DesktopPairingEnroller, LeaveResult, ModeState, PairingStatus, UpstreamHealthSnapshot,
@@ -82,17 +88,17 @@ pub use protocol::{
     COMMAND_FEATURE, FailureExplanation, FakeUpstreamTransport, HeartbeatContainer,
     HeartbeatPayload, HeartbeatProxied, HeartbeatResponse, HeartbeatSystemInfo,
     HttpUpstreamTransport, JoinTarget, TransportError, UpstreamTransport, auth_token,
-    ensure_fleet_api_key, explain_address, explain_error, is_confirmed, is_public_ipv4,
-    mint_fleet_key, parse_fleet_exits, parse_join, server_host, takes_commands,
+    ensure_fleet_api_key, explain_address, explain_error, go_arch, go_os, is_confirmed,
+    is_public_ipv4, mint_fleet_key, parse_fleet_exits, parse_join, server_host, takes_commands,
 };
 pub use reach::{FleetReach, fleet_reach, fleet_url_for, is_loopback_host, is_wildcard_host};
 pub use store_fleet::{
     FleetContainer, FleetDevice, FleetReport, MOBILE_OFFLINE_AFTER_SECS, PendingDeviceLinkRow,
-    WORKER_OFFLINE_AFTER_SECS, confirm_fleet_device_key, delete_fleet_device,
+    WORKER_OFFLINE_AFTER_SECS, clear_removed, confirm_fleet_device_key, delete_fleet_device,
     effective_fleet_status, fleet_command_key, fleet_device_key_state, fleet_offline_after_secs,
     fleet_reports, hash_fleet_key, list_fleet_devices, list_pending_device_links, mark_fleet_copy,
-    set_fleet_device_issued_key, set_fleet_report, upsert_fleet_device, upsert_fleet_heartbeat,
-    upsert_pending_device_link,
+    record_runtime_event, set_fleet_device_issued_key, set_fleet_report, upsert_fleet_device,
+    upsert_fleet_heartbeat, upsert_pending_device_link,
 };
 pub use traffic::{
     HeartbeatSendTurn, ProxiedCopyInfo, acquire_heartbeat_turn, apply_live_units,

@@ -1,0 +1,176 @@
+[
+  {
+    "Name": "rust_r2_shape",
+    "Input": "{\"read_at\":\"2026-12-17T10:00:00Z\",\"devices\":[{\"url\":\"axeos://192.168.1.50\",\"protocol\":\"axeos\",\"model\":\"BM1366\",\"online\":true,\"hashrate_ghs\":500,\"power_watts\":14,\"temp_c\":50}],\"errors\":[]}",
+    "Output": {
+      "read_at": "2026-12-17T10:00:00+00:00",
+      "errors": [],
+      "devices": []
+    }
+  },
+  {
+    "Name": "go_shape_full",
+    "Input": "{\"read_at\":\"2026-12-17T10:00:00.123456+00:00\",\"errors\":[\"Miner entry 2: expected axeos://host[:port] or cgminer://host[:port]\",\"\",\" x\\u0007\",\"ok\"],\"devices\":[{\"target\":\"axeos://192.168.1.50\",\"protocol\":\"axeos\",\"ok\":true,\"error\":null,\"read_at\":\"2026-12-17T10:00:00Z\",\"hashrate_ghs\":501.25,\"hashrate_avg_ghs\":495,\"watts\":14.2,\"temp_c\":55.5,\"vr_temp_c\":61,\"best_diff\":4290000000,\"best_session_diff\":12500000,\"uptime_s\":3600,\"model\":\"BM1366\",\"firmware\":\"v2.4.1\",\"pool_url\":\"stratum+tcp://public-pool.io:21496\",\"pool_user\":\"bc1qxyz.bitaxe\"},{\"target\":\"axeos://192.168.1.50\",\"protocol\":\"axeos\",\"ok\":true,\"read_at\":\"2026-12-17T10:00:00Z\",\"hashrate_ghs\":1}]}",
+    "Output": {
+      "read_at": "2026-12-17T10:00:00.123456+00:00",
+      "errors": [
+        "Miner entry 2: expected axeos://host[:port] or cgminer://host[:port]",
+        "ok"
+      ],
+      "devices": [
+        {
+          "target": "axeos://192.168.1.50",
+          "protocol": "axeos",
+          "ok": true,
+          "error": null,
+          "read_at": "2026-12-17T10:00:00+00:00",
+          "hashrate_ghs": 501.25,
+          "hashrate_avg_ghs": 495,
+          "watts": 14.2,
+          "temp_c": 55.5,
+          "vr_temp_c": 61,
+          "best_diff": 4290000000,
+          "best_session_diff": 12500000,
+          "uptime_s": 3600,
+          "model": "BM1366",
+          "firmware": "v2.4.1",
+          "pool_url": "stratum+tcp://public-pool.io:21496",
+          "pool_user": "bc1qxyz.bitaxe"
+        }
+      ]
+    }
+  },
+  {
+    "Name": "failed_row_and_bounds",
+    "Input": "{\"read_at\":null,\"devices\":[{\"target\":\"cgminer://10.0.0.7:4029\",\"protocol\":\"cgminer\",\"ok\":false,\"error\":\"secret leaked here\",\"read_at\":\"2026-12-17 10:00:00+02:00\",\"hashrate_ghs\":5},{\"target\":\"axeos://192.168.1.51\",\"protocol\":\"axeos\",\"ok\":true,\"read_at\":\"2026-12-17T10:00:00Z\",\"hashrate_ghs\":1000001,\"temp_c\":-41,\"watts\":20000,\"uptime_s\":1.5},{\"target\":\"axeos://192.168.1.52\",\"protocol\":\"axeos\",\"ok\":true,\"read_at\":\"2026-12-17T10:00:00Z\",\"temp_c\":150,\"uptime_s\":1000000001,\"model\":\"\\u0000bad\",\"firmware\":\"  fw  \",\"pool_user\":\"u\"},{\"target\":\"axeos://8.8.8.8\",\"protocol\":\"axeos\",\"ok\":true,\"read_at\":\"2026-12-17T10:00:00Z\",\"hashrate_ghs\":1},{\"target\":\"axeos://192.168.1.53\",\"protocol\":\"cgminer\",\"ok\":true,\"read_at\":\"2026-12-17T10:00:00Z\",\"hashrate_ghs\":1},{\"target\":\"axeos://192.168.1.54\",\"protocol\":\"axeos\",\"ok\":true,\"read_at\":\"no\",\"hashrate_ghs\":1},{\"target\":\"axeos://192.168.1.55\",\"protocol\":\"axeos\",\"ok\":false,\"error\":\"HTTP 503\",\"read_at\":\"2026-12-17T10:00:00Z\"},{\"target\":\"axeos://192.168.1.56\",\"protocol\":\"axeos\",\"ok\":true,\"read_at\":\"2026-12-17T10:00:00Z\"}]}",
+    "Output": {
+      "read_at": null,
+      "errors": [],
+      "devices": [
+        {
+          "target": "cgminer://10.0.0.7:4029",
+          "protocol": "cgminer",
+          "ok": false,
+          "error": "unreachable",
+          "read_at": "2026-12-17T08:00:00+00:00",
+          "hashrate_ghs": null,
+          "hashrate_avg_ghs": null,
+          "watts": null,
+          "temp_c": null,
+          "vr_temp_c": null,
+          "best_diff": null,
+          "best_session_diff": null,
+          "uptime_s": null,
+          "model": null,
+          "firmware": null,
+          "pool_url": null,
+          "pool_user": null
+        },
+        {
+          "target": "axeos://192.168.1.51",
+          "protocol": "axeos",
+          "ok": true,
+          "error": null,
+          "read_at": "2026-12-17T10:00:00+00:00",
+          "hashrate_ghs": null,
+          "hashrate_avg_ghs": null,
+          "watts": 20000,
+          "temp_c": null,
+          "vr_temp_c": null,
+          "best_diff": null,
+          "best_session_diff": null,
+          "uptime_s": null,
+          "model": null,
+          "firmware": null,
+          "pool_url": null,
+          "pool_user": null
+        },
+        {
+          "target": "axeos://192.168.1.52",
+          "protocol": "axeos",
+          "ok": true,
+          "error": null,
+          "read_at": "2026-12-17T10:00:00+00:00",
+          "hashrate_ghs": null,
+          "hashrate_avg_ghs": null,
+          "watts": null,
+          "temp_c": 150,
+          "vr_temp_c": null,
+          "best_diff": null,
+          "best_session_diff": null,
+          "uptime_s": null,
+          "model": null,
+          "firmware": "fw",
+          "pool_url": null,
+          "pool_user": "u"
+        },
+        {
+          "target": "axeos://192.168.1.55",
+          "protocol": "axeos",
+          "ok": false,
+          "error": "HTTP 503",
+          "read_at": "2026-12-17T10:00:00+00:00",
+          "hashrate_ghs": null,
+          "hashrate_avg_ghs": null,
+          "watts": null,
+          "temp_c": null,
+          "vr_temp_c": null,
+          "best_diff": null,
+          "best_session_diff": null,
+          "uptime_s": null,
+          "model": null,
+          "firmware": null,
+          "pool_url": null,
+          "pool_user": null
+        },
+        {
+          "target": "axeos://192.168.1.56",
+          "protocol": "axeos",
+          "ok": false,
+          "error": "no figures",
+          "read_at": "2026-12-17T10:00:00+00:00",
+          "hashrate_ghs": null,
+          "hashrate_avg_ghs": null,
+          "watts": null,
+          "temp_c": null,
+          "vr_temp_c": null,
+          "best_diff": null,
+          "best_session_diff": null,
+          "uptime_s": null,
+          "model": null,
+          "firmware": null,
+          "pool_url": null,
+          "pool_user": null
+        }
+      ]
+    }
+  },
+  {
+    "Name": "not_object",
+    "Input": "[1,2]",
+    "Output": null
+  },
+  {
+    "Name": "bom_prefixed",
+    "Input": "﻿{\"devices\":[]}",
+    "Output": {
+      "read_at": null,
+      "errors": [],
+      "devices": []
+    }
+  },
+  {
+    "Name": "trailing_garbage",
+    "Input": "{\"devices\":[]} x",
+    "Output": null
+  },
+  {
+    "Name": "devices_not_list",
+    "Input": "{\"devices\":{\"a\":1},\"errors\":\"x\"}",
+    "Output": {
+      "read_at": null,
+      "errors": [],
+      "devices": []
+    }
+  }
+]

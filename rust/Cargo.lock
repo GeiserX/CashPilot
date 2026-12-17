@@ -1188,6 +1188,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "cashpilot-catalog",
  "cashpilot-desktop-app",
  "cashpilot-desktop-firewall",
  "cashpilot-desktop-fleet",
@@ -1200,6 +1201,7 @@ dependencies = [
  "hmac",
  "http-body-util",
  "if-addrs",
+ "regex",
  "reqwest",
  "rusqlite",
  "serde",

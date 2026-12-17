@@ -450,6 +450,18 @@ pub fn has_deployment(conn: &Connection, slug: &str) -> Result<bool, String> {
     Ok(found.is_some())
 }
 
+/// Go `Store.ClearRemoved` (`internal/store/removed.go`): `DELETE FROM removed_services
+/// WHERE slug = ?`, called by `Manager.ClearRemovedMark` (`services/manager.go:1185-1191`)
+/// after a deploy so a redeployed service is no longer shown as removed.
+pub fn clear_removed(conn: &Connection, slug: &str) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM removed_services WHERE slug = ?1",
+        params![slug],
+    )
+    .map_err(|e| format!("clear removed mark: {e}"))?;
+    Ok(())
+}
+
 /// List all rows in `pending_device_links`.
 pub fn list_pending_device_links(conn: &Connection) -> Result<Vec<PendingDeviceLinkRow>, String> {
     let mut stmt = conn

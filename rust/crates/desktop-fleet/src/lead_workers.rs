@@ -1,26 +1,26 @@
 //! Lead-to-worker commands (**F11** `DeployToWorker`, **F12** `CommandWorkerCopy`).
 //!
-//! Matches Go `lead_workers.go`, `internal/workerapi/client.go`, `client_spec.go`,
-//! and `client_stepup.go`:
-//! - Verifies lead mode and `fleet_server_enabled` (refuses while joined or hub off).
-//! - Validates worker endpoint URL (rejects non-HTTP(S), user-info, query, fragment,
-//!   and loopback including `[::1]` and `[::ffff:127.0.0.1]`).
-//! - `DeployToWorker` builds the full catalog `RemoteDeploySpec` (env defaults, stored
-//!   credentials, `{hostname}` device name, ports, volumes, capabilities, devices,
-//!   command, arch image), refuses seed-file wallet services on the lead side, serializes
-//!   deploys under a mutex, enforces worker identity binding (`worker_changed`), checked
-//!   container replacement (`replace_existing` / `deploy_target_changed`), legacy
-//!   container detection (`GET /api/containers`), shared per-device identity check
-//!   (`identity_in_use`), and custom-image step-up approval (`step_up_required`) signed
-//!   byte-identically to Go `workerapi.Sign` / web `app/step_up.py`.
-//! - `CommandWorkerCopy` sends `stop`, `start`, `restart`, or `remove` and updates the
-//!   stored `FleetReport` immediately via `mark_fleet_copy`.
-//! - `HttpWorkerCommandTransport` is the production HTTP client for lead→worker calls
-//!   with no-redirect key protection, 1 MiB response cap, and credential masking.
+//! Ported from Go CashPilot-Desktop `25918aa`:
+//! - `lead_workers.go:241-262` `workerFor`, `:276-495` `DeployToWorker`,
+//!   `:508-539` `boxesRunning`/`envLabel`, `:544-571` `CommandWorkerCopy`.
+//! - `app_credentials.go:192-217` `saveWorkerCredentials`.
+//! - `internal/workerapi/client.go` (`Client.Deploy`, `DeployState`,
+//!   `LegacyDeployTargetExists`, `DeployChecked`, `Command`, `do`, `refusal`, `clean`,
+//!   `transportError`, `unknownDeployReply`).
+//! - `internal/workerapi/client_stepup.go` (`Sign`, `DeployTarget`).
+//!
+//! The spec itself is built by [`crate::catalog_spec::build_deploy_spec`] (Go
+//! `BuildDeploySpec`) from the real catalog entry, the credentials this Desktop stores,
+//! this computer's hostname and the configured hostname prefix.
 
+use crate::catalog_spec::{
+    LeadServiceMeta, MountSpec, RemoteDeploySpec, SpecInput, build_deploy_spec, command_timeout,
+    deploy_timeout, device_name, go_quote, validate_image,
+};
 use crate::store_fleet::{
-    FleetDevice, FleetReport, effective_fleet_status, fleet_command_key, fleet_offline_after_secs,
-    fleet_reports, has_deployment, list_fleet_devices, mark_fleet_copy,
+    FleetDevice, FleetReport, clear_removed, effective_fleet_status, fleet_command_key,
+    fleet_offline_after_secs, fleet_reports, has_deployment, list_fleet_devices, mark_fleet_copy,
+    record_runtime_event,
 };
 use crate::worker_api::NO_CONTAINER;
 use base64::Engine;
@@ -33,6 +33,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::IpAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
@@ -56,9 +57,12 @@ pub const ACTION_CUSTOM_IMAGE: &str = "deploy-custom-image";
 pub const APPROVAL_TTL_SECS: i64 = 300;
 
 const STEP_UP_LABEL: &[u8] = b"cashpilot-step-up-v1";
+/// Go `do`: `const maxReplyBytes = 1 << 20` (`client.go:298`).
 const MAX_REPLY_BYTES: usize = 1 << 20;
 const WORKER_TEXT_MAX: usize = 400;
 const MASK_MIN_LEN: usize = 8;
+/// Go `do`: a call with no timeout gets 30 s (`client.go:281-283`).
+const DEFAULT_CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Global deploy serialization lock matching Go `workerDeployMu`.
 static WORKER_DEPLOY_MU: AsyncMutex<()> = AsyncMutex::const_new(());
@@ -72,23 +76,6 @@ pub struct WorkerTarget {
     pub online: bool,
     pub reason: String,
     pub services: Vec<String>,
-}
-
-/// One volume mount matching Go `workerapi.Mount` (`{"bind": target, "mode": "rw"}`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MountSpec {
-    pub bind: String,
-    pub mode: String,
-}
-
-/// One declared catalog env variable for lead-side spec building.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EnvVarMeta {
-    pub key: String,
-    pub label: String,
-    pub default: String,
-    pub required: bool,
-    pub per_device: bool,
 }
 
 /// Request for `DeployToWorker` (F11, matches Go `WorkerDeployRequest`).
@@ -147,116 +134,74 @@ pub struct WorkerDeployResult {
     pub worker_identity: String,
 }
 
-/// Service metadata needed by `DeployToWorker` (F11, matches Go `catalog.Service` subset).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LeadServiceMeta {
-    pub slug: String,
-    pub name: String,
-    pub default_image: String,
-    pub arch_images: BTreeMap<String, String>,
-    pub keeps_identity: bool,
-    pub wallet_seed_file: bool,
-    pub custom: bool,
-    pub manual_only: bool,
-    pub fence_gated: bool,
-    pub env_vars: Vec<EnvVarMeta>,
-    pub ports: BTreeMap<String, serde_json::Value>,
-    pub volumes: BTreeMap<String, MountSpec>,
-    pub network_mode: Option<String>,
-    pub cap_add: Vec<String>,
-    pub devices: Vec<String>,
-    pub privileged: bool,
-    pub command: Option<String>,
-    pub per_device_keys: Vec<String>,
-}
-
-/// Result of `GET /api/containers/{slug}/deploy-checked` on a remote worker.
+/// Go `workerapi.DeployTargetState`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RemoteDeployState {
     pub checked: bool,
     pub exists: bool,
-    /// Full Docker ID, `"none"`, or `""` for legacy workers.
+    /// Full Docker ID, `"none"`, or `""` for workers that name no container.
     pub container: String,
 }
 
-/// Payload sent to a remote worker's deploy endpoint (matches Go `workerapi.DeploySpec`).
-/// Custom `Debug` redacts `env` and `approval`.
-#[derive(Clone, Default, PartialEq, Eq, Serialize)]
-pub struct RemoteDeploySpec {
-    pub image: String,
-    pub env: BTreeMap<String, String>,
-    pub hostname: Option<String>,
-    pub ports: BTreeMap<String, serde_json::Value>,
-    pub volumes: BTreeMap<String, MountSpec>,
-    pub network_mode: Option<String>,
-    pub cap_add: Vec<String>,
-    pub devices: Vec<String>,
-    pub privileged: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
-    pub moved_mounts: Vec<String>,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub approval: String,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub replace_existing: bool,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub expected_container: String,
+/// Go `workerapi.KeptMount`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct KeptMount {
+    #[serde(default)]
+    pub target: String,
+    #[serde(default)]
+    pub kept: String,
+    #[serde(default)]
+    pub requested: String,
 }
 
-impl fmt::Debug for RemoteDeploySpec {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RemoteDeploySpec")
-            .field("image", &self.image)
-            .field("env", &"<hidden>")
-            .field("hostname", &self.hostname)
-            .field("ports", &self.ports)
-            .field("volumes", &self.volumes)
-            .field("network_mode", &self.network_mode)
-            .field("cap_add", &self.cap_add)
-            .field("devices", &self.devices)
-            .field("privileged", &self.privileged)
-            .field("command", &self.command)
-            .field("moved_mounts", &self.moved_mounts)
-            .field("expected_container", &self.expected_container)
-            .field("replace_existing", &self.replace_existing)
-            .field(
-                "approval",
-                &if self.approval.is_empty() {
-                    ""
-                } else {
-                    "<hidden>"
-                },
-            )
-            .finish()
-    }
-}
-
+/// Go `workerapi.DeployResult` (what the lead keeps of it).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RemoteDeployAnswer {
     pub container_id: String,
-    pub kept_mounts: Vec<String>,
+    pub kept_mounts: Vec<KeptMount>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WorkerClientError {
-    Refused {
-        code: String,
-        message: String,
-        current_container: String,
-    },
-    Failed(String),
+/// Go `workerapi.Error`: a request the worker refused or never answered, in words safe to show.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkerClientError {
+    pub status: u16,
+    /// The worker's structured refusal code, `""` otherwise.
+    pub code: String,
+    pub message: String,
+    /// The request may have reached the worker but no answer came back.
+    pub unknown: bool,
+    /// On `deploy_target_changed`: `"none"` or a full Docker ID.
+    pub current_container: String,
+    /// Go `missingEndpoint`: a 404 whose detail is FastAPI's own "Not Found".
+    pub missing_endpoint: bool,
 }
 
-impl fmt::Display for WorkerClientError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Refused { code, message, .. } => write!(f, "{message} ({code})"),
-            Self::Failed(m) => f.write_str(m),
+impl WorkerClientError {
+    pub fn failed(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn refused(code: &str, message: &str, current_container: &str) -> Self {
+        Self {
+            status: 409,
+            code: code.to_owned(),
+            message: message.to_owned(),
+            current_container: current_container.to_owned(),
+            ..Self::default()
         }
     }
 }
 
-/// Narrow transport seam for lead-to-worker HTTP commands (F11, F12).
+impl fmt::Display for WorkerClientError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+/// Narrow transport seam for lead-to-worker HTTP commands (F11, F12): Go `workerapi.Client`.
 pub trait WorkerCommandTransport: Send + Sync {
     fn deploy_state<'a>(
         &'a self,
@@ -268,14 +213,15 @@ pub trait WorkerCommandTransport: Send + Sync {
 
     fn legacy_deploy_target_exists<'a>(
         &'a self,
-        _base_url: &'a str,
-        _auth_key: &'a str,
-        _slug: &'a str,
-        _cancel: CancellationToken,
-    ) -> BoxFuture<'a, Result<bool, WorkerClientError>> {
-        Box::pin(async { Ok(false) })
-    }
+        base_url: &'a str,
+        auth_key: &'a str,
+        slug: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<bool, WorkerClientError>>;
 
+    /// `checked` posts to `/deploy-checked` (Go `DeployChecked`), else `/deploy`.
+    /// `timeout` is Go `DeployTimeout(stop_timeout)`.
+    #[allow(clippy::too_many_arguments)]
     fn deploy<'a>(
         &'a self,
         base_url: &'a str,
@@ -283,9 +229,12 @@ pub trait WorkerCommandTransport: Send + Sync {
         slug: &'a str,
         spec: &'a RemoteDeploySpec,
         checked: bool,
+        timeout: Duration,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemoteDeployAnswer, WorkerClientError>>;
 
+    /// `timeout` is Go `CommandTimeout(command, stop_timeout, fence_gated)`.
+    #[allow(clippy::too_many_arguments)]
     fn command<'a>(
         &'a self,
         base_url: &'a str,
@@ -293,8 +242,78 @@ pub trait WorkerCommandTransport: Send + Sync {
         slug: &'a str,
         command: &'a str,
         instance: i32,
+        timeout: Duration,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), WorkerClientError>>;
+}
+
+/// What `DeployToWorker` reads from and writes to the Desktop outside the fleet tables:
+/// the stored credentials (Go `a.store.GetCredentials`/`saveCredentials`), this
+/// computer's hostname (Go `runtime.DeviceHostname`) and the configured hostname
+/// prefix (Go `a.cfg.Config().HostnamePrefix`).
+pub trait LeadDeployHost: Send + Sync {
+    fn stored_credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String>;
+    fn save_credentials(&self, slug: &str, values: &BTreeMap<String, String>)
+    -> Result<(), String>;
+    fn local_hostname(&self) -> String;
+    fn hostname_prefix(&self) -> String;
+}
+
+/// Production [`LeadDeployHost`] over B19a's [`cashpilot_desktop_app::DesktopApp`]
+/// (K06 credential decryption) and `config.json` under `app_dir`.
+///
+/// Seam: Go also holds `credentialsMu` and the per-slug `deployCredentialsLock`
+/// (`app_credentials.go:202-204`) across the merge; those live inside B19a's App and
+/// are not reachable from here.
+pub struct DesktopAppDeployHost<'a> {
+    pub app: &'a cashpilot_desktop_app::DesktopApp,
+    pub app_dir: PathBuf,
+}
+
+impl LeadDeployHost for DesktopAppDeployHost<'_> {
+    fn stored_credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
+        self.app.get_credentials(slug).map_err(|e| e.to_string())
+    }
+
+    fn save_credentials(
+        &self,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        self.app
+            .save_credentials(slug, values)
+            .map_err(|e| e.to_string())
+    }
+
+    fn local_hostname(&self) -> String {
+        cashpilot_desktop_app::device_hostname()
+    }
+
+    fn hostname_prefix(&self) -> String {
+        cashpilot_desktop_runtime::config::load_config(&self.app_dir)
+            .map(|(cfg, _)| cfg.hostname_prefix)
+            .unwrap_or_else(|_| "cashpilot".to_owned())
+    }
+}
+
+/// Go `saveWorkerCredentials` (`app_credentials.go:192-217`): the non-blank typed values
+/// merged over what is stored; nothing typed writes nothing.
+pub fn save_worker_credentials(
+    host: &dyn LeadDeployHost,
+    slug: &str,
+    values: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let typed: BTreeMap<String, String> = values
+        .iter()
+        .filter(|(_, v)| !v.trim().is_empty())
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if typed.is_empty() {
+        return Ok(());
+    }
+    let mut merged = host.stored_credentials(slug)?;
+    merged.extend(typed);
+    host.save_credentials(slug, &merged)
 }
 
 /// Validate a worker base URL before sending any worker key to it:
@@ -487,250 +506,14 @@ pub fn sign_step_up_approval(
     sign_step_up_with_nonce(own_key, action, target, now_unix, &hex::encode(nonce))
 }
 
-/// Refuse seed-file wallet services on remote workers (matches Go `CheckRemoteWalletDeploy`).
-pub fn check_remote_wallet_deploy(service: &LeadServiceMeta) -> Result<(), String> {
-    if service.wallet_seed_file {
-        let name = if service.name.is_empty() {
-            &service.slug
-        } else {
-            &service.name
-        };
-        return Err(format!(
-            "{name} keeps its wallet seed phrase in a file on the machine that runs it, \
-             so it runs only on this computer for now. Choose This computer in Where. Nothing was deployed"
-        ));
-    }
-    Ok(())
-}
-
-/// Validate a custom Docker image reference (rejects whitespace, control chars, or leading `-`).
-pub fn validate_custom_image(image: &str) -> Result<(), String> {
-    let trimmed = image.trim();
-    if trimmed.is_empty() {
-        return Ok(());
-    }
-    if trimmed.starts_with('-') || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err("invalid custom Docker image reference".to_owned());
-    }
-    Ok(())
-}
-
-/// Compute the deterministic worker device name for `{hostname}` substitution
-/// (matches Go `workerapi.DeviceName`).
-pub fn device_name(prefix: &str, client_id: &str, worker_id: i64) -> String {
-    let mut clean = String::new();
-    let mut prev_dash = false;
-    for ch in prefix.to_ascii_lowercase().chars() {
-        if ch.is_ascii_alphanumeric() {
-            clean.push(ch);
-            prev_dash = false;
-        } else if !prev_dash && !clean.is_empty() {
-            clean.push('-');
-            prev_dash = true;
-        }
-    }
-    let clean = clean.trim_matches('-');
-    let truncated = if clean.len() > 32 {
-        clean[..32].trim_matches('-')
-    } else {
-        clean
-    };
-    let base = if truncated.is_empty() {
-        "cashpilot"
-    } else {
-        truncated
-    };
-    let identity = if client_id.is_empty() {
-        format!("worker-id:{worker_id}")
-    } else {
-        client_id.to_owned()
-    };
-    let digest = hex::encode(Sha256::digest(
-        format!("cashpilot-device-name:{identity}").as_bytes(),
-    ));
-    format!("{base}-{}", &digest[..8])
-}
-
-fn fill_env_vars(template: &str, env: &BTreeMap<String, String>) -> String {
-    let mut out = String::with_capacity(template.len());
-    let mut rest = template;
-    while let Some(start) = rest.find("${") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        if let Some(end) = after.find('}') {
-            let key = &after[..end];
-            if !key.is_empty()
-                && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-                && let Some(val) = env.get(key)
-            {
-                out.push_str(val);
-            } else {
-                out.push_str(&rest[start..start + 2 + end + 1]);
-            }
-            rest = &after[end + 1..];
-        } else {
-            out.push_str(&rest[start..]);
-            rest = "";
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Build the full catalog [`RemoteDeploySpec`] for a remote worker (matches Go `BuildDeploySpec`).
-#[allow(clippy::too_many_arguments)]
-pub fn build_remote_deploy_spec(
-    service: &LeadServiceMeta,
-    typed: &BTreeMap<String, String>,
-    stored: &BTreeMap<String, String>,
-    local_hostname: &str,
-    worker_device_name: &str,
-    worker_arch: &str,
-    custom_image: &str,
-) -> Result<RemoteDeploySpec, String> {
-    let name = if service.name.is_empty() {
-        &service.slug
-    } else {
-        &service.name
-    };
-    if service.custom {
-        return Err(format!(
-            "{name} is a custom service, which runs only on this computer for now"
-        ));
-    }
-    check_remote_wallet_deploy(service)?;
-    if service.manual_only || service.default_image.trim().is_empty() {
-        return Err(format!(
-            "{name} has no Docker image, so a worker cannot run it"
-        ));
-    }
-    let custom = custom_image.trim();
-    validate_custom_image(custom)?;
-    if !custom.is_empty() && service.fence_gated {
-        return Err(format!(
-            "{name} runs only the image the catalog pins, since it holds NET_ADMIN in its own namespace; clear the Image box"
-        ));
-    }
-
-    // Build env from catalog defaults -> stored -> typed, substituting {hostname}.
-    let mut env = BTreeMap::new();
-    let mut typed_non_default = std::collections::BTreeSet::new();
-    if service.env_vars.is_empty() {
-        for (k, v) in stored {
-            if !v.trim().is_empty() {
-                env.insert(k.clone(), v.trim().to_owned());
-            }
-        }
-        for (k, v) in typed {
-            if !v.trim().is_empty() {
-                env.insert(k.clone(), v.trim().to_owned());
-                typed_non_default.insert(k.clone());
-            }
-        }
-    } else {
-        for var in &service.env_vars {
-            let mut val = var.default.clone();
-            if let Some(s) = stored.get(&var.key)
-                && !s.trim().is_empty()
-            {
-                val = s.trim().to_owned();
-            }
-            if let Some(t) = typed.get(&var.key)
-                && !t.trim().is_empty()
-            {
-                val = t.trim().to_owned();
-                if val != var.default.trim() {
-                    typed_non_default.insert(var.key.clone());
-                }
-            }
-            if var.default.contains("{hostname}") {
-                let prefilled = val == var.default
-                    || (!local_hostname.is_empty()
-                        && val == var.default.replace("{hostname}", local_hostname))
-                    || val == var.default.replace("{hostname}", "desktop");
-                if prefilled {
-                    val = var.default.clone();
-                }
-            }
-            env.insert(var.key.clone(), val);
-        }
-        let mut missing = Vec::new();
-        for var in &service.env_vars {
-            if var.required && env.get(&var.key).is_none_or(|v| v.trim().is_empty()) {
-                missing.push(if var.label.is_empty() {
-                    var.key.as_str()
-                } else {
-                    var.label.as_str()
-                });
-            }
-        }
-        if !missing.is_empty() {
-            return Err(format!("missing required fields: {}", missing.join(", ")));
-        }
-    }
-    for v in env.values_mut() {
-        if v.contains("{hostname}") {
-            *v = v.replace("{hostname}", worker_device_name);
-        }
-    }
-
-    let image = if !custom.is_empty() {
-        custom.to_owned()
-    } else if let Some(arch_img) = service.arch_images.get(worker_arch)
-        && !arch_img.trim().is_empty()
-    {
-        arch_img.clone()
-    } else {
-        service.default_image.clone()
-    };
-
-    let mut volumes = BTreeMap::new();
-    let mut moved_mounts = Vec::new();
-    for (src, mount) in &service.volumes {
-        let filled_src = fill_env_vars(src, &env);
-        for key in &typed_non_default {
-            if src.contains(&format!("${{{key}}}")) {
-                moved_mounts.push(mount.bind.clone());
-                break;
-            }
-        }
-        volumes.insert(filled_src, mount.clone());
-    }
-    moved_mounts.sort();
-    moved_mounts.dedup();
-
-    let command = service
-        .command
-        .as_deref()
-        .filter(|c| !c.is_empty())
-        .map(|c| fill_env_vars(c, &env));
-
-    Ok(RemoteDeploySpec {
-        image,
-        env,
-        hostname: None,
-        ports: service.ports.clone(),
-        volumes,
-        network_mode: service.network_mode.clone(),
-        cap_add: service.cap_add.clone(),
-        devices: service.devices.clone(),
-        privileged: service.privileged,
-        command,
-        moved_mounts,
-        approval: String::new(),
-        replace_existing: false,
-        expected_container: String::new(),
-    })
-}
-
 fn pick_worker(requested_id: i64, online_ids: &[i64]) -> Result<i64, String> {
     if requested_id > 0 {
         return Ok(requested_id);
     }
     match online_ids.len() {
-        0 => Err("no online Docker worker is available".to_owned()),
+        0 => Err("no worker is online that can take commands".to_owned()),
         1 => Ok(online_ids[0]),
-        _ => Err("more than one Docker worker is online; pick one".to_owned()),
+        _ => Err("several workers are online: choose the one to deploy to".to_owned()),
     }
 }
 
@@ -741,6 +524,7 @@ struct ResolvedWorker {
     own_key: String,
 }
 
+/// Go `workerFor` (`lead_workers.go:204-262`).
 #[allow(clippy::too_many_arguments)]
 fn resolve_worker(
     conn: &Connection,
@@ -776,7 +560,7 @@ fn resolve_worker(
     let device = devices
         .into_iter()
         .find(|d| d.id == id && d.kind == "worker")
-        .ok_or_else(|| format!("no worker with id {id}"))?;
+        .ok_or_else(|| format!("no Docker worker {id} reports to this Desktop"))?;
     let (key, confirmed) = fleet_command_key(conn, master_key, id)?;
     let online = effective_fleet_status(
         &device.status,
@@ -793,7 +577,8 @@ fn resolve_worker(
     } else {
         (shared_fleet_key.to_owned(), String::new())
     };
-    let reports = fleet_reports(conn)?;
+    let reports = fleet_reports(conn)
+        .map_err(|e| format!("could not read the selected worker's report: {e}"))?;
     let report = reports.get(&id).cloned().unwrap_or_default();
     Ok(ResolvedWorker {
         device,
@@ -803,6 +588,7 @@ fn resolve_worker(
     })
 }
 
+/// Go `boxesRunning` (`lead_workers.go:508-530`).
 fn boxes_running(conn: &Connection, slug: &str, except_id: i64) -> Vec<String> {
     let mut names = Vec::new();
     if has_deployment(conn, slug).unwrap_or(false) {
@@ -825,7 +611,24 @@ fn boxes_running(conn: &Connection, slug: &str, except_id: i64) -> Vec<String> {
     names
 }
 
-/// **F11**: `DeployToWorker`.
+/// Go `namedReplaceQuestion` (`lead_workers.go:503-505`).
+fn named_replace_question(service: &str, worker: &str, id: &str) -> String {
+    format!(
+        "Redeploy {service} on {worker}? The existing container ({}) will be replaced, but its volumes are kept.",
+        &id[..id.len().min(12)]
+    )
+}
+
+fn update_hint(worker: &str) -> String {
+    format!(
+        "Update CashPilotClub on {worker} so it can confirm the exact container before replacing it."
+    )
+}
+
+/// **F11**: `DeployToWorker` (Go `lead_workers.go:276-495`).
+///
+/// `service` is the catalog entry for the slug (Go `a.catalog.Get(slug)`), read with
+/// [`LeadServiceMeta::from_catalog`].
 #[allow(clippy::too_many_arguments)]
 pub async fn deploy_to_worker(
     conn: &Connection,
@@ -835,15 +638,12 @@ pub async fn deploy_to_worker(
     fleet_server_enabled: bool,
     service: &LeadServiceMeta,
     req: &WorkerDeployRequest,
+    host: &dyn LeadDeployHost,
     transport: &dyn WorkerCommandTransport,
     now: DateTime<Utc>,
     cancel: CancellationToken,
 ) -> Result<WorkerDeployResult, String> {
     let _deploy_guard = WORKER_DEPLOY_MU.lock().await;
-
-    // Enforce remote wallet-seed refusal and custom/manual checks before touching the worker.
-    check_remote_wallet_deploy(service)?;
-
     let target = resolve_worker(
         conn,
         master_key,
@@ -853,6 +653,9 @@ pub async fn deploy_to_worker(
         req.worker_id,
         now,
     )?;
+    let slug = service.slug.as_str();
+    let svc_name = service.name.as_str();
+    let worker_name = target.device.name.as_str();
     let identity = worker_identity(&target.report, &target.device);
     let mut result = WorkerDeployResult {
         worker: target.device.name.clone(),
@@ -860,7 +663,7 @@ pub async fn deploy_to_worker(
         ..WorkerDeployResult::default()
     };
 
-    // Every confirmation applies only to the exact worker identity it was answered for.
+    // :297-306: every yes was given about one worker.
     if (req.replace_existing
         || req.allow_shared_identity
         || req.confirmed
@@ -869,114 +672,153 @@ pub async fn deploy_to_worker(
     {
         result.ask = ASK_WORKER_CHANGED.to_owned();
         result.message = format!(
-            "Worker {} at {} changed since the confirmation prompt; confirm deploying {} to it.",
-            target.device.name, target.device.endpoint, service.name
+            "{worker_name} is not the worker you answered about: another CashPilotClub worker now reports under that name, at {}. Your answers so far do not count for it. Deploy {svc_name} to it?",
+            target.device.endpoint
         );
+        let client_id = target.report.client_id.trim();
+        if !client_id.is_empty() && req.worker_identity.starts_with(&format!("{client_id}@")) {
+            result.message = format!(
+                "{worker_name} now reports at a new address, {}. Your answers so far do not count for it. Deploy {svc_name} to it?",
+                target.device.endpoint
+            );
+        }
         return Ok(result);
     }
 
+    // :307-327: image, stored credentials, then the whole spec before the worker is asked.
+    let image = req.image.trim();
+    validate_image(image)?;
+    let stored = host.stored_credentials(slug)?;
+    let local_hostname = host.local_hostname();
+    let dev_name = device_name(
+        &host.hostname_prefix(),
+        &target.report.client_id,
+        target.device.id,
+    );
+    let grants = if target.report.gpu_grants.is_empty() {
+        None
+    } else {
+        Some(&target.report.gpu_grants)
+    };
+    let mut spec = build_deploy_spec(
+        service,
+        &SpecInput {
+            typed: &req.values,
+            stored: &stored,
+            local_hostname: &local_hostname,
+            device_name: &dev_name,
+            worker_arch: &target.device.arch,
+            worker_features: &target.report.features,
+            worker_gpu_grants: grants,
+            custom_image: image,
+        },
+    )?;
+
+    let check_failed = |e: WorkerClientError| {
+        format!("could not check for an existing {svc_name} container on {worker_name}: {e}")
+    };
     let state = transport
         .deploy_state(
             &target.device.endpoint,
             &target.auth_key,
-            &service.slug,
+            slug,
             cancel.clone(),
         )
         .await
-        .map_err(|e| {
-            format!(
-                "failed to check {} on {}: {e}",
-                service.name, target.device.name
-            )
-        })?;
-
+        .map_err(check_failed)?;
+    let checked = state.checked;
+    let mut exists = state.exists;
     let named = !state.container.is_empty();
     let legacy_yes = req.replace_existing && req.expected_container.is_empty();
-
+    let replace_question = format!(
+        "Redeploy {svc_name} on {worker_name}? The existing container will be replaced, but its volumes are kept."
+    );
     if named {
         if state.container != NO_CONTAINER
             && (!req.replace_existing || req.expected_container != state.container)
         {
             result.ask = ASK_REPLACE.to_owned();
             result.expected_container = state.container.clone();
-            let short = &state.container[..state.container.len().min(12)];
-            result.message = format!(
-                "Replace container {short} of {} on {}?",
-                service.name, target.device.name
-            );
+            result.message = named_replace_question(svc_name, worker_name, &state.container);
+            if req.replace_existing && !req.expected_container.is_empty() {
+                result.message = format!(
+                    "The {svc_name} container on {worker_name} changed since you approved replacing it.\n\n{}",
+                    result.message
+                );
+            }
             return Ok(result);
         }
     } else if !legacy_yes {
-        let legacy_exists = if state.checked {
-            state.exists
-        } else {
-            transport
+        if !checked {
+            // :357-360: a failed inventory read is an error, never a guess.
+            exists = transport
                 .legacy_deploy_target_exists(
                     &target.device.endpoint,
                     &target.auth_key,
-                    &service.slug,
+                    slug,
                     cancel.clone(),
                 )
                 .await
-                .unwrap_or(true)
-        };
-        if legacy_exists || !state.checked {
+                .map_err(check_failed)?;
+        }
+        if exists || !checked {
             result.ask = ASK_REPLACE.to_owned();
-            result.message = format!(
-                "Replace existing {} on {}?",
-                service.name, target.device.name
-            );
+            result.message = replace_question.clone();
+            if !exists {
+                result.message = format!(
+                    "Deploy {svc_name} on {worker_name}? This worker cannot confirm that the container is absent. If one exists when the deploy starts, it will be replaced and its volumes will be kept."
+                );
+            }
+            result.message = format!("{} {}", result.message, update_hint(worker_name));
+            if req.replace_existing {
+                result.message = format!(
+                    "{worker_name} no longer names the {svc_name} container you approved replacing, so that yes does not count.\n\n{}",
+                    result.message
+                );
+            }
             return Ok(result);
         }
     }
 
-    // Per-device identity sharing check.
+    // :375-389: the device id is read from the spec as sent (stored and default values too).
     let mut carries_id = false;
-    for key in &service.per_device_keys {
-        if req.values.get(key).is_none_or(|v| v.trim().is_empty()) {
+    for key in service.per_device_keys() {
+        if spec.env.get(&key).is_none_or(|v| v.trim().is_empty()) {
             continue;
         }
         carries_id = true;
-        if !req.allow_shared_identity {
-            let others = boxes_running(conn, &service.slug, target.device.id);
-            if !others.is_empty() {
-                result.ask = ASK_IDENTITY.to_owned();
-                result.message = format!(
-                    "{} ({key}) is already running on {}; allow sharing this device ID?",
-                    service.name,
-                    others.join(", ")
-                );
-                return Ok(result);
-            }
+        if req.allow_shared_identity {
+            continue;
+        }
+        let others = boxes_running(conn, slug, target.device.id);
+        if !others.is_empty() {
+            result.ask = ASK_IDENTITY.to_owned();
+            result.message = format!(
+                "The {} for {svc_name} already runs on {}. Two boxes on one device id look to the provider like one device, which it may merge or ban.",
+                service.env_label(&key),
+                others.join(", ")
+            );
+            return Ok(result);
         }
     }
-
-    // Build full catalog spec before step-up signing so the HMAC covers command, env, and volumes.
-    let worker_dev_name = device_name("cashpilot", &target.report.client_id, target.device.id);
-    let mut spec = build_remote_deploy_spec(
-        service,
-        &req.values,
-        &BTreeMap::new(),
-        "",
-        &worker_dev_name,
-        &target.device.arch,
-        &req.image,
-    )?;
-
-    // Custom-image step-up check.
-    let custom_image = req.image.trim();
-    if !custom_image.is_empty() && (service.keeps_identity || carries_id) && !req.confirmed {
+    let critical = service.keeps_identity();
+    if !image.is_empty() && (critical || carries_id) && !req.confirmed {
         result.ask = ASK_STEP_UP.to_owned();
-        result.message = format!(
-            "Confirm deploying a custom image for {} on {}.",
-            service.name, target.device.name
-        );
+        result.message = if critical {
+            format!(
+                "{svc_name} keeps a wallet or node identity, so running another image than the catalog's needs your yes. Whatever runs in its container can read or replace it."
+            )
+        } else {
+            format!(
+                "{svc_name} runs with a device id the provider pays by, so running another image than the catalog's needs your yes. Whatever runs in its container can read or replace it."
+            )
+        };
         return Ok(result);
     }
-
-    if service.keeps_identity && req.confirmed {
+    if critical && req.confirmed {
+        // :398-406: signed after the image is final, over the spec as sent.
         let target_str = step_up_deploy_target(
-            &service.slug,
+            slug,
             &spec.image,
             spec.command.as_deref(),
             &spec.env,
@@ -989,71 +831,122 @@ pub async fn deploy_to_worker(
             now.timestamp(),
         )?;
     }
-    spec.expected_container = if named {
-        state.container.clone()
+    if named {
+        spec.expected_container = state.container.clone();
     } else {
-        String::new()
-    };
-    spec.replace_existing = !named && legacy_yes;
-
-    match transport
+        spec.replace_existing = legacy_yes;
+    }
+    let timeout = deploy_timeout(service.stop_timeout);
+    let answer = match transport
         .deploy(
             &target.device.endpoint,
             &target.auth_key,
-            &service.slug,
+            slug,
             &spec,
-            state.checked,
+            checked,
+            timeout,
             cancel.clone(),
         )
         .await
     {
-        Ok(answer) => {
-            result.container_id = answer.container_id;
-            result.notes = if answer.kept_mounts.is_empty() {
-                None
-            } else {
-                Some(answer.kept_mounts)
-            };
-            let _ = mark_fleet_copy(conn, target.device.id, &service.slug, 1, "running");
-            Ok(result)
-        }
-        Err(WorkerClientError::Refused {
-            code,
-            message,
-            current_container,
-        }) if code == ASK_REPLACE || code == CODE_TARGET_CHANGED => {
-            result.ask = ASK_REPLACE.to_owned();
-            if current_container.is_empty() {
-                // Re-read deploy_state after refusal so the UI gets the fresh container ID.
-                if let Ok(fresh) = transport
-                    .deploy_state(
-                        &target.device.endpoint,
-                        &target.auth_key,
-                        &service.slug,
-                        cancel,
-                    )
-                    .await
-                {
-                    result.expected_container = fresh.container;
-                }
-            } else {
-                result.expected_container = current_container;
+        Ok(answer) => answer,
+        Err(refused) if refused.code == ASK_REPLACE || refused.code == CODE_TARGET_CHANGED => {
+            // :421-451
+            let mut current = refused.current_container.clone();
+            let fresh = transport
+                .deploy_state(&target.device.endpoint, &target.auth_key, slug, cancel)
+                .await;
+            let fresh_named = matches!(&fresh, Ok(f) if !f.container.is_empty());
+            if let Ok(f) = &fresh
+                && fresh_named
+            {
+                current = f.container.clone();
             }
-            result.message = message;
-            Ok(result)
+            if (named || fresh_named) && !current.is_empty() {
+                let question = if current == NO_CONTAINER {
+                    format!(
+                        "Deploy {svc_name} on {worker_name}? No {svc_name} container is there now."
+                    )
+                } else {
+                    named_replace_question(svc_name, worker_name, &current)
+                };
+                result.ask = ASK_REPLACE.to_owned();
+                result.expected_container = current;
+                result.message = if named {
+                    format!(
+                        "{worker_name} refused the deploy ({}): {}\n\n{question}",
+                        refused.code, refused.message
+                    )
+                } else {
+                    format!(
+                        "CashPilotClub on {worker_name} was updated during this deploy and now names the container it would replace.\n\n{question}"
+                    )
+                };
+                return Ok(result);
+            }
+            if refused.code == ASK_REPLACE && !legacy_yes {
+                result.ask = ASK_REPLACE.to_owned();
+                result.message = format!("{replace_question} {}", update_hint(worker_name));
+                return Ok(result);
+            }
+            return Err(format!(
+                "{worker_name}: {} ({})",
+                refused.message, refused.code
+            ));
         }
-        Err(WorkerClientError::Refused { code, message, .. })
-            if code == ASK_STEP_UP && !req.confirmed && service.keeps_identity =>
-        {
+        Err(refused) if refused.code == ASK_STEP_UP && !req.confirmed && critical => {
             result.ask = ASK_STEP_UP.to_owned();
-            result.message = message;
-            Ok(result)
+            result.message = refused.message;
+            return Ok(result);
         }
-        Err(err) => Err(format!("{}: {err}", target.device.name)),
+        Err(err) => return Err(format!("{worker_name}: {err}")),
+    };
+
+    // :465-495: the deploy happened.
+    result.container_id = answer.container_id;
+    if !answer.kept_mounts.is_empty() {
+        result.notes = Some(
+            answer
+                .kept_mounts
+                .iter()
+                .map(|k| {
+                    format!(
+                        "{} stays on {}, where the running container keeps it, instead of {}",
+                        k.target, k.kept, k.requested
+                    )
+                })
+                .collect(),
+        );
     }
+    let _ = mark_fleet_copy(conn, target.device.id, slug, 1, "running");
+    // Go Manager.ClearRemovedMark (services/manager.go:1185-1191).
+    let clear_err = clear_removed(conn, slug).err();
+    if let Some(err) = &clear_err {
+        let _ = record_runtime_event(conn, slug, "remove_mark_error", err);
+    }
+    if save_worker_credentials(host, slug, &req.values).is_err() {
+        result.credential_warning =
+            "CashPilotClub could not save the credentials on this computer.".to_owned();
+    }
+    if let Some(err) = clear_err {
+        let warning = format!("Could not clear the removal mark for {svc_name}: {err}");
+        if result.credential_warning.is_empty() {
+            result.credential_warning = warning;
+        } else {
+            result.credential_warning = format!("{}\n\n{warning}", result.credential_warning);
+        }
+    }
+    Ok(result)
 }
 
-/// **F12**: `CommandWorkerCopy` — `stop`, `start`, `restart`, or `remove` copy `instance` on `worker_id`.
+/// **F12**: `CommandWorkerCopy` (Go `lead_workers.go:544-571`).
+///
+/// `service` is the catalog entry for `slug` when there is one (Go `a.catalog.Get(slug)`;
+/// a missing entry times out as stop_timeout 0, not fence-gated).
+///
+/// Seam: Go also runs `afterRemoteRemove` after `remove` of copy 1 (drops the slug from
+/// the worker's inventory, keeps it out until the next heartbeat, and marks the service
+/// removed when no copy is left). That needs the App's in-memory `fleetRemovedCopy`.
 #[allow(clippy::too_many_arguments)]
 pub async fn command_worker_copy(
     conn: &Connection,
@@ -1065,12 +958,16 @@ pub async fn command_worker_copy(
     slug: &str,
     command: &str,
     instance: i32,
+    service: Option<&LeadServiceMeta>,
     transport: &dyn WorkerCommandTransport,
     now: DateTime<Utc>,
     cancel: CancellationToken,
 ) -> Result<String, String> {
     if !matches!(command, CMD_STOP | CMD_START | CMD_RESTART | CMD_REMOVE) {
-        return Err(format!("unknown worker command \"{command}\""));
+        return Err(format!(
+            "unknown command {}: use stop, start, restart or remove",
+            go_quote(command)
+        ));
     }
     let target = resolve_worker(
         conn,
@@ -1082,6 +979,8 @@ pub async fn command_worker_copy(
         now,
     )?;
     let instance = instance.max(1);
+    let (stop, fence) = service.map_or((0, false), |s| (s.stop_timeout, s.fence_gated));
+    let timeout = command_timeout(command, stop, fence);
     transport
         .command(
             &target.device.endpoint,
@@ -1089,6 +988,7 @@ pub async fn command_worker_copy(
             slug,
             command,
             instance,
+            timeout,
             cancel,
         )
         .await
@@ -1097,21 +997,32 @@ pub async fn command_worker_copy(
     let new_status = match command {
         CMD_STOP => "exited",
         CMD_START | CMD_RESTART => "running",
-        CMD_REMOVE => "",
         _ => "",
     };
     let _ = mark_fleet_copy(conn, target.device.id, slug, instance, new_status);
-    Ok(format!(
-        "{command} sent for {slug} copy {instance} on {}",
-        target.device.name
-    ))
+    let what = match command {
+        CMD_STOP => "stopped",
+        CMD_START => "started",
+        CMD_RESTART => "restarted",
+        _ => "removed; its data is kept for a later deploy",
+    };
+    let copy = if instance == 1 {
+        slug.to_owned()
+    } else {
+        format!("Copy {instance} of {slug}")
+    };
+    Ok(format!("{copy} on {} {what}.", target.device.name))
 }
 
-/// Production HTTP client for lead→worker commands (matches Go `internal/workerapi/client.go`).
+// ---------------------------------------------------------------------------
+// HTTP client (Go internal/workerapi/client.go).
+
+/// Production HTTP client for lead→worker commands (Go `workerapi.Client`).
 ///
-/// Never follows redirects (so the worker's key is never sent to a redirect target),
-/// caps responses at 1 MiB, parses structured worker refusals, and masks env values >= 8
-/// chars in plain-text refusal messages.
+/// Never follows a redirect (the worker's key goes only to the address it reported),
+/// gives each call its own timeout (Go `DeployTimeout`/`CommandTimeout`, 30 s for a
+/// lookup), reads at most 1 MiB + 1 byte of any reply, and masks env values of 8 or
+/// more characters in the worker's text.
 pub struct HttpWorkerCommandTransport {
     client: reqwest::Client,
 }
@@ -1120,13 +1031,14 @@ impl HttpWorkerCommandTransport {
     pub fn new() -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30))
+            .no_proxy()
             .build()
             .map_err(|e| format!("failed to build worker HTTP client: {e}"))?;
         Ok(Self { client })
     }
 }
 
+/// Go `workerapi.ContainerRef`.
 fn is_valid_container_ref(s: &str) -> bool {
     s == NO_CONTAINER
         || (s.len() == 64
@@ -1134,6 +1046,7 @@ fn is_valid_container_ref(s: &str) -> bool {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
+/// Go `forwardableCodes` (`client.go:374-395`).
 fn is_forwardable_code(code: &str) -> bool {
     matches!(
         code,
@@ -1157,6 +1070,7 @@ fn is_forwardable_code(code: &str) -> bool {
     )
 }
 
+/// Go `clean` (`client.go:450-472`).
 fn clean_worker_text(text: &str, env: &BTreeMap<String, String>) -> String {
     let mut values: Vec<&str> = env
         .values()
@@ -1183,58 +1097,140 @@ fn clean_worker_text(text: &str, env: &BTreeMap<String, String>) -> String {
     }
 }
 
+/// Go `failureText` (`client.go:475-480`).
+fn failure_text(status: u16) -> String {
+    if status == 404 {
+        "The worker does not have this route; update CashPilotClub on the worker".to_owned()
+    } else {
+        format!("Worker request failed (HTTP {status}); the worker's log has the reason")
+    }
+}
+
+/// Go `refusal` (`client.go:409-445`).
 fn parse_worker_refusal(
     status: u16,
     body: &[u8],
     sent_env: &BTreeMap<String, String>,
-) -> (WorkerClientError, bool) {
+) -> WorkerClientError {
+    let unknown = matches!(status, 502 | 504 | 520 | 524);
     if let Ok(val) = serde_json::from_slice::<serde_json::Value>(body)
-        && let Some(detail) = val.get("detail")
+        && let Some(detail) = val.get("detail").filter(|d| !d.is_null())
     {
         if let Some(obj) = detail.as_object()
             && let Some(code) = obj.get("error").and_then(|v| v.as_str())
             && is_forwardable_code(code)
         {
-            let msg = obj
-                .get("message")
-                .and_then(|v| v.as_str())
-                .map(|s| clean_worker_text(s, sent_env))
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| format!("worker returned HTTP {status}"));
+            let mut message = clean_worker_text(
+                obj.get("message").and_then(|v| v.as_str()).unwrap_or(""),
+                sent_env,
+            );
+            if message.is_empty() {
+                message = failure_text(status);
+            }
             let current = obj
                 .get("current_container")
                 .and_then(|v| v.as_str())
                 .filter(|s| is_valid_container_ref(s))
                 .unwrap_or("")
                 .to_owned();
-            return (
-                WorkerClientError::Refused {
-                    code: code.to_owned(),
-                    message: msg,
-                    current_container: current,
-                },
-                false,
-            );
+            return WorkerClientError {
+                status,
+                code: code.to_owned(),
+                message,
+                unknown,
+                current_container: current,
+                missing_endpoint: false,
+            };
         }
         if matches!(status, 400 | 401 | 403 | 404 | 409 | 503)
             && let Some(text) = detail.as_str()
         {
             if text == "Not Found" {
-                return (
-                    WorkerClientError::Failed(format!("worker returned HTTP {status}")),
-                    status == 404,
-                );
+                return WorkerClientError {
+                    status,
+                    message: failure_text(status),
+                    missing_endpoint: status == 404,
+                    ..WorkerClientError::default()
+                };
             }
             let cleaned = clean_worker_text(text, sent_env);
             if !cleaned.is_empty() {
-                return (WorkerClientError::Failed(cleaned), false);
+                return WorkerClientError {
+                    status,
+                    message: cleaned,
+                    ..WorkerClientError::default()
+                };
             }
         }
     }
-    (
-        WorkerClientError::Failed(format!("worker returned HTTP {status}")),
-        false,
-    )
+    WorkerClientError {
+        status,
+        message: failure_text(status),
+        unknown,
+        ..WorkerClientError::default()
+    }
+}
+
+/// Go `unknownDeployReply` (`client.go:335-340`).
+fn unknown_deploy_reply(status: u16) -> WorkerClientError {
+    WorkerClientError {
+        status,
+        unknown: true,
+        message: "The worker deploy outcome is unknown. CashPilotClub did not get a complete success reply. Check the worker before trying again.".to_owned(),
+        ..WorkerClientError::default()
+    }
+}
+
+/// Go `%g` of a whole or fractional number of seconds.
+fn go_seconds(d: Duration) -> String {
+    let secs = d.as_secs_f64();
+    if secs.fract() == 0.0 {
+        format!("{secs:.0}")
+    } else {
+        format!("{secs}")
+    }
+}
+
+const UNREACHABLE: &str = "Could not reach the worker: it did not take the connection. Check that it runs and that this computer can reach its address.";
+const DROPPED: &str = "The connection to the worker dropped before it answered. It may still be working on it; check the worker.";
+
+/// Go `transportError` (`client.go:352-367`).
+fn transport_error(err: &reqwest::Error, timeout: Duration) -> WorkerClientError {
+    if err.is_timeout() {
+        if err.is_connect() {
+            return WorkerClientError {
+                status: 503,
+                message: UNREACHABLE.to_owned(),
+                ..WorkerClientError::default()
+            };
+        }
+        return timeout_error(timeout);
+    }
+    if err.is_connect() {
+        return WorkerClientError {
+            status: 503,
+            message: UNREACHABLE.to_owned(),
+            ..WorkerClientError::default()
+        };
+    }
+    WorkerClientError {
+        status: 504,
+        unknown: true,
+        message: DROPPED.to_owned(),
+        ..WorkerClientError::default()
+    }
+}
+
+fn timeout_error(timeout: Duration) -> WorkerClientError {
+    WorkerClientError {
+        status: 504,
+        unknown: true,
+        message: format!(
+            "The worker did not answer within {} s. It may still be working on it; check the worker.",
+            go_seconds(timeout)
+        ),
+        ..WorkerClientError::default()
+    }
 }
 
 fn encode_path_segment(seg: &str) -> String {
@@ -1250,6 +1246,110 @@ fn encode_path_segment(seg: &str) -> String {
     out
 }
 
+/// Read at most `limit + 1` bytes of a reply body (Go `io.LimitReader(body, max+1)`),
+/// stopping as soon as the cap is passed so a hostile peer cannot make us buffer more.
+async fn read_capped(
+    resp: &mut reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, reqwest::Error> {
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        let room = (limit + 1).saturating_sub(out.len());
+        out.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if out.len() > limit {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+struct Call<'a> {
+    method: reqwest::Method,
+    base_url: &'a str,
+    auth_key: &'a str,
+    path: String,
+    body: Option<Vec<u8>>,
+    sent_env: Option<&'a BTreeMap<String, String>>,
+    timeout: Duration,
+    is_deploy: bool,
+}
+
+impl HttpWorkerCommandTransport {
+    /// Go `Client.do` (`client.go:264-333`): the reply body of a 2xx answer.
+    async fn call(
+        &self,
+        call: Call<'_>,
+        cancel: CancellationToken,
+    ) -> Result<Vec<u8>, WorkerClientError> {
+        let base = valid_worker_base_url(call.base_url).map_err(WorkerClientError::failed)?;
+        let timeout = if call.timeout.is_zero() {
+            DEFAULT_CALL_TIMEOUT
+        } else {
+            call.timeout
+        };
+        let mut req = self
+            .client
+            .request(call.method, format!("{base}{}", call.path))
+            .timeout(timeout);
+        if let Some(body) = call.body {
+            req = req.header("Content-Type", "application/json").body(body);
+        }
+        if !call.auth_key.is_empty() {
+            req = req.header("Authorization", format!("Bearer {}", call.auth_key));
+        }
+        let deploy_unknown = |mut e: WorkerClientError| {
+            if call.is_deploy && e.unknown {
+                e.message = format!("The worker deploy outcome is unknown. {}", e.message);
+            }
+            e
+        };
+        let exchange = async {
+            let mut resp = req
+                .send()
+                .await
+                .map_err(|e| deploy_unknown(transport_error(&e, timeout)))?;
+            let status = resp.status().as_u16();
+            let raw = read_capped(&mut resp, MAX_REPLY_BYTES).await;
+            Ok::<_, WorkerClientError>((status, raw))
+        };
+        let (status, raw) = tokio::select! {
+            _ = cancel.cancelled() => {
+                return Err(deploy_unknown(WorkerClientError {
+                    status: 504,
+                    unknown: true,
+                    message: DROPPED.to_owned(),
+                    ..WorkerClientError::default()
+                }));
+            }
+            res = exchange => res?,
+        };
+        if call.is_deploy && raw.as_ref().is_ok_and(|r| r.len() > MAX_REPLY_BYTES) {
+            return Err(unknown_deploy_reply(status));
+        }
+        let raw = match raw {
+            Ok(r) => r,
+            Err(_) if call.is_deploy => return Err(unknown_deploy_reply(status)),
+            // Go ignores a read error outside a deploy: what arrived is parsed.
+            Err(_) => Vec::new(),
+        };
+        if status >= 400 {
+            let empty = BTreeMap::new();
+            let failure = parse_worker_refusal(status, &raw, call.sent_env.unwrap_or(&empty));
+            if call.is_deploy && failure.unknown {
+                return Err(unknown_deploy_reply(status));
+            }
+            return Err(failure);
+        }
+        if call.is_deploy && !(200..300).contains(&status) {
+            return Err(unknown_deploy_reply(status));
+        }
+        Ok(raw)
+    }
+}
+
+const NOT_READABLE: &str =
+    "The worker answered, but not in a form this app reads; update the worker";
+
 impl WorkerCommandTransport for HttpWorkerCommandTransport {
     fn deploy_state<'a>(
         &'a self,
@@ -1259,42 +1359,38 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemoteDeployState, WorkerClientError>> {
         Box::pin(async move {
-            let base = valid_worker_base_url(base_url).map_err(WorkerClientError::Failed)?;
-            let url = format!(
-                "{base}/api/containers/{}/deploy-checked",
-                encode_path_segment(slug)
-            );
-            let mut req = self.client.get(&url);
-            if !auth_key.is_empty() {
-                req = req.header("Authorization", format!("Bearer {auth_key}"));
-            }
-            let resp = tokio::select! {
-                _ = cancel.cancelled() => return Err(WorkerClientError::Failed("cancelled".to_owned())),
-                res = req.send() => res.map_err(|e| WorkerClientError::Failed(format!("could not reach worker: {e}")))?,
-            };
-            let status = resp.status().as_u16();
-            let raw = resp
-                .bytes()
+            let raw = match self
+                .call(
+                    Call {
+                        method: reqwest::Method::GET,
+                        base_url,
+                        auth_key,
+                        path: format!(
+                            "/api/containers/{}/deploy-checked",
+                            encode_path_segment(slug)
+                        ),
+                        body: None,
+                        sent_env: None,
+                        timeout: Duration::ZERO,
+                        is_deploy: false,
+                    },
+                    cancel,
+                )
                 .await
-                .map_err(|e| WorkerClientError::Failed(format!("worker read failed: {e}")))?;
-            if raw.len() > MAX_REPLY_BYTES {
-                return Err(WorkerClientError::Failed(
-                    "worker reply too large".to_owned(),
+            {
+                Ok(raw) => raw,
+                Err(e) if e.missing_endpoint => return Ok(RemoteDeployState::default()),
+                Err(e) => return Err(e),
+            };
+            if raw.iter().all(u8::is_ascii_whitespace) {
+                return Err(WorkerClientError::failed(
+                    "the worker did not answer the container lookup",
                 ));
             }
-            if status >= 400 {
-                let (err, missing_endpoint) = parse_worker_refusal(status, &raw, &BTreeMap::new());
-                if missing_endpoint {
-                    return Ok(RemoteDeployState::default());
-                }
-                return Err(err);
-            }
             let obj: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&raw)
-                .map_err(|_| {
-                    WorkerClientError::Failed("worker returned invalid deploy state".to_owned())
-                })?;
+                .map_err(|_| WorkerClientError::failed(NOT_READABLE))?;
             let exists = obj.get("exists").and_then(|v| v.as_bool()).ok_or_else(|| {
-                WorkerClientError::Failed("worker deploy state missing exists".to_owned())
+                WorkerClientError::failed("the worker did not answer the container lookup")
             })?;
             let mut state = RemoteDeployState {
                 checked: true,
@@ -1306,8 +1402,8 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
                     .as_str()
                     .filter(|s| is_valid_container_ref(s) && (*s != NO_CONTAINER) == exists)
                     .ok_or_else(|| {
-                        WorkerClientError::Failed(
-                            "worker returned invalid expected_container".to_owned(),
+                        WorkerClientError::failed(
+                            "the worker answered the container lookup with an ID this app cannot use; update the worker",
                         )
                     })?;
                 state.container = id.to_owned();
@@ -1324,33 +1420,31 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<bool, WorkerClientError>> {
         Box::pin(async move {
-            let base = valid_worker_base_url(base_url).map_err(WorkerClientError::Failed)?;
-            let url = format!("{base}/api/containers");
-            let mut req = self.client.get(&url);
-            if !auth_key.is_empty() {
-                req = req.header("Authorization", format!("Bearer {auth_key}"));
-            }
-            let resp = tokio::select! {
-                _ = cancel.cancelled() => return Err(WorkerClientError::Failed("cancelled".to_owned())),
-                res = req.send() => res.map_err(|e| WorkerClientError::Failed(format!("could not reach worker: {e}")))?,
-            };
-            let status = resp.status().as_u16();
-            let raw = resp
-                .bytes()
-                .await
-                .map_err(|e| WorkerClientError::Failed(format!("worker read failed: {e}")))?;
-            if status >= 400 {
-                let (err, _) = parse_worker_refusal(status, &raw, &BTreeMap::new());
-                return Err(err);
+            let raw = self
+                .call(
+                    Call {
+                        method: reqwest::Method::GET,
+                        base_url,
+                        auth_key,
+                        path: "/api/containers".to_owned(),
+                        body: None,
+                        sent_env: None,
+                        timeout: Duration::ZERO,
+                        is_deploy: false,
+                    },
+                    cancel,
+                )
+                .await?;
+            if raw.iter().all(u8::is_ascii_whitespace) {
+                return Ok(false);
             }
             #[derive(Deserialize)]
             struct Row {
                 #[serde(default)]
                 name: String,
             }
-            let rows: Vec<Row> = serde_json::from_slice(&raw).map_err(|_| {
-                WorkerClientError::Failed("invalid worker container list".to_owned())
-            })?;
+            let rows: Vec<Row> = serde_json::from_slice(&raw)
+                .map_err(|_| WorkerClientError::failed(NOT_READABLE))?;
             let want = format!("cashpilot-{slug}");
             Ok(rows.iter().any(|r| r.name == want))
         })
@@ -1363,48 +1457,32 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
         slug: &'a str,
         spec: &'a RemoteDeploySpec,
         checked: bool,
+        timeout: Duration,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemoteDeployAnswer, WorkerClientError>> {
         Box::pin(async move {
-            let base = valid_worker_base_url(base_url).map_err(WorkerClientError::Failed)?;
             let suffix = if checked {
                 "/deploy-checked"
             } else {
                 "/deploy"
             };
-            let url = format!(
-                "{base}/api/containers/{}{suffix}",
-                encode_path_segment(slug)
-            );
-            let mut req = self.client.post(&url).json(spec);
-            if !auth_key.is_empty() {
-                req = req.header("Authorization", format!("Bearer {auth_key}"));
-            }
-            let resp = tokio::select! {
-                _ = cancel.cancelled() => return Err(WorkerClientError::Failed("cancelled".to_owned())),
-                res = req.send() => res.map_err(|e| WorkerClientError::Failed(format!("could not reach worker: {e}")))?,
-            };
-            let status = resp.status().as_u16();
-            let raw = resp
-                .bytes()
-                .await
-                .map_err(|e| WorkerClientError::Failed(format!("worker read failed: {e}")))?;
-            if raw.len() > MAX_REPLY_BYTES {
-                return Err(WorkerClientError::Failed(
-                    "worker reply too large".to_owned(),
-                ));
-            }
-            if status >= 400 {
-                let (err, _) = parse_worker_refusal(status, &raw, &spec.env);
-                return Err(err);
-            }
-            #[derive(Deserialize)]
-            struct KeptMountWire {
-                #[serde(default)]
-                target: String,
-                #[serde(default)]
-                kept: String,
-            }
+            let body = serde_json::to_vec(spec)
+                .map_err(|e| WorkerClientError::failed(format!("encode deploy spec: {e}")))?;
+            let raw = self
+                .call(
+                    Call {
+                        method: reqwest::Method::POST,
+                        base_url,
+                        auth_key,
+                        path: format!("/api/containers/{}{suffix}", encode_path_segment(slug)),
+                        body: Some(body),
+                        sent_env: Some(&spec.env),
+                        timeout,
+                        is_deploy: true,
+                    },
+                    cancel,
+                )
+                .await?;
             #[derive(Deserialize)]
             struct DeployWire {
                 #[serde(default)]
@@ -1412,28 +1490,16 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
                 #[serde(default)]
                 container_id: String,
                 #[serde(default)]
-                kept_mounts: Vec<KeptMountWire>,
+                kept_mounts: Option<Vec<KeptMount>>,
             }
-            let parsed: DeployWire = serde_json::from_slice(&raw).map_err(|_| {
-                WorkerClientError::Failed(
-                    "The worker deploy outcome is unknown. Check the worker before trying again."
-                        .to_owned(),
-                )
-            })?;
+            let parsed: DeployWire =
+                serde_json::from_slice(&raw).map_err(|_| unknown_deploy_reply(200))?;
             if parsed.status != "deployed" || parsed.container_id.trim().is_empty() {
-                return Err(WorkerClientError::Failed(
-                    "The worker deploy outcome is unknown. Check the worker before trying again."
-                        .to_owned(),
-                ));
+                return Err(unknown_deploy_reply(200));
             }
-            let kept = parsed
-                .kept_mounts
-                .into_iter()
-                .map(|m| format!("{} kept at {}", m.target, m.kept))
-                .collect();
             Ok(RemoteDeployAnswer {
                 container_id: parsed.container_id,
-                kept_mounts: kept,
+                kept_mounts: parsed.kept_mounts.unwrap_or_default(),
             })
         })
     }
@@ -1445,51 +1511,50 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
         slug: &'a str,
         command: &'a str,
         instance: i32,
+        timeout: Duration,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), WorkerClientError>> {
         Box::pin(async move {
-            let base = valid_worker_base_url(base_url).map_err(WorkerClientError::Failed)?;
             let escaped = encode_path_segment(slug);
-            let mut req = match command {
-                CMD_STOP | CMD_START | CMD_RESTART => {
-                    let url = if instance > 1 {
-                        format!("{base}/api/containers/{escaped}/{command}?instance={instance}")
+            let (method, path) = match command {
+                CMD_STOP | CMD_START | CMD_RESTART => (
+                    reqwest::Method::POST,
+                    if instance > 1 {
+                        format!("/api/containers/{escaped}/{command}?instance={instance}")
                     } else {
-                        format!("{base}/api/containers/{escaped}/{command}")
-                    };
-                    self.client.post(&url)
-                }
-                CMD_REMOVE => {
-                    let url = if instance > 1 {
-                        format!("{base}/api/containers/{escaped}/instances/{instance}")
+                        format!("/api/containers/{escaped}/{command}")
+                    },
+                ),
+                CMD_REMOVE => (
+                    reqwest::Method::DELETE,
+                    if instance > 1 {
+                        format!("/api/containers/{escaped}/instances/{instance}")
                     } else {
-                        format!("{base}/api/containers/{escaped}")
-                    };
-                    self.client.delete(&url)
-                }
+                        format!("/api/containers/{escaped}")
+                    },
+                ),
                 other => {
-                    return Err(WorkerClientError::Failed(format!(
-                        "unknown command \"{other}\""
+                    return Err(WorkerClientError::failed(format!(
+                        "unknown command {}: use stop, start, restart or remove",
+                        go_quote(other)
                     )));
                 }
             };
-            if !auth_key.is_empty() {
-                req = req.header("Authorization", format!("Bearer {auth_key}"));
-            }
-            let resp = tokio::select! {
-                _ = cancel.cancelled() => return Err(WorkerClientError::Failed("cancelled".to_owned())),
-                res = req.send() => res.map_err(|e| WorkerClientError::Failed(format!("could not reach worker: {e}")))?,
-            };
-            let status = resp.status().as_u16();
-            let raw = resp
-                .bytes()
-                .await
-                .map_err(|e| WorkerClientError::Failed(format!("worker read failed: {e}")))?;
-            if status >= 400 {
-                let (err, _) = parse_worker_refusal(status, &raw, &BTreeMap::new());
-                return Err(err);
-            }
-            Ok(())
+            self.call(
+                Call {
+                    method,
+                    base_url,
+                    auth_key,
+                    path,
+                    body: None,
+                    sent_env: None,
+                    timeout,
+                    is_deploy: false,
+                },
+                cancel,
+            )
+            .await
+            .map(|_| ())
         })
     }
 }

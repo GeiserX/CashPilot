@@ -19,8 +19,8 @@ use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
 };
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
-    Secret, write_secret,
+    ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
+    FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE, Secret, write_secret,
 };
 use std::fmt;
 use std::fs::{self, OpenOptions};
@@ -331,11 +331,21 @@ impl<'a> PairingStore<'a> {
                 self.rollback_config_marker(prev_marker);
                 return Err(err);
             }
-            if !current.revision.is_empty() {
-                self.clear_credential(&current);
-            }
+            // Go `pairing.go:114-127`: the previous slot is cleared every time (an empty
+            // pairing's slot too), then the pre-revision credentials are retired.
+            self.clear_credential(&current);
             if next.server_url.is_empty() && cred.enrolment.is_empty() {
                 self.clear_credential(&next);
+            }
+            for account in [ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER] {
+                let _ = self.keychain.delete(KEYRING_SERVICE, account);
+            }
+            for name in [
+                ".upstream_worker_key",
+                ".upstream_worker_key.generation",
+                ".upstream_enrolment_key",
+            ] {
+                let _ = fs::remove_file(self.app_dir.join(name));
             }
             if previous_revision.is_empty() {
                 let _ = fs::remove_file(self.app_dir.join(FIREWALL_PROMPT_FILE));
@@ -478,4 +488,19 @@ fn random_revision() -> Result<String, PairingStoreError> {
     getrandom::fill(&mut bytes)
         .map_err(|e| PairingStoreError::Io(format!("generate pairing revision: {e}")))?;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// Go `PublishPairing("", "", true, config.PairingCredential{})` for the firewall
+/// removal revision (`worker_api_firewall.go:267`, `:328`).
+impl cashpilot_desktop_firewall::RemovalPublisher for PairingStore<'_> {
+    fn publish_removal(&self) -> Result<(), String> {
+        let empty = PairingCredential {
+            revision: String::new(),
+            worker: String::new(),
+            enrolment: String::new(),
+        };
+        self.publish_pairing("", "", true, empty)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
 }

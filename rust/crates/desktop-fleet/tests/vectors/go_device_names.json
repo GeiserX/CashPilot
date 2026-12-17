@@ -1,0 +1,98 @@
+[
+  {
+    "Prefix": "cashpilot",
+    "ClientID": "",
+    "WorkerID": 42,
+    "Name": "cashpilot-ad94013c"
+  },
+  {
+    "Prefix": "cashpilot",
+    "ClientID": "client-abc",
+    "WorkerID": 42,
+    "Name": "cashpilot-77cd8c68"
+  },
+  {
+    "Prefix": "a--b",
+    "ClientID": "",
+    "WorkerID": 42,
+    "Name": "a--b-ad94013c"
+  },
+  {
+    "Prefix": "a--b",
+    "ClientID": "client-abc",
+    "WorkerID": 42,
+    "Name": "a--b-77cd8c68"
+  },
+  {
+    "Prefix": "My Box!!",
+    "ClientID": "",
+    "WorkerID": 42,
+    "Name": "my-box-ad94013c"
+  },
+  {
+    "Prefix": "My Box!!",
+    "ClientID": "client-abc",
+    "WorkerID": 42,
+    "Name": "my-box-77cd8c68"
+  },
+  {
+    "Prefix": "",
+    "ClientID": "",
+    "WorkerID": 42,
+    "Name": "cashpilot-ad94013c"
+  },
+  {
+    "Prefix": "",
+    "ClientID": "client-abc",
+    "WorkerID": 42,
+    "Name": "cashpilot-77cd8c68"
+  },
+  {
+    "Prefix": "---",
+    "ClientID": "",
+    "WorkerID": 42,
+    "Name": "cashpilot-ad94013c"
+  },
+  {
+    "Prefix": "---",
+    "ClientID": "client-abc",
+    "WorkerID": 42,
+    "Name": "cashpilot-77cd8c68"
+  },
+  {
+    "Prefix": "ÜberHost_01",
+    "ClientID": "",
+    "WorkerID": 42,
+    "Name": "berhost-01-ad94013c"
+  },
+  {
+    "Prefix": "ÜberHost_01",
+    "ClientID": "client-abc",
+    "WorkerID": 42,
+    "Name": "berhost-01-77cd8c68"
+  },
+  {
+    "Prefix": "x123456789012345678901234567890-yz",
+    "ClientID": "",
+    "WorkerID": 42,
+    "Name": "x123456789012345678901234567890-ad94013c"
+  },
+  {
+    "Prefix": "x123456789012345678901234567890-yz",
+    "ClientID": "client-abc",
+    "WorkerID": 42,
+    "Name": "x123456789012345678901234567890-77cd8c68"
+  },
+  {
+    "Prefix": "abcdefghijklmnopqrstuvwxyz0123456789",
+    "ClientID": "",
+    "WorkerID": 42,
+    "Name": "abcdefghijklmnopqrstuvwxyz012345-ad94013c"
+  },
+  {
+    "Prefix": "abcdefghijklmnopqrstuvwxyz0123456789",
+    "ClientID": "client-abc",
+    "WorkerID": 42,
+    "Name": "abcdefghijklmnopqrstuvwxyz012345-77cd8c68"
+  }
+]

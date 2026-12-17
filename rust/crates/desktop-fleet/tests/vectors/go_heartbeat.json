@@ -1,0 +1,86 @@
+{
+  "full": {
+    "name": "my-mac",
+    "url": "http://192.168.1.5:8086",
+    "client_id": "cid-1",
+    "containers": [
+      {
+        "slug": "honeygain",
+        "status": "running",
+        "container_id": "aaaaaaaaaaaa",
+        "instance": 1,
+        "cpu_percent": 1.5,
+        "memory_mb": null,
+        "net_rx_bytes": 4200,
+        "net_tx_bytes": null
+      },
+      {
+        "slug": "earnapp",
+        "instance": 2,
+        "cpu_percent": null,
+        "memory_mb": null,
+        "net_rx_bytes": null,
+        "net_tx_bytes": null
+      }
+    ],
+    "apps": [],
+    "system_info": {
+      "os": "windows",
+      "arch": "amd64",
+      "hostname": "my-mac",
+      "device_type": "desktop",
+      "version": "2.4.0",
+      "egress_ip": "1.1.1.1",
+      "proxied": [
+        {
+          "slug": "repocket",
+          "name": "Repocket",
+          "status": "running",
+          "container_id": "",
+          "tunnel_status": "",
+          "tunnel_container_id": "",
+          "tunnel_started_at": "",
+          "net_rx_bytes": null,
+          "net_tx_bytes": 4200,
+          "exit_ip": "2.2.2.2"
+        }
+      ],
+      "containers_listed": true,
+      "gpu_grants": {
+        "salad": {
+          "vendor": "nvidia",
+          "count": 1,
+          "rocm": false
+        }
+      },
+      "earner_secrets": "env",
+      "features": [
+        "miner_read"
+      ],
+      "miners": {
+        "read_at": "2026-12-17T10:00:00+00:00",
+        "errors": [],
+        "devices": []
+      }
+    }
+  },
+  "host": {
+    "GOOS": "darwin",
+    "GOARCH": "arm64"
+  },
+  "minimal": {
+    "name": "my-mac",
+    "url": "",
+    "client_id": "cid-1",
+    "containers": [],
+    "apps": [],
+    "system_info": {
+      "os": "darwin",
+      "arch": "arm64",
+      "hostname": "my-mac",
+      "device_type": "desktop",
+      "proxied": null,
+      "gpu_grants": null
+    }
+  }
+}

@@ -360,10 +360,10 @@ impl MinerProbe for SlowMinerProbe {
                 devices: targets
                     .iter()
                     .map(|t| MinerDevice {
-                        url: t.url.clone(),
+                        target: t.url.clone(),
                         protocol: t.protocol.clone(),
-                        model: "Bitaxe".to_owned(),
-                        online: true,
+                        model: Some("Bitaxe".to_owned()),
+                        ok: true,
                         hashrate_ghs: Some(500.0),
                         ..MinerDevice::default()
                     })
@@ -587,9 +587,9 @@ async fn m7_heartbeat_payload_carries_live_containers_and_go_fields() {
             miners: Some(MinerSnapshot {
                 read_at: Some("2026-12-16T12:00:00Z".to_owned()),
                 devices: vec![MinerDevice {
-                    url: "axeos://192.168.1.50".to_owned(),
+                    target: "axeos://192.168.1.50".to_owned(),
                     protocol: "axeos".to_owned(),
-                    online: true,
+                    ok: true,
                     ..MinerDevice::default()
                 }],
                 errors: Vec::new(),
@@ -655,4 +655,86 @@ async fn m8_network_miner_probe_enforces_resolved_dns_ssrf_guard() {
         probe_lan.resolve_checked("bitaxe.local", 80).await.unwrap(),
         vec!["192.168.1.50".parse::<std::net::IpAddr>().unwrap()]
     );
+}
+
+/// M-F, m-f: the firewall's removal revision goes through `PairingStore`, Go's one
+/// publication path (`worker_api_firewall.go:267,328` -> `PublishPairing("", "", true, {})`,
+/// `internal/config/pairing.go:72-133`). A failed pairing write puts back only
+/// `pairingRevision`, `upstreamUrl` and `mode`; a publication clears the empty pairing's
+/// slot, the unused slot and the pre-revision credentials.
+#[tokio::test]
+async fn mf_firewall_removal_publish_goes_through_pairing_store() {
+    use cashpilot_desktop_app::{Firewall, Keychain};
+    use cashpilot_desktop_firewall::{ServerCommandsFirewall, server_commands_rule_spec};
+    use cashpilot_desktop_runtime::keychain::{
+        ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
+        KEYRING_SERVICE, Secret,
+    };
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join(CONFIG_FILE),
+        br#"{"mode":"lead","hostnamePrefix":"keep-me","pairingRevision":"old-marker","upstreamUrl":""}"#,
+    )
+    .unwrap();
+    let kc = FakeKeychain::new(true);
+    for account in [
+        ACCOUNT_PAIRING,
+        ACCOUNT_PAIRING_ALT,
+        ACCOUNT_LEGACY_ENROL,
+        ACCOUNT_LEGACY_WORKER,
+    ] {
+        kc.set(KEYRING_SERVICE, account, &Secret::new("stale".to_owned()))
+            .unwrap();
+    }
+    fs::write(dir.path().join(".upstream_worker_key"), "stale").unwrap();
+    let store = PairingStore::new(dir.path(), &kc);
+    let fake = FakeFirewall::new(true);
+    let cancel = CancellationToken::new();
+    fake.ensure_rule(
+        &server_commands_rule_spec("C:\\cp.exe"),
+        None,
+        cancel.clone(),
+    )
+    .await
+    .unwrap();
+    let fw = ServerCommandsFirewall::new(dir.path(), &fake, "C:\\cp.exe").with_publisher(&store);
+
+    // A failed pairing.json write: the three marker fields are as they were.
+    store.set_fail_pairing_writes(Some("disk full".to_owned()));
+    assert!(fw.recover_at_start(true, cancel.clone()).await.is_err());
+    let cfg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap()).unwrap();
+    assert_eq!(cfg["pairingRevision"], "old-marker");
+    assert_eq!(cfg["mode"], "lead");
+    // Go `AppConfig.UpstreamURL` is `omitempty` (`config.go:91`): empty stays absent.
+    assert!(cfg.get("upstreamUrl").is_none());
+    assert_eq!(cfg["hostnamePrefix"], "keep-me");
+    assert!(store.read_pairing().unwrap().is_none());
+
+    // The publication itself.
+    store.set_fail_pairing_writes(None);
+    fw.recover_at_start(true, cancel).await.unwrap();
+    let p = store.read_pairing().unwrap().unwrap();
+    assert!(
+        p.alternate,
+        "Go: Alternate = !current.Alternate, and there was none"
+    );
+    assert!(p.remove_firewall);
+    assert!(p.server_url.is_empty());
+    let cfg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap()).unwrap();
+    assert_eq!(cfg["pairingRevision"], p.revision.as_str());
+    assert_eq!(cfg["hostnamePrefix"], "keep-me");
+    for account in [
+        ACCOUNT_PAIRING,
+        ACCOUNT_PAIRING_ALT,
+        ACCOUNT_LEGACY_ENROL,
+        ACCOUNT_LEGACY_WORKER,
+    ] {
+        assert!(
+            kc.get(KEYRING_SERVICE, account).is_err(),
+            "{account} must be cleared"
+        );
+    }
+    assert!(!dir.path().join(".upstream_worker_key").exists());
 }
