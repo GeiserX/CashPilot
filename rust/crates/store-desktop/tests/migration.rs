@@ -772,3 +772,70 @@ fn r10d_migrated_check_accepts_only_plain_appended_columns() {
     assert!(Store::validate_accounts_readonly(&db).is_ok());
     assert!(Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err());
 }
+
+/// The migrated-install check needs every column the migration added (a missing
+/// `securevm_sweeps.late` is not that install's file), reads the appended SQL
+/// structurally (a quoted `'CHECK'` default or a quoted `"unique"` name is not a
+/// constraint), and accepts a column SQLite placed before the table constraints while
+/// refusing a changed primary key.
+#[test]
+fn r11_migrated_check_needs_every_column_and_reads_sql_structurally() {
+    let check = |mutation: &str| -> (bool, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Store::open_with_accounts(dir.path()).unwrap());
+        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+        db.execute_batch(mutation).unwrap();
+        (
+            Store::validate_accounts_readonly(&db).is_ok(),
+            Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok(),
+        )
+    };
+
+    assert_eq!(
+        check("ALTER TABLE securevm_sweeps DROP COLUMN late;"),
+        (true, false),
+        "a migrated install lacking a column the migration adds is refused"
+    );
+    for (label, mutation) in [
+        (
+            "quoted CHECK default",
+            "ALTER TABLE credentials ADD COLUMN future_note TEXT DEFAULT 'CHECK';",
+        ),
+        (
+            "quoted AS default",
+            "ALTER TABLE credentials ADD COLUMN future_kind TEXT NOT NULL DEFAULT 'AS';",
+        ),
+        (
+            "quoted identifier",
+            r#"ALTER TABLE credentials ADD COLUMN "unique" TEXT;"#,
+        ),
+        (
+            "column before the table PRIMARY KEY",
+            "ALTER TABLE obligation_anchors ADD COLUMN future_note TEXT;",
+        ),
+        (
+            "two columns before the table PRIMARY KEY",
+            "ALTER TABLE obligation_anchors ADD COLUMN a TEXT; ALTER TABLE obligation_anchors ADD COLUMN b INTEGER NOT NULL DEFAULT 0;",
+        ),
+    ] {
+        assert_eq!(check(mutation), (false, true), "{label} must be accepted");
+    }
+    for (label, mutation) in [
+        (
+            "real CHECK after a quoted default",
+            "ALTER TABLE credentials ADD COLUMN c INTEGER DEFAULT 'x' CHECK (c > 0);",
+        ),
+        (
+            "changed primary key with an extra column",
+            "DROP TABLE obligation_anchors;
+             CREATE TABLE obligation_anchors (
+                 slug TEXT NOT NULL, rule TEXT NOT NULL, account_id TEXT NOT NULL,
+                 anchor_at TEXT, anchor_censored INTEGER NOT NULL DEFAULT 0,
+                 updated_at TEXT NOT NULL DEFAULT (datetime('now')), future_note TEXT,
+                 PRIMARY KEY (slug, rule)
+             );",
+        ),
+    ] {
+        assert!(!check(mutation).1, "{label} must be refused");
+    }
+}
