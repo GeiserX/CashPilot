@@ -367,7 +367,8 @@ impl UpstreamTransport for HttpUpstreamTransport {
             };
             let body = String::from_utf8_lossy(&raw).into_owned();
 
-            if !(200..300).contains(&status) {
+            // Go accepts only 200 OK (upstream.go:392); any other status is an error.
+            if status != 200 {
                 return Err(TransportError::Status {
                     code: status,
                     body,
