@@ -6826,3 +6826,38 @@ fn r9_undecodable_data_dir_override_is_refused() {
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
 }
+
+/// process_probe.rs:508: a process that answers SIGTERM by executing another image
+/// keeps its pid and start time. That is the same instance still running, not an
+/// exit, so the verified stop keeps waiting and reports the timeout.
+#[cfg(target_os = "macos")]
+#[test]
+fn r9_exec_after_sigterm_is_not_an_exit() {
+    use cashpilot_desktop_runtime::process_probe::{
+        LiveProcessProbe, probe_pid, stop_verified_pid,
+    };
+    let mut child = std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            "trap 'exec /bin/sleep 30' TERM; while :; do /bin/sleep 0.05; done",
+        ])
+        .spawn()
+        .unwrap();
+    let pid = child.id() as i32;
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let LiveProcessProbe::Alive(id) = probe_pid(pid) else {
+        let _ = child.kill();
+        panic!("probe failed");
+    };
+    let res = stop_verified_pid(
+        pid,
+        &id.exe_path,
+        id.create_time_ms,
+        std::time::Duration::from_millis(1500),
+    );
+    let still_alive = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(still_alive, "the child execs and keeps running");
+    assert!(res.is_err(), "an exec is not an exit: {res:?}");
+}
