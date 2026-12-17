@@ -2359,6 +2359,9 @@ fn publish_pairing_locked_with(
     // change account-wide keychain entries; another data folder must not change them
     // in between. The caller holds this folder's config lock (lock order).
     let account_lock = lock_account_keychain(keychain_lock)?;
+    // A shared entry this publication wrote, with what it replaced, until the config
+    // marker commits it. A known failure before the marker puts the old entry back.
+    let mut staged: Option<StagedSlot> = None;
     if !server_url.is_empty() || !key.is_empty() {
         let (account, fallback) = pairing_slot(alternate);
         let own_revs = [expected_revision, cfg.pairing_revision.as_str()];
@@ -2368,7 +2371,14 @@ fn publish_pairing_locked_with(
         let target: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend = match slot_ownership(
             backend, alternate, &owner, &own_revs,
         ) {
-            SlotOwnership::Absent | SlotOwnership::Ours => backend,
+            SlotOwnership::Absent | SlotOwnership::Ours => {
+                staged = Some(StagedSlot {
+                    account,
+                    previous: backend.get(KEYRING_SERVICE, account).ok(),
+                    written: String::new(),
+                });
+                backend
+            }
             SlotOwnership::BackendUnavailable => &FallbackOnly,
             SlotOwnership::NotProvenOurs => {
                 return Err(format!(
@@ -2397,7 +2407,16 @@ fn publish_pairing_locked_with(
         if cred_json.len() > PAIRING_CREDENTIAL_LIMIT {
             return Err("the pairing key is too long to store".to_owned());
         }
-        write_secret(target, app_dir, account, fallback, &Secret::new(cred_json))?;
+        if let Some(slot) = staged.as_mut() {
+            slot.written = cred_json.clone();
+        }
+        if let Err(err) = write_secret(target, app_dir, account, fallback, &Secret::new(cred_json))
+        {
+            if let Some(slot) = staged.take() {
+                slot.roll_back(backend);
+            }
+            return Err(err);
+        }
     }
 
     let prev_remove_firewall = current_pairing
@@ -2433,7 +2452,12 @@ fn publish_pairing_locked_with(
         cfg.fleet_server_enabled = false;
     }
 
-    write_config_atomic(app_dir, cfg)?;
+    if let Err(err) = write_config_atomic(app_dir, cfg) {
+        if let Some(slot) = staged.take() {
+            slot.roll_back(backend);
+        }
+        return Err(err);
+    }
 
     if let Err(err) = write_pairing(&pairing_path, &pairing_bytes) {
         cfg.upstream_url = prev_upstream_url;
@@ -2464,6 +2488,31 @@ fn publish_pairing_locked_with(
     );
 
     Ok(next_rev)
+}
+
+/// A shared pairing entry written by a publication that has not committed yet.
+struct StagedSlot {
+    account: &'static str,
+    previous: Option<Secret>,
+    written: String,
+}
+
+impl StagedSlot {
+    /// Put back what the entry held before, if it still holds this publication's
+    /// value. The caller holds the account lock, so no other folder wrote in between.
+    fn roll_back(self, backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend) {
+        let ours = matches!(
+            backend.get(KEYRING_SERVICE, self.account),
+            Ok(current) if current.expose() == self.written
+        );
+        if !ours {
+            return;
+        }
+        let _ = match self.previous {
+            Some(previous) => backend.set(KEYRING_SERVICE, self.account, &previous),
+            None => backend.delete(KEYRING_SERVICE, self.account),
+        };
+    }
 }
 
 /// Whether `alternate`'s slot holds a credential for `revision`, in the shared
@@ -4607,5 +4656,37 @@ mod tests {
                 .worker,
             "wk-a"
         );
+    }
+
+    /// A publication whose config marker cannot be written leaves the shared entry as
+    /// it found it, so another fresh folder can still use the slot.
+    #[test]
+    fn r6_a_failed_marker_write_rolls_back_the_shared_entry() {
+        let kc = SharedSlots::default();
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = fresh_lead(dir.path());
+        let config = dir.path().join("config.json");
+        let _ = std::fs::remove_file(&config);
+        std::fs::create_dir_all(config.join("blocker")).unwrap();
+        let res = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            "https://a.example.test:8443",
+            "en-key",
+            "",
+            false,
+            write_file_atomic,
+        );
+        assert!(res.is_err(), "the marker write was expected to fail");
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT),
+            None,
+            "the staged entry stayed"
+        );
+        assert_eq!(kc.entry(ACCOUNT_PAIRING), None);
     }
 }
