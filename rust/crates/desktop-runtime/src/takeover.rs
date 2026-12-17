@@ -979,7 +979,7 @@ fn check_done_record_generation(
                 } else if db_exists {
                     // Cheap zero-copy read-only check so an incompatible database swapped
                     // in after the first recorded launch is still caught without snapshotting.
-                    match check_db_compatible_no_copy(&db_path) {
+                    match check_db_compatible_no_copy(&db_path, true) {
                         Ok(true) => {}
                         Ok(false) => return DoneGenerationCheck::Changed,
                         Err(e) => return DoneGenerationCheck::Unknown(e),
@@ -1008,7 +1008,7 @@ fn check_done_record_generation(
         }
         if db_exists {
             // Cheap zero-copy read-only check so a later incompatible DB swap is still caught.
-            match check_db_compatible_no_copy(&db_path) {
+            match check_db_compatible_no_copy(&db_path, false) {
                 Ok(true) => {}
                 Ok(false) => return DoneGenerationCheck::Changed,
                 Err(e) => return DoneGenerationCheck::Unknown(e),
