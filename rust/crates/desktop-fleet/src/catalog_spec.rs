@@ -506,10 +506,7 @@ pub fn accepts_value(var: &EnvVarMeta, value: &str) -> bool {
             _ => return false,
         }
     }
-    if var.port_range && !is_port_range(value) {
-        return false;
-    }
-    true
+    !var.port_range || is_port_range(value)
 }
 
 /// Go `catalog.IsRetired` (`catalog.go:1077-1080`).
