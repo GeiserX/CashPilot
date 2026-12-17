@@ -13,12 +13,14 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
-async fn read_all(pipe: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
+/// Drain `pipe` to its end. A read error is returned, never a partial buffer, so a
+/// zero exit status cannot pass incomplete output off as the whole of it.
+async fn read_all(pipe: Option<impl AsyncRead + Unpin>) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::new();
     if let Some(mut pipe) = pipe {
-        let _ = pipe.read_to_end(&mut buf).await;
+        pipe.read_to_end(&mut buf).await?;
     }
-    buf
+    Ok(buf)
 }
 
 /// Run `cmd` and collect its output. On `cancel` the result is
@@ -64,20 +66,54 @@ pub async fn run_to_output(
             },
         }
     };
-    match stopped {
-        Ok((status, stdout, stderr)) => {
-            let status = status
-                .map_err(|e| FirewallError::Failed(format!("{label} execution failed: {e}")))?;
-            Ok(Output {
-                status,
-                stdout,
-                stderr,
-            })
+    let collected = stopped.and_then(|(status, stdout, stderr)| {
+        let status =
+            status.map_err(|e| FirewallError::Failed(format!("{label} execution failed: {e}")))?;
+        let stdout = stdout
+            .map_err(|e| FirewallError::Failed(format!("could not read {label} output: {e}")))?;
+        let stderr = stderr
+            .map_err(|e| FirewallError::Failed(format!("could not read {label} errors: {e}")))?;
+        Ok(Output {
+            status,
+            stdout,
+            stderr,
+        })
+    });
+    if collected.is_err() {
+        // Kill and reap the direct child before reporting (a no-op once it exited).
+        let _ = child.kill().await;
+    }
+    collected
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_all;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use tokio::io::{AsyncRead, ReadBuf};
+
+    /// Hands out some bytes, then fails.
+    struct FailsAfterBytes(bool);
+
+    impl AsyncRead for FailsAfterBytes {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            if self.0 {
+                return Poll::Ready(Err(std::io::Error::other("pipe broke")));
+            }
+            self.0 = true;
+            buf.put_slice(b"partial");
+            Poll::Ready(Ok(()))
         }
-        Err(err) => {
-            // Kill and reap the direct child before reporting.
-            let _ = child.kill().await;
-            Err(err)
-        }
+    }
+
+    #[tokio::test]
+    async fn a_pipe_that_fails_after_some_bytes_is_an_error() {
+        let res = read_all(Some(FailsAfterBytes(false))).await;
+        assert!(res.is_err(), "partial output passed as complete: {res:?}");
     }
 }

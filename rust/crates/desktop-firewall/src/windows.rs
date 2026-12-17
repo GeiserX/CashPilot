@@ -3,8 +3,14 @@
 //! Matches Go `worker_api_firewall.go` and `internal/runtime/firewall_windows.go`:
 //! - Single-quoted PowerShell literals escape both ASCII `'` and Unicode curly quotes
 //!   (U+2018..=U+201B), preventing injection from user paths like `O’Brien`.
-//! - Conflicting inbound Block rules covering TCP on the target port are removed before
-//!   creating/updating the scoped Allow rule.
+//! - Before the scoped Allow rule is created or updated, the inbound Block rules for
+//!   this program that cover TCP on the port are checked. Only the Block rules Windows
+//!   makes itself when someone presses Cancel on its own prompt (`TCP Query User{...}`)
+//!   are removed, as Go removes them. Any other Block rule is policy CashPilot did not
+//!   make: it is left in place and the install stops with an error naming it.
+//! - The Allow rule carries an owner tag for the data folder that installed it (in its
+//!   Description). Removal deletes only an untagged rule or one with this folder's tag,
+//!   because the rule name is the same for every data folder on the computer.
 //! - Elevated writes take `<pairing.json>.lock` and verify the pairing revision before
 //!   mutating the firewall, so a stale UAC prompt cannot race a newer pairing.
 //! - Always invokes `powershell.exe` from `%SystemRoot%\System32\WindowsPowerShell\v1.0`
@@ -18,7 +24,6 @@ use serde::Deserialize;
 use std::net::IpAddr;
 #[cfg(target_os = "windows")]
 use std::path::PathBuf;
-#[cfg(target_os = "windows")]
 use tokio_util::sync::CancellationToken;
 
 /// Helper PowerShell function matching Go `blocksPortFilter`: checks whether a port filter
@@ -60,9 +65,38 @@ pub fn ps_encode(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// Build the PowerShell script that creates or updates the scoped inbound Allow rule,
-/// optionally removing conflicting inbound Block rules for the same program & port.
+/// Prefix of the owner tag kept in the Allow rule's Description.
+pub const OWNER_TAG_PREFIX: &str = "CashPilot server commands; folder ";
+
+/// The owner tag of the data folder whose `pairing.json` is at `pairing_path`: the first
+/// 16 hex digits of the SHA-256 of the path (compared without regard to case on
+/// Windows, where paths are not case-sensitive). It names the folder without putting
+/// the path, which can carry the user name, into the firewall settings.
+pub fn owner_tag(pairing_path: &std::path::Path) -> String {
+    use sha2::{Digest, Sha256};
+    let mut path = pairing_path.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        path = path.to_lowercase();
+    }
+    let digest = Sha256::digest(path.as_bytes());
+    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Build the PowerShell script that creates or updates the scoped inbound Allow rule.
+/// Same as [`add_rule_script_owned`] with no owner tag.
 pub fn add_rule_script(spec: &FirewallRuleSpec) -> String {
+    add_rule_script_owned(spec, None)
+}
+
+/// Build the PowerShell script that creates or updates the scoped inbound Allow rule,
+/// tagged with `owner` (see [`owner_tag`]) when given.
+///
+/// Inbound Block rules for this program that cover TCP on the port win over the Allow
+/// rule. The script removes only the ones Windows made itself from its own prompt
+/// (named `TCP Query User{...}` or `UDP Query User{...}`), and only when
+/// `spec.remove_conflicting_blocks` asks for it. Any other such Block rule is someone
+/// else's policy: nothing is changed, and the script fails with the rules' names.
+pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> String {
     let subnets: Vec<String> = spec.remote_subnets.iter().map(|s| ps_literal(s)).collect();
     let id = ps_literal(&spec.id);
     let display = ps_literal(if spec.display_name.is_empty() {
@@ -90,8 +124,10 @@ pub fn add_rule_script(spec: &FirewallRuleSpec) -> String {
     } else {
         &spec.profile
     };
+    // `-RemotePort Any`: an update must also undo a remote-port filter edited in by
+    // hand, or the rule would stay narrower than its definition.
     let mut scope = format!(
-        " -Enabled True -Direction {} -Action {} -Protocol {} -LocalPort {} -Profile {} -Program {}",
+        " -Enabled True -Direction {} -Action {} -Protocol {} -LocalPort {} -RemotePort Any -Profile {} -Program {}",
         ps_literal(direction),
         ps_literal(action),
         ps_literal(protocol),
@@ -102,18 +138,37 @@ pub fn add_rule_script(spec: &FirewallRuleSpec) -> String {
     if !subnets.is_empty() {
         scope.push_str(&format!(" -RemoteAddress @({})", subnets.join(",")));
     }
+    if let Some(tag) = owner {
+        scope.push_str(&format!(
+            " -Description {}",
+            ps_literal(&format!("{OWNER_TAG_PREFIX}{tag}"))
+        ));
+    }
 
     let mut lines = vec!["$ErrorActionPreference = 'Stop'".to_owned()];
+    lines.push(BLOCKS_PORT_FILTER.to_owned());
+    lines.push(format!(
+        "$conflicts = @(Get-NetFirewallApplicationFilter -Program {} -ErrorAction SilentlyContinue | \
+         Get-NetFirewallRule -ErrorAction SilentlyContinue | \
+         Where-Object {{ $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and \
+         (Test-CoversPort ($_ | Get-NetFirewallPortFilter) {}) }})",
+        ps_literal(&spec.program),
+        spec.port
+    ));
+    lines.push(
+        "$fromPrompt = @($conflicts | Where-Object { [string]$_.Name -like 'TCP Query User{*' -or [string]$_.Name -like 'UDP Query User{*' })"
+            .to_owned(),
+    );
+    lines.push(
+        "$others = @($conflicts | Where-Object { -not ([string]$_.Name -like 'TCP Query User{*' -or [string]$_.Name -like 'UDP Query User{*') })"
+            .to_owned(),
+    );
+    lines.push(format!(
+        "if ($others.Count -gt 0) {{ throw ('An inbound Block rule that CashPilot did not make covers TCP port {} for this program, so it stays in place and blocks server commands: ' + (($others | ForEach-Object {{ [string]$_.DisplayName }}) -join ', ')) }}",
+        spec.port
+    ));
     if spec.remove_conflicting_blocks {
-        lines.push(BLOCKS_PORT_FILTER.to_owned());
-        lines.push(format!(
-            "Get-NetFirewallApplicationFilter -Program {} -ErrorAction SilentlyContinue | \
-             Get-NetFirewallRule -ErrorAction SilentlyContinue | \
-             Where-Object {{ $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and \
-             (Test-CoversPort ($_ | Get-NetFirewallPortFilter) {}) }} | Remove-NetFirewallRule",
-            ps_literal(&spec.program),
-            spec.port
-        ));
+        lines.push("$fromPrompt | Remove-NetFirewallRule".to_owned());
     }
     lines.push(format!(
         "if (Get-NetFirewallRule -Name {id} -ErrorAction SilentlyContinue) {{"
@@ -130,14 +185,37 @@ pub fn add_rule_script(spec: &FirewallRuleSpec) -> String {
     lines.join("\n")
 }
 
-/// Build the PowerShell script that deletes a named firewall rule (idempotent).
+/// Build the PowerShell script that deletes a named firewall rule. Same as
+/// [`remove_rule_script_owned`] with no owner tag.
 pub fn remove_rule_script(id: &str) -> String {
+    remove_rule_script_owned(id, None)
+}
+
+/// Build the PowerShell script that deletes a named firewall rule.
+///
+/// The lookup reports its errors, as the inspection does: only a lookup that worked
+/// and found nothing is an idempotent success. The rule name is shared by every data
+/// folder on the computer, so a rule is deleted only when its Description carries no
+/// owner tag (a rule from Go or from before the tag) or carries `owner`. A rule tagged
+/// for another folder is left in place and the script fails.
+pub fn remove_rule_script_owned(id: &str, owner: Option<&str>) -> String {
+    let theirs = match owner {
+        Some(tag) => format!("$Matches[1] -cne {}", ps_literal(tag)),
+        None => "$true".to_owned(),
+    };
     [
         "$ErrorActionPreference = 'Stop'".to_owned(),
         format!(
-            "Get-NetFirewallRule -Name {} -ErrorAction SilentlyContinue | Remove-NetFirewallRule",
+            "$rule = Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object {{ $_.Name -eq {} }} | Select-Object -First 1",
             ps_literal(id)
         ),
+        "if ($null -ne $rule) {".to_owned(),
+        format!(
+            "  if ([string]$rule.Description -match {} -and ({theirs})) {{ throw 'The firewall rule belongs to another CashPilot data folder on this computer, so it stays in place.' }}",
+            ps_literal(&format!("^{}([0-9a-f]+)$", OWNER_TAG_PREFIX.replace(';', ";")))
+        ),
+        "  $rule | Remove-NetFirewallRule".to_owned(),
+        "}".to_owned(),
         "exit 0".to_owned(),
     ]
     .join("\n")
@@ -170,6 +248,7 @@ $af = $rule | Get-NetFirewallAddressFilter | Select-Object -First 1
   Action = [string]$rule.Action
   Profile = [string]$rule.Profile
   Port = [string](@($pf.LocalPort) -join ',')
+  RemotePort = [string](@($pf.RemotePort) -join ',')
   Protocol = [string]$pf.Protocol
   Remote = @($af.RemoteAddress | ForEach-Object {{ [string]$_ }})
 }} | ConvertTo-Json -Compress
@@ -240,8 +319,15 @@ struct RawNamedRule {
     port: String,
     #[serde(default)]
     protocol: String,
+    /// Absent in output from before the field: read as `Any`.
+    #[serde(default = "any_port")]
+    remote_port: String,
     #[serde(default)]
     remote: Vec<String>,
+}
+
+fn any_port() -> String {
+    "Any".to_owned()
 }
 
 /// Parse the JSON output from [`named_firewall_rule_script`] into [`FirewallRuleState`].
@@ -271,12 +357,15 @@ pub fn parse_named_rule_json(
     if let Some(port) = expected_port {
         let port_ok = parsed.port.trim() == port.to_string();
         let proto_ok = parsed.protocol.eq_ignore_ascii_case("tcp") || parsed.protocol.trim() == "6";
+        // A remote-port filter blocks peers that connect from ephemeral ports.
+        let remote_port_ok = parsed.remote_port.trim().eq_ignore_ascii_case("any");
         let scope_ok = enabled
             && parsed.direction.eq_ignore_ascii_case("inbound")
             && parsed.action.eq_ignore_ascii_case("allow")
             && parsed.profile.eq_ignore_ascii_case("private")
             && port_ok
-            && proto_ok;
+            && proto_ok
+            && remote_port_ok;
         let subnets_ok = match expected_subnets {
             Some(want) => subnets_match(&parsed.remote, want),
             None => true,
@@ -490,13 +579,38 @@ async fn run_powershell_args(
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// The cancellation token an elevated run hands to its launcher.
+///
+/// Already elevated, the script runs in the direct child, which a cancel kills. Through
+/// UAC the launcher starts a separate elevated PowerShell that Windows does not stop
+/// with its parent, and this process has no right to stop it. Killing the launcher
+/// would report `Cancelled` while the elevated script could still change the rule, so
+/// once launched the run is not cancelled: the caller waits for the script's outcome.
+/// A cancel that came before the launch still stops it, in [`run_to_output`].
+///
+/// [`run_to_output`]: crate::process::run_to_output
+pub fn elevated_run_cancel(
+    already_elevated: bool,
+    cancel: &CancellationToken,
+) -> CancellationToken {
+    if already_elevated {
+        cancel.clone()
+    } else {
+        CancellationToken::new()
+    }
+}
+
 #[cfg(target_os = "windows")]
 async fn run_powershell_elevated(
     script: &str,
     cancel: CancellationToken,
 ) -> Result<String, FirewallError> {
-    let args = elevated_args(script, is_process_elevated())?;
-    run_powershell_args(&args, None, cancel).await
+    if cancel.is_cancelled() {
+        return Err(FirewallError::Cancelled);
+    }
+    let elevated = is_process_elevated();
+    let args = elevated_args(script, elevated)?;
+    run_powershell_args(&args, None, elevated_run_cancel(elevated, &cancel)).await
 }
 
 #[cfg(target_os = "windows")]
@@ -520,10 +634,13 @@ pub(crate) async fn ensure_rule_os(
     guard: Option<&FirewallRuleGuard>,
     cancel: CancellationToken,
 ) -> Result<(), FirewallError> {
-    let base = add_rule_script(spec);
     let script = match guard {
-        Some(g) => guarded_script(&base, g, Some(&spec.program)),
-        None => base,
+        Some(g) => guarded_script(
+            &add_rule_script_owned(spec, Some(&owner_tag(&g.pairing_path))),
+            g,
+            Some(&spec.program),
+        ),
+        None => add_rule_script(spec),
     };
     let _ = run_powershell_elevated(&script, cancel).await?;
     Ok(())
@@ -535,10 +652,13 @@ pub(crate) async fn remove_rule_os(
     guard: Option<&FirewallRuleGuard>,
     cancel: CancellationToken,
 ) -> Result<(), FirewallError> {
-    let base = remove_rule_script(id);
     let script = match guard {
-        Some(g) => guarded_script(&base, g, None),
-        None => base,
+        Some(g) => guarded_script(
+            &remove_rule_script_owned(id, Some(&owner_tag(&g.pairing_path))),
+            g,
+            None,
+        ),
+        None => remove_rule_script(id),
     };
     let _ = run_powershell_elevated(&script, cancel).await?;
     Ok(())

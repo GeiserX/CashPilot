@@ -711,8 +711,11 @@ async fn a_cancelled_helper_process_is_stopped() {
     for timeout in [None, Some(std::time::Duration::from_millis(200))] {
         let _ = fs::remove_file(&marker);
         let mut cmd = tokio::process::Command::new("/bin/sh");
+        // The path goes in as an argument, so a quote in it cannot break the script.
         cmd.arg("-c")
-            .arg(format!("sleep 1; touch '{}'", marker.display()));
+            .arg("sleep 1; touch \"$1\"")
+            .arg("sh")
+            .arg(&marker);
         let cancel = CancellationToken::new();
         if timeout.is_none() {
             let c = cancel.clone();
@@ -837,4 +840,256 @@ fn concurrent_cleanup_probes_do_not_block_the_executor() {
         statuses,
         (FirewallCleanupStatus::None, FirewallCleanupStatus::None)
     );
+}
+
+/// The install never deletes an inbound Block rule CashPilot did not make. Only the
+/// rules Windows makes from its own prompt (`TCP Query User{...}`) go, as Go removes
+/// them; any other Block rule covering the port stops the install before anything is
+/// changed, so an administrator's deny policy stays whole.
+#[test]
+fn windows_install_keeps_block_rules_it_did_not_make() {
+    let spec = server_commands_rule_spec("C:\\Program Files\\CashPilot\\cashpilot.exe");
+    let script = windows::add_rule_script(&spec);
+    assert!(
+        !script.contains(") }) } | Remove-NetFirewallRule")
+            && !script.contains(") } | Remove-NetFirewallRule"),
+        "every covering Block rule is deleted:\n{script}"
+    );
+    assert!(script.contains("$fromPrompt | Remove-NetFirewallRule"));
+    assert!(script.contains("[string]$_.Name -like 'TCP Query User{*'"));
+    let others = script
+        .lines()
+        .position(|l| l.starts_with("if ($others.Count -gt 0) { throw"))
+        .expect("other Block rules must stop the install");
+    let removal = script
+        .lines()
+        .position(|l| l == "$fromPrompt | Remove-NetFirewallRule")
+        .unwrap();
+    let change = script
+        .lines()
+        .position(|l| l.contains("Set-NetFirewallRule"))
+        .unwrap();
+    assert!(
+        others < removal && removal < change,
+        "the check runs before any change"
+    );
+
+    // Without the flag, not even the prompt's rules are removed.
+    let mut keep = spec.clone();
+    keep.remove_conflicting_blocks = false;
+    let script = windows::add_rule_script(&keep);
+    assert!(!script.contains("Remove-NetFirewallRule"), "{script}");
+    assert!(script.contains("if ($others.Count -gt 0) { throw"));
+}
+
+/// The rule name is the same for every data folder on the computer. The install tags
+/// the rule with its folder, and a removal deletes only an untagged rule (Go's, or one
+/// from before the tag) or one with its own folder's tag.
+#[test]
+fn windows_removal_deletes_only_this_folders_rule() {
+    let a = windows::owner_tag(Path::new("C:\\Users\\a\\CashPilot\\pairing.json"));
+    let b = windows::owner_tag(Path::new("D:\\other\\pairing.json"));
+    assert_eq!(a.len(), 16);
+    assert_ne!(a, b);
+    assert_eq!(
+        a,
+        windows::owner_tag(Path::new("C:\\Users\\a\\CashPilot\\pairing.json"))
+    );
+
+    let spec = server_commands_rule_spec("C:\\cp.exe");
+    let install = windows::add_rule_script_owned(&spec, Some(&a));
+    assert!(install.contains(&format!("-Description '{}{a}'", windows::OWNER_TAG_PREFIX)));
+
+    let remove = windows::remove_rule_script_owned(SERVER_COMMANDS_RULE_ID, Some(&a));
+    let guard_line = remove
+        .lines()
+        .find(|l| l.contains("$rule.Description -match"))
+        .expect("the removal must check the rule's owner");
+    assert!(
+        guard_line.contains(&format!("$Matches[1] -cne '{a}'")),
+        "{guard_line}"
+    );
+    assert!(guard_line.contains("throw"));
+    let check = remove.find("$rule.Description -match").unwrap();
+    let delete = remove.find("$rule | Remove-NetFirewallRule").unwrap();
+    assert!(check < delete, "{remove}");
+
+    // With no folder to prove, only an untagged rule may go.
+    let untagged_only = windows::remove_rule_script(SERVER_COMMANDS_RULE_ID);
+    assert!(
+        untagged_only.contains("-and ($true)) { throw"),
+        "{untagged_only}"
+    );
+}
+
+/// The removal's lookup reports its errors, as the inspection does. A lookup that
+/// hides an error reads as an absent rule and reports success.
+#[test]
+fn windows_removal_fails_when_the_lookup_fails() {
+    let script = windows::remove_rule_script(SERVER_COMMANDS_RULE_ID);
+    assert!(!script.contains("SilentlyContinue"), "{script}");
+    assert!(script.contains(
+        "Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -eq 'CashPilot.Desktop.ServerCommands' }"
+    ));
+}
+
+/// A retry over a rule edited to take only one remote port puts it back to any port,
+/// and the confirmation refuses a rule that still filters remote ports.
+#[test]
+fn windows_rule_must_take_any_remote_port() {
+    let script = windows::add_rule_script(&server_commands_rule_spec("C:\\cp.exe"));
+    assert!(script.contains(" -RemotePort Any "), "{script}");
+    let inspect = windows::named_firewall_rule_script(SERVER_COMMANDS_RULE_ID);
+    assert!(inspect.contains("RemotePort = [string](@($pf.RemotePort) -join ',')"));
+    let row = |remote_port: &str| {
+        format!(
+            r#"{{"Found":true,"Program":"C:\\cp.exe","Enabled":"True","Direction":"Inbound","Action":"Allow","Profile":"Private","Port":"8086","Protocol":"TCP","RemotePort":"{remote_port}","Remote":["10.0.0.0/255.0.0.0","172.16.0.0/255.240.0.0","192.168.0.0/255.255.0.0","100.64.0.0/255.192.0.0","fc00::/7"]}}"#
+        )
+    };
+    let ok =
+        windows::parse_named_rule_json(&row("Any"), Some(WORKER_API_PORT), Some(PRIVATE_SUBNETS))
+            .unwrap();
+    assert_eq!(ok.program, "C:\\cp.exe");
+    let narrowed =
+        windows::parse_named_rule_json(&row("443"), Some(WORKER_API_PORT), Some(PRIVATE_SUBNETS))
+            .unwrap();
+    assert!(narrowed.found);
+    assert!(
+        narrowed.program.is_empty(),
+        "a remote-port filter passed as ready"
+    );
+}
+
+/// Through UAC the elevated script runs in a process this one cannot stop. Once it is
+/// launched, a cancel must not report `Cancelled` while the script can still change the
+/// rule: the run waits for its outcome. Already elevated, the child is the script, and
+/// a cancel kills it.
+#[test]
+fn an_elevated_script_launched_through_uac_is_not_cancelled() {
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert!(!windows::elevated_run_cancel(false, &cancel).is_cancelled());
+    assert!(windows::elevated_run_cancel(true, &cancel).is_cancelled());
+}
+
+/// An Allow that was cancelled before it started saves no install marker: a marker
+/// for an install that never ran would make the next publication queue a removal.
+#[tokio::test]
+async fn a_cancelled_allow_saves_no_install_marker() {
+    let dir = TempDir::new().unwrap();
+    write_pairing(
+        dir.path(),
+        &Pairing {
+            revision: "rev-1".to_owned(),
+            server_url: "https://hub.example".to_owned(),
+            ..Pairing::default()
+        },
+    );
+    let fake = FakeFirewall::new(true);
+    let fw = ServerCommandsFirewall::new(dir.path(), &fake, "C:\\cp.exe");
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    assert!(fw.allow_through_firewall(true, cancel).await.is_err());
+    assert_eq!(read_pairing(dir.path()).firewall_program, "");
+}
+
+/// A Leave that marked config.json and stopped before it wrote pairing.json leaves the
+/// old follower record, firewall program included, with no pending removal. Startup
+/// recovery finishes that Leave, so the rule's removal is queued and probed.
+#[tokio::test]
+async fn recovery_finishes_an_interrupted_leave() {
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("config.json"),
+        br#"{"mode":"lead","pairingRevision":"leave-rev","hostnamePrefix":"keep"}"#,
+    )
+    .unwrap();
+    write_pairing(
+        dir.path(),
+        &Pairing {
+            revision: "old-rev".to_owned(),
+            server_url: "https://hub.example".to_owned(),
+            alternate: true,
+            firewall_program: "C:\\cp.exe".to_owned(),
+            ..Pairing::default()
+        },
+    );
+    fs::write(dir.path().join(".upstream-pairing-alt"), b"{}").unwrap();
+    let fake = FakeFirewall::new(true);
+    fake.ensure_rule(
+        &server_commands_rule_spec("C:\\cp.exe"),
+        None,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let fw = ServerCommandsFirewall::new(dir.path(), &fake, "C:\\cp.exe");
+    fw.recover_at_start(true, CancellationToken::new())
+        .await
+        .unwrap();
+    let p = read_pairing(dir.path());
+    assert_eq!(p.revision, "leave-rev");
+    assert!(p.server_url.is_empty());
+    assert!(!p.alternate, "the Leave's revision takes the other slot");
+    assert!(p.firewall_program.is_empty());
+    assert!(p.remove_firewall, "the stranded rule's removal is queued");
+    assert!(
+        !dir.path().join(".upstream-pairing-alt").exists(),
+        "this folder's copy of the old credential is retired"
+    );
+
+    // A pairing that agrees with config.json is left as it is.
+    let before = fs::read(dir.path().join(PAIRING_FILE)).unwrap();
+    fw.recover_at_start(true, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(fs::read(dir.path().join(PAIRING_FILE)).unwrap(), before);
+}
+
+/// Every write of pairing.json holds this folder's config lock too. The desktop app
+/// publishes while it holds that lock alone, so a pairing write that skipped it could
+/// land in the middle of that publication.
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_writes_wait_for_the_config_lock() {
+    use std::fs::OpenOptions;
+    let dir = TempDir::new().unwrap();
+    write_pairing(
+        dir.path(),
+        &Pairing {
+            revision: "rev-1".to_owned(),
+            remove_firewall: true,
+            ..Pairing::default()
+        },
+    );
+    let lock_path = dir.path().join("config.json.lock");
+    let lock = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    lock.lock().unwrap();
+    let before = file_lock::contested::count(&lock_path);
+    let path = dir.path().to_path_buf();
+    let task = tokio::spawn(async move {
+        // The rule is gone, so the probe clears the pending removal.
+        let fake = FakeFirewall::new(true);
+        let fw = ServerCommandsFirewall::new(&path, &fake, "C:\\cp.exe");
+        fw.probe_removal("rev-1", CancellationToken::new()).await
+    });
+    let waited = std::time::Instant::now();
+    while file_lock::contested::count(&lock_path) == before {
+        assert!(
+            waited.elapsed() < std::time::Duration::from_secs(5),
+            "the pairing write never asked for config.json.lock"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(
+        read_pairing(dir.path()).remove_firewall,
+        "pairing.json changed while config.json.lock was held"
+    );
+    lock.unlock().unwrap();
+    assert_eq!(task.await.unwrap(), Ok(false));
+    assert!(!read_pairing(dir.path()).remove_firewall);
 }

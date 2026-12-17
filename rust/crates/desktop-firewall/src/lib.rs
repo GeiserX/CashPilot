@@ -238,11 +238,16 @@ impl FirewallCleanupStatus {
 /// `a.cfg.PublishPairing("", "", true, config.PairingCredential{})`,
 /// `worker_api_firewall.go:267` and `:328`).
 ///
-/// The pairing store that owns the keychain slots implements it (desktop-fleet's
-/// `PairingStore`), so this crate takes the same path as every other publication:
-/// both credential slots and the pre-revision credentials are cleared too.
+/// The pairing store that owns the credential slots implements it (desktop-fleet's
+/// `PairingStore`), so this crate takes the same path as every other publication.
+///
+/// It is async so that its lock waits run on the async timer: a Leave on a
+/// current-thread runtime must not block the thread another lock holder needs.
 pub trait RemovalPublisher: Send + Sync {
-    fn publish_removal(&self) -> Result<(), String>;
+    fn publish_removal<'a>(
+        &'a self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), String>>;
 }
 
 /// Coordinator for the server-commands firewall lifecycle (F09, F10, F33).
@@ -293,15 +298,40 @@ impl<'a> ServerCommandsFirewall<'a> {
         }
     }
 
-    fn update_pairing_file(
+    /// Take `pairing.json.lock`, then this folder's `config.json.lock`, both on the
+    /// async timer (lock order: pairing, then config, as Go `PublishPairing` takes them).
+    ///
+    /// Every write of `pairing.json` here holds the config lock too. The desktop app
+    /// publishes a pairing while it holds the config lock alone, so a write here that
+    /// skipped it could interleave with that publication and overwrite its revision.
+    async fn lock_pairing_and_config(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<(fs::File, fs::File), String> {
+        let pairing = file_lock::acquire(
+            &self.app_dir.join(format!("{PAIRING_FILE}.lock")),
+            file_lock::LOCK_WAIT,
+            cancel,
+        )
+        .await
+        .map_err(|e| format!("could not lock pairing: {e}"))?;
+        match lock_config(&self.app_dir, cancel).await {
+            Ok(config) => Ok((pairing, config)),
+            Err(e) => {
+                let _ = pairing.unlock();
+                Err(e)
+            }
+        }
+    }
+
+    async fn update_pairing_file(
         &self,
         expected_revision: &str,
+        cancel: &CancellationToken,
         mutate: impl FnOnce(&mut Pairing) -> Result<(), String>,
     ) -> Result<Pairing, String> {
         let path = self.pairing_path();
-        let lock_path = self.app_dir.join(format!("{PAIRING_FILE}.lock"));
-        let lock_file = file_lock::acquire_blocking(&lock_path, file_lock::LOCK_WAIT)
-            .map_err(|e| format!("could not lock pairing: {e}"))?;
+        let (lock_file, config_lock) = self.lock_pairing_and_config(cancel).await?;
 
         let result = (|| {
             let current = self
@@ -321,6 +351,7 @@ impl<'a> ServerCommandsFirewall<'a> {
             Ok(next)
         })();
 
+        let _ = config_lock.unlock();
         let _ = lock_file.unlock();
         result
     }
@@ -329,17 +360,20 @@ impl<'a> ServerCommandsFirewall<'a> {
     ///
     /// Without a [`RemovalPublisher`], this crate publishes itself with Go's order and
     /// locks, but cannot reach the keychain to clear credential slots.
-    fn publish_removal_revision(&self) -> Result<Pairing, String> {
+    async fn publish_removal_revision(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<Pairing, String> {
         if let Some(publisher) = self.publisher {
-            publisher.publish_removal()?;
+            publisher.publish_removal(cancel.clone()).await?;
             return self
                 .read_pairing_file()?
                 .ok_or_else(|| "the pairing changed".to_owned());
         }
         let path = self.pairing_path();
-        let lock_path = self.app_dir.join(format!("{PAIRING_FILE}.lock"));
-        let lock_file = file_lock::acquire_blocking(&lock_path, file_lock::LOCK_WAIT)
-            .map_err(|e| format!("could not lock pairing: {e}"))?;
+        // The config lock stays held from the marker through the pairing write, so no
+        // other publication can land between the two.
+        let (lock_file, config_lock) = self.lock_pairing_and_config(cancel).await?;
 
         let result = (|| {
             if self.read_pairing_file()?.is_some() {
@@ -362,17 +396,75 @@ impl<'a> ServerCommandsFirewall<'a> {
             }
             // :101-109: mark config.json first; on a failed pairing write, put back the
             // three marker fields only.
-            let was = mark_config(&self.app_dir, &next.revision)?;
+            let was = mark_config_locked(&self.app_dir, &next.revision)?;
             let bytes = serde_json::to_vec(&next)
                 .map_err(|e| format!("failed to encode pairing.json: {e}"))?;
             if let Err(err) = write_private_atomic(&path, &bytes) {
-                unmark_config(&self.app_dir, was);
+                unmark_config_locked(&self.app_dir, was);
                 return Err(format!("failed to write pairing.json: {err}"));
             }
             let _ = fs::remove_file(&prompt_path);
             Ok(next)
         })();
 
+        let _ = config_lock.unlock();
+        let _ = lock_file.unlock();
+        result
+    }
+
+    /// Finish a Leave that marked `config.json` and stopped before it wrote
+    /// `pairing.json`.
+    ///
+    /// The marker then names a newer revision in lead mode with no server, while
+    /// `pairing.json` still holds the follower pairing it replaced, firewall program
+    /// included and without a pending removal. Credential reads refuse that record as
+    /// superseded, and nothing else would queue the rule's removal. This writes the
+    /// removal revision the Leave meant to write (Go `PublishPairing(current, "", left,
+    /// {})`, `pairing.go:72-133`): the marker's revision, the other slot, and
+    /// `removeFirewall` set from the old record as a publication sets it. Only this
+    /// folder's own fallback copy of the old credential is removed; the shared keychain
+    /// entries are not touched.
+    async fn complete_interrupted_leave(&self, cancel: &CancellationToken) -> Result<(), String> {
+        let path = self.pairing_path();
+        let (lock_file, config_lock) = self.lock_pairing_and_config(cancel).await?;
+        let result = (|| {
+            let Some(old) = self.read_pairing_file()? else {
+                return Ok(());
+            };
+            let cfg = read_config_object(&self.app_dir.join(CONFIG_FILE))?;
+            let text = |key: &str| cfg.get(key).and_then(|v| v.as_str()).unwrap_or("");
+            let marker = text("pairingRevision");
+            let left = !marker.is_empty()
+                && marker != old.revision
+                && text("upstreamUrl").is_empty()
+                && text("mode") == "lead"
+                && !old.server_url.is_empty();
+            if !left {
+                return Ok(());
+            }
+            let next = Pairing {
+                revision: marker.to_owned(),
+                server_url: String::new(),
+                suspended: false,
+                alternate: !old.alternate,
+                firewall_program: String::new(),
+                remove_firewall: self.firewall.rule_needed()
+                    || old.remove_firewall
+                    || !old.firewall_program.is_empty(),
+            };
+            let bytes = serde_json::to_vec(&next)
+                .map_err(|e| format!("failed to encode pairing.json: {e}"))?;
+            write_private_atomic(&path, &bytes)
+                .map_err(|e| format!("failed to write pairing.json: {e}"))?;
+            let fallback = if old.alternate {
+                cashpilot_desktop_runtime::keychain::FALLBACK_PAIRING_ALT
+            } else {
+                cashpilot_desktop_runtime::keychain::FALLBACK_PAIRING
+            };
+            let _ = fs::remove_file(self.app_dir.join(fallback));
+            Ok(())
+        })();
+        let _ = config_lock.unlock();
         let _ = lock_file.unlock();
         result
     }
@@ -423,6 +515,7 @@ impl<'a> ServerCommandsFirewall<'a> {
             .await
             .map_err(|e| format!("could not lock pairing: {e}"))?;
 
+        let cancel_for_config = cancel.clone();
         let actual_res = self
             .firewall
             .read_rule(SERVER_COMMANDS_RULE_ID, cancel)
@@ -432,6 +525,17 @@ impl<'a> ServerCommandsFirewall<'a> {
             Err(e) => (true, Some(e.to_string())),
         };
 
+        // The write below holds the config lock too (see `lock_pairing_and_config`).
+        let config_lock = match lock_config(&self.app_dir, &cancel_for_config).await {
+            Ok(l) => l,
+            Err(e) => {
+                let _ = lock_file.unlock();
+                return Err(match read_err {
+                    Some(re) => format!("{e}; {re}"),
+                    None => e,
+                });
+            }
+        };
         let update_res: Result<Pairing, String> = (|| {
             let current = self
                 .read_pairing_file()?
@@ -453,6 +557,7 @@ impl<'a> ServerCommandsFirewall<'a> {
             Ok(next)
         })();
 
+        let _ = config_lock.unlock();
         let _ = lock_file.unlock();
         match (update_res, read_err) {
             (Ok(_), None) => Ok(pending),
@@ -502,6 +607,11 @@ impl<'a> ServerCommandsFirewall<'a> {
         has_worker_key: bool,
         cancel: CancellationToken,
     ) -> Result<(), String> {
+        // A call cancelled before it starts saves no install marker: a marker for an
+        // install that never ran would make the next publication queue a removal.
+        if cancel.is_cancelled() {
+            return Err(FirewallError::Cancelled.to_string());
+        }
         let mut pairing = self.read_pairing_file()?.ok_or_else(|| {
             "join a CashPilotClub server before allowing server commands".to_owned()
         })?;
@@ -513,15 +623,21 @@ impl<'a> ServerCommandsFirewall<'a> {
                 .ok_or_else(|| "the pairing changed".to_owned())?;
         }
         let prog = self.program_path.clone();
-        pairing = self.update_pairing_file(&pairing.revision, |next| {
-            if !has_worker_key || next.suspended || next.remove_firewall {
-                return Err(
-                    "join a CashPilotClub server before allowing server commands".to_owned(),
-                );
-            }
-            next.firewall_program = prog.clone();
-            Ok(())
-        })?;
+        let cancelled = cancel.clone();
+        pairing = self
+            .update_pairing_file(&pairing.revision, &cancel, |next| {
+                if cancelled.is_cancelled() {
+                    return Err(FirewallError::Cancelled.to_string());
+                }
+                if !has_worker_key || next.suspended || next.remove_firewall {
+                    return Err(
+                        "join a CashPilotClub server before allowing server commands".to_owned(),
+                    );
+                }
+                next.firewall_program = prog.clone();
+                Ok(())
+            })
+            .await?;
 
         let spec = server_commands_rule_spec(&self.program_path);
         let guard = FirewallRuleGuard {
@@ -537,21 +653,27 @@ impl<'a> ServerCommandsFirewall<'a> {
         // Confirm the rule after elevation under the pairing revision check.
         let confirm_actual = self
             .firewall
-            .read_rule(SERVER_COMMANDS_RULE_ID, cancel)
+            .read_rule(SERVER_COMMANDS_RULE_ID, cancel.clone())
             .await;
-        let confirm_res = self.update_pairing_file(&pairing.revision, |next| {
-            if next.suspended || next.remove_firewall || next.firewall_program != self.program_path
-            {
-                return Err("the pairing changed".to_owned());
-            }
-            match &confirm_actual {
-                Ok(actual) if actual.found && same_program(&actual.program, &self.program_path) => {
-                    Ok(())
+        let confirm_res = self
+            .update_pairing_file(&pairing.revision, &cancel, |next| {
+                if next.suspended
+                    || next.remove_firewall
+                    || next.firewall_program != self.program_path
+                {
+                    return Err("the pairing changed".to_owned());
                 }
-                Ok(_) => Err("the Windows Firewall rule was not confirmed".to_owned()),
-                Err(e) => Err(e.to_string()),
-            }
-        });
+                match &confirm_actual {
+                    Ok(actual)
+                        if actual.found && same_program(&actual.program, &self.program_path) =>
+                    {
+                        Ok(())
+                    }
+                    Ok(_) => Err("the Windows Firewall rule was not confirmed".to_owned()),
+                    Err(e) => Err(e.to_string()),
+                }
+            })
+            .await;
 
         match (run_err, confirm_res) {
             (None, Ok(_)) => Ok(()),
@@ -581,7 +703,7 @@ impl<'a> ServerCommandsFirewall<'a> {
         }
         let mut pairing = match self.read_pairing_file()? {
             Some(p) => p,
-            None if !joined => self.publish_removal_revision()?,
+            None if !joined => self.publish_removal_revision(&cancel).await?,
             None => return Ok(()),
         };
         let pending = self
@@ -650,6 +772,7 @@ impl<'a> ServerCommandsFirewall<'a> {
         if !self.firewall.rule_needed() {
             return Ok(());
         }
+        self.complete_interrupted_leave(&cancel).await?;
         let mut pairing = self.read_pairing_file()?;
         if pairing.is_none() && is_lead_mode {
             let needs_cleanup = match self
@@ -668,7 +791,7 @@ impl<'a> ServerCommandsFirewall<'a> {
                 return Ok(());
             }
             if needs_cleanup {
-                pairing = Some(self.publish_removal_revision()?);
+                pairing = Some(self.publish_removal_revision(&cancel).await?);
             }
         }
         if let Some(p) = pairing
@@ -703,9 +826,17 @@ impl<'a> ServerCommandsFirewall<'a> {
 /// The three `config.json` fields `markPairing` sets, as they were (`None` = absent).
 type ConfigMarker = [(&'static str, Option<serde_json::Value>); 3];
 
-fn lock_config(app_dir: &std::path::Path) -> Result<fs::File, String> {
-    file_lock::acquire_blocking(&app_dir.join(CONFIG_LOCK_FILE), file_lock::LOCK_WAIT)
-        .map_err(|e| format!("could not lock config: {e}"))
+async fn lock_config(
+    app_dir: &std::path::Path,
+    cancel: &CancellationToken,
+) -> Result<fs::File, String> {
+    file_lock::acquire(
+        &app_dir.join(CONFIG_LOCK_FILE),
+        file_lock::LOCK_WAIT,
+        cancel,
+    )
+    .await
+    .map_err(|e| format!("could not lock config: {e}"))
 }
 
 fn read_config_object(
@@ -722,12 +853,11 @@ fn read_config_object(
     }
 }
 
-/// Go `markPairing` (`internal/config/pairing.go:153-183`) for a removal revision:
-/// under `config.json.lock`, reload the file (a file that cannot be read stops the
-/// publication before anything is written) and set `pairingRevision`, `upstreamUrl`
-/// and `mode`. Returns the three fields as they were.
-fn mark_config(app_dir: &std::path::Path, revision: &str) -> Result<ConfigMarker, String> {
-    let lock = lock_config(app_dir)?;
+/// Go `markPairing` (`internal/config/pairing.go:153-183`) for a removal revision: the
+/// caller holds `config.json.lock`. Reload the file (a file that cannot be read stops
+/// the publication before anything is written) and set `pairingRevision`,
+/// `upstreamUrl` and `mode`. Returns the three fields as they were.
+fn mark_config_locked(app_dir: &std::path::Path, revision: &str) -> Result<ConfigMarker, String> {
     let result = (|| {
         let path = app_dir.join(CONFIG_FILE);
         let mut obj = read_config_object(&path)?;
@@ -746,16 +876,12 @@ fn mark_config(app_dir: &std::path::Path, revision: &str) -> Result<ConfigMarker
             .map_err(|e| format!("failed to write config.json: {e}"))?;
         Ok(was)
     })();
-    let _ = lock.unlock();
     result
 }
 
 /// Go `markPairing`'s `unmark`: put back the three fields only, over the file as it is
-/// now, under the lock (best effort, as Go's `m.Update`).
-fn unmark_config(app_dir: &std::path::Path, was: ConfigMarker) {
-    let Ok(lock) = lock_config(app_dir) else {
-        return;
-    };
+/// now; the caller holds the config lock (best effort, as Go's `m.Update`).
+fn unmark_config_locked(app_dir: &std::path::Path, was: ConfigMarker) {
     let path = app_dir.join(CONFIG_FILE);
     if let Ok(mut obj) = read_config_object(&path) {
         for (key, value) in was {
@@ -768,7 +894,6 @@ fn unmark_config(app_dir: &std::path::Path, was: ConfigMarker) {
             let _ = write_private_atomic(&path, &bytes);
         }
     }
-    let _ = lock.unlock();
 }
 
 fn random_revision() -> Result<String, String> {
