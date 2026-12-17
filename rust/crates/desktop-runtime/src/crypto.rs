@@ -846,14 +846,24 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn r7_write_private_atomic_handles_long_staging_paths() {
+        use std::os::windows::ffi::OsStrExt;
         let tmp = tempfile::TempDir::new().unwrap();
         let mut dir = tmp.path().to_path_buf();
-        // Grow the directory with std (which handles long paths) until the staging
-        // name pushes the full path past the legacy limit, while the destination
-        // directory itself stays under MAX_PATH.
-        while dir.as_os_str().len() < 215 {
+        let pid = std::process::id();
+        // Grow the directory until the actual staging path exceeds
+        // WINDOWS_LEGACY_PATH_LIMIT in UTF-16 code units regardless of PID/counter length.
+        loop {
+            let sample_staging = dir.join(format!(".config.json.{pid}.0.tmp"));
+            if sample_staging.as_os_str().encode_wide().count() > WINDOWS_LEGACY_PATH_LIMIT {
+                break;
+            }
             dir.push("cashpilot-long-dir");
         }
+        let sample_staging = dir.join(format!(".config.json.{pid}.0.tmp"));
+        assert!(
+            sample_staging.as_os_str().encode_wide().count() > WINDOWS_LEGACY_PATH_LIMIT,
+            "staging path must exceed WINDOWS_LEGACY_PATH_LIMIT ({WINDOWS_LEGACY_PATH_LIMIT} UTF-16 units)"
+        );
         fs::create_dir_all(&dir).unwrap();
         let dest = dir.join("config.json");
         write_private_atomic(&dest, b"{}").expect("long staging path must be created");

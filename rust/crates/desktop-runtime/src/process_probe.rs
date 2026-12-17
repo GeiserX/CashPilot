@@ -1818,13 +1818,23 @@ mod r4_probe_unit_tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn r7_linux_verified_stop_returns_only_after_the_process_exits() {
+        struct ChildGuard(Option<std::process::Child>);
+        impl Drop for ChildGuard {
+            fn drop(&mut self) {
+                if let Some(mut c) = self.0.take() {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+            }
+        }
         // The shell needs about a second to exit after SIGTERM.
-        let mut child = std::process::Command::new("/bin/sh")
+        let child = std::process::Command::new("/bin/sh")
             .arg("-c")
             .arg("trap 'sleep 1; exit 0' TERM; while :; do sleep 0.05; done")
             .spawn()
             .unwrap();
-        let pid = child.id() as i32;
+        let mut guard = ChildGuard(Some(child));
+        let pid = guard.0.as_ref().unwrap().id() as i32;
         std::thread::sleep(std::time::Duration::from_millis(200));
         let id = match probe_pid(pid) {
             LiveProcessProbe::Alive(id) => id,
@@ -1850,7 +1860,9 @@ mod r4_probe_unit_tests {
             state, "Z",
             "stop returned while the process was still running"
         );
-        let _ = child.wait();
+        if let Some(mut c) = guard.0.take() {
+            let _ = c.wait();
+        }
     }
 
     /// Windows: the verified stop returns only after the process has exited.

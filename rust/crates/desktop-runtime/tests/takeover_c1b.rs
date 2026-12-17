@@ -3381,8 +3381,8 @@ fn x13_role_rechecks_before_sigterm_and_sigkill() {
         }
     }
 
-    // Subcase A: Role flips before SIGTERM (probe 0 = pre-stop scan Daemon, probe 1 = pre-SIGTERM Window).
-    // Neither Term nor Kill may be sent.
+    // Subcase A: Role stays Daemon through pre-fence scan (probe 0) and Step 6 scan (probe 1),
+    // then flips to Window on the pre-SIGTERM recheck (probe 2). Neither Term nor Kill may be sent.
     {
         let tmp = TempDir::new().unwrap();
         let key = generate_master_key();
@@ -3391,7 +3391,7 @@ fn x13_role_rechecks_before_sigterm_and_sigkill() {
         let procs = FlippingRoleProcs {
             target_pid: 7401,
             exe: exe.to_owned(),
-            flip_after_probes: 1,
+            flip_after_probes: 2,
             probe_count: AtomicUsize::new(0),
             signals: std::sync::Mutex::new(Vec::new()),
         };
@@ -3417,8 +3417,13 @@ fn x13_role_rechecks_before_sigterm_and_sigkill() {
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
         assert!(
+            procs.probe_count.load(Ordering::SeqCst) >= 3,
+            "expected pre-fence, Step 6, and pre-SIGTERM recheck probes, got {}",
+            procs.probe_count.load(Ordering::SeqCst)
+        );
+        assert!(
             procs.signals.lock().unwrap().is_empty(),
-            "L3: must not send SIGTERM when role flips before SIGTERM, got: {:?}",
+            "L3: must not send SIGTERM when role flips at pre-SIGTERM recheck, got: {:?}",
             procs.signals.lock().unwrap()
         );
     }
@@ -3729,12 +3734,14 @@ fn r7_fresh_install_retry_after_locked_phase_key_failure_stays_fresh() {
     }
 
     let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
     let env = BTreeMap::new();
     let procs = FakeProcessTable::default();
     let reg = FakeRegistrar::empty();
     let clock = FakeClock::instant();
     let kc = FlipKeychain {
-        inner: FakeKeychain::default(),
+        inner: FakeKeychain::with_master_key(&key),
         gets: AtomicUsize::new(0),
         locked_after_first: std::sync::atomic::AtomicBool::new(true),
     };
@@ -3757,26 +3764,30 @@ fn r7_fresh_install_retry_after_locked_phase_key_failure_stays_fresh() {
         )
     };
 
-    let first = takeover::run(&make_ctx());
-    let first_done = matches!(&first, Ok(out) if out.state == TakeoverState::Done);
-    if !first_done {
-        assert!(
-            !tmp.path().join("config.json").exists(),
-            "a locked key must not leave config.json behind: {first:?}"
-        );
-        assert!(
-            !tmp.path().join("data").join(DATABASE_NAME).exists(),
-            "a locked key must not leave a database behind: {first:?}"
-        );
-    }
+    let first = takeover::run(&make_ctx()).expect("first run returns refusal outcome");
+    assert!(
+        kc.gets.load(Ordering::SeqCst) >= 2,
+        "first run must reach the injected keychain failure, gets={}",
+        kc.gets.load(Ordering::SeqCst)
+    );
+    assert_eq!(
+        first.state,
+        TakeoverState::Refused,
+        "locked keychain mid-run must refuse: {first:?}"
+    );
+    assert!(
+        !tmp.path().join("data").join(".client_id").exists(),
+        "mid-run key failure must not leave .client_id behind: {first:?}"
+    );
 
     kc.locked_after_first.store(false, Ordering::SeqCst);
     let retry = takeover::run(&make_ctx()).expect("retry runs");
     assert_eq!(
         retry.state,
         TakeoverState::Done,
-        "the retry must still be a fresh install, not a legacy refusal: {retry:?}"
+        "retry after keychain unlock must complete takeover: {retry:?}"
     );
+    assert!(retry.migrated);
 }
 
 // ---------------------------------------------------------------------------
