@@ -2076,8 +2076,9 @@ enum SlotOwnership {
     NotProvenOurs,
     /// The entry could not be read (locked, denied, undecodable): it may be anyone's.
     Unknown,
-    /// No keychain backend at all (Linux without Secret Service). Readers use this
-    /// folder's fallback file, so only that file is written or removed.
+    /// The read failed on an optional backend (Linux without Secret Service, or a
+    /// transient Secret Service error). The entry may still be another folder's, so it
+    /// is never written or deleted; only this folder's fallback file is.
     BackendUnavailable,
 }
 
@@ -2110,6 +2111,34 @@ fn slot_ownership(
             SlotOwnership::BackendUnavailable
         }
         Err(_) => SlotOwnership::Unknown,
+    }
+}
+
+/// The keychain as seen when its shared entry could not be read: reads report it
+/// unavailable and writes are refused, so `read_secret` and `write_secret` use only
+/// this folder's fallback file. A read error on an optional backend (Linux Secret
+/// Service) can be transient, so it never proves the shared entry absent or ours, and
+/// the shared entry is then never written.
+struct FallbackOnly;
+
+impl cashpilot_desktop_runtime::keychain::KeychainBackend for FallbackOnly {
+    fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+        Err(KeychainError::Unavailable(
+            "the shared keychain entry is not used".to_owned(),
+        ))
+    }
+    fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+        Err(KeychainError::Unavailable(
+            "the shared keychain entry is not used".to_owned(),
+        ))
+    }
+    fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+        Err(KeychainError::Unavailable(
+            "the shared keychain entry is not used".to_owned(),
+        ))
+    }
+    fn is_always_present(&self) -> bool {
+        false
     }
 }
 
@@ -2231,21 +2260,27 @@ fn publish_pairing_locked_with(
     if !server_url.is_empty() || !key.is_empty() {
         let (account, fallback) = pairing_slot(alternate);
         let own_revs = [expected_revision, cfg.pairing_revision.as_str()];
-        match slot_ownership(backend, alternate, &owner, &own_revs) {
-            SlotOwnership::Absent | SlotOwnership::Ours | SlotOwnership::BackendUnavailable => {}
+        // Only a confirmed empty or proven-own entry may be replaced. When the read
+        // failed on an optional backend, the entry may be another folder's, so the
+        // credential goes to this folder's fallback file only.
+        let target: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend = match slot_ownership(
+            backend, alternate, &owner, &own_revs,
+        ) {
+            SlotOwnership::Absent | SlotOwnership::Ours => backend,
+            SlotOwnership::BackendUnavailable => &FallbackOnly,
             SlotOwnership::NotProvenOurs => {
                 return Err(format!(
                     "the {account} keychain entry is not proven to belong to this data folder \
-                     (another CashPilotClub Desktop data folder may use it); refusing to replace it"
+                         (another CashPilotClub Desktop data folder may use it); refusing to replace it"
                 ));
             }
             SlotOwnership::Unknown => {
                 return Err(format!(
                     "the {account} keychain entry cannot be read; refusing to replace it \
-                     until its owner is known"
+                         until its owner is known"
                 ));
             }
-        }
+        };
         #[cfg(test)]
         tests::run_after_shared_slot_read_hook();
         let cred_json = serde_json::to_string(&OwnedPairingCredential {
@@ -2260,7 +2295,7 @@ fn publish_pairing_locked_with(
         if cred_json.len() > PAIRING_CREDENTIAL_LIMIT {
             return Err("the pairing key is too long to store".to_owned());
         }
-        write_secret(backend, app_dir, account, fallback, &Secret::new(cred_json))?;
+        write_secret(target, app_dir, account, fallback, &Secret::new(cred_json))?;
     }
 
     let prev_remove_firewall = current_pairing
@@ -2470,8 +2505,24 @@ fn ensure_fleet_api_key(
     // The fleet key entry is account-wide: read it and mint it under one lock, so two
     // data folders starting together keep one key.
     let _account_lock = lock_account_keychain(keychain_lock)?;
-    if let Some(secret) = read_secret(backend, app_dir, ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY)
-        .map_err(|e| e.to_string())?
+    // Only a confirmed missing shared entry may receive a new key. A read error on an
+    // optional backend may hide another folder's key, so the new key then goes to this
+    // folder's fallback file only; any other read error refuses.
+    let shared_absent = match backend.get(KEYRING_SERVICE, ACCOUNT_FLEET_KEY) {
+        Ok(secret) if !secret.expose().trim().is_empty() => {
+            return Ok(secret.expose().trim().to_owned());
+        }
+        Ok(_) | Err(KeychainError::NotFound) => true,
+        Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => false,
+        Err(err) => return Err(err.to_string()),
+    };
+    if let Some(secret) = read_secret(
+        &FallbackOnly,
+        app_dir,
+        ACCOUNT_FLEET_KEY,
+        FALLBACK_FLEET_KEY,
+    )
+    .map_err(|e| e.to_string())?
     {
         let val = secret.expose().trim().to_owned();
         if !val.is_empty() {
@@ -2483,8 +2534,13 @@ fn ensure_fleet_api_key(
     let mut raw = [0u8; 32];
     getrandom::fill(&mut raw).map_err(|e| format!("failed to generate fleet key: {e}"))?;
     let key = URL_SAFE_NO_PAD.encode(raw);
+    let target: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend = if shared_absent {
+        backend
+    } else {
+        &FallbackOnly
+    };
     write_secret(
-        backend,
+        target,
         app_dir,
         ACCOUNT_FLEET_KEY,
         FALLBACK_FLEET_KEY,
@@ -3504,6 +3560,88 @@ mod tests {
         let stored = kc.entry(ACCOUNT_FLEET_KEY).unwrap();
         assert_eq!(key_a, stored, "folder A uses a key that is not stored");
         assert_eq!(key_b, stored, "folder B uses a key that is not stored");
+    }
+
+    /// A transient read failure on an optional backend (Linux Secret Service) never
+    /// replaces another data folder's pairing credential: the publication goes to the
+    /// folder's own fallback file, and both folders read their own credential back.
+    #[test]
+    fn r5_transient_read_error_never_replaces_another_folders_pairing() {
+        let kc = FakeKeychain::new(false);
+        let backend = KeychainBackendAdapter(&kc);
+        let dir_a = tempfile::TempDir::new().unwrap();
+        let dir_b = tempfile::TempDir::new().unwrap();
+        let mut cfg_a = fresh_lead(dir_a.path());
+        let mut cfg_b = fresh_lead(dir_b.path());
+        let publish = |dir: &Path, cfg: &mut DesktopConfig, server: &str, worker: &str| {
+            publish_pairing_locked_with(
+                dir,
+                &backend,
+                &Ok(None),
+                false,
+                cfg,
+                "",
+                server,
+                "",
+                worker,
+                false,
+                write_file_atomic,
+            )
+        };
+        let rev_a = publish(
+            dir_a.path(),
+            &mut cfg_a,
+            "https://a.example.test:8443",
+            "wk-a",
+        )
+        .unwrap();
+        kc.set_get_error(Some(crate::traits::KeychainError::Unavailable(
+            "Secret Service timed out".to_owned(),
+        )));
+        let rev_b = publish(
+            dir_b.path(),
+            &mut cfg_b,
+            "https://b.example.test:8443",
+            "wk-b",
+        )
+        .unwrap();
+        kc.set_get_error(None);
+
+        let (p_a, cred_a) = read_pairing(dir_a.path(), &backend).unwrap().unwrap();
+        let cred_a = cred_a.expect("folder A's credential survives B's publication");
+        assert_eq!(
+            (p_a.revision.as_str(), cred_a.worker.as_str()),
+            (rev_a.as_str(), "wk-a")
+        );
+        let (p_b, cred_b) = read_pairing(dir_b.path(), &backend).unwrap().unwrap();
+        let cred_b = cred_b.expect("folder B reads its own fallback credential");
+        assert_eq!(
+            (p_b.revision.as_str(), cred_b.worker.as_str()),
+            (rev_b.as_str(), "wk-b")
+        );
+    }
+
+    /// A transient read failure on an optional backend never replaces the stored fleet
+    /// key: the second folder keeps its new key in its own fallback file.
+    #[test]
+    fn r5_transient_read_error_never_replaces_the_fleet_key() {
+        let kc = FakeKeychain::new(false);
+        let backend = KeychainBackendAdapter(&kc);
+        let dir_a = tempfile::TempDir::new().unwrap();
+        let dir_b = tempfile::TempDir::new().unwrap();
+        let key_a = ensure_fleet_api_key(&backend, &Ok(None), dir_a.path()).unwrap();
+        kc.set_get_error(Some(crate::traits::KeychainError::Unavailable(
+            "Secret Service timed out".to_owned(),
+        )));
+        let key_b = ensure_fleet_api_key(&backend, &Ok(None), dir_b.path()).unwrap();
+        kc.set_get_error(None);
+        assert_eq!(
+            ensure_fleet_api_key(&backend, &Ok(None), dir_a.path()).unwrap(),
+            key_a,
+            "folder A's fleet key was replaced"
+        );
+        assert_ne!(key_a, key_b);
+        assert!(dir_b.path().join(FALLBACK_FLEET_KEY).exists());
     }
 
     /// A shared keychain whose lock cannot be located is never changed.
