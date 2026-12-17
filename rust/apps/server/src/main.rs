@@ -8,8 +8,8 @@ use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server, run_disposable, version_routes};
 use cashpilot_store_server::{
     FERNET_KEY_FILENAME, FernetKey, KEY_POLICY_FILENAME, RecordedKeyPolicy,
-    data_key_has_usable_copy, file_matches_fernet_key, is_live_docker_record,
-    read_recorded_key_policy_strict, restore_server_backup_keeping_live_where,
+    data_key_has_usable_copy, file_matches_fernet_key, read_recorded_key_policy_strict,
+    restore_server_backup_keeping_live_where,
 };
 use ipnet::IpNet;
 use std::path::Path;
@@ -138,21 +138,17 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
                 Redacted(&display_dir)
             );
             for kept in &report.kept_live {
-                if !is_live_docker_record(kept) {
-                    match policy {
-                        Some(KeyPolicy::ExternalFile) => println!(
-                            "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY_FILE points outside the data directory, so the key stays there; the backup still holds its copy"
-                        ),
-                        Some(KeyPolicy::EnvironmentOnly) => println!(
-                            "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY supplies the key and the data directory has no copy, so restore does not add one; the backup still holds its copy"
-                        ),
-                        Some(KeyPolicy::Recorded(_)) => println!(
-                            "Skipped {kept}: backups/{KEY_POLICY_FILENAME} records that this server keeps its encryption key outside the data directory, so restore does not add a copy; the backup still holds its copy"
-                        ),
-                        None => println!("Kept the live {kept}"),
-                    }
-                } else {
-                    println!("Kept the live {kept}");
+                match policy {
+                    Some(KeyPolicy::ExternalFile) => println!(
+                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY_FILE points outside the data directory, so the key stays there; the backup still holds its copy"
+                    ),
+                    Some(KeyPolicy::EnvironmentOnly) => println!(
+                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY supplies the key and the data directory has no copy, so restore does not add one; the backup still holds its copy"
+                    ),
+                    Some(KeyPolicy::Recorded(_)) => println!(
+                        "Skipped {kept}: backups/{KEY_POLICY_FILENAME} records that this server keeps its encryption key outside the data directory, so restore does not add a copy; the backup still holds its copy"
+                    ),
+                    None => println!("Kept the live {kept}"),
                 }
             }
             Some(ExitCode::SUCCESS)

@@ -2291,32 +2291,52 @@ fn restore_backup_inner(
         )));
     }
 
-    // The live record is the only hold on a half-written Docker volume, and a `/data` restore
-    // never rolls volumes back: it is always kept, whether or not the snapshot has one. Fail
-    // closed when it cannot be kept as a plain file.
-    match fs::symlink_metadata(root.join(WORKER_RESTORE_RECORD_FILENAME)) {
-        Ok(m) if !is_symlink_or_reparse(&m) && m.is_file() => {}
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Ok(_) | Err(_) => {
-            return Err(PreUpgradeError::CorruptBackup(format!(
-                "the live {WORKER_RESTORE_RECORD_FILENAME} is not a readable regular file, so restore cannot keep the worker's holds on unfinished volume restores; make it a regular file (or remove it only after every service it lists is cleaned up) and retry"
-            )));
+    // Worker Docker-state records (`.restore_unfinished`, `.routed`, `.fence_gated_*`,
+    // `.isolation_on`, `.proxied_*`) belong solely to worker backups; server and desktop
+    // restores must never classify a manifest entry as live worker Docker state.
+    let keep_worker_records = manifest.role == Some(BackupRole::Worker);
+
+    // The live record is the only hold on a half-written Docker volume, and a worker `/data`
+    // restore never rolls volumes back: it is always kept, whether or not the snapshot has one.
+    // Fail closed when it cannot be kept as a plain file.
+    if keep_worker_records {
+        match fs::symlink_metadata(root.join(WORKER_RESTORE_RECORD_FILENAME)) {
+            Ok(m) if !is_symlink_or_reparse(&m) && m.is_file() => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Ok(_) | Err(_) => {
+                return Err(PreUpgradeError::CorruptBackup(format!(
+                    "the live {WORKER_RESTORE_RECORD_FILENAME} is not a readable regular file, so restore cannot keep the worker's holds on unfinished volume restores; make it a regular file (or remove it only after every service it lists is cleaned up) and retry"
+                )));
+            }
         }
     }
 
-    // The manifest files left live: the worker's records of Docker state, what the caller
-    // asked to keep by name, and any manifest file matched by the caller's content filter.
-    // Neither is ever written from the snapshot.
+    // The manifest files left live: for worker restores, the worker's records of Docker state;
+    // plus what the caller asked to keep by name, and any manifest file matched by the caller's
+    // content filter. Neither is ever written from the snapshot.
     let kept_live: Vec<String> = manifest
         .files
         .keys()
         .filter(|k| {
-            is_live_docker_record(k)
+            (keep_worker_records && is_live_docker_record(k))
                 || keep_live.iter().any(|w| k.eq_ignore_ascii_case(w))
                 || keep_if.is_some_and(|pred| pred(k, &backup_dir.join(k)))
         })
         .cloned()
         .collect();
+
+    // A server restore promises to restore every verified SQLite database entry in the manifest;
+    // refuse fail-closed if any keep-live rule would skip one.
+    if expected_role == Some(BackupRole::Server)
+        && let Some(skipped_db) = manifest
+            .sqlite_files
+            .iter()
+            .find(|db| kept_live.contains(db))
+    {
+        return Err(PreUpgradeError::CorruptBackup(format!(
+            "server restore cannot skip database entry '{skipped_db}'"
+        )));
+    }
 
     // A10: If an earlier restore left `.restore-in-progress`, refuse any different backup
     // label, manifest generation, or set of kept files, so we never clear an interrupted
@@ -2391,7 +2411,9 @@ fn restore_backup_inner(
     // from a separate hard link.
     let mut omitted_to_remove: Vec<(PathBuf, bool)> = Vec::new();
     for &rel_key in remove_omitted {
-        if manifest.files.contains_key(rel_key) || is_live_docker_record(rel_key) {
+        if manifest.files.contains_key(rel_key)
+            || (keep_worker_records && is_live_docker_record(rel_key))
+        {
             continue;
         }
         let (dest, _) = ensure_restore_dest_safe(root, rel_key, false, None)?;
@@ -5751,5 +5773,69 @@ mod tests {
             BackupOutcome::Created { .. }
         ));
         assert!(backup_dir.join(MANIFEST_FILENAME).is_file());
+    }
+
+    /// Round 10 (Arch Major): worker Docker-record keep-live rules apply only to worker backups.
+    /// A server backup of a custom database whose filename matches a worker Docker record (e.g.
+    /// `.routed`) must restore that database instead of skipping it and returning `Ok`, and a
+    /// server restore must refuse fail-closed if any `sqlite_files` entry is placed in `kept_live`.
+    #[test]
+    fn r10_server_restore_restores_db_named_like_worker_record_and_refuses_skipped_db() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let db_name = ".routed";
+        let db_path = root.join(db_name);
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch(
+                "PRAGMA user_version = 22; CREATE TABLE items (v TEXT); INSERT INTO items VALUES ('v22');",
+            )
+            .unwrap();
+        }
+        let spec = BackupSpec::custom_database(root, db_name);
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            assert!(matches!(
+                create_pre_upgrade_backup(&spec, &lock).unwrap(),
+                BackupOutcome::Created { .. }
+            ));
+        }
+
+        // Simulate upgrade advancing the selected database to schema 23.
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            conn.execute_batch("PRAGMA user_version = 23; UPDATE items SET v = 'v23';")
+                .unwrap();
+        }
+
+        // Server restore must not classify `.routed` as a worker Docker record.
+        let report =
+            restore_server_backup_keeping_live_where(root, &spec.label, &[], |_, _| false)
+                .expect("server restore of custom DB named .routed must succeed");
+        assert!(
+            report.kept_live.is_empty(),
+            "server restore must not keep .routed live as a worker record, got {:?}",
+            report.kept_live
+        );
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            let version: i64 = conn
+                .query_row("PRAGMA user_version", [], |r| r.get(0))
+                .unwrap();
+            let val: String = conn
+                .query_row("SELECT v FROM items", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(version, 22, "selected DB must be restored to schema 22");
+            assert_eq!(val, "v22");
+        }
+
+        // Fail closed: if a keep_live rule would skip a server manifest's SQLite entry, refuse.
+        let err =
+            restore_server_backup_keeping_live_where(root, &spec.label, &[db_name], |_, _| false)
+                .expect_err("server restore must refuse when a sqlite_files entry is skipped");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(db_name)),
+            "expected CorruptBackup naming {db_name}, got {err:?}"
+        );
     }
 }
