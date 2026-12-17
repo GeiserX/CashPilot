@@ -2191,9 +2191,11 @@ fn tag_folder_left(tag: &str, owner: &str) -> bool {
 /// The keychain slots are shared by every data folder of one OS account, and only
 /// this folder's own fallback files are private to it. A shared entry is mutated only
 /// when it is confirmed empty or proven to be this folder's: tagged with its owner ID
-/// (or with its client ID under a path this folder left), or untagged (written by Go
-/// or an older build) with a revision this folder published. Anything else is kept,
-/// and a publication into it is refused.
+/// (or with its client ID under a path this folder left). Untagged legacy entries
+/// carry no folder identity (a copied folder keeps the same revision in
+/// `pairing.json`), so they are never proven ours and are always kept; a publication
+/// into a slot holding one is refused, and Leave clears the local pairing while
+/// leaving the shared entry intact.
 #[derive(Debug, PartialEq, Eq)]
 enum SlotOwnership {
     /// Confirmed empty.
@@ -2201,7 +2203,7 @@ enum SlotOwnership {
     /// Proven to be this folder's credential, with the entry as it was read.
     Ours(Secret),
     /// Readable, but not proven to be this folder's: another folder's tag, or an
-    /// untagged entry with a revision this folder cannot account for.
+    /// untagged legacy entry whose revision alone cannot distinguish a copied folder.
     NotProvenOurs,
     /// The entry could not be read (locked, denied, undecodable): it may be anyone's.
     Unknown,
@@ -2219,7 +2221,6 @@ fn slot_ownership(
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     alternate: bool,
     owner: &str,
-    own_revisions: &[&str],
 ) -> SlotOwnership {
     if owner.is_empty() {
         return SlotOwnership::OwnerUnknown;
@@ -2234,11 +2235,6 @@ fn slot_ownership(
                 } else {
                     SlotOwnership::NotProvenOurs
                 }
-            }
-            Ok(slot)
-                if !slot.revision.is_empty() && own_revisions.contains(&slot.revision.as_str()) =>
-            {
-                SlotOwnership::Ours(secret)
             }
             _ => SlotOwnership::NotProvenOurs,
         },
@@ -2287,11 +2283,10 @@ fn clear_own_slot(
     app_dir: &Path,
     alternate: bool,
     owner: &str,
-    own_revisions: &[&str],
 ) {
     let (account, fallback) = pairing_slot(alternate);
     if matches!(
-        slot_ownership(backend, alternate, owner, own_revisions),
+        slot_ownership(backend, alternate, owner),
         SlotOwnership::Ours(_)
     ) {
         let _ = backend.delete(KEYRING_SERVICE, account);
@@ -2303,35 +2298,21 @@ fn clear_own_slot(
 /// new slot too when it must stay empty, and retire this folder's legacy files
 /// (Go pairing.go:114-130).
 ///
-/// `prev_revision` is the revision the previous slot served; an untagged entry there
-/// with that revision is this folder's. The legacy keychain accounts are shared and
-/// carry no owner or revision, so they are never deleted here (Go deletes them).
+/// Untagged legacy entries and the legacy keychain accounts carry no folder owner tag,
+/// so they are never deleted here (Go deletes them unconditionally).
 #[allow(clippy::too_many_arguments)]
 fn retire_after_publication(
     account_lock: &AccountKeychainGuard,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     app_dir: &Path,
     prev_alternate: bool,
-    prev_revision: &str,
     new_alternate: bool,
     clear_new_slot: bool,
     owner: &str,
 ) {
-    let prev_revs: &[&str] = if prev_revision.is_empty() {
-        &[]
-    } else {
-        &[prev_revision]
-    };
-    clear_own_slot(
-        account_lock,
-        backend,
-        app_dir,
-        prev_alternate,
-        owner,
-        prev_revs,
-    );
+    clear_own_slot(account_lock, backend, app_dir, prev_alternate, owner);
     if clear_new_slot {
-        clear_own_slot(account_lock, backend, app_dir, new_alternate, owner, &[]);
+        clear_own_slot(account_lock, backend, app_dir, new_alternate, owner);
     }
     for legacy_file in [
         ".upstream_worker_key",
@@ -2401,12 +2382,11 @@ fn publish_pairing_locked_with(
     let mut staged: Option<StagedSlot> = None;
     if !server_url.is_empty() || !key.is_empty() {
         let (account, fallback) = pairing_slot(alternate);
-        let own_revs = [expected_revision, cfg.pairing_revision.as_str()];
         // Only a confirmed empty or proven-own entry may be replaced. When the read
         // failed on an optional backend, the entry may be another folder's, so the
         // credential goes to this folder's fallback file only.
         let target: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend = match slot_ownership(
-            backend, alternate, &owner, &own_revs,
+            backend, alternate, &owner,
         ) {
             SlotOwnership::Absent => {
                 staged = Some(StagedSlot {
@@ -2533,7 +2513,6 @@ fn publish_pairing_locked_with(
         backend,
         app_dir,
         prev_alt,
-        expected_revision,
         alternate,
         server_url.is_empty() && key.is_empty(),
         &owner,
@@ -2666,7 +2645,6 @@ fn complete_interrupted_publication_locked(
         backend,
         app_dir,
         prev.as_ref().is_some_and(|p| p.alternate),
-        prev.as_ref().map(|p| p.revision.as_str()).unwrap_or(""),
         alternate,
         retire_new,
         &owner,
@@ -3030,10 +3008,12 @@ mod tests {
             ..DesktopConfig::default()
         };
         save_config(dir, &cfg).unwrap();
-        let cred = PairingCredential {
-            revision: pairing.revision.clone(),
-            worker: format!("wk-{}", "live"),
-            enrolment: format!("en-{}", "live"),
+        let owner = pairing_owner_id(dir);
+        let cred = OwnedPairingCredential {
+            revision: &pairing.revision,
+            worker: "wk-live",
+            enrolment: "en-live",
+            owner: &owner,
         };
         crate::traits::Keychain::set(
             kc,
@@ -3671,25 +3651,33 @@ mod tests {
         assert!(kc.entry(ACCOUNT_PAIRING_ALT).is_some());
     }
 
-    /// Control for the rule above: an untagged entry with the revision this folder
-    /// published is this folder's (a Go install being upgraded), so it is retired.
+    /// Control for the rule above: a credential tagged with this folder's owner ID
+    /// is proven to be this folder's, so it is retired on Leave.
     #[test]
-    fn r3_own_untagged_previous_credential_is_retired() {
+    fn r3_own_tagged_previous_credential_is_retired() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut cfg = seed_pairing(
             dir.path(),
-            "rev-go-1",
+            "rev-own-1",
             "https://hub.example.test:8443",
             false,
         );
-        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-go-1"));
+        let owner = pairing_owner_id(dir.path());
+        let tagged = serde_json::json!({
+            "revision": "rev-own-1",
+            "worker": "wk-x",
+            "enrolment": "en-x",
+            "owner": owner,
+        })
+        .to_string();
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &tagged);
         publish_pairing_locked_with(
             dir.path(),
             &kc,
             &Ok(None),
             false,
             &mut cfg,
-            "rev-go-1",
+            "rev-own-1",
             "",
             "",
             "",
@@ -4460,12 +4448,15 @@ mod tests {
         };
         save_config(dir.path(), &marker).unwrap();
         let kc = Arc::new(FakeKeychain::default());
-        kc.set(
-            KEYRING_SERVICE,
-            ACCOUNT_PAIRING,
-            &Secret::new(untagged_credential("rev-joined")),
-        )
-        .unwrap();
+        let owned = serde_json::json!({
+            "revision": "rev-joined",
+            "worker": "wk-x",
+            "enrolment": "en-x",
+            "owner": pairing_owner_id(dir.path()),
+        })
+        .to_string();
+        kc.set(KEYRING_SERVICE, ACCOUNT_PAIRING, &Secret::new(owned))
+            .unwrap();
         // A regular file where the lock folder should be: the lock cannot be created.
         let locks = tempfile::TempDir::new().unwrap();
         std::fs::write(locks.path().join("not-a-folder"), b"").unwrap();
@@ -4783,6 +4774,55 @@ mod tests {
         );
     }
 
+    /// A copy of a legacy (untagged) joined data folder keeps the same revision in
+    /// `pairing.json`. Leaving from the copy clears the copy's local pairing but must
+    /// keep the shared untagged entry so the original folder's credential survives.
+    #[test]
+    fn r7_copied_folder_leave_keeps_original_untagged_credential() {
+        let dir_a = tempfile::TempDir::new().unwrap();
+        seed_pairing(
+            dir_a.path(),
+            "rev-go-1",
+            "https://a.example.test:8443",
+            false,
+        );
+        let untagged = untagged_credential("rev-go-1");
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged);
+
+        let dir_b = tempfile::TempDir::new().unwrap();
+        copy_tree(dir_a.path(), dir_b.path());
+        let (mut cfg_b, _) = load_config(dir_b.path()).unwrap();
+        publish_pairing_locked_with(
+            dir_b.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg_b,
+            "rev-go-1",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .unwrap();
+
+        assert_eq!(cfg_b.mode, "lead");
+        assert!(cfg_b.upstream_url.is_empty());
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING),
+            Some(untagged),
+            "the copy's Leave deleted the original folder's untagged credential"
+        );
+        let (_, cred_a) = read_pairing(dir_a.path(), &kc).unwrap().unwrap();
+        assert_eq!(
+            cred_a
+                .expect("original untagged credential must remain readable")
+                .worker,
+            "wk-x"
+        );
+    }
+
     /// A publication whose config marker cannot be written leaves the shared entry as
     /// it found it, so another fresh folder can still use the slot.
     #[test]
@@ -4979,8 +5019,15 @@ mod tests {
     fn r6c_rollback_restores_the_entry_the_ownership_check_read() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut cfg = seed_pairing(dir.path(), "rev-old", "https://a.example.test:8443", false);
+        let prev = serde_json::json!({
+            "revision": "rev-old",
+            "worker": "wk-x",
+            "enrolment": "en-x",
+            "owner": pairing_owner_id(dir.path()),
+        })
+        .to_string();
         let kc = FlakyRereads {
-            inner: SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged_credential("rev-old")),
+            inner: SharedSlots::with(ACCOUNT_PAIRING_ALT, &prev),
             last_was_get: Mutex::new(false),
         };
         let config = dir.path().join("config.json");
@@ -5002,7 +5049,7 @@ mod tests {
         assert!(res.is_err(), "the marker write was expected to fail");
         assert_eq!(
             kc.inner.entry(ACCOUNT_PAIRING_ALT),
-            Some(untagged_credential("rev-old")),
+            Some(prev),
             "the rollback did not restore the previous entry"
         );
     }
