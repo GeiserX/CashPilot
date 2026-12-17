@@ -1,6 +1,6 @@
 # XMRig (Monero CPU mining)
 
-> **Category:** Mining | **Status:** Beta
+> **Category:** Mining | **Status:** Active
 >
 > **Website:** [xmrig.com](https://xmrig.com)
 

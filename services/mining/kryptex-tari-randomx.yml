@@ -1,7 +1,7 @@
 name: Kryptex Pool (Tari RandomX)
 slug: kryptex-tari-randomx
 category: mining
-status: beta
+status: active
 website: https://pool.kryptex.com/xtm-rx
 description: Mine Tari RandomX with XMRig on your CPU.
 referral:

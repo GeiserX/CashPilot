@@ -35,7 +35,7 @@ def test_kryptex_etc_is_not_on_the_intake_baseline():
 
 def test_kryptex_etc_keeps_the_referral_and_has_no_payout_unverified_flag():
     entry = _entry()
-    assert entry["status"] == "beta"
+    assert entry["status"] == "active"
     assert "payout_unverified" not in entry
     assert entry["referral"]["code"] == "2444cca8"
     assert entry["referral"]["signup_url"] == "https://pool.kryptex.com/?ref=2444cca8"

@@ -32,9 +32,9 @@ def _args(service, **env):
     return orchestrator.catalog_command_tokens(service["docker"]["command"], values)
 
 
-def test_entry_is_a_beta_nvidia_miner_on_the_published_image(srb):
+def test_entry_is_an_active_nvidia_miner_on_the_published_image(srb):
     assert catalog._validate(srb, ENTRY) == []
-    assert srb["status"] == "beta"
+    assert srb["status"] == "active"
     image = re.fullmatch(
         r"drumsergio/cashpilot-srbminer-multi:(\d+\.\d+\.\d+)-r[1-9]\d*@sha256:[0-9a-f]{64}",
         srb["docker"]["image"],

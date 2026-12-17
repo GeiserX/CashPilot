@@ -47,7 +47,7 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 
 ## Features
 
-- Starts an earner with one click from the catalog, on x86-64 or ARM: bandwidth sharing, DePIN and storage nodes, and CPU and GPU miners (mining is in beta).
+- Starts an earner with one click from the catalog, on x86-64 or ARM: bandwidth sharing, DePIN and storage nodes, and CPU and GPU miners.
 - Shows every box in one fleet view (Docker workers, CashPilotClub Desktop, Android phones), with every figure per box and per service ([fleet](https://geiserx.github.io/CashPilot/fleet/)).
 - Keeps every balance as history in the currency you pick, and counts a balance drop as a payout only after you confirm it.
 - Reminds you before money waiting at a provider expires or a claim window closes, with a push before each deadline ([reminders](https://geiserx.github.io/CashPilot/reminders/)).
@@ -111,7 +111,7 @@ After creating your owner account, open `/import` on your local CashPilotClub da
 
 ## Supported Services
 
-CashPilotClub supports <!-- n:active -->39<!-- /n --> active services and <!-- n:beta -->27<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
+CashPilotClub supports <!-- n:active -->58<!-- /n --> active services and <!-- n:beta -->8<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
 
 <sub>Most signup links below, and the Sign Up buttons in CashPilotClub, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
 

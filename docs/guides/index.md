@@ -114,25 +114,25 @@ Setup and configuration for every service CashPilot supports.
 
 | Service | Needs | Runs as | Minimum payout | Status |
 |---|---|---|---|---|
-| [2Miners ETC](2miners-etc.md) | — | Tracked pool | 0.1 ETC (adjustable) | beta |
-| [HeroMiners Kaspa](herominers-kas.md) | — | Tracked pool | 1 KAS (adjustable) | beta |
-| [Kryptex Pool (Conflux)](kryptex-conflux.md) | GPU | External miner | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Ergo)](kryptex-ergo.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Ethereum Classic)](kryptex-etc.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Monero)](kryptex-xmr.md) | — | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Nexa)](kryptex-nexa.md) | GPU | External miner | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Pearl)](kryptex-pearl.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Quai)](kryptex-quai.md) | GPU | Docker | 100 QUAI | beta |
-| [Kryptex Pool (Quantus)](kryptex-quantus.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Ravencoin)](kryptex-ravencoin.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Tari Cuckaroo29)](kryptex-tari-cuckaroo29.md) | GPU | External miner | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Tari RandomX)](kryptex-tari-randomx.md) | — | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [Kryptex Pool (Xelis)](kryptex-xelis.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
-| [OCEAN](ocean.md) | — | Tracked pool | 0.01048576 BTC | beta |
-| [SRBMiner-Multi (GPU mining)](srbminer-multi.md) | GPU | Docker | 1 PRL (HeroMiners) | beta |
-| [SupportXMR](supportxmr.md) | — | Tracked pool | 0.1 XMR (automatic), 0.01 XMR on request | beta |
-| [unMineable (CPU mining, paid in your coin)](unmineable.md) | — | Docker | Set per coin by unMineable (0.03 XMR on 2026-11-26) | beta |
-| [XMRig (Monero CPU mining)](xmrig.md) | — | Docker | 0.003 XMR (MoneroOcean, after you lower it) | beta |
+| [2Miners ETC](2miners-etc.md) | — | Tracked pool | 0.1 ETC (adjustable) | active |
+| [HeroMiners Kaspa](herominers-kas.md) | — | Tracked pool | 1 KAS (adjustable) | active |
+| [Kryptex Pool (Conflux)](kryptex-conflux.md) | GPU | External miner | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Ergo)](kryptex-ergo.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Ethereum Classic)](kryptex-etc.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Monero)](kryptex-xmr.md) | — | Docker | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Nexa)](kryptex-nexa.md) | GPU | External miner | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Pearl)](kryptex-pearl.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Quai)](kryptex-quai.md) | GPU | Docker | 100 QUAI | active |
+| [Kryptex Pool (Quantus)](kryptex-quantus.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Ravencoin)](kryptex-ravencoin.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Tari Cuckaroo29)](kryptex-tari-cuckaroo29.md) | GPU | External miner | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Tari RandomX)](kryptex-tari-randomx.md) | — | Docker | 0.00001 BTC via Lightning (other methods vary) | active |
+| [Kryptex Pool (Xelis)](kryptex-xelis.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | active |
+| [OCEAN](ocean.md) | — | Tracked pool | 0.01048576 BTC | active |
+| [SRBMiner-Multi (GPU mining)](srbminer-multi.md) | GPU | Docker | 1 PRL (HeroMiners) | active |
+| [SupportXMR](supportxmr.md) | — | Tracked pool | 0.1 XMR (automatic), 0.01 XMR on request | active |
+| [unMineable (CPU mining, paid in your coin)](unmineable.md) | — | Docker | Set per coin by unMineable (0.03 XMR on 2026-11-26) | active |
+| [XMRig (Monero CPU mining)](xmrig.md) | — | Docker | 0.003 XMR (MoneroOcean, after you lower it) | active |
 
 ## Sensors
 
