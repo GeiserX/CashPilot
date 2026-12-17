@@ -251,6 +251,19 @@ async fn f15_through_f23_worker_api_routes_and_guards() {
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
 
+    // Another tag of the catalog repository is refused before the backend is called:
+    // the backend runs only the catalog image.
+    let (st, body) = call(
+        &app,
+        "POST",
+        "/api/containers/honeygain/deploy",
+        auth,
+        Some(json!({ "image": "honeygain/honeygain:1.0", "env": {} })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{body}");
+    assert!(body.to_string().contains("catalog pins"), "{body}");
+
     let (st, _) = call(
         &app,
         "POST",
@@ -511,13 +524,32 @@ fn worker_net_private_and_interface_filtering() {
         image_repository("docker.io/library/nginx:1.25@sha256:abc"),
         "nginx"
     );
-    assert!(catalog_image_matches(
-        &WorkerCatalogEntry {
-            image: "docker.io/honeygain/honeygain:latest".to_owned(),
-            ..WorkerCatalogEntry::default()
-        },
-        "honeygain/honeygain:v2"
-    ));
+    let entry = WorkerCatalogEntry {
+        image: "docker.io/honeygain/honeygain:latest".to_owned(),
+        image_by_arch: vec!["honeygain/honeygain:arm@sha256:abc".to_owned()],
+        ..WorkerCatalogEntry::default()
+    };
+    // The exact catalog image, however it is written, is accepted.
+    for same in [
+        "honeygain/honeygain:latest",
+        "honeygain/honeygain",
+        "index.docker.io/HoneyGain/honeygain:latest",
+        "docker.io/honeygain/honeygain:arm@sha256:abc",
+    ] {
+        assert!(catalog_image_matches(&entry, same), "{same}");
+    }
+    // Another tag or digest of the same repository is refused: the backend would run
+    // the catalog image and answer `deployed` for an image it never received.
+    for other in [
+        "honeygain/honeygain:v2",
+        "honeygain/honeygain:latest@sha256:abc",
+        "honeygain/honeygain:arm@sha256:def",
+        "honeygain/honeygain:arm",
+        "honeygain/other:latest",
+        "",
+    ] {
+        assert!(!catalog_image_matches(&entry, other), "{other}");
+    }
 }
 
 /// M1, m2, m3 & m6: Source guard fails closed when ConnectInfo is absent, rejects public

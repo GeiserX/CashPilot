@@ -244,19 +244,53 @@ pub fn image_repository(ref_str: &str) -> String {
     s.strip_prefix("library/").unwrap_or(&s).to_owned()
 }
 
-/// Reports whether `image` names a repository pinned by `entry` (matches Go `catalogImage`).
+/// The canonical form of an image reference, for an exact comparison: the repository
+/// as [`image_repository`] gives it, then the tag (`latest` when neither a tag nor a
+/// digest is given), then the digest. Tags and digests keep their case.
+pub fn canonical_image(ref_str: &str) -> String {
+    let trimmed = ref_str.trim();
+    let (name, digest) = match trimmed.split_once('@') {
+        Some((n, d)) => (n, Some(d)),
+        None => (trimmed, None),
+    };
+    let tag = match (name.rfind(':'), name.rfind('/')) {
+        (Some(colon), slash) if slash.is_none_or(|sl| colon > sl) => Some(&name[colon + 1..]),
+        _ => None,
+    };
+    let repo = image_repository(name);
+    if repo.is_empty() {
+        return String::new();
+    }
+    let mut out = repo;
+    match (tag, digest) {
+        (Some(t), _) => {
+            out.push(':');
+            out.push_str(t);
+        }
+        (None, None) => out.push_str(":latest"),
+        (None, Some(_)) => {}
+    }
+    if let Some(d) = digest {
+        out.push('@');
+        out.push_str(d);
+    }
+    out
+}
+
+/// Reports whether `image` is exactly an image this computer's catalog pins for `entry`
+/// (its default image or one of its per-architecture images): same repository, same
+/// tag and same digest. The backend deploys only the catalog image, so a request for
+/// any other tag or digest is refused instead of being answered `deployed` for an
+/// image that was never run. Go `catalogImage` (`worker_api.go:544-558`) compares the
+/// repository only.
 pub fn catalog_image_matches(entry: &WorkerCatalogEntry, image: &str) -> bool {
-    let want = image_repository(image);
+    let want = canonical_image(image);
     if want.is_empty() {
         return false;
     }
-    if image_repository(&entry.image) == want {
-        return true;
-    }
-    entry
-        .image_by_arch
-        .iter()
-        .any(|alt| image_repository(alt) == want)
+    std::iter::once(&entry.image)
+        .chain(entry.image_by_arch.iter())
+        .any(|pinned| canonical_image(pinned) == want)
 }
 
 pub fn record_last_command(data_dir: &StdPath, action: &str, slug: &str, ok: bool, answer: &str) {
@@ -744,7 +778,11 @@ async fn deploy_for_server(
     if !catalog_image_matches(&entry, &spec.image) {
         return Err((
             StatusCode::FORBIDDEN,
-            format!("'{slug}' runs only the image this computer's catalog pins"),
+            format!(
+                "'{slug}' runs only the image this computer's catalog pins ({}), not {}; update CashPilot on the computer whose catalog is older",
+                one_line(&entry.image),
+                one_line(&spec.image)
+            ),
             None,
         ));
     }
