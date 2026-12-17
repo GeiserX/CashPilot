@@ -105,7 +105,7 @@
     "custom_image": "",
     "device_name": "cashpilot-e22844f2",
     "spec": {
-      "image": "traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
+      "image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
       "env": {
         "HOME": "/var/lib/tm",
         "TRAFFMONETIZER_DEVICE_NAME": "cashpilot-cashpilot-e22844f2",
@@ -195,7 +195,7 @@
     "custom_image": "",
     "device_name": "my-box-1d184c7e",
     "spec": {
-      "image": "traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
+      "image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
       "env": {
         "HOME": "/var/lib/tm",
         "TRAFFMONETIZER_DEVICE_NAME": "my-own-name",
@@ -239,7 +239,7 @@
     "custom_image": "",
     "device_name": "cashpilot-77cd8c68",
     "spec": {
-      "image": "traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
+      "image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
       "env": {
         "HOME": "/var/lib/tm",
         "TRAFFMONETIZER_DEVICE_NAME": "cashpilot-cashpilot-77cd8c68",
@@ -284,7 +284,7 @@
     "custom_image": "",
     "device_name": "cashpilot-c3d16750",
     "spec": {
-      "image": "honeygain/honeygain@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
       "env": {
         "HONEYGAIN_DEVICE_NAME": "cashpilot-cashpilot-c3d16750",
         "HONEYGAIN_EMAIL": "a@b.c",
@@ -346,7 +346,7 @@
     "custom_image": "",
     "device_name": "cashpilot-c3d16750",
     "spec": {
-      "image": "honeygain/honeygain@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
       "env": {
         "HONEYGAIN_DEVICE_NAME": "cashpilot-cashpilot-c3d16750",
         "HONEYGAIN_EMAIL": "typed@b.c",
@@ -405,7 +405,7 @@
     "custom_image": "",
     "device_name": "cashpilot-bab7c08a",
     "spec": {
-      "image": "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564",
+      "image": "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
       "env": {
         "UDP_PORTS": "23000:23029",
         "UI_ADDRESS": "127.0.0.1,192.168.1.5,localhost"
@@ -498,7 +498,7 @@
     "custom_image": "",
     "device_name": "cashpilot-bab7c08a",
     "spec": {
-      "image": "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564",
+      "image": "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
       "env": {
         "UDP_PORTS": "23000:23002",
         "UI_ADDRESS": "127.0.0.1"
@@ -687,7 +687,7 @@
     "custom_image": "",
     "device_name": "cashpilot-43a2332a",
     "spec": {
-      "image": "storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb",
+      "image": "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb",
       "env": {
         "ADDRESS": "node.example.com:28967",
         "EMAIL": "a@b.c",
@@ -991,7 +991,7 @@
     "custom_image": "",
     "device_name": "cashpilot-e4e0c6b7",
     "spec": {
-      "image": "proxyrack/pop@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
+      "image": "proxyrack/pop:latest@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
       "env": {
         "API_KEY": "",
         "DEVICE_NAME": "Device-${UUID}",

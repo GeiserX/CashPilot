@@ -105,7 +105,7 @@
     "empty_spec": null,
     "empty_error": "missing required fields: Email, Password",
     "filled_spec": {
-      "image": "bitping/bitpingd@sha256:2fe266df07a8c9044ec2461381a9b14dd4f382d1ea5e429da2b19ce532798f83",
+      "image": "bitping/bitpingd:26.10.9-1@sha256:2fe266df07a8c9044ec2461381a9b14dd4f382d1ea5e429da2b19ce532798f83",
       "env": {
         "BITPING_EMAIL": "v",
         "BITPING_PASSWORD": "v"
@@ -252,7 +252,7 @@
     "empty_spec": null,
     "empty_error": "missing required fields: API Key",
     "filled_spec": {
-      "image": "earnfm/earnfm-client@sha256:9c125237983539f2e7b898be9d7c2432735b08a41e74149f8310a0c6973a75bd",
+      "image": "earnfm/earnfm-client:latest@sha256:9c125237983539f2e7b898be9d7c2432735b08a41e74149f8310a0c6973a75bd",
       "env": {
         "EARNFM_TOKEN": "v"
       },
@@ -377,7 +377,7 @@
     "empty_spec": null,
     "empty_error": "missing required fields: Email, Password",
     "filled_spec": {
-      "image": "honeygain/honeygain@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
       "env": {
         "HONEYGAIN_DEVICE_NAME": "v",
         "HONEYGAIN_EMAIL": "v",
@@ -599,7 +599,7 @@
     "fence_gated": true,
     "device_name": "cashpilot-e0c8012c",
     "empty_spec": {
-      "image": "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564",
+      "image": "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
       "env": {
         "UDP_PORTS": "23000:23029",
         "UI_ADDRESS": "127.0.0.1"
@@ -774,7 +774,7 @@
     "empty_spec": null,
     "empty_error": "missing required fields: Client ID",
     "filled_spec": {
-      "image": "packetstream/psclient@sha256:d606cb554996f6d08952bf102f46f48c13776d5fc70f05e5292b5d9bf1e1a522",
+      "image": "packetstream/psclient:v2.5.2@sha256:d606cb554996f6d08952bf102f46f48c13776d5fc70f05e5292b5d9bf1e1a522",
       "env": {
         "CID": "v"
       },
@@ -839,7 +839,7 @@
     "empty_spec": null,
     "empty_error": "missing required fields: Access Token",
     "filled_spec": {
-      "image": "ghcr.io/proxybaseorg/peer-cli@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e",
+      "image": "ghcr.io/proxybaseorg/peer-cli:v2.0.3@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e",
       "env": {
         "ID": "v",
         "NAME": "v"
@@ -868,7 +868,7 @@
     "fence_gated": false,
     "device_name": "cashpilot-98177864",
     "empty_spec": {
-      "image": "ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
+      "image": "ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
       "env": {
         "PROXYBASE_BACKEND": "https://api.proxybase.xyz"
       },
@@ -893,7 +893,7 @@
     },
     "empty_error": "",
     "filled_spec": {
-      "image": "ghcr.io/proxybasehq/proxybase-cli@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
+      "image": "ghcr.io/proxybasehq/proxybase-cli:proxybase-cli-v0.1.60@sha256:007e2be8087e6926230ac69de9b23b4b9d7d195f63e0d87fd8626916c91cc268",
       "env": {
         "PROXYBASE_BACKEND": "v"
       },
@@ -928,7 +928,7 @@
     "empty_spec": null,
     "empty_error": "missing required fields: User ID",
     "filled_spec": {
-      "image": "proxylite/proxyservice@sha256:e6da7e1793a0777b2c4aea2fe69ed7d7aa664777857271b19dc3d72405b86133",
+      "image": "proxylite/proxyservice:latest@sha256:e6da7e1793a0777b2c4aea2fe69ed7d7aa664777857271b19dc3d72405b86133",
       "env": {
         "USER_ID": "v"
       },
@@ -959,7 +959,7 @@
     "empty_spec": null,
     "empty_error": "missing required fields: Device UUID",
     "filled_spec": {
-      "image": "proxyrack/pop@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
+      "image": "proxyrack/pop:latest@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
       "env": {
         "API_KEY": "v",
         "DEVICE_NAME": "v",
@@ -1078,7 +1078,7 @@
     "empty_spec": null,
     "empty_error": "missing required fields: Wallet address, Email, External address, Identity directory, Storage directory",
     "filled_spec": {
-      "image": "storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb",
+      "image": "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb",
       "env": {
         "ADDRESS": "v",
         "EMAIL": "v",
@@ -1233,7 +1233,7 @@
     "empty_spec": null,
     "empty_error": "missing required fields: Email, Password",
     "filled_spec": {
-      "image": "bringyour/community-provider:g4-latest@sha256:e696ff8a6570899b3b9ff94013396cf2f7ab99c6e93de6226c01ca8d5b8e73ed",
+      "image": "bringyour/community-provider:g4-latest@sha256:bf8ada6a6ed81cebb70299c4519b58da795c7467598b8055c550672adbca1c22",
       "env": {
         "UR_PASSWORD": "v",
         "UR_USER_AUTH": "v"

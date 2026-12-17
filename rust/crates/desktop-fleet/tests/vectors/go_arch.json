@@ -2,17 +2,17 @@
   {
     "Machine": "x86_64",
     "Family": "amd64",
-    "Image": "traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
   },
   {
     "Machine": "X86-64",
     "Family": "amd64",
-    "Image": "traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
   },
   {
     "Machine": "amd64",
     "Family": "amd64",
-    "Image": "traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
   },
   {
     "Machine": "aarch64",
@@ -72,16 +72,16 @@
   {
     "Machine": "i386",
     "Family": "",
-    "Image": "traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
   },
   {
     "Machine": "riscv64",
     "Family": "",
-    "Image": "traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
   },
   {
     "Machine": "",
     "Family": "",
-    "Image": "traffmonetizer/cli_v2@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
   }
 ]
