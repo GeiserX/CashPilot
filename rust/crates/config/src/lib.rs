@@ -22,6 +22,7 @@ pub use containers::{Containers, Mounts};
 pub use env::{Env, Source};
 pub use grammar::{
     Finding, HIDDEN_URL, InvalidSetting, Level, Read, Reads, Redacted, SafeText, Shown,
+    redact_message_naming_dir,
 };
 #[doc(hidden)]
 pub use grammar::{Safe, no_inline_args};
