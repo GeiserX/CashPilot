@@ -33,8 +33,8 @@ use crate::upgrade::FaultPoint;
 use crate::upgrade::{
     AccountsDbIdentity, BackupState, MigrationParams, accounts_db_created_marker_path,
     accounts_db_identity, check_backup_covers_live_accounts_db, check_db_compatible_no_copy,
-    inspect_pre_300_backup, open_db_readonly_without_sidecars, run_migration_locked,
-    settle_accounts_db_created_marker,
+    check_opened_accounts_db, inspect_pre_300_backup, open_db_readonly_without_sidecars,
+    run_migration_locked, settle_accounts_db_created_marker,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
@@ -386,6 +386,12 @@ pub enum TakeoverFault {
     AccountsDbAppearsAfterBackupCheck,
     /// The Accounts database is replaced by a copy (another file) while Step 6 stops helpers.
     AccountsDbReplacedDuringStop,
+    /// 2.x creates an Accounts database with a row after Step 7a and right before Step 7
+    /// opens it.
+    AccountsDbAppearsBeforeOpen,
+    /// The Accounts database is replaced by a copy (another file) after Step 7a and right
+    /// before Step 7 opens it.
+    AccountsDbReplacedBeforeOpen,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -2767,11 +2773,36 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         }
     }
 
-    // Step 7: Migrate under lock (idempotent). A pending marker is then bound to the
-    // database Step 7 created, or removed if Step 7 failed before creating one, so it
-    // never stands for a database 2.x or a restore puts there later.
-    let migrated = step_migrate(ctx);
-    let settled = settle_accounts_db_created_marker(ctx.app_dir);
+    // Step 7: Migrate under lock (idempotent). Step 7a observed only the path: the file
+    // Step 7 opens is checked again on its open connection, before anything is written
+    // to it, against what Step 5 observed. A pending marker is then bound to the
+    // database Step 7 opened and checked, or removed if Step 7 opened none and none
+    // exists, so it never stands for a database 2.x or a restore puts there later.
+    let opened: std::cell::RefCell<Option<AccountsDbIdentity>> = std::cell::RefCell::new(None);
+    let unchecked: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+    let check_opened_db = |conn: &rusqlite::Connection| match check_opened_accounts_db(
+        &accounts_db,
+        accounts_db_seen.as_ref(),
+        conn,
+    ) {
+        Ok(identity) => {
+            *opened.borrow_mut() = Some(identity);
+            Ok(())
+        }
+        Err(err) => {
+            *unchecked.borrow_mut() = Some(err.clone());
+            Err(err)
+        }
+    };
+    let migrated = step_migrate(ctx, &check_opened_db);
+    let settled = settle_accounts_db_created_marker(ctx.app_dir, opened.borrow().as_ref());
+    if let Some(err) = unchecked.take() {
+        let err = match settled {
+            Ok(()) => err,
+            Err(settle_err) => format!("{err}; {settle_err}"),
+        };
+        return refuse_with(ctx, "corrupt_backup", err, stopped_pids, fence_status);
+    }
     let undecryptable_rows = match migrated {
         Ok(count) => count,
         Err(err) => {
@@ -3489,9 +3520,14 @@ fn step_stop_old_helpers(
     Ok(stopped_pids)
 }
 
-fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<usize, String> {
+fn step_migrate(
+    ctx: &TakeoverContext<'_>,
+    check_opened_db: &dyn Fn(&rusqlite::Connection) -> Result<(), String>,
+) -> Result<usize, String> {
     #[cfg(any(test, feature = "fault-injection"))]
     let fault = match ctx.fault {
+        TakeoverFault::AccountsDbAppearsBeforeOpen => FaultPoint::AccountsDbAppearsBeforeOpen,
+        TakeoverFault::AccountsDbReplacedBeforeOpen => FaultPoint::AccountsDbReplacedBeforeOpen,
         TakeoverFault::DuringSchemaStep => FaultPoint::DuringSchemaStep,
         TakeoverFault::DuringKeyRead => FaultPoint::DuringKeyRead,
         TakeoverFault::AfterConfigWrite => FaultPoint::AfterConfigWrite,
@@ -3505,6 +3541,7 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<usize, String> {
         env: ctx.env,
         keychain: ctx.keychain,
         legacy_hostname: ctx.legacy_hostname,
+        check_opened_db,
         #[cfg(any(test, feature = "fault-injection"))]
         fault,
     })?;

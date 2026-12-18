@@ -122,6 +122,8 @@ fn run_takeover_ctx(ctx: &UpgradeContext<'_>) -> Result<TakeoverOutcome, String>
             FaultPoint::InsufficientDiskSpace => TakeoverFault::InsufficientDiskSpace,
             FaultPoint::AfterConfigWrite => TakeoverFault::AfterConfigWrite,
             FaultPoint::AfterDbCommit => TakeoverFault::AfterDbCommit,
+            FaultPoint::AccountsDbAppearsBeforeOpen => TakeoverFault::AccountsDbAppearsBeforeOpen,
+            FaultPoint::AccountsDbReplacedBeforeOpen => TakeoverFault::AccountsDbReplacedBeforeOpen,
         };
     }
     run_takeover(&tk)
@@ -3399,4 +3401,85 @@ fn r20d_a_database_replaced_before_step_7_is_refused() {
     let ctx = test_ctx(app, None, &env, &kc, &helper);
     let out = r20d_run(&ctx, TakeoverFault::None);
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+}
+
+/// Review of round 20d: Step 7a observes only the path. 2.x creates the Accounts database
+/// after that observation and right before Step 7 opens the path with `SQLITE_OPEN_CREATE`.
+/// The file Step 7 opened holds rows the backup never covered: refuse before writing it,
+/// and leave no marker that would exempt it from the coverage check.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20e_a_database_that_appears_right_before_step_7_opens_it_is_refused() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbAppearsBeforeOpen);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(
+        out.detail
+            .contains("appeared after the pre-3.0.0 backup was checked and holds rows"),
+        "{out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
+
+    // Nothing was written to the 2.x database: it still has the baseline schema only.
+    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
+    assert!(
+        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
+        "Step 7 migrated the 2.x database"
+    );
+    let rows: i64 = db
+        .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+    drop(db);
+    // The 2.x database is not exempt from the coverage check.
+    r20c_assert_snapshot_refused(&ctx);
+
+    // Control: with no database appearing, the same folder migrates.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::None);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+}
+
+/// Review of round 20d: the database the backup covers is replaced by another file after
+/// Step 7a observed the path and right before Step 7 opens it. The file Step 7 opened is
+/// not the one the coverage check passed: refuse before writing it.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20e_a_database_replaced_right_before_step_7_opens_it_is_refused() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_2x_creates_db(app, true);
+    r20c_legacy(app);
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbReplacedBeforeOpen);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(
+        out.detail
+            .contains("is not the file the pre-3.0.0 backup was checked against"),
+        "{out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
+    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
+    assert!(
+        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
+        "Step 7 migrated the replacement database"
+    );
 }

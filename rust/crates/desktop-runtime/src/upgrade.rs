@@ -49,6 +49,11 @@ pub enum FaultPoint {
     AfterConfigWrite,
     /// Fail immediately after DB schema commit, before `data/.client_id` persistence.
     AfterDbCommit,
+    /// 2.x creates an Accounts database with a row right before Step 7 opens it.
+    AccountsDbAppearsBeforeOpen,
+    /// The Accounts database is replaced by a copy (another file) right before Step 7
+    /// opens it.
+    AccountsDbReplacedBeforeOpen,
 }
 
 /// The one pre-upgrade manifest, owned by `cashpilot-backup`: the producer writes it, this
@@ -624,7 +629,11 @@ fn accounts_db_holds_no_rows(db: &Path) -> Result<bool, String> {
         return Ok(false);
     }
     let guard = open_db_readonly_without_sidecars(db)?;
-    let conn = guard.connection();
+    connection_holds_no_rows(guard.connection(), db)
+}
+
+/// Whether every table the open connection `conn` (on `db`) sees is empty.
+fn connection_holds_no_rows(conn: &Connection, db: &Path) -> Result<bool, String> {
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
         .and_then(|mut stmt| {
@@ -648,23 +657,68 @@ fn accounts_db_holds_no_rows(db: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
-/// After Step 7, settle a pending marker: bind it to the database Step 7 created, or
-/// remove it when Step 7 stopped before creating one, so it never stands for a database
-/// that appears later. A bound, absent or unrecognised marker is left as it is.
-pub(crate) fn settle_accounts_db_created_marker(app_dir: &Path) -> Result<(), String> {
+/// Run by Step 7 on the connection it just opened on `db`, before anything is written
+/// to the file. The connection now holds the file, so a replacement at the path after
+/// this point does not change what Step 7 migrates. `expected` is what Step 5 observed:
+/// - a database: the path must still name that very file, or the file Step 7 opened is
+///   not the one the pre-3.0.0 backup was checked against;
+/// - none: the file Step 7 opened is the one it just created, so it holds no rows. A
+///   database with rows appeared after Step 7a and the backup never covered it.
+///
+/// Returns the identity of the file Step 7 opened. `Err` holds the refusal text.
+pub(crate) fn check_opened_accounts_db(
+    db: &Path,
+    expected: Option<&AccountsDbIdentity>,
+    conn: &Connection,
+) -> Result<AccountsDbIdentity, String> {
+    let live = match fs::symlink_metadata(db) {
+        Ok(_) => accounts_db_identity(db)?,
+        Err(e) => {
+            return Err(format!(
+                "cannot stat the Accounts database {} Step 7 opened: {e}",
+                db.display()
+            ));
+        }
+    };
+    match expected {
+        Some(checked) if live == *checked => Ok(live),
+        Some(_) => Err(format!(
+            "the Accounts database {} Step 7 opened is not the file the pre-3.0.0 backup was checked against; refusing to migrate it",
+            db.display()
+        )),
+        None => match connection_holds_no_rows(conn, db)? {
+            true => Ok(live),
+            false => Err(format!(
+                "the Accounts database {} Step 7 opened appeared after the pre-3.0.0 backup was checked and holds rows; refusing to migrate it",
+                db.display()
+            )),
+        },
+    }
+}
+
+/// After Step 7, settle a pending marker. `opened` is the identity of the database Step 7
+/// opened and checked ([`check_opened_accounts_db`]); the marker is bound to that file,
+/// never to whatever is at the path now. Without one, Step 7 opened nothing it checked:
+/// the marker is removed when no database exists, so it never stands for one that
+/// appears later, and otherwise stays pending, which exempts only a database that holds
+/// no rows. A bound, absent or unrecognised marker is left as it is.
+pub(crate) fn settle_accounts_db_created_marker(
+    app_dir: &Path,
+    opened: Option<&AccountsDbIdentity>,
+) -> Result<(), String> {
     if read_accounts_db_created_marker(app_dir)? != AccountsDbCreatedMarker::Pending {
         return Ok(());
     }
     let marker = accounts_db_created_marker_path(app_dir);
+    if let Some(identity) = opened {
+        let raw = serde_json::to_vec(identity)
+            .map_err(|e| format!("cannot encode {}: {e}", marker.display()))?;
+        return crate::crypto::write_private_atomic(&marker, &raw)
+            .map_err(|e| format!("cannot write {}: {e}", marker.display()));
+    }
     let db = app_dir.join("data").join(DATABASE_NAME);
     match fs::symlink_metadata(&db) {
-        Ok(_) => {
-            let identity = accounts_db_identity(&db)?;
-            let raw = serde_json::to_vec(&identity)
-                .map_err(|e| format!("cannot encode {}: {e}", marker.display()))?;
-            crate::crypto::write_private_atomic(&marker, &raw)
-                .map_err(|e| format!("cannot write {}: {e}", marker.display()))
-        }
+        Ok(_) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             match fs::remove_file(&marker) {
                 Ok(()) => {}
@@ -1023,6 +1077,9 @@ pub(crate) struct MigrationParams<'a> {
     pub env: &'a BTreeMap<String, String>,
     pub keychain: &'a dyn KeychainBackend,
     pub legacy_hostname: Option<&'a str>,
+    /// Run on the Accounts database connection right after it is opened, before anything
+    /// is written to it; an error aborts the migration with nothing written to the file.
+    pub check_opened_db: &'a dyn Fn(&Connection) -> Result<(), String>,
     #[cfg(any(test, feature = "fault-injection"))]
     pub fault: FaultPoint,
 }
@@ -1103,22 +1160,37 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
         return Err("fault injected after config.json rename".to_owned());
     }
 
-    // 5. Schema open/upgrade via `store-desktop` (atomic transaction).
+    // 5. Schema open/upgrade via `store-desktop` (atomic transaction). The caller checks
+    //    the file SQLite opened before anything is written to it.
     #[cfg(any(test, feature = "fault-injection"))]
-    let store = if params.fault == FaultPoint::DuringSchemaStep {
-        Store::open_with_accounts_before_commit(&data_dir, |_tx| {
-            Err(cashpilot_store_desktop::Error::Unsupported(
-                "fault injected inside schema transaction".to_owned(),
-            ))
-        })
-        .map_err(|e| format!("schema step rolled back: {e}"))?
-    } else {
-        Store::open_with_accounts(&data_dir)
-            .map_err(|e| format!("failed to open Desktop database: {e}"))?
-    };
+    match params.fault {
+        FaultPoint::AccountsDbAppearsBeforeOpen => fault_2x_creates_accounts_db(&data_dir)?,
+        FaultPoint::AccountsDbReplacedBeforeOpen => fault_replace_accounts_db(&db_path)?,
+        _ => {}
+    }
+    #[cfg(any(test, feature = "fault-injection"))]
+    let fail_schema = params.fault == FaultPoint::DuringSchemaStep;
     #[cfg(not(any(test, feature = "fault-injection")))]
-    let store = Store::open_with_accounts(&data_dir)
-        .map_err(|e| format!("failed to open Desktop database: {e}"))?;
+    let fail_schema = false;
+    let store = Store::open_with_accounts_checked(
+        &data_dir,
+        |conn| (params.check_opened_db)(conn).map_err(cashpilot_store_desktop::Error::Unsupported),
+        |_tx| {
+            if fail_schema {
+                return Err(cashpilot_store_desktop::Error::Unsupported(
+                    "fault injected inside schema transaction".to_owned(),
+                ));
+            }
+            Ok(())
+        },
+    )
+    .map_err(|e| {
+        if fail_schema {
+            format!("schema step rolled back: {e}")
+        } else {
+            format!("failed to open Desktop database: {e}")
+        }
+    })?;
     drop(store);
 
     #[cfg(any(test, feature = "fault-injection"))]
@@ -1152,6 +1224,32 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
         client_id,
         undecryptable_rows,
     })
+}
+
+/// What a 2.x launch does on a folder with no Accounts database: create one with a row.
+#[cfg(any(test, feature = "fault-injection"))]
+fn fault_2x_creates_accounts_db(data_dir: &Path) -> Result<(), String> {
+    fs::create_dir_all(data_dir).map_err(|e| format!("fault: {e}"))?;
+    Store::open(data_dir)
+        .and_then(Store::close)
+        .map_err(|e| format!("fault: {e}"))?;
+    let conn = Connection::open(data_dir.join(DATABASE_NAME)).map_err(|e| format!("fault: {e}"))?;
+    conn.execute(
+        "INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then')",
+        [],
+    )
+    .map(drop)
+    .map_err(|e| format!("fault: {e}"))
+}
+
+/// Replace the Accounts database with a byte-identical copy: another file at the same path.
+#[cfg(any(test, feature = "fault-injection"))]
+fn fault_replace_accounts_db(db: &Path) -> Result<(), String> {
+    let aside = db.with_extension("db.replaced");
+    fs::rename(db, &aside).map_err(|e| format!("fault: {e}"))?;
+    fs::copy(&aside, db)
+        .map(drop)
+        .map_err(|e| format!("fault: {e}"))
 }
 
 pub(crate) struct ReadOnlyDbGuard {
@@ -1907,6 +2005,7 @@ mod tests {
             env: &env,
             keychain: &kc,
             legacy_hostname: None,
+            check_opened_db: &|_| Ok(()),
             fault: FaultPoint::None,
         });
         assert!(
@@ -1957,6 +2056,7 @@ mod tests {
                 env: &env,
                 keychain: &kc,
                 legacy_hostname: None,
+                check_opened_db: &|_| Ok(()),
                 fault: FaultPoint::None,
             });
             fs::set_permissions(&app_dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -2025,6 +2125,7 @@ mod tests {
             env: &env,
             keychain: &kc,
             legacy_hostname: None,
+            check_opened_db: &|_| Ok(()),
             fault: FaultPoint::None,
         });
         assert!(

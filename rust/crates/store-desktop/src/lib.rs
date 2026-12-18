@@ -102,7 +102,34 @@ impl Store {
     where
         F: FnMut(&Transaction<'_>) -> Result<()>,
     {
-        Self::open_dir_with_hook(data_dir.as_ref(), Layout::Accounts, before_commit)
+        Self::open_dir_with_hook(
+            data_dir.as_ref(),
+            Layout::Accounts,
+            |_| Ok(()),
+            before_commit,
+        )
+    }
+
+    /// Open or upgrade a Desktop database with the account schema installed, like
+    /// [`Store::open_with_accounts_before_commit`], and run `after_open` on the
+    /// connection right after SQLite opens (or creates) the file, before anything is
+    /// written to it: no pragma that changes the file, no WAL switch, no schema step.
+    /// An error from `after_open` closes the connection and is returned.
+    pub fn open_with_accounts_checked<O, F>(
+        data_dir: impl AsRef<Path>,
+        after_open: O,
+        before_commit: F,
+    ) -> Result<Self>
+    where
+        O: FnOnce(&Connection) -> Result<()>,
+        F: FnMut(&Transaction<'_>) -> Result<()>,
+    {
+        Self::open_dir_with_hook(
+            data_dir.as_ref(),
+            Layout::Accounts,
+            after_open,
+            before_commit,
+        )
     }
 
     /// Validate that an already-opened read-only SQLite connection has a compatible
@@ -129,11 +156,17 @@ impl Store {
     }
 
     fn open_dir(data_dir: &Path, layout: Layout) -> Result<Self> {
-        Self::open_dir_with_hook(data_dir, layout, |_| Ok(()))
+        Self::open_dir_with_hook(data_dir, layout, |_| Ok(()), |_| Ok(()))
     }
 
-    fn open_dir_with_hook<F>(data_dir: &Path, layout: Layout, before_commit: F) -> Result<Self>
+    fn open_dir_with_hook<O, F>(
+        data_dir: &Path,
+        layout: Layout,
+        after_open: O,
+        before_commit: F,
+    ) -> Result<Self>
     where
+        O: FnOnce(&Connection) -> Result<()>,
         F: FnMut(&Transaction<'_>) -> Result<()>,
     {
         let mut builder = DirBuilder::new();
@@ -148,27 +181,31 @@ impl Store {
             &data_dir.join(DATABASE_NAME),
             layout,
             schema::SEED_REMOVALS,
+            after_open,
             before_commit,
         )
     }
 
     fn open_file(path: &Path, layout: Layout, seed: &str) -> Result<Self> {
-        Self::open_file_with_hook(path, layout, seed, |_| Ok(()))
+        Self::open_file_with_hook(path, layout, seed, |_| Ok(()), |_| Ok(()))
     }
 
-    fn open_file_with_hook<F>(
+    fn open_file_with_hook<O, F>(
         path: &Path,
         layout: Layout,
         seed: &str,
+        after_open: O,
         mut before_commit: F,
     ) -> Result<Self>
     where
+        O: FnOnce(&Connection) -> Result<()>,
         F: FnMut(&Transaction<'_>) -> Result<()>,
     {
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_CREATE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let mut db = Connection::open_with_flags(path, flags)?;
+        after_open(&db)?;
         db.busy_timeout(BUSY_TIMEOUT)?;
         db.pragma_update(None, "foreign_keys", true)?;
         let expected = schema::Reference::new(layout)?;
