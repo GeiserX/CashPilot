@@ -3061,7 +3061,7 @@ fn r20b_check_passes_after_a_db_less_install_completes_its_takeover() {
     let app = tmp.path();
     legacy(app);
     fs::create_dir_all(app.join("data")).unwrap();
-    drop(Store::open(&app.join("data")).unwrap());
+    drop(Store::open(app.join("data")).unwrap());
     let ctx = test_ctx(app, None, &env, &kc, &helper);
     let report = run_preflight(&ctx);
     assert!(
@@ -3117,7 +3117,7 @@ fn r20b_a_retry_finishes_after_the_takeover_created_the_database() {
     let app = tmp.path();
     legacy(app);
     fs::create_dir_all(app.join("data")).unwrap();
-    drop(Store::open(&app.join("data")).unwrap());
+    drop(Store::open(app.join("data")).unwrap());
     let mut ctx = test_ctx(app, None, &env, &kc, &helper);
     ctx.fault = FaultPoint::AfterDbCommit;
     assert_eq!(
