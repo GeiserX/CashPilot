@@ -2687,7 +2687,7 @@ fn ensure_kept_live_symlinks_not_targeted_by_restore(
         planned_removals.insert(format!("{rel_key}{RESTORE_TMP_SUFFIX}"));
         if sqlite_set.contains(rel_key) || is_known_sqlite_name(rel_key) {
             for suffix in ["-wal", "-shm", "-journal"] {
-                planned_removals.insert(format!("{rel_key}{suffix}"));
+                planned_removals.insert([rel_key, suffix].concat());
             }
         }
     }
@@ -2700,7 +2700,7 @@ fn ensure_kept_live_symlinks_not_targeted_by_restore(
         planned_removals.insert(rel_key.to_owned());
         if is_known_sqlite_name(rel_key) {
             for suffix in ["-wal", "-shm", "-journal"] {
-                planned_removals.insert(format!("{rel_key}{suffix}"));
+                planned_removals.insert([rel_key, suffix].concat());
             }
         }
     }
