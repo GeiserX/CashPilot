@@ -26,6 +26,9 @@ pub use grammar::{
 };
 #[doc(hidden)]
 pub use grammar::{Safe, no_inline_args};
+/// The number grammar every setting is read with, for a caller that carries a setting
+/// over from the environment and must read it the way the worker does.
+pub use grammar::number;
 pub use miners::{Miner, MinerError, Miners};
 pub use server::{CaptchaProvider, IpChecks, ServerSettings};
 pub use worker::{Egress, FenceBackend, Isolation, NetworkType, WorkerSettings, migration_volumes};

@@ -507,7 +507,8 @@ pub fn carry_over_env_into_config(
 
     if cfg.pids_limit.is_none()
         && let Some(raw) = non_empty_env(env, ENV_PIDS_LIMIT)
-        && let Ok(limit) = raw.parse::<i64>()
+        // The worker's own number grammar (surrounding spaces, `_` between digits).
+        && let Some(limit) = cashpilot_config::number::<i64>(raw)
         && limit > 0
     {
         cfg.pids_limit = Some(limit);
@@ -809,6 +810,26 @@ mod r18_config_sync {
         save_config(&app, &DesktopConfig::default()).unwrap();
         let raw = fs::read_to_string(app.join(CONFIG_FILE)).unwrap();
         assert!(!raw.contains("collectorKeys"), "{raw}");
+    }
+
+    /// Review 6413216066, config.rs:504: the process limit is carried over with the
+    /// worker's number grammar, so a value the worker accepts is not dropped.
+    #[test]
+    fn r19_pids_limit_carry_over_uses_the_worker_grammar() {
+        for (raw, want) in [
+            ("1024", Some(1024)),
+            (" 1024 ", Some(1024)),
+            ("1_024", Some(1024)),
+            ("1__024", None),
+            ("_1024", None),
+            ("0", None),
+            ("-5", None),
+        ] {
+            let env = BTreeMap::from([(ENV_PIDS_LIMIT.to_owned(), raw.to_owned())]);
+            let mut cfg = DesktopConfig::default();
+            let _ = carry_over_env_into_config(&mut cfg, &env);
+            assert_eq!(cfg.pids_limit, want, "{raw:?}");
+        }
     }
 
     /// A lock that gives up reads and writes nothing.
