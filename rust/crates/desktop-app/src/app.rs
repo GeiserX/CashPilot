@@ -2155,11 +2155,21 @@ fn plan_settings_pairing(
             superseded = true;
             key_err = Some("pairing superseded by config.json".to_owned());
         } else {
-            match read_pairing_owned_with_backend(app_dir, backend) {
-                Ok(Some((_, Some(cred)))) => {
+            match read_pairing_owned_detailed(app_dir, backend) {
+                Ok(Some((
+                    _,
+                    SlotCredentialRead {
+                        cred: Some(cred),
+                        override_err,
+                        ..
+                    },
+                ))) => {
                     stored_cred = Some(cred);
+                    // This folder's fallback may override the shared credential but could
+                    // not be read, so the worker to carry forward is not known.
+                    key_err = override_err;
                 }
-                Ok(Some((stored, None))) => {
+                Ok(Some((stored, SlotCredentialRead { cred: None, .. }))) => {
                     // The runtime reader turns an unavailable optional keychain into "no
                     // credential". Only a readable store confirms the worker is absent, so
                     // keep an unreadable one as a read error for the worker carry-over.
@@ -2726,75 +2736,147 @@ fn read_pairing_owned_with_backend(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
 ) -> Result<Option<(Pairing, Option<PairingCredential>)>, String> {
+    Ok(read_pairing_owned_detailed(app_dir, backend)?.map(|(pairing, read)| (pairing, read.cred)))
+}
+
+/// [`read_pairing_owned_with_backend`] with the details a save needs: whether this
+/// folder's fallback could not be read beside a readable shared credential.
+fn read_pairing_owned_detailed(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+) -> Result<Option<(Pairing, SlotCredentialRead)>, String> {
     let Some(pairing) = read_pairing_file(app_dir)? else {
         return Ok(None);
     };
     if pairing.revision.is_empty() {
         return Err("pairing.json has an empty revision".to_owned());
     }
+    let read = read_slot_credential(app_dir, backend, pairing.alternate, &pairing.revision)?;
+    Ok(Some((pairing, read)))
+}
+
+/// The credential this data folder uses for one pairing slot and revision.
+struct SlotCredentialRead {
+    cred: Option<PairingCredential>,
+    /// This folder's fallback file could not be read beside a readable shared credential
+    /// that it may override. `cred` then holds the shared credential, which read-only
+    /// callers may show; a save that carries the worker forward must refuse.
+    override_err: Option<String>,
+    /// The shared entry could not be read or parsed, or it is tagged while this folder's
+    /// owner ID is unreadable, so it may hold this folder's credential.
+    shared_unknown: bool,
+}
+
+/// Pick this data folder's credential for `alternate`'s slot at `revision`. Every reader
+/// of the pairing credential uses these rules, so they agree on which credential wins:
+/// - a shared keychain entry tagged as ours (exact owner or verified folder move) wins,
+///   unless it has no worker key and this folder's same-revision fallback has one;
+/// - an untagged legacy shared entry is read-only; this folder's same-revision fallback
+///   takes precedence over it;
+/// - a shared entry tagged for another data folder is ignored;
+/// - a tagged fallback whose owner cannot be checked (unreadable owner ID) is an error,
+///   never "no credential", so a save cannot drop the worker it holds.
+fn read_slot_credential(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    alternate: bool,
+    revision: &str,
+) -> Result<SlotCredentialRead, String> {
     let owner = existing_pairing_owner_id(app_dir);
-    let (account, fallback) = pairing_slot(pairing.alternate);
+    let (account, fallback) = pairing_slot(alternate);
     let read_matching_fallback = || -> Result<Option<PairingCredential>, String> {
         match read_secret(&FallbackOnly, app_dir, account, fallback) {
             Ok(Some(secret)) => {
                 let (parsed, entry_owner) = parse_stored_pairing_credential(secret.expose())?;
-                if parsed.revision != pairing.revision {
+                if parsed.revision != revision {
                     return Ok(None);
                 }
-                let allowed = entry_owner.trim().is_empty()
-                    || (!owner.is_empty()
-                        && (entry_owner == owner || tag_folder_left(&entry_owner, &owner)));
-                Ok(allowed.then_some(parsed))
+                if entry_owner.trim().is_empty() {
+                    return Ok(Some(parsed));
+                }
+                if owner.is_empty() {
+                    return Err(format!(
+                        "cannot verify ownership of {fallback} while this data folder's owner ID is unreadable ({})",
+                        unreadable_owner_remediation(app_dir)
+                    ));
+                }
+                Ok(
+                    (entry_owner == owner || tag_folder_left(&entry_owner, &owner))
+                        .then_some(parsed),
+                )
             }
             Ok(None) => Ok(None),
             Err(err) => Err(format!("failed to read pairing credential: {err}")),
         }
     };
+    let mut override_err = None;
+    let mut shared_unknown = false;
     let cred = match backend.get(KEYRING_SERVICE, account) {
         Ok(secret) if !secret.expose().trim().is_empty() => {
             match parse_stored_pairing_credential(secret.expose()) {
-                Ok((parsed, entry_owner)) if parsed.revision == pairing.revision => {
+                Ok((parsed, entry_owner)) if parsed.revision == revision => {
                     if entry_owner.trim().is_empty() {
                         // Untagged legacy entry: a matching owned/untagged private fallback
                         // written by this folder takes precedence; otherwise return the
-                        // untagged entry read-only.
-                        match read_matching_fallback()? {
-                            Some(fb) => Some(fb),
-                            None => Some(parsed),
+                        // untagged entry read-only. An unreadable fallback leaves the
+                        // shared credential readable and is reported to saves.
+                        match read_matching_fallback() {
+                            Ok(Some(fb)) => Some(fb),
+                            Ok(None) => Some(parsed),
+                            Err(err) => {
+                                override_err = Some(err);
+                                Some(parsed)
+                            }
                         }
                     } else if !owner.is_empty()
                         && (entry_owner == owner || tag_folder_left(&entry_owner, &owner))
                     {
                         // If the owned shared entry has no worker key yet while a same-revision
                         // owned fallback holds a post-join worker key, prefer the worker key.
-                        if parsed.worker.trim().is_empty()
-                            && let Some(fb) = read_matching_fallback()?
-                            && !fb.worker.trim().is_empty()
-                        {
-                            Some(fb)
+                        if parsed.worker.trim().is_empty() {
+                            match read_matching_fallback() {
+                                Ok(Some(fb)) if !fb.worker.trim().is_empty() => Some(fb),
+                                Ok(_) => Some(parsed),
+                                Err(err) => {
+                                    override_err = Some(err);
+                                    Some(parsed)
+                                }
+                            }
                         } else {
                             Some(parsed)
                         }
                     } else {
                         // Foreign-tagged shared entry (or tagged entry while local owner is
                         // unreadable): ignore it and fall through to the private fallback.
+                        shared_unknown = owner.is_empty();
                         read_matching_fallback()?
                     }
                 }
                 Ok(_) => read_matching_fallback()?,
-                Err(err) => Some(read_matching_fallback()?.ok_or(err)?),
+                Err(err) => {
+                    shared_unknown = true;
+                    Some(read_matching_fallback()?.ok_or(err)?)
+                }
             }
         }
         Ok(_) | Err(KeychainError::NotFound) => read_matching_fallback()?,
         Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => {
+            shared_unknown = true;
             read_matching_fallback()?
         }
-        Err(err) => match read_matching_fallback()? {
-            Some(found) => Some(found),
-            None => return Err(format!("failed to read pairing credential: {err}")),
-        },
+        Err(err) => {
+            shared_unknown = true;
+            match read_matching_fallback()? {
+                Some(found) => Some(found),
+                None => return Err(format!("failed to read pairing credential: {err}")),
+            }
+        }
     };
-    Ok(Some((pairing, cred)))
+    Ok(SlotCredentialRead {
+        cred,
+        override_err,
+        shared_unknown,
+    })
 }
 
 fn slot_is_untagged_entry(
@@ -3203,10 +3285,18 @@ fn publish_pairing_locked_with_report(
                             false
                         } else if left {
                             // Untagged legacy entries are NotProvenOurs and never deleted;
-                            // refuse only if the shared entry is tagged or unparsable.
-                            serde_json::from_str::<StoredSlot>(raw)
-                                .map(|s| !s.owner.trim().is_empty())
-                                .unwrap_or(true)
+                            // refuse only if the shared entry is tagged or unparsable. This
+                            // read can confirm an untagged entry the first check could not
+                            // read: report it, since no record can defer the notice.
+                            match serde_json::from_str::<StoredSlot>(raw) {
+                                Ok(s) if s.owner.trim().is_empty() => {
+                                    if defer_legacy_notice && s.revision == prev.revision {
+                                        legacy_notice = Some(untagged_legacy_notice(prev_account));
+                                    }
+                                    false
+                                }
+                                Ok(_) | Err(_) => true,
+                            }
                         } else {
                             // A key clear owes a retirement only when the old entry still
                             // holds an enrolment key; untagged entries are never deleted.
@@ -3254,6 +3344,21 @@ fn publish_pairing_locked_with_report(
     let mut staged: Option<StagedSlot> = None;
     if !server_url.is_empty() || !key.is_empty() {
         let (account, fallback) = pairing_slot(alternate);
+        // An earlier publication's staged entry is cleaned up before this one stages:
+        // the single staging record must not be overwritten while it still names an
+        // uncommitted entry. Cleanup runs before the slot is read below, so the entry
+        // this publication may replace is what cleanup left.
+        // An unreadable record is reported below, only if this publication stages.
+        if let Ok(Some(record)) = read_staged_marker(app_dir) {
+            recover_staged_slot_with_lock(
+                &account_lock,
+                app_dir,
+                backend,
+                &record,
+                &owner,
+                &[disk_rev],
+            );
+        }
         // Only a confirmed empty or proven-own entry may be replaced. When the read
         // failed on an optional backend, the entry may be another folder's, so the
         // credential goes to this folder's fallback file only.
@@ -3314,6 +3419,21 @@ fn publish_pairing_locked_with_report(
             return Err("the pairing key is too long to store".to_owned());
         }
         if let Some(slot) = staged.as_mut() {
+            match read_staged_marker(app_dir) {
+                Ok(None) => {}
+                Ok(Some(earlier)) => {
+                    restore_owned_markers();
+                    return Err(format!(
+                        "an earlier pairing change staged revision {} in the {} keychain entry and its cleanup has not finished; \
+                         refusing to stage another until it does (restart CashPilotClub Desktop or retry the save)",
+                        earlier.revision, earlier.account
+                    ));
+                }
+                Err(err) => {
+                    restore_owned_markers();
+                    return Err(err);
+                }
+            }
             if let Err(err) = write_staged_marker(app_dir, slot.account, &next_rev, &owner) {
                 restore_owned_markers();
                 return Err(err);
@@ -3532,20 +3652,25 @@ fn clear_staged_marker(app_dir: &Path) {
     let _ = std::fs::remove_file(app_dir.join(STAGED_PAIRING_FILE));
 }
 
+/// Read one of this folder's recovery records (bounded, regular files only). Only a
+/// missing file is absence: a blank file is returned as empty text, so the caller's
+/// parse check keeps the file and reports it instead of a later save replacing it.
+fn read_recovery_record(app_dir: &Path, name: &str) -> Result<Option<String>, String> {
+    match read_secret(&FallbackOnly, app_dir, name, name) {
+        Ok(Some(secret)) => Ok(Some(secret.expose().to_owned())),
+        Ok(None) => match std::fs::symlink_metadata(app_dir.join(name)) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            _ => Ok(Some(String::new())),
+        },
+        Err(err) => Err(format!("failed to read {name}: {err}")),
+    }
+}
+
 fn read_staged_marker(app_dir: &Path) -> Result<Option<PendingStagedSlot>, String> {
-    let raw = match read_secret(
-        &FallbackOnly,
-        app_dir,
-        STAGED_PAIRING_FILE,
-        STAGED_PAIRING_FILE,
-    ) {
-        Ok(Some(secret)) => secret,
-        Ok(None) => return Ok(None),
-        Err(err) => {
-            return Err(format!("failed to read {STAGED_PAIRING_FILE}: {err}"));
-        }
+    let Some(raw) = read_recovery_record(app_dir, STAGED_PAIRING_FILE)? else {
+        return Ok(None);
     };
-    match serde_json::from_str::<PendingStagedSlot>(raw.expose()) {
+    match serde_json::from_str::<PendingStagedSlot>(&raw) {
         Ok(record) => Ok(Some(record)),
         Err(_) => Err(format!(
             "failed to parse {STAGED_PAIRING_FILE}; the file was kept. Restore it from a backup, or confirm that its listed staged keychain entry is not pending cleanup before removing it"
@@ -3609,17 +3734,13 @@ fn clear_owned_retire_marker(app_dir: &Path) {
 }
 
 fn read_owned_retire_markers(app_dir: &Path) -> Result<Vec<PendingOwnedRetire>, String> {
-    let raw = match read_secret(&FallbackOnly, app_dir, OWNED_RETIRE_FILE, OWNED_RETIRE_FILE) {
-        Ok(Some(secret)) => secret,
-        Ok(None) => return Ok(Vec::new()),
-        Err(err) => {
-            return Err(format!("failed to read {OWNED_RETIRE_FILE}: {err}"));
-        }
+    let Some(raw) = read_recovery_record(app_dir, OWNED_RETIRE_FILE)? else {
+        return Ok(Vec::new());
     };
-    if let Ok(records) = serde_json::from_str::<Vec<PendingOwnedRetire>>(raw.expose()) {
+    if let Ok(records) = serde_json::from_str::<Vec<PendingOwnedRetire>>(&raw) {
         return Ok(records);
     }
-    if let Ok(single) = serde_json::from_str::<PendingOwnedRetire>(raw.expose()) {
+    if let Ok(single) = serde_json::from_str::<PendingOwnedRetire>(&raw) {
         return Ok(vec![single]);
     }
     Err(format!(
@@ -3923,19 +4044,10 @@ fn clear_firewall_retire_marker(app_dir: &Path) {
 fn read_firewall_retire_marker(
     app_dir: &Path,
 ) -> Result<Option<PendingFirewallRetirement>, String> {
-    let raw = match read_secret(
-        &FallbackOnly,
-        app_dir,
-        FIREWALL_RETIRE_FILE,
-        FIREWALL_RETIRE_FILE,
-    ) {
-        Ok(Some(secret)) => secret,
-        Ok(None) => return Ok(None),
-        Err(err) => {
-            return Err(format!("failed to read {FIREWALL_RETIRE_FILE}: {err}"));
-        }
+    let Some(raw) = read_recovery_record(app_dir, FIREWALL_RETIRE_FILE)? else {
+        return Ok(None);
     };
-    match serde_json::from_str::<PendingFirewallRetirement>(raw.expose()) {
+    match serde_json::from_str::<PendingFirewallRetirement>(&raw) {
         Ok(record) if !record.revision.is_empty() && !record.rule_id.is_empty() => Ok(Some(record)),
         _ => Err(format!(
             "failed to parse {FIREWALL_RETIRE_FILE}; the file was kept. Restore it from a backup, or confirm whether the {SERVER_COMMANDS_FIREWALL_RULE_ID} firewall rule still needs removal before removing it"
@@ -4179,46 +4291,33 @@ enum WorkerPresence {
 }
 
 /// Inspect whether `revision`'s pairing credential holds a non-empty `worker` identity,
-/// separating confirmed absence from unreadable or unavailable credential stores.
+/// separating confirmed absence from unreadable or unavailable credential stores. The
+/// credential is chosen by the reader's ownership and precedence rules
+/// ([`read_slot_credential`]), so a shared entry this folder's fallback overrides, or one
+/// tagged for another folder, never counts.
 fn slot_worker_presence(
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     app_dir: &Path,
     alternate: bool,
     revision: &str,
 ) -> WorkerPresence {
-    let (account, fallback) = pairing_slot(alternate);
-    let check_raw = |raw: &str| {
-        if raw.trim().is_empty() {
-            return WorkerPresence::Absent;
-        }
-        match serde_json::from_str::<PairingCredential>(raw) {
-            Ok(c) if c.revision == revision && !c.worker.trim().is_empty() => {
+    match read_slot_credential(app_dir, backend, alternate, revision) {
+        Ok(read) => {
+            let has_worker = read
+                .cred
+                .as_ref()
+                .is_some_and(|c| !c.worker.trim().is_empty());
+            if read.override_err.is_some() {
+                WorkerPresence::Unknown
+            } else if has_worker {
                 WorkerPresence::Confirmed
+            } else if read.shared_unknown {
+                WorkerPresence::Unknown
+            } else {
+                WorkerPresence::Absent
             }
-            Ok(_) => WorkerPresence::Absent,
-            Err(_) => WorkerPresence::Unknown,
         }
-    };
-    let kc_state = match backend.get(KEYRING_SERVICE, account) {
-        Ok(secret) => check_raw(secret.expose()),
-        Err(KeychainError::NotFound) => WorkerPresence::Absent,
         Err(_) => WorkerPresence::Unknown,
-    };
-    if kc_state == WorkerPresence::Confirmed {
-        return WorkerPresence::Confirmed;
-    }
-    let fb_state = match read_secret(&FallbackOnly, app_dir, account, fallback) {
-        Ok(Some(secret)) => check_raw(secret.expose()),
-        Ok(None) => WorkerPresence::Absent,
-        Err(_) => WorkerPresence::Unknown,
-    };
-    if fb_state == WorkerPresence::Confirmed {
-        return WorkerPresence::Confirmed;
-    }
-    if kc_state == WorkerPresence::Unknown || fb_state == WorkerPresence::Unknown {
-        WorkerPresence::Unknown
-    } else {
-        WorkerPresence::Absent
     }
 }
 
@@ -4252,6 +4351,9 @@ fn complete_interrupted_publication_locked(
     if let Some(ref p) = prev
         && p.revision == cfg.pairing_revision
     {
+        // Read the firewall marker first: the retirement cleanup below can consume a
+        // deferred legacy notice, which an unreadable marker must not discard.
+        let fw_marker = read_firewall_retire_marker(app_dir)?;
         recover_staged_slot_locked(
             app_dir,
             backend,
@@ -4264,7 +4366,7 @@ fn complete_interrupted_publication_locked(
             keychain_lock,
             &[cfg.pairing_revision.as_str()],
         )?;
-        if let Some(fw) = read_firewall_retire_marker(app_dir)? {
+        if let Some(fw) = fw_marker {
             let worker_state = if p.server_url.is_empty() {
                 WorkerPresence::Absent
             } else {
@@ -4417,10 +4519,18 @@ fn complete_interrupted_publication_locked(
                             false
                         } else {
                             // Untagged legacy entries are NotProvenOurs and never deleted;
-                            // refuse only if the shared entry is tagged or unparsable.
-                            serde_json::from_str::<StoredSlot>(raw)
-                                .map(|s| !s.owner.trim().is_empty())
-                                .unwrap_or(true)
+                            // refuse only if the shared entry is tagged or unparsable. This
+                            // read can confirm an untagged entry the first check could not
+                            // read: report it, since no record can defer the notice.
+                            match serde_json::from_str::<StoredSlot>(raw) {
+                                Ok(s) if s.owner.trim().is_empty() => {
+                                    if defer_legacy_notice && s.revision == p.revision {
+                                        legacy_notice = Some(untagged_legacy_notice(prev_account));
+                                    }
+                                    false
+                                }
+                                Ok(_) | Err(_) => true,
+                            }
                         }
                     }
                     Err(KeychainError::NotFound) => false,
@@ -8021,6 +8131,8 @@ mod tests {
     /// live Leave nor interrupted-publication completion may commit `pairing.json`.
     #[test]
     fn r8b_leave_refuses_to_commit_when_firewall_marker_write_fails() {
+        // The marker is absent, so its read succeeds; only the injected write failure
+        // may stop pairing.json from advancing.
         // 1. Live Leave via publish_pairing_locked_with.
         let dir = tempfile::TempDir::new().unwrap();
         seed_pairing(
@@ -8030,11 +8142,16 @@ mod tests {
             false,
         );
         let fw_marker = dir.path().join(FIREWALL_RETIRE_FILE);
-        std::fs::create_dir(&fw_marker).unwrap();
-        std::fs::write(fw_marker.join("block"), "x").unwrap();
+        assert_eq!(
+            read_firewall_retire_marker(dir.path())
+                .unwrap()
+                .map(|m| m.revision),
+            None
+        );
 
         let kc = SharedSlots::default();
         let (mut cfg, _) = load_config(dir.path()).unwrap();
+        let fail = FailFirewallRetireWriteGuard::enable();
         let err = publish_pairing_locked_with(
             dir.path(),
             &kc,
@@ -8050,9 +8167,8 @@ mod tests {
         )
         .expect_err("Leave must fail when firewall retirement marker cannot be written");
         assert!(
-            err.contains("failed to write firewall retirement marker")
-                || err.contains(FIREWALL_RETIRE_FILE),
-            "unexpected error: {err}"
+            err.contains("injected test I/O error"),
+            "the injected marker write failure must be what stops the Leave: {err}"
         );
 
         let pairing = read_pairing_file(dir.path()).unwrap().unwrap();
@@ -8061,6 +8177,35 @@ mod tests {
         let (cfg_after, _) = load_config(dir.path()).unwrap();
         assert_eq!(cfg_after.pairing_revision, "rev-join");
         assert_eq!(cfg_after.mode, "follower");
+        assert!(!fw_marker.exists());
+
+        // Once the marker can be written, the same Leave commits and persists it.
+        drop(fail);
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        let rev = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            true,
+            &mut cfg,
+            "rev-join",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .expect("Leave must commit once the marker write succeeds");
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            rev
+        );
+        assert_eq!(
+            read_firewall_retire_marker(dir.path())
+                .unwrap()
+                .map(|m| m.revision),
+            Some(rev)
+        );
 
         // 2. Interrupted Leave completion via complete_interrupted_publication_locked.
         let dir2 = tempfile::TempDir::new().unwrap();
@@ -8077,25 +8222,23 @@ mod tests {
         write_config_atomic(dir2.path(), &cfg2).unwrap();
 
         let fw_marker2 = dir2.path().join(FIREWALL_RETIRE_FILE);
-        std::fs::create_dir(&fw_marker2).unwrap();
-        std::fs::write(fw_marker2.join("block"), "x").unwrap();
-
+        let fail = FailFirewallRetireWriteGuard::enable();
         let err2 = complete_interrupted_publication_locked(dir2.path(), &kc, &Ok(None), true)
             .err()
             .expect("interrupted Leave must fail when firewall marker cannot be written");
         assert!(
-            err2.contains("failed to write firewall retirement marker")
-                || err2.contains(FIREWALL_RETIRE_FILE),
-            "unexpected error: {err2}"
+            err2.contains("injected test I/O error"),
+            "the injected marker write failure must be what stops the completion: {err2}"
         );
         assert_eq!(
             read_pairing_file(dir2.path()).unwrap().unwrap().revision,
             "rev-join",
             "pairing.json must not advance without the firewall retirement marker"
         );
+        assert!(!fw_marker2.exists());
 
-        // Removing the obstacle lets interrupted completion succeed and persist the marker.
-        std::fs::remove_dir_all(&fw_marker2).unwrap();
+        // Once the marker can be written, interrupted completion succeeds and persists it.
+        drop(fail);
         let rec = complete_interrupted_publication_locked(dir2.path(), &kc, &Ok(None), true)
             .unwrap()
             .expect("interrupted Leave must recover once marker path is writable");
@@ -11720,5 +11863,514 @@ mod tests {
         let cred = cred.expect("ours shared entry must be returned");
         assert!(cred.worker.is_empty());
         assert_eq!(cred.enrolment, "enrol-only");
+    }
+
+    // ---- r14: #1452 CodeRabbit review 6410388872 ---------------------------------
+
+    fn r14_tagged_credential(revision: &str, worker: &str, enrolment: &str, owner: &str) -> String {
+        serde_json::to_string(&OwnedPairingCredential {
+            revision,
+            worker,
+            enrolment,
+            owner,
+        })
+        .unwrap()
+    }
+
+    /// Make this folder's owner ID unreadable; returns what `.client_id` held.
+    fn r14_break_client_id(dir: &Path) -> Vec<u8> {
+        let cid = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir);
+        let original = std::fs::read(&cid).unwrap();
+        std::fs::write(&cid, "not json").unwrap();
+        assert!(existing_pairing_owner_id(dir).is_empty());
+        original
+    }
+
+    /// A tagged fallback whose owner cannot be checked is unknown ownership, not "no
+    /// credential": a key clear must not publish a revision without its worker.
+    #[test]
+    fn r14_key_clear_refuses_when_tagged_fallback_owner_is_unreadable() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        assert!(!owner.is_empty());
+        let url = "https://hub.example.test:8443";
+        let cfg = seed_pairing(dir.path(), "rev-1", url, false);
+        // A save during a Secret Service outage put the worker in the tagged fallback;
+        // the shared entry is now confirmed missing.
+        std::fs::write(
+            dir.path().join(FALLBACK_PAIRING),
+            r14_tagged_credential("rev-1", "wk-keep", "en-1", &owner),
+        )
+        .unwrap();
+        let kc = SharedSlots::default();
+        let original = r14_break_client_id(dir.path());
+
+        let err = plan_settings_pairing("en", dir.path(), &kc, &cfg, "", false, "", true)
+            .err()
+            .expect("a key clear must be refused while the fallback's owner cannot be checked");
+        assert!(
+            err.contains("owner ID is unreadable"),
+            "unexpected error: {err}"
+        );
+
+        // Explicit Leave stays independent of this read.
+        let leave = plan_settings_pairing("en", dir.path(), &kc, &cfg, "", true, "", false)
+            .expect("Leave must not depend on the fallback owner read");
+        assert!(matches!(leave, PairingPlan::Publish { left: true, .. }));
+
+        // A fallback confirmed foreign is still ignored, never used.
+        std::fs::write(
+            cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path()),
+            &original,
+        )
+        .unwrap();
+        let foreign = "other-client-id@/some/other/folder";
+        std::fs::write(
+            dir.path().join(FALLBACK_PAIRING),
+            r14_tagged_credential("rev-1", "wk-foreign", "en-f", foreign),
+        )
+        .unwrap();
+        let (_, cred) = read_pairing_owned_with_backend(dir.path(), &kc)
+            .unwrap()
+            .unwrap();
+        assert!(cred.is_none(), "a foreign-tagged fallback must be ignored");
+
+        // With the owner restored, the worker is still there and carried forward.
+        std::fs::write(
+            dir.path().join(FALLBACK_PAIRING),
+            r14_tagged_credential("rev-1", "wk-keep", "en-1", &owner),
+        )
+        .unwrap();
+        match plan_settings_pairing("en", dir.path(), &kc, &cfg, "", false, "", true).unwrap() {
+            PairingPlan::Publish { worker, key, .. } => {
+                assert_eq!(worker, "wk-keep");
+                assert!(key.is_empty());
+            }
+            _ => panic!("expected a key-clear publication"),
+        }
+    }
+
+    /// An unreadable optional fallback leaves a readable shared credential readable for
+    /// read-only callers; a save that carries the worker forward still refuses.
+    #[test]
+    fn r14_unreadable_fallback_does_not_hide_a_readable_shared_credential() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        let url = "https://hub.example.test:8443";
+        let cfg = seed_pairing(dir.path(), "rev-1", url, false);
+        std::fs::write(dir.path().join(FALLBACK_PAIRING), "{not-valid-json").unwrap();
+
+        // 1. Matching untagged shared entry.
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-1"));
+        let (_, cred) = read_pairing_owned_with_backend(dir.path(), &kc)
+            .expect("an unreadable optional fallback must not fail the read")
+            .unwrap();
+        assert_eq!(cred.expect("shared credential").enrolment, "en-x");
+        let err = plan_settings_pairing("en", dir.path(), &kc, &cfg, "", false, "", true)
+            .err()
+            .expect("a worker-preserving save must refuse when the override is unreadable");
+        assert!(
+            err.contains("invalid pairing credential JSON"),
+            "unexpected error: {err}"
+        );
+
+        // 2. Owned enrolment-only shared entry (the worker probe reads the fallback).
+        let kc_ours = SharedSlots::with(
+            ACCOUNT_PAIRING,
+            &r14_tagged_credential("rev-1", "", "en-only", &owner),
+        );
+        let (_, cred) = read_pairing_owned_with_backend(dir.path(), &kc_ours)
+            .expect("an unreadable optional fallback must not fail the read")
+            .unwrap();
+        assert_eq!(cred.expect("owned shared credential").enrolment, "en-only");
+        assert!(
+            plan_settings_pairing("en", dir.path(), &kc_ours, &cfg, "", false, "", true).is_err(),
+            "a worker-preserving save must refuse when the override is unreadable"
+        );
+
+        // A valid matching override is still preferred.
+        std::fs::write(
+            dir.path().join(FALLBACK_PAIRING),
+            r14_tagged_credential("rev-1", "wk-fb", "en-fb", &owner),
+        )
+        .unwrap();
+        let (_, cred) = read_pairing_owned_with_backend(dir.path(), &kc)
+            .unwrap()
+            .unwrap();
+        assert_eq!(cred.unwrap().worker, "wk-fb");
+    }
+
+    /// Worker detection uses the reader's ownership and precedence rules.
+    #[test]
+    fn r14_worker_presence_follows_reader_precedence() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        let url = "https://hub.example.test:8443";
+        seed_pairing(dir.path(), "rev-1", url, false);
+        let fb_path = dir.path().join(FALLBACK_PAIRING);
+
+        // This folder's same-revision fallback has no worker and overrides the untagged
+        // shared entry that has one.
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &untagged_credential("rev-1"));
+        std::fs::write(&fb_path, r14_tagged_credential("rev-1", "", "en-1", &owner)).unwrap();
+        assert_eq!(
+            slot_worker_presence(&kc, dir.path(), false, "rev-1"),
+            WorkerPresence::Absent
+        );
+        // So recovery schedules the pending firewall removal instead of clearing it.
+        write_firewall_retire_marker(dir.path(), "rev-1", SERVER_COMMANDS_FIREWALL_RULE_ID)
+            .unwrap();
+        let rec = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), true)
+            .unwrap()
+            .expect("a pending firewall retirement must be delivered");
+        assert!(rec.retire_firewall);
+        assert!(dir.path().join(FIREWALL_RETIRE_FILE).exists());
+
+        // An unreadable override beside a shared worker leaves presence unknown.
+        std::fs::write(&fb_path, "{not-valid-json").unwrap();
+        assert_eq!(
+            slot_worker_presence(&kc, dir.path(), false, "rev-1"),
+            WorkerPresence::Unknown
+        );
+        std::fs::remove_file(&fb_path).unwrap();
+        assert_eq!(
+            slot_worker_presence(&kc, dir.path(), false, "rev-1"),
+            WorkerPresence::Confirmed
+        );
+
+        // Another folder's worker is not this folder's.
+        let foreign = SharedSlots::with(
+            ACCOUNT_PAIRING,
+            &r14_tagged_credential(
+                "rev-1",
+                "wk-f",
+                "en-f",
+                "other-client-id@/some/other/folder",
+            ),
+        );
+        assert_eq!(
+            slot_worker_presence(&foreign, dir.path(), false, "rev-1"),
+            WorkerPresence::Absent
+        );
+
+        // A tagged entry whose owner cannot be checked stays unknown.
+        let ours = SharedSlots::with(
+            ACCOUNT_PAIRING,
+            &r14_tagged_credential("rev-1", "wk-o", "en-o", &owner),
+        );
+        assert_eq!(
+            slot_worker_presence(&ours, dir.path(), false, "rev-1"),
+            WorkerPresence::Confirmed
+        );
+        r14_break_client_id(dir.path());
+        assert_eq!(
+            slot_worker_presence(&ours, dir.path(), false, "rev-1"),
+            WorkerPresence::Unknown
+        );
+    }
+
+    /// Matched-revision recovery reads the firewall marker before the cleanup that
+    /// consumes a deferred legacy notice, so a broken marker does not lose the notice.
+    #[test]
+    fn r14_unreadable_firewall_marker_keeps_the_deferred_legacy_notice() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        seed_pairing(dir.path(), "rev-new", "", true);
+        let untagged = r#"{"revision":"rev-go","worker":"wk-go","enrolment":""}"#;
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, untagged);
+        write_owned_retire_markers(
+            dir.path(),
+            &[PendingOwnedRetire {
+                account: ACCOUNT_PAIRING.to_owned(),
+                fallback: FALLBACK_PAIRING.to_owned(),
+                revision: "rev-go".to_owned(),
+                owner,
+                check_legacy_notice: true,
+            }],
+        )
+        .unwrap();
+        let fw = dir.path().join(FIREWALL_RETIRE_FILE);
+        std::fs::write(&fw, "{broken").unwrap();
+
+        let err = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false)
+            .err()
+            .expect("an unparsable firewall marker must fail recovery");
+        assert!(
+            err.contains(FIREWALL_RETIRE_FILE),
+            "unexpected error: {err}"
+        );
+        assert!(
+            dir.path().join(OWNED_RETIRE_FILE).exists(),
+            "the deferred notice record must not be consumed"
+        );
+
+        // After the user repairs the marker, the notice reaches the renderer.
+        std::fs::remove_file(&fw).unwrap();
+        let rec = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false)
+            .unwrap()
+            .expect("recovery must deliver the deferred notice");
+        assert!(
+            rec.legacy_notice
+                .as_deref()
+                .is_some_and(|n| n.contains(ACCOUNT_PAIRING)),
+            "expected the legacy notice, got {:?}",
+            rec.legacy_notice
+        );
+        assert_eq!(kc.entry(ACCOUNT_PAIRING).as_deref(), Some(untagged));
+    }
+
+    /// The first read of the keychain fails, every later read succeeds.
+    struct FirstGetFails {
+        inner: SharedSlots,
+        failed: AtomicBool,
+    }
+
+    impl cashpilot_desktop_runtime::keychain::KeychainBackend for FirstGetFails {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            if !self.failed.swap(true, Ordering::SeqCst) {
+                return Err(KeychainError::LockedOrDenied("transient".to_owned()));
+            }
+            self.inner.get(service, account)
+        }
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            self.inner.set(service, account, value)
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            self.inner.delete(service, account)
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    /// With an unreadable owner ID, a Leave whose first legacy check failed reports the
+    /// untagged entry that its ownership read then confirmed, in both Leave paths.
+    #[test]
+    fn r14_leave_reports_the_legacy_entry_its_second_read_confirmed() {
+        let untagged = r#"{"revision":"rev-go","worker":"wk-go","enrolment":""}"#;
+
+        // Live Leave.
+        let dir = tempfile::TempDir::new().unwrap();
+        pairing_owner_id(dir.path());
+        let mut cfg = seed_pairing(dir.path(), "rev-go", "https://hub.example.test:8443", false);
+        r14_break_client_id(dir.path());
+        let kc = FirstGetFails {
+            inner: SharedSlots::with(ACCOUNT_PAIRING, untagged),
+            failed: AtomicBool::new(false),
+        };
+        let (_, notice) = publish_pairing_locked_with_report(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-go",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .expect("Leave beside a confirmed untagged entry must commit");
+        assert!(
+            notice
+                .as_deref()
+                .is_some_and(|n| n.contains(ACCOUNT_PAIRING)),
+            "expected the legacy notice, got {notice:?}"
+        );
+        assert_eq!(kc.inner.entry(ACCOUNT_PAIRING).as_deref(), Some(untagged));
+
+        // Interrupted Leave.
+        let dir2 = tempfile::TempDir::new().unwrap();
+        pairing_owner_id(dir2.path());
+        seed_pairing(
+            dir2.path(),
+            "rev-go",
+            "https://hub.example.test:8443",
+            false,
+        );
+        let (mut cfg2, _) = load_config(dir2.path()).unwrap();
+        cfg2.pairing_revision = "rev-leave".to_owned();
+        cfg2.upstream_url.clear();
+        cfg2.mode = "lead".to_owned();
+        write_config_atomic(dir2.path(), &cfg2).unwrap();
+        r14_break_client_id(dir2.path());
+        let kc2 = FirstGetFails {
+            inner: SharedSlots::with(ACCOUNT_PAIRING, untagged),
+            failed: AtomicBool::new(false),
+        };
+        let rec = complete_interrupted_publication_locked(dir2.path(), &kc2, &Ok(None), false)
+            .unwrap()
+            .expect("interrupted Leave must complete");
+        assert!(rec.left);
+        assert!(
+            rec.legacy_notice
+                .as_deref()
+                .is_some_and(|n| n.contains(ACCOUNT_PAIRING)),
+            "expected the legacy notice, got {:?}",
+            rec.legacy_notice
+        );
+        assert_eq!(kc2.inner.entry(ACCOUNT_PAIRING).as_deref(), Some(untagged));
+    }
+
+    /// Shared slots whose writes and deletes can be made to fail.
+    struct FailingWrites {
+        inner: SharedSlots,
+        fail_set: AtomicBool,
+        fail_delete: AtomicBool,
+    }
+
+    impl cashpilot_desktop_runtime::keychain::KeychainBackend for FailingWrites {
+        fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+            self.inner.get(service, account)
+        }
+        fn set(&self, service: &str, account: &str, value: &Secret) -> Result<(), KeychainError> {
+            if self.fail_set.load(Ordering::SeqCst) {
+                return Err(KeychainError::Unavailable(
+                    "injected set failure".to_owned(),
+                ));
+            }
+            self.inner.set(service, account, value)
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), KeychainError> {
+            if self.fail_delete.load(Ordering::SeqCst) {
+                return Err(KeychainError::Unavailable(
+                    "injected delete failure".to_owned(),
+                ));
+            }
+            self.inner.delete(service, account)
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    /// A publication never overwrites the staging record of an earlier, uncommitted
+    /// entry in the slot it stages into; cleanup of that entry runs first.
+    #[test]
+    fn r14_publication_keeps_an_earlier_staged_record_for_the_same_slot() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        let url = "https://hub.example.test:8443";
+        // The next publication stages into ACCOUNT_PAIRING (alternate flips to false).
+        let mut cfg = seed_pairing(dir.path(), "rev-1", url, true);
+        let earlier = r14_tagged_credential("rev-x", "", "en-x", &owner);
+        write_staged_marker(dir.path(), ACCOUNT_PAIRING, "rev-x", &owner).unwrap();
+        let kc = FailingWrites {
+            inner: SharedSlots::with(ACCOUNT_PAIRING, &earlier),
+            fail_set: AtomicBool::new(true),
+            fail_delete: AtomicBool::new(true),
+        };
+
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-1",
+            url,
+            "en-new",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .expect_err("the publication must fail");
+        let marker = read_staged_marker(dir.path())
+            .unwrap()
+            .expect("the earlier staging record must be kept");
+        assert_eq!(marker.revision, "rev-x");
+        assert!(err.contains("rev-x"), "unexpected error: {err}");
+        assert_eq!(marker.account, ACCOUNT_PAIRING);
+        assert_eq!(
+            kc.inner.entry(ACCOUNT_PAIRING).as_deref(),
+            Some(earlier.as_str())
+        );
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            "rev-1"
+        );
+
+        // Once cleanup can delete the earlier entry, the publication proceeds.
+        kc.fail_set.store(false, Ordering::SeqCst);
+        kc.fail_delete.store(false, Ordering::SeqCst);
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        let rev = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-1",
+            url,
+            "en-new",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .expect("the publication must succeed after cleanup");
+        assert!(read_staged_marker(dir.path()).unwrap().is_none());
+        let (stored, _) =
+            parse_stored_pairing_credential(&kc.inner.entry(ACCOUNT_PAIRING).unwrap()).unwrap();
+        assert_eq!(stored.revision, rev);
+        assert_eq!(stored.enrolment, "en-new");
+    }
+
+    /// A blank recovery record is a parse error that keeps the file, never absence.
+    #[test]
+    fn r14_blank_recovery_records_are_rejected_not_treated_as_absent() {
+        for blank in ["", "  \n"] {
+            let dir = tempfile::TempDir::new().unwrap();
+            for name in [OWNED_RETIRE_FILE, STAGED_PAIRING_FILE, FIREWALL_RETIRE_FILE] {
+                std::fs::write(dir.path().join(name), blank).unwrap();
+            }
+            let err = read_owned_retire_markers(dir.path())
+                .err()
+                .expect("blank ledger");
+            assert!(err.contains(OWNED_RETIRE_FILE), "unexpected error: {err}");
+            let err = read_staged_marker(dir.path())
+                .err()
+                .expect("blank staged marker");
+            assert!(err.contains(STAGED_PAIRING_FILE), "unexpected error: {err}");
+            let err = read_firewall_retire_marker(dir.path())
+                .err()
+                .expect("blank firewall marker");
+            assert!(
+                err.contains(FIREWALL_RETIRE_FILE),
+                "unexpected error: {err}"
+            );
+
+            // A later publication must not replace the blank ledger.
+            let url = "https://hub.example.test:8443";
+            let mut cfg = seed_pairing(dir.path(), "rev-1", url, false);
+            pairing_owner_id(dir.path());
+            let kc = SharedSlots::default();
+            assert!(
+                publish_pairing_locked_with(
+                    dir.path(),
+                    &kc,
+                    &Ok(None),
+                    false,
+                    &mut cfg,
+                    "rev-1",
+                    url,
+                    "en-new",
+                    "",
+                    false,
+                    write_file_atomic,
+                )
+                .is_err()
+            );
+            for name in [OWNED_RETIRE_FILE, STAGED_PAIRING_FILE, FIREWALL_RETIRE_FILE] {
+                assert_eq!(
+                    std::fs::read_to_string(dir.path().join(name)).unwrap(),
+                    blank
+                );
+            }
+            assert_eq!(
+                read_pairing_file(dir.path()).unwrap().unwrap().revision,
+                "rev-1"
+            );
+        }
     }
 }
