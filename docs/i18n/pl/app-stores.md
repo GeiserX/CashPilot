@@ -25,24 +25,8 @@ Unraid wymaga licencji. Jeśli jeszcze jej nie masz, możesz ją kupić przez na
 Wyszukaj **CashPilot** w zakładce Apps i zainstaluj trzy szablony:
 `cashpilot` (panel), `cashpilot-socket-proxy` i `cashpilot-worker`.
 
-Zostaw folder **Policy** proxy na wartości domyślnej,
-`/mnt/user/appdata/cashpilot-socket-proxy`. Poniższe polecenia, opis szablonu
-i kroki aktualizacji workera używają tego folderu. W innym folderze
-proxy nie znajdzie polityki i nie udostępni gniazda.
-
-1. Zapisz politykę proxy z terminala Unraid. Polecenie jest w opisie
-   szablonu `cashpilot-socket-proxy`. Zapisuje ono
-   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
-   workera i wypisuje odcisk polityki. Jeśli polecenie się nie powiedzie,
-   zatrzymaj się tutaj. Gdy się powiedzie, przenieś plik na miejsce.
-
-2. Zainstaluj `cashpilot-socket-proxy`. To jedyny kontener, który montuje
-   `/var/run/docker.sock`, tylko do odczytu, i nie ma on sieci.
-3. Zainstaluj `cashpilot`, a potem `cashpilot-worker`. Ustaw ten sam
-   `CASHPILOT_API_KEY` w obu i wpisz odcisk w polu **Proxy policy fingerprint**
-   workera. Worker i proxy współdzielą folder hosta
-   `/var/run/cashpilot-docker`, w którym proxy udostępnia filtrowane
-   gniazdo.
+1. Zainstaluj `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). To jedyny kontener, który montuje `/var/run/docker.sock`, tylko do odczytu, nie ma sieci i ma politykę sockguard wraz z jej skrótem wbudowaną w obraz.
+2. Zainstaluj `cashpilot`, a potem `cashpilot-worker`. Ustaw ten sam `CASHPILOT_API_KEY` w obu. Worker i proxy współdzielą folder hosta `/var/run/cashpilot-docker`, w którym proxy udostępnia filtrowany socket i zapisuje `policy.digest`.
 
 Worker domyślnie odgradza barierą swoje aplikacje zarobkowe od twojej sieci LAN (**LAN isolation** ma wartość
 `auto`). Ustaw **Settings**, **Docker**, **Preserve user defined networks** na
@@ -82,25 +66,14 @@ Community Applications nigdy nie zmienia zainstalowanego kontenera. Aby go przen
    będzie brzmiał *Migration complete*. Element pozostawiony bez zmian nadal działa, ale
    worker nie może nim zarządzać za proxy.
 3. Zainstaluj `cashpilot-socket-proxy` jak wyżej.
-4. Edytuj `cashpilot-worker`: usuń ścieżkę **Docker Socket** i dodaj z bieżącego
-   szablonu ścieżkę **Filtered socket**, `DOCKER_HOST`, odcisk oraz dodatkowy parametr
-   `--label cashpilot.deployed-by=worker`. Albo usuń kontener i zainstaluj szablon
-   ponownie z tym samym folderem **Data**.
-   Ustaw **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) na wersję `X.Y.Z` użytą do wygenerowania reguł.
-   Ustaw **Repository** panelu na `drumsergio/cashpilot:X.Y.Z`.
+4. Edytuj `cashpilot-worker`: usuń ścieżkę **Docker Socket** i dodaj z bieżącego szablonu ścieżkę **Filtered socket**, `DOCKER_HOST` oraz dodatkowy parametr `--label cashpilot.deployed-by=worker`. Albo usuń kontener i zainstaluj szablon ponownie z tym samym folderem **Data**. Ustaw **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) na tę samą wersję `X.Y.Z` co proxy. Ustaw **Repository** panelu na `drumsergio/cashpilot:X.Y.Z`.
 
-Szablony w https://github.com/GeiserX/CashPilot/tree/main/unraid przypinają panel i worker do konkretnego wydania. Zainstalowane kontenery zachowują tagi obrazów. Aby zaktualizować aplikację, najpierw zatrzymaj worker i pobierz z bieżącego szablonu proxy polecenie tworzące reguły dla wersji docelowej.
+Szablony z https://github.com/GeiserX/CashPilot/tree/main/unraid przypinają panel, socket proxy i workera do dokładnego wydania. Zainstalowane kontenery zachowują zapisane tagi obrazów. Aby zaktualizować:
 
-1. Uruchom ponownie polecenie polityki. Usuwa ono kandydata z wcześniejszego uruchomienia,
-   zanim zapisze nowego. Jeśli polecenie się nie powiedzie, zatrzymaj się tutaj.
-2. Porównaj oba pliki i przeczytaj, co się zmienia:
-
-
-3. Po przejrzeniu różnic uruchom osobno to polecenie, aby przenieść nowy plik
-   na miejsce.
-
-
-   Po aktywowaniu reguł uruchom ponownie `cashpilot-socket-proxy`. Wprowadź razem dwie zmiany w kontenerze workera. Ustaw **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) na wersję docelową, a **Proxy policy fingerprint** na nowy odcisk. Ustaw **Repository** (`drumsergio/cashpilot:X.Y.Z`) panelu na tę samą wersję.
+1. Zatrzymaj `cashpilot-worker`.
+2. Edytuj `cashpilot-socket-proxy`, ustaw **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) na wersję docelową i kliknij **Apply**. Jeśli aktualizujesz z 3.x, wyczyść też **Post Arguments** (`serve --config /config/sockguard.yaml`) i usuń nieużywaną ścieżkę `/config` **Policy**. Kroki są w UPGRADING.md: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. Edytuj `cashpilot-worker`, ustaw **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) na tę samą wersję i kliknij **Apply**.
+4. Ustaw **Repository** panelu (`drumsergio/cashpilot:X.Y.Z`) na tę samą wersję i kliknij **Apply**.
 
 ### TrueNAS SCALE { #truenas-scale }
 

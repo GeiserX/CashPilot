@@ -70,11 +70,11 @@ Community Applications never changes an installed container. To move it:
    the worker cannot manage it behind the proxy.
 3. Install `cashpilot-socket-proxy` as above.
 4. Edit `cashpilot-worker`: remove the **Docker Socket** path, and add the
-   **Filtered socket** path, `DOCKER_HOST`, the fingerprint and the
+   **Filtered socket** path, `DOCKER_HOST` and the
    `--label cashpilot.deployed-by=worker` extra parameter from the current
    template. Or remove the container and install the template again with the
    same **Data** folder.
-   Set **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) to the same `X.Y.Z` version used for the policy.
+   Set **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) to the same `X.Y.Z` version as the proxy.
    Set the dashboard's **Repository** to `drumsergio/cashpilot:X.Y.Z`.
 
 The templates at https://github.com/GeiserX/CashPilot/tree/main/unraid pin the dashboard, socket proxy, and worker to an exact release. Installed containers keep their saved image tags. To upgrade:

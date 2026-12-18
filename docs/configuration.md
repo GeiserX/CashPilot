@@ -124,7 +124,9 @@ does not pass that setting through from `.env` alone. Open
 `https://pilot.example.com/` and sign in.
 
 If the proxy runs in another container on the UI's Docker network, use
-`cashpilot-ui:8080` as the upstream. Its own loopback reaches only the proxy.
+`cashpilot-ui:8080` as the upstream. That network is named `cashpilot-owned`
+(fixed since 4.0; 3.x prefixed it with the Compose project name). Attach the
+proxy with `docker network connect cashpilot-owned <proxy-container>`. Its own loopback reaches only the proxy.
 
 #### A dashboard under a path prefix
 

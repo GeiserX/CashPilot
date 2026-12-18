@@ -384,9 +384,12 @@ external service.
 volume or network. 4.0 compose files no longer run the one-shot
 `cashpilot-migrate` service: installs that upgraded through 3.x already use the
 labelled `cashpilot_worker_data_owned` and `cashpilot_fleet_owned` volumes, and
-older pre-isolation installs migrate their unlabelled volumes with the worker's
-one-shot `cashpilot-worker migrate-owners` subcommand before switching to the
-proxy. A volume another container also uses, or one with a driver or driver
+the 4.0 worker cannot relabel them yet: its `cashpilot-worker migrate-owners`
+subcommand is a placeholder that changes nothing and exits with an error. An
+older pre-isolation install therefore upgrades to the latest 3.x release first,
+whose compose file runs the one-shot `cashpilot-migrate` service (on Unraid, the
+`app.owner_migrate` command in [App stores](app-stores.md)), and moves to 4.0
+only after that migration reports *Migration complete*. A volume another container also uses, or one with a driver or driver
 options, is left as it was with a warning; the worker still controls the earner
 but refuses to redeploy it on that volume until you move the data yourself.
 

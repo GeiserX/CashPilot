@@ -25,24 +25,8 @@ Unraid cần giấy phép. Nếu bạn chưa có, bạn có thể mua qua [liên
 Tìm **CashPilot** trong thẻ Apps và cài ba template:
 `cashpilot` (bảng điều khiển), `cashpilot-socket-proxy` và `cashpilot-worker`.
 
-Hãy giữ thư mục **Policy** của proxy ở giá trị mặc định,
-`/mnt/user/appdata/cashpilot-socket-proxy`. Các lệnh bên dưới, phần tổng quan
-của template và các bước cập nhật của worker đều dùng thư mục đó. Ở thư mục khác,
-proxy không tìm thấy chính sách và không phục vụ socket nào.
-
-1. Ghi chính sách của proxy từ terminal của Unraid. Lệnh nằm trong phần tổng quan
-   của template `cashpilot-socket-proxy`. Nó ghi
-   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
-   worker và in ra dấu vân tay (fingerprint) của chính sách. Nếu lệnh thất bại,
-   hãy dừng ở đây. Sau khi lệnh thành công, hãy chuyển file vào đúng vị trí.
-
-2. Cài `cashpilot-socket-proxy`. Đây là container duy nhất mount
-   `/var/run/docker.sock`, ở chế độ chỉ đọc, và nó không có mạng.
-3. Cài `cashpilot`, rồi `cashpilot-worker`. Đặt cùng một
-   `CASHPILOT_API_KEY` cho cả hai, và điền dấu vân tay vào mục
-   **Proxy policy fingerprint** của worker. Worker và proxy dùng chung thư mục
-   máy chủ `/var/run/cashpilot-docker`, nơi proxy phục vụ socket
-   đã lọc.
+1. Cài `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Đây là container duy nhất gắn `/var/run/docker.sock`, chỉ đọc, không có mạng, và có sẵn chính sách sockguard cùng digest của nó trong image.
+2. Cài `cashpilot`, rồi `cashpilot-worker`. Đặt cùng một `CASHPILOT_API_KEY` cho cả hai. Worker và proxy dùng chung thư mục máy chủ `/var/run/cashpilot-docker`, nơi proxy cung cấp socket đã lọc và ghi `policy.digest`.
 
 Theo mặc định, worker dựng hàng rào ngăn các ứng dụng kiếm tiền của nó khỏi LAN của bạn (**LAN isolation** là
 `auto`). Hãy đặt **Settings**, **Docker**, **Preserve user defined networks** thành
@@ -82,26 +66,14 @@ Community Applications không bao giờ thay đổi một container đã cài. �
    là *Migration complete*. Thứ bạn để nguyên vẫn hoạt động, nhưng
    worker không thể quản lý nó phía sau proxy.
 3. Cài `cashpilot-socket-proxy` như trên.
-4. Sửa `cashpilot-worker`: xóa đường dẫn **Docker Socket**, và thêm đường dẫn
-   **Filtered socket**, `DOCKER_HOST`, dấu vân tay và tham số bổ sung
-   `--label cashpilot.deployed-by=worker` từ template
-   hiện tại. Hoặc xóa container và cài lại template với
-   cùng thư mục **Data**.
-   Đặt **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) thành phiên bản `X.Y.Z` đã dùng để tạo chính sách.
-   Đặt **Repository** của bảng điều khiển thành `drumsergio/cashpilot:X.Y.Z`.
+4. Sửa `cashpilot-worker`: xóa đường dẫn **Docker Socket**, rồi thêm từ mẫu hiện tại đường dẫn **Filtered socket**, `DOCKER_HOST` và tham số bổ sung `--label cashpilot.deployed-by=worker`. Hoặc xóa container và cài lại mẫu với cùng thư mục **Data**. Đặt **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) về cùng phiên bản `X.Y.Z` với proxy. Đặt **Repository** của bảng điều khiển thành `drumsergio/cashpilot:X.Y.Z`.
 
-Các mẫu tại https://github.com/GeiserX/CashPilot/tree/main/unraid cố định phiên bản của bảng điều khiển và worker. Container đã cài giữ nguyên thẻ image. Để nâng cấp, hãy dừng worker trước rồi lấy lệnh chính sách cho phiên bản đích từ mẫu proxy hiện tại.
+Các mẫu tại https://github.com/GeiserX/CashPilot/tree/main/unraid ghim bảng điều khiển, socket proxy và worker vào một bản phát hành chính xác. Các container đã cài giữ nguyên tag image đã lưu. Để nâng cấp:
 
-1. Chạy lại lệnh chính sách. Nó xóa mọi bản ứng viên từ lần chạy trước
-   trước khi ghi bản mới. Nếu lệnh thất bại, hãy dừng ở đây.
-2. So sánh hai file và đọc những gì thay đổi:
-
-
-3. Sau khi xem xét diff, hãy chạy riêng lệnh này để chuyển file mới
-   vào đúng vị trí.
-
-
-   Sau khi kích hoạt chính sách, khởi động lại `cashpilot-socket-proxy`. Trong một lần chỉnh sửa worker, đặt **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) thành phiên bản đích và **Proxy policy fingerprint** thành dấu vân tay mới. Đặt **Repository** (`drumsergio/cashpilot:X.Y.Z`) của bảng điều khiển thành cùng phiên bản.
+1. Dừng `cashpilot-worker`.
+2. Sửa `cashpilot-socket-proxy`, đặt **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) về phiên bản đích, rồi bấm **Apply**. Nếu nâng cấp từ 3.x, hãy xóa cả **Post Arguments** (`serve --config /config/sockguard.yaml`) và bỏ đường dẫn `/config` **Policy** không còn dùng. Các bước có trong UPGRADING.md: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. Sửa `cashpilot-worker`, đặt **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) về cùng phiên bản, rồi bấm **Apply**.
+4. Đặt **Repository** của bảng điều khiển (`drumsergio/cashpilot:X.Y.Z`) về cùng phiên bản và bấm **Apply**.
 
 ### TrueNAS SCALE { #truenas-scale }
 

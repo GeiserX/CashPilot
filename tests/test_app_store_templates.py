@@ -340,7 +340,13 @@ def test_the_store_proxy_pin_matches_the_root_compose(compose):
         f"{compose}: proxy {sorted(proxy_images)} must match UI tag {ui_tag}"
     )
     assert worker_tags == {ui_tag}, f"{compose}: worker {sorted(worker_tags)} must match UI tag {ui_tag}"
-    assert ui_tag.startswith(f"{root_series}."), f"{compose}: tag {ui_tag} does not match root series {root_series}"
+    # The tag commit pins only the Compose files and Unraid (release_pins.TAG_FILES/UNRAID); the store
+    # templates follow on main afterwards (release.yml "Bump Unraid and store templates"). So on a tag that
+    # moves the series the store may still be one series behind, but it must never be ahead of the root.
+    store_series = tuple(int(n) for n in ui_tag.split(".")[:2])
+    assert store_series <= tuple(int(n) for n in root_series.split(".")), (
+        f"{compose}: tag {ui_tag} is ahead of root series {root_series}"
+    )
 
 
 def _run_migration_entrypoint(tmp_path, migrate="true"):

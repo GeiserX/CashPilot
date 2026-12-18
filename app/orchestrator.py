@@ -433,8 +433,10 @@ def proxy_policy_fix_text(fix: dict[str, str]) -> str:
         )
     return (
         f"its policy is not the one this worker image ({fix['release']}) expects, so some calls may be "
-        f"refused. Set the cashpilot-socket-proxy image in your compose file to the one in {fix['url']}, "
-        f"then run `{fix['command']}` and `{PROXY_RECREATE}` (with your -f if you use one)."
+        f"refused. Replace the whole cashpilot-socket-proxy service in your compose file with the one in "
+        f"{fix['url']}: a 3.x definition (codeswhat/sockguard image, configs: policy, SOCKGUARD_* bind-mount "
+        f"line) cannot start on the new image; UPGRADING.md has the steps. Then run `{fix['command']}` and "
+        f"`{PROXY_RECREATE}` (with your -f if you use one)."
     )
 
 

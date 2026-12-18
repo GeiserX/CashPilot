@@ -26,24 +26,8 @@ Unraid ต้องใช้ไลเซนส์ หากคุณยังไ
 ค้นหา **CashPilot** ในแท็บ Apps แล้วติดตั้งสามเทมเพลต:
 `cashpilot` (แดชบอร์ด), `cashpilot-socket-proxy` และ `cashpilot-worker`
 
-ให้คงโฟลเดอร์ **Policy** ของ proxy ไว้ที่ค่าเริ่มต้น
-`/mnt/user/appdata/cashpilot-socket-proxy` คำสั่งด้านล่าง ภาพรวม (overview) ของเทมเพลต
-และขั้นตอนอัปเดตของเวิร์กเกอร์ล้วนใช้โฟลเดอร์นั้น หากใช้โฟลเดอร์อื่น
-proxy จะไม่พบนโยบายและจะไม่ให้บริการ socket เลย
-
-1. เขียนนโยบายของ proxy จากเทอร์มินัลของ Unraid คำสั่งอยู่ในภาพรวมของเทมเพลต
-   `cashpilot-socket-proxy` คำสั่งนี้เขียน
-   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
-   อิมเมจของเวิร์กเกอร์ และพิมพ์ค่า fingerprint ของนโยบายออกมา หากคำสั่งล้มเหลว
-   ให้หยุดที่นี่ เมื่อคำสั่งสำเร็จแล้ว ให้ย้ายไฟล์เข้าที่
-
-2. ติดตั้ง `cashpilot-socket-proxy` นี่เป็นคอนเทนเนอร์เดียวที่ mount
-   `/var/run/docker.sock` แบบอ่านอย่างเดียว และไม่มีเครือข่าย
-3. ติดตั้ง `cashpilot` แล้วจึงติดตั้ง `cashpilot-worker` ตั้งค่า
-   `CASHPILOT_API_KEY` เดียวกันทั้งสองตัว และใส่ค่า fingerprint ลงใน
-   **Proxy policy fingerprint** ของเวิร์กเกอร์ เวิร์กเกอร์และ proxy ใช้โฟลเดอร์
-   `/var/run/cashpilot-docker` บนโฮสต์ร่วมกัน ซึ่งเป็นที่ที่ proxy ให้บริการ
-   socket ที่กรองแล้ว
+1. ติดตั้ง `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`) ซึ่งเป็นคอนเทนเนอร์เดียวที่เมานต์ `/var/run/docker.sock` แบบอ่านอย่างเดียว ไม่มีเครือข่าย และมีนโยบาย sockguard พร้อมไดเจสต์ฝังมาในอิมเมจ
+2. ติดตั้ง `cashpilot` แล้วจึงติดตั้ง `cashpilot-worker` ตั้งค่า `CASHPILOT_API_KEY` ให้เหมือนกันทั้งสองตัว worker และพร็อกซีใช้โฟลเดอร์โฮสต์ `/var/run/cashpilot-docker` ร่วมกัน ซึ่งพร็อกซีให้บริการซ็อกเก็ตที่กรองแล้วและเขียน `policy.digest` ไว้ที่นั่น
 
 โดยค่าเริ่มต้น เวิร์กเกอร์จะตั้งรั้วกั้นแอปหารายได้ของตนไม่ให้เข้าถึง LAN (**LAN isolation** เป็น
 `auto`) ให้ตั้ง **Settings**, **Docker**, **Preserve user defined networks** เป็น
@@ -83,26 +67,14 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
    จะเป็น *Migration complete* สิ่งที่ปล่อยไว้ตามเดิมยังทำงานได้ แต่
    เวิร์กเกอร์จะจัดการสิ่งนั้นหลัง proxy ไม่ได้
 3. ติดตั้ง `cashpilot-socket-proxy` ตามข้างต้น
-4. แก้ไข `cashpilot-worker`: ลบพาธ **Docker Socket** และเพิ่มพาธ
-   **Filtered socket**, `DOCKER_HOST`, ค่า fingerprint และพารามิเตอร์เพิ่มเติม
-   `--label cashpilot.deployed-by=worker` จากเทมเพลต
-   ปัจจุบัน หรือลบคอนเทนเนอร์แล้วติดตั้งเทมเพลตใหม่โดยใช้
-   โฟลเดอร์ **Data** เดิม
-   ตั้งค่า **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ให้เป็นเวอร์ชัน `X.Y.Z` เดียวกับที่ใช้สร้างนโยบาย
-   ตั้งค่า **Repository** ของแดชบอร์ดเป็น `drumsergio/cashpilot:X.Y.Z`
+4. แก้ไข `cashpilot-worker`: ลบพาธ **Docker Socket** แล้วเพิ่มพาธ **Filtered socket**, `DOCKER_HOST` และพารามิเตอร์เพิ่มเติม `--label cashpilot.deployed-by=worker` จากเทมเพลตปัจจุบัน หรือลบคอนเทนเนอร์แล้วติดตั้งเทมเพลตใหม่โดยใช้โฟลเดอร์ **Data** เดิม ตั้ง **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) เป็นเวอร์ชัน `X.Y.Z` เดียวกับพร็อกซี ตั้ง **Repository** ของแดชบอร์ดเป็น `drumsergio/cashpilot:X.Y.Z`
 
-เทมเพลตใน https://github.com/GeiserX/CashPilot/tree/main/unraid ระบุรุ่นที่แน่นอนของแดชบอร์ดและ worker คอนเทนเนอร์ที่ติดตั้งแล้วจะเก็บแท็กอิมเมจเดิมไว้ หากต้องการอัปเกรด ให้หยุด worker ก่อน แล้วนำคำสั่งนโยบายสำหรับเวอร์ชันเป้าหมายมาจากเทมเพลตพร็อกซีปัจจุบัน
+เทมเพลตที่ https://github.com/GeiserX/CashPilot/tree/main/unraid ปักหมุดแดชบอร์ด ซ็อกเก็ตพร็อกซี และ worker ไว้ที่รีลีสที่แน่นอน คอนเทนเนอร์ที่ติดตั้งแล้วจะคงแท็กอิมเมจที่บันทึกไว้ วิธีอัปเกรด:
 
-1. รันคำสั่งนโยบายอีกครั้ง คำสั่งจะลบไฟล์ตัวเลือกจากการรันครั้งก่อน
-   ก่อนเขียนไฟล์ใหม่ หากคำสั่งล้มเหลว ให้หยุดที่นี่
-2. เปรียบเทียบสองไฟล์และอ่านว่ามีอะไรเปลี่ยน:
-
-
-3. หลังตรวจดู diff แล้ว ให้รันคำสั่งนี้แยกต่างหากเพื่อย้ายไฟล์ใหม่
-   เข้าที่
-
-
-   หลังจากเปิดใช้นโยบายแล้ว ให้รีสตาร์ต `cashpilot-socket-proxy` แก้ไข worker ครั้งเดียวโดยตั้ง **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) เป็นเวอร์ชันเป้าหมาย และตั้ง **Proxy policy fingerprint** เป็นลายนิ้วมือใหม่ จากนั้นตั้ง **Repository** (`drumsergio/cashpilot:X.Y.Z`) ของแดชบอร์ดเป็นเวอร์ชันเดียวกัน
+1. หยุด `cashpilot-worker`
+2. แก้ไข `cashpilot-socket-proxy` ตั้ง **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) เป็นเวอร์ชันเป้าหมาย แล้วคลิก **Apply** หากอัปเกรดจาก 3.x ให้ล้าง **Post Arguments** (`serve --config /config/sockguard.yaml`) และลบพาธ `/config` **Policy** ที่ไม่ได้ใช้แล้วด้วย ขั้นตอนอยู่ใน UPGRADING.md: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. แก้ไข `cashpilot-worker` ตั้ง **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) เป็นเวอร์ชันเดียวกัน แล้วคลิก **Apply**
+4. ตั้ง **Repository** ของแดชบอร์ด (`drumsergio/cashpilot:X.Y.Z`) เป็นเวอร์ชันเดียวกันแล้วคลิก **Apply**
 
 ### TrueNAS SCALE { #truenas-scale }
 

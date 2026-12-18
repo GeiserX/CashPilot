@@ -24,23 +24,8 @@ Unraid bir lisans gerektirir. Henüz lisansınız yoksa [referans bağlantımız
 Apps sekmesinde **CashPilot** araması yapın ve üç şablonu kurun:
 `cashpilot` (pano), `cashpilot-socket-proxy` ve `cashpilot-worker`.
 
-Proxy'nin **Policy** klasörünü varsayılan değerinde,
-`/mnt/user/appdata/cashpilot-socket-proxy` olarak bırakın. Aşağıdaki komutlar, şablonun
-genel bakışı ve worker'ın güncelleme adımları hep bu klasörü kullanır. Başka bir klasörde
-proxy hiçbir politika bulamaz ve hiçbir soket sunmaz.
-
-1. Proxy'nin politikasını Unraid terminalinden yazın. Komut,
-   `cashpilot-socket-proxy` şablonunun genel bakışında yer alır. Komut worker imajından
-   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
-   politikanın parmak izini yazdırır. Komut başarısız olursa burada durun.
-   Başarılı olduktan sonra dosyayı yerine taşıyın.
-
-2. `cashpilot-socket-proxy` şablonunu kurun. `/var/run/docker.sock` yolunu bağlayan
-   tek konteyner odur, onu salt okunur bağlar ve hiçbir ağı yoktur.
-3. Önce `cashpilot`, ardından `cashpilot-worker` şablonunu kurun. İkisinde de aynı
-   `CASHPILOT_API_KEY` değerini ayarlayın ve parmak izini worker'ın
-   **Proxy policy fingerprint** alanına girin. Worker ve proxy, proxy'nin filtrelenmiş
-   soketi sunduğu `/var/run/cashpilot-docker` ana makine klasörünü paylaşır.
+1. `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`) şablonunu kurun. `/var/run/docker.sock` yolunu salt okunur bağlayan tek kapsayıcı budur. Ağı yoktur ve sockguard politikası ile özeti imajın içinde gelir.
+2. Önce `cashpilot`, sonra `cashpilot-worker` şablonunu kurun. İkisinde de aynı `CASHPILOT_API_KEY` değerini ayarlayın. Worker ve proxy, `/var/run/cashpilot-docker` ana makine klasörünü paylaşır. Proxy filtrelenmiş soketi burada sunar ve `policy.digest` dosyasını buraya yazar.
 
 Worker, kazanç uygulamalarını varsayılan olarak LAN'ınızdan bariyerle ayırır
 (**LAN isolation** değeri `auto`). **Settings**, **Docker**, **Preserve user defined networks**
@@ -80,25 +65,14 @@ kurulu bir konteyneri asla değiştirmez. Taşımak için:
    Olduğu gibi bıraktığınız bir şey çalışmaya devam eder, ancak worker onu proxy
    arkasında yönetemez.
 3. `cashpilot-socket-proxy` şablonunu yukarıdaki gibi kurun.
-4. `cashpilot-worker` konteynerini düzenleyin: **Docker Socket** yolunu kaldırın ve güncel
-   şablondaki **Filtered socket** yolunu, `DOCKER_HOST` değişkenini, parmak izini ve
-   `--label cashpilot.deployed-by=worker` ek parametresini ekleyin. Ya da konteyneri
-   kaldırıp şablonu aynı **Data** klasörüyle yeniden kurun.
-   **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) alanına ilke için kullanılan `X.Y.Z` sürümünü yazın.
-   Paneldeki **Repository** alanını `drumsergio/cashpilot:X.Y.Z` olarak ayarlayın.
+4. `cashpilot-worker` kapsayıcısını düzenleyin: **Docker Socket** yolunu kaldırın ve güncel şablondan **Filtered socket** yolunu, `DOCKER_HOST` değişkenini ve `--label cashpilot.deployed-by=worker` ek parametresini ekleyin. Ya da kapsayıcıyı kaldırıp şablonu aynı **Data** klasörüyle yeniden kurun. **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) değerini proxy ile aynı `X.Y.Z` sürümüne ayarlayın. Panelin **Repository** değerini `drumsergio/cashpilot:X.Y.Z` yapın.
 
-https://github.com/GeiserX/CashPilot/tree/main/unraid adresindeki şablonlar, paneli ve worker’ı belirli bir sürüme sabitler. Kurulu kapsayıcılar kayıtlı imaj etiketlerini korur. Yükseltme için önce worker’ı durdurun ve hedef sürümün ilke komutunu güncel proxy şablonundan alın.
+https://github.com/GeiserX/CashPilot/tree/main/unraid adresindeki şablonlar paneli, soket proxy'sini ve worker'ı tam bir sürüme sabitler. Kurulu kapsayıcılar kayıtlı imaj etiketlerini korur. Yükseltmek için:
 
-1. Politika komutunu yeniden çalıştırın. Komut, yenisini yazmadan önce önceki bir
-   çalıştırmadan kalan aday dosyayı kaldırır. Komut başarısız olursa burada durun.
-2. İki dosyayı karşılaştırın ve neyin değiştiğini okuyun:
-
-
-3. Farkı inceledikten sonra yeni dosyayı yerine taşımak için bu komutu ayrı olarak
-   çalıştırın.
-
-
-   İlkeyi etkinleştirdikten sonra `cashpilot-socket-proxy` kapsayıcısını yeniden başlatın. Worker’da **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) alanına hedef sürümü, **Proxy policy fingerprint** alanına yeni parmak izini yazıp ikisini birlikte uygulayın. Panelin **Repository** (`drumsergio/cashpilot:X.Y.Z`) alanını da aynı sürüme ayarlayın.
+1. `cashpilot-worker` kapsayıcısını durdurun.
+2. `cashpilot-socket-proxy` kapsayıcısını düzenleyin, **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) değerini hedef sürüme ayarlayın ve **Apply** düğmesine tıklayın. 3.x sürümünden geliyorsanız **Post Arguments** (`serve --config /config/sockguard.yaml`) alanını da boşaltın ve artık kullanılmayan `/config` **Policy** yolunu kaldırın. Adımlar UPGRADING.md içinde: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. `cashpilot-worker` kapsayıcısını düzenleyin, **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) değerini aynı sürüme ayarlayın ve **Apply** düğmesine tıklayın.
+4. Panelin **Repository** (`drumsergio/cashpilot:X.Y.Z`) değerini aynı sürüme ayarlayın ve **Apply** düğmesine tıklayın.
 
 ### TrueNAS SCALE { #truenas-scale }
 

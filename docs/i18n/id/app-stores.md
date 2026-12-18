@@ -25,24 +25,8 @@ Unraid memerlukan lisensi. Jika Anda belum punya, Anda bisa membelinya melalui [
 Cari **CashPilot** di tab Apps dan pasang tiga template:
 `cashpilot` (dasbor), `cashpilot-socket-proxy`, dan `cashpilot-worker`.
 
-Biarkan folder **Policy** milik proxy pada nilai bawaannya,
-`/mnt/user/appdata/cashpilot-socket-proxy`. Perintah di bawah, ikhtisar
-template, dan langkah pembaruan worker semuanya memakai folder itu. Di folder lain,
-proxy tidak menemukan kebijakan dan tidak menyajikan socket.
-
-1. Tulis kebijakan proxy dari terminal Unraid. Perintahnya ada di ikhtisar
-   template `cashpilot-socket-proxy`. Perintah itu menulis
-   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
-   image worker dan mencetak sidik jari (fingerprint) kebijakan. Jika perintah itu gagal,
-   berhenti di sini. Setelah perintah itu berhasil, pindahkan file ke tempatnya.
-
-2. Pasang `cashpilot-socket-proxy`. Ini satu-satunya kontainer yang memasang
-   `/var/run/docker.sock`, secara hanya-baca, dan kontainer ini tidak memiliki jaringan.
-3. Pasang `cashpilot`, lalu `cashpilot-worker`. Setel
-   `CASHPILOT_API_KEY` yang sama pada keduanya, dan masukkan sidik jari itu ke
-   **Proxy policy fingerprint** milik worker. Worker dan proxy berbagi folder host
-   `/var/run/cashpilot-docker`, tempat proxy menyajikan socket
-   yang difilter.
+1. Instal `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Ini satu-satunya kontainer yang memasang `/var/run/docker.sock`, hanya-baca, tidak punya jaringan, dan membawa kebijakan sockguard beserta digest-nya di dalam image.
+2. Instal `cashpilot`, lalu `cashpilot-worker`. Atur `CASHPILOT_API_KEY` yang sama di keduanya. Worker dan proxy berbagi folder host `/var/run/cashpilot-docker`, tempat proxy menyajikan socket yang difilter dan menulis `policy.digest`.
 
 Secara bawaan, worker memagari aplikasi penghasilnya dari LAN Anda (**LAN isolation** bernilai
 `auto`). Setel **Settings**, **Docker**, **Preserve user defined networks** ke
@@ -82,26 +66,14 @@ Community Applications tidak pernah mengubah kontainer yang sudah terpasang. Unt
    berbunyi *Migration complete*. Sesuatu yang Anda biarkan apa adanya tetap berjalan, tetapi
    worker tidak dapat mengelolanya di balik proxy.
 3. Pasang `cashpilot-socket-proxy` seperti di atas.
-4. Edit `cashpilot-worker`: hapus path **Docker Socket**, lalu tambahkan path
-   **Filtered socket**, `DOCKER_HOST`, sidik jari, dan parameter tambahan
-   `--label cashpilot.deployed-by=worker` dari template
-   saat ini. Atau hapus kontainernya dan pasang template itu lagi dengan
-   folder **Data** yang sama.
-   Atur **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ke versi `X.Y.Z` yang digunakan untuk kebijakan.
-   Atur **Repository** dasbor ke `drumsergio/cashpilot:X.Y.Z`.
+4. Edit `cashpilot-worker`: hapus path **Docker Socket**, lalu tambahkan dari template saat ini path **Filtered socket**, `DOCKER_HOST`, dan parameter tambahan `--label cashpilot.deployed-by=worker`. Atau hapus kontainer dan instal ulang template dengan folder **Data** yang sama. Atur **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ke versi `X.Y.Z` yang sama dengan proxy. Atur **Repository** dasbor ke `drumsergio/cashpilot:X.Y.Z`.
 
-Templat di https://github.com/GeiserX/CashPilot/tree/main/unraid mengunci dasbor dan worker ke versi rilis tertentu. Kontainer yang telah dipasang mempertahankan tag image-nya. Untuk memperbarui, hentikan worker terlebih dahulu dan ambil perintah kebijakan untuk versi target dari templat proxy saat ini.
+Template di https://github.com/GeiserX/CashPilot/tree/main/unraid mematok dasbor, socket proxy, dan worker ke rilis yang tepat. Kontainer yang terinstal tetap memakai tag image yang tersimpan. Untuk upgrade:
 
-1. Jalankan perintah kebijakan lagi. Perintah itu menghapus kandidat dari percobaan sebelumnya
-   sebelum menulis yang baru. Jika perintah itu gagal, berhenti di sini.
-2. Bandingkan kedua file dan baca apa yang berubah:
-
-
-3. Setelah meninjau diff, jalankan perintah ini secara terpisah untuk memindahkan file baru
-   ke tempatnya.
-
-
-   Setelah mengaktifkan kebijakan, mulai ulang `cashpilot-socket-proxy`. Dalam satu kali pengeditan worker, atur **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ke versi target dan **Proxy policy fingerprint** ke sidik jari baru. Atur **Repository** (`drumsergio/cashpilot:X.Y.Z`) dasbor ke versi yang sama.
+1. Hentikan `cashpilot-worker`.
+2. Edit `cashpilot-socket-proxy`, atur **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) ke versi tujuan, lalu klik **Apply**. Jika upgrade dari 3.x, kosongkan juga **Post Arguments** (`serve --config /config/sockguard.yaml`) dan hapus path `/config` **Policy** yang tidak dipakai lagi. Langkahnya ada di UPGRADING.md: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. Edit `cashpilot-worker`, atur **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ke versi yang sama, lalu klik **Apply**.
+4. Atur **Repository** dasbor (`drumsergio/cashpilot:X.Y.Z`) ke versi yang sama dan klik **Apply**.
 
 ### TrueNAS SCALE { #truenas-scale }
 

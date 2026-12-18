@@ -25,23 +25,8 @@ Unraid 需要许可证。如果你还没有，可以通过我们的[推荐链接
 在 Apps 标签页中搜索 **CashPilot**，并安装三个模板：
 `cashpilot`（仪表板）、`cashpilot-socket-proxy` 和 `cashpilot-worker`。
 
-请把代理的 **Policy** 文件夹保留为默认值
-`/mnt/user/appdata/cashpilot-socket-proxy`。下面的命令、模板的
-概述以及工作节点的更新步骤都使用该文件夹。如果换成其他文件夹，
-代理将找不到策略，也不会提供 socket。
-
-1. 在 Unraid 终端中写入代理的策略。命令位于
-   `cashpilot-socket-proxy` 模板的概述中。它会根据工作节点镜像写入
-   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
-   并打印策略的指纹。如果命令失败，请在此停止。命令成功后，再把该文件移动到位。
-
-2. 安装 `cashpilot-socket-proxy`。它是唯一挂载
-   `/var/run/docker.sock`（只读）的容器，并且没有网络。
-3. 安装 `cashpilot`，然后安装 `cashpilot-worker`。在两者上设置相同的
-   `CASHPILOT_API_KEY`，并把指纹填入工作节点的
-   **Proxy policy fingerprint**。工作节点和代理共享主机
-   文件夹 `/var/run/cashpilot-docker`，代理在那里提供经过过滤的
-   socket。
+1. 安装 `cashpilot-socket-proxy`（`drumsergio/cashpilot-socket-proxy`）。它是唯一挂载 `/var/run/docker.sock` 的容器，只读挂载，没有网络，镜像内置了 sockguard 策略及其摘要。
+2. 先安装 `cashpilot`，再安装 `cashpilot-worker`。两者设置相同的 `CASHPILOT_API_KEY`。worker 和代理共享主机文件夹 `/var/run/cashpilot-docker`，代理在这里提供过滤后的套接字并写入 `policy.digest`。
 
 工作节点默认用隔离墙把它的收益应用与你的 LAN 隔开（**LAN isolation** 为
 `auto`）。请把 **Settings**、**Docker**、**Preserve user defined networks** 设为
@@ -81,25 +66,14 @@ Community Applications 从不更改已安装的容器。要迁移它：
    显示 *Migration complete*。保持原样的内容仍能正常工作，但
    工作节点无法在代理之后管理它。
 3. 按上文所述安装 `cashpilot-socket-proxy`。
-4. 编辑 `cashpilot-worker`：删除 **Docker Socket** 路径，并从当前
-   模板添加 **Filtered socket** 路径、`DOCKER_HOST`、指纹以及
-   `--label cashpilot.deployed-by=worker` 额外参数。或者删除该容器，
-   并使用相同的 **Data** 文件夹重新安装模板。
-   将 **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) 设置为生成策略时使用的同一 `X.Y.Z` 版本。
-   将仪表板的 **Repository** 设置为 `drumsergio/cashpilot:X.Y.Z`。
+4. 编辑 `cashpilot-worker`：删除 **Docker Socket** 路径，并从当前模板添加 **Filtered socket** 路径、`DOCKER_HOST` 和额外参数 `--label cashpilot.deployed-by=worker`。或者删除容器，用相同的 **Data** 文件夹重新安装模板。把 **Repository**（`drumsergio/cashpilot-worker:X.Y.Z`）设为与代理相同的 `X.Y.Z` 版本。把仪表板的 **Repository** 设为 `drumsergio/cashpilot:X.Y.Z`。
 
-https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板会将仪表板和工作进程固定在特定版本。已安装的容器会保留原有镜像标签。升级时，先停止工作进程，再从当前代理模板中获取目标版本的策略命令。
+https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板把仪表板、套接字代理和 worker 固定到一个确切的版本。已安装的容器保留其保存的镜像标签。升级步骤：
 
-1. 再次运行策略命令。它会在写入新的候选文件之前，删除之前运行
-   留下的任何候选文件。如果命令失败，请在此停止。
-2. 比较这两个文件，并阅读有哪些变化：
-
-
-3. 审阅 diff 之后，单独运行此命令，把新文件
-   移动到位。
-
-
-   启用策略后，重启 `cashpilot-socket-proxy`。在同一次编辑中，将工作进程的 **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) 设置为目标版本，并将 **Proxy policy fingerprint** 设置为新指纹。将仪表板的 **Repository** (`drumsergio/cashpilot:X.Y.Z`) 设置为同一版本。
+1. 停止 `cashpilot-worker`。
+2. 编辑 `cashpilot-socket-proxy`，把 **Repository**（`drumsergio/cashpilot-socket-proxy:X.Y.Z`）设为目标版本，然后点击 **Apply**。如果从 3.x 升级，还要清空 **Post Arguments**（`serve --config /config/sockguard.yaml`），并删除不再使用的 `/config` **Policy** 路径。步骤见 UPGRADING.md： https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. 编辑 `cashpilot-worker`，把 **Repository**（`drumsergio/cashpilot-worker:X.Y.Z`）设为相同版本，然后点击 **Apply**。
+4. 把仪表板的 **Repository**（`drumsergio/cashpilot:X.Y.Z`）设为相同版本并点击 **Apply**。
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -25,24 +25,8 @@ Docker прямо в воркер.
 Найдите **CashPilot** на вкладке Apps и установите три шаблона:
 `cashpilot` (панель), `cashpilot-socket-proxy` и `cashpilot-worker`.
 
-Оставьте папку **Policy** прокси со значением по умолчанию,
-`/mnt/user/appdata/cashpilot-socket-proxy`. Команды ниже, обзор шаблона
-и шаги обновления воркера используют именно эту папку. В другой папке
-прокси не найдёт политику и не будет отдавать сокет.
-
-1. Запишите политику прокси из терминала Unraid. Команда есть в обзоре
-   шаблона `cashpilot-socket-proxy`. Она записывает
-   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
-   образа воркера и выводит отпечаток политики. Если команда завершилась ошибкой,
-   остановитесь здесь. После её успешного выполнения переместите файл на место.
-
-2. Установите `cashpilot-socket-proxy`. Это единственный контейнер, который монтирует
-   `/var/run/docker.sock`, только для чтения, и у него нет сети.
-3. Установите `cashpilot`, затем `cashpilot-worker`. Задайте одинаковый
-   `CASHPILOT_API_KEY` в обоих и укажите отпечаток в поле воркера
-   **Proxy policy fingerprint**. Воркер и прокси совместно используют папку
-   хоста `/var/run/cashpilot-docker`, где прокси отдаёт отфильтрованный
-   сокет.
+1. Установите `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Это единственный контейнер, который монтирует `/var/run/docker.sock`, только для чтения. У него нет сети, а политика sockguard и её дайджест встроены в образ.
+2. Установите `cashpilot`, затем `cashpilot-worker`. Задайте одинаковый `CASHPILOT_API_KEY` в обоих. Worker и прокси используют общую папку хоста `/var/run/cashpilot-docker`, где прокси отдаёт отфильтрованный сокет и пишет `policy.digest`.
 
 По умолчанию воркер отгораживает свои приложения для заработка барьером от вашей LAN (**LAN isolation** имеет значение
 `auto`). Установите **Settings**, **Docker**, **Preserve user defined networks** в
@@ -82,26 +66,14 @@ Community Applications никогда не изменяет установлен
    не будет *Migration complete*. Объект, оставленный как был, продолжает работать, но
    воркер не может управлять им за прокси.
 3. Установите `cashpilot-socket-proxy`, как описано выше.
-4. Отредактируйте `cashpilot-worker`: удалите путь **Docker Socket** и добавьте
-   путь **Filtered socket**, `DOCKER_HOST`, отпечаток и дополнительный параметр
-   `--label cashpilot.deployed-by=worker` из текущего
-   шаблона. Или удалите контейнер и установите шаблон заново с той же
-   папкой **Data**.
-   В поле **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) укажите ту же версию `X.Y.Z`, что использовалась для политики.
-   В поле **Repository** панели укажите `drumsergio/cashpilot:X.Y.Z`.
+4. Измените `cashpilot-worker`: удалите путь **Docker Socket** и добавьте из текущего шаблона путь **Filtered socket**, `DOCKER_HOST` и дополнительный параметр `--label cashpilot.deployed-by=worker`. Или удалите контейнер и установите шаблон заново с той же папкой **Data**. Задайте в **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ту же версию `X.Y.Z`, что и у прокси. Задайте **Repository** панели `drumsergio/cashpilot:X.Y.Z`.
 
-Шаблоны в https://github.com/GeiserX/CashPilot/tree/main/unraid закрепляют точную версию панели и воркера. Установленные контейнеры сохраняют свои теги образов. Для обновления сначала остановите воркер и возьмите из текущего шаблона прокси команду для политики целевой версии.
+Шаблоны в https://github.com/GeiserX/CashPilot/tree/main/unraid закрепляют панель, прокси сокета и worker на точном релизе. Установленные контейнеры сохраняют свои теги образов. Чтобы обновиться:
 
-1. Снова выполните команду политики. Перед записью нового кандидата она удаляет
-   кандидата от предыдущего запуска. Если команда завершилась ошибкой, остановитесь здесь.
-2. Сравните два файла и прочитайте, что меняется:
-
-
-3. Просмотрев diff, отдельно выполните эту команду, чтобы переместить новый файл
-   на место.
-
-
-   После активации политики перезапустите `cashpilot-socket-proxy`. Внесите оба изменения в настройки воркера одновременно. Укажите целевую версию в поле **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) и новый отпечаток в поле **Proxy policy fingerprint**. Укажите ту же версию в поле **Repository** (`drumsergio/cashpilot:X.Y.Z`) панели.
+1. Остановите `cashpilot-worker`.
+2. Измените `cashpilot-socket-proxy`, задайте в **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) целевую версию и нажмите **Apply**. Если вы обновляетесь с 3.x, также очистите **Post Arguments** (`serve --config /config/sockguard.yaml`) и удалите неиспользуемый путь `/config` **Policy**. Шаги описаны в UPGRADING.md: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. Измените `cashpilot-worker`, задайте в **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ту же версию и нажмите **Apply**.
+4. Задайте в **Repository** панели (`drumsergio/cashpilot:X.Y.Z`) ту же версию и нажмите **Apply**.
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -94,6 +94,14 @@ services:
       cashpilot.deployed-by: worker
     expose:
       - "8081"
+    # The co-located UI reaches the worker over the compose network
+    # (cashpilot-worker:8081), so the worker API is not published by default.
+    # Only a dashboard on ANOTHER machine needs it: set CASHPILOT_WORKER_BIND_ADDR
+    # in .env to a private/VPN address (e.g. a Tailscale IP), never a public one,
+    # keep CASHPILOT_API_KEY secret, and uncomment these two lines. The API
+    # commands Docker through the proxy, so treat it like the dashboard.
+    # ports:
+    #   - "${CASHPILOT_WORKER_BIND_ADDR:-127.0.0.1}:8081:8081"
     volumes:
       # No Docker socket here: the worker reaches Docker through the proxy's
       # filtered socket in this volume (DOCKER_HOST below).

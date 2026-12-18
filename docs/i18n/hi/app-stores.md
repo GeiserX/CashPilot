@@ -25,24 +25,8 @@ Unraid के लिए लाइसेंस चाहिए। अगर आ�
 Apps टैब में **CashPilot** खोजें और तीन टेम्पलेट इंस्टॉल करें:
 `cashpilot` (डैशबोर्ड), `cashpilot-socket-proxy` और `cashpilot-worker`।
 
-proxy के **Policy** फ़ोल्डर को उसके डिफ़ॉल्ट,
-`/mnt/user/appdata/cashpilot-socket-proxy`, पर ही रहने दें। नीचे दिए आदेश, टेम्पलेट का
-overview और वर्कर के अपडेट के चरण, सभी इसी फ़ोल्डर का इस्तेमाल करते हैं। किसी दूसरे फ़ोल्डर में
-proxy को कोई policy नहीं मिलती और वह कोई socket उपलब्ध नहीं कराता।
-
-1. Unraid टर्मिनल से proxy की policy लिखें। आदेश
-   `cashpilot-socket-proxy` टेम्पलेट के overview में है। यह वर्कर इमेज से
-   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
-   और policy का fingerprint प्रिंट करता है। अगर आदेश विफल हो,
-   तो यहीं रुक जाएँ। उसके सफल होने के बाद, फ़ाइल को उसकी जगह पर ले जाएँ।
-
-2. `cashpilot-socket-proxy` इंस्टॉल करें। यह अकेला कंटेनर है जो
-   `/var/run/docker.sock` को, read-only, माउंट करता है, और इसका कोई नेटवर्क नहीं है।
-3. `cashpilot` इंस्टॉल करें, फिर `cashpilot-worker`। दोनों पर एक ही
-   `CASHPILOT_API_KEY` सेट करें, और fingerprint को वर्कर के
-   **Proxy policy fingerprint** में डालें। वर्कर और proxy होस्ट का
-   फ़ोल्डर `/var/run/cashpilot-docker` साझा करते हैं, जहाँ proxy फ़िल्टर किया हुआ
-   socket उपलब्ध कराता है।
+1. `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`) इंस्टॉल करें। यह अकेला कंटेनर है जो `/var/run/docker.sock` को केवल-पढ़ने के लिए माउंट करता है। इसका कोई नेटवर्क नहीं है, और sockguard नीति व उसका डाइजेस्ट इमेज में ही शामिल हैं।
+2. `cashpilot` इंस्टॉल करें, फिर `cashpilot-worker`। दोनों पर एक ही `CASHPILOT_API_KEY` सेट करें। worker और प्रॉक्सी होस्ट फ़ोल्डर `/var/run/cashpilot-docker` साझा करते हैं, जहाँ प्रॉक्सी फ़िल्टर किया गया सॉकेट देता है और `policy.digest` लिखता है।
 
 वर्कर डिफ़ॉल्ट रूप से अपने कमाई ऐप को आपके LAN से अलग सुरक्षा घेरे में रखता है (**LAN isolation**
 `auto` है)। **Settings**, **Docker**, **Preserve user defined networks** को
@@ -82,25 +66,14 @@ Community Applications किसी इंस्टॉल किए हुए �
    *Migration complete* न कहे। जिस चीज़ को आप जैसा है वैसा छोड़ देते हैं, वह काम करती रहती है, पर
    वर्कर उसे proxy के पीछे से संभाल नहीं सकता।
 3. ऊपर बताए अनुसार `cashpilot-socket-proxy` इंस्टॉल करें।
-4. `cashpilot-worker` को edit करें: **Docker Socket** path हटाएँ, और मौजूदा
-   टेम्पलेट से **Filtered socket** path, `DOCKER_HOST`, fingerprint और
-   `--label cashpilot.deployed-by=worker` extra parameter जोड़ें। या कंटेनर हटाकर
-   उसी **Data** फ़ोल्डर के साथ टेम्पलेट फिर से इंस्टॉल करें।
-   **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) में वही `X.Y.Z` वर्ज़न सेट करें जिसका इस्तेमाल नीति के लिए किया था।
-   डैशबोर्ड के **Repository** को `drumsergio/cashpilot:X.Y.Z` पर सेट करें।
+4. `cashpilot-worker` संपादित करें: **Docker Socket** पाथ हटाएँ, और मौजूदा टेम्पलेट से **Filtered socket** पाथ, `DOCKER_HOST` और अतिरिक्त पैरामीटर `--label cashpilot.deployed-by=worker` जोड़ें। या कंटेनर हटाकर उसी **Data** फ़ोल्डर के साथ टेम्पलेट फिर से इंस्टॉल करें। **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) को प्रॉक्सी वाले उसी `X.Y.Z` संस्करण पर सेट करें। डैशबोर्ड का **Repository** `drumsergio/cashpilot:X.Y.Z` पर सेट करें।
 
-https://github.com/GeiserX/CashPilot/tree/main/unraid के टेम्पलेट डैशबोर्ड और वर्कर को किसी खास रिलीज़ पर पिन करते हैं। इंस्टॉल किए गए कंटेनर अपने इमेज टैग रखते हैं। अपग्रेड के लिए पहले वर्कर रोकें और मौजूदा प्रॉक्सी टेम्पलेट से लक्षित वर्कर वर्ज़न का नीति आदेश लें।
+https://github.com/GeiserX/CashPilot/tree/main/unraid पर मौजूद टेम्पलेट डैशबोर्ड, सॉकेट प्रॉक्सी और worker को एक सटीक रिलीज़ पर पिन करते हैं। इंस्टॉल किए गए कंटेनर अपने सहेजे गए इमेज टैग रखते हैं। अपग्रेड करने के लिए:
 
-1. policy वाला आदेश फिर से चलाएँ। यह नया candidate लिखने से पहले पिछले रन का कोई भी
-   candidate हटा देता है। अगर आदेश विफल हो, तो यहीं रुक जाएँ।
-2. दोनों फ़ाइलों की तुलना करें और पढ़ें कि क्या बदलता है:
-
-
-3. diff की समीक्षा करने के बाद, नई फ़ाइल को उसकी जगह पर ले जाने के लिए यह आदेश
-   अलग से चलाएँ।
-
-
-   नीति लागू करने के बाद `cashpilot-socket-proxy` को फिर से शुरू करें। वर्कर के एक ही संपादन में **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) को लक्षित वर्ज़न पर और **Proxy policy fingerprint** को नए फ़िंगरप्रिंट पर सेट करें। डैशबोर्ड के **Repository** (`drumsergio/cashpilot:X.Y.Z`) में भी वही वर्ज़न सेट करें।
+1. `cashpilot-worker` रोकें।
+2. `cashpilot-socket-proxy` संपादित करें, **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) को लक्ष्य संस्करण पर सेट करें, फिर **Apply** पर क्लिक करें। अगर आप 3.x से अपग्रेड कर रहे हैं, तो **Post Arguments** (`serve --config /config/sockguard.yaml`) भी खाली करें और अब अनुपयोगी `/config` **Policy** पाथ हटाएँ। चरण UPGRADING.md में हैं: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. `cashpilot-worker` संपादित करें, **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) को उसी संस्करण पर सेट करें, फिर **Apply** पर क्लिक करें।
+4. डैशबोर्ड का **Repository** (`drumsergio/cashpilot:X.Y.Z`) उसी संस्करण पर सेट करें और **Apply** पर क्लिक करें।
 
 ### TrueNAS SCALE { #truenas-scale }
 

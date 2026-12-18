@@ -25,24 +25,8 @@ Unraid에는 라이선스가 필요합니다. 아직 없다면 저희 [추천 �
 Apps 탭에서 **CashPilot**을 검색하고 세 템플릿을 설치하십시오:
 `cashpilot`(대시보드), `cashpilot-socket-proxy`, `cashpilot-worker`입니다.
 
-프록시의 **Policy** 폴더는 기본값인
-`/mnt/user/appdata/cashpilot-socket-proxy`로 두십시오. 아래 명령, 템플릿의
-개요, 워커의 업데이트 단계는 모두 그 폴더를 사용합니다. 다른 폴더에서는
-프록시가 정책을 찾지 못해 소켓을 제공하지 않습니다.
-
-1. Unraid 터미널에서 프록시의 정책을 작성하십시오. 명령은
-   `cashpilot-socket-proxy` 템플릿의 개요에 있습니다. 이 명령은 워커 이미지로부터
-   <!-- 4.0: policy is baked into drumsergio/cashpilot-socket-proxy; no manual policy file promotion is needed. -->
-   정책의 핑거프린트를 출력합니다. 명령이 실패하면 여기서
-   멈추십시오. 성공한 후에 파일을 제자리로 옮기십시오.
-
-2. `cashpilot-socket-proxy`를 설치하십시오. 이 컨테이너는
-   `/var/run/docker.sock`을 읽기 전용으로 마운트하는 유일한 컨테이너이며, 네트워크가 없습니다.
-3. `cashpilot`을 설치한 다음 `cashpilot-worker`를 설치하십시오. 두 컨테이너에 같은
-   `CASHPILOT_API_KEY`를 설정하고, 워커의
-   **Proxy policy fingerprint**에 핑거프린트를 넣으십시오. 워커와 프록시는 호스트
-   폴더 `/var/run/cashpilot-docker`를 공유하며, 프록시는 이곳에서 필터링된
-   소켓을 제공합니다.
+1. `cashpilot-socket-proxy`(`drumsergio/cashpilot-socket-proxy`)를 설치합니다. `/var/run/docker.sock`을 읽기 전용으로 마운트하는 유일한 컨테이너이며, 네트워크가 없고 sockguard 정책과 그 다이제스트가 이미지에 내장되어 있습니다.
+2. `cashpilot`을 설치한 다음 `cashpilot-worker`를 설치합니다. 두 곳에 같은 `CASHPILOT_API_KEY`를 설정합니다. worker와 프록시는 호스트 폴더 `/var/run/cashpilot-docker`를 공유하며, 프록시는 여기서 필터링된 소켓을 제공하고 `policy.digest`를 씁니다.
 
 워커는 기본적으로 수익 앱을 LAN으로부터 차단벽으로 격리합니다(**LAN isolation**이
 `auto`). **Settings**, **Docker**, **Preserve user defined networks**를
@@ -81,25 +65,14 @@ Community Applications는 설치된 컨테이너를 절대 변경하지 않기 �
    *Migration complete*가 될 때까지 그 명령들과 마이그레이션을 다시 실행하십시오.
    그대로 둔 항목은 계속 작동하지만, 워커가 프록시 뒤에서 관리할 수는 없습니다.
 3. 위와 같이 `cashpilot-socket-proxy`를 설치하십시오.
-4. `cashpilot-worker`를 편집하십시오: **Docker Socket** 경로를 제거하고, 현재
-   템플릿에서 **Filtered socket** 경로, `DOCKER_HOST`, 핑거프린트,
-   `--label cashpilot.deployed-by=worker` 추가 매개변수를 추가하십시오. 또는
-   컨테이너를 제거하고 같은 **Data** 폴더로 템플릿을 다시 설치하십시오.
-   **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`)를 정책에 사용한 것과 같은 `X.Y.Z` 버전으로 설정합니다.
-   대시보드의 **Repository**를 `drumsergio/cashpilot:X.Y.Z`로 설정합니다.
+4. `cashpilot-worker`를 편집합니다. **Docker Socket** 경로를 제거하고, 현재 템플릿에서 **Filtered socket** 경로, `DOCKER_HOST`, 추가 매개변수 `--label cashpilot.deployed-by=worker`를 추가합니다. 또는 컨테이너를 제거하고 같은 **Data** 폴더로 템플릿을 다시 설치합니다. **Repository**(`drumsergio/cashpilot-worker:X.Y.Z`)를 프록시와 같은 `X.Y.Z` 버전으로 설정합니다. 대시보드의 **Repository**를 `drumsergio/cashpilot:X.Y.Z`로 설정합니다.
 
-https://github.com/GeiserX/CashPilot/tree/main/unraid의 템플릿은 대시보드와 워커를 특정 릴리스에 고정합니다. 설치된 컨테이너는 저장된 이미지 태그를 유지합니다. 업그레이드할 때는 워커를 먼저 중지하고 현재 프록시 템플릿에서 대상 워커 버전의 정책 명령을 찾습니다.
+https://github.com/GeiserX/CashPilot/tree/main/unraid 의 템플릿은 대시보드, 소켓 프록시, worker를 정확한 릴리스로 고정합니다. 설치된 컨테이너는 저장된 이미지 태그를 유지합니다. 업그레이드하려면:
 
-1. 정책 명령을 다시 실행하십시오. 이 명령은 새 후보를 작성하기 전에 이전 실행에서
-   남은 후보를 모두 제거합니다. 명령이 실패하면 여기서 멈추십시오.
-2. 두 파일을 비교하고 무엇이 바뀌는지 읽으십시오:
-
-
-3. diff를 검토한 후, 이 명령을 따로 실행하여 새 파일을
-   제자리로 옮기십시오.
-
-
-   정책을 적용한 다음 `cashpilot-socket-proxy`를 다시 시작합니다. 워커의 **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`)를 대상 버전으로, **Proxy policy fingerprint**를 새 지문으로 설정하고 한 번에 적용합니다. 대시보드의 **Repository** (`drumsergio/cashpilot:X.Y.Z`)도 같은 버전으로 설정합니다.
+1. `cashpilot-worker`를 중지합니다.
+2. `cashpilot-socket-proxy`를 편집하고 **Repository**(`drumsergio/cashpilot-socket-proxy:X.Y.Z`)를 대상 버전으로 설정한 뒤 **Apply**를 클릭합니다. 3.x에서 업그레이드하는 경우 **Post Arguments**(`serve --config /config/sockguard.yaml`)도 비우고 더 이상 쓰지 않는 `/config` **Policy** 경로를 제거합니다. 단계는 UPGRADING.md에 있습니다: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. `cashpilot-worker`를 편집하고 **Repository**(`drumsergio/cashpilot-worker:X.Y.Z`)를 같은 버전으로 설정한 뒤 **Apply**를 클릭합니다.
+4. 대시보드의 **Repository**(`drumsergio/cashpilot:X.Y.Z`)를 같은 버전으로 설정하고 **Apply**를 클릭합니다.
 
 ### TrueNAS SCALE { #truenas-scale }
 
