@@ -15,7 +15,7 @@
 # releases/latest, then `sha256sum --ignore-missing -c SHA256SUMS`.
 set -euo pipefail
 
-FILES=(docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml)
+FILES=(docker-compose.yml docker-compose.worker.yml)
 
 render() {
 	local tag=$1 dir=$2 series
@@ -24,9 +24,9 @@ render() {
 	[[ "$series" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read a MAJOR.MINOR series from '$tag'"; exit 1; }
 	mkdir -p "$dir"
 	for f in "${FILES[@]}"; do
-		sed -E "s|(drumsergio/cashpilot(-worker)?):[0-9]+\.[0-9]+|\1:$series|g" "$f" > "$dir/$f"
+		sed -E "s#(drumsergio/cashpilot(-worker|-socket-proxy)?):[0-9]+\.[0-9]+#\1:$series#g" "$f" > "$dir/$f"
 		# The same rule the release applies to main: every pin on the series.
-		if grep -ohE 'drumsergio/cashpilot(-worker)?:[0-9]+\.[0-9]+' "$dir/$f" | cut -d: -f2 | grep -vqx "$series"; then
+		if grep -ohE 'drumsergio/cashpilot(-worker|-socket-proxy)?:[0-9]+\.[0-9]+' "$dir/$f" | cut -d: -f2 | grep -vqx "$series"; then
 			echo "::error::$f has a cashpilot pin that is not on $series"; exit 1
 		fi
 	done

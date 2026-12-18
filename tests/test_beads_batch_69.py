@@ -25,7 +25,7 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPOSE_FILES = ("docker-compose.yml", "docker-compose.fleet.yml")
+COMPOSE_FILES = ("docker-compose.yml",)
 
 
 def compose(name: str) -> dict:

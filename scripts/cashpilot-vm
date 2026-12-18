@@ -68,7 +68,7 @@ readonly GVISOR_SHA512_X86_64=e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862
 # docker-compose.worker.yml of the same release as this script. The guest
 # downloads it from the release tag (--ref) and checks it against this hash.
 # tests/test_cashpilot_vm.py fails when the two drift apart.
-readonly COMPOSE_SHA256=9ad55c2a894a34792d705df01c50e50d511f9ba29c4ae9da81e771d75d3faaa5
+readonly COMPOSE_SHA256=90f31e34ea4fa1eb07e6fc688c487a63e419662aff3eadd2c06ce2dc643b4ee6
 
 # Desktop mode's guest runs this worker image for both the migrate and the
 # worker service, pinned by digest (the multi-arch index of the tag). Server
@@ -4167,9 +4167,6 @@ write_seed() (
       CASHPILOT_COMPOSE_DIR=/opt/cashpilot"
     tmpfiles_entry="" tmpfiles_cmd="" mkdir_run=""
     override="      services:
-        cashpilot-migrate:
-          image: $WORKER_IMAGE
-          pull_policy: missing
         cashpilot-worker:
           image: $WORKER_IMAGE
           pull_policy: missing
@@ -4937,7 +4934,7 @@ selftest_once() {
 guest_layers() {
   local rt fence rc=0
   rt=$(guest_ssh "sudo docker info --format '{{range \$k, \$v := .Runtimes}}{{\$k}} {{end}}'" 2>/dev/null || true)
-  fence=$(guest_ssh "sudo docker exec cashpilot-worker python -c 'import json,urllib.request;print(json.load(urllib.request.urlopen(\"http://127.0.0.1:8081/api/health\")).get(\"status\"))'" 2>/dev/null || true)
+  fence=$(guest_ssh "curl -fsS --max-time 5 http://127.0.0.1:8081/api/health | sed -nE 's/.*\"status\":\"([^\"]+)\".*/\1/p'" 2>/dev/null || true)
   if [[ " $rt " == *" runsc-hostnet "* ]]; then say "ok    gVisor registered in the guest ($rt)"; else say "FAIL  gVisor is not registered in the guest"; rc=1; fi
   if is_desktop; then
     # Desktop mode counts the earners from the guest's Docker itself, not

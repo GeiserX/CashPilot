@@ -436,7 +436,7 @@ not get it, so the page gives you one command to run on the host:
    locked, so start there: remove the variable from the worker's compose file
    and recreate the worker with that file named:
    `docker compose -f docker-compose.worker.yml up -d`, or
-   `docker compose -f docker-compose.fleet.yml up -d` on the main server.
+   `docker compose up -d` on the main server (uncomment the `8443` fleet TLS port if needed).
    Compose reads those files only when you name them. A Quick Start install
    that has only `docker-compose.yml` uses `docker compose up -d`. Then switch every
    earner back to Standard, and set the runtime for earners you deploy from now

@@ -201,7 +201,7 @@ class TestSecureByDefault:
 
         assert _parse_allowed_volume_roots("") == frozenset()
 
-    @pytest.mark.parametrize("compose", ["docker-compose.yml", "docker-compose.build.yml", "docker-compose.fleet.yml"])
+    @pytest.mark.parametrize("compose", ["docker-compose.yml", "docker-compose.build.yml"])
     def test_the_dashboard_binds_to_loopback_by_default(self, compose):
         """It can command a Docker-socket worker, so it must not be public by default."""
         text = (PROJECT_ROOT / compose).read_text()

@@ -179,10 +179,10 @@ Changing a mapping cannot recover rows that have expired under retention.
 
 ### Main server (UI + local worker)
 
-Use `docker-compose.fleet.yml` on your main server to run both the UI and a local worker:
+Use `docker-compose.yml` on your main server to run both the UI and a local worker (uncomment the `8443` fleet TLS port if remote workers connect over TLS):
 
 ```bash
-docker compose -f docker-compose.fleet.yml up -d
+docker compose up -d
 ```
 
 ### Adding remote workers
@@ -361,7 +361,7 @@ The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT
 - **Back up the key file.** Keep `/data/.identity_key` with your other UI backups ([Backing up and restoring](backup-restore.md)). A UI restored with it keeps its id. A UI without it makes a new id, and every box that checks the id must be given the new one.
 - **A broken key file closes the fleet port only.** If `/data/.identity_key` exists but is not a valid key, the log names the file, the Fleet page says why, and CashPilotClub never replaces the file by itself. Restore it, or delete it and restart for a new id. A key file CashPilotClub cannot read (wrong owner or mode) closes the port the same way: fix its owner or mode and restart. So does a key file other users can read when CashPilotClub cannot make it private: run `chmod 600` on it, or `chown` it to the user CashPilotClub runs as, and restart. The dashboard and `8080` keep working.
 - **Behind a reverse proxy, pass the port through as TCP.** A proxy that ends TLS on the fleet port replaces the UI's certificate with its own, and a box that checks the id then refuses it. Use TCP passthrough (Caddy's layer4, nginx `stream`, Traefik TCP routers), or let boxes reach the port directly.
-- **Publishing it.** The compose files publish it next to `8080` on `CASHPILOT_BIND_ADDR`. `CASHPILOT_FLEET_PORT` moves it and is the same number on the host and in the container. `CASHPILOT_FLEET_PORT=off` keeps it closed when set as a container variable (`docker run -e`, Unraid) or outside Docker; in a compose install, remove its line under `ports:` instead.
+- **Publishing it.** In 4.0 it is opt-in: the compose files carry its line under `ports:` commented out, and publish it next to `8080` on `CASHPILOT_BIND_ADDR` once you uncomment it. `CASHPILOT_FLEET_PORT` moves it and is the same number on the host and in the container. `CASHPILOT_FLEET_PORT=off` keeps it closed when set as a container variable (`docker run -e`, Unraid) or outside Docker; in a compose install, leave its line under `ports:` commented instead.
 - **An install updated in place does not publish it yet.** The update keeps your own compose file, and a compose file from before this release has no `8443` line. To open the port, add two lines to the UI service, one under `ports:` next to the `8080` line and one under `environment:`, then run `docker compose up -d`. The second line passes the same number into the container, so a port you move in `.env` matches inside and out:
 
     ```yaml

@@ -17,5 +17,6 @@ url = "2"
 libc = "0.2"
 
 [dev-dependencies]
+sha2 = "0.10"
 tempfile = "3"
 tracing = "0.1"

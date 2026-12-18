@@ -25,27 +25,8 @@ CashPilot можна встановити з магазину застосунк
 Знайдіть **CashPilot** на вкладці Apps і встановіть три шаблони:
 `cashpilot` (панель), `cashpilot-socket-proxy` і `cashpilot-worker`.
 
-Залиште папку **Policy** проксі за замовчуванням,
-`/mnt/user/appdata/cashpilot-socket-proxy`. Команди нижче, огляд шаблону
-та кроки оновлення воркера використовують саме цю папку. В іншій папці
-проксі не знайде політики й не надаватиме сокет.
-
-1. Запишіть політику проксі з термінала Unraid. Команда є в огляді шаблону
-   `cashpilot-socket-proxy`. Вона записує
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` з образу
-   воркера й виводить відбиток політики. Якщо команда завершилася з помилкою,
-   зупиніться тут. Після її успішного виконання перемістіть файл на місце.
-
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
-2. Встановіть `cashpilot-socket-proxy`. Це єдиний контейнер, який монтує
-   `/var/run/docker.sock`, лише для читання, і він не має мережі.
-3. Встановіть `cashpilot`, потім `cashpilot-worker`. Задайте однаковий
-   `CASHPILOT_API_KEY` в обох і вкажіть відбиток у полі воркера
-   **Proxy policy fingerprint**. Воркер і проксі спільно використовують папку
-   хоста `/var/run/cashpilot-docker`, де проксі надає відфільтрований
-   сокет.
+1. Установіть `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Це єдиний контейнер, який монтує `/var/run/docker.sock`, лише для читання. Він не має мережі, а політика sockguard і її дайджест вбудовані в образ.
+2. Установіть `cashpilot`, потім `cashpilot-worker`. Задайте однаковий `CASHPILOT_API_KEY` в обох. Worker і проксі мають спільну папку хоста `/var/run/cashpilot-docker`, де проксі віддає відфільтрований сокет і пише `policy.digest`.
 
 Воркер за замовчуванням відгороджує свої застосунки для заробітку бар'єром від вашої LAN (**LAN isolation** має значення
 `auto`). Встановіть **Settings**, **Docker**, **Preserve user defined networks** на
@@ -59,14 +40,14 @@ Community Applications ніколи не змінює встановлений �
 2. Позначте мітками те, що створив старий воркер, щоб воркер і далі міг керувати цим
    через проксі. Ця команда запускається один раз із «сирим» сокетом і завершується:
 
-   Замініть `X.Y.Z` версією з поточного шаблону воркера.
+   Цей крок запускає інструмент міграції з 3.x, тому використовує тег воркера `3` (останній випуск 3.x). В образах воркера 4.x його немає.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Вона зберігає копію кожного тома, який переносить, як `<volume>-pre-isolation`.
@@ -85,31 +66,14 @@ Community Applications ніколи не змінює встановлений �
    не стане *Migration complete*. Об'єкт, який ви залишите як є, і далі працює, але
    воркер не може керувати ним через проксі.
 3. Встановіть `cashpilot-socket-proxy`, як описано вище.
-4. Відредагуйте `cashpilot-worker`: видаліть шлях **Docker Socket** і додайте з поточного
-   шаблону шлях **Filtered socket**, `DOCKER_HOST`, відбиток і
-   додатковий параметр `--label cashpilot.deployed-by=worker`. Або видаліть контейнер і встановіть шаблон знову з тією
-   самою папкою **Data**.
-   У полі **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) вкажіть ту саму версію `X.Y.Z`, яку використали для політики.
-   У полі **Repository** панелі вкажіть `drumsergio/cashpilot:X.Y.Z`.
+4. Змініть `cashpilot-worker`: видаліть шлях **Docker Socket** і додайте з поточного шаблону шлях **Filtered socket**, `DOCKER_HOST` і додатковий параметр `--label cashpilot.deployed-by=worker`. Або видаліть контейнер і встановіть шаблон знову з тією самою папкою **Data**. Задайте в **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ту саму версію `X.Y.Z`, що й у проксі. Задайте **Repository** панелі `drumsergio/cashpilot:X.Y.Z`.
 
-Шаблони в https://github.com/GeiserX/CashPilot/tree/main/unraid закріплюють точні версії панелі й воркера. Установлені контейнери зберігають свої теги образів. Щоб оновити застосунок, спочатку зупиніть воркер і візьміть із поточного шаблону проксі команду політики для цільової версії.
+Шаблони в https://github.com/GeiserX/CashPilot/tree/main/unraid закріплюють панель, проксі сокета і worker на точному релізі. Установлені контейнери зберігають свої збережені теги образів. Щоб оновитися:
 
-1. Знову виконайте команду політики. Перед записом нового кандидата вона видаляє
-   кандидата з попереднього запуску. Якщо команда завершилася з помилкою, зупиніться тут.
-2. Порівняйте два файли й прочитайте, що змінюється:
-
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
-
-3. Переглянувши diff, окремо виконайте цю команду, щоб перемістити новий файл
-   на місце.
-
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
-
-   Після активації політики перезапустіть `cashpilot-socket-proxy`. Одночасно змініть у воркері **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) на цільову версію, а **Proxy policy fingerprint** — на новий відбиток. Укажіть ту саму версію в полі **Repository** (`drumsergio/cashpilot:X.Y.Z`) панелі.
+1. Зупиніть `cashpilot-worker`.
+2. Змініть `cashpilot-socket-proxy`, задайте в **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) цільову версію і натисніть **Apply**. Якщо ви оновлюєтеся з 3.x, також очистіть **Post Arguments** (`serve --config /config/sockguard.yaml`) і видаліть невикористовуваний шлях `/config` **Policy**. Кроки описано в UPGRADING.md: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. Змініть `cashpilot-worker`, задайте в **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ту саму версію і натисніть **Apply**.
+4. Задайте в **Repository** панелі (`drumsergio/cashpilot:X.Y.Z`) ту саму версію і натисніть **Apply**.
 
 ### TrueNAS SCALE { #truenas-scale }
 

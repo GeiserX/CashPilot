@@ -113,16 +113,37 @@ async fn outdated_policy_uses_install_type_and_release_for_guidance() {
     let guidance = &facts["proxy_policy_fix"];
     assert_eq!(guidance["kind"], "compose");
     assert_eq!(guidance["release"], "v3.5.1");
+    assert_eq!(
+        guidance["command"],
+        "docker compose pull cashpilot-socket-proxy cashpilot-worker"
+    );
+    assert_eq!(
+        guidance["recreate"],
+        "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker"
+    );
     assert!(
         guidance["url"]
             .as_str()
             .unwrap()
-            .ends_with("/v3.5.1/docker-compose.worker.yml")
+            .ends_with("/v3.5.1/docker-compose.yml")
     );
     f["worker"] = json!({});
+    f["version"] = json!("4.0.0");
+    let (_, facts) = call("GET", INFO, f.clone(), "").await;
+    let unraid = &facts["proxy_policy_fix"];
+    assert_eq!(unraid["kind"], "unraid");
+    assert_eq!(unraid["release"], "v4.0.0");
+    assert_eq!(unraid["command"], "drumsergio/cashpilot-socket-proxy:4.0.0");
+    assert!(unraid.get("recreate").is_none());
+    assert!(unraid.get("promote").is_none());
     f["version"] = json!("dev");
     let (_, facts) = call("GET", INFO, f, "").await;
     assert_eq!(facts["proxy_policy_fix"]["kind"], "unraid");
+    assert_eq!(
+        facts["proxy_policy_fix"]["command"],
+        "drumsergio/cashpilot-socket-proxy:latest"
+    );
+    assert!(facts["proxy_policy_fix"].get("recreate").is_none());
     assert!(
         facts["proxy_policy_fix"]["url"]
             .as_str()

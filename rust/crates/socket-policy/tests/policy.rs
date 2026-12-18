@@ -13,12 +13,8 @@ fn embedded_policy_matches_shipped_digest_and_compose_block() {
     let rendered = policy(Profile::Default).expect("render default policy");
     let got_digest = digest().expect("compute digest");
 
-    // Must match the exact 16-hex-char fingerprint currently pinned in docker-compose.yml.
-    let compose = std::fs::read_to_string(repo_root().join("docker-compose.yml")).unwrap();
-    assert!(
-        compose.contains(&format!("CASHPILOT_PROXY_POLICY={got_digest}")),
-        "Rust digest {got_digest} does not match docker-compose.yml"
-    );
+    // Must match the exact 16-hex-char fingerprint of the current catalog policy.
+    assert_eq!(got_digest, "bf36af85a1e0f393");
 
     // Must match reading services/ from disk identically.
     let from_disk = policy_from_dir(&repo_root().join("services"), Profile::Default).unwrap();
@@ -58,10 +54,17 @@ fn ha_profile_narrows_devices_drops_gpu_and_uses_worker_gid_1001() {
 }
 
 #[test]
-fn patch_compose_is_idempotent_on_current_compose_file() {
-    let compose = std::fs::read_to_string(repo_root().join("docker-compose.yml")).unwrap();
-    let patched = patch_compose(&compose, None).expect("patch docker-compose.yml");
-    assert_eq!(patched, compose);
+fn patch_compose_updates_legacy_3x_compose_and_is_idempotent() {
+    let legacy = format!(
+        "services:\n  cashpilot-socket-proxy:\n    environment:\n      - SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=/dev/null/a\n      - CASHPILOT_PROXY_POLICY=0000000000000000\n  cashpilot-worker:\n    environment:\n      - CASHPILOT_PROXY_POLICY=0000000000000000\nconfigs:\n  cashpilot_socket_policy:\n    content: |\n{}{}      # tail\n",
+        cashpilot_socket_policy::BEGIN_MARKER,
+        cashpilot_socket_policy::END_MARKER
+    );
+    let patched = patch_compose(&legacy, Some(1)).expect("patch legacy compose");
+    let expected_digest = digest().unwrap();
+    assert!(patched.contains(&format!("CASHPILOT_PROXY_POLICY={expected_digest}")));
+    assert!(!patched.contains("0000000000000000"));
+    assert_eq!(patch_compose(&patched, None).unwrap(), patched);
 }
 
 #[test]

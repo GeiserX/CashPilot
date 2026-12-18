@@ -99,7 +99,7 @@ COPY app/isolation_check.py ./app/
 COPY app/layers.py ./app/
 COPY app/gvisor_check.py ./app/
 COPY app/socket_policy.py ./app/
-# The one-shot cashpilot-migrate service of the compose files runs it.
+# cashpilot-worker migrate-owners replaces it in 4.0; the compose files no longer run it.
 COPY app/owner_migrate.py ./app/
 # Fences the earners off the LAN by default; the helper imports it too.
 COPY app/lan_fence.py ./app/

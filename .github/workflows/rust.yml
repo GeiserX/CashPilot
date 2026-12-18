@@ -14,7 +14,7 @@ on:
       - ".github/workflows/rust.yml"
       - ".github/workflows/**"
   push:
-    branches: ["rust/**"]
+    branches: ["rust/ci-**"]
 
 concurrency:
   group: rust-${{ github.workflow }}-${{ github.ref }}
@@ -44,6 +44,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: check-${{ matrix.os }}
 
       - name: Prepare isolated comparison output
         if: runner.os == 'Linux'
@@ -387,6 +393,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: web-linux
       - name: Compile the shared web client in separate rendering modes
         run: |
           rustup target add wasm32-unknown-unknown
@@ -405,6 +416,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: desktop-macos
       - name: Build the offline client with a matching wasm-bindgen CLI
         run: |
           rustup target add wasm32-unknown-unknown
@@ -426,6 +442,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: upgrades-linux
 
       - name: Check out the released server v3.7.0
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -531,6 +553,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: images-linux
       - name: Compile disposable default server, worker, and socket-proxy binaries
         run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker -p cashpilot-socket-proxy
       - name: Probe isolated images without publishing

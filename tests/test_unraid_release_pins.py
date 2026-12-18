@@ -1,4 +1,4 @@
-"""Every Unraid install and its policy generator use the same exact release."""
+"""Every Unraid template (UI, worker, socket-proxy) pins the same exact release."""
 
 import re
 import shutil
@@ -22,23 +22,20 @@ def test_unraid_images_and_policy_are_pinned_to_the_same_exact_release():
     assert match, "Community Applications must install an exact UI release"
     tag = match[1]
     assert images["cashpilot-worker.xml"] == f"drumsergio/cashpilot-worker:{tag}"
-    proxy = (UNRAID / "cashpilot-socket-proxy.xml").read_text(encoding="utf-8")
-    assert re.findall(r"drumsergio/cashpilot-worker:([^ ]+) ", proxy) == [tag]
+    assert images["cashpilot-socket-proxy.xml"] == f"drumsergio/cashpilot-socket-proxy:{tag}"
 
 
-def test_release_updates_all_three_references_and_leaves_the_proxy_digest(tmp_path):
+def test_release_updates_all_three_templates_idempotently(tmp_path):
     target = tmp_path / "unraid"
     shutil.copytree(UNRAID, target)
-    before = template_images(target)
     subprocess.run([sys.executable, PIN_SCRIPT, "v9.8.7"], cwd=tmp_path, check=True)
 
     assert template_images(target) == {
         "cashpilot.xml": "drumsergio/cashpilot:9.8.7",
         "cashpilot-worker.xml": "drumsergio/cashpilot-worker:9.8.7",
-        "cashpilot-socket-proxy.xml": before["cashpilot-socket-proxy.xml"],
+        "cashpilot-socket-proxy.xml": "drumsergio/cashpilot-socket-proxy:9.8.7",
     }
     pinned = {p.name: p.read_bytes() for p in target.glob("*.xml")}
-    assert b"drumsergio/cashpilot-worker:9.8.7 " in pinned["cashpilot-socket-proxy.xml"]
     subprocess.run([sys.executable, PIN_SCRIPT, "v9.8.7"], cwd=tmp_path, check=True)
     assert {p.name: p.read_bytes() for p in target.glob("*.xml")} == pinned
 
@@ -57,14 +54,13 @@ def test_invalid_template_refuses_to_update_the_other_templates(tmp_path):
     assert {p.name: p.read_bytes() for p in target.glob("*.xml")} == before
 
 
-def test_unraid_docs_load_the_matching_policy_before_applying_the_upgrade():
+def test_unraid_docs_upgrade_baked_socket_proxy_before_worker():
+    """4.0 bakes the policy into drumsergio/cashpilot-socket-proxy; no sockguard.yaml.new flow remains."""
     docs = ROOT / "docs"
-    for path in [docs / "app-stores.md", *docs.glob("i18n/*/app-stores.md")]:
-        text = path.read_text(encoding="utf-8").split("\n### TrueNAS SCALE", 1)[0]
-        migration = text.split("\n4. ", 1)[1].split("\n\n", 1)[0]
-        assert "**Repository**" in migration and "`X.Y.Z`" in migration, path
-        upgrade = text.split("\n4. ", 1)[1].split("\n\n", 1)[1]
-        before, promotion, after = upgrade.partition("mv -f 'sockguard.yaml.new' 'sockguard.yaml'")
-        assert promotion and "**Repository**" not in before, path
-        assert after.index("`cashpilot-socket-proxy`") < after.index("**Repository**"), path
-        assert "**Proxy policy fingerprint**" in after, path
+    en_text = (docs / "app-stores.md").read_text(encoding="utf-8").split("\n### TrueNAS SCALE", 1)[0]
+    assert "sockguard.yaml.new" not in en_text
+    upgrade = en_text.split("To upgrade:", 1)[1]
+    assert "drumsergio/cashpilot-socket-proxy:X.Y.Z" in upgrade
+    assert upgrade.index("drumsergio/cashpilot-socket-proxy:X.Y.Z") < upgrade.index("drumsergio/cashpilot-worker:X.Y.Z")
+    for path in docs.glob("i18n/*/app-stores.md"):
+        assert "sockguard.yaml.new" not in path.read_text(encoding="utf-8"), path
