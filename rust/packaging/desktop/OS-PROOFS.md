@@ -29,6 +29,6 @@ All three OS-behaviour proofs were authored before takeover code per `C1B-SPEC.m
 
 ## 3. Windows Scheduled Task rewrite without `/end` (`ec8f1c09`)
 - **Script**: `rust/packaging/desktop/windows/proof_task_rewrite.ps1`
-- **CI job**: `windows-task-proof` in `.github/workflows/rust-desktop.yml` (`runs-on: windows-latest`, triggered on `pull_request` / `push` touching `rust/**`).
-- **Status**: Script and CI job are committed; live execution occurs on GitHub Actions `windows-latest` once the coordinator pushes the PR branch (local builder runs on macOS and never pushes).
+- **CI job**: `windows-task-proof` in `.github/workflows/rust-desktop.yml` (`runs-on: windows-latest`). The workflow runs only on `pull_request`, when the pull request changes `rust/**` or `.github/workflows/rust-desktop.yml`; a push alone does not run it.
+- **Status**: Script and CI job are committed; live execution occurs on GitHub Actions `windows-latest` in each pull request that matches those paths.
 - **Proves**: `schtasks /create /tn <task> /xml <tmp> /f` without `/end` updates the task definition while the running instance keeps its PID and numeric `State == 4`.
