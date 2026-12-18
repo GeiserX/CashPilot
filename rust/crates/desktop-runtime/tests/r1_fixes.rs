@@ -8931,12 +8931,15 @@ fn r12_uninstall_keeps_a_helper_it_cannot_prove_is_this_folders() {
     assert_eq!(r.exit_code, 1, "{r:?}");
 }
 
+/// A test callback that sees a rename's source and destination.
+type RenameHook = Box<dyn Fn(&Path, &Path)>;
+
 /// [`R15Hooks`] plus test callbacks at the points where the r15b re-check replaced
 /// the data folder while cleanup ran.
 struct R15bHooks {
     inner: R15Hooks,
     /// Runs inside `rename_dir`, before the rename itself.
-    before_rename: Option<Box<dyn Fn(&Path, &Path)>>,
+    before_rename: Option<RenameHook>,
     /// Runs inside `disarm_run_once` (step 2, before native cleanup).
     on_disarm: Option<Box<dyn Fn()>>,
     /// Runs on the n-th `secure_vm_dir` call (counted from 1).
