@@ -1588,7 +1588,7 @@ fn r3_migration_faults_after_config_after_db_before_id_and_during_registration_r
             ),
         )
         .unwrap();
-        cover_live_db_in_backup(&root);
+        cover_live_db_in_backup(root);
     };
 
     let mut env = BTreeMap::new();
@@ -1834,7 +1834,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
             ),
         )
         .unwrap();
-        cover_live_db_in_backup(&root);
+        cover_live_db_in_backup(root);
     };
 
     // 1. Signal error must NOT be ignored and must NOT record PID in stopped_pids.
