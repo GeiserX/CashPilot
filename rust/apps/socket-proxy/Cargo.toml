@@ -8,5 +8,8 @@ publish.workspace = true
 [dependencies]
 cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
 [dev-dependencies]
 tempfile = "3"

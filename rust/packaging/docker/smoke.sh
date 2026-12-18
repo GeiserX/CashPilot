@@ -30,6 +30,11 @@ cleanup() {
         echo "Container cleanup failed. Check $scratch/cid on this host." >&2
         exit 1
     fi
+    # The detached proxy container pins its volume and mounts docker.sock,
+    # so remove it first on every exit path, including a failed start.
+    if [[ -s $scratch/proxy.cid ]]; then
+        docker_local rm -f "$(<"$scratch/proxy.cid")" >/dev/null 2>&1 || true
+    fi
     if [[ -n $proxy_vol ]]; then
         docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
     fi
@@ -115,6 +120,8 @@ done
 
 # Matrix row 8 (§7 #13, #35): root-owned /data and custom mounted CASHPILOT_DATA_DIR / FLEET_DIR
 # are re-owned to 1000:0 and privileges dropped with HOME set to DATA_DIR.
+# The container shell expands these variables.
+# shellcheck disable=SC2016
 row8_out=$(docker_local run --rm --pull=never --network=none \
     --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=0,gid=0,mode=0755 \
     --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
@@ -126,6 +133,8 @@ row8_out=$(docker_local run --rm --pull=never --network=none \
 }
 
 row8_custom_err="$scratch/row8_custom.stderr"
+# The container shell expands these variables.
+# shellcheck disable=SC2016
 row8_custom=$(docker_local run --rm --pull=never --network=none \
     -e CASHPILOT_DATA_DIR=/mnt/custom-data \
     -e CASHPILOT_FLEET_DIR=/mnt/custom-fleet \
@@ -145,6 +154,8 @@ grep -q 'CASHPILOT_DATA_DIR=/mnt/custom-data is custom; ownership not changed' "
 
 # Item #1: worker entrypoint keeps supplementary group 1000 even when
 # DOCKER_HOST points at the proxy socket, so it can connect to a root:1000 0660 socket.
+# The container shell expands these variables.
+# shellcheck disable=SC2016
 proxy_sock_ok=$(docker_local run --rm --pull=never --network=none \
     -e DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock \
     --tmpfs /run/cashpilot-docker:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
@@ -198,16 +209,50 @@ worker_digest=$(docker_local run --rm --pull=never --network=none --user 1000:0 
     --entrypoint /app/cashpilot-worker cashpilot-rust-worker:disposable policy digest)
 docker_local volume create "cashpilot-smoke-proxy-${$}" >/dev/null
 proxy_vol="cashpilot-smoke-proxy-${$}"
-# Run the real entrypoint (no docker.sock, so sockguard itself exits after entrypoint writes policy.digest).
-docker_local run --rm --pull=never --network=none \
+# Run the real proxy container with a live upstream socket so sockguard starts
+# cleanly, assert proxy health via its verify subcommand (no `|| true`), and
+# then assert /run/cashpilot-docker/policy.digest matches the worker digest.
+proxy_cid=$(docker_local run -d --cidfile "$scratch/proxy.cid" --pull=never --network=none \
+    -v /var/run/docker.sock:/var/run/docker.sock:ro \
     -v "${proxy_vol}:/run/cashpilot-docker" \
-    cashpilot-rust-socket-proxy:disposable >/dev/null 2>&1 || true
+    cashpilot-rust-socket-proxy:disposable)
+proxy_ready=0
+for _ in $(seq 1 30); do
+    # Sockguard 3 skips an absent listener in verify. Wait for validation
+    # to publish the digest and for serve to bind before probing health.
+    if docker_local exec "$proxy_cid" test -s /run/cashpilot-docker/policy.digest &&
+        docker_local exec "$proxy_cid" test -S /run/cashpilot-docker/docker.sock &&
+        docker_local exec "$proxy_cid" /usr/local/bin/cashpilot-socket-proxy verify >/dev/null 2>&1; then
+        proxy_ready=1
+        break
+    fi
+    sleep 0.2
+done
+if [[ $proxy_ready -ne 1 ]]; then
+    docker_local logs "$proxy_cid" >&2 || true
+    docker_local rm -f "$proxy_cid" >/dev/null 2>&1 || true
+    docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    echo "socket-proxy timed out waiting for policy.digest, docker.sock and a successful verify" >&2
+    exit 1
+fi
+docker_local rm -f "$proxy_cid" >/dev/null 2>&1 || true
 written_digest=$(docker_local run --rm --pull=never --network=none \
     -v "${proxy_vol}:/run/cashpilot-docker:ro" \
     --entrypoint /bin/cat cashpilot-rust-socket-proxy:disposable /run/cashpilot-docker/policy.digest)
 [[ $written_digest == "$worker_digest" ]] || {
     docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
     echo "socket-proxy runtime policy.digest ($written_digest) != worker digest ($worker_digest)" >&2
+    exit 1
+}
+# The digest survives proxy shutdown. A fresh health probe on that volume
+# must reject the stopped listener, even if its socket inode survived too.
+stopped_rc=0
+stopped_err=$(docker_local run --rm --pull=never --network=none \
+    -v "${proxy_vol}:/run/cashpilot-docker:ro" \
+    cashpilot-rust-socket-proxy:disposable verify 2>&1) || stopped_rc=$?
+[[ $stopped_rc -eq 1 && $stopped_err == *"listener check failed"* ]] || {
+    docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    echo "socket-proxy verify did not reject a stopped listener (rc=$stopped_rc): $stopped_err" >&2
     exit 1
 }
 # Stray SOCKGUARD_* env var must fail with the specific refusal message AND

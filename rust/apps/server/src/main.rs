@@ -16,6 +16,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    if let Some(code) = cashpilot_socket_policy::fix_owner::maybe_run_cli() {
+        return ExitCode::from(code);
+    }
     let env = Env::from_process();
     if let Some(code) = check_command(&env, "") {
         return code;

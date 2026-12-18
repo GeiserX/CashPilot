@@ -41,6 +41,7 @@ jobs:
     outputs:
       ui_tags: ${{ steps.tags.outputs.ui_tags }}
       worker_tags: ${{ steps.tags.outputs.worker_tags }}
+      proxy_tags: ${{ steps.tags.outputs.proxy_tags }}
       tunnel_tags: ${{ steps.tags.outputs.tunnel_tags }}
       version: ${{ steps.tags.outputs.version }}
     steps:
@@ -73,10 +74,12 @@ jobs:
 
           UI="drumsergio/cashpilot:${VER}"
           WORKER="drumsergio/cashpilot-worker:${VER}"
+          PROXY="drumsergio/cashpilot-socket-proxy:${VER}"
           # A stable release also moves :latest, :MAJOR.MINOR and :MAJOR. An app
           # store can follow :3 and get every 3.x without a breaking change.
           # promote.sh moves each alias only forward, so a late retry of an
           # older release leaves it where it is.
+          # cashpilot-socket-proxy gets semver, MAJOR.MINOR and MAJOR, never :latest.
           if [[ "$VER" != *-* ]]; then
             MAJOR_MINOR="${VER%.*}"
             MAJOR="${VER%%.*}"
@@ -88,6 +91,9 @@ jobs:
           drumsergio/cashpilot-worker:latest
           drumsergio/cashpilot-worker:${MAJOR_MINOR}
           drumsergio/cashpilot-worker:${MAJOR}"
+            PROXY="${PROXY}
+          drumsergio/cashpilot-socket-proxy:${MAJOR_MINOR}
+          drumsergio/cashpilot-socket-proxy:${MAJOR}"
           fi
 
           # The tunnel sidecar for proxied copies (docs/proxies.md). The worker
@@ -101,6 +107,9 @@ jobs:
             echo "EOF"
             echo "worker_tags<<EOF"
             echo "$WORKER"
+            echo "EOF"
+            echo "proxy_tags<<EOF"
+            echo "$PROXY"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -138,6 +147,11 @@ jobs:
       digest: ${{ steps.scan.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pin the install files before building
+        if: inputs.release_build
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 .github/scripts/release_pins.py tag-commit "$VERSION"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -189,6 +203,11 @@ jobs:
       digest: ${{ steps.scan.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pin the install files before building
+        if: inputs.release_build
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 .github/scripts/release_pins.py tag-commit "$VERSION"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -243,6 +262,11 @@ jobs:
       digest: ${{ steps.scan.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pin the install files before building
+        if: inputs.release_build
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 .github/scripts/release_pins.py tag-commit "$VERSION"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -281,17 +305,87 @@ jobs:
           digest: ${{ steps.scan.outputs.digest }}
           workflow: .github/workflows/build.yml
 
+  build-socket-proxy:
+    needs: [lint, resolve-tags]
+    if: inputs.build_worker && inputs.release_build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.scan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pin the install files before building
+        if: inputs.release_build
+        env:
+          VERSION: ${{ inputs.version }}
+        run: python3 .github/scripts/release_pins.py tag-commit "$VERSION"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Stage socket-proxy binaries and policy for amd64 and arm64
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-worker
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-socket-proxy --target x86_64-unknown-linux-gnu
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+            cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-socket-proxy --target aarch64-unknown-linux-gnu
+          mkdir -p rust/packaging/docker/bin/amd64 rust/packaging/docker/bin/arm64
+          install -m 0755 rust/target/x86_64-unknown-linux-gnu/release/cashpilot-socket-proxy rust/packaging/docker/bin/amd64/cashpilot-socket-proxy
+          install -m 0755 rust/target/aarch64-unknown-linux-gnu/release/cashpilot-socket-proxy rust/packaging/docker/bin/arm64/cashpilot-socket-proxy
+          rust/target/release/cashpilot-worker policy render --out rust/packaging/docker
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: rust/packaging/docker
+          file: rust/packaging/docker/Dockerfile.socket-proxy
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
+            BIN_LAYOUT=multiarch
+          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
+          outputs: type=image,name=drumsergio/cashpilot-socket-proxy,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=socket-proxy
+          cache-to: type=gha,mode=max,scope=socket-proxy
+          sbom: true
+          provenance: mode=max
+      - name: Scan the pushed index by digest
+        id: scan
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          .github/trivy/install.sh
+          .github/trivy/control.sh
+          .github/trivy/scan.sh "drumsergio/cashpilot-socket-proxy@$DIGEST" linux/amd64 linux/arm64
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Sign and attest the scanned index
+        uses: ./.github/actions/sign-image
+        with:
+          image: drumsergio/cashpilot-socket-proxy
+          digest: ${{ steps.scan.outputs.digest }}
+          workflow: .github/workflows/build.yml
+
   verify-tags:
-    needs: [resolve-tags, build-ui, build-worker, build-tunnel]
+    needs: [resolve-tags, build-ui, build-worker, build-tunnel, build-socket-proxy]
     # Manual builds can skip an image. A failed scan still blocks all tags.
     if: ${{ !cancelled() && !failure() && (inputs.build_ui || inputs.build_worker) }}
     runs-on: ubuntu-latest
     env:
       UI_TAGS: ${{ inputs.build_ui && needs.resolve-tags.outputs.ui_tags || '' }}
       WORKER_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.worker_tags || '' }}
+      PROXY_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.proxy_tags || '' }}
       TUNNEL_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.tunnel_tags || '' }}
       UI_DIGEST: ${{ needs.build-ui.outputs.digest }}
       WORKER_DIGEST: ${{ needs.build-worker.outputs.digest }}
+      PROXY_DIGEST: ${{ needs.build-socket-proxy.outputs.digest }}
       TUNNEL_DIGEST: ${{ needs.build-tunnel.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -330,7 +424,8 @@ jobs:
               bad=1
             fi
           done <<< "$(printf '%s\n' "drumsergio/cashpilot@$UI_DIGEST" \
-            "drumsergio/cashpilot-worker@$WORKER_DIGEST" "drumsergio/cashpilot-tunnel@$TUNNEL_DIGEST")"
+            "drumsergio/cashpilot-worker@$WORKER_DIGEST" "drumsergio/cashpilot-tunnel@$TUNNEL_DIGEST" \
+            "drumsergio/cashpilot-socket-proxy@$PROXY_DIGEST")"
           if [ "$bad" -ne 0 ]; then
             echo "::error::Could not verify CASHPILOT_VERSION=$want in every scanned image"
             exit 1
@@ -343,5 +438,6 @@ jobs:
         run: |
           .github/trivy/promote.sh \
             drumsergio/cashpilot-tunnel "$TUNNEL_DIGEST" "$TUNNEL_TAGS" "$VERSION" \
+            drumsergio/cashpilot-socket-proxy "$PROXY_DIGEST" "$PROXY_TAGS" "$VERSION" \
             drumsergio/cashpilot-worker "$WORKER_DIGEST" "$WORKER_TAGS" "$VERSION" \
             drumsergio/cashpilot "$UI_DIGEST" "$UI_TAGS" "$VERSION"

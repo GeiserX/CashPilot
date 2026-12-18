@@ -17,8 +17,12 @@ use cashpilot_socket_policy::{
     write_custom_policy_marker, write_digest_file,
 };
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
+    io::Write,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 pub const COMPOSE_DIR_UNSET: &str = "/dev/null/cashpilot-compose-dir-unset";
@@ -197,10 +201,169 @@ impl LaunchConfig {
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedLaunch {
     pub bin: PathBuf,
-    pub args: Vec<String>,
+    /// Native arguments, so a non-UTF-8 verified policy path reaches sockguard unchanged.
+    pub args: Vec<OsString>,
+    pub verified_policy_path: PathBuf,
+    pub runtime_digest_path: PathBuf,
     pub allowed_bind_mounts: String,
     pub policy_digest: String,
     pub log_lines: Vec<String>,
+}
+
+/// Write verified policy bytes atomically to one fixed private 0400 file
+/// (`sockguard.yaml`) inside a 0700 directory so sockguard never reopens the
+/// original `policy_path` (P1-6) and repeated container restarts never
+/// accumulate stale copies in the persistent socket volume (N3).
+fn write_verified_policy_copy(
+    runtime_digest_path: &Path,
+    policy_bytes: &[u8],
+) -> std::io::Result<PathBuf> {
+    let base_dir = runtime_digest_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(env::temp_dir);
+    let private_dir = base_dir.join(".sockguard-verified");
+    let final_name = "sockguard.yaml";
+    let tmp_name = ".sockguard.yaml.tmp";
+    let final_path = private_dir.join(final_name);
+    #[cfg(unix)]
+    {
+        use rustix::fs::{
+            AtFlags, Dir, Mode, OFlags, fchmod, fstat, open, openat, renameat, unlinkat,
+        };
+        use std::os::unix::fs::DirBuilderExt;
+
+        fs::create_dir_all(&base_dir)?;
+        if let Err(err) = fs::DirBuilder::new().mode(0o700).create(&private_dir)
+            && err.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(err);
+        }
+        // The worker shares this volume. Anchor every write and removal to
+        // the same directory even if its name is replaced during startup.
+        let dir = open(
+            &private_dir,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        if fstat(&dir)?.st_uid != rustix::process::geteuid().as_raw() {
+            return Err(std::io::Error::other("unexpected verified directory owner"));
+        }
+        fchmod(&dir, Mode::RWXU)?;
+        let _ = unlinkat(&dir, tmp_name, AtFlags::empty());
+        let mut file = fs::File::from(openat(
+            &dir,
+            tmp_name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )?);
+        file.write_all(policy_bytes)?;
+        fchmod(&file, Mode::RUSR)?;
+        file.sync_all()?;
+        renameat(&dir, tmp_name, &dir, final_name)?;
+        for entry in Dir::read_from(&dir)?.flatten() {
+            let name = entry.file_name();
+            if name.to_bytes().starts_with(b"sockguard-") && name.to_bytes().ends_with(b".yaml") {
+                let _ = unlinkat(&dir, name, AtFlags::empty());
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(&private_dir)?;
+        if !fs::symlink_metadata(&private_dir)?.is_dir() {
+            return Err(std::io::Error::other(
+                "expected a verified policy directory",
+            ));
+        }
+        let tmp_path = private_dir.join(tmp_name);
+        let _ = fs::remove_file(&tmp_path);
+        let mut file = fs::File::create_new(&tmp_path)?;
+        file.write_all(policy_bytes)?;
+        file.sync_all()?;
+        drop(file);
+        let _ = fs::remove_file(&final_path);
+        fs::rename(&tmp_path, &final_path)?;
+        for entry in fs::read_dir(&private_dir)?.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("sockguard-") && name.ends_with(".yaml") {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    Ok(final_path)
+}
+
+/// Remove any runtime digest marker (used when validation or exec fails so a
+/// stale or premature digest can never survive a failed startup). A marker
+/// that is already gone is not an error.
+pub fn remove_digest_marker(digest_path: &Path) -> std::io::Result<()> {
+    match fs::remove_file(digest_path) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
+}
+
+/// Clear the marker after a failed start and name any removal failure.
+fn clear_marker_after(digest_path: &Path, message: String) -> String {
+    match remove_digest_marker(digest_path) {
+        Ok(()) => message,
+        Err(err) => format!(
+            "{message}; also failed to remove {}: {err}",
+            digest_path.display()
+        ),
+    }
+}
+
+/// Validate the private verified policy with sockguard itself and publish
+/// `policy.digest` only after validation succeeds (P1-6).
+pub fn validate_and_publish(
+    launch: &PreparedLaunch,
+    env_vars: &[(String, String)],
+) -> Result<(), String> {
+    let mut cmd = Command::new(&launch.bin);
+    cmd.args(["validate", "--strict", "--config"])
+        .arg(&launch.verified_policy_path);
+    cmd.env(SOCKGUARD_BIND_MOUNTS_ENV, &launch.allowed_bind_mounts);
+    for (k, v) in env_vars {
+        if ALLOWED_SOCKGUARD_ENV.contains(&k.as_str()) {
+            cmd.env(k, v);
+        }
+    }
+    let output = cmd.output().map_err(|e| {
+        clear_marker_after(
+            &launch.runtime_digest_path,
+            format!("failed to run {:?} validate: {e}", launch.bin.display()),
+        )
+    })?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let message = format!(
+            "sockguard config validation failed ({}): {}{}",
+            output.status,
+            stderr.trim(),
+            if stdout.trim().is_empty() {
+                String::new()
+            } else {
+                format!(" {}", stdout.trim())
+            }
+        );
+        return Err(clear_marker_after(&launch.runtime_digest_path, message));
+    }
+
+    write_digest_file(&launch.runtime_digest_path, &launch.policy_digest).map_err(|e| {
+        clear_marker_after(
+            &launch.runtime_digest_path,
+            format!(
+                "failed to write {}: {e}",
+                launch.runtime_digest_path.display()
+            ),
+        )
+    })
 }
 
 /// Remove any stale baked digest first so it can never survive a refusal even
@@ -334,10 +497,14 @@ pub fn prepare_with_args(
         }
     };
 
-    // D2: accept SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS
-    // only when it equals the exact value computed by the proxy.
+    // D2 + P1-5: accept SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS
+    // when it equals the exact value computed by the proxy, OR when it is the
+    // saved 3.x Unraid template's lone unset placeholder and no user bind paths
+    // are configured.
+    let default_unset = format!("{COMPOSE_DIR_UNSET},{BIND_MOUNTS_UNSET}");
     if let Some(existing) = config.env_get(SOCKGUARD_BIND_MOUNTS_ENV)
         && existing != allowed_bind_mounts
+        && !(existing == BIND_MOUNTS_UNSET && allowed_bind_mounts == default_unset)
     {
         return Err(refuse_with_custom_policy(
             &config.runtime_digest_path,
@@ -349,20 +516,29 @@ pub fn prepare_with_args(
         ));
     }
 
-    write_digest_file(&config.runtime_digest_path, &actual_digest).map_err(|e| {
+    // P1-6: clear any stale digest before validation/startup; digest is only
+    // published by `validate_and_publish` after sockguard validates the private
+    // verified copy.
+    remove_digest_marker(&config.runtime_digest_path).map_err(|e| {
         format!(
-            "failed to write {}: {e}",
+            "failed to remove stale {}: {e}",
             config.runtime_digest_path.display()
         )
     })?;
 
+    let verified_policy_path =
+        write_verified_policy_copy(&config.runtime_digest_path, policy_text.as_bytes())
+            .map_err(|e| format!("failed to write private verified policy copy: {e}"))?;
+
     Ok(PreparedLaunch {
         bin: config.sockguard_bin.clone(),
         args: vec![
-            "serve".to_owned(),
-            "--config".to_owned(),
-            config.policy_path.display().to_string(),
+            "serve".into(),
+            "--config".into(),
+            verified_policy_path.clone().into_os_string(),
         ],
+        verified_policy_path,
+        runtime_digest_path: config.runtime_digest_path.clone(),
         allowed_bind_mounts,
         policy_digest: actual_digest,
         log_lines,

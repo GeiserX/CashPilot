@@ -159,6 +159,8 @@ fn policy_fix(f: &Value) -> Value {
     })
 }
 
+const DEFAULT_PROXY_DIGEST_PATH: &str = "/run/cashpilot-docker/policy.digest";
+
 async fn info(Extension(Fixture(fixture)): Extension<Fixture>) -> Result<Json<Value>, Failure> {
     let f = &fixture["updates"];
     available(f)?;
@@ -173,9 +175,24 @@ async fn info(Extension(Fixture(fixture)): Extension<Fixture>) -> Result<Json<Va
         "proxy"
     };
     let current = proxy.is_object().then(|| {
-        proxy["expected_policy"]
+        let Ok(expected) = cashpilot_socket_policy::digest() else {
+            return false;
+        };
+        let path = proxy["digest_path"]
             .as_str()
-            .is_some_and(|expected| string(&proxy["policy"]).trim() == expected)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                std::env::var("CP_PROXY_DIGEST_PATH")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_else(|| DEFAULT_PROXY_DIGEST_PATH.to_owned());
+        let actual = std::fs::read_to_string(path)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        !actual.is_empty() && actual == expected
     });
     let mut body = json!({
         "compose_managed": !dir.is_empty(),

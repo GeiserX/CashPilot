@@ -1,54 +1,60 @@
 #!/bin/sh
 # 4.0 image entrypoint: sets umask 077, fixes root-owned files only on exact
-# /data and /fleet without following symlinks (D1), keeps supplementary group
-# 1000 so the worker can connect to the root:1000 0660 socket-proxy socket,
-# adds the raw Docker socket group when mounted, and drops privileges to uid
-# 1000 (gid 0) via setpriv --no-new-privs. Skips privilege setup cleanly when
-# started with --user (non-root).
+# /data and /fleet via descriptor-relative `fix-owner` without following
+# symlinks (D1, P1-1, P1-2), keeps supplementary group 1000 so the worker can
+# connect to the root:1000 0660 socket-proxy socket, adds the raw Docker socket
+# group when mounted, and drops privileges to uid 1000 (gid 0) via
+# setpriv --no-new-privs. Skips privilege setup cleanly when started with
+# --user (non-root), and exits on failed UID lookup (P1-3).
 set -eu
 umask 077
 
-if [ "$(id -u)" != "0" ]; then
+# P1-3: capture and validate numeric UID; a failed `id -u` must never leave the
+# process running as root.
+uid=$(id -u) || {
+  echo "entrypoint: id -u failed" >&2
+  exit 1
+}
+case "$uid" in
+  ''|*[!0-9]*)
+    echo "entrypoint: invalid uid '$uid'" >&2
+    exit 1
+    ;;
+esac
+if [ "$uid" != "0" ]; then
   exec "$@"
 fi
 
-# D1: fix ownership only on exact /data (and /fleet below); never follow symlinks.
+_fix_owner_bin() {
+  if [ -n "${CP_FIX_OWNER_BIN:-}" ]; then
+    printf '%s\n' "$CP_FIX_OWNER_BIN"
+    return 0
+  fi
+  if [ -x /app/cashpilot-worker ]; then
+    printf '%s\n' /app/cashpilot-worker
+    return 0
+  fi
+  if [ -x /app/cashpilot-server ]; then
+    printf '%s\n' /app/cashpilot-server
+    return 0
+  fi
+  echo "entrypoint: no fix-owner binary found; ownership repair skipped" >&2
+  return 1
+}
+
+# D1 / P1-1 / P1-2: descriptor-relative ownership repair only on exact /data
+# and /fleet; errors are reported to stderr (no blanket suppression).
 fix_data_dir() {
   target="$1"
-  if [ -L "$target" ]; then
-    echo "entrypoint: $target is a symlink; ownership not changed" >&2
-    return 0
+  if bin=$(_fix_owner_bin); then
+    "$bin" fix-owner --recursive --chmod-root 0700 "$target" 1000 0
   fi
-  if [ ! -d "$target" ]; then
-    return 0
-  fi
-  chown -h 1000:0 "$target" 2>/dev/null || true
-  chmod 700 "$target" 2>/dev/null || true
-  CP_DATA_MOUNTS=$(awk -v pfx="${target}/" 'substr($5, 1, length(pfx)) == pfx { print $5 }' /proc/self/mountinfo 2>/dev/null || true)
-  export CP_DATA_MOUNTS
-  find -P "$target" -xdev -user 0 ! -type l \( -type d -o \( -type f -links 1 \) \) -exec sh -c '
-    set -f
-    IFS="
-"
-    for f; do
-      for m in $CP_DATA_MOUNTS; do
-        m=$(printf "%bx" "$m")
-        m=${m%x}
-        case "$f" in "$m" | "$m"/*) continue 2 ;; esac
-      done
-      chown -h 1000:0 "$f"
-    done' sh {} + 2>/dev/null || true
-  unset CP_DATA_MOUNTS
 }
 
 fix_fleet_dir() {
   target="$1"
-  if [ -L "$target" ]; then
-    echo "entrypoint: $target is a symlink; ownership not changed" >&2
-    return 0
-  fi
-  if [ -d "$target" ]; then
-    chown -h 1000:0 "$target" 2>/dev/null || true
+  if bin=$(_fix_owner_bin); then
+    "$bin" fix-owner "$target" 1000 0
   fi
 }
 

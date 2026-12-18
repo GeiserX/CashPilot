@@ -104,6 +104,57 @@ class TestTheOrder:
         names = _names("publish")
         assert names.index("Create and push tag") < names.index("Bump the example compose pins to this series")
 
+    def test_every_release_image_builds_from_the_pin_commit_before_docker_build(self, tmp_path):
+        """W1 (N1): build.yml must pin the install files BEFORE building each release image,
+        so the UI image's baked scripts/cashpilot-vm equals the tag's copy byte for byte."""
+        import yaml
+
+        build_doc = yaml.safe_load((ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8"))
+        jobs = build_doc["jobs"]
+        for job_name in ("build-ui", "build-worker", "build-tunnel", "build-socket-proxy"):
+            steps = jobs[job_name]["steps"]
+            checkout_idx = next(
+                i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/checkout@")
+            )
+            docker_idx = next(
+                i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("docker/build-push-action@")
+            )
+            pin_steps = [(i, s) for i, s in enumerate(steps) if "release_pins.py tag-commit" in str(s.get("run", ""))]
+            assert pin_steps, f"{job_name} does not run release_pins.py tag-commit before building"
+            pin_idx, pin_step = pin_steps[0]
+            assert checkout_idx < pin_idx < docker_idx, f"{job_name} pin step out of order"
+            assert pin_step.get("if") == "inputs.release_build", f"{job_name} pin step must be gated on release_build"
+
+        # Simulate build-ui and publish starting from the same build commit: both must
+        # land on the exact same pin commit SHA, and the UI image's baked scripts/cashpilot-vm
+        # must equal the tag's copy byte for byte (restored invariant from N1).
+        ui_repo = tmp_path / "ui"
+        pub_repo = tmp_path / "pub"
+        ui_repo.mkdir()
+        pub_repo.mkdir()
+        build_ui_base = _old_series_repo(ui_repo)
+        shutil.copytree(ui_repo, pub_repo, dirs_exist_ok=True)
+        assert _git(pub_repo, "rev-parse", "HEAD") == build_ui_base
+
+        ui_out = _pin(ui_repo, "v7.3.0")
+        pub_out = _pin(pub_repo, "v7.3.0")
+        assert ui_out["tag"] == pub_out["tag"] != build_ui_base
+        baked_vm = (ui_repo / VM).read_bytes()
+        tag_vm = subprocess.run(
+            ["git", "cat-file", "blob", f"{pub_out['tag']}:{VM}"],
+            cwd=pub_repo,
+            capture_output=True,
+            check=True,
+        ).stdout
+        assert baked_vm == tag_vm, "UI image's baked scripts/cashpilot-vm differs from the tag's copy"
+        tag_worker = subprocess.run(
+            ["git", "cat-file", "blob", f"{pub_out['tag']}:docker-compose.worker.yml"],
+            cwd=pub_repo,
+            capture_output=True,
+            check=True,
+        ).stdout
+        assert f"readonly COMPOSE_SHA256={hashlib.sha256(tag_worker).hexdigest()}".encode() in baked_vm
+
 
 class TestThePinCommits:
     def test_the_tag_commit_pins_what_people_install_and_keeps_the_vm_files(self, tmp_path):

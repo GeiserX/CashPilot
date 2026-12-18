@@ -7,6 +7,10 @@ on:
       # The Rust build embeds the web translations and the service catalog.
       - "app/i18n/**"
       - "services/**"
+      - "app/database.py"
+      - "docker-compose*.yml"
+      - "unraid/**"
+      - "scripts/cashpilot-vm"
       - ".github/workflows/rust.yml"
   push:
     branches: ["rust/**"]
