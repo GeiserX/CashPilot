@@ -950,9 +950,9 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
 
 /// Cheap, zero-copy, sidecar-free database compatibility check for the `Done` fast path.
 ///
-/// Reads the 100-byte SQLite header directly (`user_version` and `application_id` must
-/// both be 0 for the pinned Desktop schema) and runs `Store::validate_accounts_readonly`
-/// on an in-place read-only connection without creating `-shm` (`immutable=1` when no
+/// Reads the 100-byte SQLite header magic directly, then runs the schema validator
+/// (which also requires `user_version` and `application_id` to be 0, read through SQLite
+/// so a committed `-wal` counts) on an in-place read-only connection without creating `-shm` (`immutable=1` when no
 /// `-wal` and no non-empty `-journal` exists, or `readonly_shm=1` when `-wal` and `-shm`
 /// both exist). Never copies the database or touches `TMPDIR` on clean repeat launches.
 ///
@@ -960,16 +960,36 @@ pub(crate) fn open_db_readonly_without_sidecars(db_path: &Path) -> Result<ReadOn
 /// once to a private staged snapshot in `TMPDIR` so WAL/journal state is validated
 /// without touching the live directory.
 ///
-/// Returns `Ok(true)` if compatible, `Ok(false)` if incompatible, or `Err` on transient
-/// read/open errors.
+/// `strict_schema` is the fresh-install check, where an empty file is a database not yet
+/// initialized and so compatible. On a migrated install (`strict_schema == false`) every
+/// Desktop table exists, so an empty file is a replacement and incompatible.
+///
+/// Returns `Ok(true)` if compatible, `Ok(false)` if incompatible (including a path that
+/// is not a regular file, such as a FIFO, which is never opened in blocking mode), or
+/// `Err` on transient read/open errors.
 pub(crate) fn check_db_compatible_no_copy(
     db_path: &Path,
     strict_schema: bool,
 ) -> Result<bool, String> {
     use std::io::Read;
 
-    let mut file =
-        fs::File::open(db_path).map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A FIFO at the database path would block a plain open until a writer appears.
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut file = opts
+        .open(db_path)
+        .map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat {}: {e}", db_path.display()))?;
+    if !meta.is_file() {
+        return Ok(false);
+    }
     let mut header = [0u8; 100];
     let mut read_total = 0usize;
     while read_total < header.len() {
@@ -982,16 +1002,13 @@ pub(crate) fn check_db_compatible_no_copy(
         read_total += n;
     }
     if read_total == 0 {
-        return Ok(true);
+        return Ok(strict_schema);
     }
     if read_total < 100 || &header[..16] != b"SQLite format 3\0" {
         return Ok(false);
     }
-    let user_version = u32::from_be_bytes([header[60], header[61], header[62], header[63]]);
-    let application_id = u32::from_be_bytes([header[68], header[69], header[70], header[71]]);
-    if user_version != 0 || application_id != 0 {
-        return Ok(false);
-    }
+    // `user_version` and `application_id` are not read from this header: a committed
+    // `-wal` can change them, so the validator reads them through SQLite below.
     drop(file);
 
     let wal_path = db_path.with_file_name(format!("{DATABASE_NAME}-wal"));
@@ -1637,5 +1654,86 @@ mod tests {
             !ClientIdentity::file_path(&app_dir).exists(),
             "data/.client_id must not be created when migration key check fails"
         );
+    }
+
+    /// The Done fast path reads `user_version`/`application_id` through SQLite, so a
+    /// value committed in `-wal` decides (main header 5, WAL 0 is compatible); a migrated
+    /// install's empty replacement is incompatible while a fresh install's empty file is
+    /// not yet initialized; and a FIFO at the database path is refused without blocking.
+    #[test]
+    fn r11_no_copy_check_reads_committed_metadata_and_refuses_odd_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        drop(Store::open_with_accounts(&data).unwrap());
+        let live = data.join(DATABASE_NAME);
+        assert_eq!(check_db_compatible_no_copy(&live, false), Ok(true));
+
+        let conn = Connection::open(&live).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA wal_autocheckpoint = 0;
+             PRAGMA user_version = 5;
+             PRAGMA wal_checkpoint(TRUNCATE);
+             PRAGMA user_version = 0;",
+        )
+        .unwrap();
+        for with_shm in [true, false] {
+            let copy = tempfile::tempdir().unwrap();
+            let db = copy.path().join(DATABASE_NAME);
+            fs::copy(&live, &db).unwrap();
+            for side in ["-wal", "-shm"] {
+                if side == "-shm" && !with_shm {
+                    continue;
+                }
+                fs::copy(
+                    data.join(format!("{DATABASE_NAME}{side}")),
+                    copy.path().join(format!("{DATABASE_NAME}{side}")),
+                )
+                .unwrap();
+            }
+            let raw = fs::read(&db).unwrap();
+            assert_eq!(
+                u32::from_be_bytes([raw[60], raw[61], raw[62], raw[63]]),
+                5,
+                "control: the main file header still says user_version=5"
+            );
+            for strict in [true, false] {
+                assert_eq!(
+                    check_db_compatible_no_copy(&db, strict),
+                    Ok(true),
+                    "the committed user_version is 0 (shm={with_shm}, strict={strict})"
+                );
+            }
+        }
+        drop(conn);
+
+        let empty = tempfile::tempdir().unwrap();
+        let empty_db = empty.path().join(DATABASE_NAME);
+        fs::write(&empty_db, b"").unwrap();
+        assert_eq!(check_db_compatible_no_copy(&empty_db, true), Ok(true));
+        assert_eq!(
+            check_db_compatible_no_copy(&empty_db, false),
+            Ok(false),
+            "a migrated install's database replaced by an empty file is incompatible"
+        );
+
+        #[cfg(unix)]
+        {
+            let fifo_dir = tempfile::tempdir().unwrap();
+            let fifo = fifo_dir.path().join(DATABASE_NAME);
+            let c = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+            // SAFETY: `c` is a valid NUL-terminated path.
+            #[allow(unsafe_code)]
+            let rc = unsafe { libc::mkfifo(c.as_ptr(), 0o600) };
+            assert_eq!(rc, 0, "mkfifo failed");
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(check_db_compatible_no_copy(&fifo, false));
+            });
+            let res = rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the check blocked on a FIFO at the database path");
+            assert_eq!(res, Ok(false));
+        }
     }
 }

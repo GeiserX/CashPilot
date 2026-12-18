@@ -1,6 +1,6 @@
 # 2Miners ETC
 
-> **Category:** Mining | **Status:** Beta
+> **Category:** Mining | **Status:** Active
 >
 > **Website:** [2Miners Ethereum Classic](https://etc.2miners.com/)
 

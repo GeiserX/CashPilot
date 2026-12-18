@@ -1,19 +1,12 @@
 # SRBMiner-Multi (GPU mining)
 
-> **Category:** Mining | **Status:** Beta
+> **Category:** Mining | **Status:** Active
 >
 > **Website:** [github.com/doktor83/SRBMiner-Multi](https://github.com/doktor83/SRBMiner-Multi)
 
 SRBMiner-Multi mines Pearl, Zano or Ravencoin with one NVIDIA GPU. CashPilot
 runs it on a Linux amd64 Docker worker. Choose a pool and enter your public
 payout address. Keep your wallet keys and recovery phrase in your wallet.
-
-!!! warning "Beta"
-
-    This entry has not run on a real GPU yet. The image download, the
-    checksum checks and a TLS connection to the pool were tested without a
-    GPU. Nobody has logged in to the pool with this entry yet. The
-    [GPU grant](../gpu.md) is in beta too.
 
 ## Before you deploy
 

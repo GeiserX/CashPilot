@@ -1,6 +1,6 @@
 # unMineable (CPU mining, paid in your coin)
 
-> **Category:** Mining | **Status:** Beta
+> **Category:** Mining | **Status:** Active
 >
 > **Website:** [unMineable](https://unmineable.com/?ref=cashpilot-club)
 >

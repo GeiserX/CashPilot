@@ -154,6 +154,8 @@ fn r1_m05_uninstall_missing_data_dir_preserves_keychain() {
             remove_earners: false,
             delete_data: true,
             delete_shared_keychain: true,
+            remove_all_desktop_containers: false,
+            remove_account_helper: false,
         },
         &NoopHelper,
         &kc,
@@ -918,6 +920,8 @@ fn r1_m16_uninstall_keeps_registration_keys_and_data_when_helper_stop_fails() {
             remove_earners: false,
             delete_data: true,
             delete_shared_keychain: true,
+            remove_all_desktop_containers: false,
+            remove_account_helper: false,
         },
         &helper,
         &kc,
@@ -2018,6 +2022,8 @@ fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_dea
             remove_earners: true,
             delete_data: true,
             delete_shared_keychain: true,
+            remove_all_desktop_containers: true,
+            remove_account_helper: false,
         },
         &FailingStopHelper,
         &kc,
@@ -2055,6 +2061,8 @@ fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_dea
                 remove_earners: false,
                 delete_data: true,
                 delete_shared_keychain: true,
+                remove_all_desktop_containers: false,
+                remove_account_helper: false,
             },
             &NoopHelper,
             &kc2,
@@ -3774,6 +3782,8 @@ fn r1_m24_uninstall_refuses_dir_containing_protected_secure_vm() {
             remove_earners: false,
             delete_data: true,
             delete_shared_keychain: true,
+            remove_all_desktop_containers: false,
+            remove_account_helper: false,
         },
         &NoopHelper,
         &kc,
@@ -3808,6 +3818,8 @@ fn r1_m25_uninstall_validates_data_dir_before_native_cleanup() {
             remove_earners: true,
             delete_data: false,
             delete_shared_keychain: false,
+            remove_all_desktop_containers: true,
+            remove_account_helper: false,
         },
         &NoopHelper,
         &kc,
@@ -4052,7 +4064,7 @@ fn r4_f1_fresh_install_stays_done_after_30_writes_config_db_and_native_state() {
 }
 
 #[test]
-fn r4_f2_completed_install_ignores_transient_read_error_and_added_column() {
+fn r4_f2_completed_install_refuses_unreadable_files_and_keeps_added_column() {
     use cashpilot_desktop_runtime::takeover::{
         CallerRole, Clock, HelperRegistrar, ObservedProcessRole, ProcIdentity, ProcProbe,
         ProcessTable, RewriteResult, StopSignal, TakeoverContext, TakeoverState,
@@ -4216,36 +4228,38 @@ fn r4_f2_completed_install_ignores_transient_read_error_and_added_column() {
     assert!(!after_col.migrated);
     assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
 
-    // 2. Transient read error on a completed install must return Unknown -> fast path (never re-run).
+    // 2. A read error on a completed install cannot prove the folder is unchanged, so
+    //    takeover refuses without re-running, signalling or touching the Done record.
+    //    Once the file reads again, the fast path returns Done.
     #[cfg(unix)]
     {
+        use cashpilot_desktop_runtime::takeover::read_takeover_record;
         use std::os::unix::fs::PermissionsExt;
         if unsafe { libc::geteuid() } != 0 {
-            let orig_mode = fs::metadata(&db_path).unwrap().permissions().mode();
-            fs::set_permissions(&db_path, fs::Permissions::from_mode(0o000)).unwrap();
-            let after_unreadable_db = run_takeover(&make_fast_ctx(9202));
-            fs::set_permissions(&db_path, fs::Permissions::from_mode(orig_mode)).unwrap();
-            let out_db = after_unreadable_db.unwrap();
-            assert_eq!(
-                out_db.state,
-                TakeoverState::Done,
-                "transient DB read error must treat Done as completed: {out_db:?}"
-            );
-            assert!(!out_db.migrated);
-            assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
-
-            let orig_cfg_mode = fs::metadata(&cfg_path).unwrap().permissions().mode();
-            fs::set_permissions(&cfg_path, fs::Permissions::from_mode(0o000)).unwrap();
-            let after_unreadable_cfg = run_takeover(&make_fast_ctx(9203));
-            fs::set_permissions(&cfg_path, fs::Permissions::from_mode(orig_cfg_mode)).unwrap();
-            let out_cfg = after_unreadable_cfg.unwrap();
-            assert_eq!(
-                out_cfg.state,
-                TakeoverState::Done,
-                "transient config.json read error must treat Done as completed: {out_cfg:?}"
-            );
-            assert!(!out_cfg.migrated);
-            assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
+            let record_before = read_takeover_record(&app_dir).unwrap();
+            for (path, pid) in [(&db_path, 9202), (&cfg_path, 9203)] {
+                let orig_mode = fs::metadata(path).unwrap().permissions().mode();
+                fs::set_permissions(path, fs::Permissions::from_mode(0o000)).unwrap();
+                let res = run_takeover(&make_fast_ctx(pid));
+                fs::set_permissions(path, fs::Permissions::from_mode(orig_mode)).unwrap();
+                let out = res.unwrap();
+                assert_eq!(
+                    out.state,
+                    TakeoverState::Refused,
+                    "an unreadable {} must not count as a completed takeover: {out:?}",
+                    path.display()
+                );
+                assert_eq!(out.reason, "done_unverified");
+                assert!(!out.migrated);
+                assert_eq!(procs_other.signals.load(Ordering::SeqCst), 0);
+                assert_eq!(
+                    read_takeover_record(&app_dir).unwrap(),
+                    record_before,
+                    "the refusal must not overwrite the Done record"
+                );
+                let again = run_takeover(&make_fast_ctx(pid)).unwrap();
+                assert_eq!(again.state, TakeoverState::Done, "{again:?}");
+            }
         }
     }
 }
@@ -4691,6 +4705,8 @@ fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_d
             remove_earners: false,
             delete_data: true,
             delete_shared_keychain: true,
+            remove_all_desktop_containers: false,
+            remove_account_helper: false,
         },
         &AccessDeniedWindowsHelper,
         &kc,
@@ -5811,6 +5827,8 @@ fn r7_uninstall_keeps_data_folder_when_keychain_deletion_fails() {
         remove_earners: false,
         delete_data: true,
         delete_shared_keychain: true,
+        remove_all_desktop_containers: false,
+        remove_account_helper: false,
     };
     let first = run_uninstall(&app_dir, &opts, &NoopHelper, &kc, &hooks);
     assert_eq!(first.exit_code, 1, "{first:?}");
@@ -6035,6 +6053,8 @@ fn r8_cleanup_waits_for_a_running_takeover_and_changes_nothing() {
             remove_earners: true,
             delete_data: true,
             delete_shared_keychain: true,
+            remove_all_desktop_containers: true,
+            remove_account_helper: false,
         },
         &helper,
         &kc,
@@ -6053,7 +6073,10 @@ fn r8_cleanup_waits_for_a_running_takeover_and_changes_nothing() {
     assert!(a.join("config.json").exists(), "the folder is kept");
     assert!(kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
 
+    // The takeover finishes: it releases the lock and closes its handle. Windows refuses
+    // to rename a folder while a file inside it is open, so the erase needs both.
     held.unlock().unwrap();
+    drop(held);
     let after = run_uninstall(
         &a,
         &UninstallOptions {
@@ -7793,6 +7816,7 @@ fn r10b_takeover_refuses_during_uninstall_erase_retry_window() {
         app: PathBuf,
         attempts: AtomicUsize,
         takeover_outcome: Mutex<Option<takeover::TakeoverOutcome>>,
+        linked_at_rename: Mutex<Option<(bool, bool)>>,
     }
     impl UninstallHooks for RaceRetryHooks {
         fn disarm_run_once(&self) -> Result<(), String> {
@@ -7816,13 +7840,36 @@ fn r10b_takeover_refuses_during_uninstall_erase_retry_window() {
         fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
             if path == self.app {
                 self.attempts.fetch_add(1, Ordering::SeqCst);
-                // Simulate Windows/SMB refusing removal while `.takeover.lock` is open.
-                return Err("simulated sharing violation while lock is open".to_owned());
             }
             fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))
         }
         fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
             if from == self.app {
+                // At the moment Windows has released the lock and is about to rename,
+                // a launch must still find the erase marker and refuse.
+                *self.linked_at_rename.lock().unwrap() = Some((
+                    from.join(".takeover.lock").exists(),
+                    from.join(".cashpilot-erasing").exists(),
+                ));
+                let env = BTreeMap::new();
+                let keychain = MemKeychain::default();
+                let ctx = TakeoverContext::new(
+                    CallerRole::Window,
+                    TargetOs::current(),
+                    &self.app,
+                    None,
+                    &env,
+                    7776,
+                    Some(1),
+                    "/opt/cashpilot/cashpilot-desktop",
+                    5000,
+                    &NoProcs,
+                    &NoReg,
+                    &keychain,
+                    &StaticClock,
+                );
+                *self.takeover_outcome.lock().unwrap() =
+                    Some(takeover::run(&ctx).expect("takeover inside the rename"));
                 return Err("simulated sharing violation on tombstone rename".to_owned());
             }
             fs::rename(from, to).map_err(|e| format!("{}: {e}", from.display()))
@@ -7833,6 +7880,7 @@ fn r10b_takeover_refuses_during_uninstall_erase_retry_window() {
         app: app.clone(),
         attempts: AtomicUsize::new(0),
         takeover_outcome: Mutex::new(None),
+        linked_at_rename: Mutex::new(None),
     };
     let report = run_uninstall(
         &app,
@@ -7850,8 +7898,24 @@ fn r10b_takeover_refuses_during_uninstall_erase_retry_window() {
     );
     assert_eq!(
         hooks.attempts.load(Ordering::SeqCst),
-        1,
-        "uninstall must not retry remove_dir_all(app) without the lock when tombstone rename fails"
+        0,
+        "uninstall never removes app_dir recursively; it renames it to a tombstone first"
+    );
+    assert_eq!(
+        *hooks.linked_at_rename.lock().unwrap(),
+        Some((true, true)),
+        ".takeover.lock and .cashpilot-erasing must still be in app_dir when it is renamed"
+    );
+    let inside = hooks
+        .takeover_outcome
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("takeover ran inside the rename hook");
+    assert_eq!(inside.state, TakeoverState::Refused, "{inside:?}");
+    assert_eq!(
+        inside.reason, "erasing",
+        "a launch during the rename must refuse: {inside:?}"
     );
     assert!(
         app.join(".cashpilot-erasing").exists(),
@@ -7897,16 +7961,15 @@ fn r10b_takeover_refuses_during_uninstall_erase_retry_window() {
         out.reason, "erasing",
         "takeover during erase must report reason=erasing: {out:?}"
     );
-    let _ = hooks.takeover_outcome;
 }
 
-/// R10c J4 (uninstall side): when initial `remove_dir_all(app_dir)` fails while
-/// `.takeover.lock` is held, `erase_data_folder` atomically renames `app_dir` to a
-/// sibling tombstone WHILE `.takeover.lock` is still held, then drops the lock and
-/// deletes ONLY the tombstone. Even when the retry unlinks `.cashpilot-erasing` first
-/// and a competing `takeover::run(&app_dir)` starts before the retry finishes, the
-/// competing takeover creates a separate fresh `app_dir` whose `takeover.json` and
-/// `.client_id` survive the retry intact.
+/// R10c J4 / R11 (uninstall side): `erase_data_folder` renames `app_dir` to a sibling
+/// tombstone while `.takeover.lock` (held, on Unix) and `.cashpilot-erasing` are still
+/// linked in it, never removing `app_dir` recursively, then deletes only the tombstone.
+/// A takeover that starts at `app_dir` after the rename creates a fresh install there,
+/// and that install survives: when the tombstone is deleted, and also when deleting the
+/// tombstone fails, in which case no erase marker is written into the fresh install and
+/// the failure names the tombstone to delete, not the original folder.
 #[test]
 fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
     use cashpilot_desktop_runtime::paths::TargetOs;
@@ -7965,9 +8028,10 @@ fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
 
     struct TombstoneRaceHooks {
         app: PathBuf,
-        attempts: AtomicUsize,
-        retry_target: Mutex<Option<PathBuf>>,
-        renamed_from_to: Mutex<Option<(PathBuf, PathBuf)>>,
+        fail_tombstone: bool,
+        app_recursive_removals: AtomicUsize,
+        tombstone_target: Mutex<Option<PathBuf>>,
+        linked_at_rename: Mutex<Option<(bool, bool)>>,
         lock_held_during_rename: std::sync::atomic::AtomicBool,
     }
     impl UninstallHooks for TombstoneRaceHooks {
@@ -7990,6 +8054,10 @@ fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
             Ok(FirewallRemoval::Removed(String::new()))
         }
         fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
+            *self.linked_at_rename.lock().unwrap() = Some((
+                from.join(".takeover.lock").exists(),
+                from.join(".cashpilot-erasing").exists(),
+            ));
             // Verify `.takeover.lock` is still held by uninstall at the exact moment of rename.
             let lock_path = from.join(".takeover.lock");
             if let Ok(f) = fs::OpenOptions::new()
@@ -8000,27 +8068,20 @@ fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
                 let held = matches!(f.try_lock(), Err(fs::TryLockError::WouldBlock));
                 self.lock_held_during_rename.store(held, Ordering::SeqCst);
             }
-            *self.renamed_from_to.lock().unwrap() = Some((from.to_path_buf(), to.to_path_buf()));
             fs::rename(from, to).map_err(|e| format!("{}: {e}", from.display()))
         }
         fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
-            // Ignore inner subdir removals like `app/data`.
+            if path == self.app {
+                self.app_recursive_removals.fetch_add(1, Ordering::SeqCst);
+            }
+            // Entries inside the folder (like `app/data`) go before the rename.
             if path.parent() == Some(self.app.as_path()) {
                 return fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()));
             }
-            let attempt = self.attempts.fetch_add(1, Ordering::SeqCst);
-            if attempt == 0 {
-                return Err("simulated sharing violation while lock is open".to_owned());
-            }
-            *self.retry_target.lock().unwrap() = Some(path.to_path_buf());
-            // Repro of the real recursive removal interleaving: unlink `.cashpilot-erasing`
-            // first, then let a competing takeover run at `self.app`, then finish removal.
-            let _ = fs::remove_file(path.join(".cashpilot-erasing"));
+            *self.tombstone_target.lock().unwrap() = Some(path.to_path_buf());
+            // A launch right after the rename finds no folder and installs a fresh one.
             let env = BTreeMap::new();
-            let procs = NoProcs;
-            let reg = NoReg;
-            let kc = MemKeychain::default();
-            let clock = StaticClock;
+            let keychain = MemKeychain::default();
             let ctx = TakeoverContext::new(
                 CallerRole::Window,
                 TargetOs::current(),
@@ -8031,116 +8092,130 @@ fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
                 Some(1),
                 "/opt/cashpilot/cashpilot-desktop",
                 5000,
-                &procs,
-                &reg,
-                &kc,
-                &clock,
+                &NoProcs,
+                &NoReg,
+                &keychain,
+                &StaticClock,
             );
             let out = takeover::run(&ctx).expect("competing takeover runs");
             assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+            if self.fail_tombstone {
+                return Err("simulated failure deleting the tombstone".to_owned());
+            }
             fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))
         }
     }
 
-    let hooks = TombstoneRaceHooks {
-        app: app.clone(),
-        attempts: AtomicUsize::new(0),
-        retry_target: Mutex::new(None),
-        renamed_from_to: Mutex::new(None),
-        lock_held_during_rename: std::sync::atomic::AtomicBool::new(false),
+    let run_case = |fail_tombstone: bool| {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(app.join("data")).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let hooks = TombstoneRaceHooks {
+            app: app.clone(),
+            fail_tombstone,
+            app_recursive_removals: AtomicUsize::new(0),
+            tombstone_target: Mutex::new(None),
+            linked_at_rename: Mutex::new(None),
+            lock_held_during_rename: std::sync::atomic::AtomicBool::new(false),
+        };
+        let report = run_uninstall(
+            &app,
+            &UninstallOptions {
+                delete_data: true,
+                ..UninstallOptions::default()
+            },
+            &NoopHelper,
+            &MemKeychain::default(),
+            &hooks,
+        );
+        assert_eq!(
+            hooks.app_recursive_removals.load(Ordering::SeqCst),
+            0,
+            "uninstall must never remove app_dir recursively"
+        );
+        assert_eq!(
+            *hooks.linked_at_rename.lock().unwrap(),
+            Some((true, true)),
+            ".takeover.lock and .cashpilot-erasing must still be in app_dir when it is renamed"
+        );
+        #[cfg(unix)]
+        assert!(
+            hooks.lock_held_during_rename.load(Ordering::SeqCst),
+            ".takeover.lock must still be held during tombstone rename on Unix"
+        );
+        let tombstone = hooks
+            .tombstone_target
+            .lock()
+            .unwrap()
+            .clone()
+            .expect("removal must run on the tombstone");
+        assert_ne!(tombstone, app);
+        // The fresh install created after the rename is intact and usable.
+        assert!(app.join("data").join("takeover.json").exists());
+        assert!(app.join("data").join(".client_id").exists());
+        assert!(
+            !app.join(".cashpilot-erasing").exists(),
+            "no erase marker may be written into the fresh install"
+        );
+        (report, tombstone, tmp)
     };
-    let report = run_uninstall(
+
+    let (ok_report, ok_tombstone, _keep) = run_case(false);
+    assert_eq!(ok_report.exit_code, 0, "{ok_report:?}");
+    assert!(!ok_tombstone.exists(), "tombstone must be removed");
+
+    let (failed, tombstone, tmp) = run_case(true);
+    let app = tmp.path().join("CashPilot");
+    assert_eq!(failed.exit_code, 1, "{failed:?}");
+    assert!(tombstone.join(".cashpilot-erasing").exists());
+    let msg = failed.failures.join("\n");
+    assert!(
+        msg.contains(&format!("delete {} to finish", tombstone.display())),
+        "the failure must name the tombstone to delete: {msg}"
+    );
+    assert!(
+        !msg.contains("run the cleanup again"),
+        "a retry checks the original path, not the tombstone: {msg}"
+    );
+    let env = BTreeMap::new();
+    let keychain = MemKeychain::default();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
         &app,
-        &UninstallOptions {
-            delete_data: true,
-            ..UninstallOptions::default()
-        },
-        &NoopHelper,
-        &MemKeychain::default(),
-        &hooks,
+        None,
+        &env,
+        7779,
+        Some(1),
+        "/opt/cashpilot/cashpilot-desktop",
+        5000,
+        &NoProcs,
+        &NoReg,
+        &keychain,
+        &StaticClock,
     );
-    assert_eq!(report.exit_code, 0, "{report:?}");
-    assert_eq!(hooks.attempts.load(Ordering::SeqCst), 2);
-    #[cfg(unix)]
-    assert!(
-        hooks.lock_held_during_rename.load(Ordering::SeqCst),
-        ".takeover.lock must still be held during tombstone rename on Unix"
-    );
-    let tombstone = hooks
-        .retry_target
-        .lock()
-        .unwrap()
-        .clone()
-        .expect("retry must run on tombstone");
-    assert_ne!(
-        tombstone, app,
-        "retry must delete the tombstone, never app_dir itself"
-    );
-    assert!(!tombstone.exists(), "tombstone must be removed");
-    // The competing takeover created a fresh install in the new `app` folder;
-    // uninstall's retry on `tombstone` must NOT have deleted it.
-    assert!(
-        app.join("data").join("takeover.json").exists(),
-        "new takeover.json created after atomic tombstone rename must survive retry"
-    );
-    assert!(
-        app.join("data").join(".client_id").exists(),
-        "new .client_id created after atomic tombstone rename must survive retry"
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(
+        out.state,
+        TakeoverState::Done,
+        "the fresh install opens after a failed tombstone removal: {out:?}"
     );
 
-    // N2 subcase: if rewriting `.cashpilot-erasing` before releasing the lock fails,
-    // `erase_data_folder` must return an error without renaming or dropping the lock to retry.
+    // If the erase marker cannot be written, nothing is removed or renamed.
     {
         let tmp_n2 = TempDir::new().unwrap();
         let app_n2 = tmp_n2.path().join("CashPilot");
         fs::create_dir_all(app_n2.join("data")).unwrap();
         fs::write(app_n2.join("config.json"), b"{}").unwrap();
-
-        struct FailMarkerRewriteHooks {
-            app: PathBuf,
-            renames: AtomicUsize,
-            attempts: AtomicUsize,
-        }
-        impl UninstallHooks for FailMarkerRewriteHooks {
-            fn disarm_run_once(&self) -> Result<(), String> {
-                Ok(())
-            }
-            fn remove_containers(&self) -> Result<Vec<String>, String> {
-                Ok(Vec::new())
-            }
-            fn process_identity(&self, _: i32) -> ProcessProbe {
-                ProcessProbe::NotFound
-            }
-            fn process_alive(&self, _: i32) -> bool {
-                false
-            }
-            fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
-                Ok(())
-            }
-            fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
-                Ok(FirewallRemoval::Removed(String::new()))
-            }
-            fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
-                self.renames.fetch_add(1, Ordering::SeqCst);
-                fs::rename(from, to).map_err(|e| format!("{}: {e}", from.display()))
-            }
-            fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
-                if path == self.app {
-                    self.attempts.fetch_add(1, Ordering::SeqCst);
-                    // Replace `.cashpilot-erasing` with a directory so `write_private_atomic` fails.
-                    let marker = self.app.join(".cashpilot-erasing");
-                    let _ = fs::remove_file(&marker);
-                    fs::create_dir(&marker).unwrap();
-                    return Err("simulated failure before marker rewrite".to_owned());
-                }
-                fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))
-            }
-        }
-
-        let n2_hooks = FailMarkerRewriteHooks {
+        fs::create_dir(app_n2.join(".cashpilot-erasing")).unwrap();
+        let n2_hooks = TombstoneRaceHooks {
             app: app_n2.clone(),
-            renames: AtomicUsize::new(0),
-            attempts: AtomicUsize::new(0),
+            fail_tombstone: false,
+            app_recursive_removals: AtomicUsize::new(0),
+            tombstone_target: Mutex::new(None),
+            linked_at_rename: Mutex::new(None),
+            lock_held_during_rename: std::sync::atomic::AtomicBool::new(false),
         };
         let n2_report = run_uninstall(
             &app_n2,
@@ -8152,19 +8227,471 @@ fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
             &MemKeychain::default(),
             &n2_hooks,
         );
-        assert_eq!(
-            n2_report.exit_code, 1,
-            "failed marker rewrite before lock drop must fail uninstall: {n2_report:?}"
+        assert_eq!(n2_report.exit_code, 1, "{n2_report:?}");
+        assert!(
+            n2_hooks.linked_at_rename.lock().unwrap().is_none(),
+            "no rename"
         );
-        assert_eq!(
-            n2_hooks.renames.load(Ordering::SeqCst),
-            0,
-            "must not proceed to tombstone rename after failed marker rewrite"
+        assert!(app_n2.join("data").exists() && app_n2.join("config.json").exists());
+    }
+}
+
+/// helper.rs:341: standalone install replaces the systemd unit atomically (a new file
+/// renamed over the old one), never by truncating and rewriting it in place, so a
+/// failed write cannot leave a partial unit. A hard link to the old unit keeps the old
+/// bytes only when the unit was replaced, not rewritten.
+#[cfg(unix)]
+#[test]
+fn r11_systemd_install_replaces_the_unit_atomically() {
+    use cashpilot_desktop_runtime::helper::{LINUX_UNIT_NAME, systemd_install_with};
+    let tmp = TempDir::new().unwrap();
+    let unit = tmp.path().join(LINUX_UNIT_NAME);
+    fs::write(&unit, "[Unit]\nDescription=old\n").unwrap();
+    let old_link = tmp.path().join("old-unit-link");
+    fs::hard_link(&unit, &old_link).unwrap();
+    systemd_install_with(&unit, "[Unit]\nDescription=new\n", |_| {
+        Ok((true, String::new()))
+    })
+    .expect("install succeeds");
+    assert_eq!(
+        fs::read_to_string(&unit).unwrap(),
+        "[Unit]\nDescription=new\n"
+    );
+    assert_eq!(
+        fs::read_to_string(&old_link).unwrap(),
+        "[Unit]\nDescription=old\n",
+        "the old unit file was rewritten in place instead of replaced"
+    );
+}
+
+/// helper.rs:876 and :1013: the plist parser reads comments and nesting as an XML
+/// plist parser does. `--` inside a comment, or a comment ending in `--->`, is not
+/// well-formed XML and is refused anywhere in the plist; values nested deeper than the
+/// bound are refused before the parser descends further, while ordinary nesting passes.
+#[test]
+fn r11_plist_parser_refuses_bad_comments_and_deep_nesting() {
+    use cashpilot_desktop_runtime::helper::try_render_launch_agent_plist_preserving_env;
+    let render = |inner: &str| {
+        let plist = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>x</string>{inner}</dict></plist>"#
         );
-        assert_eq!(
-            n2_hooks.attempts.load(Ordering::SeqCst),
-            1,
-            "must not retry remove_dir_all after failed marker rewrite"
+        try_render_launch_agent_plist_preserving_env(
+            "cloud.cashpilot.desktop.helper",
+            "/Applications/CashPilot.app/Contents/MacOS/CashPilot",
+            &["--daemon".to_owned()],
+            "/tmp/out.log",
+            "/tmp/err.log",
+            Some(&plist),
+        )
+    };
+    let env =
+        |value: &str| format!("<key>EnvironmentVariables</key><dict><key>A</key>{value}</dict>");
+    assert!(render(&env("<!-- fine - comment --><string>1</string>")).is_ok());
+    for (label, inner) in [
+        (
+            "double hyphen inside a comment in the environment",
+            env("<!-- a -- b --><string>1</string>"),
+        ),
+        (
+            "comment ending in --->",
+            env("<!-- a ---><string>1</string>"),
+        ),
+        (
+            "double hyphen inside a top-level comment",
+            "<!-- x -- y --><key>K</key><string>v</string>".to_owned(),
+        ),
+    ] {
+        assert!(render(&inner).is_err(), "{label} must be refused");
+    }
+    let nested = |levels: usize| {
+        env(&format!(
+            "{}<string>1</string>{}",
+            "<array>".repeat(levels),
+            "</array>".repeat(levels)
+        ))
+    };
+    assert!(render(&nested(8)).is_ok(), "ordinary nesting is accepted");
+    let err = render(&nested(200)).expect_err("deep nesting must be refused");
+    assert!(err.contains("nest deeper"), "{err}");
+}
+
+/// R11 A3: deleting the shared keychain entries cannot be undone, so the erase marker is
+/// written first. When a later account fails to delete, the folder keeps its marker,
+/// CashPilot refuses to open it, and the same cleanup run again finishes. When the
+/// marker cannot be written, no keychain entry is deleted.
+#[test]
+fn r11_shared_keychain_erase_is_marked_before_any_key_goes() {
+    use cashpilot_desktop_runtime::keychain::ALL_KEYCHAIN_ACCOUNTS;
+    use cashpilot_desktop_runtime::paths::TargetOs;
+    use cashpilot_desktop_runtime::takeover::{
+        self, CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult,
+        StopSignal, TakeoverContext, TakeoverState,
+    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    struct NoProcs;
+    impl ProcessTable for NoProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(Vec::new())
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    struct NoReg;
+    impl HelperRegistrar for NoReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _: &str,
+            _: &[String],
+            _: bool,
+        ) -> Result<RewriteResult, String> {
+            Ok(RewriteResult::Unchanged)
+        }
+    }
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-17T00:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_797_465_600_000
+        }
+        fn monotonic_ms(&self) -> u64 {
+            0
+        }
+        fn sleep(&self, _: Duration) {}
+    }
+    /// Deletes every account except the last one while `fail_last` is set.
+    struct LateFailKeychain {
+        inner: MemKeychain,
+        fail_last: AtomicBool,
+    }
+    impl KeychainBackend for LateFailKeychain {
+        fn get(&self, s: &str, a: &str) -> Result<Secret, KeychainError> {
+            self.inner.get(s, a)
+        }
+        fn set(&self, s: &str, a: &str, v: &Secret) -> Result<(), KeychainError> {
+            self.inner.set(s, a, v)
+        }
+        fn delete(&self, s: &str, a: &str) -> Result<(), KeychainError> {
+            if self.fail_last.load(Ordering::SeqCst) && Some(&a) == ALL_KEYCHAIN_ACCOUNTS.last() {
+                return Err(KeychainError::LockedOrDenied("locked".to_owned()));
+            }
+            self.inner.delete(s, a)
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+
+    let opts = UninstallOptions {
+        delete_data: true,
+        delete_shared_keychain: true,
+        ..UninstallOptions::default()
+    };
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    let hooks = DummyHooks {
+        home: tmp.path().join("home"),
+    };
+    let kc = LateFailKeychain {
+        inner: MemKeychain::default(),
+        fail_last: AtomicBool::new(true),
+    };
+    for account in ALL_KEYCHAIN_ACCOUNTS {
+        kc.set(KEYRING_SERVICE, account, &Secret::new("v".to_owned()))
+            .unwrap();
+    }
+    let first = run_uninstall(&app, &opts, &NoopHelper, &kc, &hooks);
+    assert_eq!(first.exit_code, 1, "{first:?}");
+    assert!(
+        kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_err(),
+        "the master key went before the failure"
+    );
+    assert!(
+        app.join(".cashpilot-erasing").exists(),
+        "a folder whose keys are partly gone keeps its erase marker"
+    );
+    let env = BTreeMap::new();
+    let keychain = MemKeychain::default();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
+        &app,
+        None,
+        &env,
+        7780,
+        Some(1),
+        "/opt/cashpilot/cashpilot-desktop",
+        5000,
+        &NoProcs,
+        &NoReg,
+        &keychain,
+        &StaticClock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert!(format!("{out:?}").contains("erasing"), "{out:?}");
+
+    kc.fail_last.store(false, Ordering::SeqCst);
+    let retry = run_uninstall(&app, &opts, &NoopHelper, &kc, &hooks);
+    assert_eq!(retry.exit_code, 0, "{retry:?}");
+    assert!(!app.exists());
+    for account in ALL_KEYCHAIN_ACCOUNTS {
+        assert!(kc.get(KEYRING_SERVICE, account).is_err(), "{account}");
+    }
+
+    // Marker cannot be written (its path is a folder): no key is deleted.
+    let tmp2 = TempDir::new().unwrap();
+    let app2 = tmp2.path().join("CashPilot");
+    fs::create_dir_all(app2.join("data")).unwrap();
+    fs::write(app2.join("config.json"), b"{}").unwrap();
+    fs::create_dir(app2.join(".cashpilot-erasing")).unwrap();
+    let kc2 = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, "v");
+    let hooks2 = DummyHooks {
+        home: tmp2.path().join("home"),
+    };
+    let rep2 = run_uninstall(&app2, &opts, &NoopHelper, &kc2, &hooks2);
+    assert_eq!(rep2.exit_code, 1, "{rep2:?}");
+    assert!(
+        kc2.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
+        "no key may go when the erase marker cannot be written"
+    );
+    assert!(app2.join("data").exists());
+}
+
+/// R11 A2: Docker earner labels name no data folder, so `--remove-earners` alone keeps
+/// every container and says how to remove them. Only the daemon-wide
+/// `--remove-all-desktop-containers` removes them, and only once the helper is
+/// confirmed stopped.
+#[test]
+fn r11_containers_go_only_with_the_daemon_wide_flag() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct CountingHooks {
+        home: PathBuf,
+        calls: AtomicUsize,
+    }
+    impl UninstallHooks for CountingHooks {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            Ok(vec!["cashpilot-x".to_owned()])
+        }
+        fn process_identity(&self, _: i32) -> ProcessProbe {
+            ProcessProbe::NotFound
+        }
+        fn process_alive(&self, _: i32) -> bool {
+            false
+        }
+        fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::NotFound(String::new()))
+        }
+        fn user_home(&self) -> Option<PathBuf> {
+            Some(self.home.clone())
+        }
+    }
+    struct StuckHelper;
+    impl HelperManager for StuckHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: true,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Err("stop failed".to_owned())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let run = |helper: &dyn HelperManager, all: bool| {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(app.join("data")).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let hooks = CountingHooks {
+            home: tmp.path().join("home"),
+            calls: AtomicUsize::new(0),
+        };
+        let report = run_uninstall(
+            &app,
+            &UninstallOptions {
+                remove_earners: true,
+                remove_all_desktop_containers: all,
+                remove_account_helper: false,
+                ..UninstallOptions::default()
+            },
+            helper,
+            &MemKeychain::default(),
+            &hooks,
+        );
+        (report, hooks.calls.load(Ordering::SeqCst))
+    };
+
+    let (only_earners, calls) = run(&NoopHelper, false);
+    assert_eq!(calls, 0, "--remove-earners alone must keep every container");
+    assert!(
+        only_earners
+            .lines
+            .iter()
+            .any(|l| l.contains("--remove-all-desktop-containers")),
+        "{only_earners:?}"
+    );
+
+    let (stuck, calls) = run(&StuckHelper, true);
+    assert_eq!(
+        calls, 0,
+        "containers stay while the helper may restart them"
+    );
+    assert_eq!(stuck.exit_code, 1, "{stuck:?}");
+
+    let (all, calls) = run(&NoopHelper, true);
+    assert_eq!(calls, 1, "{all:?}");
+    assert_eq!(all.exit_code, 0, "{all:?}");
+}
+
+/// R12 item 2: the helper registration is account-wide. Cleanup for one data folder
+/// stops and removes it only when it is proven to serve that folder. Another folder's
+/// helper is left alone; an unknown one is left alone and the cleanup fails, keeping
+/// the data folder. While another process holds the registration, nothing is stopped.
+#[test]
+fn r12_uninstall_keeps_a_helper_it_cannot_prove_is_this_folders() {
+    use cashpilot_desktop_runtime::helper::{RegistrationBinding, RegistrationLock};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct BoundHelper {
+        binding: Result<RegistrationBinding, String>,
+        busy: bool,
+        stops: AtomicUsize,
+        uninstalls: AtomicUsize,
+    }
+    impl HelperManager for BoundHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: false,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            self.stops.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            self.uninstalls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+        fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+            Ok((!self.busy).then(RegistrationLock::unmodelled))
+        }
+        fn registration_binding(
+            &self,
+            _app_dir: &Path,
+        ) -> Result<Option<RegistrationBinding>, String> {
+            self.binding.clone().map(Some)
+        }
+    }
+    let run = |binding: Result<RegistrationBinding, String>, busy: bool, account_wide: bool| {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(app.join("data")).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let helper = BoundHelper {
+            binding,
+            busy,
+            stops: AtomicUsize::new(0),
+            uninstalls: AtomicUsize::new(0),
+        };
+        let hooks = NoWaitHooks(DummyHooks {
+            home: tmp.path().join("home"),
+        });
+        let report = run_uninstall(
+            &app,
+            &UninstallOptions {
+                delete_data: true,
+                remove_account_helper: account_wide,
+                ..UninstallOptions::default()
+            },
+            &helper,
+            &MemKeychain::default(),
+            &hooks,
+        );
+        let changed =
+            helper.stops.load(Ordering::SeqCst) + helper.uninstalls.load(Ordering::SeqCst);
+        (report, changed, app.join("config.json").exists())
+    };
+
+    let (r, changed, kept) = run(Ok(RegistrationBinding::ThisFolder), false, false);
+    assert_eq!(
+        changed, 2,
+        "this folder's helper is stopped and removed: {r:?}"
+    );
+    assert_eq!(r.exit_code, 0, "{r:?}");
+    assert!(!kept);
+
+    let (r, changed, _) = run(
+        Ok(RegistrationBinding::AnotherFolder("/elsewhere".to_owned())),
+        false,
+        false,
+    );
+    assert_eq!(changed, 0, "another folder's helper is left alone: {r:?}");
+    assert_eq!(r.exit_code, 0, "{r:?}");
+    assert!(
+        r.lines.iter().any(|l| l.contains("another data folder")),
+        "{r:?}"
+    );
+
+    for (binding, busy) in [
+        (
+            Ok(RegistrationBinding::Unknown("unreadable".to_owned())),
+            false,
+        ),
+        (Err("denied".to_owned()), false),
+        (Ok(RegistrationBinding::ThisFolder), true),
+    ] {
+        let (r, changed, kept) = run(binding, busy, false);
+        assert_eq!(changed, 0, "an unproven helper is left alone: {r:?}");
+        assert_eq!(r.exit_code, 1, "{r:?}");
+        assert!(
+            kept,
+            "the data folder stays while the helper may still run: {r:?}"
         );
     }
+
+    // The explicit account-wide choice removes it whichever folder it serves, but
+    // still waits for the registration lock.
+    for binding in [
+        Ok(RegistrationBinding::AnotherFolder("/elsewhere".to_owned())),
+        Ok(RegistrationBinding::Unknown("unreadable".to_owned())),
+        Err("denied".to_owned()),
+    ] {
+        let (r, changed, _) = run(binding, false, true);
+        assert_eq!(changed, 2, "{r:?}");
+        assert_eq!(r.exit_code, 0, "{r:?}");
+    }
+    let (r, changed, _) = run(Ok(RegistrationBinding::ThisFolder), true, true);
+    assert_eq!(changed, 0, "{r:?}");
+    assert_eq!(r.exit_code, 1, "{r:?}");
 }

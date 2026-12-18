@@ -56,6 +56,110 @@ pub trait HelperManager {
     fn stop_with_timeout(&self, _timeout: Duration) -> Result<(), String> {
         self.stop()
     }
+
+    /// Try to take the account-wide registration lock ([`try_lock_registration_at`]);
+    /// `Ok(None)` while another process holds it. Test doubles that do not model it
+    /// get an empty guard.
+    fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+        Ok(Some(RegistrationLock::unmodelled()))
+    }
+
+    /// Which data folder the registered helper serves, compared with `app_dir`. The OS
+    /// manager always reads the registration or fails. `Ok(None)` is for test doubles
+    /// that do not model a registration.
+    fn registration_binding(&self, _app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
+        Ok(None)
+    }
+}
+
+/// Whether the account's helper registration (one per OS account) serves a data folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegistrationBinding {
+    /// No helper is registered.
+    NotRegistered,
+    /// The registration is proven to serve this folder.
+    ThisFolder,
+    /// The registration is proven to serve another folder (named in the text).
+    AnotherFolder(String),
+    /// The registration's folder cannot be established; the text says why.
+    Unknown(String),
+}
+
+/// The account-wide lock that serializes every change to the helper registration (the
+/// LaunchAgent, the systemd user unit, the scheduled task) across data folders. The
+/// per-folder `.takeover.lock` cannot do this: all folders of one account share one
+/// registration. Takers hold their folder's lock first, then this one, so two folders
+/// never wait on each other in opposite order. The lock is released when this drops.
+#[derive(Debug)]
+pub struct RegistrationLock {
+    _file: Option<fs::File>,
+}
+
+impl RegistrationLock {
+    /// A guard for test doubles that do not model the lock.
+    pub fn unmodelled() -> Self {
+        Self { _file: None }
+    }
+}
+
+/// Try to take the registration lock at `path` (created with its folder when missing).
+/// `Ok(None)` while another process holds it.
+pub fn try_lock_registration_at(path: &Path) -> Result<Option<RegistrationLock>, String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let file = crate::crypto::open_regular_lock_file(path, true)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(RegistrationLock { _file: Some(file) })),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(format!("cannot lock {}: {e}", path.display())),
+    }
+}
+
+/// Where this account's registration lock lives: beside the LaunchAgent plist or the
+/// systemd unit (a hidden file, which launchd and systemd skip), or in the user's local
+/// application data on Windows. It depends on the account only, never on a data folder.
+pub fn registration_lock_path() -> Result<PathBuf, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var("HOME")
+            .map_err(|_| "HOME not set while locating the helper registration lock".to_owned())?;
+        Ok(Path::new(&home)
+            .join("Library")
+            .join("LaunchAgents")
+            .join(format!(".{DEFAULT_LABEL}.registration.lock")))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let local = std::env::var("LOCALAPPDATA")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| {
+                std::env::var("USERPROFILE")
+                    .ok()
+                    .filter(|v| !v.trim().is_empty())
+                    .map(|p| format!("{p}\\AppData\\Local"))
+            })
+            .ok_or_else(|| {
+                "LOCALAPPDATA and USERPROFILE are not set while locating the helper registration lock"
+                    .to_owned()
+            })?;
+        Ok(Path::new(&local)
+            .join(crate::paths::WINDOWS_APP_DIR)
+            .join("helper-registration.lock"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let home = std::env::var("HOME")
+            .map_err(|_| "HOME not set while locating the helper registration lock".to_owned())?;
+        Ok(Path::new(&home)
+            .join(".config")
+            .join("systemd")
+            .join("user")
+            .join(format!(".{LINUX_UNIT_NAME}.registration.lock")))
+    }
 }
 
 /// Build the helper's argument list: `["--daemon"]` plus `["--data-dir", "<dir>"]`
@@ -145,7 +249,7 @@ pub fn stop_and_wait(
 /// writes more than one pipe buffer cannot block on a full pipe and look like a
 /// timeout. The same deadline also bounds collecting the output after the child
 /// exits (a grandchild may keep a pipe open). A spent budget never starts a command.
-fn run_command_with_timeout(
+pub(crate) fn run_command_with_timeout(
     mut cmd: Command,
     timeout: Duration,
     desc: &str,
@@ -338,7 +442,9 @@ fn systemd_install_locked(
     mut systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
 ) -> Result<(), String> {
     write_private_atomic(marker, b"pending\n").map_err(|e| e.to_string())?;
-    fs::write(unit, content).map_err(|e| e.to_string())?;
+    // Replace the unit atomically, as the takeover rewrite does: a failed write leaves
+    // the previous unit whole, never a truncated one.
+    write_private_atomic(unit, content.as_bytes()).map_err(|e| e.to_string())?;
     let (reloaded, stderr) = systemctl(&["daemon-reload"])?;
     if !reloaded {
         return Err(format!(
@@ -418,37 +524,73 @@ fn same_file(a: &str, b: &str) -> bool {
     }
 }
 
+/// `launchctl print gui/<uid>/<label>`: `(success, stdout, stderr)`.
+#[cfg(target_os = "macos")]
+fn launchctl_print_helper(timeout: Duration) -> Result<(bool, String, String), String> {
+    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
+    let mut cmd = Command::new("launchctl");
+    cmd.args(["print", &target]);
+    run_command_with_timeout(cmd, timeout, "launchctl print").map(|out| {
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    })
+}
+
 /// Read which program launchd has loaded for the helper label.
 #[cfg(target_os = "macos")]
 pub(crate) fn loaded_launch_agent(
     own_exe: &str,
     timeout: Duration,
 ) -> Result<LoadedLaunchAgent, String> {
-    let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
-    let mut cmd = Command::new("launchctl");
-    cmd.args(["print", &target]);
-    let res = run_command_with_timeout(cmd, timeout, "launchctl print").map(|out| {
-        (
-            out.status.success(),
-            String::from_utf8_lossy(&out.stdout).into_owned(),
-            String::from_utf8_lossy(&out.stderr).into_owned(),
-        )
-    });
-    classify_loaded_launch_agent(res, own_exe)
+    classify_loaded_launch_agent(launchctl_print_helper(timeout), own_exe)
+}
+
+/// The fence decision for the loaded helper job, from its `launchctl print` result.
+/// `Ok(false)`: nothing to unload (no job loaded, or a job of this executable that
+/// `verify` accepts). `Ok(true)`: a job of another executable that `verify` accepts,
+/// to be booted out. Every loaded job, ours or not, must pass `verify`: a job of this
+/// executable may still serve another data folder, so it fails closed too.
+pub fn loaded_job_fence_needs_bootout(
+    print: Result<(bool, String, String), String>,
+    own_exe: &str,
+    verify: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<bool, String> {
+    let stdout = match &print {
+        Ok((_, out, _)) => out.clone(),
+        Err(_) => String::new(),
+    };
+    match classify_loaded_launch_agent(print, own_exe)? {
+        LoadedLaunchAgent::NotLoaded => Ok(false),
+        LoadedLaunchAgent::Ours => {
+            verify(&stdout)?;
+            Ok(false)
+        }
+        LoadedLaunchAgent::Foreign(_) => {
+            verify(&stdout)?;
+            Ok(true)
+        }
+    }
 }
 
 /// Unload a loaded helper job that starts another executable, so launchd cannot start
 /// the old program again while takeover migrates. Returns `true` when a job was
-/// unloaded. A job that stays loaded is an error.
+/// unloaded. A job that stays loaded is an error. `verify` gets the `launchctl print`
+/// output of any loaded job, this executable's included, and must accept it first: the
+/// plist on disk does not prove which data folder the loaded job serves, so a job whose
+/// folder is not proven to be the takeover's is refused and stays loaded.
 #[cfg(target_os = "macos")]
 pub(crate) fn unload_foreign_launch_agent(
     own_exe: &str,
+    verify: &dyn Fn(&str) -> Result<(), String>,
     timeout: Duration,
 ) -> Result<bool, String> {
     let deadline = Instant::now() + timeout;
-    let LoadedLaunchAgent::Foreign(_) = loaded_launch_agent(own_exe, timeout)? else {
+    if !loaded_job_fence_needs_bootout(launchctl_print_helper(timeout), own_exe, verify)? {
         return Ok(false);
-    };
+    }
     let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
     let mut cmd = Command::new("launchctl");
     cmd.args(["bootout", &target]);
@@ -874,10 +1016,7 @@ fn skip_xml_trivia(mut s: &str) -> Result<&str, String> {
     loop {
         s = s.trim_start();
         if let Some(rest) = s.strip_prefix("<!--") {
-            let end = rest
-                .find("-->")
-                .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
-            s = &rest[end + 3..];
+            s = &rest[xml_comment_len(rest)?..];
         } else if let Some(rest) = s.strip_prefix("<?") {
             let end = rest
                 .find("?>")
@@ -891,6 +1030,22 @@ fn skip_xml_trivia(mut s: &str) -> Result<&str, String> {
             return Ok(s);
         }
     }
+}
+
+/// Length of an XML comment's body and its closing `-->`, given the text right after
+/// `<!--`. XML 1.0 (§2.5) forbids `--` inside a comment and a comment ending in `--->`,
+/// so either is malformed, as an XML or plist parser reads it.
+fn xml_comment_len(after_open: &str) -> Result<usize, String> {
+    let end = after_open
+        .find("--")
+        .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
+    if !after_open[end..].starts_with("-->") {
+        return Err("'--' inside an XML comment in plist".to_owned());
+    }
+    if after_open[..end].ends_with('-') {
+        return Err("XML comment ending in '--->' in plist".to_owned());
+    }
+    Ok(end + 3)
 }
 
 /// Find the byte offset of the closing `>` of an XML tag, respecting quoted attributes
@@ -939,10 +1094,7 @@ fn parse_xml_element(input: &str) -> Result<(&str, &str, &str), String> {
     while pos < s.len() {
         let rem = &s[pos..];
         if let Some(after_comment) = rem.strip_prefix("<!--") {
-            let end = after_comment
-                .find("-->")
-                .ok_or_else(|| "unterminated XML comment in plist".to_owned())?;
-            pos += 4 + end + 3;
+            pos += 4 + xml_comment_len(after_comment)?;
         } else if let Some(after_cdata) = rem.strip_prefix("<![CDATA[") {
             let end = after_cdata
                 .find("]]>")
@@ -976,10 +1128,23 @@ fn parse_xml_element(input: &str) -> Result<(&str, &str, &str), String> {
     Err(format!("unclosed <{tag_name}> element in plist"))
 }
 
+/// How deep plist arrays and dictionaries may nest. The deepest plist a LaunchAgent
+/// needs is a few levels; the bound keeps validation linear and the recursion short.
+const MAX_PLIST_DEPTH: usize = 32;
+
 /// Validate one complete plist value element (as returned by [`parse_xml_element`]):
 /// a known plist element with no attributes, text-only content for scalars, and a
 /// strictly alternating `<key>`/value sequence for every nested `<dict>`.
 fn validate_plist_value(elem: &str) -> Result<(), String> {
+    validate_plist_value_at(elem, 0)
+}
+
+fn validate_plist_value_at(elem: &str, depth: usize) -> Result<(), String> {
+    if depth > MAX_PLIST_DEPTH {
+        return Err(format!(
+            "plist values nest deeper than {MAX_PLIST_DEPTH} levels"
+        ));
+    }
     let close_idx = find_tag_close(elem).ok_or_else(|| "unterminated XML tag".to_owned())?;
     let open_tag = &elem[1..close_idx];
     let self_closing = open_tag.trim_end().ends_with('/');
@@ -1010,7 +1175,7 @@ fn validate_plist_value(elem: &str) -> Result<(), String> {
             let mut rest = skip_xml_trivia(inner)?;
             while !rest.is_empty() {
                 let (_, value, after) = parse_xml_element(rest)?;
-                validate_plist_value(value)?;
+                validate_plist_value_at(value, depth + 1)?;
                 rest = skip_xml_trivia(after)?;
             }
         }
@@ -1030,7 +1195,7 @@ fn validate_plist_value(elem: &str) -> Result<(), String> {
                     return Err("plist <key> without a value".to_owned());
                 }
                 let (_, value, after_value) = parse_xml_element(after_key)?;
-                validate_plist_value(value)?;
+                validate_plist_value_at(value, depth + 1)?;
                 rest = skip_xml_trivia(after_value)?;
             }
         }
@@ -1041,11 +1206,13 @@ fn validate_plist_value(elem: &str) -> Result<(), String> {
 
 /// Extract the top-level `<key>EnvironmentVariables</key>` + `<dict>...</dict>` block
 /// from an XML plist by parsing the top-level `<plist><dict>` key-value pairs.
-fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
+/// Every `(key, value tag, value element)` of the plist's top-level `<dict>`, after the
+/// whole document is validated: only trivia may follow the root and its dictionary, every
+/// nested value must be a well-formed plist value, and every key must decode.
+fn plist_top_level_entries(plist: &str) -> Result<Vec<(String, &str, &str)>, String> {
     if !plist.chars().all(is_valid_xml10_char) {
         return Err("plist contains characters forbidden by XML 1.0".to_owned());
     }
-    const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
     let s = skip_xml_trivia(plist)?;
     let (root_tag, root_elem, after_root) = parse_xml_element(s)?;
     if root_tag != "plist" {
@@ -1063,9 +1230,8 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
             "expected top-level <dict> in plist, found <{dict_tag}>"
         ));
     }
-    // Parse the whole document before any of it is reused: only trivia may follow the
-    // root and its dictionary, and every nested value must be a well-formed plist value,
-    // so a malformed block can never be copied into the rewritten LaunchAgent.
+    // Parse the whole document before any of it is used: a malformed block can never be
+    // copied into the rewritten LaunchAgent or read as an argument.
     if !skip_xml_trivia(after_root)?.is_empty() || !skip_xml_trivia(after_dict)?.is_empty() {
         return Err("unexpected content after the plist root <dict>".to_owned());
     }
@@ -1073,17 +1239,17 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
     let dict_open_end =
         find_tag_close(dict_elem).ok_or_else(|| "malformed <dict> opening tag".to_owned())?;
     if dict_elem[1..dict_open_end].trim_end().ends_with('/') {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let mut cursor = dict_elem[dict_open_end + 1..]
         .strip_suffix("</dict>")
         .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
 
-    let mut found = None;
+    let mut entries = Vec::new();
     loop {
         cursor = skip_xml_trivia(cursor)?;
         if cursor.is_empty() {
-            break;
+            return Ok(entries);
         }
         let (key_tag, key_elem, after_key) = parse_xml_element(cursor)?;
         if key_tag != "key" {
@@ -1092,29 +1258,149 @@ fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
             ));
         }
         let (val_tag, val_elem, after_val) = parse_xml_element(after_key)?;
+        // A key we cannot decode might be one we read; refusing is safer than guessing.
         let key_text = key_elem
             .strip_prefix("<key>")
             .and_then(|k| k.strip_suffix("</key>"))
-            .and_then(decode_xml_text);
-        // A key we cannot decode might be EnvironmentVariables; refusing is safer
-        // than rewriting the plist without the user's environment.
-        if key_text.is_none() {
-            return Err("unsupported markup in a top-level plist <key>".to_owned());
-        }
-        if key_text.as_deref() == Some("EnvironmentVariables") {
-            if val_tag != "dict" {
-                return Err(format!(
-                    "expected <dict> for EnvironmentVariables, found <{val_tag}>"
-                ));
-            }
-            if found.is_some() {
-                return Err("plist has more than one EnvironmentVariables key".to_owned());
-            }
-            found = Some(format!("\t{KEY_TAG}\n\t{val_elem}\n"));
-        }
+            .and_then(decode_xml_text)
+            .ok_or_else(|| "unsupported markup in a top-level plist <key>".to_owned())?;
+        entries.push((key_text, val_tag, val_elem));
         cursor = after_val;
     }
+}
+
+/// The one top-level value of `key`, or `None` when absent; `Err` when it appears twice.
+fn plist_top_level_value<'p>(
+    plist: &'p str,
+    key: &str,
+) -> Result<Option<(&'p str, &'p str)>, String> {
+    let mut found = None;
+    for (name, tag, elem) in plist_top_level_entries(plist)? {
+        if name == key {
+            if found.is_some() {
+                return Err(format!("plist has more than one {key} key"));
+            }
+            found = Some((tag, elem));
+        }
+    }
     Ok(found)
+}
+
+fn try_extract_plist_env_block(plist: &str) -> Result<Option<String>, String> {
+    const KEY_TAG: &str = "<key>EnvironmentVariables</key>";
+    match plist_top_level_value(plist, "EnvironmentVariables")? {
+        None => Ok(None),
+        Some(("dict", elem)) => Ok(Some(format!("\t{KEY_TAG}\n\t{elem}\n"))),
+        Some((tag, _)) => Err(format!(
+            "expected <dict> for EnvironmentVariables, found <{tag}>"
+        )),
+    }
+}
+
+/// The LaunchAgent's `ProgramArguments`, read through the validated plist parser and
+/// decoded the way launchd reads them: named entities, numeric character references and
+/// CDATA, with literal whitespace kept. `Ok(None)` when the key is absent. Fails on a
+/// malformed plist, a duplicate key, a value that is not an `<array>` of `<string>`s, or
+/// a string with markup this reader does not decode.
+pub fn try_extract_plist_program_args(plist: &str) -> Result<Option<Vec<String>>, String> {
+    let Some((tag, elem)) = plist_top_level_value(plist, "ProgramArguments")? else {
+        return Ok(None);
+    };
+    if tag != "array" {
+        return Err(format!(
+            "expected <array> for ProgramArguments, found <{tag}>"
+        ));
+    }
+    let open_end =
+        find_tag_close(elem).ok_or_else(|| "malformed <array> opening tag".to_owned())?;
+    if elem[1..open_end].trim_end().ends_with('/') {
+        return Ok(Some(Vec::new()));
+    }
+    let mut cursor = elem[open_end + 1..]
+        .strip_suffix("</array>")
+        .ok_or_else(|| "malformed </array> closing tag".to_owned())?;
+    let mut args = Vec::new();
+    loop {
+        cursor = skip_xml_trivia(cursor)?;
+        if cursor.is_empty() {
+            return Ok(Some(args));
+        }
+        let (val_tag, val_elem, after) = parse_xml_element(cursor)?;
+        if val_tag != "string" {
+            return Err(format!("ProgramArguments holds a <{val_tag}>"));
+        }
+        let close = find_tag_close(val_elem).ok_or_else(|| "malformed <string>".to_owned())?;
+        let value = if val_elem[1..close].trim_end().ends_with('/') {
+            String::new()
+        } else {
+            val_elem[close + 1..]
+                .strip_suffix("</string>")
+                .and_then(decode_xml_text)
+                .ok_or_else(|| "unsupported markup in a ProgramArguments <string>".to_owned())?
+        };
+        args.push(value);
+        cursor = after;
+    }
+}
+
+/// The folder-locating variables ([`crate::process_probe::FOLDER_ENV_KEYS`]) that the
+/// LaunchAgent sets in `EnvironmentVariables`, read through the validated plist parser
+/// and kept verbatim (an empty value is kept: Go treats it as unset). Fails on any form
+/// it does not read exactly: a malformed plist, a duplicate key, a value that is not a
+/// `<string>`, or markup it does not decode.
+pub fn try_extract_plist_folder_env(
+    plist: &str,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some((tag, dict_elem)) = plist_top_level_value(plist, "EnvironmentVariables")? else {
+        return Ok(out);
+    };
+    if tag != "dict" {
+        return Err(format!(
+            "expected <dict> for EnvironmentVariables, found <{tag}>"
+        ));
+    }
+    let open_end =
+        find_tag_close(dict_elem).ok_or_else(|| "malformed <dict> opening tag".to_owned())?;
+    if dict_elem[1..open_end].trim_end().ends_with('/') {
+        return Ok(out);
+    }
+    let mut cursor = dict_elem[open_end + 1..]
+        .strip_suffix("</dict>")
+        .ok_or_else(|| "malformed </dict> closing tag".to_owned())?;
+    loop {
+        cursor = skip_xml_trivia(cursor)?;
+        if cursor.is_empty() {
+            return Ok(out);
+        }
+        let (_, key_elem, after_key) = parse_xml_element(cursor)?;
+        let name = key_elem
+            .strip_prefix("<key>")
+            .and_then(|k| k.strip_suffix("</key>"))
+            .and_then(decode_xml_text)
+            .ok_or_else(|| "unsupported markup in an EnvironmentVariables <key>".to_owned())?;
+        let (val_tag, val_elem, after_val) = parse_xml_element(after_key)?;
+        cursor = after_val;
+        if !crate::process_probe::FOLDER_ENV_KEYS.contains(&name.as_str()) {
+            continue;
+        }
+        if out.contains_key(&name) {
+            return Err(format!("the LaunchAgent sets {name} more than once"));
+        }
+        if val_tag != "string" {
+            return Err(format!("the LaunchAgent sets {name} to a <{val_tag}>"));
+        }
+        let close = find_tag_close(val_elem).ok_or_else(|| "malformed <string>".to_owned())?;
+        let value = if val_elem[1..close].trim_end().ends_with('/') {
+            String::new()
+        } else {
+            val_elem[close + 1..]
+                .strip_suffix("</string>")
+                .and_then(decode_xml_text)
+                .ok_or_else(|| format!("unsupported markup in the LaunchAgent's {name}"))?
+        };
+        out.insert(name, value);
+    }
 }
 
 /// Read `key` from the LaunchAgent's `EnvironmentVariables`, through the validated
@@ -1271,17 +1557,33 @@ pub fn utf16le_with_bom(s: &str) -> Vec<u8> {
 /// Live OS helper manager.
 pub struct OsHelperManager {
     pub log_dir: PathBuf,
+    pub app_dir: PathBuf,
 }
 
 impl OsHelperManager {
     pub fn new(app_dir: &Path) -> Self {
         Self {
             log_dir: app_dir.join("logs"),
+            app_dir: app_dir.to_path_buf(),
         }
     }
 }
 
 impl HelperManager for OsHelperManager {
+    fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+        try_lock_registration_at(&registration_lock_path()?)
+    }
+
+    fn registration_binding(&self, app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
+        let registrar = crate::takeover::OsHelperRegistrar::new(&self.app_dir);
+        crate::takeover::registration_binding_for(
+            &registrar,
+            crate::paths::TargetOs::current(),
+            app_dir,
+        )
+        .map(Some)
+    }
+
     fn status(&self) -> Result<HelperStatus, String> {
         self.status_with_timeout(DEFAULT_STOP_TIMEOUT)
     }
