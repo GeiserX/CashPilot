@@ -7324,12 +7324,14 @@ fn r15_uninstall_refuses_a_folder_that_appeared_unlocked() {
         ..UninstallOptions::default()
     };
     let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
-    assert_eq!(report.exit_code, 1, "{report:?}");
+    // r15c: another installation at the path stops cleanup for good (exit 3).
+    assert_eq!(report.exit_code, 3, "{report:?}");
     assert!(
         report
             .failures
             .iter()
-            .any(|f| f.contains("skipped native earner cleanup") && f.contains("appeared")),
+            .any(|f| f.contains("skipped native earner cleanup")
+                && f.contains("another installation now occupies")),
         "{report:?}"
     );
     assert!(app.join("config.json").exists());
@@ -8944,6 +8946,8 @@ struct R15bHooks {
     on_disarm: Option<Box<dyn Fn()>>,
     /// Runs on the n-th `secure_vm_dir` call (counted from 1).
     on_vm_dir: Option<(usize, Box<dyn Fn()>)>,
+    /// Runs inside `before_native_removal`.
+    before_native: Option<Box<dyn Fn()>>,
     vm_dir_calls: Mutex<usize>,
 }
 
@@ -8954,12 +8958,18 @@ impl R15bHooks {
             before_rename: None,
             on_disarm: None,
             on_vm_dir: None,
+            before_native: None,
             vm_dir_calls: Mutex::new(0),
         }
     }
 }
 
 impl UninstallHooks for R15bHooks {
+    fn before_native_removal(&self) {
+        if let Some(f) = &self.before_native {
+            f();
+        }
+    }
     fn disarm_run_once(&self) -> Result<(), String> {
         if let Some(f) = &self.on_disarm {
             f();
@@ -9059,7 +9069,7 @@ fn r15b_rename_of_a_replaced_folder_is_undone_and_nothing_is_deleted() {
         ..UninstallOptions::default()
     };
     let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
-    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert_eq!(report.exit_code, 3, "{report:?}");
     r15b_assert_new_installation_intact(&app);
     let left: Vec<_> = fs::read_dir(tmp.path())
         .unwrap()
@@ -9090,7 +9100,7 @@ fn r15b_shared_keychain_erase_refuses_a_replaced_folder() {
         ..UninstallOptions::default()
     };
     let report = run_uninstall(&app, &opts, &NoopHelper, &kc, &hooks);
-    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert_eq!(report.exit_code, 3, "{report:?}");
     assert!(*hooks.vm_dir_calls.lock().unwrap() >= 2);
     r15b_assert_new_installation_intact(&app);
     assert!(
@@ -9126,6 +9136,106 @@ fn r15b_native_cleanup_refuses_an_installation_it_did_not_lock() {
         ..UninstallOptions::default()
     };
     let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
-    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert_eq!(report.exit_code, 3, "{report:?}");
     r15b_assert_new_installation_intact(&app);
+}
+
+/// r15c re-check F1 (I10): the data folder is absent when cleanup starts, so cleanup
+/// holds no lock on it. A new installation appears, takes its own `.takeover.lock` and
+/// writes `native/state.json` just before native cleanup would run. Cleanup that
+/// holds no installation lock never removes native earners, so the file survives.
+#[test]
+fn r15c_unlocked_cleanup_never_removes_a_late_installations_native_state() {
+    // Puts a new installation at `app` that holds its own `.takeover.lock`.
+    fn appear(app: &Path, held: &Mutex<Option<fs::File>>) {
+        fs::create_dir_all(app.join("native")).unwrap();
+        let lock = fs::File::create(app.join(".takeover.lock")).unwrap();
+        lock.lock().unwrap();
+        *held.lock().unwrap() = Some(lock);
+        fs::write(app.join("config.json"), b"{\"new\":true}").unwrap();
+        fs::write(app.join("native").join("state.json"), br#"{"entries":{}}"#).unwrap();
+    }
+    let opts = UninstallOptions {
+        remove_earners: true,
+        ..UninstallOptions::default()
+    };
+    for just_before_removal in [true, false] {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        let mut hooks = R15bHooks::new(tmp.path().join("home"));
+        let held: std::sync::Arc<Mutex<Option<fs::File>>> = std::sync::Arc::default();
+        let fired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (target, keep, seen) = (app.clone(), held.clone(), fired.clone());
+        let hook: Box<dyn Fn()> = Box::new(move || {
+            seen.store(true, std::sync::atomic::Ordering::SeqCst);
+            appear(&target, &keep);
+        });
+        if just_before_removal {
+            hooks.before_native = Some(hook);
+        } else {
+            hooks.on_disarm = Some(hook);
+        }
+        let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+        assert!(
+            report.lines.iter().all(|l| !l.contains("native earner(s)")),
+            "{report:?}"
+        );
+        if fired.load(std::sync::atomic::Ordering::SeqCst) {
+            // The installation appeared while cleanup ran: its native state stays.
+            r15b_assert_new_installation_intact(&app);
+            assert_eq!(report.exit_code, 3, "{report:?}");
+        } else {
+            // Native removal is never reached without the installation lock, so
+            // nothing could appear "just before" it.
+            assert!(just_before_removal);
+            assert_eq!(report.exit_code, 0, "{report:?}");
+            assert!(!app.exists());
+        }
+        drop(held);
+    }
+}
+
+/// r15c re-check F2 (I11): a cleanup that finds a new installation in place of the
+/// folder it cleared moves it back and stops for good: a distinct exit code (3), a
+/// message that never tells the caller to run it again, and a second run that refuses
+/// too while that installation is there. Once it is gone, cleanup works again.
+#[test]
+fn r15c_a_replaced_folder_stops_cleanup_without_a_retry() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    let mut hooks = R15bHooks::new(tmp.path().join("home"));
+    let target = app.clone();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    hooks.before_rename = Some(Box::new(move |from, _| {
+        if from == target && !done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            r15b_replace_installation(&target);
+            fs::write(target.join(".takeover.lock"), b"").unwrap();
+        }
+    }));
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+    assert_eq!(report.exit_code, 3, "{report:?}");
+    r15b_assert_new_installation_intact(&app);
+    let text = report.failures.join("\n");
+    assert!(text.contains("will not retry"), "{text}");
+    assert!(
+        !text.to_lowercase().contains("run the cleanup again"),
+        "{text}"
+    );
+
+    // Following the old advice: a second run must not erase the new installation.
+    let plain = R15bHooks::new(tmp.path().join("home"));
+    let again = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &plain);
+    assert_eq!(again.exit_code, 3, "{again:?}");
+    r15b_assert_new_installation_intact(&app);
+
+    // The installation is gone (its owner removed it): cleanup works again.
+    fs::remove_dir_all(&app).unwrap();
+    let later = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &plain);
+    assert_eq!(later.exit_code, 0, "{later:?}");
 }
