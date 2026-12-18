@@ -1930,6 +1930,7 @@ dependencies = [
  "cashpilot-i18n",
  "cashpilot-income-api",
  "cashpilot-income-export",
+ "cashpilot-socket-policy",
  "cashpilot-store-server",
  "cashpilot-web",
  "ipnet",
@@ -2048,6 +2049,7 @@ name = "cashpilot-socket-proxy"
 version = "0.1.0"
 dependencies = [
  "cashpilot-socket-policy",
+ "rustix",
  "tempfile",
 ]
 
@@ -2203,6 +2205,7 @@ dependencies = [
  "cashpilot-catalog",
  "cashpilot-collectors",
  "cashpilot-health",
+ "cashpilot-socket-policy",
  "http-body-util",
  "regex",
  "serde",

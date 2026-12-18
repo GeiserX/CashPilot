@@ -10,6 +10,9 @@ use std::{
 };
 
 fn main() -> ExitCode {
+    if let Some(code) = cashpilot_socket_policy::fix_owner::maybe_run_cli() {
+        return ExitCode::from(code);
+    }
     if let Some(code) = policy_command() {
         return code;
     }

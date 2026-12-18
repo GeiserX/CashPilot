@@ -478,48 +478,89 @@ def test_entrypoint_sets_a_private_umask_before_any_exec():
     text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
     assert "umask 077" in text
     assert text.index("umask 077") < text.index("exec ")
-    assert 'chmod 700 "$target"' in text
+    assert 'fix_data_dir "$1"' not in text or "0700" in text
+    assert "os.fchmod(root_fd, chmod_root)" in text
+    assert (
+        "fix_data_dir() {" in text and "0700" in text[text.index("fix_data_dir() {") : text.index("fix_fleet_dir() {")]
+    )
 
 
 def _restore_block() -> str:
-    """The entrypoint's restore lines, from the mount list to the find."""
+    """The entrypoint's descriptor-relative ownership repair helper."""
     text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
-    start = text.index("CP_DATA_MOUNTS=")
-    end = text.index("unset CP_DATA_MOUNTS")
-    assert text.count('find -P "$target" ') == 1
+    start = text.index("_run_fd_repair() {")
+    end = text.index("PYEOF\n}") + len("PYEOF\n}")
     return text[start:end]
 
 
 def test_entrypoint_gives_restored_files_back_before_dropping_root():
     """Home Assistant restores an add-on's /data as root and never chowns it: the
-    entrypoint hands root-owned folders and files back before su-exec."""
+    entrypoint hands root-owned folders and files back via a descriptor-relative
+    walker before su-exec."""
     text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
     block = _restore_block()
-    assert "-xdev" in block and "-user 0" in block and "-links 1" in block and "! -type l" in block
-    assert "-L" not in block.split() and "-follow" not in block
-    assert "chown -h" in block and "chown -R" not in block
-    assert text.index(block) < text.index("fix_data_dir /data") < text.index("exec su-exec")
+    assert "O_NOFOLLOW" in block
+    assert "st.st_dev != root_dev" in block
+    assert "st.st_nlink == 1" in block
+    assert "os.fchown(" in block
+    assert "chown -R" not in block
+    assert text.index("fix_data_dir /data") < text.index("exec su-exec")
 
 
 def _run_restore(tmp_path, data, mountinfo=""):
-    """Run the real lines on a stand-in /data, owned by the test's user in place of
-    root, with chown recorded; returns what was handed back, relative to data."""
+    """Run the real descriptor-relative repair helper on a stand-in /data,
+    owned by the test's user in place of root, with fchown recorded; returns
+    what was handed back, relative to data."""
     import os
     import subprocess
+    import sys
 
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
     record = tmp_path / "chowned"
     record.write_text("")
-    (bin_dir / "chown").write_text(
-        f'#!/bin/sh\nwhile [ "${{1#-}}" != "$1" ]; do shift; done\nshift\nfor p in "$@"; do echo "$p" >> "{record}"; done\n'
-    )
-    (bin_dir / "chown").chmod(0o755)
     info = tmp_path / "mountinfo"
     info.write_text(mountinfo)
-    block = _restore_block().replace("/proc/self/mountinfo", str(info)).replace("-user 0", f"-user {os.getuid()}")
-    subprocess.run(["sh", "-c", block], env={"PATH": f"{bin_dir}:/usr/bin:/bin", "target": str(data)}, check=True)
-    return {os.path.relpath(p, data) for p in record.read_text().splitlines()}
+    py_wrapper = tmp_path / "py_wrap.sh"
+    py_wrapper.write_text(
+        f"""#!/bin/sh
+exec "{sys.executable}" -c '
+import os, sys
+record = "{record}"
+def rec_chown(fd, uid, gid):
+    st = os.fstat(fd)
+    with open(record, "a") as fh:
+        fh.write(f"{{st.st_ino}}\\n")
+os.fchown = rec_chown
+os.fchmod = lambda fd, mode: None
+args = [a for a in sys.argv[1:] if a != "-I"]
+assert args[0] == "-"
+sys.argv = args
+code = sys.stdin.read()
+exec(compile(code, "<entrypoint>", "exec"), {{"__name__": "__main__"}})
+' "$@"
+"""
+    )
+    py_wrapper.chmod(0o755)
+    script = _restore_block() + f'\n_run_fd_repair "{data}" 1 0700\n'
+    subprocess.run(
+        ["sh", "-eu", "-c", script],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "CP_PYTHON_BIN": str(py_wrapper),
+            "CP_MOUNTINFO_PATH": str(info),
+            "CP_REPAIR_FROM_UID": str(os.getuid()),
+        },
+        check=True,
+    )
+    chowned_inos = {int(line) for line in record.read_text().splitlines() if line.strip()}
+    matched: set[str] = set()
+    if os.lstat(data).st_ino in chowned_inos:
+        matched.add(".")
+    for root, dirs, files in os.walk(data, followlinks=False):
+        for name in (*dirs, *files):
+            full = os.path.join(root, name)
+            if os.lstat(full).st_ino in chowned_inos:
+                matched.add(os.path.relpath(full, data))
+    return matched
 
 
 def test_the_restore_line_skips_links(tmp_path):
