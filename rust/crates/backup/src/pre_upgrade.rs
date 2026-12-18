@@ -2884,8 +2884,15 @@ fn resolve_symlink_hop_targets(
                 .unwrap_or_else(|| Path::new("."))
                 .join(target)
         };
-        current = normalize_with_existing_ancestor(&next, canonical_root, missing_parent_dirs)?;
-        hops.push(current.clone());
+        current = normalize_with_existing_ancestor(
+            &next,
+            canonical_root,
+            missing_parent_dirs,
+            &mut hops,
+        )?;
+        if hops.last() != Some(&current) {
+            hops.push(current.clone());
+        }
         match fs::symlink_metadata(&current) {
             Ok(meta) if is_symlink_or_reparse(&meta) => continue,
             Ok(_) => return Ok(hops),
@@ -2900,6 +2907,7 @@ fn normalize_with_existing_ancestor(
     path: &Path,
     canonical_root: &Path,
     missing_parent_dirs: &BTreeSet<String>,
+    hops: &mut Vec<PathBuf>,
 ) -> Result<PathBuf, String> {
     use std::path::Component;
 
@@ -2938,7 +2946,15 @@ fn normalize_with_existing_ancestor(
                     normalized.push(comp.as_os_str());
                 }
             }
-            Component::Normal(c) => normalized.push(c),
+            Component::Normal(c) => {
+                normalized.push(c);
+                if fs::symlink_metadata(&normalized).is_ok_and(|m| is_symlink_or_reparse(&m)) {
+                    let link_hop = resolve_existing_ancestor(&normalized)?;
+                    if hops.last() != Some(&link_hop) {
+                        hops.push(link_hop);
+                    }
+                }
+            }
         }
     }
     resolve_existing_ancestor(&normalized)
@@ -2948,15 +2964,21 @@ fn resolve_existing_ancestor(normalized: &Path) -> Result<PathBuf, String> {
     let mut probe = normalized.to_path_buf();
     let mut tail = Vec::new();
     loop {
-        if let Ok(canon) = fs::canonicalize(&probe) {
+        let probe_is_symlink =
+            fs::symlink_metadata(&probe).is_ok_and(|m| is_symlink_or_reparse(&m));
+        // Preserve a final symlink's own pathname by resolving only its parent components;
+        // `resolve_symlink_hop_targets` follows the symlink on the next hop so every intermediate
+        // link pathname is checked against restored, missing-parent, and cleanup paths.
+        if !(tail.is_empty() && probe_is_symlink)
+            && let Ok(canon) = fs::canonicalize(&probe)
+        {
             let mut result = canon;
             for part in tail.into_iter().rev() {
                 result.push(part);
             }
             return Ok(result);
         }
-        if !tail.is_empty() && fs::symlink_metadata(&probe).is_ok_and(|m| is_symlink_or_reparse(&m))
-        {
+        if !tail.is_empty() && probe_is_symlink {
             return Err("dangling symlink in path".to_owned());
         }
         let Some(name) = probe.file_name().map(std::ffi::OsStr::to_os_string) else {
@@ -7228,5 +7250,57 @@ mod tests {
             assert_eq!(fs::read(&record_path).unwrap(), b"live-record-data");
             assert!(!root.join(".worker_key").exists());
         }
+    }
+
+    /// Round 14 (Finding 2): symlink chain resolution must preserve each intermediate symlink's
+    /// own pathname (e.g. `.routed -> .node-accounts.db-wal -> external-record`) so cleanup
+    /// checks refuse before unlinking `.node-accounts.db-wal`. A chain whose hops are all
+    /// outside restored, missing-parent, and cleanup paths remains allowed.
+    #[cfg(unix)]
+    #[test]
+    fn r14_kept_symlink_chain_retains_intermediate_hop_pathname() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("worker");
+        fs::create_dir_all(&root).unwrap();
+        {
+            let conn = Connection::open(root.join(".node-accounts.db")).unwrap();
+            conn.execute_batch("PRAGMA user_version = 10; CREATE TABLE items (v TEXT);")
+                .unwrap();
+        }
+        fs::write(root.join(".routed"), b"v3-routed").unwrap();
+        let worker_spec = BackupSpec::worker(&root, PRE_4_0_BACKUP_NAME);
+        {
+            let lock = MigrateLock::try_acquire(&root).unwrap();
+            create_pre_upgrade_backup(&worker_spec, &lock).unwrap();
+        }
+
+        fs::write(root.join("external-record"), b"external-state").unwrap();
+        std::os::unix::fs::symlink("external-record", root.join(".node-accounts.db-wal")).unwrap();
+        fs::remove_file(root.join(".routed")).unwrap();
+        std::os::unix::fs::symlink(".node-accounts.db-wal", root.join(".routed")).unwrap();
+
+        let err = restore_worker_backup(&root, PRE_4_0_BACKUP_NAME).expect_err(
+            "kept .routed symlink chained through .node-accounts.db-wal must be refused",
+        );
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".routed") && m.contains(".node-accounts.db-wal")),
+            "expected CorruptBackup naming .routed and .node-accounts.db-wal, got {err:?}"
+        );
+        assert_eq!(
+            fs::read_link(root.join(".node-accounts.db-wal")).unwrap(),
+            PathBuf::from("external-record")
+        );
+        assert_no_restore_marker_or_staging(&root);
+
+        // Control: a chain through an unrelated intermediate symlink (`safe-hop -> external-record`)
+        // must still be allowed.
+        fs::remove_file(root.join(".node-accounts.db-wal")).unwrap();
+        std::os::unix::fs::symlink("external-record", root.join("safe-hop")).unwrap();
+        fs::remove_file(root.join(".routed")).unwrap();
+        std::os::unix::fs::symlink("safe-hop", root.join(".routed")).unwrap();
+
+        restore_worker_backup(&root, PRE_4_0_BACKUP_NAME)
+            .expect("kept .routed chain through unrelated safe-hop must be allowed");
+        assert_eq!(fs::read(root.join(".routed")).unwrap(), b"external-state");
     }
 }
