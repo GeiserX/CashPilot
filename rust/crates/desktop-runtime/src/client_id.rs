@@ -9,7 +9,6 @@
 //!
 //! Falling back to `"desktop"` only if the OS call fails or returns empty.
 
-use crate::crypto::write_private_atomic;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -74,6 +73,33 @@ impl ClientIdentity {
     /// confirmed. On a fresh 3.0 install (`legacy_hostname = None`), `merged = true`.
     /// Idempotent: if `.client_id` already exists, it is returned unchanged.
     pub fn load_or_init(app_dir: &Path, legacy_hostname: Option<&str>) -> Result<Self, String> {
+        Self::load_or_init_with(
+            app_dir,
+            legacy_hostname,
+            crate::crypto::write_private_atomic_report_published,
+            sync_dir,
+        )
+    }
+
+    fn load_or_init_with<W, S>(
+        app_dir: &Path,
+        legacy_hostname: Option<&str>,
+        writer: W,
+        sync: S,
+    ) -> Result<Self, String>
+    where
+        W: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
+        S: Fn(&Path) -> std::io::Result<()>,
+    {
+        // A new identity that this process published but whose folder sync failed is
+        // not acknowledged until a later sync succeeds (CodeRabbit #1434 client_id.rs:80).
+        let path = Self::file_path(app_dir);
+        if owed_dir_sync(&path, None) {
+            let data_dir = app_dir.join("data");
+            sync(&data_dir)
+                .map_err(|e| format!("failed to sync data/ after writing .client_id: {e}"))?;
+            owed_dir_sync(&path, Some(false));
+        }
         // An existing identity is returned without any write, so a read-only lock
         // file or data folder never blocks reading it. Only a missing identity takes
         // the lock, and the locked path reads again before generating one.
@@ -90,12 +116,19 @@ impl ClientIdentity {
             .lock()
             .map_err(|e| format!("failed to lock data/.client_id.lock: {e}"))?;
 
-        let res = Self::load_or_init_locked(app_dir, legacy_hostname);
+        let res = Self::load_or_init_locked(app_dir, legacy_hostname, writer);
         let _ = lock_file.unlock();
         res
     }
 
-    fn load_or_init_locked(app_dir: &Path, legacy_hostname: Option<&str>) -> Result<Self, String> {
+    fn load_or_init_locked<W>(
+        app_dir: &Path,
+        legacy_hostname: Option<&str>,
+        writer: W,
+    ) -> Result<Self, String>
+    where
+        W: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
+    {
         let path = Self::file_path(app_dir);
         match crate::crypto::read_regular_file_nonblocking(&path) {
             Ok(raw) => {
@@ -120,7 +153,14 @@ impl ClientIdentity {
             legacy_hostname: legacy,
             pending_dir_sync: false,
         };
-        identity.save(app_dir)?;
+        let bytes = serde_json::to_vec_pretty(&identity)
+            .map_err(|e| format!("failed to serialize .client_id: {e}"))?;
+        if let Err((published, e)) = writer(&path, &bytes) {
+            if published {
+                owed_dir_sync(&path, Some(true));
+            }
+            return Err(format!("failed to write data/.client_id: {e}"));
+        }
         Ok(identity)
     }
 
@@ -181,13 +221,41 @@ impl ClientIdentity {
             }
         }
     }
+}
 
-    fn save(&self, app_dir: &Path) -> Result<(), String> {
-        let path = Self::file_path(app_dir);
-        let bytes = serde_json::to_vec_pretty(self)
-            .map_err(|e| format!("failed to serialize .client_id: {e}"))?;
-        write_private_atomic(&path, &bytes)
-            .map_err(|e| format!("failed to write data/.client_id: {e}"))
+/// Whether a `.client_id` this process published at `path` still owes its folder
+/// sync. `set` records (`Some(true)`) or clears (`Some(false)`) the debt; `None` only
+/// reads it. Kept in memory, like `pending_dir_sync`: the debt concerns this process's
+/// own write.
+fn owed_dir_sync(path: &Path, set: Option<bool>) -> bool {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, OnceLock};
+    static OWED: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
+    let mut owed = OWED
+        .get_or_init(|| Mutex::new(BTreeSet::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    match set {
+        Some(true) => {
+            owed.insert(path.to_path_buf());
+        }
+        Some(false) => {
+            owed.remove(path);
+        }
+        None => {}
+    }
+    owed.contains(path)
+}
+
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        fs::File::open(dir)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
     }
 }
 
@@ -281,6 +349,48 @@ mod tests {
         );
         assert_eq!(id.heartbeat_identity().client_id, id.id);
         assert!(id.heartbeat_identity().new_client_id.is_none());
+    }
+
+    /// CodeRabbit #1434 client_id.rs:80: a new identity whose rename succeeded but whose
+    /// folder sync failed is not returned by a retry until a sync succeeds; the UUID is
+    /// kept, and once synced later calls read it without syncing.
+    #[test]
+    fn r15_load_or_init_retries_the_owed_folder_sync() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let failing = |path: &Path, bytes: &[u8]| {
+            crate::crypto::write_private_atomic_report_published(path, bytes)?;
+            Err((true, std::io::Error::other("parent dir fsync failed")))
+        };
+        let syncs = std::cell::Cell::new(0usize);
+        let sync_fails = |_: &Path| {
+            syncs.set(syncs.get() + 1);
+            Err(std::io::Error::other("still failing"))
+        };
+        let err =
+            ClientIdentity::load_or_init_with(tmp.path(), None, failing, sync_fails).unwrap_err();
+        assert!(err.contains("parent dir fsync failed"), "{err}");
+        let published = ClientIdentity::validate_existing(tmp.path())
+            .unwrap()
+            .unwrap();
+
+        let unused = |_: &Path, _: &[u8]| -> Result<(), (bool, std::io::Error)> {
+            panic!("an identity on disk is never written again")
+        };
+        let err =
+            ClientIdentity::load_or_init_with(tmp.path(), None, unused, sync_fails).unwrap_err();
+        assert!(err.contains("still failing"), "{err}");
+        assert_eq!(syncs.get(), 1);
+
+        let sync_ok = |_: &Path| {
+            syncs.set(syncs.get() + 1);
+            Ok(())
+        };
+        let id = ClientIdentity::load_or_init_with(tmp.path(), None, unused, sync_ok).unwrap();
+        assert_eq!(id.id, published.id, "the published UUID is kept");
+        assert_eq!(syncs.get(), 2);
+        let id = ClientIdentity::load_or_init_with(tmp.path(), None, unused, sync_ok).unwrap();
+        assert_eq!(id.id, published.id);
+        assert_eq!(syncs.get(), 2, "nothing is owed after a successful sync");
     }
 
     /// client_id.rs:170: after a rename whose folder sync failed, a retry of

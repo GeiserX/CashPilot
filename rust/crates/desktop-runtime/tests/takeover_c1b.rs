@@ -3689,7 +3689,12 @@ fn x13_classify_process_argv_and_live_probe_role() {
 
         // L4: Build a tiny native helper binary in a TempDir so argv[1] is literally
         // `--daemon` (matching Go's flag parser in M1) and there is no `/bin/sh -c` exec race.
-        let tmp = TempDir::new().unwrap();
+        // A space in the folder keeps the probe below honest: it matches the whole
+        // command line, never the first space-separated word.
+        let tmp = tempfile::Builder::new()
+            .prefix("x13 helper ")
+            .tempdir()
+            .unwrap();
         let src = tmp.path().join("sleeper.c");
         let bin = tmp.path().join("CashPilotClub");
         fs::write(
@@ -3715,18 +3720,21 @@ fn x13_classify_process_argv_and_live_probe_role() {
         }
         // A child is probed only once its command line is the helper's: right after
         // `spawn` it may not have run `exec` yet and still shows the parent's arguments.
+        let bin_line = bin.to_str().unwrap().to_owned();
         let wait_for_exec = |pid: u32, want_daemon: bool| {
+            let want = if want_daemon {
+                format!("{bin_line} --daemon")
+            } else {
+                bin_line.clone()
+            };
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             loop {
                 let out = Command::new("ps")
-                    .args(["-o", "args=", "-p", &pid.to_string()])
+                    .args(["-ww", "-o", "args=", "-p", &pid.to_string()])
                     .output()
                     .expect("ps must run");
                 let last = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-                let mut words = last.split_whitespace();
-                let exec_done = words.next().is_some_and(|w| w.ends_with("CashPilotClub"));
-                let daemon_seen = words.any(|w| w == "--daemon");
-                if exec_done && daemon_seen == want_daemon {
+                if last == want {
                     return;
                 }
                 assert!(
@@ -8104,4 +8112,74 @@ fn r14_run_locked_confirms_the_generation_after_the_registration_step() {
         "a database changed during the registration step must not return Done: {out:?}"
     );
     assert!(!out.migrated, "{out:?}");
+}
+
+/// Delegates to `inner`; right after `rewrite_in_place` it makes `config.json`
+/// unreadable, so the Done path's final check cannot read it.
+struct UnreadableConfigAfterRewrite<'a> {
+    inner: &'a FakeRegistrar,
+    config: PathBuf,
+}
+
+impl HelperRegistrar for UnreadableConfigAfterRewrite<'_> {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        self.inner.registered_exe()
+    }
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        self.inner.registered_args_match(args)
+    }
+    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
+        self.inner.registered_env_data_dir()
+    }
+    fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+        self.inner.registered_helper_env()
+    }
+    fn rewrite_in_place(
+        &self,
+        exec_path: &str,
+        args: &[String],
+        force_reload: bool,
+    ) -> Result<RewriteResult, String> {
+        let res = self.inner.rewrite_in_place(exec_path, args, force_reload);
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&self.config, fs::Permissions::from_mode(0o000)).unwrap();
+        res
+    }
+}
+
+/// CodeRabbit #1434 takeover.rs:1947: when the Done path rewrote the registration and
+/// the final check then cannot read the folder, the refusal reports the rewrite instead
+/// of "nothing was changed".
+#[cfg(unix)]
+#[test]
+fn r15_done_unverified_reports_a_registration_rewrite() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = MigratedDone::new();
+    let procs = FakeProcessTable::serving(&f.app);
+    let reg = f.registrar();
+    let first = f.run(4000, &procs, &reg, &FakeClock::instant());
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    // Our executable with a registration that differs on disk, so the Done path
+    // rewrites it.
+    *reg.current_content.lock().unwrap() = Some(format!("2x:{} --daemon", f.exe));
+    let config = f.app.join("config.json");
+    let wrapped = UnreadableConfigAfterRewrite {
+        inner: &reg,
+        config: config.clone(),
+    };
+    let out = f.run(4001, &procs, &wrapped, &FakeClock::instant());
+    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "done_unverified", "{out:?}");
+    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
+    assert!(
+        !out.detail.contains("nothing was changed"),
+        "{}",
+        out.detail
+    );
+    assert!(
+        out.detail.contains("registration was updated"),
+        "{}",
+        out.detail
+    );
 }

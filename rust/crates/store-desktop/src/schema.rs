@@ -409,18 +409,44 @@ fn column_list_end(sql: &str) -> Option<usize> {
     None
 }
 
-/// The upper-cased words of SQL text outside string literals and quoted identifiers,
-/// so `DEFAULT 'CHECK'` or a column named `"unique"` is not taken for a constraint.
-/// An unterminated quote keeps the rest of the text as one quoted region, which hides
-/// nothing: the caller has already required the text to sit inside a valid table.
+/// The upper-cased words of SQL text outside string literals, quoted identifiers and
+/// comments, so `DEFAULT 'CHECK'`, a column named `"unique"` or `/* CHECK */` is not
+/// taken for a constraint, and a quote character inside a comment does not hide the
+/// real words after it. SQLite keeps comments in the column text it stores. An
+/// unterminated quote or block comment keeps the rest of the text as one hidden
+/// region, as SQLite reads it: the caller has already required the text to sit inside
+/// a valid table.
 fn sql_keywords(sql: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut quote: Option<char> = None;
-    for ch in sql.chars() {
+    let mut chars = sql.chars().peekable();
+    while let Some(ch) = chars.next() {
         if let Some(q) = quote {
             if ch == q {
                 quote = None;
+            }
+            continue;
+        }
+        if (ch == '-' || ch == '/') && chars.peek() == Some(&if ch == '-' { '-' } else { '*' }) {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+            chars.next();
+            if ch == '-' {
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        break;
+                    }
+                }
+            } else {
+                let mut star = false;
+                for c in chars.by_ref() {
+                    if star && c == '/' {
+                        break;
+                    }
+                    star = c == '*';
+                }
             }
             continue;
         }
@@ -446,6 +472,35 @@ fn sql_keywords(sql: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CodeRabbit #1434 schema.rs:420: SQLite keeps comments in an added column's
+    /// text. A comment naming a constraint word is not a constraint, and a quote inside
+    /// a comment must not hide a real constraint after it.
+    #[test]
+    fn r15_sql_keywords_skip_comments() {
+        assert_eq!(
+            sql_keywords("x INTEGER /* CHECK */ DEFAULT 0"),
+            ["X", "INTEGER", "DEFAULT", "0"]
+        );
+        assert_eq!(
+            sql_keywords("x INTEGER -- UNIQUE\n DEFAULT 0"),
+            ["X", "INTEGER", "DEFAULT", "0"]
+        );
+        assert!(
+            sql_keywords("x INTEGER /* it's */ CHECK (x > 0)").contains(&"CHECK".to_owned()),
+            "a quote inside a comment must not hide the CHECK after it"
+        );
+        assert!(sql_keywords("x INTEGER -- it's\n UNIQUE").contains(&"UNIQUE".to_owned()));
+        assert_eq!(
+            sql_keywords("x TEXT DEFAULT '/* a */'"),
+            ["X", "TEXT", "DEFAULT"]
+        );
+        assert_eq!(sql_keywords("x INTEGER/*CHECK*/"), ["X", "INTEGER"]);
+        assert_eq!(
+            sql_keywords("x INTEGER - 1 / 2"),
+            ["X", "INTEGER", "1", "2"]
+        );
+    }
 
     #[test]
     fn additions_match_the_pinned_go_inventory_in_order() {

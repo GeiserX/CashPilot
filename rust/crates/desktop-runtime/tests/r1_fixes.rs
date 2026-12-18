@@ -7380,6 +7380,48 @@ fn r10_nonregular_process_metadata_files_fail_without_blocking() {
     assert!(err.contains("3x-processes.json"), "{err}");
 }
 
+/// CodeRabbit #1434 takeover.rs:548: the startup recorder never waits without bound for
+/// `3x-processes.lock`. While another process holds it, the recorder returns a timeout
+/// error that `is_record_lock_timeout` recognizes and writes nothing.
+#[test]
+fn r15_startup_recorder_lock_wait_is_bounded() {
+    use cashpilot_desktop_runtime::takeover::{
+        is_record_lock_timeout, record_current_process_at_startup_within,
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    let run_dir = app.join(".takeover.run");
+    fs::create_dir_all(&run_dir).unwrap();
+    let holder = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(run_dir.join("3x-processes.lock"))
+        .unwrap();
+    holder.lock().unwrap();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app_t = app.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(record_current_process_at_startup_within(
+            &app_t,
+            std::time::Duration::from_millis(300),
+        ));
+    });
+    let res = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the startup recorder blocked on a held 3x-processes.lock");
+    let err = res.unwrap_err();
+    assert!(is_record_lock_timeout(&err), "{err}");
+    assert!(!run_dir.join("3x-processes.json").exists());
+
+    holder.unlock().unwrap();
+    record_current_process_at_startup_within(&app, std::time::Duration::from_secs(5)).unwrap();
+    assert!(run_dir.join("3x-processes.json").exists());
+}
+
 /// PRRT_kwDORwZVOM7FWo4j: standalone Linux systemd install holds the per-unit
 /// `<unit>.reload-pending.lock` across write, daemon-reload, and enable --now.
 #[test]

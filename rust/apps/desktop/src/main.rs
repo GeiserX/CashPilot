@@ -244,6 +244,31 @@ fn run_vm_guard_cmd(dir: &str, once: Option<&str>) -> ExitCode {
     ExitCode::from(2)
 }
 
+/// The folder startup records this process in, or `None` to record nothing: the folder
+/// the command will use, only when it exists. An uninstall cleanup records only in a
+/// folder it may act on (`safe_data_dir`, the check that decides whether cleanup locks
+/// it), so a symlinked or unsafe target is never written through.
+fn startup_record_dir<R, E>(
+    parsed: &Result<cli::Command, &'static str>,
+    home: Option<&Path>,
+    resolve: R,
+) -> Option<std::path::PathBuf>
+where
+    R: Fn(Option<&Path>) -> Result<std::path::PathBuf, E>,
+{
+    let cmd = parsed.as_ref().ok()?;
+    let app_dir = resolve(cmd.data_dir()).ok()?;
+    if !app_dir.exists() {
+        return None;
+    }
+    if matches!(cmd, cli::Command::UninstallCleanup { .. })
+        && cashpilot_desktop_runtime::paths::safe_data_dir(&app_dir, home).is_err()
+    {
+        return None;
+    }
+    Some(app_dir)
+}
+
 fn main() -> ExitCode {
     // Parse CLI arguments once so startup process registration and command dispatch
     // always resolve the exact same `--data-dir` / `-data-dir` directory.
@@ -253,11 +278,30 @@ fn main() -> ExitCode {
     // very first step of `main()` for EVERY mode (window, daemon, --check,
     // --uninstall-cleanup, headless/disposable, and single-instance second process)
     // so a concurrent takeover scan can never mistake us for a 2.x helper.
-    let early_data_dir = parsed.as_ref().ok().and_then(cli::Command::data_dir);
-    if let Ok(app_dir) = resolve_app_dir(early_data_dir)
-        && app_dir.exists()
+    //
+    // A rejected command records nothing: it exits 2 below without touching any folder.
+    if let Ok(cmd) = &parsed
+        && let Some(app_dir) = startup_record_dir(
+            &parsed,
+            cashpilot_desktop_runtime::uninstall::user_home_dir().as_deref(),
+            resolve_app_dir,
+        )
+        && let Err(err) = takeover::record_current_process_at_startup(&app_dir)
     {
-        let _ = takeover::record_current_process_at_startup(&app_dir);
+        eprintln!(
+            "CashPilotClub Desktop: could not record this process in {}: {err}",
+            app_dir.display()
+        );
+        // A window or daemon that another process keeps out of the list must not run
+        // unrecorded: a takeover scanning now would take it for a 2.x helper. Other
+        // recorder errors also fail the takeover's own record step, which refuses
+        // visibly. `--check` reads only, and `--uninstall-cleanup` holds the folder's
+        // takeover lock while it acts, so both go on.
+        if takeover::is_record_lock_timeout(&err)
+            && matches!(cmd, cli::Command::Window(_) | cli::Command::Daemon { .. })
+        {
+            return ExitCode::FAILURE;
+        }
     }
 
     // The helper, root jobs and uninstaller also start this executable. Dispatch
@@ -331,6 +375,57 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CodeRabbit #1434 main.rs:256/260: a rejected command has no folder to record in
+    /// (it never reaches `startup_record_dir`), and an uninstall cleanup never records
+    /// through a symlinked folder, while other modes and safe folders still record.
+    #[cfg(unix)]
+    #[test]
+    fn r15_startup_records_only_in_a_folder_the_command_may_use() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let home = tmp.path().join("home");
+
+        // The default folder exists, so only the parse error keeps a rejected command
+        // from recording there.
+        let default = tmp.path().join("default");
+        std::fs::create_dir(&default).unwrap();
+        let resolve = |dir: Option<&Path>| -> Result<std::path::PathBuf, String> {
+            Ok(dir
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| default.clone()))
+        };
+        let record = |args: &[&str]| startup_record_dir(&cli::command(args), Some(&home), resolve);
+
+        let link_s = link.to_str().unwrap();
+        let real_s = real.to_str().unwrap();
+        assert_eq!(
+            record(&["--uninstall-cleanup", "--delete-data", "--data-dir", link_s]),
+            None
+        );
+        assert_eq!(
+            record(&["--uninstall-cleanup", "--delete-data", "--data-dir", real_s]),
+            Some(real.clone())
+        );
+        assert_eq!(
+            record(&["--check", "--data-dir", link_s]),
+            Some(link.clone())
+        );
+        assert_eq!(
+            record(&["--check", "--data-dir", home.to_str().unwrap()]),
+            None,
+            "a missing folder is not created"
+        );
+        assert_eq!(record(&["--check"]), Some(default.clone()));
+        assert_eq!(
+            record(&["--data-dir", real_s, "--check=nope"]),
+            None,
+            "a rejected command records in no folder"
+        );
+    }
 
     #[test]
     fn r10_daemon_attempt_logs_start_time_error_before_backoff() {

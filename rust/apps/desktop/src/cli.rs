@@ -115,6 +115,14 @@ fn unicode_args(
         .collect()
 }
 
+/// The operand of `--data-dir <dir>` written as a separate argument. An argument that
+/// looks like an option (`--json`, `-x`, the `--` separator) is a missing operand, not a
+/// folder name; a folder with such a name is passed as `--data-dir=--json` or
+/// `--data-dir ./--json`.
+fn separated_operand(next: Option<&String>) -> Option<String> {
+    next.filter(|arg| !arg.starts_with('-')).cloned()
+}
+
 /// Parse process arguments into a Desktop CLI command.
 /// Only a new process may opt into headless/service roles; the single-instance
 /// callback uses `route()` directly and rejects them.
@@ -191,10 +199,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
                     v.to_owned()
                 } else {
                     i += 1;
-                    let Some(next) = raw.get(i) else {
-                        return Err("data-dir");
-                    };
-                    next.clone()
+                    separated_operand(raw.get(i)).ok_or("data-dir")?
                 };
                 if dir.trim().is_empty() {
                     return Err("data-dir");
@@ -363,10 +368,7 @@ pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch
                 v.to_owned()
             } else {
                 i += 1;
-                let Some(next) = raw.get(i) else {
-                    return Err("data-dir");
-                };
-                next.clone()
+                separated_operand(raw.get(i)).ok_or("data-dir")?
             };
             if dir.trim().is_empty() {
                 return Err("data-dir");
@@ -588,6 +590,42 @@ mod tests {
         ] {
             assert_eq!(command(&args), Err(mode));
             assert_eq!(route(args), Err(mode));
+        }
+    }
+
+    /// CodeRabbit #1434 cli.rs:194: a separated `--data-dir` operand that looks like an
+    /// option is a missing folder, in both parsers; the `=` form and a `./` path keep
+    /// such a folder name.
+    #[test]
+    fn r15_data_dir_operand_is_not_an_option() {
+        for args in [
+            vec!["--check", "--data-dir", "--json"],
+            vec!["--check", "--data-dir", "--"],
+            vec!["--check", "-data-dir", "-x"],
+        ] {
+            assert_eq!(command(&args), Err("data-dir"), "{args:?}");
+            assert_eq!(route(&args[1..]), Err("data-dir"), "{args:?}");
+        }
+        for (args, dir) in [
+            (vec!["--check", "--data-dir=--json"], "--json"),
+            (vec!["--check", "--data-dir", "./--json"], "./--json"),
+        ] {
+            assert_eq!(
+                command(&args),
+                Ok(Command::Check {
+                    upgrade: false,
+                    json: false,
+                    data_dir: Some(PathBuf::from(dir)),
+                }),
+                "{args:?}"
+            );
+            assert_eq!(
+                route(&args[1..]),
+                Ok(Launch {
+                    resume_setup: false,
+                    data_dir: Some(PathBuf::from(dir)),
+                })
+            );
         }
     }
 }

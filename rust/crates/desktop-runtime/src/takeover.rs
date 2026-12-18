@@ -482,10 +482,32 @@ fn write_takeover_record(app_dir: &Path, rec: &TakeoverRecord) -> Result<(), Str
         .map_err(|e| format!("failed to write takeover.json: {e}"))
 }
 
+/// How long the startup recorder waits for `3x-processes.lock` before it gives up.
+pub const STARTUP_RECORD_LOCK_WAIT: Duration = Duration::from_secs(10);
+
+const RECORD_LOCK_TIMEOUT: &str = "timed out waiting for 3x-processes.lock";
+
+/// Whether a recorder error is the lock deadline passing (another process holds
+/// `3x-processes.lock`), rather than a read or write failure.
+pub fn is_record_lock_timeout(err: &str) -> bool {
+    err.starts_with(RECORD_LOCK_TIMEOUT)
+}
+
 /// Record the current live 3.0 process into `<appDir>/.takeover.run/3x-processes.json`
 /// at the very start of `main()` for EVERY mode (window, daemon, `--check`,
-/// `--uninstall-cleanup`, headless, single-instance second process) (Finding 3).
+/// `--uninstall-cleanup`, headless, single-instance second process) (Finding 3). Waits
+/// at most [`STARTUP_RECORD_LOCK_WAIT`] for the list's lock.
 pub fn record_current_process_at_startup(app_dir: &Path) -> Result<(), String> {
+    record_current_process_at_startup_within(app_dir, STARTUP_RECORD_LOCK_WAIT)
+}
+
+/// [`record_current_process_at_startup`] with its lock deadline: when another process
+/// holds `3x-processes.lock` for `wait`, it returns an error that
+/// [`is_record_lock_timeout`] recognizes, and writes nothing.
+pub fn record_current_process_at_startup_within(
+    app_dir: &Path,
+    wait: Duration,
+) -> Result<(), String> {
     let start_ms = process_probe::current_start_time_ms()?;
     let procs = OsProcessTable::new();
     let own_exe = std::env::current_exe()
@@ -499,6 +521,7 @@ pub fn record_current_process_at_startup(app_dir: &Path) -> Result<(), String> {
         TargetOs::current(),
         &procs,
         false,
+        Some(wait),
     )
 }
 
@@ -518,6 +541,7 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
         ctx.os,
         ctx.processes,
         true,
+        None,
     )
 }
 
@@ -529,6 +553,7 @@ fn record_process_entry(
     os: TargetOs,
     processes: &dyn ProcessTable,
     create_app_dir: bool,
+    lock_wait: Option<Duration>,
 ) -> Result<(), String> {
     let run_dir = app_dir.join(TAKEOVER_RUN_DIR);
     if create_app_dir {
@@ -544,9 +569,32 @@ fn record_process_entry(
 
     let lock_file = crate::crypto::open_regular_lock_file(&run_dir.join(PROCESSES_3X_LOCK), true)
         .map_err(|e| format!("failed to open 3x-processes lock: {e}"))?;
-    lock_file
-        .lock()
-        .map_err(|e| format!("failed to lock 3x-processes: {e}"))?;
+    match lock_wait {
+        None => lock_file
+            .lock()
+            .map_err(|e| format!("failed to lock 3x-processes: {e}"))?,
+        Some(wait) => {
+            let deadline = std::time::Instant::now() + wait;
+            loop {
+                match lock_file.try_lock() {
+                    Ok(()) => break,
+                    Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    Err(fs::TryLockError::WouldBlock) => {
+                        return Err(format!(
+                            "{RECORD_LOCK_TIMEOUT} in {} after {} ms",
+                            run_dir.display(),
+                            wait.as_millis()
+                        ));
+                    }
+                    Err(fs::TryLockError::Error(e)) => {
+                        return Err(format!("failed to lock 3x-processes: {e}"));
+                    }
+                }
+            }
+        }
+    }
 
     let list_path = run_dir.join(PROCESSES_3X_FILE);
     let existing = match read_recorded_3x_list_unlocked(&list_path) {
@@ -1529,15 +1577,23 @@ fn registration_unknown_outcome(reason: &str) -> TakeoverOutcome {
 }
 
 /// A completed folder whose data could not be checked against its completion record:
-/// nothing is changed and nothing is recorded, so the next launch checks again.
-fn done_unverified_outcome(reason: &str) -> TakeoverOutcome {
+/// nothing is recorded, so the next launch checks again. `registration` is what the
+/// Done path already did to the helper registration before the final check failed: a
+/// rewrite is reported, and only an unchanged registration says nothing was changed.
+fn done_unverified_outcome(reason: &str, registration: RegistrationStatus) -> TakeoverOutcome {
+    let changed = match registration {
+        RegistrationStatus::Rewritten => {
+            "the background helper registration was updated to start this version; nothing else was changed"
+        }
+        RegistrationStatus::Unchanged => "nothing was changed",
+    };
     TakeoverOutcome {
         state: TakeoverState::Refused,
         reason: "done_unverified".to_owned(),
         detail: format!(
-            "could not check this data folder against its completed takeover ({reason}); nothing was changed. Fix the cause, then reopen CashPilot 4.0"
+            "could not check this data folder against its completed takeover ({reason}); {changed}. Fix the cause, then reopen CashPilot 4.0"
         ),
-        registration: RegistrationStatus::Unchanged,
+        registration,
         migrated: false,
         stopped_pids: Vec::new(),
         undecryptable_rows: 0,
@@ -1928,6 +1984,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     {
         // Every Done this path returns is decided here, under `.takeover.lock`: the
         // generation matches before the registration step and again after it.
+        let mut registration = RegistrationStatus::Unchanged;
         let after_registration = match check_done_record_generation(ctx, &rec) {
             check @ (DoneGenerationCheck::Matches
             | DoneGenerationCheck::MatchesRefreshGeneration) => {
@@ -1935,6 +1992,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
                     persist_refreshed_done_generation(ctx, &rec);
                 }
                 let out = verify_registration_when_done(ctx, &rec)?;
+                registration = out.registration;
                 match confirm_done_generation(ctx, out)? {
                     Ok(out) => return Ok(out),
                     Err(check) => check,
@@ -1944,7 +2002,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         };
         match after_registration {
             DoneGenerationCheck::Unknown(reason) => {
-                return Ok(done_unverified_outcome(&reason));
+                return Ok(done_unverified_outcome(&reason, registration));
             }
             DoneGenerationCheck::HelperOrDaemonChanged => {
                 helper_or_daemon_only_demotion = true;
