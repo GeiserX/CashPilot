@@ -42,7 +42,7 @@ This starts three long-running containers.
 
 | Container | Port | Purpose |
 |-----------|------|---------|
-| **cashpilot-ui** | 8080, 8443 | Web dashboard, earnings collection, service catalog. 8443 is the [fleet port](fleet.md#the-fleet-port): TLS only, for boxes to report to, never the dashboard |
+| **cashpilot-ui** | 8080 (8443 opt-in) | Web dashboard, earnings collection, service catalog. Port 8443 is the opt-in [fleet port](fleet.md#the-fleet-port) (uncomment in `docker-compose.yml` for remote boxes): TLS only, never the dashboard |
 | **cashpilot-worker** | 8081 | Docker agent that deploys and monitors service containers |
 | **cashpilot-socket-proxy** | none | Holds the Docker socket and gives the worker a filtered copy ([Security defaults](security-defaults.md)) |
 

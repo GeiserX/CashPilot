@@ -311,10 +311,11 @@ CASHPILOT_BIND_ADDR=192.168.1.20
 ```
 
 Run `docker compose up -d`, then open `http://192.168.1.20:8080` from
-another device. Use your chosen host port if you changed it. This moves
-**both** the dashboard and the fleet port (8443 by default) off loopback.
-Restrict both ports to trusted devices. Anyone who controls the dashboard
-can control the host. For access over an untrusted network, use a VPN or
+another device. Use your chosen host port if you changed it. This moves the
+dashboard off loopback, and also the opt-in fleet port (8443) if you
+uncommented it in `docker-compose.yml`. Restrict every published port to
+trusted devices. Anyone who controls the dashboard can control the host. For
+access over an untrusted network, use a VPN or
 [HTTPS through a reverse proxy](#dashboard-https-with-caddy-or-nginx).
 
 ## Memory
