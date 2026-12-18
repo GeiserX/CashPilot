@@ -40,14 +40,14 @@ Community Applications einen installierten Container nie ändert. So stellst du 
 2. Versieh mit Labels, was der alte Worker angelegt hat, damit der Worker es hinter
    dem Proxy weiter verwalten kann. Das läuft einmal mit dem rohen Socket und beendet sich:
 
-   Ersetze `X.Y.Z` durch die Version aus der aktuellen Worker-Vorlage.
+   Dieser Schritt nutzt das Migrationstool von 3.x und daher das Worker-Tag `3` (die neueste 3.x-Version). Worker-Images ab 4.x enthalten es nicht.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Er behält von jedem Volume, das er verschiebt, eine Kopie als `<volume>-pre-isolation`.

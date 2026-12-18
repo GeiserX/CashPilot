@@ -40,14 +40,14 @@ Community Applications 从不更改已安装的容器。要迁移它：
 2. 为旧工作节点创建的内容打上标签，这样工作节点在代理之后仍能管理
    它们。以下命令使用原始 socket 运行一次后退出：
 
-   将 `X.Y.Z` 替换为当前工作进程模板中显示的版本。
+   此步骤运行 3.x 的迁移工具，因此使用工作进程标签 `3`（最新的 3.x 版本）。4.x 工作进程镜像不包含它。
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    它会为它移动的每个卷保留一份副本，名为 `<volume>-pre-isolation`。

@@ -40,14 +40,14 @@ Community Applications không bao giờ thay đổi một container đã cài. �
 2. Gắn nhãn những gì worker cũ đã tạo, để worker vẫn quản lý được chúng phía sau
    proxy. Lệnh này chạy một lần với socket gốc rồi thoát:
 
-   Thay `X.Y.Z` bằng phiên bản trong mẫu worker hiện tại.
+   Bước này chạy công cụ di chuyển của 3.x nên dùng thẻ worker `3` (bản phát hành 3.x mới nhất). Ảnh worker 4.x không có công cụ này.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Nó giữ một bản sao của mỗi volume mà nó di chuyển dưới tên `<volume>-pre-isolation`.

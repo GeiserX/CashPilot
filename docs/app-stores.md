@@ -43,14 +43,14 @@ Community Applications never changes an installed container. To move it:
 2. Label what the old worker made, so the worker can still manage it behind
    the proxy. This runs once with the raw socket and exits:
 
-   Replace `X.Y.Z` with the version shown in the current worker template.
+   This step runs the 3.x migrator, so it uses the `3` worker tag (the latest 3.x release). 4.x worker images do not contain it.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    It keeps a copy of each volume it moves as `<volume>-pre-isolation`.

@@ -40,14 +40,14 @@ Community Applications tidak pernah mengubah kontainer yang sudah terpasang. Unt
 2. Beri label pada apa yang dibuat oleh worker lama, agar worker tetap dapat mengelolanya di balik
    proxy. Perintah ini berjalan sekali dengan socket mentah lalu keluar:
 
-   Ganti `X.Y.Z` dengan versi yang tercantum pada templat worker saat ini.
+   Langkah ini menjalankan migrator 3.x, jadi memakai tag worker `3` (rilis 3.x terbaru). Image worker 4.x tidak memuatnya.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Perintah ini menyimpan salinan setiap volume yang dipindahkannya sebagai `<volume>-pre-isolation`.

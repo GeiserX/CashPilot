@@ -40,14 +40,14 @@ Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je he
 2. Label wat de oude worker heeft aangemaakt, zodat de worker het achter de proxy
    nog kan beheren. Dit draait één keer met de kale socket en stopt dan:
 
-   Vervang `X.Y.Z` door de versie uit de huidige worker-template.
+   Deze stap draait de migratietool van 3.x en gebruikt daarom de worker-tag `3` (de nieuwste 3.x-release). Worker-images vanaf 4.x bevatten hem niet.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Van elk volume dat de opdracht verplaatst, bewaart ze een kopie als `<volume>-pre-isolation`.

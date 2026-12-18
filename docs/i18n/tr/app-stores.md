@@ -39,14 +39,14 @@ kurulu bir konteyneri asla değiştirmez. Taşımak için:
 2. Eski worker'ın oluşturduklarını etiketleyin, böylece worker bunları proxy arkasında da
    yönetebilir. Bu komut ham soketle bir kez çalışır ve çıkar:
 
-   `X.Y.Z` yerine güncel worker şablonunda yazan sürümü girin.
+   Bu adım 3.x taşıma aracını çalıştırır, bu yüzden worker etiketi `3` (en son 3.x sürümü) kullanılır. 4.x worker imajlarında bu araç yoktur.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Komut taşıdığı her birimin bir kopyasını `<volume>-pre-isolation` olarak saklar.

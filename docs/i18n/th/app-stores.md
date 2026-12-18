@@ -41,14 +41,14 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
 2. ติดป้ายกำกับ (label) สิ่งที่เวิร์กเกอร์ตัวเก่าสร้างไว้ เพื่อให้เวิร์กเกอร์ยังจัดการสิ่งเหล่านั้นได้
    หลัง proxy คำสั่งนี้ทำงานครั้งเดียวด้วย socket ดิบแล้วจบ:
 
-   แทนที่ `X.Y.Z` ด้วยเวอร์ชันที่แสดงในเทมเพลต worker ปัจจุบัน
+   ขั้นตอนนี้ใช้ตัวย้ายข้อมูลของ 3.x จึงใช้แท็ก worker `3` (รุ่น 3.x ล่าสุด) อิมเมจ worker 4.x ไม่มีตัวนี้
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    คำสั่งนี้เก็บสำเนาของแต่ละ volume ที่ย้ายไว้เป็น `<volume>-pre-isolation`

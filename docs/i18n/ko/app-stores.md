@@ -40,14 +40,14 @@ Community Applications는 설치된 컨테이너를 절대 변경하지 않기 �
 2. 이전 워커가 만든 것에 레이블을 붙여, 워커가 프록시 뒤에서도 계속 관리할 수
    있게 하십시오. 이 명령은 원시 소켓으로 한 번 실행되고 종료됩니다:
 
-   `X.Y.Z`를 현재 워커 템플릿의 버전으로 바꾸세요.
+   이 단계는 3.x 마이그레이터를 실행하므로 워커 태그 `3`(최신 3.x 릴리스)을 사용합니다. 4.x 워커 이미지에는 포함되어 있지 않습니다.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    이 명령은 옮기는 각 볼륨의 사본을 `<volume>-pre-isolation`으로 보관합니다.

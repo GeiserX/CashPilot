@@ -40,14 +40,14 @@ Community Applications non modifica mai un container installato. Per spostarlo:
 2. Etichetta ciò che il vecchio worker ha creato, così il worker può continuare a gestirlo dietro
    il proxy. Questo comando viene eseguito una sola volta con il socket grezzo e poi termina:
 
-   Sostituisci `X.Y.Z` con la versione indicata nel modello corrente del worker.
+   Questo passaggio usa lo strumento di migrazione di 3.x, quindi usa il tag `3` del worker (l'ultima versione 3.x). Le immagini 4.x del worker non lo contengono.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Conserva una copia di ogni volume che sposta come `<volume>-pre-isolation`.

@@ -40,14 +40,14 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
 2. ضع وسومًا على ما أنشأه العامل القديم، كي يظل العامل قادرًا على إدارته من خلف
    الوكيل. يعمل هذا مرة واحدة بالمقبس الخام ثم يخرج:
 
-   استبدل `X.Y.Z` بالإصدار الظاهر في قالب العامل الحالي.
+   تشغّل هذه الخطوة أداة الترحيل من الإصدار 3.x، لذا تستخدم وسم العامل `3` (أحدث إصدار 3.x). صور العامل 4.x لا تتضمنها.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    يحتفظ بنسخة من كل وحدة تخزين (volume) ينقلها باسم `<volume>-pre-isolation`.

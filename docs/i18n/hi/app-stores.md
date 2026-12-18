@@ -40,14 +40,14 @@ Community Applications किसी इंस्टॉल किए हुए �
 2. पुराने वर्कर ने जो बनाया है उस पर label लगाएँ, ताकि वर्कर proxy के पीछे से भी
    उसे संभाल सके। यह सीधे socket के साथ एक बार चलता है और बंद हो जाता है:
 
-   `X.Y.Z` की जगह मौजूदा वर्कर टेम्पलेट में दिया गया वर्ज़न लिखें।
+   यह चरण 3.x का माइग्रेटर चलाता है, इसलिए यह वर्कर टैग `3` (नवीनतम 3.x रिलीज़) का उपयोग करता है। 4.x वर्कर इमेज में यह नहीं है।
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    यह जिस भी volume को ले जाता है, उसकी एक कॉपी `<volume>-pre-isolation` के रूप में रखता है।

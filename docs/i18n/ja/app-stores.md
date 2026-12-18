@@ -39,14 +39,14 @@ Community Applications はインストール済みのコンテナを変更しな
 2. 古いワーカーが作ったものにラベルを付け、プロキシ越しでもワーカーが管理できるようにします。
    これは生のソケットで 1 回だけ実行され、終了します。
 
-   `X.Y.Z` を現在のワーカーテンプレートに記載されたバージョンに置き換えます。
+   この手順は 3.x の移行ツールを実行するため、ワーカーのタグ `3`（最新の 3.x リリース）を使います。4.x のワーカーイメージには含まれていません。
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    移動する各ボリュームのコピーを `<volume>-pre-isolation` として残します。

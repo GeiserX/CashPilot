@@ -40,14 +40,14 @@ hindi kailanman binabago ng Community Applications ang naka-install nang contain
 2. Lagyan ng label ang ginawa ng lumang worker, para mapamahalaan pa rin ito ng worker
    sa likod ng proxy. Tumatakbo ito nang isang beses gamit ang hilaw na socket at saka lumalabas:
 
-   Palitan ang `X.Y.Z` ng bersiyong nasa kasalukuyang template ng worker.
+   Ginagamit ng hakbang na ito ang migrator ng 3.x, kaya ginagamit nito ang worker tag na `3` (ang pinakabagong 3.x release). Wala ito sa mga worker image ng 4.x.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Nagtatabi ito ng kopya ng bawat volume na inililipat nito bilang `<volume>-pre-isolation`.

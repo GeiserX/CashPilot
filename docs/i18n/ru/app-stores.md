@@ -40,14 +40,14 @@ Community Applications никогда не изменяет установлен
 2. Пометьте метками то, что создал старый воркер, чтобы воркер мог по-прежнему управлять этим за
    прокси. Эта команда выполняется один раз с самим сокетом и завершается:
 
-   Замените `X.Y.Z` версией из текущего шаблона воркера.
+   Этот шаг запускает инструмент миграции из 3.x, поэтому использует тег воркера `3` (последний выпуск 3.x). В образах воркера 4.x его нет.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Она сохраняет копию каждого тома, который переносит, под именем `<volume>-pre-isolation`.
