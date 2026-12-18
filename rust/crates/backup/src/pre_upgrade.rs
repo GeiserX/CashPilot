@@ -2884,12 +2884,16 @@ fn resolve_symlink_hop_targets(
                 .unwrap_or_else(|| Path::new("."))
                 .join(target)
         };
-        current = normalize_with_existing_ancestor(
+        let Some(resolved) = normalize_with_existing_ancestor(
             &next,
             canonical_root,
             missing_parent_dirs,
             &mut hops,
-        )?;
+        )?
+        else {
+            return Ok(hops);
+        };
+        current = resolved;
         if hops.last() != Some(&current) {
             hops.push(current.clone());
         }
@@ -2908,7 +2912,7 @@ fn normalize_with_existing_ancestor(
     canonical_root: &Path,
     missing_parent_dirs: &BTreeSet<String>,
     hops: &mut Vec<PathBuf>,
-) -> Result<PathBuf, String> {
+) -> Result<Option<PathBuf>, String> {
     use std::path::Component;
 
     let mut normalized = PathBuf::new();
@@ -2923,7 +2927,7 @@ fn normalize_with_existing_ancestor(
                 // Fail closed if the prefix is a dangling symlink or a missing directory that
                 // restore will create (which would let the link resolve to an existing file).
                 // A missing prefix that restore will not create stays missing and keeps the link
-                // dangling.
+                // dangling, so stop unresolved and record no reachable target past it.
                 if let Ok(canon) = fs::canonicalize(&normalized) {
                     normalized = canon;
                 } else {
@@ -2938,6 +2942,7 @@ fn normalize_with_existing_ancestor(
                             }) {
                                 return Err("missing directory before '..' in path".to_owned());
                             }
+                            return Ok(None);
                         }
                         _ => {}
                     }
@@ -2957,7 +2962,7 @@ fn normalize_with_existing_ancestor(
             }
         }
     }
-    resolve_existing_ancestor(&normalized)
+    resolve_existing_ancestor(&normalized).map(Some)
 }
 
 fn resolve_existing_ancestor(normalized: &Path) -> Result<PathBuf, String> {
@@ -7050,34 +7055,42 @@ mod tests {
         assert_eq!(fs::read(srv_root.join("note.txt")).unwrap(), b"v4-note");
     }
 
-    /// Round 13 (Finding 3): a kept symlink with `..` after a missing directory that restore
-    /// will NOT create (`.fernet_key -> unrelated/../key.txt` when only `cashpilot.db` and
-    /// `note.txt` are restored) must be allowed and left dangling.
+    /// Round 13 (Finding 3) + Round 14 (Finding 3): a kept symlink with `..` after a missing
+    /// directory that restore will NOT create (`.fernet_key -> unrelated/../key.txt` or
+    /// `.fernet_key -> unrelated/../note.txt` when only `cashpilot.db` and `note.txt` are
+    /// restored) must be allowed and left dangling, even when the final component names a
+    /// restored file.
     #[cfg(unix)]
     #[test]
     fn r13_kept_symlink_with_missing_prefix_not_created_by_restore_is_allowed() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("data");
-        fs::create_dir_all(&root).unwrap();
+        for link_target in ["unrelated/../key.txt", "unrelated/../note.txt"] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join("data");
+            fs::create_dir_all(&root).unwrap();
 
-        create_server_snapshot_with_files(&root, &[("note.txt", b"v3-note")]);
-        fs::write(root.join("note.txt"), b"v4-note").unwrap();
-        fs::write(root.join("key.txt"), b"live-key").unwrap();
-        std::os::unix::fs::symlink("unrelated/../key.txt", root.join(".fernet_key")).unwrap();
+            create_server_snapshot_with_files(&root, &[("note.txt", b"v3-note")]);
+            fs::write(root.join("note.txt"), b"v4-note").unwrap();
+            fs::write(root.join("key.txt"), b"live-key").unwrap();
+            std::os::unix::fs::symlink(link_target, root.join(".fernet_key")).unwrap();
 
-        restore_server_backup_keeping_live_where(
-            &root,
-            PRE_4_0_BACKUP_NAME,
-            &[".fernet_key"],
-            |_, _| false,
-        )
-        .expect("kept symlink whose missing prefix will stay missing must be allowed");
-        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v3-note");
-        assert!(!root.join("unrelated").exists());
-        assert_eq!(
-            fs::read_link(root.join(".fernet_key")).unwrap(),
-            PathBuf::from("unrelated/../key.txt")
-        );
+            restore_server_backup_keeping_live_where(
+                &root,
+                PRE_4_0_BACKUP_NAME,
+                &[".fernet_key"],
+                |_, _| false,
+            )
+            .unwrap_or_else(|e| {
+                panic!(
+                    "kept symlink '{link_target}' whose missing prefix will stay missing must be allowed, got {e:?}"
+                )
+            });
+            assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v3-note");
+            assert!(!root.join("unrelated").exists());
+            assert_eq!(
+                fs::read_link(root.join(".fernet_key")).unwrap(),
+                PathBuf::from(link_target)
+            );
+        }
     }
 
     /// Round 13 (Finding 4): sidecars of declared custom SQLite files (`custom.db-wal` alongside
@@ -7199,11 +7212,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn r14_live_docker_records_absent_from_snapshot_are_protected() {
-        let cases = [
-            ".routed",
-            ".proxied_moves",
-            ".fence_gated_identity/node-a",
-        ];
+        let cases = [".routed", ".proxied_moves", ".fence_gated_identity/node-a"];
         for record in cases {
             let dir = tempfile::tempdir().unwrap();
             let root = dir.path().join("worker");
@@ -7245,8 +7254,9 @@ mod tests {
             // removes the omitted `.worker_key`.
             fs::remove_file(&record_path).unwrap();
             fs::write(&record_path, b"live-record-data").unwrap();
-            restore_worker_backup(&root, PRE_4_0_BACKUP_NAME)
-                .expect("non-conflicting live Docker record must allow restore and identity cleanup");
+            restore_worker_backup(&root, PRE_4_0_BACKUP_NAME).expect(
+                "non-conflicting live Docker record must allow restore and identity cleanup",
+            );
             assert_eq!(fs::read(&record_path).unwrap(), b"live-record-data");
             assert!(!root.join(".worker_key").exists());
         }
