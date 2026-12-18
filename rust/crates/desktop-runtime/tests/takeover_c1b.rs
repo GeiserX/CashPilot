@@ -8686,7 +8686,9 @@ fn r15b_linux_unit_args_refuse_unresolved_substitutions() {
 
 /// r15b re-check I5, the variable folders: drop-ins under the folders the manager's XDG
 /// variables name (data, config dirs, runtime transient) count, a drop-in that only
-/// sets a timeout does not, and a search path this cannot model fails.
+/// sets a timeout does not, and a search path this cannot model fails. Unix only: the
+/// XDG values must be `/` paths, as systemd ignores any other.
+#[cfg(unix)]
 #[test]
 fn r15b_dropin_scan_follows_the_xdg_search_path() {
     use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
