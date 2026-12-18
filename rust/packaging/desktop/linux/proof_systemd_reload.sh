@@ -9,13 +9,31 @@ RAND="$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 8 || echo $$)"
 NAME="cp-c1b-systemd-proof-${RAND}"
 IMG="cp-c1b-systemd-img:${RAND}"
 
-cleanup() {
+CREATED_IMG=0
+CREATED_CTR=0
+
+run_docker() {
     if command -v taskpolicy >/dev/null 2>&1; then
-        taskpolicy -b docker rm -f "$NAME" >/dev/null 2>&1 || true
-        taskpolicy -b docker rmi -f "$IMG" >/dev/null 2>&1 || true
+        taskpolicy -b docker "$@"
     else
-        docker rm -f "$NAME" >/dev/null 2>&1 || true
-        docker rmi -f "$IMG" >/dev/null 2>&1 || true
+        docker "$@"
+    fi
+}
+
+# Remove what this run created, try both removals, and fail an otherwise passing proof
+# when one of them fails. An earlier failure keeps its own exit status.
+cleanup() {
+    local rc=$? failed=0
+    if [ "$CREATED_CTR" = 1 ] && ! run_docker rm -f "$NAME" >/dev/null 2>&1; then
+        echo "cleanup: could not remove container $NAME" >&2
+        failed=1
+    fi
+    if [ "$CREATED_IMG" = 1 ] && ! run_docker rmi -f "$IMG" >/dev/null 2>&1; then
+        echo "cleanup: could not remove image $IMG" >&2
+        failed=1
+    fi
+    if [ "$rc" = 0 ] && [ "$failed" = 1 ]; then
+        exit 1
     fi
 }
 trap cleanup EXIT
@@ -31,10 +49,12 @@ RUN apt-get update -qq \
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 DOCKERFILE
+CREATED_IMG=1
 
 docker run -d --name "$NAME" --privileged --cgroupns=host \
     --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
     "$IMG" >/dev/null
+CREATED_CTR=1
 
 # Wait for systemd PID 1 to finish booting
 for _ in $(seq 1 40); do

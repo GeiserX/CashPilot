@@ -13,10 +13,20 @@ WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/cp-c1b-macos-${RAND}.XXXXXX")"
 STATE_V1="${WORKDIR}/v1.ran"
 STATE_V2="${WORKDIR}/v2.ran"
 
+# Unload the job, and fail an otherwise passing proof when it is still loaded after a
+# failed bootout. A job that is already gone is a clean exit.
 cleanup() {
-    launchctl bootout "gui/${UID_NUM}/${LABEL}" >/dev/null 2>&1 || true
+    local rc=$? failed=0
+    if ! launchctl bootout "gui/${UID_NUM}/${LABEL}" >/dev/null 2>&1 \
+        && launchctl print "gui/${UID_NUM}/${LABEL}" >/dev/null 2>&1; then
+        echo "cleanup: LaunchAgent ${LABEL} is still loaded; remove it with: launchctl bootout gui/${UID_NUM}/${LABEL}" >&2
+        failed=1
+    fi
     rm -f "$PLIST"
     rm -rf "$WORKDIR"
+    if [ "$rc" = 0 ] && [ "$failed" = 1 ]; then
+        exit 1
+    fi
 }
 trap cleanup EXIT
 

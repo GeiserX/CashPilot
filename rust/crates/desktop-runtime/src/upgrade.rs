@@ -497,11 +497,9 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     // 1. Check backup state (M1: fail closed on corrupt manifest; never overwrite).
     //    Align `--check` with daemon takeover: refuse `backup_missing` on legacy installs
     //    that lack a complete pre-3.0.0 backup (until c2 wires backup creation).
-    let has_legacy = ctx.app_dir.join("data").join(DATABASE_NAME).exists()
-        || ctx.app_dir.join(crate::helper::HELPER_RECORD_FILE).exists()
-        || ctx.app_dir.join("config.json").exists()
-        || ctx.app_dir.join("desktop.db").exists()
-        || ctx.app_dir.join("data").join("desktop.db").exists();
+    //    The legacy test is takeover's own, so a folder holding only a 2.x
+    //    `native/state.json` needs the backup here too.
+    let has_legacy = crate::takeover::has_legacy_install(ctx.app_dir);
     let has_valid_client_id = ClientIdentity::validate_existing(ctx.app_dir)
         .ok()
         .flatten()
@@ -1073,11 +1071,11 @@ pub(crate) fn check_db_compatible_no_copy(
     };
     let before = (file_stamp(db_path)?, file_stamp(&journal_path)?);
     let staged_db = stage_dir.join(DATABASE_NAME);
-    fs::copy(db_path, &staged_db)
+    copy_regular_nonblocking(db_path, &staged_db)
         .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
-    fs::copy(
+    copy_regular_nonblocking(
         &journal_path,
-        stage_dir.join(format!("{DATABASE_NAME}-journal")),
+        &stage_dir.join(format!("{DATABASE_NAME}-journal")),
     )
     .map_err(|e| format!("failed to stage journal for read-only check: {e}"))?;
     let after = (file_stamp(db_path)?, file_stamp(&journal_path)?);
@@ -1091,13 +1089,63 @@ pub(crate) fn check_db_compatible_no_copy(
     res
 }
 
-/// Whether `journal_path` is a non-empty (hot) rollback journal. A missing file or a
-/// 0-byte truncated journal left by `journal_mode=TRUNCATE` is not a hot journal.
+/// Copy `src` to a new file `dst`, like `fs::copy`, but open `src` without waiting for
+/// a writer (`O_NONBLOCK` on Unix) and check on that same handle that it is a regular
+/// file, so a FIFO at a database or sidecar path fails at once instead of blocking.
+fn copy_regular_nonblocking(src: &Path, dst: &Path) -> Result<(), String> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut from = opts
+        .open(src)
+        .map_err(|e| format!("cannot open {}: {e}", src.display()))?;
+    let meta = from
+        .metadata()
+        .map_err(|e| format!("cannot stat {}: {e}", src.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file", src.display()));
+    }
+    let mut to =
+        fs::File::create(dst).map_err(|e| format!("cannot create {}: {e}", dst.display()))?;
+    std::io::copy(&mut from, &mut to).map_err(|e| format!("cannot copy {}: {e}", src.display()))?;
+    Ok(())
+}
+
+/// Whether `journal_path` is a rollback journal a reader must replay (hot), by
+/// SQLite's own test: the file is non-empty and its first byte is not zero. A missing
+/// file, the 0-byte journal `journal_mode=TRUNCATE` leaves, and the journal with a
+/// zeroed header that `journal_mode=PERSIST` leaves after a commit are not hot. The
+/// file is opened without waiting for a writer, and anything but a regular file is an
+/// error rather than a guess.
 fn is_hot_journal(journal_path: &Path) -> Result<bool, String> {
-    match fs::metadata(journal_path) {
-        Ok(meta) => Ok(meta.len() > 0),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(format!("cannot stat {}: {e}", journal_path.display())),
+    use std::io::Read;
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut file = match opts.open(journal_path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("cannot open {}: {e}", journal_path.display())),
+    };
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat {}: {e}", journal_path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file", journal_path.display()));
+    }
+    let mut first = [0u8; 1];
+    match file.read(&mut first) {
+        Ok(0) => Ok(false),
+        Ok(_) => Ok(first[0] != 0),
+        Err(e) => Err(format!("cannot read {}: {e}", journal_path.display())),
     }
 }
 
@@ -1160,12 +1208,12 @@ fn copy_quiescent_snapshot(
         return Err("a write transaction is in progress (hot journal)".to_owned());
     }
     let before = (file_stamp(db_path)?, wal_stamp(wal_present)?);
-    fs::copy(db_path, stage_dir.join(DATABASE_NAME))
+    copy_regular_nonblocking(db_path, &stage_dir.join(DATABASE_NAME))
         .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
     #[cfg(test)]
     tests::run_between_copies_hook();
     if wal_present {
-        fs::copy(wal_path, stage_dir.join(format!("{DATABASE_NAME}-wal")))
+        copy_regular_nonblocking(wal_path, &stage_dir.join(format!("{DATABASE_NAME}-wal")))
             .map_err(|e| format!("failed to stage WAL for read-only check: {e}"))?;
     }
     if wal_path.exists() != wal_present || shm_path.exists() || is_hot_journal(journal_path)? {
@@ -1735,5 +1783,97 @@ mod tests {
                 .expect("the check blocked on a FIFO at the database path");
             assert_eq!(res, Ok(false));
         }
+    }
+
+    /// CodeRabbit #1434 upgrade.rs:1163: a FIFO at the database or WAL path fails the
+    /// snapshot copy at once instead of blocking the open until a writer appears.
+    #[cfg(unix)]
+    #[test]
+    fn r15_snapshot_copy_does_not_block_on_a_fifo() {
+        let mkfifo = |path: &Path| {
+            let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+            // SAFETY: `c` is a valid NUL-terminated path.
+            #[allow(unsafe_code)]
+            let rc = unsafe { libc::mkfifo(c.as_ptr(), 0o600) };
+            assert_eq!(rc, 0, "mkfifo failed");
+        };
+        for fifo_at_wal in [true, false] {
+            let src = TempDir::new().unwrap();
+            let writer = wal_db_with_rows(src.path(), 2);
+            let live = TempDir::new().unwrap();
+            let db_path = live.path().join(DATABASE_NAME);
+            let wal = live.path().join(format!("{DATABASE_NAME}-wal"));
+            let shm = live.path().join(format!("{DATABASE_NAME}-shm"));
+            let journal = live.path().join(format!("{DATABASE_NAME}-journal"));
+            if fifo_at_wal {
+                fs::copy(src.path().join("data").join(DATABASE_NAME), &db_path).unwrap();
+                mkfifo(&wal);
+            } else {
+                mkfifo(&db_path);
+            }
+            drop(writer);
+            let stage = TempDir::new().unwrap();
+            let stage_path = stage.path().to_path_buf();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(copy_quiescent_snapshot(
+                    &db_path,
+                    &wal,
+                    fifo_at_wal,
+                    &shm,
+                    &journal,
+                    &stage_path,
+                ));
+            });
+            let res = rx
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap_or_else(|_| panic!("the copy blocked on a FIFO (at WAL: {fifo_at_wal})"));
+            let err = res.expect_err("a FIFO is not a database file");
+            assert!(err.contains("not a regular file"), "{err}");
+        }
+    }
+
+    /// CodeRabbit #1434 upgrade.rs:1187: after a `journal_mode=PERSIST` commit SQLite
+    /// leaves a non-empty journal with a zeroed header. That journal is not a write in
+    /// progress, so the snapshot succeeds and shows the committed row. A journal whose
+    /// header is set still counts as hot.
+    #[test]
+    fn r16_a_persist_journal_with_a_zeroed_header_is_not_a_write() {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().join("data");
+        fs::create_dir_all(&data).unwrap();
+        let db_path = data.join(DATABASE_NAME);
+        let journal = data.join(format!("{DATABASE_NAME}-journal"));
+        {
+            let w = Connection::open(&db_path).unwrap();
+            w.pragma_update(None, "journal_mode", "PERSIST").unwrap();
+            w.execute_batch("CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);")
+                .unwrap();
+            w.execute("INSERT INTO credentials VALUES ('svc', 'k', 'v')", [])
+                .unwrap();
+        }
+        let len = fs::metadata(&journal).unwrap().len();
+        assert!(len > 0, "PERSIST left no journal");
+        assert_eq!(
+            fs::read(&journal).unwrap()[0],
+            0,
+            "the header is not zeroed"
+        );
+        assert!(!is_hot_journal(&journal).unwrap());
+        let guard = open_db_readonly_without_sidecars(&db_path).unwrap();
+        assert_eq!(staged_count(&guard), 1);
+        drop(guard);
+        assert_eq!(
+            fs::metadata(&journal).unwrap().len(),
+            len,
+            "the live journal changed"
+        );
+
+        let mut bytes = fs::read(&journal).unwrap();
+        bytes[0] = 0xd9;
+        fs::write(&journal, &bytes).unwrap();
+        assert!(is_hot_journal(&journal).unwrap());
+        let err = open_db_readonly_without_sidecars(&db_path).err().unwrap();
+        assert!(err.contains("hot journal"), "{err}");
     }
 }

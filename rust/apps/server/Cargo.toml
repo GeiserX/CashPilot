@@ -27,6 +27,7 @@ cashpilot-demo = { path = "../../crates/demo", optional = true }
 cashpilot-earnings-api = { path = "../../crates/earnings-api", optional = true }
 cashpilot-config = { path = "../../crates/config" }
 cashpilot-health = { path = "../../crates/health" }
+cashpilot-store-server = { path = "../../crates/store-server" }
 cashpilot-i18n = { path = "../../crates/i18n", optional = true }
 cashpilot-income-api = { path = "../../crates/income-api", optional = true }
 cashpilot-income-export = { path = "../../crates/income-export", optional = true }
@@ -37,4 +38,5 @@ ipnet = "2"
 serde_json = "1"
 
 [dev-dependencies]
+tempfile = "3"
 tower = { version = "0.5", features = ["util"] }

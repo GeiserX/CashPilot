@@ -839,3 +839,30 @@ fn r11_migrated_check_needs_every_column_and_reads_sql_structurally() {
         assert!(!check(mutation).1, "{label} must be refused");
     }
 }
+
+/// CodeRabbit #1434 schema.rs:436: SQLite keeps the line break after a `--` comment
+/// in an appended column's text. The validator must still see a `CHECK` on the next
+/// line (created here through SQLite itself), while a comment before a plain `DEFAULT`
+/// stays accepted.
+#[test]
+fn r16_a_check_after_a_line_comment_is_still_a_constraint() {
+    let lax = |mutation: &str| -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Store::open_with_accounts(dir.path()).unwrap());
+        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+        db.execute_batch(mutation).unwrap();
+        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok()
+    };
+    assert!(
+        !lax("ALTER TABLE credentials ADD COLUMN c INTEGER -- a note\n CHECK (c > 0);"),
+        "a CHECK after a line comment must be refused"
+    );
+    assert!(
+        !lax("ALTER TABLE credentials ADD COLUMN u TEXT -- it's\n COLLATE NOCASE;"),
+        "a quote in the comment must not hide the COLLATE after it"
+    );
+    assert!(
+        lax("ALTER TABLE credentials ADD COLUMN d INTEGER -- a note\n DEFAULT 0;"),
+        "a plain column with a comment is still accepted"
+    );
+}

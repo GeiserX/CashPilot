@@ -73,9 +73,11 @@ async def exercise(source, action):
 
 if __name__ == "__main__":
     _, checkout, operation = sys.argv
-    work = Path.cwd()
+    work = Path.cwd().resolve()
+    scratch = Path(os.environ.get("CASHPILOT_UPGRADE_SCRATCH") or "/tmp").resolve()
     require(
-        work.parent.parent == Path("/tmp") and work.parent.name.startswith("cashpilot-upgrade-"), "private run only"
+        work.parent.parent == scratch and work.parent.name.startswith("cashpilot-upgrade-"),
+        "private run only",
     )
     require(os.environ["CASHPILOT_DATA_DIR"] == str(work), "missing private data directory")
     require(operation in {"seed", "reopen"}, "unknown release operation")

@@ -1757,14 +1757,15 @@ fn row32_uuid_client_id_retries_on_lost_merge_heartbeat() {
 
     let hb1 = id.heartbeat_identity();
     assert_eq!(hb1.client_id, "old-macbook");
-    assert_eq!(hb1.new_client_id.as_deref(), Some(id.id.as_str()));
+    let wire_id = id.id.replace('-', "");
+    assert_eq!(hb1.new_client_id.as_deref(), Some(wire_id.as_str()));
 
     let id_reloaded = ClientIdentity::load_or_init(tmp.path(), Some("ignored-host")).unwrap();
     assert_eq!(id_reloaded.heartbeat_identity(), hb1);
 
     id.confirm_merge(tmp.path()).unwrap();
     let hb2 = id.heartbeat_identity();
-    assert_eq!(hb2.client_id, id.id);
+    assert_eq!(hb2.client_id, wire_id);
     assert_eq!(hb2.new_client_id, None);
 }
 
@@ -2484,4 +2485,38 @@ fn c1a_add_linux_secret_service_op_error_mapping() {
             "op {op:?} must map to LockedOrDenied"
         );
     }
+}
+
+/// CodeRabbit #1434 upgrade.rs:504: a folder that holds only a 2.x `native/state.json`
+/// is a legacy install for `--check` as it is for takeover, so a missing backup
+/// refuses. An empty folder still passes.
+#[test]
+fn r16_check_counts_a_native_only_install_as_legacy() {
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let env = BTreeMap::new();
+
+    let empty = TempDir::new().unwrap();
+    let ctx = test_ctx(empty.path(), None, &env, &kc, &helper);
+    let report = run_preflight(&ctx);
+    assert!(
+        !report.findings.iter().any(|f| f.code == "backup_missing"),
+        "{report:?}"
+    );
+
+    let native = TempDir::new().unwrap();
+    std::fs::create_dir_all(native.path().join("native")).unwrap();
+    std::fs::write(
+        native.path().join("native").join("state.json"),
+        br#"{"entries":{}}"#,
+    )
+    .unwrap();
+    let ctx = test_ctx(native.path(), None, &env, &kc, &helper);
+    let report = run_preflight(&ctx);
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert!(report.backup_needed, "{report:?}");
+    assert!(
+        report.findings.iter().any(|f| f.code == "backup_missing"),
+        "{report:?}"
+    );
 }

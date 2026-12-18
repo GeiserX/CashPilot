@@ -249,6 +249,8 @@ struct FakeRegistrar {
     fences: AtomicUsize,
     /// What `registered_helper_env` reports (`None`: not modelled).
     helper_env: Mutex<Option<BTreeMap<String, String>>>,
+    /// Whether `registered_args` reports the content's arguments (`false`: not modelled).
+    models_args: std::sync::atomic::AtomicBool,
 }
 
 impl FakeRegistrar {
@@ -262,6 +264,7 @@ impl FakeRegistrar {
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -275,6 +278,7 @@ impl FakeRegistrar {
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -288,6 +292,7 @@ impl FakeRegistrar {
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -328,9 +333,32 @@ impl HelperRegistrar for FakeRegistrar {
         Ok(registered == args.join(" "))
     }
 
-    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<(), String> {
+    fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
+        if !self.models_args.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let exe = self
+            .registered_exe
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_default();
+        let cur = self.current_content.lock().unwrap();
+        Ok(cur
+            .as_deref()
+            .map(|c| c.split_once(REG_ENV_MARK).map_or(c, |(head, _)| head))
+            .and_then(|c| c.get(3..))
+            .and_then(|c| c.strip_prefix(exe.as_str()))
+            .map(|a| a.split_whitespace().map(str::to_owned).collect()))
+    }
+
+    fn fence_unregistered_launch_authority(
+        &self,
+        _exec_path: &str,
+        _before_unload: &dyn Fn() -> Result<(), String>,
+    ) -> Result<bool, String> {
         self.unregistered_fences.fetch_add(1, Ordering::SeqCst);
-        Ok(())
+        Ok(false)
     }
 
     fn fence_launch_authority(
@@ -3689,7 +3717,12 @@ fn x13_classify_process_argv_and_live_probe_role() {
 
         // L4: Build a tiny native helper binary in a TempDir so argv[1] is literally
         // `--daemon` (matching Go's flag parser in M1) and there is no `/bin/sh -c` exec race.
-        let tmp = TempDir::new().unwrap();
+        // A space in the folder keeps the probe below honest: it matches the whole
+        // command line, never the first space-separated word.
+        let tmp = tempfile::Builder::new()
+            .prefix("x13 helper ")
+            .tempdir()
+            .unwrap();
         let src = tmp.path().join("sleeper.c");
         let bin = tmp.path().join("CashPilotClub");
         fs::write(
@@ -3715,18 +3748,21 @@ fn x13_classify_process_argv_and_live_probe_role() {
         }
         // A child is probed only once its command line is the helper's: right after
         // `spawn` it may not have run `exec` yet and still shows the parent's arguments.
+        let bin_line = bin.to_str().unwrap().to_owned();
         let wait_for_exec = |pid: u32, want_daemon: bool| {
+            let want = if want_daemon {
+                format!("{bin_line} --daemon")
+            } else {
+                bin_line.clone()
+            };
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             loop {
                 let out = Command::new("ps")
-                    .args(["-o", "args=", "-p", &pid.to_string()])
+                    .args(["-ww", "-o", "args=", "-p", &pid.to_string()])
                     .output()
                     .expect("ps must run");
                 let last = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-                let mut words = last.split_whitespace();
-                let exec_done = words.next().is_some_and(|w| w.ends_with("CashPilotClub"));
-                let daemon_seen = words.any(|w| w == "--daemon");
-                if exec_done && daemon_seen == want_daemon {
+                if last == want {
                     return;
                 }
                 assert!(
@@ -3862,11 +3898,12 @@ fn publish_record_atomically(path: &Path, rec: &TakeoverRecord) {
 }
 
 /// CodeRabbit #1446 (r1_fixes.rs:1595-1598), ported to `takeover::run` because r6
-/// removed `run_upgrade`: preflight reads the key as missing (NotFound), then the
-/// locked phase reads it as locked. Whatever the first run does, it must not leave
-/// a config or database behind that makes the retry look like an older install.
+/// removed `run_upgrade`: a 2.x folder whose key reads once, then as locked. The first
+/// run refuses without leaving `.client_id` behind, and the retry after the unlock
+/// completes the migration. The empty-folder case is
+/// `r15_empty_folder_never_reaches_the_key_check`.
 #[test]
-fn r7_fresh_install_retry_after_locked_phase_key_failure_stays_fresh() {
+fn r7_legacy_retry_after_locked_phase_key_failure_completes() {
     struct FlipKeychain {
         inner: FakeKeychain,
         gets: AtomicUsize,
@@ -4333,6 +4370,13 @@ fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "old_helper_alive", "{out:?}");
     assert_eq!(*supervisor.registered.lock().unwrap(), own_exe);
+    // r16 (CodeRabbit #1434 takeover.rs:2313): the fence already rewrote the
+    // registration, and the refusal says so, to this caller and in the record.
+    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
+    assert_eq!(
+        read_takeover_record(tmp.path()).unwrap().registration,
+        RegistrationStatus::Rewritten
+    );
     let fenced_from = tmp
         .path()
         .join(TAKEOVER_RUN_DIR)
@@ -4739,9 +4783,17 @@ fn r9_registration_arguments_read_back_as_rendered() {
     assert_eq!(extract_plist_program_args(&plist), Some(full.clone()));
     let unit = render_systemd_user_unit(exe, &args, "d");
     assert_eq!(extract_systemd_exec_start_args(&unit), Some(full));
+    // Task Scheduler expands `%NAME%`, so a `%` never matches (r15c F7); the other
+    // special characters read back.
     let xml = render_windows_task_xml(r"C:\Program Files\CashPilot\c.exe", &args, "u", "d");
-    assert!(windows_task_args_match(&xml, &args));
-    assert!(!windows_task_args_match(&xml, &args[..1]));
+    assert!(!windows_task_args_match(&xml, &args));
+    let win_args: Vec<String> = ["--daemon", "--data-dir", r#"C:\data\a b$HOME "q" \x\"#]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let xml = render_windows_task_xml(r"C:\Program Files\CashPilot\c.exe", &win_args, "u", "d");
+    assert!(windows_task_args_match(&xml, &win_args));
+    assert!(!windows_task_args_match(&xml, &win_args[..1]));
 }
 
 /// takeover.rs:914: a completed migrated install takes the fast path without staging a
@@ -5374,6 +5426,7 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
         reloads: AtomicUsize::new(0),
         unregistered_fences: AtomicUsize::new(0),
         helper_env: Mutex::new(None),
+        models_args: std::sync::atomic::AtomicBool::new(false),
         fences: AtomicUsize::new(0),
     };
     let kc = FakeKeychain::with_master_key(&key);
@@ -5481,6 +5534,7 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         };
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -5692,6 +5746,7 @@ fn r10c_j1_symlinked_data_dir_to_default_folder_stops_bare_helper_and_rewrites_r
         reloads: AtomicUsize::new(0),
         unregistered_fences: AtomicUsize::new(0),
         helper_env: Mutex::new(None),
+        models_args: std::sync::atomic::AtomicBool::new(false),
         fences: AtomicUsize::new(0),
     };
     let kc = FakeKeychain::with_master_key(&key);
@@ -5814,6 +5869,7 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         };
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -7284,9 +7340,14 @@ impl HelperRegistrar for LockingRegistrar {
     ) -> Result<Option<cashpilot_desktop_runtime::helper::RegistrationLock>, String> {
         cashpilot_desktop_runtime::helper::try_lock_registration_at(&self.lock_path)
     }
-    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
+    fn fence_unregistered_launch_authority(
+        &self,
+        exec_path: &str,
+        before_unload: &dyn Fn() -> Result<(), String>,
+    ) -> Result<bool, String> {
         self.note_lock();
-        self.inner.fence_unregistered_launch_authority(exec_path)
+        self.inner
+            .fence_unregistered_launch_authority(exec_path, before_unload)
     }
     fn fence_launch_authority(
         &self,
@@ -7627,8 +7688,13 @@ impl HelperRegistrar for VersionBumpOnRead<'_> {
     fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
         self.inner.registered_helper_env()
     }
-    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
-        self.inner.fence_unregistered_launch_authority(exec_path)
+    fn fence_unregistered_launch_authority(
+        &self,
+        exec_path: &str,
+        before_unload: &dyn Fn() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        self.inner
+            .fence_unregistered_launch_authority(exec_path, before_unload)
     }
     fn fence_launch_authority(
         &self,
@@ -8104,4 +8170,980 @@ fn r14_run_locked_confirms_the_generation_after_the_registration_step() {
         "a database changed during the registration step must not return Done: {out:?}"
     );
     assert!(!out.migrated, "{out:?}");
+}
+
+/// Delegates to `inner`; right after `rewrite_in_place` it puts a directory where
+/// `config.json` was, so the Done path's final check cannot read it. Unlike a
+/// permission change, a privileged runner cannot read a directory as the file.
+#[cfg(unix)]
+struct UnreadableConfigAfterRewrite<'a> {
+    inner: &'a FakeRegistrar,
+    config: PathBuf,
+}
+
+#[cfg(unix)]
+impl HelperRegistrar for UnreadableConfigAfterRewrite<'_> {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        self.inner.registered_exe()
+    }
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        self.inner.registered_args_match(args)
+    }
+    fn registered_env_data_dir(&self) -> Result<Option<String>, String> {
+        self.inner.registered_env_data_dir()
+    }
+    fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
+        self.inner.registered_helper_env()
+    }
+    fn rewrite_in_place(
+        &self,
+        exec_path: &str,
+        args: &[String],
+        force_reload: bool,
+    ) -> Result<RewriteResult, String> {
+        let res = self.inner.rewrite_in_place(exec_path, args, force_reload);
+        fs::remove_file(&self.config).unwrap();
+        fs::create_dir(&self.config).unwrap();
+        res
+    }
+}
+
+/// CodeRabbit #1434 takeover.rs:1947: when the Done path rewrote the registration and
+/// the final check then cannot read the folder, the refusal reports the rewrite instead
+/// of "nothing was changed".
+#[cfg(unix)]
+#[test]
+fn r15_done_unverified_reports_a_registration_rewrite() {
+    let f = MigratedDone::new();
+    let procs = FakeProcessTable::serving(&f.app);
+    let reg = f.registrar();
+    let first = f.run(4000, &procs, &reg, &FakeClock::instant());
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    // Our executable with a registration that differs on disk, so the Done path
+    // rewrites it.
+    *reg.current_content.lock().unwrap() = Some(format!("2x:{} --daemon", f.exe));
+    let config = f.app.join("config.json");
+    let wrapped = UnreadableConfigAfterRewrite {
+        inner: &reg,
+        config: config.clone(),
+    };
+    let out = f.run(4001, &procs, &wrapped, &FakeClock::instant());
+    assert!(config.is_dir(), "the hook ran");
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "done_unverified", "{out:?}");
+    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
+    assert!(
+        !out.detail.contains("nothing was changed"),
+        "{}",
+        out.detail
+    );
+    assert!(
+        out.detail.contains("registration was updated"),
+        "{}",
+        out.detail
+    );
+}
+
+/// CodeRabbit #1434 uninstall.rs:901: a registration with an explicit `--data-dir` is
+/// compared with the cleaned folder by identity: another folder is `AnotherFolder`
+/// (cleanup keeps it and names that folder), the same folder spelled differently is
+/// `ThisFolder`, and arguments that do not decide a plain absolute folder stay
+/// `Unknown`.
+#[test]
+fn r15_registration_binding_reads_an_explicit_folder() {
+    use cashpilot_desktop_runtime::helper::RegistrationBinding;
+    use cashpilot_desktop_runtime::takeover::registration_binding_for;
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let app = TempDir::new().unwrap();
+    let other = TempDir::new().unwrap();
+    let reg = FakeRegistrar::with_2x(exe);
+    reg.models_args.store(true, Ordering::SeqCst);
+    let bind = |args: String| {
+        *reg.current_content.lock().unwrap() = Some(format!("2x:{exe} {args}"));
+        registration_binding_for(&reg, TargetOs::MacOs, app.path()).unwrap()
+    };
+    assert_eq!(
+        bind(format!("--daemon --data-dir {}", other.path().display())),
+        RegistrationBinding::AnotherFolder(other.path().display().to_string())
+    );
+    assert_eq!(
+        bind(format!("--daemon --data-dir {}/", app.path().display())),
+        RegistrationBinding::ThisFolder
+    );
+    for args in [
+        "--daemon --data-dir relative/folder".to_owned(),
+        format!("--daemon --data-dir {}/x/..", other.path().display()),
+        format!("--daemon --verbose --data-dir {}", other.path().display()),
+    ] {
+        assert!(
+            matches!(bind(args.clone()), RegistrationBinding::Unknown(_)),
+            "{args}"
+        );
+    }
+}
+
+const R15_OWN_EXE: &str = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+const R15_OLD_EXE: &str = "/Applications/CashPilot Old.app/Contents/MacOS/CashPilotClub";
+
+fn r15_run(
+    app: &Path,
+    pid: u32,
+    procs: &dyn ProcessTable,
+    reg: &dyn HelperRegistrar,
+    kc: &FakeKeychain,
+) -> takeover::TakeoverOutcome {
+    let env = BTreeMap::new();
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        app,
+        None,
+        &env,
+        pid,
+        Some(1),
+        R15_OWN_EXE,
+        1000 + i64::from(pid),
+        procs,
+        reg,
+        kc,
+        &clock,
+    );
+    takeover::run(&ctx).unwrap()
+}
+
+/// CodeRabbit #1434 takeover.rs:851: a legacy registration or daemon proven (by its own
+/// arguments or environment) to serve a sibling folder does not demote a completed
+/// fresh install, so it needs no legacy backup. One bound to this folder, or whose
+/// folder is not proven, still demotes it and keeps the backup requirement.
+#[test]
+fn r15_done_check_ignores_a_proven_sibling_helper() {
+    let home = TempDir::new().unwrap();
+    let app = home.path().join("A");
+    let sibling = home.path().join("B");
+    fs::create_dir_all(&app).unwrap();
+    fs::create_dir_all(&sibling).unwrap();
+    let kc = FakeKeychain::default();
+    let none = FakeProcessTable::default();
+    let first = r15_run(&app, 4100, &none, &FakeRegistrar::empty(), &kc);
+    assert_eq!(first.reason, "fresh_install", "{first:?}");
+    fs::write(app.join("config.json"), b"{}").unwrap();
+
+    let reg = FakeRegistrar::with_2x(R15_OLD_EXE);
+    reg.models_args.store(true, Ordering::SeqCst);
+    let set_args = |args: String| {
+        *reg.current_content.lock().unwrap() = Some(format!("2x:{R15_OLD_EXE} {args}"));
+    };
+    set_args(format!("--daemon --data-dir {}", sibling.display()));
+    let out = r15_run(&app, 4101, &none, &reg, &kc);
+    assert_eq!(
+        out.state,
+        TakeoverState::Done,
+        "a sibling's registration: {out:?}"
+    );
+
+    // A live legacy daemon whose own environment names the sibling folder.
+    let daemons = FakeProcessTable::serving(&sibling);
+    daemons.insert_alive(777, R15_OLD_EXE, 1);
+    let out = r15_run(&app, 4102, &daemons, &FakeRegistrar::empty(), &kc);
+    assert_eq!(
+        out.state,
+        TakeoverState::Done,
+        "a sibling's daemon: {out:?}"
+    );
+
+    // Bound to this folder, or not proven: the demotion and its backup requirement stay.
+    set_args(format!("--daemon --data-dir {}", app.display()));
+    let out = r15_run(&app, 4103, &none, &reg, &kc);
+    assert_eq!(out.reason, "backup_missing", "{out:?}");
+    set_args("--daemon --weird".to_owned());
+    let out = r15_run(&app, 4104, &none, &reg, &kc);
+    assert_eq!(out.reason, "backup_missing", "{out:?}");
+    let unproven = FakeProcessTable::serving(&app);
+    unproven.insert_alive(778, R15_OLD_EXE, 1);
+    let out = r15_run(&app, 4105, &unproven, &FakeRegistrar::empty(), &kc);
+    assert_eq!(out.reason, "backup_missing", "{out:?}");
+}
+
+/// CodeRabbit #1434 takeover.rs:3878: a systemd drop-in fails the unit's arguments for
+/// either binding form, so an explicit `--data-dir` in the base unit is never accepted
+/// while a drop-in may replace `ExecStart=`.
+#[test]
+fn r15_linux_registered_args_refuse_a_dropin() {
+    use cashpilot_desktop_runtime::helper::{LINUX_UNIT_NAME, render_systemd_user_unit};
+    use cashpilot_desktop_runtime::takeover::linux_registered_args_at;
+    let home = TempDir::new().unwrap();
+    let user = home.path().join(".config").join("systemd").join("user");
+    fs::create_dir_all(&user).unwrap();
+    let unit = render_systemd_user_unit(
+        "/opt/cashpilot/CashPilotClub",
+        &[
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            "/srv/a".to_owned(),
+        ],
+        "CashPilot",
+    );
+    fs::write(user.join(LINUX_UNIT_NAME), unit).unwrap();
+    assert_eq!(
+        linux_registered_args_at(home.path()).unwrap(),
+        ["--daemon", "--data-dir", "/srv/a"]
+    );
+    let dropins = user.join(format!("{LINUX_UNIT_NAME}.d"));
+    fs::create_dir_all(&dropins).unwrap();
+    fs::write(
+        dropins.join("override.conf"),
+        "[Service]\nExecStart=\nExecStart=/opt/old/CashPilotClub --daemon --data-dir /srv/b\n",
+    )
+    .unwrap();
+    let err = linux_registered_args_at(home.path()).unwrap_err();
+    assert!(err.contains("drop-in"), "{err}");
+}
+
+/// CodeRabbit #1434 takeover.rs:4161: the replacement unit keeps the folder variables
+/// the old unit set for itself, so a unit that overrode the user manager's folder still
+/// serves the verified folder after the rewrite. A form it cannot read or write back
+/// exactly fails, so nothing is rewritten.
+#[test]
+fn r15_systemd_rewrite_keeps_the_units_own_folder() {
+    use cashpilot_desktop_runtime::helper::{HELPER_DESCRIPTION, render_systemd_user_unit};
+    use cashpilot_desktop_runtime::takeover::{
+        extract_systemd_exec_start_args, render_systemd_unit_preserving_env,
+        try_extract_systemd_folder_env,
+    };
+    let old = "[Unit]\nDescription=old\n\n[Service]\nEnvironment=\"CASHPILOT_DESKTOP_DATA_DIR=/srv/a 100%%\" OTHER=1\nExecStart=/opt/old/CashPilotClub --daemon\n";
+    let exe = "/opt/new/CashPilotClub";
+    let args = ["--daemon".to_owned()];
+    let new = render_systemd_unit_preserving_env(Some(old), exe, &args).unwrap();
+    assert_eq!(
+        try_extract_systemd_folder_env(&new).unwrap(),
+        BTreeMap::from([(
+            "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+            "/srv/a 100%".to_owned()
+        )])
+    );
+    assert_eq!(
+        extract_systemd_exec_start_args(&new).unwrap(),
+        [exe, "--daemon"]
+    );
+    // No unit yet: the plain unit.
+    assert_eq!(
+        render_systemd_unit_preserving_env(None, exe, &args).unwrap(),
+        render_systemd_user_unit(exe, &args, HELPER_DESCRIPTION)
+    );
+    assert!(
+        render_systemd_unit_preserving_env(Some("[Service]\nEnvironmentFile=/etc/x\n"), exe, &args)
+            .is_err()
+    );
+}
+
+/// CodeRabbit #1434 takeover.rs:2127: when no registration is on disk but the fence
+/// unloaded this folder's loaded legacy job, Step 8 writes a registration for this
+/// version in its place instead of finishing with no startup job.
+#[test]
+fn r15_unloaded_unregistered_job_is_replaced_by_a_registration() {
+    struct UnloadingRegistrar(FakeRegistrar);
+    impl HelperRegistrar for UnloadingRegistrar {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            self.0.registered_exe()
+        }
+        fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+            self.0.registered_args_match(args)
+        }
+        fn fence_unregistered_launch_authority(
+            &self,
+            exec_path: &str,
+            before_unload: &dyn Fn() -> Result<(), String>,
+        ) -> Result<bool, String> {
+            self.0
+                .fence_unregistered_launch_authority(exec_path, before_unload)?;
+            before_unload()?;
+            Ok(true)
+        }
+        fn rewrite_in_place(
+            &self,
+            exec_path: &str,
+            args: &[String],
+            force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            self.0.rewrite_in_place(exec_path, args, force_reload)
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let _ = fs::remove_file(app.join("helper-version"));
+    let reg = UnloadingRegistrar(FakeRegistrar::empty());
+    let kc = FakeKeychain::with_master_key(&key);
+    let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(reg.0.unregistered_fences.load(Ordering::SeqCst), 1);
+    // r16 (CodeRabbit #1434 takeover.rs:3044): the replacement names the folder the
+    // fence verified, not whatever launchd's own HOME selects.
+    assert_eq!(
+        reg.0.last_write(),
+        Some((
+            R15_OWN_EXE.to_owned(),
+            vec![
+                "--daemon".to_owned(),
+                "--data-dir".to_owned(),
+                app.display().to_string()
+            ]
+        )),
+        "a registration replaces the unloaded job"
+    );
+    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
+}
+
+/// CodeRabbit #1434 uninstall.rs:901 (Windows): the task's `<Arguments>` split back into
+/// the arguments the task XML renderer wrote, spaces, quotes and trailing backslashes
+/// included; any other quoting is refused instead of guessed.
+#[test]
+fn r15_windows_task_args_round_trip_or_refuse() {
+    use cashpilot_desktop_runtime::helper::render_windows_task_xml;
+    use cashpilot_desktop_runtime::takeover::parse_windows_task_args;
+    for args in [
+        vec!["--daemon".to_owned()],
+        vec![
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            r"C:\Users\Jane Doe\CashPilot Data\".to_owned(),
+        ],
+        vec![
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            r#"C:\a "b"\c"#.to_owned(),
+        ],
+        vec!["--daemon".to_owned(), String::new()],
+    ] {
+        let xml = render_windows_task_xml(r"C:\CashPilot\CashPilotClub.exe", &args, "u", "d");
+        assert_eq!(parse_windows_task_args(&xml).unwrap(), args);
+    }
+    for raw in [
+        r#"--daemon --data-dir "C:\x"#,
+        "--daemon  --data-dir C:\\x",
+        r#"--daemon "--data-dir" C:\x"#,
+    ] {
+        let xml = format!("<Task><Arguments>{raw}</Arguments></Task>");
+        assert!(parse_windows_task_args(&xml).is_err(), "{raw}");
+    }
+}
+
+/// CodeRabbit #1434 takeover_c1b.rs:3894: an empty folder (a fresh install) never
+/// reaches the migration key check: even with the keychain locked, the first run ends
+/// `fresh_install` without reading a key, creates no config or database, and a later
+/// launch stays Done without asking for a legacy backup.
+#[test]
+fn r15_empty_folder_never_reaches_the_key_check() {
+    struct LockedKeychain(AtomicUsize);
+    impl KeychainBackend for LockedKeychain {
+        fn get(&self, _service: &str, _account: &str) -> Result<Secret, KeychainError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(KeychainError::LockedOrDenied("locked".into()))
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("locked".into()))
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("locked".into()))
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::empty();
+    let clock = FakeClock::instant();
+    let kc = LockedKeychain(AtomicUsize::new(0));
+    let run = |pid: u32| {
+        takeover::run(&TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &app,
+            None,
+            &env,
+            pid,
+            Some(1),
+            R15_OWN_EXE,
+            1000 + i64::from(pid),
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        ))
+        .unwrap()
+    };
+    let first = run(4300);
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert_eq!(first.reason, "fresh_install", "{first:?}");
+    assert_eq!(kc.0.load(Ordering::SeqCst), 0, "no key is read");
+    assert!(!app.join("config.json").exists());
+    assert!(!app.join("data").join(DATABASE_NAME).exists());
+    let retry = run(4301);
+    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
+    assert_eq!(retry.reason, "fresh_install", "{retry:?}");
+}
+
+/// r15b re-check A1/I7: a registration that binds this folder explicitly
+/// (`--daemon --data-dir A`) while its own environment names B serves A, because the
+/// argument wins. Neither the takeover nor the Done-path repair may replace it with a
+/// bare `--daemon` that keeps the environment: that unit would serve B.
+#[test]
+fn r15b_rewrite_keeps_an_explicit_binding_over_an_inline_folder_variable() {
+    let home = TempDir::new().unwrap();
+    let app = home.path().join("A");
+    let sibling = home.path().join("B");
+    fs::create_dir_all(&app).unwrap();
+    fs::create_dir_all(&sibling).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let f = MigratedDone {
+        home,
+        app,
+        key,
+        exe: "/opt/cashpilot/CashPilotClub",
+    };
+    let explicit = format!("2x:{} --daemon --data-dir {}", f.exe, f.app.display());
+    let reg = FakeRegistrar::with_2x(f.exe);
+    reg.models_args.store(true, Ordering::SeqCst);
+    *reg.current_content.lock().unwrap() = Some(explicit.clone());
+    *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([
+        (
+            "HOME".to_owned(),
+            f.home.path().to_string_lossy().into_owned(),
+        ),
+        (
+            "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+            sibling.to_string_lossy().into_owned(),
+        ),
+    ]));
+    let bound = vec![
+        "--daemon".to_owned(),
+        "--data-dir".to_owned(),
+        f.app.display().to_string(),
+    ];
+    let procs = FakeProcessTable::serving(&f.app);
+    // The takeover itself.
+    let first = f.run(4600, &procs, &reg, &FakeClock::instant());
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    for (_, args) in reg.writes.lock().unwrap().iter() {
+        assert_eq!(args, &bound, "the takeover rewrite dropped the binding");
+    }
+    // The Done-path repair of a registration that drifted back to the old form.
+    *reg.current_content.lock().unwrap() = Some(explicit);
+    *reg.registered_exe.lock().unwrap() = Some(f.exe.to_owned());
+    let repaired = f.run(4601, &procs, &reg, &FakeClock::instant());
+    assert_eq!(repaired.state, TakeoverState::Done, "{repaired:?}");
+    assert_eq!(
+        repaired.registration,
+        RegistrationStatus::Rewritten,
+        "{repaired:?}"
+    );
+    assert_eq!(
+        reg.last_write().unwrap().1,
+        bound,
+        "the repair dropped the binding"
+    );
+}
+
+/// Writes the helper unit under `home` and returns `linux_registered_args_at(home)`.
+fn r15b_unit_args(home: &Path, data_dir: &str) -> Result<Vec<String>, String> {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    use cashpilot_desktop_runtime::takeover::linux_registered_args_at;
+    let user = home.join(".config").join("systemd").join("user");
+    fs::create_dir_all(&user).unwrap();
+    fs::write(
+        user.join(LINUX_UNIT_NAME),
+        format!(
+            "[Unit]\nDescription=CashPilot\n\n[Service]\nType=simple\nExecStart=/opt/cashpilot/CashPilotClub --daemon --data-dir {data_dir}\n"
+        ),
+    )
+    .unwrap();
+    linux_registered_args_at(home)
+}
+
+/// r15b re-check I5: systemd also applies drop-ins from dash-truncated prefix
+/// directories and from every unit load path, and a unit file of the same name in a
+/// directory searched first replaces ours. Each of these fails the unit's arguments.
+#[test]
+fn r15b_linux_unit_args_refuse_every_dropin_and_shadowing_unit() {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    let override_conf =
+        "[Service]\nExecStart=\nExecStart=/opt/old/CashPilotClub --daemon --data-dir /srv/b\n";
+    let cases: Vec<(PathBuf, String)> = vec![
+        (
+            PathBuf::from(".config/systemd/user/cashpilot-.service.d"),
+            "override.conf".to_owned(),
+        ),
+        (
+            PathBuf::from(".config/systemd/user/service.d"),
+            "override.conf".to_owned(),
+        ),
+        (
+            PathBuf::from(format!(".local/share/systemd/user/{LINUX_UNIT_NAME}.d")),
+            "override.conf".to_owned(),
+        ),
+        (
+            PathBuf::from(".config/systemd/user.control"),
+            LINUX_UNIT_NAME.to_owned(),
+        ),
+    ];
+    for (dir, file) in cases {
+        let home = TempDir::new().unwrap();
+        assert_eq!(
+            r15b_unit_args(home.path(), "/srv/a").unwrap(),
+            ["--daemon", "--data-dir", "/srv/a"]
+        );
+        fs::create_dir_all(home.path().join(&dir)).unwrap();
+        fs::write(home.path().join(&dir).join(&file), override_conf).unwrap();
+        assert!(
+            r15b_unit_args(home.path(), "/srv/a").is_err(),
+            "{} was not seen",
+            dir.join(&file).display()
+        );
+    }
+}
+
+/// r15b re-check I4/I8: systemd expands `%` specifiers and `$VAR` in `ExecStart=`
+/// arguments, so `--data-dir /srv/%u` may well name this folder. An unresolved
+/// substitution is not a proven folder; only `%%` and `$$` decode to a literal.
+#[test]
+fn r15b_linux_unit_args_refuse_unresolved_substitutions() {
+    for dir in ["/srv/%u", "/srv/%h/x", "/srv/$USER", "/srv/${USER}"] {
+        let home = TempDir::new().unwrap();
+        assert!(
+            r15b_unit_args(home.path(), dir).is_err(),
+            "{dir} was read as a literal folder"
+        );
+    }
+    let home = TempDir::new().unwrap();
+    assert_eq!(
+        r15b_unit_args(home.path(), "/srv/100%%/$$x").unwrap(),
+        ["--daemon", "--data-dir", "/srv/100%/$x"]
+    );
+}
+
+/// r15b re-check I5, the variable folders: drop-ins under the folders the manager's XDG
+/// variables name (data, config dirs, runtime transient) count, a drop-in that only
+/// sets a timeout does not, and a search path this cannot model fails. Unix only: the
+/// XDG values must be `/` paths, as systemd ignores any other.
+#[cfg(unix)]
+#[test]
+fn r15b_dropin_scan_follows_the_xdg_search_path() {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    use cashpilot_desktop_runtime::takeover::systemd_dropin_for_env;
+    let home = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    let base = elsewhere.path();
+    let env = BTreeMap::from([
+        (
+            "XDG_DATA_HOME".to_owned(),
+            base.join("data").display().to_string(),
+        ),
+        (
+            "XDG_CONFIG_DIRS".to_owned(),
+            format!("relative/ignored:{}", base.join("cfg").display()),
+        ),
+        (
+            "XDG_RUNTIME_DIR".to_owned(),
+            base.join("run").display().to_string(),
+        ),
+    ]);
+    assert_eq!(systemd_dropin_for_env(home.path(), &env).unwrap(), None);
+    let unit_d = format!("{LINUX_UNIT_NAME}.d");
+    for dir in [
+        base.join("data/systemd/user").join(&unit_d),
+        base.join("cfg/systemd/user/service.d"),
+        base.join("run/systemd/transient/cashpilot-.service.d"),
+    ] {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("10-timeout.conf"), "[Service]\nTimeoutStopSec=5\n").unwrap();
+        assert_eq!(
+            systemd_dropin_for_env(home.path(), &env).unwrap(),
+            None,
+            "an inert drop-in in {} counted",
+            dir.display()
+        );
+        fs::write(
+            dir.join("20-env.conf"),
+            "[Service]\nEnvironment=HOME=/elsewhere\n",
+        )
+        .unwrap();
+        assert_eq!(
+            systemd_dropin_for_env(home.path(), &env).unwrap(),
+            Some(dir.join("20-env.conf"))
+        );
+        fs::remove_file(dir.join("20-env.conf")).unwrap();
+    }
+    // A unit of the same name in the runtime control folder replaces ours.
+    let control = base.join("run/systemd/user.control");
+    fs::create_dir_all(&control).unwrap();
+    fs::write(control.join(LINUX_UNIT_NAME), "[Service]\n").unwrap();
+    assert_eq!(
+        systemd_dropin_for_env(home.path(), &env).unwrap(),
+        Some(control.join(LINUX_UNIT_NAME))
+    );
+    for (key, value) in [
+        ("SYSTEMD_UNIT_PATH", "/x:".to_owned()),
+        ("XDG_CONFIG_HOME", base.join("conf").display().to_string()),
+    ] {
+        let mut env = env.clone();
+        env.insert(key.to_owned(), value);
+        assert!(systemd_dropin_for_env(home.path(), &env).is_err(), "{key}");
+    }
+}
+
+/// r15b: Task Scheduler expands `%NAME%` in a task's arguments, so a `%` there is not
+/// read as a literal folder either.
+#[test]
+fn r15b_windows_task_args_refuse_a_percent() {
+    use cashpilot_desktop_runtime::takeover::parse_windows_task_args;
+    assert!(
+        parse_windows_task_args(
+            "<Arguments>--daemon --data-dir C:\\Users\\%USERNAME%\\CashPilot</Arguments>"
+        )
+        .is_err()
+    );
+}
+
+/// Writes `unit` as the helper unit under `home` and returns `linux_registered_args_at`.
+fn r15c_unit_text_args(home: &Path, unit: &str) -> Result<Vec<String>, String> {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    use cashpilot_desktop_runtime::takeover::linux_registered_args_at;
+    let user = home.join(".config").join("systemd").join("user");
+    fs::create_dir_all(&user).unwrap();
+    fs::write(user.join(LINUX_UNIT_NAME), unit).unwrap();
+    linux_registered_args_at(home)
+}
+
+/// r15c re-check F4 (I5): with no base unit, the unit takeover would publish is still
+/// checked against the drop-ins first. A drop-in that replaces `ExecStart=` refuses the
+/// rewrite before anything is written, so takeover never publishes a unit systemd
+/// would run differently.
+#[test]
+fn r15c_linux_unit_rewrite_checks_overrides_before_a_first_unit_is_written() {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    use cashpilot_desktop_runtime::takeover::render_linux_unit_preserving_env;
+    let home = TempDir::new().unwrap();
+    let unit = home
+        .path()
+        .join(".config")
+        .join("systemd")
+        .join("user")
+        .join(LINUX_UNIT_NAME);
+    let args = vec!["--daemon".to_owned()];
+    let exe = "/opt/cashpilot/CashPilotClub";
+    assert!(render_linux_unit_preserving_env(&unit, exe, &args).is_ok());
+    let dropins = unit.with_file_name("cashpilot-.service.d");
+    fs::create_dir_all(&dropins).unwrap();
+    fs::write(
+        dropins.join("override.conf"),
+        "[Service]\nExecStart=\nExecStart=/opt/old/CashPilotClub --daemon --data-dir /srv/b\n",
+    )
+    .unwrap();
+    assert!(
+        render_linux_unit_preserving_env(&unit, exe, &args).is_err(),
+        "a unit was rendered for publication under an ExecStart= override"
+    );
+    assert!(!unit.exists());
+}
+
+/// r15c re-check F5 (I5): systemd ends a line at `\r` and reads NUL differently from
+/// this reader, so a drop-in or unit with either fails before the allowlist applies.
+#[test]
+fn r15c_systemd_files_with_a_carriage_return_or_nul_fail_closed() {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    let plain = "[Unit]\nDescription=CashPilot\n\n[Service]\nType=simple\nExecStart=/opt/cashpilot/CashPilotClub --daemon --data-dir /srv/a\n";
+    for sep in ["\r", "\0"] {
+        let home = TempDir::new().unwrap();
+        assert_eq!(
+            r15c_unit_text_args(home.path(), plain).unwrap(),
+            ["--daemon", "--data-dir", "/srv/a"]
+        );
+        let dir = home
+            .path()
+            .join(".config/systemd/user")
+            .join(format!("{LINUX_UNIT_NAME}.d"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("10-timeout.conf"),
+            format!(
+                "[Service]\nTimeoutStopSec=5{sep}ExecStart={sep}ExecStart=/opt/old/CashPilotClub --daemon --data-dir /srv/b\n"
+            ),
+        )
+        .unwrap();
+        assert!(
+            r15c_unit_text_args(home.path(), plain).is_err(),
+            "a drop-in split by {sep:?} passed"
+        );
+        let home = TempDir::new().unwrap();
+        let unit = plain.replace("Type=simple\n", &format!("Type=simple{sep}"));
+        assert!(
+            r15c_unit_text_args(home.path(), &unit).is_err(),
+            "a unit with {sep:?} passed"
+        );
+    }
+}
+
+/// r15c re-check F6 (I4/I8): the effective `ExecStart=` is the last one after the last
+/// empty reset; two without a reset, or a backslash escape this does not decode
+/// exactly, fail instead of naming a folder.
+#[test]
+fn r15c_linux_unit_args_follow_resets_and_refuse_escapes() {
+    let unit =
+        |exec: &str| format!("[Unit]\nDescription=CashPilot\n\n[Service]\nType=simple\n{exec}\n");
+    let home = TempDir::new().unwrap();
+    assert_eq!(
+        r15c_unit_text_args(
+            home.path(),
+            &unit(
+                "ExecStart=/opt/x --daemon --data-dir /srv/b\nExecStart=\nExecStart=/opt/x --daemon --data-dir /srv/a"
+            )
+        )
+        .unwrap(),
+        ["--daemon", "--data-dir", "/srv/a"],
+        "the reset was ignored"
+    );
+    for exec in [
+        "ExecStart=/opt/x --daemon --data-dir /srv/b\nExecStart=/opt/x --daemon --data-dir /srv/a",
+        "ExecStart=/opt/x --daemon --data-dir \"/srv/\\x41\"",
+        "ExecStart=/opt/x --daemon --data-dir \"/srv/\\101\"",
+        "ExecStart=/opt/x --daemon --data-dir \"/srv/\\u0041\"",
+        "ExecStart=/opt/x --daemon --data-dir /srv/\\x41",
+        "ExecStart=/opt/x --daemon --data-dir '/srv/a'",
+        "ExecStart=@/opt/x x --daemon --data-dir /srv/a",
+        "ExecStart=/opt/x --daemon --data-dir /srv/a\nExecStart=",
+    ] {
+        let home = TempDir::new().unwrap();
+        assert!(
+            r15c_unit_text_args(home.path(), &unit(exec)).is_err(),
+            "{exec:?} named a folder"
+        );
+    }
+    let home = TempDir::new().unwrap();
+    assert_eq!(
+        r15c_unit_text_args(
+            home.path(),
+            &unit("ExecStart=/opt/x --daemon --data-dir \"/srv/a b\\\\c\\\"d\"")
+        )
+        .unwrap(),
+        ["--daemon", "--data-dir", "/srv/a b\\c\"d"],
+        "the escapes the renderer writes still decode"
+    );
+    assert!(
+        takeover::try_extract_systemd_folder_env(&unit(
+            "Environment=\"CASHPILOT_DESKTOP_DATA_DIR=/srv/\\x41\"\nExecStart=/opt/x --daemon"
+        ))
+        .is_err()
+    );
+}
+
+/// A registrar whose registration is the Windows task `xml`, matched and parsed the
+/// way the OS registrar does it on Windows.
+struct R15cWindowsTask {
+    xml: String,
+}
+
+impl HelperRegistrar for R15cWindowsTask {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        Ok(takeover::parse_windows_task_command(&self.xml))
+    }
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        Ok(takeover::windows_task_args_match(&self.xml, args))
+    }
+    fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
+        takeover::parse_windows_task_args(&self.xml).map(Some)
+    }
+    fn rewrite_in_place(
+        &self,
+        _exec_path: &str,
+        _args: &[String],
+        _force_reload: bool,
+    ) -> Result<RewriteResult, String> {
+        Ok(RewriteResult::Unchanged)
+    }
+}
+
+/// r15c re-check F7: a task whose `--data-dir` contains `%` is never this folder, even
+/// when its text equals this folder's path exactly: Task Scheduler expands `%NAME%`,
+/// so the exact-match shortcut refuses it like the parser does.
+#[test]
+fn r15c_windows_exact_match_refuses_a_percent_folder() {
+    use cashpilot_desktop_runtime::helper::{
+        RegistrationBinding, helper_args, render_windows_task_xml,
+    };
+    use cashpilot_desktop_runtime::takeover::registration_binding_for;
+    let app = PathBuf::from(r"C:\Users\%USERNAME%\CashPilot");
+    let args = helper_args(Some(&app));
+    let xml = render_windows_task_xml(r"C:\Program Files\CashPilot\cp.exe", &args, "u", "d");
+    assert!(!takeover::windows_task_args_match(&xml, &args));
+    let reg = R15cWindowsTask { xml };
+    let binding = registration_binding_for(&reg, TargetOs::Windows, &app);
+    assert!(
+        !matches!(binding, Ok(RegistrationBinding::ThisFolder)),
+        "{binding:?}"
+    );
+}
+
+/// CodeRabbit #1434 architecture finding and takeover.rs:2294: takeover unloads a
+/// verified job that has no plist and no `helper-version`, then stops before Step 8.
+/// The retry sees no loaded job and no registration, yet still writes the replacement,
+/// because the obligation was saved before the unload. It is cleared once installed.
+#[test]
+fn r16_an_unloaded_jobs_replacement_survives_a_stopped_takeover() {
+    struct LoadedOnly {
+        inner: FakeRegistrar,
+        loaded: std::sync::atomic::AtomicBool,
+        fail_rewrite_once: std::sync::atomic::AtomicBool,
+    }
+    impl HelperRegistrar for LoadedOnly {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            self.inner.registered_exe()
+        }
+        fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+            self.inner.registered_args_match(args)
+        }
+        fn fence_unregistered_launch_authority(
+            &self,
+            _exec_path: &str,
+            before_unload: &dyn Fn() -> Result<(), String>,
+        ) -> Result<bool, String> {
+            if !self.loaded.load(Ordering::SeqCst) {
+                return Ok(false);
+            }
+            before_unload()?;
+            self.loaded.store(false, Ordering::SeqCst);
+            Ok(true)
+        }
+        fn rewrite_in_place(
+            &self,
+            exec_path: &str,
+            args: &[String],
+            force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            if self.fail_rewrite_once.swap(false, Ordering::SeqCst) {
+                return Err("injected: the process stopped before Step 8".to_owned());
+            }
+            self.inner.rewrite_in_place(exec_path, args, force_reload)
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let _ = fs::remove_file(app.join("helper-version"));
+    let reg = LoadedOnly {
+        inner: FakeRegistrar::empty(),
+        loaded: std::sync::atomic::AtomicBool::new(true),
+        fail_rewrite_once: std::sync::atomic::AtomicBool::new(true),
+    };
+    let kc = FakeKeychain::with_master_key(&key);
+    let intent = app
+        .join(TAKEOVER_RUN_DIR)
+        .join(takeover::REPLACE_UNLOADED_JOB_FILE);
+
+    let first = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert!(!reg.loaded.load(Ordering::SeqCst), "the job was unloaded");
+    assert!(intent.exists(), "the owed replacement was not saved");
+    assert_eq!(reg.inner.last_write(), None);
+
+    let retry = r15_run(&app, 4201, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
+    assert_eq!(
+        retry.registration,
+        RegistrationStatus::Rewritten,
+        "{retry:?}"
+    );
+    assert_eq!(
+        reg.inner.last_write(),
+        Some((
+            R15_OWN_EXE.to_owned(),
+            vec![
+                "--daemon".to_owned(),
+                "--data-dir".to_owned(),
+                app.display().to_string()
+            ]
+        )),
+        "the retry installs the replacement"
+    );
+    assert!(!intent.exists(), "a met obligation stays behind");
+}
+
+/// CodeRabbit #1434 takeover.rs:553: `run` records its process again before it takes
+/// `.takeover.lock`. That second record waits for `3x-processes.lock` only as long as
+/// the startup recorder does, then refuses, so a process that holds the list's lock
+/// cannot keep a window or daemon blocked.
+#[test]
+fn r16_the_second_process_record_wait_is_bounded() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join(TAKEOVER_RUN_DIR)).unwrap();
+    let holder = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(app.join(TAKEOVER_RUN_DIR).join("3x-processes.lock"))
+        .unwrap();
+    holder.lock().unwrap();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = app.clone();
+    std::thread::spawn(move || {
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let out = r15_run(&path, 4300, &FakeProcessTable::default(), &reg, &kc);
+        let _ = tx.send(out);
+    });
+    let wait = takeover::STARTUP_RECORD_LOCK_WAIT;
+    let out = rx
+        .recv_timeout(wait + Duration::from_secs(20))
+        .expect("takeover blocked on 3x-processes.lock");
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "old_helper_alive", "{out:?}");
+    assert!(
+        out.detail.contains("another CashPilot process is updating"),
+        "{out:?}"
+    );
+    assert!(!out.detail.contains("remove"), "{out:?}");
+    drop(holder);
+}
+
+/// CodeRabbit #1434 takeover.rs:4086: the executable is read from the same effective
+/// `ExecStart=` as the arguments. A first command cleared by an empty `ExecStart=`
+/// does not name the executable, and forms the effective reader refuses have none.
+#[test]
+fn r16_systemd_exe_follows_the_effective_exec_start() {
+    let unit = "[Service]\nExecStart=/opt/one/cashpilot --daemon\nExecStart=\nExecStart=/opt/two/cashpilot --daemon --data-dir /srv/b\n";
+    assert_eq!(
+        extract_systemd_exec_start(unit).as_deref(),
+        Some("/opt/two/cashpilot")
+    );
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("cashpilot.service");
+    fs::write(&path, unit).unwrap();
+    assert_eq!(
+        linux_registered_exe_from_path(&path).unwrap().as_deref(),
+        Some("/opt/two/cashpilot")
+    );
+    for refused in [
+        "[Service]\nExecStart=/opt/one/cashpilot\nExecStart=/opt/two/cashpilot\n",
+        "[Service]\nExecStart=\n",
+        "[Service]\nExecStart=-/opt/one/cashpilot --daemon\n",
+    ] {
+        assert_eq!(extract_systemd_exec_start(refused), None, "{refused}");
+        fs::write(&path, refused).unwrap();
+        assert!(linux_registered_exe_from_path(&path).is_err(), "{refused}");
+    }
+    let single = "[Service]\nExecStart=/opt/one/cashpilot --daemon\n";
+    assert_eq!(
+        extract_systemd_exec_start(single).as_deref(),
+        Some("/opt/one/cashpilot")
+    );
 }
