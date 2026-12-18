@@ -2552,3 +2552,40 @@ fn r17_a_fresh_installs_env_setting_needs_no_backup_at_launch() {
     let again = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(again.state, TakeoverState::Done, "{again:?}");
 }
+
+/// r17b re-check item 1: the setting is written only after the generation check confirms
+/// the folder is still its fresh install. A folder whose `.client_id` is gone, or that
+/// gained a 1.x `desktop.db`, is demoted and refused, and its config is not touched.
+#[test]
+fn r17b_a_changed_fresh_install_keeps_its_config_untouched() {
+    use cashpilot_desktop_runtime::config::save_config;
+    for change in ["client_id", "desktop_db"] {
+        let kc = FakeKeychain::default();
+        let helper = FakeHelper::default();
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path();
+        let none = BTreeMap::new();
+        let ctx = test_ctx(app, None, &none, &kc, &helper);
+        let fresh = run_takeover_ctx(&ctx).unwrap();
+        assert_eq!(fresh.state, TakeoverState::Done, "{change}: {fresh:?}");
+        save_config(app, &DesktopConfig::default()).unwrap();
+        match change {
+            "client_id" => std::fs::remove_file(ClientIdentity::file_path(app)).unwrap(),
+            _ => std::fs::write(app.join("desktop.db"), b"").unwrap(),
+        }
+        let before = std::fs::read(app.join("config.json")).unwrap();
+
+        let mut env = BTreeMap::new();
+        env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+        let ctx = test_ctx(app, None, &env, &kc, &helper);
+        // A refusal or an error: either way the folder is not `Done`.
+        if let Ok(out) = run_takeover_ctx(&ctx) {
+            assert_ne!(out.state, TakeoverState::Done, "{change}: {out:?}");
+        }
+        assert_eq!(
+            std::fs::read(app.join("config.json")).unwrap(),
+            before,
+            "{change}: config.json was rewritten before the folder was confirmed"
+        );
+    }
+}

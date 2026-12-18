@@ -9189,6 +9189,7 @@ struct R17Registrar {
     fail_rewrite_once: std::sync::atomic::AtomicBool,
     fail_activation: std::sync::atomic::AtomicBool,
     fence_writes: std::sync::atomic::AtomicBool,
+    args_need_registration: std::sync::atomic::AtomicBool,
 }
 
 impl R17Registrar {
@@ -9199,6 +9200,7 @@ impl R17Registrar {
             fail_rewrite_once: std::sync::atomic::AtomicBool::new(false),
             fail_activation: std::sync::atomic::AtomicBool::new(false),
             fence_writes: std::sync::atomic::AtomicBool::new(false),
+            args_need_registration: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -9217,6 +9219,12 @@ impl HelperRegistrar for R17Registrar {
         self.inner.registered_args_match(args)
     }
     fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
+        // The OS registrar fails to read the arguments of a missing plist or unit.
+        if self.args_need_registration.load(Ordering::SeqCst)
+            && self.inner.registered_exe()?.is_none()
+        {
+            return Err("cannot read LaunchAgent plist: No such file".to_owned());
+        }
         self.inner.registered_args()
     }
     fn fence_unregistered_launch_authority(
@@ -9336,6 +9344,11 @@ fn r17_a_siblings_registration_keeps_the_replacement_owed() {
         "the owed replacement names this folder"
     );
     assert!(!intent.exists(), "a met obligation stays behind");
+    // r17b: once installed, the pending note is gone from the outcome and from
+    // `takeover.json`.
+    assert!(!later.detail.contains("still pending"), "{later:?}");
+    let rec = read_takeover_record(&app).unwrap();
+    assert!(!rec.detail.contains("still pending"), "{rec:?}");
 }
 
 /// CodeRabbit #1434 takeover.rs:3121 (r17): with the plist gone and only
@@ -9411,4 +9424,31 @@ fn r17_a_failed_activation_reports_the_published_registration() {
             "{linux_fence}"
         );
     }
+}
+
+/// r17b re-check item 2: with no plist before Step 8, the "before" reading has no
+/// arguments to read (the OS registrar fails on the missing file). It still counts as a
+/// reading, so a plist written before a failed `launchctl bootstrap` is reported as
+/// rewritten.
+#[test]
+fn r17b_a_first_registration_written_before_a_failed_activation_is_reported() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let _ = fs::remove_file(app.join("helper-version"));
+    let reg = R17Registrar::new(FakeRegistrar::empty());
+    reg.inner.models_args.store(true, Ordering::SeqCst);
+    reg.args_need_registration.store(true, Ordering::SeqCst);
+    reg.loaded.store(true, Ordering::SeqCst);
+    reg.fail_activation.store(true, Ordering::SeqCst);
+    let kc = FakeKeychain::with_master_key(&key);
+    let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "registration_failed", "{out:?}");
+    assert_eq!(reg.inner.write_count(), 1, "the plist was not written");
+    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
+    let rec = read_takeover_record(&app).unwrap();
+    assert_eq!(rec.registration, RegistrationStatus::Rewritten);
 }

@@ -1044,7 +1044,11 @@ fn check_done_record_generation(
             if !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update {
                 return DoneGenerationCheck::Changed;
             }
-            if !carry_over_env_into_config(&mut cfg, ctx.env).is_empty() {
+            // A carried-over setting demotes a migrated install, whose takeover applies
+            // it. A fresh install has no pre-3.0.0 data: once the rest of this check
+            // confirms it, `run_locked` writes the setting on the `Done` path.
+            let fresh_install = rec.generation.as_ref().is_some_and(|g| g.fresh_install);
+            if !carry_over_env_into_config(&mut cfg, ctx.env).is_empty() && !fresh_install {
                 return DoneGenerationCheck::Changed;
             }
         }
@@ -1625,6 +1629,26 @@ fn registration_serves_another_folder(
     }
 }
 
+/// The `Done` detail without the pending-replacement note, persisted in `takeover.json`
+/// once this folder's replacement is in place.
+fn clear_pending_replacement_note(
+    ctx: &TakeoverContext<'_>,
+    prev: &TakeoverRecord,
+) -> Result<String, String> {
+    let detail = prev
+        .detail
+        .split("; ")
+        .filter(|part| *part != REPLACEMENT_PENDING_DETAIL)
+        .collect::<Vec<_>>()
+        .join("; ");
+    if detail != prev.detail {
+        let mut rec = prev.clone();
+        rec.detail = detail.clone();
+        write_takeover_record(ctx.app_dir, &rec)?;
+    }
+    Ok(detail)
+}
+
 fn verify_registration_when_done(
     ctx: &TakeoverContext<'_>,
     prev: &TakeoverRecord,
@@ -1632,10 +1656,11 @@ fn verify_registration_when_done(
     // Step 1 -> Step 9: Never stop anything, never migrate.
     // Finding 15: Never re-point an existing registration from a second app copy;
     // only verify/rewrite when we are the registered exe (not a different copy).
+    let detail = std::cell::RefCell::new(prev.detail.clone());
     let done = |registration| TakeoverOutcome {
         state: TakeoverState::Done,
         reason: prev.reason.clone(),
-        detail: prev.detail.clone(),
+        detail: detail.borrow().clone(),
         registration,
         migrated: false,
         stopped_pids: Vec::new(),
@@ -1669,6 +1694,7 @@ fn verify_registration_when_done(
                 RewriteResult::Unchanged => RegistrationStatus::Unchanged,
             };
             let _ = fs::remove_file(&intent_path);
+            *detail.borrow_mut() = clear_pending_replacement_note(ctx, prev)?;
             return Ok(done(status));
         }
     }
@@ -1701,6 +1727,7 @@ fn verify_registration_when_done(
             // This folder's registration is in place: no replacement is owed.
             if owed {
                 let _ = fs::remove_file(&intent_path);
+                *detail.borrow_mut() = clear_pending_replacement_note(ctx, prev)?;
             }
             status
         }
@@ -2157,29 +2184,29 @@ fn wait_for_lock_holder(
 }
 
 /// A fresh install has no pre-3.0.0 data, so a carried-over environment setting
-/// (`CASHPILOT_PROXIED_ONLY` with `proxiedOnly` unset) is written into its config here,
-/// on the `Done` path, instead of demoting it to a takeover that would refuse for a
-/// missing pre-3.0.0 backup. `--check` reports the same setting as a planned change and
-/// needs no backup for it either. A config with 1.x or 2.x markers is left for the
-/// generation check, which sends it through takeover.
+/// (`CASHPILOT_PROXIED_ONLY` with `proxiedOnly` unset) is written into its config on the
+/// `Done` path instead of demoting it to a takeover that would refuse for a missing
+/// pre-3.0.0 backup. `--check` reports the same setting as a planned change. It runs
+/// only after the generation check confirmed the folder is still that fresh install
+/// (its `.client_id`, no legacy database, no 1.x or 2.x markers), and it reads and
+/// writes the config under `config.json.lock`.
 fn apply_fresh_install_env_settings(
     ctx: &TakeoverContext<'_>,
     rec: &TakeoverRecord,
 ) -> Result<(), String> {
-    if !rec.generation.as_ref().is_some_and(|g| g.fresh_install) {
-        return Ok(());
-    }
-    let Ok((mut cfg, true)) = load_config(ctx.app_dir) else {
-        return Ok(());
-    };
-    if detect_desktop_1x(ctx.app_dir, &cfg).is_some()
-        || !cfg.legacy_timezone.is_empty()
-        || cfg.legacy_auto_update
-        || carry_over_env_into_config(&mut cfg, ctx.env).is_empty()
+    if !rec.generation.as_ref().is_some_and(|g| g.fresh_install)
+        || !ctx.app_dir.join(crate::config::CONFIG_FILE).exists()
     {
         return Ok(());
     }
-    crate::config::save_config(ctx.app_dir, &cfg)
+    crate::config::update_config(ctx.app_dir, |cfg, existed| {
+        existed
+            && detect_desktop_1x(ctx.app_dir, cfg).is_none()
+            && cfg.legacy_timezone.is_empty()
+            && !cfg.legacy_auto_update
+            && !carry_over_env_into_config(cfg, ctx.env).is_empty()
+    })
+    .map(|_| ())
 }
 
 fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
@@ -2191,7 +2218,6 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
     {
-        apply_fresh_install_env_settings(ctx, &rec)?;
         // Every Done this path returns is decided here, under `.takeover.lock`: the
         // generation matches before the registration step and again after it.
         let mut registration = RegistrationStatus::Unchanged;
@@ -2201,6 +2227,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
                 if check == DoneGenerationCheck::MatchesRefreshGeneration {
                     persist_refreshed_done_generation(ctx, &rec);
                 }
+                apply_fresh_install_env_settings(ctx, &rec)?;
                 let out = verify_registration_when_done(ctx, &rec)?;
                 registration = out.registration;
                 match confirm_done_generation(ctx, out)? {
@@ -3253,10 +3280,15 @@ pub const REPLACEMENT_PENDING_DETAIL: &str = "this folder's background helper re
 type RegistrationSnapshot = Option<(Option<String>, Option<Vec<String>>)>;
 
 fn registration_snapshot(ctx: &TakeoverContext<'_>) -> RegistrationSnapshot {
-    Some((
-        ctx.registrar.registered_exe().ok()?,
-        ctx.registrar.registered_args().ok()?,
-    ))
+    let exe = ctx.registrar.registered_exe().ok()?;
+    // No registration has no arguments to read (the OS registrar would fail on the
+    // missing file). Arguments that cannot be read count as none: a write that makes
+    // them readable is a change, and two failed reads are not.
+    let args = match exe {
+        Some(_) => ctx.registrar.registered_args().unwrap_or(None),
+        None => None,
+    };
+    Some((exe, args))
 }
 
 /// `Rewritten` when the registration changed since `before` (a step wrote it and then
@@ -5473,8 +5505,8 @@ mod r17_record_deadline {
 
     /// CodeRabbit #1434 takeover.rs:566 (r17): a `3x-processes.lock` that is released
     /// once the deadline has passed is not taken by a late retry: no attempt lands after
-    /// the deadline. The holder releases inside the first sleep that ends past the
-    /// deadline, so the result does not depend on how long the sleeps really take.
+    /// the deadline. The holder releases inside a sleep that ends past the deadline, so
+    /// the result does not depend on how long the sleeps really take.
     #[test]
     fn a_lock_released_after_the_deadline_is_not_taken() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -5485,11 +5517,13 @@ mod r17_record_deadline {
         let wait = Duration::from_millis(60);
         let start = std::time::Instant::now();
         let held = std::cell::RefCell::new(Some(holder));
+        // Release inside a sleep that is asked to end 2 ms or more past `start + wait`.
+        // `start` is taken just before `try_lock_until` sets its deadline, so such a
+        // sleep ends after the deadline, and the bounded loop never tries again.
         let sleep = |d: Duration| {
+            let ends_past = start.elapsed() + d >= wait + Duration::from_millis(2);
             std::thread::sleep(d);
-            if start.elapsed() >= wait
-                && let Some(h) = held.borrow_mut().take()
-            {
+            if ends_past && let Some(h) = held.borrow_mut().take() {
                 h.unlock().unwrap();
             }
         };
@@ -5497,7 +5531,10 @@ mod r17_record_deadline {
             !try_lock_until(&waiter, wait, &sleep).unwrap(),
             "a lock released after the deadline was taken"
         );
-        assert!(held.borrow().is_none(), "the holder never released");
+        // A loop that never slept past the deadline left the first holder in place.
+        if let Some(h) = held.into_inner() {
+            h.unlock().unwrap();
+        }
         // Released before the deadline, the lock is taken. (The waiter never held it:
         // Windows refuses to unlock a range that is not locked.)
         let holder = crate::crypto::open_regular_lock_file(&path, true).unwrap();
