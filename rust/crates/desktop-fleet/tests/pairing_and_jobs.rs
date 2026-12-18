@@ -1245,6 +1245,10 @@ async fn the_go_entry_is_untouched_by_the_fleet_copy_and_the_app() {
         KEYRING_SERVICE, Secret,
     };
     let dir = TempDir::new().unwrap();
+    // The upgrade from Go creates the client identity before anything else runs
+    // (`upgrade.rs`), so this folder's owner tag is known to both readers.
+    cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), Some("old-pc"))
+        .unwrap();
     let kc = Arc::new(FakeKeychain::default());
     let app = app_on_keychain(dir.path(), Arc::clone(&kc), |e| Arc::new(e));
     app.save_settings(&join_values()).await.unwrap();
