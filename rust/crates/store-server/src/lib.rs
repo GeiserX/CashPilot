@@ -5,8 +5,14 @@
 
 pub mod fernet;
 pub mod keys;
+pub mod ops;
 pub mod store;
 pub mod upgrade;
+
+pub use ops::{
+    AlertRow, ClaimStateRow, DeploymentRow, DriftWarning, EarningRow, NewEarning, ObligationRow,
+    PendingDeviceLink, ProxyRow, RegisterOwnerOutcome, WorkerRow,
+};
 
 pub use cashpilot_backup::{
     BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupRole, BackupSpec, EntryKind,

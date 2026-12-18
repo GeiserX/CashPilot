@@ -571,6 +571,13 @@ static KEYS: &[Key] = &[
         ..key_("CASHPILOT_DRIFT_WARNINGS", "Drift warnings", Both, BOOL)
     },
     Key {
+        default: Default::Value("info"),
+        invalid: Invalid::Fallback("info"),
+        doc: "Log verbosity and format (`error`, `warn`, `info`, `debug` or `trace`, optionally followed by `,json`).",
+        example: "info,json",
+        ..key_("CASHPILOT_LOG", "Log level and format", Both, Type::Text)
+    },
+    Key {
         default: Default::Value("true"),
         invalid: Invalid::Fallback("on"),
         doc: "Check GitHub for new releases.",

@@ -3,17 +3,23 @@ mod base_path;
 mod demo;
 
 use axum::Router;
+use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_config::{Env, Redacted, ServerSettings, check};
 use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server, run_disposable, version_routes};
+use cashpilot_scheduler::Config as SchedulerConfig;
+use cashpilot_scheduler_runtime::{driver, system_clock};
+use cashpilot_server_jobs::{ServerJobs, ServerStoreStamps};
 use cashpilot_store_server::{
-    FERNET_KEY_FILENAME, FernetKey, KEY_POLICY_FILENAME, RecordedKeyPolicy,
-    data_key_has_usable_copy, file_matches_fernet_key, read_recorded_key_policy_strict,
-    restore_server_backup_keeping_live_where,
+    FERNET_KEY_FILENAME, FernetKey, KEY_POLICY_FILENAME, OpenOptions, RecordedKeyPolicy,
+    ServerStore, data_key_has_usable_copy, file_matches_fernet_key,
+    read_recorded_key_policy_strict, restore_server_backup_keeping_live_where,
 };
 use ipnet::IpNet;
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 fn main() -> ExitCode {
     let env = Env::from_process();
@@ -23,10 +29,12 @@ fn main() -> ExitCode {
     if let Some(code) = restore_backup_command(&env) {
         return code;
     }
-    // N5: A bare start (without --disposable) must NOT open the store, create backups, or upgrade
-    // until B17b part3 adds the serve loop. Gate before check::server so data_dir stays untouched.
+    if let Some(code) = serve_command(&env) {
+        return code;
+    }
+    // Bare start without a subcommand stays gated so data_dir stays untouched until B18 default switch.
     if !std::env::args_os().skip(1).any(|a| a == "--disposable") {
-        eprintln!("usage: cashpilot-server <check|restore-backup|--disposable>");
+        eprintln!("usage: cashpilot-server <check|restore-backup|serve|--disposable>");
         return ExitCode::from(64);
     }
     // The start runs the same evaluation as check, so both refuse alike.
@@ -52,6 +60,87 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `serve`: open the real `ServerStore` (keeping the store and its process-lifetime lock alive
+/// for the entire process lifetime — never dropped), run all 18 startup steps, and drive the
+/// durable 19-job scheduler until shutdown signal.
+fn serve_command(env: &Env) -> Option<ExitCode> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != "serve" {
+        return None;
+    }
+    if args.next().is_some() {
+        eprintln!("usage: cashpilot-server serve");
+        return Some(ExitCode::from(64));
+    }
+    let (report, settings) = check::server(env);
+    for finding in report.startup_lines() {
+        eprintln!("{finding}");
+    }
+    let Some(settings) = settings else {
+        return Some(ExitCode::FAILURE);
+    };
+    let data_dir = settings.common.data_dir.clone();
+    let opts = OpenOptions {
+        allow_ephemeral_key: settings.allow_ephemeral_key,
+        accept_unreadable_credentials: settings.accept_unreadable_credentials,
+        ..OpenOptions::default()
+    };
+    let (store, _open_report) = match ServerStore::open(&data_dir, opts) {
+        Ok(opened) => opened,
+        Err(error) => {
+            let msg = error.to_string();
+            eprintln!(
+                "server startup failed: {}",
+                cashpilot_config::redact_message_naming_dir(&msg, &data_dir)
+            );
+            return Some(ExitCode::FAILURE);
+        }
+    };
+    let interval_mins = u32::try_from(settings.collect_interval_minutes)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .unwrap_or_else(|| NonZeroU32::new(60).unwrap());
+    let sched_cfg = SchedulerConfig {
+        collection_interval_minutes: interval_mins,
+        collection_timeout: settings
+            .collect_timeout_seconds
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .map(Duration::from_secs_f64),
+        updates_enabled: settings.update_check,
+    };
+    let stamps = ServerStoreStamps::new(store.clone());
+    let jobs = ServerJobs::new(
+        store.clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("start the runtime");
+    let exit_code = runtime.block_on(async move {
+        // Keep `store` alive across the entire serve loop so its process-lifetime MigrateLock is held.
+        let _store_guard = store;
+        let (handle, owner) = driver(sched_cfg, jobs, stamps, system_clock());
+        let owner_task = tokio::spawn(owner);
+        let _ = tokio::signal::ctrl_c().await;
+        handle.shutdown();
+        match owner_task.await {
+            Ok(report) if report.failed_steps.is_empty() => ExitCode::SUCCESS,
+            Ok(report) => {
+                eprintln!("server startup steps failed: {:?}", report.failed_steps);
+                ExitCode::FAILURE
+            }
+            Err(err) => {
+                eprintln!("server scheduler task panicked: {err}");
+                ExitCode::FAILURE
+            }
+        }
+    });
+    Some(exit_code)
 }
 
 /// `restore-backup <name>` (e.g. `restore-backup pre-4.0.0`).

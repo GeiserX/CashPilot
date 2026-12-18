@@ -166,6 +166,86 @@ fn rate_uses_positive_counter_steps_and_elapsed_days() {
 }
 
 #[test]
+fn daily_rate_series_skips_currency_changes_and_separates_accounts() {
+    use cashpilot_payouts::{SeriesPoint, daily_rate_series};
+
+    // §7 #51: 1 USD, then 10 EUR and 11 EUR over 2 days must skip USD->EUR
+    // and report 1.0 / 2.0 = 0.5/day, never (9 + 1) / 2 = 5.0/day.
+    let mixed = [
+        SeriesPoint {
+            day: Some(1),
+            source: "server".into(),
+            currency: "USD".into(),
+            balance: Some(1.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(2),
+            source: "server".into(),
+            currency: "EUR".into(),
+            balance: Some(10.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(3),
+            source: "server".into(),
+            currency: "EUR".into(),
+            balance: Some(11.0),
+            earned: None,
+        },
+    ];
+    assert_eq!(daily_rate_series(&mixed), Some(0.5));
+
+    // Two accounts on the same days never interleave: account A holds 10 -> 11 -> 12
+    // (+1/day) and account B holds 100 -> 102 -> 104 (+2/day) => combined 3.0/day.
+    let multi = [
+        SeriesPoint {
+            day: Some(1),
+            source: "acct-a".into(),
+            currency: "USD".into(),
+            balance: Some(10.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(1),
+            source: "acct-b".into(),
+            currency: "USD".into(),
+            balance: Some(100.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(2),
+            source: "acct-a".into(),
+            currency: "USD".into(),
+            balance: Some(11.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(2),
+            source: "acct-b".into(),
+            currency: "USD".into(),
+            balance: Some(102.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(3),
+            source: "acct-a".into(),
+            currency: "USD".into(),
+            balance: Some(12.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(3),
+            source: "acct-b".into(),
+            currency: "USD".into(),
+            balance: Some(104.0),
+            earned: None,
+        },
+    ];
+    assert_eq!(daily_rate_series(&multi), Some(3.0));
+}
+
+#[test]
 fn projections_use_raw_rates_for_cutoffs_and_summary_rounding() {
     let estimate = |min| {
         project(

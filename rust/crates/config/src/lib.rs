@@ -90,8 +90,78 @@ macro_rules! opaque_debug {
         )+
     };
 }
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum LogLevel {
+    Error,
+    Warn,
+    Info,
+    Debug,
+    Trace,
+}
+
+impl LogLevel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warn => "warn",
+            Self::Info => "info",
+            Self::Debug => "debug",
+            Self::Trace => "trace",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum LogFormat {
+    Text,
+    Json,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct LogConfig {
+    pub level: LogLevel,
+    pub format: LogFormat,
+}
+
+impl Default for LogConfig {
+    fn default() -> Self {
+        Self {
+            level: LogLevel::Info,
+            format: LogFormat::Text,
+        }
+    }
+}
+
+impl LogConfig {
+    /// Parse `<level>[,json]` where `<level>` is one of `error`, `warn`, `info`, `debug`, `trace`.
+    pub fn parse_raw(raw: &str) -> Option<Self> {
+        let trimmed = raw.trim();
+        let (level_part, format) = match trimmed.split_once(',') {
+            Some((lvl, fmt)) => {
+                if !fmt.trim().eq_ignore_ascii_case("json") {
+                    return None;
+                }
+                (lvl.trim(), LogFormat::Json)
+            }
+            None => (trimmed, LogFormat::Text),
+        };
+        let level = match level_part.to_ascii_lowercase().as_str() {
+            "error" => LogLevel::Error,
+            "warn" | "warning" => LogLevel::Warn,
+            "info" => LogLevel::Info,
+            "debug" => LogLevel::Debug,
+            "trace" => LogLevel::Trace,
+            _ => return None,
+        };
+        Some(Self { level, format })
+    }
+}
+
 opaque_debug!(
     Common,
+    LogLevel,
+    LogFormat,
+    LogConfig,
     ServerSettings,
     WorkerSettings,
     AllowedHosts,
@@ -109,6 +179,7 @@ pub struct Common {
     /// The development builds' placeholder `dev`, or the release this binary is.
     pub version: String,
     pub drift_warnings: bool,
+    pub log: LogConfig,
 }
 
 impl Common {
@@ -123,11 +194,26 @@ impl Common {
         }
         ctx.consult("NO_PROXY");
         ctx.consult("TZ");
+        let log = match ctx.value("CASHPILOT_LOG") {
+            Some(raw) => match LogConfig::parse_raw(raw) {
+                Some(parsed) => parsed,
+                None => {
+                    ctx.invalid(
+                        "CASHPILOT_LOG",
+                        raw,
+                        "a log level (error, warn, info, debug or trace), optionally followed by ,json",
+                    );
+                    LogConfig::default()
+                }
+            },
+            None => LogConfig::default(),
+        };
         Self {
             data_dir: ctx.path("CASHPILOT_DATA_DIR"),
             fleet_dir: ctx.path("CASHPILOT_FLEET_DIR"),
             version: release().unwrap_or("dev").into(),
             drift_warnings: ctx.boolean("CASHPILOT_DRIFT_WARNINGS"),
+            log,
         }
     }
 }

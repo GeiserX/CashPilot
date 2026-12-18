@@ -120,16 +120,16 @@ impl ServerStore {
 
     /// Seed `_setup_token` from `CASHPILOT_UMBREL_SETUP_TOKEN` ONLY while no user exists
     /// (matching Umbrel's 3.x heredoc contract, §1.2 & §3.5).
-    /// Runs the user-count check and encrypted upsert in one `BEGIN IMMEDIATE` transaction.
+    /// Does not trim the token where 3.x does not; runs the user-count check and encrypted
+    /// upsert in one `BEGIN IMMEDIATE` transaction.
     pub fn seed_setup_token_if_no_users(&self, token: &str) -> Result<bool, StoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() {
+        if token.is_empty() {
             return Ok(false);
         }
         if self.is_ephemeral_key() {
             return Err(StoreError::EphemeralKeyRefused);
         }
-        let encrypted = self.fernet().encrypt_value(trimmed)?;
+        let encrypted = self.fernet().encrypt_value(token)?;
         let mut db = self.connection_lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let user_count: i64 = tx.query_row("SELECT count(*) FROM users", [], |row| row.get(0))?;
@@ -146,6 +146,30 @@ impl ServerStore {
         }
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Seed `_setup_token` from resolved `ServerSettings` (honouring `CASHPILOT_UMBREL_SETUP_TOKEN_FILE`).
+    pub fn seed_setup_token_from_settings(
+        &self,
+        settings: &cashpilot_config::ServerSettings,
+    ) -> Result<bool, StoreError> {
+        let Some(secret) = settings.umbrel_setup_token.as_ref() else {
+            return Ok(false);
+        };
+        self.seed_setup_token_if_no_users(secret.expose())
+    }
+
+    /// Resolve `CASHPILOT_UMBREL_SETUP_TOKEN` through the config schema (including `_FILE`)
+    /// and seed `_setup_token` only while no user exists.
+    pub fn seed_setup_token_from_env(
+        &self,
+        env: &cashpilot_config::Env,
+    ) -> Result<bool, StoreError> {
+        let loaded = cashpilot_config::ServerSettings::read(env);
+        let Some(settings) = loaded.settings else {
+            return Ok(false);
+        };
+        self.seed_setup_token_from_settings(&settings)
     }
 
     /// Whether a pending `_setup_token` is stored.

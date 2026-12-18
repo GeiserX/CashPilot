@@ -1,0 +1,27 @@
+[package]
+name = "cashpilot-collectors-live"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytes = "1"
+cashpilot-collectors = { path = "../collectors" }
+cashpilot-store-server = { path = "../store-server" }
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["net", "time", "rt", "sync"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+url = "2"
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["json", "http1", "tokio"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

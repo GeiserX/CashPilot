@@ -1,0 +1,89 @@
+# B17b Part 3 Implementation Plan
+
+Base: `origin/main` (`f59e40f453c7e798511483e431527c08b1432560`)
+Worktree: `/Volumes/Data/scratch/cp-b8-fix/b17b-p3`
+Target dir: `/Volumes/Data/scratch/cp-b8-fix/target-b17b-p3`
+
+Every row marked Done must have a test that fails without the implementation, pinned to fixtures from the Python 3.x source.
+
+## Train Split
+
+Each train stays under 100 unique files against its base (target 70–92 unique files per train), builds cleanly, and passes all local gates and side CI (`rust/ci-b17b-p3-t<N>`) before the next train starts.
+
+- **Train 1 (`b17b/p3-train1`, base `origin/main`)**: Real `ServerStore` operational layer, five-key wiring, config/API parity (`CASHPILOT_LOG`, `updates-api` env info `source`/`read_only`, payout-account key scoping, §7 #51), all 21 live HTTP collectors (`cashpilot-collectors-live`), durable SQLite scheduler stamps + all 18 startup steps + all 19 interval jobs (`cashpilot-server-jobs`, including `data_retention` wired to `account_history::retain` with `busy_timeout` and health warning surfacing), and real `cashpilot-server serve` keeping `ServerStore` and its process-lifetime lock.
+- **Train 2 (`b17b/p3-train2`, base `b17b/p3-train1`)**: `migrate-owners` ported from `app/owner_migrate.py` (matrix row 21 + row 9 exit-0 leg), real Docker Engine client + socket-policy verification + `cashpilot-worker` runtime keeping `WorkerStore` and process-lifetime lock, `earners_outside_restarting`, and §7 #52 worker JSON parsing parity.
+
+## Row List and Python Sources
+
+### Train 1: Real `ServerStore`, Five Keys, Parity Fixes, and All 21 Live Collectors
+
+| Row | Description | Python Source | Target Crates / Files |
+| --- | --- | --- | --- |
+| R1-01 | `CASHPILOT_LOG` in config schema (`info` default, `<level>[,json]`) and generated files | `CONFIG-AND-4.0-PROPOSAL.md` §3.6, `CARRIED.md` B17a q3 | `rust/crates/config/`, `rust/packaging/config/` |
+| R1-02 | `updates-api` env info carries `source` and `read_only` (preserving pinned replay compat) | `app/main.py` env-info route, `BATCHES.md` B17b p3 checklist, `CARRIED.md` q2 | `rust/crates/updates-api/` |
+| R1-03 | `_background_locale` read at start and takes effect in background i18n/locale state | `app/main.py` `_background_locale` startup & `app/i18n.py` | `rust/crates/store-server/`, `rust/crates/i18n/` |
+| R1-04 | `supporter-api` wired to `ServerStore` `supporter_key` with real Ed25519 verification | `app/supporter_key.py`, `app/main.py` `/api/supporter-key` | `rust/crates/supporter-api/`, `rust/crates/store-server/` |
+| R1-05 | `_removed_deployment:*` tombstones read and honoured during deployment sync/reconciliation | `app/database.py` `_removed_deployment:*`, `app/main.py` heartbeat & worker sync | `rust/crates/store-server/`, `rust/crates/deployment-api/` |
+| R1-06 | `_setup_token` gates first-user registration; Umbrel seed reads via schema `_FILE` resolution without extra trimming | `app/setup_token.py`, `app/main.py` registration & startup seed | `rust/crates/store-server/`, `rust/crates/user-directory-api/` |
+| R1-07 | `drift_ignored` mutes take effect in 3.x `{"<slug>|<worker_id>": fingerprint}` shape | `app/main.py:4572` drift mute/unmute & drift check | `rust/crates/store-server/`, `rust/crates/deployment-api/` |
+| R1-08 | Payout-account key writes (`repocket_email` via `catalog.payout_account_key(slug)`) use `set_config_with_scope(.., true)` so `updated_at` is preserved; plain `set_config` always refreshes it | `app/database.py` `set_config`, `app/catalog.py` `payout_account_key` | `rust/crates/store-server/`, `rust/crates/service-settings-api/` |
+| R1-09 | §7 #51 payout projection legacy path: per-currency daily sum, per-account step, skip step on currency change | `app/payouts.py:288-311`, `app/database.py:6692` (`e13b332ee`) | `rust/crates/payouts/`, `rust/crates/payout-api/` |
+| R1-10 | Real `ServerStore` operational methods (readings, deployments, workers, notifications, obligations, claims, proxies, exchange rates, activity, IP checks, update checks, restore records, durable scheduler stamps, `busy_timeout`) | `app/database.py` | `rust/crates/store-server/` |
+| R1-11 | Live collector transport, cookie/session/auth handling, and registry (`COLLECTOR_MAP`, `_COLLECTOR_ARGS`, `CREDENTIAL_LIFETIMES`, `account_setting`, `has_credentials`, `login_fingerprint`, `build_collector`, `make_collectors`, `fully_configured_slugs`) | `app/collectors/base.py`, `app/collectors/__init__.py` | `rust/crates/collectors/` |
+| R1-12 | Live collector: `anyone-protocol` | `app/collectors/anyone.py` | `rust/crates/collectors/` |
+| R1-13 | Live collector: `bitping` | `app/collectors/bitping.py` | `rust/crates/collectors/` |
+| R1-14 | Live collector: `bytelixir` | `app/collectors/bytelixir.py` | `rust/crates/collectors/` |
+| R1-15 | Live collector: `earnapp` | `app/collectors/earnapp.py` | `rust/crates/collectors/` |
+| R1-16 | Live collector: `earnfm` | `app/collectors/earnfm.py` | `rust/crates/collectors/` |
+| R1-17 | Live collector: `grass` | `app/collectors/grass.py` | `rust/crates/collectors/` |
+| R1-18 | Live collector: `herominers-kas` | `app/collectors/herominers.py` | `rust/crates/collectors/` |
+| R1-19 | Live collector: `honeygain` | `app/collectors/honeygain.py` | `rust/crates/collectors/` |
+| R1-20 | Live collector: `idlepay` | `app/collectors/idlepay.py` | `rust/crates/collectors/` |
+| R1-21 | Live collector: `iproyal` | `app/collectors/iproyal.py` | `rust/crates/collectors/` |
+| R1-22 | Live collector: `mysterium` (+ claim adapter) | `app/collectors/mystnodes.py`, `app/collectors/mysterium_claim.py` | `rust/crates/collectors/` |
+| R1-23 | Live collector: `ocean` | `app/collectors/ocean.py` | `rust/crates/collectors/` |
+| R1-24 | Live collector: `packetstream` | `app/collectors/packetstream.py` | `rust/crates/collectors/` |
+| R1-25 | Live collector: `proxyrack` | `app/collectors/proxyrack.py` | `rust/crates/collectors/` |
+| R1-26 | Live collector: `repocket` | `app/collectors/repocket.py` | `rust/crates/collectors/` |
+| R1-27 | Live collector: `salad` | `app/collectors/salad.py` | `rust/crates/collectors/` |
+| R1-28 | Live collector: `storj` | `app/collectors/storj.py` | `rust/crates/collectors/` |
+| R1-29 | Live collector: `supportxmr` | `app/collectors/supportxmr.py` | `rust/crates/collectors/` |
+| R1-30 | Live collector: `traffmonetizer` | `app/collectors/traffmonetizer.py` | `rust/crates/collectors/` |
+| R1-31 | Live collector: `2miners-etc` | `app/collectors/twominers.py` | `rust/crates/collectors/` |
+| R1-32 | Live collector: `unmineable` | `app/collectors/unmineable.py` | `rust/crates/collectors/` |
+
+### Train 2: Durable Scheduler, All 19 Interval Jobs, and Real Server Startup
+
+| Row | Description | Python Source | Target Crates / Files |
+| --- | --- | --- | --- |
+| R2-01 | Durable SQLite `Stamps` implementation wired to `ServerStore` | `app/database.py` stamp keys, `app/main.py` | `rust/crates/scheduler-store/`, `rust/crates/store-server/` |
+| R2-02 | Startup sequence (`BEFORE_START` 18 steps) wired to `ServerStore` & runtime state | `app/main.py` lifespan startup | `rust/crates/scheduler-runtime/`, `rust/apps/server/` |
+| R2-03 | Job 1: `collect` (live collectors, readings persistence, payout detection, device links, alerts) | `app/main.py:3906` `_collect_all` | `rust/crates/scheduler-runtime/`, `rust/crates/collection-runtime/` |
+| R2-04 | Job 2: `retry_device_links` | `app/main.py:3915` | `rust/crates/scheduler-runtime/` |
+| R2-05 | Job 3: `health_check` (worker & container health, auto-restart, LAN fence) | `app/main.py:3924` | `rust/crates/scheduler-runtime/` |
+| R2-06 | Job 4: `stale_workers` | `app/main.py:3939` | `rust/crates/scheduler-runtime/` |
+| R2-07 | Job 5: `windowed_signals` | `app/main.py:3948` | `rust/crates/scheduler-runtime/` |
+| R2-08 | Job 6: `data_retention` wired to `account_history::retain` with `busy_timeout` and `WouldChangeReport`/`Incomplete` surfaced to health warning | `app/main.py:3957`, `CARRIED.md` retention entry | `rust/crates/scheduler-runtime/`, `rust/crates/account-history/` |
+| R2-09 | Job 7: `rate_backfill` | `app/main.py:3966` | `rust/crates/scheduler-runtime/` |
+| R2-10 | Job 8: `activity_hourly` (+ startup `ActivityPurge`) | `app/main.py:3978`, `app/net_activity.py` | `rust/crates/scheduler-runtime/` |
+| R2-11 | Job 9: `ip_checks_hourly` | `app/main.py:3990`, `app/egress.py` | `rust/crates/scheduler-runtime/` |
+| R2-12 | Job 10: `db_vacuum` | `app/main.py:4000` | `rust/crates/scheduler-runtime/` |
+| R2-13 | Jobs 11–13: `update_check`, `update_check_android`, `update_check_security` | `app/main.py:4014-4045`, `app/update_check.py` | `rust/crates/scheduler-runtime/` |
+| R2-14 | Job 14: `proxy_cap_resets` | `app/main.py:4051`, `app/proxies.py` | `rust/crates/scheduler-runtime/` |
+| R2-15 | Job 15: `obligations` | `app/main.py:4062`, `app/obligations.py` | `rust/crates/scheduler-runtime/` |
+| R2-16 | Job 16: `exchange_rates` | `app/main.py:4071`, `app/exchange_rates.py` | `rust/crates/scheduler-runtime/` |
+| R2-17 | Job 17: `image_updates` | `app/main.py:4082` | `rust/crates/scheduler-runtime/` |
+| R2-18 | Job 18: `claims_tick` | `app/main.py:4096`, `app/claims.py` | `rust/crates/scheduler-runtime/` |
+| R2-19 | Job 19: `restore_sweep` | `app/main.py:4109` | `rust/crates/scheduler-runtime/` |
+| R2-20 | Real `cashpilot-server` startup path keeps `ServerStore` and its process-lifetime lock (no dropped `_store`), runs startup + durable scheduler, keeps `--disposable` | `app/main.py` lifespan | `rust/apps/server/` |
+
+### Train 3: `migrate-owners`, Real Worker Docker & Socket-Policy Wiring, `earners_outside_restarting`, §7 #52
+
+| Row | Description | Python Source | Target Crates / Files |
+| --- | --- | --- | --- |
+| R3-01 | `migrate-owners` ported from `app/owner_migrate.py`, non-zero stub removed (matrix row 21) | `app/owner_migrate.py` | `rust/crates/worker-api/` (or `owner-migrate` module), `rust/apps/worker/` |
+| R3-02 | `cashpilot-worker check` names `migrate-owners` when a pre-3.0 volume needs relabelling (matrix row 21) and matrix row 9 exit-0 leg via `compat-python.sh` | `app/owner_migrate.py`, `rust/packaging/docker/compat-python.sh` | `rust/crates/config/`, `rust/apps/worker/` |
+| R3-03 | Real Docker Engine HTTP client (Unix socket, TCP `DOCKER_HOST`, socket-proxy) & socket-policy fingerprint wiring | `app/orchestrator.py`, `app/socket_policy.py` | `rust/crates/worker-api/`, `rust/crates/socket-policy/` |
+| R3-04 | Real `cashpilot-worker` runtime keeping `WorkerStore` and its process-lifetime lock (no dropped `_store`), heartbeat loop, container lifecycle/inventory, LAN fence | `app/worker_api.py`, `app/lan_fence.py` | `rust/apps/worker/`, `rust/crates/store-worker/` |
+| R3-05 | `earners_outside_restarting` split (`paused` counts as stopped; operator list has restarting names first, then stopped names) | `app/lan_fence.py:633,1736-1751,1859`, `CARRIED.md` | `rust/crates/worker-api/`, `rust/crates/worker-health-api/`, `rust/apps/settings-replay/` |
+| R3-06 | §7 #52 worker JSON parsing parity (`NaN`, `Infinity`, >f64, lone `\uD800` surrogates, nesting > 128, exact >u64 integers for probe fingerprints) | `app/worker_api.py`, `app/proxies.py`, `CONFIG-AND-4.0-PROPOSAL.md` §7 #52 | `rust/crates/worker-api/` |
