@@ -496,27 +496,55 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             }
         }
     }
-    // The takeover migrates the live Accounts database, so a snapshot that does not hold it
-    // cannot undo the takeover. When the database exists, the manifest must list it as a
-    // SQLite file. The loop above has already verified its hash like every other entry.
+    BackupState::Complete
+}
+
+/// The takeover migrates the live Accounts database, so a snapshot that does not hold it
+/// cannot undo the takeover. Run on a `Complete` backup ([`inspect_pre_300_backup`] has
+/// already verified every entry's path and SHA-256): when `data/cashpilot-desktop.db`
+/// exists, the manifest must list it in both `files` and `sqlite_files`. `Err` holds the
+/// refusal text.
+pub fn check_backup_covers_live_accounts_db(app_dir: &Path) -> Result<(), String> {
     let db_rel = format!("data/{DATABASE_NAME}");
     match fs::symlink_metadata(app_dir.join("data").join(DATABASE_NAME)) {
-        Ok(_) => {
-            if !manifest.files.contains_key(&db_rel) || !manifest.sqlite_files.contains(&db_rel) {
-                return BackupState::CorruptManifest(format!(
-                    "pre-3.0.0 backup manifest {} does not cover the live Accounts database {db_rel}; refusing to change an installation the backup cannot restore",
-                    manifest_path.display()
-                ));
-            }
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => {
-            return BackupState::CorruptManifest(format!(
+            return Err(format!(
                 "cannot check whether the live Accounts database {db_rel} exists: {e}; refusing to admit the pre-3.0.0 backup"
             ));
         }
     }
-    BackupState::Complete
+    let manifest_path = app_dir
+        .join("backups")
+        .join(BACKUP_DIR_NAME)
+        .join(BACKUP_MANIFEST_FILE);
+    let (mut file, _) = open_regular_file_nofollow(&manifest_path).map_err(|e| {
+        format!(
+            "pre-3.0.0 backup manifest {} is unreadable: {e}",
+            manifest_path.display()
+        )
+    })?;
+    let mut raw = String::new();
+    std::io::Read::read_to_string(&mut file, &mut raw).map_err(|e| {
+        format!(
+            "pre-3.0.0 backup manifest {} is unreadable: {e}",
+            manifest_path.display()
+        )
+    })?;
+    let manifest: BackupManifest = serde_json::from_str(&raw).map_err(|e| {
+        format!(
+            "pre-3.0.0 backup manifest {} is corrupt JSON: {e}",
+            manifest_path.display()
+        )
+    })?;
+    if !manifest.files.contains_key(&db_rel) || !manifest.sqlite_files.contains(&db_rel) {
+        return Err(format!(
+            "pre-3.0.0 backup manifest {} does not cover the live Accounts database {db_rel}; refusing to change an installation the backup cannot restore",
+            manifest_path.display()
+        ));
+    }
+    Ok(())
 }
 
 /// Pure preflight (`--check [--upgrade]`): inspects `app_dir`, `config.json`,
@@ -574,6 +602,18 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                     "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
                         .to_owned(),
             });
+        }
+        BackupState::Complete if is_legacy => {
+            // Only a takeover still to come migrates the live database; once the install
+            // is 3.0, the database is its own and the old snapshot need not hold it.
+            if let Err(msg) = check_backup_covers_live_accounts_db(ctx.app_dir) {
+                refused = true;
+                findings.push(CheckFinding {
+                    level: "refuse".to_owned(),
+                    code: "corrupt_backup_manifest".to_owned(),
+                    message: msg,
+                });
+            }
         }
         BackupState::IncompleteNoManifest | BackupState::Absent | BackupState::Complete => {}
     }

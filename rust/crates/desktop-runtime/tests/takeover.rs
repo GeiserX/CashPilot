@@ -3018,3 +3018,59 @@ fn desktop_manifest(
         role: Some(cashpilot_desktop_runtime::upgrade::BackupRole::Desktop),
     }
 }
+
+/// Review re-check of round 20: the Accounts database coverage rule is about the takeover
+/// still to come. After a 2.x install without a database completes its takeover, Step 7
+/// has created the database: `--check` must not then call the old config-only snapshot
+/// corrupt. A database that existed before the takeover still needs the snapshot.
+#[test]
+fn r20b_check_passes_after_a_db_less_install_completes_its_takeover() {
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let db = |app: &Path| app.join("data").join(DATABASE_NAME);
+    let legacy = |app: &Path| {
+        fs::write(
+            app.join("config.json"),
+            r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+        )
+        .unwrap();
+        add_complete_pre300_backup(app);
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    legacy(app);
+    assert!(!db(app).exists());
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(db(app).exists(), "Step 7 created the Accounts database");
+    let report = run_preflight(&ctx);
+    assert!(
+        !report
+            .findings
+            .iter()
+            .any(|f| f.code == "corrupt_backup_manifest"),
+        "--check refuses a completed install: {report:?}"
+    );
+    assert_ne!(report.exit_code, 1, "{report:?}");
+
+    // Control: the database existed before the takeover and the snapshot lacks it.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    drop(Store::open(&app.join("data")).unwrap());
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let report = run_preflight(&ctx);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.code == "corrupt_backup_manifest"),
+        "{report:?}"
+    );
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+}

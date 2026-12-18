@@ -31,8 +31,9 @@ use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
-    BackupState, MigrationParams, check_db_compatible_no_copy, inspect_pre_300_backup,
-    open_db_readonly_without_sidecars, run_migration_locked,
+    BackupState, MigrationParams, check_backup_covers_live_accounts_db,
+    check_db_compatible_no_copy, inspect_pre_300_backup, open_db_readonly_without_sidecars,
+    run_migration_locked,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
@@ -2441,7 +2442,19 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     // signal can never leave the install permanently refused.
     if helper_or_daemon_only_demotion {
         match inspect_pre_300_backup(ctx.app_dir) {
-            BackupState::Complete => {}
+            BackupState::Complete => {
+                if let Err(msg) = check_backup_covers_live_accounts_db(ctx.app_dir) {
+                    return Ok(TakeoverOutcome {
+                        state: TakeoverState::Refused,
+                        reason: "corrupt_backup".to_owned(),
+                        detail: msg,
+                        registration: RegistrationStatus::Unchanged,
+                        migrated: false,
+                        stopped_pids: Vec::new(),
+                        undecryptable_rows: 0,
+                    });
+                }
+            }
             BackupState::Absent | BackupState::IncompleteNoManifest => {
                 return Ok(TakeoverOutcome {
                     state: TakeoverState::Refused,
@@ -2504,7 +2517,11 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
 
     // Step 5: Backup verification (c1b checks only; never overwrites a manifest).
     match inspect_pre_300_backup(ctx.app_dir) {
-        BackupState::Complete => {}
+        BackupState::Complete => {
+            if let Err(msg) = check_backup_covers_live_accounts_db(ctx.app_dir) {
+                return refuse(ctx, "corrupt_backup", msg, Vec::new());
+            }
+        }
         BackupState::Absent | BackupState::IncompleteNoManifest => {
             return refuse(
                 ctx,
