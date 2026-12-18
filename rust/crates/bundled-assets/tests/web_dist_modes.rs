@@ -50,8 +50,16 @@ fn web_build_script_uses_distinct_dist_directory_per_mode() {
 
     let desktop_workflow =
         fs::read_to_string(root.join(".github/workflows/rust-desktop.yml")).unwrap();
-    assert!(desktop_workflow.contains("path: rust/apps/web/dist-desktop/"));
-    assert!(desktop_workflow.contains("path: rust/apps/web/dist-desktop\n"));
+    assert!(
+        desktop_workflow
+            .lines()
+            .any(|line| line.trim() == "path: rust/apps/web/dist-desktop/")
+    );
+    assert!(
+        desktop_workflow
+            .lines()
+            .any(|line| line.trim() == "path: rust/apps/web/dist-desktop")
+    );
 }
 
 #[test]
