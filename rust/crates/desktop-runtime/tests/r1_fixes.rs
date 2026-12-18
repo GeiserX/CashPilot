@@ -9626,8 +9626,39 @@ fn r19_cleanup_checks_the_loaded_helper_before_stopping_it() {
         eff(B::ThisFolder, Some(Ok(B::NotRegistered))),
         B::ThisFolder
     );
-    // An on-disk registration of another folder stays kept whatever is loaded.
-    assert_eq!(eff(other(), Some(Ok(B::ThisFolder))), other());
+    // An on-disk registration of another folder stays kept when nothing is loaded (the
+    // loaded case is r20_a_sibling_plist_does_not_hide_this_folders_loaded_helper).
+    assert_eq!(eff(other(), None), other());
+}
+
+/// Review 6415120092, takeover.rs:1947: the plist names folder B, but launchd still runs
+/// folder A's helper. Cleanup for A must not read that as "another folder's helper" and
+/// skip the stop, and must not read it as "this folder" either, which could remove B's
+/// registration. It refuses. The sibling answer stays when nothing is loaded or the loaded
+/// helper is proven to serve another folder.
+#[test]
+fn r20_a_sibling_plist_does_not_hide_this_folders_loaded_helper() {
+    use cashpilot_desktop_runtime::helper::RegistrationBinding as B;
+    use cashpilot_desktop_runtime::takeover::effective_registration_binding as eff;
+    let b = || B::AnotherFolder("/Users/me/folder-b".to_owned());
+    let c = || B::AnotherFolder("/Users/me/folder-c".to_owned());
+    // Conflicting or unverified loaded helper: refuse.
+    assert!(
+        matches!(eff(b(), Some(Ok(B::ThisFolder))), B::Unknown(_)),
+        "a loaded helper of this folder behind a sibling plist must refuse cleanup"
+    );
+    assert!(matches!(
+        eff(b(), Some(Ok(B::Unknown("unproven".to_owned())))),
+        B::Unknown(_)
+    ));
+    assert!(matches!(
+        eff(b(), Some(Err("launchctl timed out".to_owned()))),
+        B::Unknown(_)
+    ));
+    // Controls: nothing loaded, or the loaded helper serves another folder: the sibling.
+    assert_eq!(eff(b(), None), b());
+    assert_eq!(eff(b(), Some(Ok(B::NotRegistered))), b());
+    assert_eq!(eff(b(), Some(Ok(c()))), b());
 }
 
 /// Review 6413216066, takeover.rs: a fresh `Done` folder with no legacy files whose

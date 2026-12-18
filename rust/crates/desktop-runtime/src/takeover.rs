@@ -1938,14 +1938,26 @@ pub fn registration_binding_for(
 /// (`None` when nothing is loaded or the system has no separate loaded state). launchd
 /// keeps a job after its plist is removed or replaced, and systemd can load the unit
 /// from another search folder, so a stop is allowed only when the loaded helper is not
-/// proven to serve another folder and its folder is known.
+/// proven to serve another folder and its folder is known. An on-disk registration of
+/// another folder stays the sibling's only when nothing is loaded or the loaded helper is
+/// proven to serve another folder too; a loaded helper of this folder, or one whose folder
+/// is unknown, makes the binding unknown, so cleanup refuses instead of skipping the stop.
 pub fn effective_registration_binding(
     on_disk: RegistrationBinding,
     active: Option<Result<RegistrationBinding, String>>,
 ) -> RegistrationBinding {
     match (on_disk, active) {
-        (b @ (RegistrationBinding::AnotherFolder(_) | RegistrationBinding::Unknown(_)), _) => b,
+        (b @ RegistrationBinding::Unknown(_), _) => b,
         (b, None | Some(Ok(RegistrationBinding::NotRegistered))) => b,
+        (
+            RegistrationBinding::AnotherFolder(dir),
+            Some(Ok(RegistrationBinding::AnotherFolder(_))),
+        ) => RegistrationBinding::AnotherFolder(dir),
+        (RegistrationBinding::AnotherFolder(dir), Some(Ok(RegistrationBinding::ThisFolder))) => {
+            RegistrationBinding::Unknown(format!(
+                "the registration names {dir}, but the helper the service manager has loaded serves this folder"
+            ))
+        }
         (_, Some(Ok(RegistrationBinding::ThisFolder))) => RegistrationBinding::ThisFolder,
         (
             _,
