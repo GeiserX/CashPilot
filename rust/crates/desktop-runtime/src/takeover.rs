@@ -15,7 +15,8 @@ use crate::crypto::write_private_atomic;
 use crate::helper::LINUX_UNIT_NAME;
 #[cfg(target_os = "macos")]
 use crate::helper::{
-    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, loaded_launch_agent,
+    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, launchctl_print_helper,
+    loaded_job_fence_needs_bootout, loaded_launch_agent,
     try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
 };
 use crate::helper::{
@@ -297,6 +298,16 @@ pub trait HelperRegistrar: Send + Sync {
         _before_unload: &dyn Fn() -> Result<(), String>,
     ) -> Result<bool, String> {
         Ok(false)
+    }
+
+    /// Before the `Done` path settles a replacement a takeover still owes: `Ok(())` when
+    /// no helper job is loaded, or the loaded job runs this executable and is proven to
+    /// serve this folder. A missing plist does not prove that launchd has no job loaded:
+    /// a job of another folder, of another executable, or whose folder cannot be proven
+    /// is an error, and the replacement stays owed. Other systems start nothing without
+    /// a registration; test doubles that do not model a loaded job keep the default.
+    fn check_loaded_job_for_replacement(&self, _exec_path: &str) -> Result<(), String> {
+        Ok(())
     }
 
     /// Rewrite the helper registration on disk without stopping/restarting the job.
@@ -1629,6 +1640,23 @@ fn registration_serves_another_folder(
     }
 }
 
+/// Settle an owed replacement once this folder's registration is in place: save
+/// `takeover.json` without the pending note first, then remove the marker. Any failure
+/// is returned with the marker kept, so the next launch confirms the registration again
+/// and finishes the cleanup.
+fn settle_owed_replacement(
+    ctx: &TakeoverContext<'_>,
+    prev: &TakeoverRecord,
+    intent_path: &Path,
+) -> Result<String, String> {
+    let detail = clear_pending_replacement_note(ctx, prev)?;
+    match fs::remove_file(intent_path) {
+        Ok(()) => Ok(detail),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(detail),
+        Err(e) => Err(format!("cannot remove {}: {e}", intent_path.display())),
+    }
+}
+
 /// The `Done` detail without the pending-replacement note, persisted in `takeover.json`
 /// once this folder's replacement is in place.
 fn clear_pending_replacement_note(
@@ -1685,6 +1713,15 @@ fn verify_registration_when_done(
             return Ok(lock_timeout_outcome());
         };
         if ctx.registrar.registered_exe()?.is_none() {
+            // No plist does not mean no loaded job: a job left loaded for another
+            // folder, or one whose folder cannot be proven, keeps the replacement owed.
+            if ctx
+                .registrar
+                .check_loaded_job_for_replacement(ctx.own_exe)
+                .is_err()
+            {
+                return Ok(done(RegistrationStatus::Unchanged));
+            }
             let status = match ctx.registrar.rewrite_in_place(
                 ctx.own_exe,
                 &helper_args(Some(ctx.app_dir)),
@@ -1693,8 +1730,7 @@ fn verify_registration_when_done(
                 RewriteResult::Rewritten => RegistrationStatus::Rewritten,
                 RewriteResult::Unchanged => RegistrationStatus::Unchanged,
             };
-            let _ = fs::remove_file(&intent_path);
-            *detail.borrow_mut() = clear_pending_replacement_note(ctx, prev)?;
+            *detail.borrow_mut() = settle_owed_replacement(ctx, prev, &intent_path)?;
             return Ok(done(status));
         }
     }
@@ -1720,14 +1756,21 @@ fn verify_registration_when_done(
         }
         TargetFolderMatch::ThisFolder => {
             let args = replacement_helper_args(ctx)?;
-            let status = match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, false)? {
+            // An owed replacement is settled only once launchd runs this folder's job, so
+            // the rewrite also loads the plist when no job is loaded (a `launchctl
+            // bootstrap` that failed on an earlier launch is retried). With nothing owed,
+            // or a loaded job not proven this folder's, the rewrite stays non-disruptive.
+            let settle = owed
+                && ctx
+                    .registrar
+                    .check_loaded_job_for_replacement(ctx.own_exe)
+                    .is_ok();
+            let status = match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, settle)? {
                 RewriteResult::Rewritten => RegistrationStatus::Rewritten,
                 RewriteResult::Unchanged => RegistrationStatus::Unchanged,
             };
-            // This folder's registration is in place: no replacement is owed.
-            if owed {
-                let _ = fs::remove_file(&intent_path);
-                *detail.borrow_mut() = clear_pending_replacement_note(ctx, prev)?;
+            if settle {
+                *detail.borrow_mut() = settle_owed_replacement(ctx, prev, &intent_path)?;
             }
             status
         }
@@ -5053,6 +5096,28 @@ impl HelperRegistrar for OsHelperRegistrar {
         {
             let _ = (exec_path, before_unload);
             Ok(false)
+        }
+    }
+
+    fn check_loaded_job_for_replacement(&self, exec_path: &str) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            if loaded_job_fence_needs_bootout(
+                launchctl_print_helper(LAUNCHCTL_TIMEOUT),
+                exec_path,
+                &|print| self.verify_loaded_job_serves_this_folder(print),
+            )? {
+                return Err(
+                    "launchd has a helper job of another executable loaded for this folder; it was left loaded"
+                        .to_owned(),
+                );
+            }
+            Ok(())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = exec_path;
+            Ok(())
         }
     }
 

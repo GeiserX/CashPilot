@@ -8292,6 +8292,16 @@ fn r15_run(
     reg: &dyn HelperRegistrar,
     kc: &FakeKeychain,
 ) -> takeover::TakeoverOutcome {
+    r15_try_run(app, pid, procs, reg, kc).unwrap()
+}
+
+fn r15_try_run(
+    app: &Path,
+    pid: u32,
+    procs: &dyn ProcessTable,
+    reg: &dyn HelperRegistrar,
+    kc: &FakeKeychain,
+) -> Result<takeover::TakeoverOutcome, String> {
     let env = BTreeMap::new();
     let clock = FakeClock::instant();
     let ctx = TakeoverContext::new(
@@ -8309,7 +8319,7 @@ fn r15_run(
         kc,
         &clock,
     );
-    takeover::run(&ctx).unwrap()
+    takeover::run(&ctx)
 }
 
 /// CodeRabbit #1434 takeover.rs:851: a legacy registration or daemon proven (by its own
@@ -9190,6 +9200,10 @@ struct R17Registrar {
     fail_activation: std::sync::atomic::AtomicBool,
     fence_writes: std::sync::atomic::AtomicBool,
     args_need_registration: std::sync::atomic::AtomicBool,
+    /// r18: launchd keeps another folder's job loaded with no plist on disk.
+    loaded_other: std::sync::atomic::AtomicBool,
+    /// r18: rewrites asked to load the plist (`force_reload`).
+    forced_rewrites: AtomicUsize,
 }
 
 impl R17Registrar {
@@ -9201,6 +9215,8 @@ impl R17Registrar {
             fail_activation: std::sync::atomic::AtomicBool::new(false),
             fence_writes: std::sync::atomic::AtomicBool::new(false),
             args_need_registration: std::sync::atomic::AtomicBool::new(false),
+            loaded_other: std::sync::atomic::AtomicBool::new(false),
+            forced_rewrites: AtomicUsize::new(0),
         }
     }
 
@@ -9242,6 +9258,12 @@ impl HelperRegistrar for R17Registrar {
         self.loaded.store(false, Ordering::SeqCst);
         Ok(true)
     }
+    fn check_loaded_job_for_replacement(&self, _exec_path: &str) -> Result<(), String> {
+        if self.loaded_other.load(Ordering::SeqCst) {
+            return Err("injected: launchd has another folder's job loaded".to_owned());
+        }
+        Ok(())
+    }
     fn fence_launch_authority(
         &self,
         exec_path: &str,
@@ -9268,6 +9290,9 @@ impl HelperRegistrar for R17Registrar {
     ) -> Result<RewriteResult, String> {
         if self.fail_rewrite_once.swap(false, Ordering::SeqCst) {
             return Err("injected: the process stopped before Step 8".to_owned());
+        }
+        if force_reload {
+            self.forced_rewrites.fetch_add(1, Ordering::SeqCst);
         }
         let result = self.inner.rewrite_in_place(exec_path, args, force_reload)?;
         if self.fail_activation.load(Ordering::SeqCst) {
@@ -9451,4 +9476,145 @@ fn r17b_a_first_registration_written_before_a_failed_activation_is_reported() {
     assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
     let rec = read_takeover_record(&app).unwrap();
     assert_eq!(rec.registration, RegistrationStatus::Rewritten);
+}
+
+/// r18 helper: folder A's takeover records `Done` while folder B's registration holds
+/// the account's job, so A still owes its replacement. Returns A's folder and the
+/// marker path.
+fn r18_owed_replacement(
+    tmp: &TempDir,
+    reg: &R17Registrar,
+    kc: &FakeKeychain,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let _ = fs::remove_file(app.join("helper-version"));
+    reg.inner.models_args.store(true, Ordering::SeqCst);
+    reg.loaded.store(true, Ordering::SeqCst);
+    reg.fail_rewrite_once.store(true, Ordering::SeqCst);
+    let intent = app
+        .join(TAKEOVER_RUN_DIR)
+        .join(takeover::REPLACE_UNLOADED_JOB_FILE);
+    let first = r15_run(&app, 4200, &FakeProcessTable::default(), reg, kc);
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    let sibling = tmp.path().join("other");
+    fs::create_dir_all(&sibling).unwrap();
+    let b_args = format!("--daemon --data-dir {}", sibling.display());
+    reg.set_registration(Some((R15_OWN_EXE, &b_args)));
+    let retry = r15_run(&app, 4201, &FakeProcessTable::default(), reg, kc);
+    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
+    assert!(intent.exists(), "the replacement is not owed");
+    assert!(retry.detail.contains("still pending"), "{retry:?}");
+    (app, intent)
+}
+
+/// CodeRabbit #1434 takeover.rs:1730 (r18): a `Done` launch that wrote the owed plist
+/// and then failed `launchctl bootstrap` leaves the replacement owed. The next launch
+/// finds its own plist and must load it again before it clears the marker.
+#[test]
+fn r18_owed_replacement_retries_activation_before_it_is_cleared() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&tmp.path().join("CashPilot"), true, Some(&key));
+    let reg = R17Registrar::new(FakeRegistrar::empty());
+    let kc = FakeKeychain::with_master_key(&key);
+    let (app, intent) = r18_owed_replacement(&tmp, &reg, &kc);
+
+    // B's registration is gone; A writes its plist, then `launchctl bootstrap` fails.
+    reg.set_registration(None);
+    reg.fail_activation.store(true, Ordering::SeqCst);
+    let failed = r15_try_run(&app, 4202, &FakeProcessTable::default(), &reg, &kc);
+    assert!(failed.is_err(), "{failed:?}");
+    assert!(intent.exists(), "a failed activation cleared the marker");
+    assert_eq!(
+        reg.inner.registered_exe().unwrap().as_deref(),
+        Some(R15_OWN_EXE),
+        "the plist was not written before the bootstrap failed"
+    );
+
+    reg.fail_activation.store(false, Ordering::SeqCst);
+    let forced = reg.forced_rewrites.load(Ordering::SeqCst);
+    let later = r15_run(&app, 4203, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(later.state, TakeoverState::Done, "{later:?}");
+    assert!(
+        reg.forced_rewrites.load(Ordering::SeqCst) > forced,
+        "the owed replacement was cleared without loading its plist"
+    );
+    assert!(!intent.exists(), "a met obligation stays behind");
+    assert!(!later.detail.contains("still pending"), "{later:?}");
+}
+
+/// CodeRabbit #1434 takeover.rs:1696 (r18): B's plist is gone but launchd still has
+/// B's job loaded. A missing plist does not prove that no job is loaded, so A writes
+/// nothing and keeps its replacement owed until that job is gone.
+#[test]
+fn r18_owed_replacement_waits_for_a_loaded_job_of_another_folder() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&tmp.path().join("CashPilot"), true, Some(&key));
+    let reg = R17Registrar::new(FakeRegistrar::empty());
+    let kc = FakeKeychain::with_master_key(&key);
+    let (app, intent) = r18_owed_replacement(&tmp, &reg, &kc);
+
+    reg.set_registration(None);
+    reg.loaded_other.store(true, Ordering::SeqCst);
+    let writes = reg.inner.write_count();
+    let held = r15_run(&app, 4202, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(held.state, TakeoverState::Done, "{held:?}");
+    assert_eq!(held.registration, RegistrationStatus::Unchanged, "{held:?}");
+    assert_eq!(
+        reg.inner.write_count(),
+        writes,
+        "a plist was written while another folder's job is loaded"
+    );
+    assert!(intent.exists(), "the replacement is no longer owed");
+    assert!(held.detail.contains("still pending"), "{held:?}");
+
+    reg.loaded_other.store(false, Ordering::SeqCst);
+    let later = r15_run(&app, 4203, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(
+        later.registration,
+        RegistrationStatus::Rewritten,
+        "{later:?}"
+    );
+    assert!(!intent.exists(), "a met obligation stays behind");
+}
+
+/// CodeRabbit #1434 takeover.rs:1697 (r18): when `takeover.json` cannot be saved
+/// without the pending note, the marker stays, so a later launch confirms the
+/// installed registration again and clears the note.
+#[cfg(unix)]
+#[test]
+fn r18_pending_note_cleanup_is_retried_after_a_failed_record_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&tmp.path().join("CashPilot"), true, Some(&key));
+    let reg = R17Registrar::new(FakeRegistrar::empty());
+    let kc = FakeKeychain::with_master_key(&key);
+    let (app, intent) = r18_owed_replacement(&tmp, &reg, &kc);
+
+    // `takeover.json` sits in `data/`: a read-only `data/` fails its save.
+    reg.set_registration(None);
+    let data = app.join("data");
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o555)).unwrap();
+    if fs::write(data.join(".r18-probe"), b"").is_ok() {
+        // Running as root: the folder stays writable, so the failure cannot be made.
+        fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).unwrap();
+        return;
+    }
+    let failed = r15_try_run(&app, 4202, &FakeProcessTable::default(), &reg, &kc);
+    fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(failed.is_err(), "{failed:?}");
+    assert!(
+        intent.exists(),
+        "the marker went before the record was saved"
+    );
+
+    let later = r15_run(&app, 4203, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(later.state, TakeoverState::Done, "{later:?}");
+    assert!(!later.detail.contains("still pending"), "{later:?}");
+    let rec = read_takeover_record(&app).unwrap();
+    assert!(!rec.detail.contains("still pending"), "{rec:?}");
+    assert!(!intent.exists(), "a met obligation stays behind");
 }

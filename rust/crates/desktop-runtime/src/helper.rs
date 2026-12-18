@@ -526,7 +526,7 @@ fn same_file(a: &str, b: &str) -> bool {
 
 /// `launchctl print gui/<uid>/<label>`: `(success, stdout, stderr)`.
 #[cfg(target_os = "macos")]
-fn launchctl_print_helper(timeout: Duration) -> Result<(bool, String, String), String> {
+pub(crate) fn launchctl_print_helper(timeout: Duration) -> Result<(bool, String, String), String> {
     let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
     let mut cmd = Command::new("launchctl");
     cmd.args(["print", &target]);
