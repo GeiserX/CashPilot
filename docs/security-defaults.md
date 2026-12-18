@@ -177,7 +177,7 @@ machine. In the shipped compose files that holder is a proxy, not the worker.
 
 The shipped compose files (`docker-compose.yml`, `docker-compose.fleet.yml`,
 `docker-compose.worker.yml`, `docker-compose.build.yml`) run
-[sockguard](https://github.com/CodesWhat/sockguard) 3.0.0 as
+[sockguard](https://github.com/CodesWhat/sockguard) as
 `cashpilot-socket-proxy`, pinned by digest
 (`codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a`).
 It holds the socket, runs as root with every capability dropped and no network,
@@ -335,7 +335,7 @@ reason.
   it, and an isolated proxied copy needs an internal macvlan network with no
   parent between its tunnel and its gate
   ([proxied copies](proxies.md#copies-that-need-net_admin-or-net_raw)).
-  sockguard 3.0.0 cannot limit it to those networks. The proxy lets bridge driver options and
+  The pinned sockguard release cannot limit it to those networks. The proxy lets bridge driver options and
   a forced disconnect through, because the fence uses both; custom drivers,
   swarm scope, custom address plans and endpoint settings stay refused, except
   network aliases, which sockguard always lets through. It adds little reach, since the worker

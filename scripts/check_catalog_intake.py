@@ -10,8 +10,8 @@ us, months of unattributed sign-ups, a provider that bans VMs placed in one.
 The intake rules (all of them, for every entry not in the baseline):
 
     image       docker.image and every docker.image_by_arch value pinned by
-                @sha256 digest (a semver tag in front is welcome), never
-                :latest, and docker.platforms filled in when there is an image
+                @sha256 digest with an explicit update channel (prefer a
+                version tag), and docker.platforms filled in when there is an image
     referral    referral.program says true or false (absent means nobody
                 checked); true needs referral.code and referral.signup_url
     terms       terms.url (https), terms.checked (YYYY-MM-DD) and terms.vm,
@@ -24,7 +24,7 @@ The intake rules (all of them, for every entry not in the baseline):
     scaffold    no "TODO(scaffold)" left anywhere in the file
 
 Two rules hold for every entry, baseline or not: a live (active or beta)
-image is never floating or :latest, and a terms block, wherever it appears,
+image is never floating, and a terms block, wherever it appears,
 has the shape above.
 
 A new entry is active or beta: a dead or dropped provider is never added. A
@@ -94,12 +94,11 @@ def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def image_problem(ref: object, *, refuse_latest: bool = True) -> str | None:
+def image_problem(ref: object, *, require_tag: bool = True) -> str | None:
     """Why an image reference is not pinned, or None when it is.
 
-    A digest pins the image whatever the tag says, so the entries that predate
-    these rules keep a ``:latest@sha256:`` reference. A new one names a semver
-    tag, or no tag at all (``name@sha256:...``) when the image publishes none.
+    Renovate follows the explicit tag. Use latest@sha256 for publishers
+    without version tags. Never infer a channel from a bare digest.
     """
     if ref is None or ref == "":
         return None  # no image: an app, extension or self-managed entry
@@ -109,17 +108,14 @@ def image_problem(ref: object, *, refuse_latest: bool = True) -> str | None:
     # The tag is what follows the last colon after the last slash (a registry
     # host may carry a port: registry:5000/name).
     tag = name.rsplit("/", 1)[-1].partition(":")[2]
-    if tag.lower() == "latest" and refuse_latest:
-        return (
-            f"{ref!r} uses :latest; pin a semver tag and its @sha256 digest, "
-            "or the bare digest (name@sha256:...) when the image has no version tags"
-        )
     if not _DIGEST.search(ref):
         return f"{ref!r} is not pinned by @sha256 digest"
+    if require_tag and not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag):
+        return f"{ref!r} needs an explicit tracked tag before @sha256 (use :latest for latest-only publishers)"
     return None
 
 
-def image_findings(data: dict, *, refuse_latest: bool = True) -> list[str]:
+def image_findings(data: dict, *, require_tag: bool = True) -> list[str]:
     docker = data.get("docker") or {}
     if not isinstance(docker, dict):
         return ["docker must be a mapping"]
@@ -129,7 +125,7 @@ def image_findings(data: dict, *, refuse_latest: bool = True) -> list[str]:
     if isinstance(by_arch, dict):
         refs += [(f"docker.image_by_arch.{arch}", ref) for arch, ref in by_arch.items()]
     for where, ref in refs:
-        problem = image_problem(ref, refuse_latest=refuse_latest)
+        problem = image_problem(ref, require_tag=require_tag)
         if problem:
             out.append(f"{where}: {problem}")
     return out
@@ -295,7 +291,7 @@ def check(
         # Rules for every entry, baseline or not.
         always = [f"terms: {e}" if not e.startswith("terms") else e for e in terms_findings(data.get("terms"))]
         if data.get("status") in LIVE_STATUSES:
-            always += image_findings(data, refuse_latest=False)
+            always += image_findings(data, require_tag=False)
         new = before is not None and slug not in before and path.stem not in before
         intake = intake_findings(data, guides_dir, new=new)
         if slug in baseline:

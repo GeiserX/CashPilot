@@ -120,7 +120,7 @@ sort -u cashpilot-images.txt | xargs -r docker image rm
 
 Docker refuses to remove an image that another container still uses, and prints `conflict: unable to delete`. That image is shared with something else on the machine, so leave it.
 
-The in-app updater also pulls `docker:27.5.1-cli`. Other programs use that image too, so remove it only if nothing else on the machine does.
+The in-app updater also pulls `docker:27.5.1-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c`. Other programs use that image too, so remove it only if nothing else on the machine does.
 
 **Step 7.** Remove the files and folders you no longer need. `cashpilot-folders.txt` lists the host folders the services used, such as the Storj or Sia storage. Read it, and delete only the folders you no longer want.
 

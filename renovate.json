@@ -1,0 +1,333 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Renovate owns every Docker image pin: Dockerfiles, the earner catalog (services/), and every copy of a pin in docs, code, scripts and install files. Dependabot keeps uv, the docs pip file and GitHub Actions (.github/dependabot.yml).",
+    "One dependency is one PR: the generic matcher finds the same image in every file, so a bump moves every copy at once. tests/test_image_pins.py fails when two copies disagree.",
+    "The release flow owns drumsergio/cashpilot, cashpilot-worker and cashpilot-tunnel (.github/scripts/release_pins.py), so Renovate never touches them.",
+    "CodeRabbit reviews one PR per hour on this repo: one weekly window, at most one new PR per hour, groups by tier, no rebase churn."
+  ],
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "dockerfile",
+    "custom.regex"
+  ],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "rust/compat/**",
+    "rust/crates/*/tests/**",
+    "**/*_test.go",
+    "images/anyone-protocol/smoke.sh",
+    "scripts/fleet_overflow_check.mjs"
+  ],
+  "timezone": "UTC",
+  "schedule": [
+    "* 0-5 * * 3"
+  ],
+  "prHourlyLimit": 1,
+  "prConcurrentLimit": 3,
+  "branchConcurrentLimit": 3,
+  "rebaseWhen": "conflicted",
+  "labels": [
+    "dependencies",
+    "docker",
+    "automated"
+  ],
+  "semanticCommits": "enabled",
+  "semanticCommitType": "deps",
+  "semanticCommitScope": "",
+  "separateMajorMinor": true,
+  "major": {
+    "dependencyDashboardApproval": true
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Every image pinned by digest outside a Dockerfile: the catalog (services/**, translations included), the guides, the install files, the code, the lab scripts and the image workflows. The name stops at ':' and '@', so a digest never becomes part of a package name.",
+      "managerFilePatterns": [
+        "/^services/.+\\.ya?ml$/",
+        "/^docs/.+\\.md$/",
+        "/^SECURITY\\.md$/",
+        "/^rust/packaging/docker/README\\.md$/",
+        "/^unraid/[^/]+\\.xml$/",
+        "/^docker-compose[^/]*\\.yml$/",
+        "/^contrib/.+\\.ya?ml$/",
+        "/^app/.+\\.py$/",
+        "/^rust/crates/[^/]+/src/.+\\.rs$/",
+        "/^scripts/[^/]+\\.sh$/",
+        "/^\\.github/workflows/[^/]+\\.yml$/",
+        "/^tests/test_proxy_tunnel_real_docker\\.py$/"
+      ],
+      "matchStrings": [
+        "(?:^|:-|[\\s\"'`(=>])(?<depName>[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)*)(?::(?<currentValue>[A-Za-z0-9_][A-Za-z0-9._-]{0,127}))?@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "The sockguard tag that SECURITY.md and the install docs name without a digest, so the sockguard PR moves the prose pin too.",
+      "managerFilePatterns": [
+        "/^SECURITY\\.md$/",
+        "/^docs/.+\\.md$/"
+      ],
+      "matchStrings": [
+        "`(?<depName>codeswhat/sockguard):(?<currentValue>\\d+\\.\\d+\\.\\d+)`"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Default tier: every earner image in the catalog, one weekly PR.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "groupName": "earner images",
+      "groupSlug": "earner-images"
+    },
+    {
+      "description": "Wait three days for timestamped third-party version releases. Missing dates and digest-only updates are exempt.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "matchPackageNames": [
+        "!/^drumsergio\\//"
+      ],
+      "minimumReleaseAge": "3 days",
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Images that run with host-level power: NET_ADMIN or SYS_ADMIN, runtime runc, a GPU, privileged, host devices/serial devices, host networking, or a docker.sock mount. Their own PR, labelled for a security read. scripts/renovate_check.py fails when this list differs from the catalog.",
+      "matchPackageNames": [
+        "drumsergio/cashpilot-srbminer-multi",
+        "drumsergio/cashpilot-krig",
+        "simeononsecurity/docker-rtklib-onocoy-rtkdirect"
+      ],
+      "groupName": "privileged earner images",
+      "groupSlug": "privileged-earner-images",
+      "addLabels": [
+        "security-review"
+      ]
+    },
+    {
+      "description": "Group base, helper and lab images. Each changed release Dockerfile also increments its own REVISION.",
+      "matchPackageNames": [
+        "debian",
+        "alpine",
+        "python",
+        "ghcr.io/astral-sh/uv",
+        "docker",
+        "busybox",
+        "tailscale/tailscale",
+        "headscale/headscale",
+        "curlimages/curl",
+        "gogost/gost",
+        "tonistiigi/binfmt",
+        "moby/buildkit",
+        "ghcr.io/renovatebot/renovate",
+        "registry",
+        "alpine/socat",
+        "willfarrell/autoheal"
+      ],
+      "groupName": "base and tool images",
+      "groupSlug": "base-images"
+    },
+    {
+      "description": "Socket policy requires explicit dashboard approval and security review for tag and digest changes.",
+      "matchPackageNames": [
+        "codeswhat/sockguard"
+      ],
+      "groupName": "socket proxy",
+      "groupSlug": "sockguard",
+      "addLabels": [
+        "security-review"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "CashPilot's 3-part earner images publish <major>.<minor>.<patch>-r<revision>; mapping -rN to build keeps Renovate's regex versioning comparing revision bumps in order.",
+      "matchPackageNames": [
+        "/^drumsergio\\/cashpilot-(xmrig|srbminer-multi|krig|earnapp|teneo-beacon)$/"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-r(?<build>\\d+)$"
+    },
+    {
+      "description": "CashPilot's 4-part earner images publish <major>.<minor>.<patch>.<build>-r<revision>; build is required so revision stays active in Renovate's regex versioning comparison.",
+      "matchPackageNames": [
+        "drumsergio/cashpilot-anyone"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-r(?<revision>\\d+)$"
+    },
+    {
+      "description": "Owned by the release flow (release_pins.py, pin-unraid.py, the VM script hash).",
+      "matchPackageNames": [
+        "drumsergio/cashpilot",
+        "drumsergio/cashpilot-worker",
+        "drumsergio/cashpilot-tunnel"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Retired catalog entries: never bumped. scripts/renovate_check.py fails when this list differs from the dead and dropped entries that pin a digest.",
+      "matchFileNames": [
+        "services/bandwidth/iproyal.yml",
+        "services/bandwidth/speedshare.yml"
+      ],
+      "enabled": false
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/proxybasehq/proxybase-cli"
+      ],
+      "versioning": "regex:^proxybase-cli-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "matchPackageNames": [
+        "tonistiigi/binfmt"
+      ],
+      "versioning": "regex:^qemu-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "matchPackageNames": [
+        "bitping/bitpingd"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)$"
+    },
+    {
+      "description": "The live tunnel test installs nftables from the Alpine 3.22 branch. Refresh the digest in all copies together.",
+      "matchPackageNames": [
+        "alpine"
+      ],
+      "matchCurrentValue": "/^3\\.22$/",
+      "allowedVersions": "/^3\\.22$/"
+    },
+    {
+      "description": "Desktop pins follow the web tag. Only refresh that tag until both catalogs change together.",
+      "matchFileNames": [
+        "services/_desktop/image-pins.yml"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch",
+        "rollback",
+        "replacement"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Mysterium runs with NET_ADMIN, so it is privileged too, but it gets its own PR: a bump waits for dashboard approval while the held Mysterium file and its web_sha256 are reconciled, and it must not block the other privileged images. scripts/renovate_check.py counts this group with the privileged earner images.",
+      "matchPackageNames": [
+        "mysteriumnetwork/myst"
+      ],
+      "groupName": "mysterium",
+      "groupSlug": "mysterium",
+      "addLabels": [
+        "security-review"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchFileNames": [
+        "images/anyone-protocol/Dockerfile"
+      ],
+      "bumpVersions": [
+        {
+          "filePatterns": [
+            "images/anyone-protocol/REVISION"
+          ],
+          "matchStrings": [
+            "^(?<version>[0-9]+)\\s*$"
+          ],
+          "bumpType": "major"
+        }
+      ]
+    },
+    {
+      "matchFileNames": [
+        "images/earnapp/Dockerfile"
+      ],
+      "bumpVersions": [
+        {
+          "filePatterns": [
+            "images/earnapp/REVISION"
+          ],
+          "matchStrings": [
+            "^(?<version>[0-9]+)\\s*$"
+          ],
+          "bumpType": "major"
+        }
+      ]
+    },
+    {
+      "matchFileNames": [
+        "images/krig/Dockerfile"
+      ],
+      "bumpVersions": [
+        {
+          "filePatterns": [
+            "images/krig/REVISION"
+          ],
+          "matchStrings": [
+            "^(?<version>[0-9]+)\\s*$"
+          ],
+          "bumpType": "major"
+        }
+      ]
+    },
+    {
+      "matchFileNames": [
+        "images/srbminer-multi/Dockerfile"
+      ],
+      "bumpVersions": [
+        {
+          "filePatterns": [
+            "images/srbminer-multi/REVISION"
+          ],
+          "matchStrings": [
+            "^(?<version>[0-9]+)\\s*$"
+          ],
+          "bumpType": "major"
+        }
+      ]
+    },
+    {
+      "matchFileNames": [
+        "images/teneo-beacon/Dockerfile"
+      ],
+      "bumpVersions": [
+        {
+          "filePatterns": [
+            "images/teneo-beacon/REVISION"
+          ],
+          "matchStrings": [
+            "^(?<version>[0-9]+)\\s*$"
+          ],
+          "bumpType": "major"
+        }
+      ]
+    },
+    {
+      "matchFileNames": [
+        "images/xmrig/Dockerfile"
+      ],
+      "bumpVersions": [
+        {
+          "filePatterns": [
+            "images/xmrig/REVISION"
+          ],
+          "matchStrings": [
+            "^(?<version>[0-9]+)\\s*$"
+          ],
+          "bumpType": "major"
+        }
+      ]
+    }
+  ]
+}

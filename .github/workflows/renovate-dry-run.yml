@@ -1,0 +1,39 @@
+name: Renovate Config Check
+
+# Validates renovate.json with Renovate's own strict schema validator and verifies
+# with scripts/renovate_check.py that every tracked Docker image pin, privileged
+# earner image, retired catalog entry, and Dependabot handoff stays in sync.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renovate-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install PyYAML for renovate_check.py
+        run: pip install pyyaml
+
+      - name: Verify Renovate config against repo pins and catalog
+        run: python3 scripts/renovate_check.py
+
+      - name: Validate config, extract tracked files and exercise controlled registry lookups
+        run: |
+          python3 scripts/renovate_check.py --inventory | docker run -i --rm --network none \
+            --entrypoint sh \
+            -v "${GITHUB_WORKSPACE}:/repo:ro" \
+            -w /repo \
+            ghcr.io/renovatebot/renovate:45.35.2@sha256:180e4b004327273361388434e62b916fc8555e8041ff5ec1a997df9b2a9cccdb \
+            -ec 'renovate-config-validator --strict && node scripts/renovate_lookup.mjs /usr/local/renovate/dist/config-validator.js'

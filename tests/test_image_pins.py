@@ -21,6 +21,8 @@ import pathlib
 import re
 import subprocess
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 SKIP_EXACT = frozenset({"CHANGELOG.md", "UPGRADING.md"})
@@ -35,8 +37,8 @@ ALLOWED_MULTI_TAG_REPOS: dict[str, str] = {
 }
 
 PIN_RE = re.compile(
-    r"(?<![A-Za-z0-9._/@:-])"
-    r"((?:[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?::[0-9]+)?/)*[a-z0-9]+(?:[._-][a-z0-9]+)*(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)*)"
+    r"(?:(?<![A-Za-z0-9._/@:-])|:-)"
+    r"((?:[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?(?::[0-9]+)?/)*[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*)"
     r"(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127}))?"
     r"@(sha256:[0-9a-f]{64})"
     r"(?![0-9a-f])"
@@ -214,3 +216,10 @@ def test_storj_pin_refresh_keeps_translations_and_inserts_the_current_command():
         translated = catalog.translate("storj.docker.setup", docker["setup"], locale)
         assert translated != docker["setup"], locale
         assert translated.split("docker run ")[1] == docker["setup"].split("docker run ")[1]
+
+
+@pytest.mark.parametrize("repo_name", ["example/foo__bar", "example/foo--bar", "example/a---b"])
+def test_inventory_regex_keeps_oci_repeated_separators(repo_name):
+    digest = "sha256:" + "b" * 64
+    found = scan_text(f"FROM {repo_name}:1.2.3@{digest}", "images/x/Dockerfile")
+    assert [(o.repo, o.tag, o.digest) for o in found] == [(repo_name, "1.2.3", digest)]

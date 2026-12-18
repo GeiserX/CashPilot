@@ -308,7 +308,7 @@ the router does.
     ```bash
     curl -fsSLo /tmp/stun_port_pair.py \
       https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
-    docker pull python:3.15.2-alpine
+    docker pull python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
     ```
 
 2. Pick two odd ports in `UDP_PORTS`, say `23011` and `23021`, and stop the
@@ -330,7 +330,7 @@ the router does.
 
     ```bash
     docker run --rm --network host -v /tmp/stun_port_pair.py:/t.py:ro \
-      python:3.15.2-alpine sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
+      python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd sh -c 'python /t.py --start 23010 --pairs 1; python /t.py --start 23020 --pairs 1'
     ```
 
 5. Start the node again with **Start** on the dashboard.
@@ -351,7 +351,7 @@ node running:
 curl -fsSLo /tmp/stun_port_pair.py \
   https://raw.githubusercontent.com/GeiserX/CashPilot/main/scripts/stun_port_pair.py
 docker run --rm --network container:cashpilot-mysterium \
-  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15.2-alpine python /t.py
+  -v /tmp/stun_port_pair.py:/t.py:ro python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd python /t.py
 ```
 
 On a router that also pairs ports, the even port of each pair comes back rewritten:
@@ -570,7 +570,7 @@ docker create --name cashpilot-mysterium \
   --device /dev/net/tun \
   --security-opt no-new-privileges:true \
   -v /path/to/your/myst/data:/var/lib/mysterium-node \
-  mysteriumnetwork/myst:1.42.0-alpine \
+  mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23 \
   --ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 \
   --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 \
   --udp.ports=23000:23029 \

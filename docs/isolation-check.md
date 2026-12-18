@@ -42,7 +42,7 @@ TARGET=container:cashpilot-honeygain
 # Addresses on YOUR networks, with a port you know is open. Edit these.
 CHECKS="192.168.1.1:80 192.168.1.10:22 100.101.102.103:22"
 
-docker run --rm --network "$TARGET" -e CHECKS="$CHECKS" alpine:3.22 sh -c '
+docker run --rm --network "$TARGET" -e CHECKS="$CHECKS" alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f sh -c '
   for c in $CHECKS 169.254.169.254:80; do
     if nc -z -w 3 "${c%:*}" "${c##*:}" 2>/dev/null; then echo "REACHABLE $c"; else echo "blocked   $c"; fi
   done
@@ -65,7 +65,7 @@ Tailscale's resolver forwarding the query to the same public server:
 
   ```sh
   sudo iptables -t nat -L PREROUTING -v -n -x | grep 100.100.100.100
-  docker run --rm --network "$TARGET" alpine:3.22 nslookup example.com 100.100.100.100
+  docker run --rm --network "$TARGET" alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f nslookup example.com 100.100.100.100
   sudo iptables -t nat -L PREROUTING -v -n -x | grep 100.100.100.100
   ```
 
@@ -191,7 +191,7 @@ After either, the first lookup inside an earner should take tens of
 milliseconds, not four seconds:
 
 ```sh
-docker run --rm --network container:cashpilot-honeygain alpine:3.22 \
+docker run --rm --network container:cashpilot-honeygain alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f \
   sh -c 'time nslookup example.org >/dev/null'
 ```
 

@@ -787,9 +787,9 @@ TUN=cashpilot-tunnel-p<proxy id>
 URL=https://earner-host.example:443/
 
 # Control: straight from the box
-docker run --rm --cap-drop ALL curlimages/curl:8.10.1 --noproxy '*' -sS -m 10 -o /dev/null -w '%{http_code}\n' "$URL"
+docker run --rm --cap-drop ALL curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40 --noproxy '*' -sS -m 10 -o /dev/null -w '%{http_code}\n' "$URL"
 # Through the proxy
-docker run --rm --cap-drop ALL --network "container:$TUN" curlimages/curl:8.10.1 --noproxy '*' -sS -m 10 -o /dev/null -w '%{http_code}\n' "$URL"
+docker run --rm --cap-drop ALL --network "container:$TUN" curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40 --noproxy '*' -sS -m 10 -o /dev/null -w '%{http_code}\n' "$URL"
 
 # What the proxy answered, if it refused, in the last minute only
 docker logs --since 1m "$TUN" 2>&1 | grep -i 'replied with\|failed\|error'

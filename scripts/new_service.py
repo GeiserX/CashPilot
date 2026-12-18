@@ -213,7 +213,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("slug", help="lowercase words joined by hyphens, e.g. bandwidth-sharing")
     parser.add_argument("--name", required=True, help="the provider's name as users see it")
     parser.add_argument(
-        "--image", default="", help="name:semver@sha256:digest, or leave out for an app or extension entry"
+        "--image",
+        default="",
+        help="name:tag@sha256:digest (use latest for latest-only publishers), or leave out for an app or extension entry",
     )
     parser.add_argument("--root", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
