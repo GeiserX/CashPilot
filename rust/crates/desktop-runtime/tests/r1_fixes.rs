@@ -8930,3 +8930,196 @@ fn r12_uninstall_keeps_a_helper_it_cannot_prove_is_this_folders() {
     assert_eq!(changed, 0, "{r:?}");
     assert_eq!(r.exit_code, 1, "{r:?}");
 }
+
+/// [`R15Hooks`] plus test callbacks at the points where the r15b re-check replaced
+/// the data folder while cleanup ran.
+struct R15bHooks {
+    inner: R15Hooks,
+    /// Runs inside `rename_dir`, before the rename itself.
+    before_rename: Option<Box<dyn Fn(&Path, &Path)>>,
+    /// Runs inside `disarm_run_once` (step 2, before native cleanup).
+    on_disarm: Option<Box<dyn Fn()>>,
+    /// Runs on the n-th `secure_vm_dir` call (counted from 1).
+    on_vm_dir: Option<(usize, Box<dyn Fn()>)>,
+    vm_dir_calls: Mutex<usize>,
+}
+
+impl R15bHooks {
+    fn new(home: PathBuf) -> Self {
+        Self {
+            inner: R15Hooks::new(home),
+            before_rename: None,
+            on_disarm: None,
+            on_vm_dir: None,
+            vm_dir_calls: Mutex::new(0),
+        }
+    }
+}
+
+impl UninstallHooks for R15bHooks {
+    fn disarm_run_once(&self) -> Result<(), String> {
+        if let Some(f) = &self.on_disarm {
+            f();
+        }
+        self.inner.disarm_run_once()
+    }
+    fn remove_containers(&self) -> Result<Vec<String>, String> {
+        self.inner.remove_containers()
+    }
+    fn installation_lock_wait(&self) -> std::time::Duration {
+        self.inner.installation_lock_wait()
+    }
+    fn process_alive(&self, pid: i32) -> bool {
+        self.inner.process_alive(pid)
+    }
+    fn process_identity(&self, pid: i32) -> ProcessProbe {
+        self.inner.process_identity(pid)
+    }
+    fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String> {
+        self.inner.stop_native_process(slug, pid)
+    }
+    fn remove_native_firewall(&self, slug: &str, bin: &str) -> Result<FirewallRemoval, String> {
+        self.inner.remove_native_firewall(slug, bin)
+    }
+    fn user_home(&self) -> Option<PathBuf> {
+        self.inner.user_home()
+    }
+    fn secure_vm_dir(&self) -> Option<PathBuf> {
+        let mut calls = self.vm_dir_calls.lock().unwrap();
+        *calls += 1;
+        if let Some((n, f)) = &self.on_vm_dir
+            && *n == *calls
+        {
+            f();
+        }
+        None
+    }
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
+        if let Some(f) = &self.before_rename {
+            f(from, to);
+        }
+        self.inner.rename_dir(from, to)
+    }
+}
+
+/// Moves the installation at `app` out of the way (as a finished cleanup would) and
+/// puts a new installation there, marked by `{"new":true}` in its `config.json`.
+fn r15b_replace_installation(app: &Path) {
+    let gone = app.with_file_name(format!(
+        "gone-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::rename(app, &gone).unwrap();
+    fs::remove_dir_all(&gone).unwrap();
+    fs::create_dir_all(app.join("native")).unwrap();
+    fs::write(app.join("config.json"), b"{\"new\":true}").unwrap();
+    fs::write(app.join("native").join("state.json"), br#"{"entries":{}}"#).unwrap();
+}
+
+fn r15b_assert_new_installation_intact(app: &Path) {
+    assert_eq!(
+        fs::read(app.join("config.json")).unwrap(),
+        b"{\"new\":true}",
+        "the new installation was touched"
+    );
+    assert!(app.join("native").join("state.json").exists());
+    assert!(
+        !app.join(".cashpilot-erasing").exists(),
+        "the new installation was marked for erasing"
+    );
+}
+
+/// r15b re-check I11: the folder this cleanup locked is erased by another cleanup and
+/// a new installation appears at the path just before this cleanup's rename (on
+/// Windows the lock is released there). The rename moves the new installation; the
+/// check after it finds no marker of this run, so it is renamed back and nothing is
+/// deleted. Simulated with a rename hook, on every OS.
+#[test]
+fn r15b_rename_of_a_replaced_folder_is_undone_and_nothing_is_deleted() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    let mut hooks = R15bHooks::new(tmp.path().join("home"));
+    let target = app.clone();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    hooks.before_rename = Some(Box::new(move |from, _| {
+        if from == target && !done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            r15b_replace_installation(&target);
+        }
+    }));
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    r15b_assert_new_installation_intact(&app);
+    let left: Vec<_> = fs::read_dir(tmp.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".cashpilot-erasing-"))
+        .collect();
+    assert!(left.is_empty(), "a tombstone was left: {left:?}");
+}
+
+/// r15b re-check I10/I11: the locked folder is replaced after native cleanup, before
+/// the shared keychain erase. The new folder gets no erase marker and no key goes.
+#[test]
+fn r15b_shared_keychain_erase_refuses_a_replaced_folder() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    let mut hooks = R15bHooks::new(tmp.path().join("home"));
+    let target = app.clone();
+    hooks.on_vm_dir = Some((2, Box::new(move || r15b_replace_installation(&target))));
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, "fixture-r15b");
+    let opts = UninstallOptions {
+        delete_data: true,
+        delete_shared_keychain: true,
+        ..UninstallOptions::default()
+    };
+    let report = run_uninstall(&app, &opts, &NoopHelper, &kc, &hooks);
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert!(*hooks.vm_dir_calls.lock().unwrap() >= 2);
+    r15b_assert_new_installation_intact(&app);
+    assert!(
+        kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
+        "a key was deleted for a folder this cleanup does not hold: {report:?}"
+    );
+}
+
+/// r15b re-check I10: the path is a dangling symlink when cleanup starts (so it is not
+/// locked) and a real installation appears there before native cleanup. Native cleanup
+/// refuses a folder it does not hold the lock of, so its `native/state.json` stays.
+#[cfg(unix)]
+#[test]
+fn r15b_native_cleanup_refuses_an_installation_it_did_not_lock() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    std::os::unix::fs::symlink(tmp.path().join("missing"), &app).unwrap();
+    let mut hooks = R15bHooks::new(tmp.path().join("home"));
+    let target = app.clone();
+    hooks.on_disarm = Some(Box::new(move || {
+        fs::remove_file(&target).unwrap();
+        fs::create_dir_all(target.join("native")).unwrap();
+        fs::write(target.join("config.json"), b"{\"new\":true}").unwrap();
+        fs::write(
+            target.join("native").join("state.json"),
+            br#"{"entries":{}}"#,
+        )
+        .unwrap();
+    }));
+    let opts = UninstallOptions {
+        remove_earners: true,
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    r15b_assert_new_installation_intact(&app);
+}

@@ -1136,12 +1136,14 @@ pub fn run_uninstall(
             report
                 .failures
                 .push(format!("skipped native earner cleanup: {err}"));
-        } else if lockable
-            && installation_lock.is_none()
+        } else if installation_lock.is_none()
             && fs::symlink_metadata(app_dir).is_ok_and(|m| m.is_dir())
+            && safe_data_dir(app_dir, home.as_deref()).is_ok()
         {
-            // The folder was absent (or not a folder) when cleanup took its locks, so
-            // nothing holds its `.takeover.lock`: a takeover may be working in it.
+            // An installation sits at the path but this cleanup holds no lock on it:
+            // it was absent, not a folder, or unsafe (a dangling symlink) when cleanup
+            // took its locks, and it appeared since. A takeover may be working in it.
+            // An unsafe folder is refused by the next check instead.
             native_removal_failed = true;
             report.failures.push(format!(
                 "skipped native earner cleanup: {} appeared while cleanup ran and is not locked; run the cleanup again",
@@ -1280,6 +1282,34 @@ pub fn run_uninstall(
     report
 }
 
+/// The content of every `.cashpilot-erasing` this process writes: the request and a
+/// token of this run, so the erase can tell its own marker from another cleanup's (or
+/// from no marker) after it renames the folder.
+fn erase_run_marker() -> &'static [u8] {
+    static MARKER: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    MARKER.get_or_init(|| {
+        let mut rand = [0u8; 16];
+        let token = if getrandom::fill(&mut rand).is_ok() {
+            rand.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        } else {
+            format!(
+                "{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or_default()
+            )
+        };
+        format!("--delete-data\nrun={}-{token}\n", std::process::id()).into_bytes()
+    })
+}
+
+/// Whether the erase marker in `dir` is the one this run wrote.
+fn holds_our_erase_marker(dir: &Path) -> bool {
+    crate::crypto::read_regular_file_nonblocking(&dir.join(ERASE_MARKER_FILE))
+        .is_ok_and(|text| text.as_bytes() == erase_run_marker())
+}
+
 /// `--delete-data --delete-shared-keychain` on a folder that passed every check. Deleting
 /// the master key cannot be undone and leaves this folder's ciphertext unreadable, so the
 /// erase is recorded first: `.cashpilot-erasing` is written (under `.takeover.lock`)
@@ -1300,10 +1330,28 @@ fn erase_shared_keychain_then_folder(
         ));
         return;
     }
-    if let Err(e) = write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n") {
+    // The folder at the path must still be the one whose lock this cleanup holds, before
+    // the marker goes in and again after, so a folder that replaced it is never marked
+    // and no key is deleted for it (r15b re-check I10/I11).
+    if let Err(err) = installation_lock_still_current(app_dir, installation_lock.as_ref()) {
+        report.failures.push(format!(
+            "refused --delete-shared-keychain: {err}; deleted no keychain entry and no data"
+        ));
+        return;
+    }
+    if let Err(e) = write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker()) {
         report.failures.push(format!(
             "could not mark data folder {} for erasing ({e}); deleted no keychain entry and no data",
             app_dir.display()
+        ));
+        return;
+    }
+    if let Err(err) = installation_lock_still_current(app_dir, installation_lock.as_ref()) {
+        if holds_our_erase_marker(app_dir) {
+            let _ = fs::remove_file(app_dir.join(ERASE_MARKER_FILE));
+        }
+        report.failures.push(format!(
+            "refused --delete-shared-keychain: {err}; deleted no keychain entry and no data"
         ));
         return;
     }
@@ -1408,6 +1456,13 @@ fn delete_data_folder(
         )),
         // The data folder path is free again and may already hold a new installation,
         // so the recovery step names the renamed folder, never the original path.
+        Err(EraseError::Displaced { path, err }) => report.failures.push(format!(
+            "the folder at {} was replaced while cleanup ran and was moved to {} by mistake; moving it back failed ({err}). Nothing was deleted: move {} back to {}",
+            app_dir.display(),
+            path.display(),
+            path.display(),
+            app_dir.display()
+        )),
         Err(EraseError::Tombstone { path, err }) => report.failures.push(format!(
             "moved data folder {} to {} for erasing, but could not delete it ({err}); delete {} to finish",
             app_dir.display(),
@@ -1424,6 +1479,9 @@ enum EraseError {
     /// The folder was renamed to the tombstone `path`, which could not be removed.
     /// `app_dir` is free again and may hold a new installation already.
     Tombstone { path: PathBuf, err: String },
+    /// A folder that replaced the one this cleanup cleared was renamed to `path` and
+    /// could not be moved back. Nothing was deleted; it belongs at `app_dir`.
+    Displaced { path: PathBuf, err: String },
 }
 
 fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
@@ -1458,7 +1516,10 @@ fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
 ///    lock it holds makes the rename fail, which leaves the marker in place. Before the
 ///    marker is written, the held lock must still be the one linked at `app_dir`, so a
 ///    cleanup whose folder another cleanup already moved away erases nothing;
-/// 4. delete only the tombstone.
+/// 4. check that the tombstone holds the marker this run wrote. If it does not, the
+///    renamed folder is one that replaced ours after the lock was released (Windows)
+///    or moved: it is renamed back and nothing is deleted;
+/// 5. delete only the tombstone.
 ///
 /// The marker and the lock file are never unlinked from `app_dir` itself, so a launch
 /// can never take a fresh lock there and start work while the old folder is deleted.
@@ -1482,10 +1543,27 @@ fn erase_data_folder(
         // here: an unlocked folder that appeared while cleanup ran is not marked.
         Err(err) => return Err(EraseError::InPlace(err)),
     };
+    // Rename, then verify, then delete: what was renamed must still hold this run's
+    // marker. Otherwise the folder this cleanup cleared went away (another cleanup
+    // erased it; on Windows the lock is released before the rename) and a new
+    // installation was renamed in its place. It goes back and nothing is deleted
+    // (r15b re-check I11). The same check runs on every OS.
+    if !holds_our_erase_marker(&tombstone) {
+        return Err(match hooks.rename_dir(&tombstone, app_dir) {
+            Ok(()) => EraseError::InPlace(format!(
+                "the folder at {} was replaced while cleanup ran (it does not hold this cleanup's erase marker); it was moved back and nothing was deleted",
+                app_dir.display()
+            )),
+            Err(err) => EraseError::Displaced {
+                path: tombstone,
+                err,
+            },
+        });
+    }
     let _ = fs::remove_file(tombstone.join(TAKEOVER_LOCK_FILE));
     if let Err(err) = hooks.remove_dir_all(&tombstone) {
         if fs::symlink_metadata(&tombstone).is_ok() {
-            let _ = write_private_atomic(&tombstone.join(ERASE_MARKER_FILE), b"--delete-data\n");
+            let _ = write_private_atomic(&tombstone.join(ERASE_MARKER_FILE), erase_run_marker());
         }
         return Err(EraseError::Tombstone {
             path: tombstone,
@@ -1511,7 +1589,7 @@ fn clear_and_rename_to_tombstone(
         ));
     };
     installation_lock_still_current(app_dir, Some(&lock))?;
-    write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), b"--delete-data\n")
+    write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker())
         .map_err(|e| format!("cannot write {ERASE_MARKER_FILE}: {e}"))?;
     let entries = fs::read_dir(app_dir).map_err(|e| e.to_string())?;
     for entry in entries {
