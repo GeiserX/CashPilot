@@ -20,13 +20,14 @@ use cashpilot_desktop_app::{
     validate_server_url,
 };
 use cashpilot_desktop_firewall::ServerCommandsFirewall;
+use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, Pairing, PairingCredential,
 };
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -81,21 +82,26 @@ fn load_config(app_dir: &Path) -> Result<DesktopConfig, String> {
     }
 }
 
-fn update_config(
+/// Change `config.json` under its lock. The lock wait runs on the async timer, stops on
+/// `cancel` and gives up after [`file_lock::LOCK_WAIT`], so another process holding the
+/// lock cannot hold the caller. `mutate` may refuse the change with an error; nothing is
+/// written then.
+async fn update_config(
     app_dir: &Path,
-    mutate: impl FnOnce(&mut DesktopConfig),
+    cancel: &CancellationToken,
+    mutate: impl FnOnce(&mut DesktopConfig) -> Result<(), String>,
 ) -> Result<DesktopConfig, String> {
     fs::create_dir_all(app_dir).map_err(|e| format!("create app_dir: {e}"))?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(app_dir.join(CONFIG_LOCK_FILE))
-        .map_err(|e| format!("open config lock: {e}"))?;
-    lock.lock().map_err(|e| format!("lock config: {e}"))?;
+    let lock = file_lock::acquire(
+        &app_dir.join(CONFIG_LOCK_FILE),
+        file_lock::LOCK_WAIT,
+        cancel,
+    )
+    .await
+    .map_err(|e| format!("lock config: {e}"))?;
     let res = (|| {
         let mut cfg = load_config(app_dir)?;
-        mutate(&mut cfg);
+        mutate(&mut cfg)?;
         let raw = serde_json::to_vec_pretty(&cfg).map_err(|e| format!("encode config: {e}"))?;
         write_private_atomic(&app_dir.join(CONFIG_FILE), &raw)
             .map_err(|e| format!("write config.json: {e}"))?;
@@ -103,6 +109,33 @@ fn update_config(
     })();
     let _ = lock.unlock();
     res
+}
+
+/// [`switch_hub_off`]'s refusal when a newer publication replaced the join.
+const SUPERSEDED: &str = "a newer pairing replaced this one";
+
+/// Turn accepting workers off for the join that published `revision`, only while
+/// config.json still carries that publication's marker. Every publication writes the
+/// marker under the config lock, which this holds too, so a Leave or another join that
+/// landed after this one keeps its own hub setting. `Ok(false)` when it was replaced.
+async fn switch_hub_off(
+    app_dir: &Path,
+    revision: &str,
+    cancel: &CancellationToken,
+) -> Result<bool, String> {
+    let res = update_config(app_dir, cancel, |c| {
+        if c.pairing_revision != revision {
+            return Err(SUPERSEDED.to_owned());
+        }
+        c.fleet_server_enabled = false;
+        Ok(())
+    })
+    .await;
+    match res {
+        Ok(_) => Ok(true),
+        Err(err) if err == SUPERSEDED => Ok(false),
+        Err(err) => Err(err),
+    }
 }
 
 fn hub_device_names(conn: &Connection) -> Vec<String> {
@@ -198,7 +231,11 @@ pub async fn start_as_lead(
         .await?;
         return Ok(());
     }
-    let _ = update_config(app_dir, |c| c.mode = MODE_LEAD.to_owned())?;
+    let _ = update_config(app_dir, &cancel, |c| {
+        c.mode = MODE_LEAD.to_owned();
+        Ok(())
+    })
+    .await?;
     Ok(())
 }
 
@@ -338,8 +375,15 @@ pub async fn enrol_pairing(
         },
     };
 
+    // A carry-over presents the worker key it was given, even when the pasted block
+    // also names a fleet key; an ordinary join presents the key it parsed.
+    let bearer = if worker_override.is_empty() {
+        target.key.as_str()
+    } else {
+        worker_override
+    };
     let resp = match transport
-        .send_heartbeat(&target.url, &target.key, &payload, cancel.clone())
+        .send_heartbeat(&target.url, bearer, &payload, cancel.clone())
         .await
     {
         Ok(r) if r.status.trim().is_empty() && r.worker_id == 0 => {
@@ -388,12 +432,15 @@ pub async fn enrol_pairing(
     // Go turns the hub off before it publishes (`mode.go:247-253`). Here the hub stays
     // on until the new pairing is durable: a failed credential write or a revision
     // conflict above returns with the hub as it was, so workers and phones keep their
-    // heartbeat service. Once published, the switch goes off. If that write fails, the
-    // join stands and the result says so, with the hub's devices listed.
+    // heartbeat service. Once published, the switch goes off, but only for this
+    // publication ([`switch_hub_off`]). If the write fails, the join stands and the
+    // result says so, with the hub's devices listed.
     if turn_hub_off {
         out.hub_was_on = true;
         out.hub_devices = hub_devices;
-        if let Err(err) = update_config(app_dir, |c| c.fleet_server_enabled = false) {
+        // `Ok(false)`: replaced already; the caller's receipt check refuses this
+        // enrolment, and the hub setting is the newer pairing's.
+        if let Err(err) = switch_hub_off(app_dir, &published.revision, &cancel).await {
             out.message =
                 format!("Joined, but could not turn off accepting workers on this computer: {err}");
         }
@@ -533,5 +580,81 @@ impl PairingEnroller for DesktopPairingEnroller {
             .await
             .map_err(PairingError::Failed)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn config(dir: &Path, revision: &str) {
+        let cfg = DesktopConfig {
+            pairing_revision: revision.to_owned(),
+            fleet_server_enabled: true,
+            ..DesktopConfig::default()
+        };
+        fs::write(dir.join(CONFIG_FILE), serde_json::to_vec(&cfg).unwrap()).unwrap();
+    }
+
+    /// A join's delayed hub switch-off changes nothing once a newer publication (a
+    /// Leave or another join) replaced it: the hub stays as the newer pairing has it.
+    #[tokio::test]
+    async fn the_hub_goes_off_only_for_the_current_publication() {
+        let dir = tempfile::TempDir::new().unwrap();
+        config(dir.path(), "rev-successor");
+        let cancel = CancellationToken::new();
+        assert_eq!(
+            switch_hub_off(dir.path(), "rev-join", &cancel).await,
+            Ok(false)
+        );
+        assert!(load_config(dir.path()).unwrap().fleet_server_enabled);
+
+        config(dir.path(), "rev-join");
+        assert_eq!(
+            switch_hub_off(dir.path(), "rev-join", &cancel).await,
+            Ok(true)
+        );
+        assert!(!load_config(dir.path()).unwrap().fleet_server_enabled);
+    }
+
+    /// Another process holding config.json.lock cannot hold the join: the wait stops on
+    /// cancel (and after the lock limit), and the join reports the switch it could not
+    /// change.
+    #[test]
+    fn the_hub_switch_does_not_wait_forever_for_the_config_lock() {
+        let dir = tempfile::TempDir::new().unwrap();
+        config(dir.path(), "rev-join");
+        let held = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(dir.path().join(CONFIG_LOCK_FILE))
+            .unwrap();
+        held.lock().unwrap();
+        let path = dir.path().to_path_buf();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let res = rt.block_on(async {
+                let cancel = CancellationToken::new();
+                let stop = cancel.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    stop.cancel();
+                });
+                switch_hub_off(&path, "rev-join", &cancel).await
+            });
+            let _ = tx.send(res);
+        });
+        let res = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the hub switch waited for the config lock past its cancel");
+        assert!(res.is_err(), "{res:?}");
+        let _ = held.unlock();
+        assert!(load_config(dir.path()).unwrap().fleet_server_enabled);
     }
 }

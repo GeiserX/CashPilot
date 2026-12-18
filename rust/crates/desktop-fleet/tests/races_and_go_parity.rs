@@ -269,6 +269,52 @@ async fn an_https_heartbeat_opens_a_tls_connection() {
     );
 }
 
+/// A 401 whose body breaks off is still a 401: only that status suspends the key, so
+/// a lost body must not turn the refusal into "unreachable". A 200 whose body breaks
+/// off is still a failure.
+#[tokio::test]
+async fn a_refusal_whose_body_breaks_off_keeps_its_status() {
+    for status in ["401 Unauthorized", "200 OK"] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let head = format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{{\"err"
+        );
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = vec![0u8; 65536];
+            let mut seen = Vec::new();
+            while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = sock.read(&mut buf).await.unwrap();
+                assert!(n > 0, "client closed before sending headers");
+                seen.extend_from_slice(&buf[..n]);
+            }
+            sock.write_all(head.as_bytes()).await.unwrap();
+            // Close with 93 body bytes still owed.
+            drop(sock);
+        });
+        let got = HttpUpstreamTransport::new()
+            .send_heartbeat(
+                &format!("http://127.0.0.1:{port}"),
+                "tok",
+                &HeartbeatPayload::default(),
+                CancellationToken::new(),
+            )
+            .await;
+        server.await.unwrap();
+        match status {
+            "401 Unauthorized" => assert!(
+                matches!(got, Err(TransportError::Status { code: 401, .. })),
+                "{got:?}"
+            ),
+            _ => assert!(
+                matches!(got, Err(TransportError::Unreachable(_))),
+                "{got:?}"
+            ),
+        }
+    }
+}
+
 /// Go `http.NewRequestWithContext` (upstream.go:366): the context covers the reply
 /// body, so a server that sends its headers and then stalls cannot hold a cancelled
 /// heartbeat.
@@ -1718,4 +1764,395 @@ fn a_copied_folder_cannot_retag_or_remove_the_go_entry() {
         "the copy's Leave removed or changed the Go entry"
     );
     assert!(original.path().join(fallback).exists());
+}
+
+// ---------------------------------------------------------------------------
+// Round 8: refusals, supersession, revocation and bounded waits
+
+/// Set one top-level key of a JSON file in `dir`.
+fn set_json(dir: &Path, file: &str, key: &str, value: Value) {
+    let path = dir.join(file);
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    v[key] = value;
+    std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+}
+
+/// The loop that stops because config.json no longer names its address leaves no
+/// address behind: when the same address comes back, the next config sync starts a
+/// loop again.
+#[tokio::test]
+async fn a_loop_stopped_by_a_config_change_is_started_again() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let cfg = serde_json::json!({ "upstreamUrl": SERVER });
+    std::fs::write(dir.path().join(CONFIG_FILE), cfg.to_string()).unwrap();
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let mgr = Arc::new(DesktopUpstreamManager::new(
+        dir.path(),
+        "my-pc",
+        kc,
+        transport,
+    ));
+    let tick = Some(Duration::from_millis(20));
+    mgr.start_upstream(tick).await;
+    assert_eq!(mgr.snapshot().link_url, SERVER);
+
+    // An unreadable config.json reads as no address, so the loop stops.
+    std::fs::write(dir.path().join(CONFIG_FILE), b"{ not json").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !mgr.snapshot().link_url.is_empty() {
+        assert!(Instant::now() < deadline, "the loop never stopped");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    std::fs::write(dir.path().join(CONFIG_FILE), cfg.to_string()).unwrap();
+    assert!(
+        mgr.sync_config_once(tick).await,
+        "the config sync took the stopped loop for a running one"
+    );
+    assert_eq!(mgr.snapshot().link_url, SERVER);
+    mgr.stop_upstream().await;
+}
+
+/// A refused revision whose suspension failed also lost this folder's key. The next
+/// turn still saves the suspension: it does not wait for a key that is gone.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_refused_revision_is_suspended_after_its_key_is_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let _ = cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None);
+    let p = PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let transport = Arc::new(FakeUpstreamTransport::failing(TransportError::Status {
+        code: 401,
+        body: String::new(),
+        is_json: false,
+    }));
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport.clone());
+    std::fs::write(dir.path().join("heartbeat.lock"), b"").unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(dir.path().join("probe"), b"").is_ok() {
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!("skipped: this user can write a read-only folder");
+        return;
+    }
+    let cancel = CancellationToken::new();
+    assert!(!mgr.send_once(SERVER, cancel.clone()).await);
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The folder's own copy of the key is gone, as a failed suspension leaves it.
+    let (_, fallback) = slot_names(p.alternate);
+    let _ = std::fs::remove_file(dir.path().join(fallback));
+    assert!(!mgr.send_once(SERVER, cancel).await);
+    assert_eq!(transport.sent_payloads().len(), 1);
+    let now = PairingStore::new(dir.path(), kc.as_ref())
+        .read_pairing()
+        .unwrap()
+        .unwrap();
+    assert!(now.suspended, "the refusal was never saved");
+}
+
+/// A publication marks config.json before it writes pairing.json. A heartbeat whose
+/// marker moved on while it read the live units sends nothing, even though
+/// pairing.json still names its revision.
+#[tokio::test]
+async fn a_heartbeat_whose_marker_moved_on_sends_nothing() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let path = dir.path().to_path_buf();
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc, transport.clone())
+        .with_extras_fn(Arc::new(move || {
+            let path = path.clone();
+            HeartbeatExtras {
+                live_containers: Some(LiveReading::new(move || {
+                    // Another process starts a publication now.
+                    set_json(
+                        &path,
+                        CONFIG_FILE,
+                        "pairingRevision",
+                        serde_json::json!("rev-next"),
+                    );
+                    Ok(Vec::new())
+                })),
+                ..HeartbeatExtras::default()
+            }
+        }));
+    assert!(!mgr.send_once(SERVER, CancellationToken::new()).await);
+    assert!(
+        transport.sent_payloads().is_empty(),
+        "a heartbeat was sent for a revision being replaced"
+    );
+}
+
+/// A transport that takes pairing.json.lock and replies with an issued worker key and
+/// earnings. While the lock is held, another process replaces the pairing, then lets
+/// go of the lock.
+struct ReplacedDuringTheKeySave {
+    dir: PathBuf,
+}
+
+impl UpstreamTransport for ReplacedDuringTheKeySave {
+    fn send_heartbeat<'a>(
+        &'a self,
+        _server_url: &'a str,
+        _token: &'a str,
+        _payload: &'a HeartbeatPayload,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>> {
+        Box::pin(async move {
+            let held = file_lock::acquire_blocking(
+                &self.dir.join("pairing.json.lock"),
+                file_lock::LOCK_WAIT,
+            )
+            .unwrap();
+            let dir = self.dir.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                set_json(
+                    &dir,
+                    PAIRING_FILE,
+                    "revision",
+                    serde_json::json!("rev-other"),
+                );
+                let _ = held.unlock();
+            });
+            Ok(HeartbeatResponse {
+                features: vec!["desktop_commands".to_owned()],
+                earnings: Some(serde_json::json!({ "total": 1 })),
+                ..issuing("wk-issued")
+            })
+        })
+    }
+}
+
+/// The issued-key save waits for the pairing locks. A pairing replaced during that
+/// wait makes the reply the old server's: none of it is applied.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reply_is_dropped_when_the_pairing_changed_during_the_key_save() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred(""))
+        .unwrap();
+    let transport = Arc::new(ReplacedDuringTheKeySave {
+        dir: dir.path().to_path_buf(),
+    });
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc, transport);
+    assert!(!mgr.send_once(SERVER, CancellationToken::new()).await);
+    let snap = mgr.snapshot();
+    assert!(
+        !snap.commands_known,
+        "the old server's features were applied"
+    );
+    assert!(
+        snap.fleet_earnings.is_none(),
+        "the old server's earnings were shown"
+    );
+}
+
+/// A missing client ID is created under data/.client_id.lock. Another process that
+/// holds that lock does not hold the heartbeat past its cancel.
+#[test]
+fn the_client_id_lock_does_not_hold_a_cancelled_heartbeat() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.path().join("data/.client_id.lock"))
+        .unwrap();
+    held.lock().unwrap();
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let path = dir.path().to_path_buf();
+    let sent = transport.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let mgr = DesktopUpstreamManager::new(&path, "my-pc", kc, sent);
+            let cancel = CancellationToken::new();
+            let stop = cancel.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                stop.cancel();
+            });
+            let _ = tx.send(mgr.send_once(SERVER, cancel).await);
+        });
+    });
+    let res = rx.recv_timeout(Duration::from_secs(3));
+    let _ = held.unlock();
+    let _ = worker.join();
+    assert_eq!(
+        res,
+        Ok(false),
+        "the heartbeat waited for the client ID lock past its cancel"
+    );
+    assert!(transport.sent_payloads().is_empty());
+}
+
+/// A suspension that cannot be saved revokes the revision for every credential
+/// source: this folder's shared keychain entry for it is not handed out either. A new
+/// publication lifts the revocation.
+#[test]
+fn a_revision_whose_suspension_failed_hands_out_no_credential() {
+    let (dir, owner) = owned_folder();
+    let kc = FakeKeychain::new(true);
+    let store = PairingStore::new(dir.path(), &kc);
+    let p = store
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let (account, _) = slot_names(p.alternate);
+    set_shared(&kc, account, &stored(&p.revision, "wk-1", "enr", &owner));
+    assert!(store.read_pairing_credential(false).is_ok(), "control");
+
+    store.set_fail_pairing_writes(Some("disk full".to_owned()));
+    assert!(
+        store
+            .update_pairing(&p.revision, |p| {
+                p.suspended = true;
+                Ok(())
+            })
+            .is_err()
+    );
+    store.set_fail_pairing_writes(None);
+    let got = store.read_pairing_credential(false);
+    assert!(
+        matches!(
+            got,
+            Err(cashpilot_desktop_fleet::PairingStoreError::CredentialUnavailable)
+        ),
+        "the refused revision's key was handed out: {:?}",
+        got.map(|(p, _)| p)
+    );
+
+    let next = store
+        .publish_pairing(&p.revision, SERVER, false, cred("wk-2"))
+        .unwrap();
+    let (after, got) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(after.revision, next.revision);
+    assert_eq!(got.worker, "wk-2");
+}
+
+/// A publication removes the replaced revision's shared entry only when it is
+/// positively this folder's. Another folder's entry and Go's untagged entry stay.
+#[test]
+fn a_publication_retires_only_its_own_shared_entry() {
+    use cashpilot_desktop_app::Keychain;
+    use cashpilot_desktop_runtime::keychain::KEYRING_SERVICE;
+    for (owner_of, kept) in [("ours", false), ("foreign", true), ("untagged", true)] {
+        let (dir, owner) = owned_folder();
+        let kc = FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        let p = store
+            .publish_pairing("", SERVER, false, cred("wk-1"))
+            .unwrap();
+        let (account, _) = slot_names(p.alternate);
+        let tag = match owner_of {
+            "ours" => owner.clone(),
+            "foreign" => FOREIGN_OWNER.to_owned(),
+            _ => String::new(),
+        };
+        let raw = stored(&p.revision, "wk-1", "enr", &tag);
+        set_shared(&kc, account, &raw);
+        store
+            .publish_pairing(&p.revision, SERVER, false, cred("wk-2"))
+            .unwrap();
+        let left = kc
+            .get(KEYRING_SERVICE, account)
+            .ok()
+            .map(|s| s.expose().to_owned());
+        if kept {
+            assert_eq!(
+                left.as_deref(),
+                Some(raw.as_str()),
+                "{owner_of} entry changed"
+            );
+        } else {
+            assert!(
+                left.is_none(),
+                "this folder's replaced entry was left behind"
+            );
+        }
+    }
+}
+
+/// A publication that stops at an unreadable config.json leaves the legacy firewall
+/// prompt record as it was.
+#[test]
+fn an_unreadable_config_leaves_the_prompt_record() {
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(true);
+    let prompt = dir.path().join("server-commands-firewall.json");
+    let record = br#"{"program":"C:\\cashpilot.exe"}"#;
+    std::fs::write(&prompt, record).unwrap();
+    std::fs::write(dir.path().join(CONFIG_FILE), b"{ not json").unwrap();
+    let res = PairingStore::new(dir.path(), &kc).publish_pairing("", SERVER, false, cred("wk-1"));
+    assert!(res.is_err(), "published past an unreadable config.json");
+    assert_eq!(std::fs::read(&prompt).unwrap(), record);
+}
+
+/// A transport that records the bearer token of each request.
+#[derive(Default)]
+struct RecordsTheToken {
+    tokens: Mutex<Vec<String>>,
+}
+
+impl UpstreamTransport for RecordsTheToken {
+    fn send_heartbeat<'a>(
+        &'a self,
+        _server_url: &'a str,
+        token: &'a str,
+        _payload: &'a HeartbeatPayload,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>> {
+        Box::pin(async move {
+            self.tokens.lock().unwrap().push(token.to_owned());
+            Ok(issuing("wk-carry"))
+        })
+    }
+}
+
+/// A carry-over presents the worker key it was given, even when the pasted block also
+/// names a fleet key.
+#[tokio::test]
+async fn a_carry_over_presents_its_worker_key() {
+    use cashpilot_desktop_app::JoinRequest;
+    use cashpilot_desktop_runtime::config::Pairing;
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(true);
+    let transport = RecordsTheToken::default();
+    let mut req = JoinRequest::new("", "enrol-key");
+    req.block = format!("CASHPILOT_UI_URL={SERVER}\nCASHPILOT_API_KEY=fleet-key");
+    let got = cashpilot_desktop_fleet::enrol_pairing(
+        dir.path(),
+        Vec::new(),
+        &kc,
+        &transport,
+        &req,
+        &Pairing::default(),
+        Some("wk-carry"),
+        "my-pc",
+        "cid-1",
+        CancellationToken::new(),
+    )
+    .await;
+    assert!(got.is_ok(), "{got:?}");
+    assert_eq!(
+        *transport.tokens.lock().unwrap(),
+        vec!["wk-carry".to_owned()]
+    );
 }

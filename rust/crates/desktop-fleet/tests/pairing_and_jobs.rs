@@ -260,6 +260,23 @@ fn parse_join_handles_blocks_hidden_keys_and_redacts_debug() {
     assert!(parse_join("", "http://192.168.1.5:8080", "••••••••").is_err());
     // Spaces in key refused.
     assert!(parse_join("", "http://192.168.1.5:8080", "bad key").is_err());
+
+    // The field name ends at the first `=` or `:`, so the value may hold the other.
+    let t = parse_join(
+        "CASHPILOT_UI_URL: http://192.168.1.5:8080\nCASHPILOT_API_KEY: \"abc=def\"",
+        "",
+        "",
+    )
+    .unwrap();
+    assert_eq!(t.url, "http://192.168.1.5:8080");
+    assert_eq!(t.key, "abc=def");
+    let t = parse_join(
+        "CASHPILOT_UI_URL=http://192.168.1.5:8080\nCASHPILOT_API_KEY=a:b",
+        "",
+        "",
+    )
+    .unwrap();
+    assert_eq!(t.key, "a:b");
 }
 
 /// F24 & F25: Upstream heartbeat loop (follow-up bound, 401 suspension, stop-before-clear)
@@ -548,6 +565,57 @@ fn f29_heartbeat_traffic_counters_and_lock() {
     drop(turn);
     let third = acquire_heartbeat_turn(&lock_path, Duration::from_millis(50));
     assert!(third.acquired());
+
+    // The same payload again, with the turn held elsewhere: nothing is read, and the
+    // readings of the turn before are not passed off as this turn's.
+    let again = apply_live_units(
+        &lock_path,
+        Duration::from_millis(50),
+        &mut payload,
+        || Ok(Vec::new()),
+        || Ok(Vec::new()),
+    );
+    assert!(!again.acquired());
+    assert_eq!(payload.system_info.containers_listed, Some(false));
+    assert!(
+        payload.system_info.proxied.is_none(),
+        "old proxied readings kept for a turn that read nothing"
+    );
+}
+
+/// With a container reader and no proxied reader, the proxied copies are unknown: the
+/// heartbeat carries `proxied: null`, not an empty list the server would read as "no
+/// proxied copies".
+#[tokio::test]
+async fn no_proxied_reader_sends_no_proxied_list() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing(
+            "",
+            "http://192.168.1.10:8080",
+            false,
+            PairingCredential {
+                revision: String::new(),
+                worker: "wk".to_owned(),
+                enrolment: "enr".to_owned(),
+            },
+        )
+        .unwrap();
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc, transport.clone())
+        .with_extras_fn(Arc::new(|| cashpilot_desktop_fleet::HeartbeatExtras {
+            live_containers: Some(LiveReading::new(|| Ok(Vec::new()))),
+            live_proxied: None,
+            ..Default::default()
+        }));
+    let _ = mgr
+        .send_once("http://192.168.1.10:8080", CancellationToken::new())
+        .await;
+    let sent = transport.sent_payloads();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1.system_info.containers_listed, Some(true));
+    assert!(sent[0].1.system_info.proxied.is_none());
 }
 
 /// M7: Outbound heartbeat payload carries Go's full fields (apps, live containers with traffic

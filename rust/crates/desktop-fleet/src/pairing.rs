@@ -9,7 +9,9 @@
 //! - `ReadPairingCredential(promote)` checks `config.json`'s `pairingRevision` marker and
 //!   returns [`PairingStoreError::Superseded`] when it does not match `pairing.json`'s revision.
 //! - `UpdatePairing(revision, f)` rejects stale revisions with [`PairingStoreError::Changed`]
-//!   and revokes the credential if persisting a suspension fails.
+//!   and revokes the credential if persisting a suspension fails: the revision is
+//!   recorded as revoked, so no source hands its credential out again, and this
+//!   folder's copy is removed.
 //! - Retires `server-commands-firewall.json` (writing `{}` before deletion) on first publish.
 //!
 //! Two rules go beyond Go, to fail closed:
@@ -52,6 +54,9 @@ use tokio_util::sync::CancellationToken;
 pub const MODE_LEAD: &str = "lead";
 pub const MODE_FOLLOWER: &str = "follower";
 const FIREWALL_PROMPT_FILE: &str = "server-commands-firewall.json";
+/// The revision whose credential this folder revoked because its suspension could not
+/// be saved. No credential is handed out for that revision from any source.
+const REVOKED_FILE: &str = ".pairing-revoked";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PairingStoreError {
@@ -229,6 +234,24 @@ impl<'a> PairingStore<'a> {
         }
     }
 
+    /// Record that `revision`'s credential is revoked (see [`REVOKED_FILE`]).
+    fn record_revoked(&self, revision: &str) -> Result<(), PairingStoreError> {
+        write_private_atomic(&self.app_dir.join(REVOKED_FILE), revision.as_bytes())
+            .map_err(|e| PairingStoreError::Io(format!("could not revoke the pairing key: {e}")))
+    }
+
+    /// Whether `revision`'s credential was revoked. A record that cannot be read hands
+    /// out nothing: the next read tries again.
+    fn is_revoked(&self, revision: &str) -> Result<bool, PairingStoreError> {
+        match fs::read_to_string(self.app_dir.join(REVOKED_FILE)) {
+            Ok(raw) => Ok(raw.trim() == revision),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(PairingStoreError::Io(format!(
+                "could not read the pairing key's revocation: {e}"
+            ))),
+        }
+    }
+
     fn lock_paths(&self) -> Result<(PathBuf, PathBuf), PairingStoreError> {
         fs::create_dir_all(&self.app_dir)
             .map_err(|e| PairingStoreError::Io(format!("create app_dir: {e}")))?;
@@ -344,7 +367,12 @@ impl<'a> PairingStore<'a> {
         cred: PairingCredential,
     ) -> Result<Pairing, PairingStoreError> {
         let locks = self.lock_both()?;
-        self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)
+        let (next, previous) =
+            self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)?;
+        if let Ok(account) = self.lock_account() {
+            self.retire_owned_shared(&previous, &account);
+        }
+        Ok(next)
     }
 
     /// [`Self::publish_pairing`] with the lock waits on the async timer.
@@ -357,9 +385,41 @@ impl<'a> PairingStore<'a> {
         cancel: &CancellationToken,
     ) -> Result<Pairing, PairingStoreError> {
         let locks = self.lock_both_async(cancel).await?;
-        self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)
+        let (next, previous) =
+            self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)?;
+        if let Ok(account) = self.lock_account_async(cancel).await {
+            self.retire_owned_shared(&previous, &account);
+        }
+        Ok(next)
     }
 
+    /// After a publication, remove the replaced revision's shared keychain entry when it
+    /// is positively this folder's: its owner tag is exactly this folder's, and it holds
+    /// that revision. The desktop app wrote it; its own publication retires it the same
+    /// way. An untagged (Go) entry, another folder's, or one for another revision stays.
+    /// Best effort: the publication already stands, and a revision that was replaced is
+    /// never handed out again anyway. The caller holds the folder locks and `_account`.
+    fn retire_owned_shared(&self, previous: &Pairing, _account: &AccountLock) {
+        if previous.revision.is_empty() {
+            return;
+        }
+        let owner = self.owner_id();
+        if owner.is_empty() {
+            return;
+        }
+        let (account, _, _) = self.credential_slot(previous);
+        let ours = self
+            .keychain
+            .get(KEYRING_SERVICE, account)
+            .ok()
+            .and_then(|secret| serde_json::from_str::<StoredCredential>(secret.expose()).ok())
+            .is_some_and(|c| c.revision == previous.revision && c.owner == owner);
+        if ours {
+            let _ = self.keychain.delete(KEYRING_SERVICE, account);
+        }
+    }
+
+    /// Returns the published pairing and the one it replaced.
     fn publish_locked(
         &self,
         locks: &Locks,
@@ -367,7 +427,7 @@ impl<'a> PairingStore<'a> {
         server_url: &str,
         remove_firewall: bool,
         mut cred: PairingCredential,
-    ) -> Result<Pairing, PairingStoreError> {
+    ) -> Result<(Pairing, Pairing), PairingStoreError> {
         (|| {
             let current = self.read_pairing()?.unwrap_or_default();
             if current.revision != previous_revision {
@@ -384,6 +444,10 @@ impl<'a> PairingStore<'a> {
                     || !current.firewall_program.is_empty(),
             };
             if previous_revision.is_empty() {
+                // A config.json that cannot be read stops the publication at the
+                // marker below; check it first, so it also leaves the legacy prompt
+                // record as it is.
+                load_or_default_config(&self.config_path())?;
                 let retired = self.retire_firewall_prompt()?;
                 next.remove_firewall = next.remove_firewall || retired;
             }
@@ -414,7 +478,9 @@ impl<'a> PairingStore<'a> {
             if previous_revision.is_empty() {
                 let _ = fs::remove_file(self.app_dir.join(FIREWALL_PROMPT_FILE));
             }
-            Ok(next)
+            // A revocation names a revision that can no longer be the current one.
+            let _ = fs::remove_file(self.app_dir.join(REVOKED_FILE));
+            Ok((next, current))
         })()
     }
 
@@ -539,6 +605,11 @@ impl<'a> PairingStore<'a> {
                         .to_owned(),
                 ));
             }
+            // Revoked before any source is chosen: neither this folder's file nor a
+            // shared entry (Go's, which would otherwise be copied again) is used.
+            if self.is_revoked(&p.revision)? {
+                return Err(PairingStoreError::CredentialUnavailable);
+            }
             let (account, _fallback_name, fallback) = self.credential_slot(&p);
             let owner = self.owner_id();
             let own_read = fs::read_to_string(&fallback);
@@ -617,9 +688,10 @@ impl<'a> PairingStore<'a> {
         })()
     }
 
-    /// Update only the named revision. If persisting a newly suspended state fails, revokes
-    /// this folder's copy of the credential so it cannot continue authenticating; a
-    /// failed revocation is reported with the write error.
+    /// Update only the named revision. If persisting a newly suspended state fails, the
+    /// revision is revoked, so no credential source hands it out again, and this
+    /// folder's copy of the credential is removed; a failed revocation is reported with
+    /// the write error.
     pub fn update_pairing(
         &self,
         revision: &str,
@@ -694,11 +766,20 @@ impl<'a> PairingStore<'a> {
                 return Ok(next);
             }
             if let Err(err) = self.write_pairing_atomic(&next) {
-                if next.suspended
-                    && !current.suspended
-                    && let Err(clear) = self.clear_credential(&current)
-                {
-                    return Err(PairingStoreError::Io(format!("{err}; {clear}")));
+                if next.suspended && !current.suspended {
+                    // The revision is revoked for every credential source first; the
+                    // shared entries themselves are never changed here. Then this
+                    // folder's own copy goes.
+                    let mut failures = vec![err.to_string()];
+                    if let Err(e) = self.record_revoked(&current.revision) {
+                        failures.push(e.to_string());
+                    }
+                    if let Err(e) = self.clear_credential(&current) {
+                        failures.push(e.to_string());
+                    }
+                    if failures.len() > 1 {
+                        return Err(PairingStoreError::Io(failures.join("; ")));
+                    }
                 }
                 return Err(err);
             }

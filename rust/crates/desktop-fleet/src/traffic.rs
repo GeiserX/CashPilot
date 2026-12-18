@@ -224,7 +224,9 @@ pub fn apply_live_units(
     list: impl FnOnce() -> Result<Vec<ContainerInfo>, String>,
     proxied: impl FnOnce() -> Result<Vec<ProxiedCopyInfo>, String>,
 ) -> HeartbeatSendTurn {
+    // Nothing read yet for this turn: a payload used before keeps no old readings.
     payload.system_info.containers_listed = Some(false);
+    payload.system_info.proxied = None;
     let turn = acquire_heartbeat_turn(lock_path, wait);
     if !turn.acquired() {
         return turn;
@@ -243,6 +245,7 @@ pub async fn apply_live_units_async(
     proxied: impl FnOnce() -> Result<Vec<ProxiedCopyInfo>, String>,
 ) -> HeartbeatSendTurn {
     payload.system_info.containers_listed = Some(false);
+    payload.system_info.proxied = None;
     let turn = acquire_heartbeat_turn_async(lock_path, wait, cancel).await;
     if !turn.acquired() {
         return turn;

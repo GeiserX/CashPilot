@@ -356,9 +356,14 @@ impl UpstreamTransport for HttpUpstreamTransport {
                     .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
                 // Go reads at most 1 MiB of the reply and drops the rest (upstream.go:383-385).
                 let mut resp = resp;
-                let raw = read_at_most(&mut resp, HEARTBEAT_MAX_REPLY)
-                    .await
-                    .map_err(|e| TransportError::Unreachable(e.to_string()))?;
+                let raw = match read_at_most(&mut resp, HEARTBEAT_MAX_REPLY).await {
+                    Ok(raw) => raw,
+                    // The status already came: a refusal whose body breaks off loses
+                    // only its text, and a 401 still suspends the key. A 200 whose
+                    // body cannot be read is a failure.
+                    Err(_) if status != 200 => Vec::new(),
+                    Err(e) => return Err(TransportError::Unreachable(e.to_string())),
+                };
                 Ok((status, is_json, raw))
             };
             let (status, is_json, raw) = tokio::select! {
@@ -573,12 +578,14 @@ fn parse_block(block: &str) -> (String, String, bool) {
             line = rest;
         }
         line = line.trim();
-        let pair = if let Some((n, v)) = line.split_once('=') {
-            Some((n, v))
-        } else if let Some((n, v)) = line.split_once(':') {
-            if n.contains('/') { None } else { Some((n, v)) }
-        } else {
-            None
+        // The name ends at the first `=` or `:`, so a value may hold the other one
+        // (`CASHPILOT_API_KEY: "a=b"`). Go takes `=` anywhere first
+        // (`internal/upstream/join.go:82-89`) and then finds no name in that line.
+        let pair = match line.find(['=', ':']) {
+            Some(at) if line.as_bytes()[at] == b'=' => Some((&line[..at], &line[at + 1..])),
+            // "CASHPILOT_UI_URL: http://x" is a name; "http://x" alone is not.
+            Some(at) if !line[..at].contains('/') => Some((&line[..at], &line[at + 1..])),
+            _ => None,
         };
         if let Some((name, value)) = pair {
             match clean_value(name).to_ascii_uppercase().as_str() {

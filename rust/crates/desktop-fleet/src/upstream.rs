@@ -23,6 +23,7 @@ use crate::traffic::{LiveReading, ProxiedCopyInfo, apply_live_units_async};
 use cashpilot_desktop_app::{
     BoxFuture, ContainerInfo, Keychain, SaveSettingsOutcome, UpstreamProvider,
 };
+use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_runtime::client_id::{ClientIdentity, HeartbeatIdentity};
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig};
 use chrono::Utc;
@@ -164,6 +165,28 @@ impl DesktopUpstreamManager {
     /// immediately because `takes_commands` changed and a `command_url` is available.
     pub async fn send_once(&self, server_url: &str, cancel: CancellationToken) -> bool {
         let pairing_store = PairingStore::new(&self.app_dir, self.keychain.as_ref());
+        // A refused revision whose suspension did not save sends nothing until the
+        // suspension is saved. This comes before the credential read: a failed
+        // suspension also removes this folder's key, and the retry must not wait on a
+        // key that is gone.
+        let refused = self.refused.lock().unwrap().clone();
+        if let Some(revision) = refused {
+            match pairing_store.read_pairing() {
+                Ok(Some(cur)) if cur.revision == revision && !cur.suspended => {
+                    if self
+                        .suspend_refused(&pairing_store, &revision, &cancel)
+                        .await
+                    {
+                        *self.refused.lock().unwrap() = None;
+                    }
+                    return false;
+                }
+                // Unreadable: nothing is proven to have moved on; send nothing.
+                Err(_) => return false,
+                // Replaced, removed or saved as suspended: that revision cannot send.
+                Ok(_) => *self.refused.lock().unwrap() = None,
+            }
+        }
         let (pairing, cred) = match pairing_store
             .read_pairing_credential_async(true, &cancel)
             .await
@@ -184,18 +207,6 @@ impl DesktopUpstreamManager {
         if pairing.revision.is_empty() || pairing.suspended || pairing.server_url != server_url {
             return false;
         }
-        let refused = self.refused.lock().unwrap().clone();
-        if refused.as_deref() == Some(pairing.revision.as_str()) {
-            // The server refused this revision's key and the suspension did not save.
-            // Send nothing with that key; try to save the suspension again.
-            if self
-                .suspend_refused(&pairing_store, &pairing.revision, &cancel)
-                .await
-            {
-                *self.refused.lock().unwrap() = None;
-            }
-            return false;
-        }
         let token = auth_token(&cred.worker, &cred.enrolment).to_owned();
         if token.is_empty() {
             self.record_pairing(
@@ -209,7 +220,10 @@ impl DesktopUpstreamManager {
         }
 
         // Without a readable client ID, report under the worker name with no merge.
-        let mut client_identity = ClientIdentity::load_or_init(&self.app_dir, None).ok();
+        let mut client_identity = load_client_identity(&self.app_dir, &cancel).await;
+        if cancel.is_cancelled() {
+            return false;
+        }
         let hb_id = client_identity.as_ref().map_or_else(
             || HeartbeatIdentity {
                 client_id: self.worker_name.clone(),
@@ -268,7 +282,12 @@ impl DesktopUpstreamManager {
                         &cancel,
                         &mut payload,
                         || list.read(),
-                        || proxied.map_or_else(|| Ok(Vec::new()), |p| p.read()),
+                        // No reader is no reading: `proxied` stays unknown (null), not an
+                        // empty list the server would take as complete.
+                        || {
+                            proxied
+                                .map_or_else(|| Err("no proxied reader".to_owned()), |p| p.read())
+                        },
                     )
                     .await,
                 )
@@ -276,9 +295,14 @@ impl DesktopUpstreamManager {
             None => None,
         };
 
-        // Re-check revision right before sending.
+        // Re-check revision right before sending. A publication marks config.json
+        // before it writes pairing.json, so a marker that moved on means this
+        // revision is being replaced even while pairing.json still names it.
         match pairing_store.read_pairing() {
-            Ok(Some(cur)) if cur.revision == pairing.revision && !cur.suspended => {}
+            Ok(Some(cur))
+                if cur.revision == pairing.revision
+                    && !cur.suspended
+                    && !pairing_store.is_superseded(&cur) => {}
             _ => return false,
         }
 
@@ -339,6 +363,14 @@ impl DesktopUpstreamManager {
             let _ = pairing_store
                 .save_issued_worker_key_async(&pairing.revision, &resp.worker_key, &cancel)
                 .await;
+            // The save waited for the pairing locks, and a Leave or a new pairing may
+            // have landed meanwhile. The reply is then the old server's, and none of it
+            // is applied. A save that failed for the still-current revision does not
+            // stop the rest of the reply.
+            match pairing_store.read_pairing() {
+                Ok(Some(cur)) if cur.revision == pairing.revision && !cur.suspended => {}
+                _ => return false,
+            }
         }
 
         if hb_id.new_client_id.is_some()
@@ -462,6 +494,9 @@ impl DesktopUpstreamManager {
                     _ = ticker.tick() => {
                         if read_config(&mgr.app_dir).upstream_url.trim() != url_owned {
                             let mut st = mgr.state.lock().unwrap();
+                            // No loop runs for any address now: the next config sync
+                            // starts one, even when the address came back meanwhile.
+                            st.link_url.clear();
                             st.fleet_exits.clear();
                             st.fleet_exits_known = false;
                             return;
@@ -532,6 +567,26 @@ impl UpstreamProvider for DesktopUpstreamManager {
             }
             Ok(())
         })
+    }
+}
+
+/// This folder's client identity for a heartbeat, `None` when it cannot be had.
+///
+/// A missing `data/.client_id` is created under `data/.client_id.lock`, and that lock
+/// wait observes nothing. It runs off the executor here, and the heartbeat stops waiting
+/// for it on `cancel` or after [`file_lock::LOCK_WAIT`], so a stop of the loop is never
+/// held by another process's lock. The heartbeat then reports under the worker name, as
+/// it does for an unreadable identity.
+async fn load_client_identity(
+    app_dir: &Path,
+    cancel: &CancellationToken,
+) -> Option<ClientIdentity> {
+    let dir = app_dir.to_path_buf();
+    let load = tokio::task::spawn_blocking(move || ClientIdentity::load_or_init(&dir, None).ok());
+    tokio::select! {
+        _ = cancel.cancelled() => None,
+        _ = tokio::time::sleep(file_lock::LOCK_WAIT) => None,
+        got = load => got.ok().flatten(),
     }
 }
 
