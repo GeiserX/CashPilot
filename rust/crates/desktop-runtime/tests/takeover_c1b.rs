@@ -249,6 +249,8 @@ struct FakeRegistrar {
     fences: AtomicUsize,
     /// What `registered_helper_env` reports (`None`: not modelled).
     helper_env: Mutex<Option<BTreeMap<String, String>>>,
+    /// Whether `registered_args` reports the content's arguments (`false`: not modelled).
+    models_args: std::sync::atomic::AtomicBool,
 }
 
 impl FakeRegistrar {
@@ -262,6 +264,7 @@ impl FakeRegistrar {
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -275,6 +278,7 @@ impl FakeRegistrar {
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -288,6 +292,7 @@ impl FakeRegistrar {
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
@@ -328,9 +333,28 @@ impl HelperRegistrar for FakeRegistrar {
         Ok(registered == args.join(" "))
     }
 
-    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<(), String> {
+    fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
+        if !self.models_args.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let exe = self
+            .registered_exe
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_default();
+        let cur = self.current_content.lock().unwrap();
+        Ok(cur
+            .as_deref()
+            .map(|c| c.split_once(REG_ENV_MARK).map_or(c, |(head, _)| head))
+            .and_then(|c| c.get(3..))
+            .and_then(|c| c.strip_prefix(exe.as_str()))
+            .map(|a| a.split_whitespace().map(str::to_owned).collect()))
+    }
+
+    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<bool, String> {
         self.unregistered_fences.fetch_add(1, Ordering::SeqCst);
-        Ok(())
+        Ok(false)
     }
 
     fn fence_launch_authority(
@@ -5382,6 +5406,7 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
         reloads: AtomicUsize::new(0),
         unregistered_fences: AtomicUsize::new(0),
         helper_env: Mutex::new(None),
+        models_args: std::sync::atomic::AtomicBool::new(false),
         fences: AtomicUsize::new(0),
     };
     let kc = FakeKeychain::with_master_key(&key);
@@ -5489,6 +5514,7 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         };
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -5700,6 +5726,7 @@ fn r10c_j1_symlinked_data_dir_to_default_folder_stops_bare_helper_and_rewrites_r
         reloads: AtomicUsize::new(0),
         unregistered_fences: AtomicUsize::new(0),
         helper_env: Mutex::new(None),
+        models_args: std::sync::atomic::AtomicBool::new(false),
         fences: AtomicUsize::new(0),
     };
     let kc = FakeKeychain::with_master_key(&key);
@@ -5822,6 +5849,7 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
             unregistered_fences: AtomicUsize::new(0),
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
+            models_args: std::sync::atomic::AtomicBool::new(false),
         };
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -7292,7 +7320,7 @@ impl HelperRegistrar for LockingRegistrar {
     ) -> Result<Option<cashpilot_desktop_runtime::helper::RegistrationLock>, String> {
         cashpilot_desktop_runtime::helper::try_lock_registration_at(&self.lock_path)
     }
-    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
+    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<bool, String> {
         self.note_lock();
         self.inner.fence_unregistered_launch_authority(exec_path)
     }
@@ -7635,7 +7663,7 @@ impl HelperRegistrar for VersionBumpOnRead<'_> {
     fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
         self.inner.registered_helper_env()
     }
-    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
+    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<bool, String> {
         self.inner.fence_unregistered_launch_authority(exec_path)
     }
     fn fence_launch_authority(
@@ -8182,4 +8210,276 @@ fn r15_done_unverified_reports_a_registration_rewrite() {
         "{}",
         out.detail
     );
+}
+
+/// CodeRabbit #1434 uninstall.rs:901: a registration with an explicit `--data-dir` is
+/// compared with the cleaned folder by identity: another folder is `AnotherFolder`
+/// (cleanup keeps it and names that folder), the same folder spelled differently is
+/// `ThisFolder`, and arguments that do not decide a plain absolute folder stay
+/// `Unknown`.
+#[test]
+fn r15_registration_binding_reads_an_explicit_folder() {
+    use cashpilot_desktop_runtime::helper::RegistrationBinding;
+    use cashpilot_desktop_runtime::takeover::registration_binding_for;
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let app = TempDir::new().unwrap();
+    let other = TempDir::new().unwrap();
+    let reg = FakeRegistrar::with_2x(exe);
+    reg.models_args.store(true, Ordering::SeqCst);
+    let bind = |args: String| {
+        *reg.current_content.lock().unwrap() = Some(format!("2x:{exe} {args}"));
+        registration_binding_for(&reg, TargetOs::MacOs, app.path()).unwrap()
+    };
+    assert_eq!(
+        bind(format!("--daemon --data-dir {}", other.path().display())),
+        RegistrationBinding::AnotherFolder(other.path().display().to_string())
+    );
+    assert_eq!(
+        bind(format!("--daemon --data-dir {}/", app.path().display())),
+        RegistrationBinding::ThisFolder
+    );
+    for args in [
+        "--daemon --data-dir relative/folder".to_owned(),
+        format!("--daemon --data-dir {}/x/..", other.path().display()),
+        format!("--daemon --verbose --data-dir {}", other.path().display()),
+    ] {
+        assert!(
+            matches!(bind(args.clone()), RegistrationBinding::Unknown(_)),
+            "{args}"
+        );
+    }
+}
+
+const R15_OWN_EXE: &str = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+const R15_OLD_EXE: &str = "/Applications/CashPilot Old.app/Contents/MacOS/CashPilotClub";
+
+fn r15_run(
+    app: &Path,
+    pid: u32,
+    procs: &dyn ProcessTable,
+    reg: &dyn HelperRegistrar,
+    kc: &FakeKeychain,
+) -> takeover::TakeoverOutcome {
+    let env = BTreeMap::new();
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        app,
+        None,
+        &env,
+        pid,
+        Some(1),
+        R15_OWN_EXE,
+        1000 + i64::from(pid),
+        procs,
+        reg,
+        kc,
+        &clock,
+    );
+    takeover::run(&ctx).unwrap()
+}
+
+/// CodeRabbit #1434 takeover.rs:851: a legacy registration or daemon proven (by its own
+/// arguments or environment) to serve a sibling folder does not demote a completed
+/// fresh install, so it needs no legacy backup. One bound to this folder, or whose
+/// folder is not proven, still demotes it and keeps the backup requirement.
+#[test]
+fn r15_done_check_ignores_a_proven_sibling_helper() {
+    let home = TempDir::new().unwrap();
+    let app = home.path().join("A");
+    let sibling = home.path().join("B");
+    fs::create_dir_all(&app).unwrap();
+    fs::create_dir_all(&sibling).unwrap();
+    let kc = FakeKeychain::default();
+    let none = FakeProcessTable::default();
+    let first = r15_run(&app, 4100, &none, &FakeRegistrar::empty(), &kc);
+    assert_eq!(first.reason, "fresh_install", "{first:?}");
+    fs::write(app.join("config.json"), b"{}").unwrap();
+
+    let reg = FakeRegistrar::with_2x(R15_OLD_EXE);
+    reg.models_args.store(true, Ordering::SeqCst);
+    let set_args = |args: String| {
+        *reg.current_content.lock().unwrap() = Some(format!("2x:{R15_OLD_EXE} {args}"));
+    };
+    set_args(format!("--daemon --data-dir {}", sibling.display()));
+    let out = r15_run(&app, 4101, &none, &reg, &kc);
+    assert_eq!(
+        out.state,
+        TakeoverState::Done,
+        "a sibling's registration: {out:?}"
+    );
+
+    // A live legacy daemon whose own environment names the sibling folder.
+    let daemons = FakeProcessTable::serving(&sibling);
+    daemons.insert_alive(777, R15_OLD_EXE, 1);
+    let out = r15_run(&app, 4102, &daemons, &FakeRegistrar::empty(), &kc);
+    assert_eq!(
+        out.state,
+        TakeoverState::Done,
+        "a sibling's daemon: {out:?}"
+    );
+
+    // Bound to this folder, or not proven: the demotion and its backup requirement stay.
+    set_args(format!("--daemon --data-dir {}", app.display()));
+    let out = r15_run(&app, 4103, &none, &reg, &kc);
+    assert_eq!(out.reason, "backup_missing", "{out:?}");
+    set_args("--daemon --weird".to_owned());
+    let out = r15_run(&app, 4104, &none, &reg, &kc);
+    assert_eq!(out.reason, "backup_missing", "{out:?}");
+    let unproven = FakeProcessTable::serving(&app);
+    unproven.insert_alive(778, R15_OLD_EXE, 1);
+    let out = r15_run(&app, 4105, &unproven, &FakeRegistrar::empty(), &kc);
+    assert_eq!(out.reason, "backup_missing", "{out:?}");
+}
+
+/// CodeRabbit #1434 takeover.rs:3878: a systemd drop-in fails the unit's arguments for
+/// either binding form, so an explicit `--data-dir` in the base unit is never accepted
+/// while a drop-in may replace `ExecStart=`.
+#[test]
+fn r15_linux_registered_args_refuse_a_dropin() {
+    use cashpilot_desktop_runtime::helper::{LINUX_UNIT_NAME, render_systemd_user_unit};
+    use cashpilot_desktop_runtime::takeover::linux_registered_args_at;
+    let home = TempDir::new().unwrap();
+    let user = home.path().join(".config").join("systemd").join("user");
+    fs::create_dir_all(&user).unwrap();
+    let unit = render_systemd_user_unit(
+        "/opt/cashpilot/CashPilotClub",
+        &[
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            "/srv/a".to_owned(),
+        ],
+        "CashPilot",
+    );
+    fs::write(user.join(LINUX_UNIT_NAME), unit).unwrap();
+    assert_eq!(
+        linux_registered_args_at(home.path()).unwrap(),
+        ["--daemon", "--data-dir", "/srv/a"]
+    );
+    let dropins = user.join(format!("{LINUX_UNIT_NAME}.d"));
+    fs::create_dir_all(&dropins).unwrap();
+    fs::write(
+        dropins.join("override.conf"),
+        "[Service]\nExecStart=\nExecStart=/opt/old/CashPilotClub --daemon --data-dir /srv/b\n",
+    )
+    .unwrap();
+    let err = linux_registered_args_at(home.path()).unwrap_err();
+    assert!(err.contains("drop-in"), "{err}");
+}
+
+/// CodeRabbit #1434 takeover.rs:4161: the replacement unit keeps the folder variables
+/// the old unit set for itself, so a unit that overrode the user manager's folder still
+/// serves the verified folder after the rewrite. A form it cannot read or write back
+/// exactly fails, so nothing is rewritten.
+#[test]
+fn r15_systemd_rewrite_keeps_the_units_own_folder() {
+    use cashpilot_desktop_runtime::helper::{HELPER_DESCRIPTION, render_systemd_user_unit};
+    use cashpilot_desktop_runtime::takeover::{
+        extract_systemd_exec_start_args, render_systemd_unit_preserving_env,
+        try_extract_systemd_folder_env,
+    };
+    let old = "[Unit]\nDescription=old\n\n[Service]\nEnvironment=\"CASHPILOT_DESKTOP_DATA_DIR=/srv/a 100%%\" OTHER=1\nExecStart=/opt/old/CashPilotClub --daemon\n";
+    let exe = "/opt/new/CashPilotClub";
+    let args = ["--daemon".to_owned()];
+    let new = render_systemd_unit_preserving_env(Some(old), exe, &args).unwrap();
+    assert_eq!(
+        try_extract_systemd_folder_env(&new).unwrap(),
+        BTreeMap::from([(
+            "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+            "/srv/a 100%".to_owned()
+        )])
+    );
+    assert_eq!(
+        extract_systemd_exec_start_args(&new).unwrap(),
+        [exe, "--daemon"]
+    );
+    // No unit yet: the plain unit.
+    assert_eq!(
+        render_systemd_unit_preserving_env(None, exe, &args).unwrap(),
+        render_systemd_user_unit(exe, &args, HELPER_DESCRIPTION)
+    );
+    assert!(
+        render_systemd_unit_preserving_env(Some("[Service]\nEnvironmentFile=/etc/x\n"), exe, &args)
+            .is_err()
+    );
+}
+
+/// CodeRabbit #1434 takeover.rs:2127: when no registration is on disk but the fence
+/// unloaded this folder's loaded legacy job, Step 8 writes a registration for this
+/// version in its place instead of finishing with no startup job.
+#[test]
+fn r15_unloaded_unregistered_job_is_replaced_by_a_registration() {
+    struct UnloadingRegistrar(FakeRegistrar);
+    impl HelperRegistrar for UnloadingRegistrar {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            self.0.registered_exe()
+        }
+        fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+            self.0.registered_args_match(args)
+        }
+        fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<bool, String> {
+            self.0.fence_unregistered_launch_authority(exec_path)?;
+            Ok(true)
+        }
+        fn rewrite_in_place(
+            &self,
+            exec_path: &str,
+            args: &[String],
+            force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            self.0.rewrite_in_place(exec_path, args, force_reload)
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let _ = fs::remove_file(app.join("helper-version"));
+    let reg = UnloadingRegistrar(FakeRegistrar::empty());
+    let kc = FakeKeychain::with_master_key(&key);
+    let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(reg.0.unregistered_fences.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        reg.0.last_write(),
+        Some((R15_OWN_EXE.to_owned(), vec!["--daemon".to_owned()])),
+        "a registration replaces the unloaded job"
+    );
+    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
+}
+
+/// CodeRabbit #1434 uninstall.rs:901 (Windows): the task's `<Arguments>` split back into
+/// the arguments the task XML renderer wrote, spaces, quotes and trailing backslashes
+/// included; any other quoting is refused instead of guessed.
+#[test]
+fn r15_windows_task_args_round_trip_or_refuse() {
+    use cashpilot_desktop_runtime::helper::render_windows_task_xml;
+    use cashpilot_desktop_runtime::takeover::parse_windows_task_args;
+    for args in [
+        vec!["--daemon".to_owned()],
+        vec![
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            r"C:\Users\Jane Doe\CashPilot Data\".to_owned(),
+        ],
+        vec![
+            "--daemon".to_owned(),
+            "--data-dir".to_owned(),
+            r#"C:\a "b"\c"#.to_owned(),
+        ],
+        vec!["--daemon".to_owned(), String::new()],
+    ] {
+        let xml = render_windows_task_xml(r"C:\CashPilot\CashPilotClub.exe", &args, "u", "d");
+        assert_eq!(parse_windows_task_args(&xml).unwrap(), args);
+    }
+    for raw in [
+        r#"--daemon --data-dir "C:\x"#,
+        "--daemon  --data-dir C:\\x",
+        r#"--daemon "--data-dir" C:\x"#,
+    ] {
+        let xml = format!("<Task><Arguments>{raw}</Arguments></Task>");
+        assert!(parse_windows_task_args(&xml).is_err(), "{raw}");
+    }
 }

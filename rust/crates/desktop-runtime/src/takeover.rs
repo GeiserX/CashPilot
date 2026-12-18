@@ -11,21 +11,19 @@
 use crate::client_id::ClientIdentity;
 use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config};
 use crate::crypto::write_private_atomic;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+use crate::helper::LINUX_UNIT_NAME;
 #[cfg(target_os = "macos")]
 use crate::helper::{
     DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, loaded_launch_agent,
     try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
 };
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
-use crate::helper::{HELPER_DESCRIPTION, LINUX_UNIT_NAME, render_systemd_user_unit};
+use crate::helper::{
+    HELPER_DESCRIPTION, HELPER_RECORD_FILE, RegistrationBinding, RegistrationLock, helper_args,
+    quote_windows_arg, read_helper_record_strict, render_systemd_user_unit, xml_unescape,
+};
 #[cfg(target_os = "windows")]
-use crate::helper::{
-    HELPER_DESCRIPTION, WINDOWS_TASK_NAME, render_windows_task_xml, utf16le_with_bom,
-};
-use crate::helper::{
-    HELPER_RECORD_FILE, RegistrationBinding, RegistrationLock, helper_args, quote_windows_arg,
-    read_helper_record_strict, xml_unescape,
-};
+use crate::helper::{WINDOWS_TASK_NAME, render_windows_task_xml, utf16le_with_bom};
 use crate::keychain::{KeychainBackend, VerifyKeyError, preflight_master_key_full_scan};
 use crate::paths::TargetOs;
 use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
@@ -247,6 +245,14 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(true)
     }
 
+    /// The arguments the registration starts the helper with, after the executable, so
+    /// an explicit `--data-dir` can be compared with a folder by identity, not by text.
+    /// The OS registrar always reads them or fails (a systemd drop-in that may override
+    /// `ExecStart=` fails too). `Ok(None)` is for test doubles that do not model them.
+    fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
+        Ok(None)
+    }
+
     /// Return `CASHPILOT_DESKTOP_DATA_DIR` set in the registration's environment
     /// (macOS LaunchAgent `<key>EnvironmentVariables</key>` or Linux systemd `Environment=`),
     /// or `Ok(None)` when absent or not applicable.
@@ -275,8 +281,11 @@ pub trait HelperRegistrar: Send + Sync {
     /// Take the launch authority when no registration is on disk. On macOS launchd can
     /// keep a legacy job loaded after its plist is gone; that job must be unloaded
     /// before Step 6 as well. Other systems start nothing without a registration.
-    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<(), String> {
-        Ok(())
+    /// Returns `true` when a job (proven to serve this folder) was unloaded: Step 8 then
+    /// writes a registration for this version in its place, so the folder keeps a
+    /// background helper.
+    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<bool, String> {
+        Ok(false)
     }
 
     /// Rewrite the helper registration on disk without stopping/restarting the job.
@@ -894,9 +903,23 @@ fn check_fresh_install_2x_helper_or_daemon(
                     .is_some_and(|h| !h.exe.trim().is_empty() && same_path(exe, &h.exe, ctx.os)))
     };
 
+    // A legacy registration demotes this folder only when it may serve it: one proven
+    // (by its own arguments or environment, never by its executable) to serve a sibling
+    // folder is not this folder's helper. An unproven binding still demotes, so it
+    // keeps the backup requirement and the refusal.
     match ctx.registrar.registered_exe() {
         Ok(Some(reg_exe)) if !reg_exe.trim().is_empty() && !is_marked_3x_exe(&reg_exe) => {
-            return DoneGenerationCheck::HelperOrDaemonChanged;
+            match registration_folder_match_with(
+                ctx,
+                Some(&reg_exe),
+                TargetFolderMatch::Unknown(
+                    "the registration's arguments are not modelled".to_owned(),
+                ),
+            ) {
+                Ok(TargetFolderMatch::AnotherFolder) => {}
+                Ok(_) => return DoneGenerationCheck::HelperOrDaemonChanged,
+                Err(err) => return DoneGenerationCheck::Unknown(err),
+            }
         }
         Ok(_) => {}
         Err(err) => return DoneGenerationCheck::Unknown(err),
@@ -926,8 +949,10 @@ fn check_fresh_install_2x_helper_or_daemon(
                         && !is_recorded_3x(&recorded_list.entries, pid, id.start_time_ms)
                     {
                         let base = path_basename(&id.exe_path);
-                        if base.eq_ignore_ascii_case(own_base)
-                            || base.to_ascii_lowercase().contains("cashpilot")
+                        if (base.eq_ignore_ascii_case(own_base)
+                            || base.to_ascii_lowercase().contains("cashpilot"))
+                            && process_folder_match(ctx, &id, pid)
+                                != TargetFolderMatch::AnotherFolder
                         {
                             return DoneGenerationCheck::HelperOrDaemonChanged;
                         }
@@ -1457,6 +1482,18 @@ fn registration_folder_match(
     ctx: &TakeoverContext<'_>,
     reg_exe: Option<&str>,
 ) -> Result<TargetFolderMatch, String> {
+    registration_folder_match_with(ctx, reg_exe, TargetFolderMatch::AnotherFolder)
+}
+
+/// [`registration_folder_match`], with `unmodelled` as the answer when the registration
+/// names a folder but the registrar does not model its arguments (test doubles). The OS
+/// registrar always models them: an explicit `--data-dir` is compared with this folder
+/// by identity, and any other argument list is `Unknown`.
+fn registration_folder_match_with(
+    ctx: &TakeoverContext<'_>,
+    reg_exe: Option<&str>,
+    unmodelled: TargetFolderMatch,
+) -> Result<TargetFolderMatch, String> {
     if reg_exe.is_none() {
         return Ok(TargetFolderMatch::ThisFolder);
     }
@@ -1468,7 +1505,13 @@ fn registration_folder_match(
         return Ok(TargetFolderMatch::ThisFolder);
     }
     if !ctx.registrar.registered_args_match(&helper_args(None))? {
-        return Ok(TargetFolderMatch::AnotherFolder);
+        return Ok(match ctx.registrar.registered_args()? {
+            Some(args) => match explicit_registration_folder(ctx.os, &args, ctx.app_dir) {
+                Ok((_, comparison)) => folder_match_of(comparison),
+                Err(err) => TargetFolderMatch::Unknown(err),
+            },
+            None => unmodelled,
+        });
     }
     if let Some(env) = ctx.registrar.registered_helper_env()? {
         return Ok(match crate::paths::helper_env_app_dir_for(ctx.os, &env) {
@@ -1491,6 +1534,24 @@ fn registration_folder_match(
         )));
     }
     Ok(bare_registration_folder_match(ctx))
+}
+
+/// The folder a registration's explicit `--daemon --data-dir <dir>` names, compared with
+/// `app_dir` by identity ([`compare_folders`]). Any other argument list, or a relative
+/// or `..` folder, is an error, so callers refuse rather than guess.
+fn explicit_registration_folder(
+    os: TargetOs,
+    args: &[String],
+    app_dir: &Path,
+) -> Result<(PathBuf, FolderComparison), String> {
+    if !matches!(args, [daemon, flag, _] if daemon == "--daemon" && flag == "--data-dir") {
+        return Err(format!(
+            "the registration starts the helper with arguments takeover does not read: {args:?}"
+        ));
+    }
+    let dir = helper_folder_for(os, args, &BTreeMap::new())?;
+    let comparison = compare_folders(&dir, app_dir, os);
+    Ok((dir, comparison))
 }
 
 /// Whether the registration is proven to serve another data folder. Returns `Err` when
@@ -1640,10 +1701,19 @@ pub fn registration_binding_for(
         return Ok(RegistrationBinding::ThisFolder);
     }
     if !registrar.registered_args_match(&helper_args(None))? {
-        return Ok(RegistrationBinding::Unknown(
-            "the registration starts the helper with arguments that do not name this folder"
-                .to_owned(),
-        ));
+        let Some(args) = registrar.registered_args()? else {
+            return Ok(RegistrationBinding::Unknown(
+                "the registration starts the helper with arguments that do not name this folder"
+                    .to_owned(),
+            ));
+        };
+        return Ok(match explicit_registration_folder(os, &args, app_dir) {
+            Ok((_, FolderComparison::Same)) => RegistrationBinding::ThisFolder,
+            Ok((dir, FolderComparison::Different)) => {
+                RegistrationBinding::AnotherFolder(dir.display().to_string())
+            }
+            Ok((_, FolderComparison::Indeterminate(e))) | Err(e) => RegistrationBinding::Unknown(e),
+        });
     }
     let Some(env) = registrar.registered_helper_env()? else {
         return Ok(RegistrationBinding::Unknown(
@@ -2161,6 +2231,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // refuses with nothing stopped and nothing migrated. The launch authority of a
     // registration that serves another folder is another install's live helper: leave it
     // alone (on macOS the unregistered fence would `launchctl bootout` it).
+    let mut unregistered_job_unloaded = false;
     let fenced = if serves_another_folder {
         RewriteResult::Unchanged
     } else if has_registration {
@@ -2182,18 +2253,21 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             }
         }
     } else {
-        if let Err(err) = ctx
+        match ctx
             .registrar
             .fence_unregistered_launch_authority(ctx.own_exe)
         {
-            return refuse(
-                ctx,
-                "registration_failed",
-                format!(
-                    "could not take the background helper launch authority from the old version before stopping it: {err}"
-                ),
-                Vec::new(),
-            );
+            Ok(unloaded) => unregistered_job_unloaded = unloaded,
+            Err(err) => {
+                return refuse(
+                    ctx,
+                    "registration_failed",
+                    format!(
+                        "could not take the background helper launch authority from the old version before stopping it: {err}"
+                    ),
+                    Vec::new(),
+                );
+            }
         }
         RewriteResult::Unchanged
     };
@@ -2218,7 +2292,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     };
 
     // Step 8: Rewrite registration on disk without stopping/restarting the job.
-    let registration = match step_rewrite_registration(ctx) {
+    let registration = match step_rewrite_registration(ctx, unregistered_job_unloaded) {
         Ok(_) if fenced == RewriteResult::Rewritten => RegistrationStatus::Rewritten,
         Ok(status) => status,
         Err(err) => {
@@ -2916,10 +2990,19 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<usize, String> {
     Ok(out.undecryptable_rows)
 }
 
-fn step_rewrite_registration(ctx: &TakeoverContext<'_>) -> Result<RegistrationStatus, String> {
+/// Step 8. `replaces_unloaded_job`: the Step 5c fence unloaded this folder's legacy job
+/// although no registration was on disk; a registration for this version replaces it,
+/// so takeover never ends with the folder's background helper gone and nothing to start
+/// it again (CodeRabbit #1434 takeover.rs:2127).
+fn step_rewrite_registration(
+    ctx: &TakeoverContext<'_>,
+    replaces_unloaded_job: bool,
+) -> Result<RegistrationStatus, String> {
     let reg_exe = ctx.registrar.registered_exe()?;
     let has_registration = !registration_serves_another_folder(ctx, reg_exe.as_deref())?
-        && (reg_exe.is_some() || read_helper_record_strict(ctx.app_dir)?.is_some());
+        && (reg_exe.is_some()
+            || replaces_unloaded_job
+            || read_helper_record_strict(ctx.app_dir)?.is_some());
 
     // Finding 10: takeover is not yet `done`, so pass `force_reload = true` so Linux
     // still runs `systemctl --user daemon-reload` even if the unit file is byte-equal.
@@ -3604,6 +3687,153 @@ pub fn parse_windows_task_command(xml: &str) -> Option<String> {
     }
 }
 
+/// The replacement for the Linux systemd user unit at `unit`: `exec_path args`, with the
+/// folder-locating variables the current unit sets for itself (`Environment=`) kept, as
+/// the LaunchAgent rewrite keeps its `EnvironmentVariables`. A unit that sets its own
+/// folder overrides the user manager's value; dropping that setting would make the next
+/// start of the rewritten unit serve another folder than the one takeover verified
+/// (CodeRabbit #1434 takeover.rs:4161). An environment this cannot read or write back
+/// exactly fails, so nothing is rewritten.
+pub fn render_linux_unit_preserving_env(
+    unit: &Path,
+    exec_path: &str,
+    args: &[String],
+) -> Result<String, String> {
+    let existing = match fs::read_to_string(unit) {
+        Ok(raw) => Some(raw),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => {
+            return Err(format!(
+                "cannot read existing systemd unit {}: {e}",
+                unit.display()
+            ));
+        }
+    };
+    render_systemd_unit_preserving_env(existing.as_deref(), exec_path, args)
+        .map_err(|e| format!("systemd user unit {}: {e}", unit.display()))
+}
+
+/// [`render_linux_unit_preserving_env`] on the unit's text (`None`: no unit yet).
+pub fn render_systemd_unit_preserving_env(
+    existing: Option<&str>,
+    exec_path: &str,
+    args: &[String],
+) -> Result<String, String> {
+    let rendered = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
+    let env = match existing {
+        Some(raw) => try_extract_systemd_folder_env(raw)?,
+        None => BTreeMap::new(),
+    };
+    if env.is_empty() {
+        return Ok(rendered);
+    }
+    let mut lines = String::new();
+    for (key, value) in &env {
+        if value.contains(['"', '\\', '\n', '\r']) {
+            return Err(format!(
+                "the unit sets {key} to a value takeover cannot write back exactly"
+            ));
+        }
+        lines.push_str(&format!(
+            "Environment=\"{key}={}\"\n",
+            value.replace('%', "%%")
+        ));
+    }
+    let anchor = "[Service]\nType=simple\n";
+    let at = rendered
+        .find(anchor)
+        .ok_or_else(|| "the rendered unit has no [Service] section".to_owned())?
+        + anchor.len();
+    Ok(format!("{}{lines}{}", &rendered[..at], &rendered[at..]))
+}
+
+/// The helper arguments (after the executable) of the Linux systemd user unit under
+/// `home`. A drop-in that may override `ExecStart=` (or anything else) fails, so neither
+/// a bare nor an explicit binding is accepted from a base unit that may not be the one
+/// systemd runs (CodeRabbit #1434 takeover.rs:3878).
+pub fn linux_registered_args_at(home: &Path) -> Result<Vec<String>, String> {
+    let unit = home
+        .join(".config")
+        .join("systemd")
+        .join("user")
+        .join(crate::helper::LINUX_UNIT_NAME);
+    let raw = fs::read_to_string(&unit)
+        .map_err(|e| format!("cannot read systemd user unit {}: {e}", unit.display()))?;
+    if let Some(dropin) = systemd_dropin_for(home)? {
+        return Err(format!(
+            "systemd drop-in {} may change how the helper starts, which takeover does not read",
+            dropin.display()
+        ));
+    }
+    let registered = extract_systemd_exec_start_args(&raw).ok_or_else(|| {
+        format!(
+            "systemd user unit {} has no parseable ExecStart",
+            unit.display()
+        )
+    })?;
+    Ok(registered.get(1..).unwrap_or_default().to_vec())
+}
+
+/// Split the `<Arguments>` of Windows Task Scheduler XML into arguments, the way the C
+/// runtime does. Only an argument string that [`quote_windows_arg`] would write for the
+/// result back is accepted; anything else fails, so an unusual quoting is never misread.
+pub fn parse_windows_task_args(xml: &str) -> Result<Vec<String>, String> {
+    let raw = extract_xml_tag(xml, "Arguments").unwrap_or_default();
+    let raw = raw.trim();
+    let mut args = Vec::new();
+    let mut cur = String::new();
+    let mut in_arg = false;
+    let mut quoted = false;
+    let mut backslashes = 0usize;
+    for ch in raw.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+            in_arg = true;
+            continue;
+        }
+        if ch == '"' {
+            cur.extend(std::iter::repeat_n('\\', backslashes / 2));
+            if backslashes % 2 == 1 {
+                cur.push('"');
+            } else {
+                quoted = !quoted;
+            }
+            backslashes = 0;
+            in_arg = true;
+            continue;
+        }
+        cur.extend(std::iter::repeat_n('\\', backslashes));
+        backslashes = 0;
+        if (ch == ' ' || ch == '\t') && !quoted {
+            if in_arg {
+                args.push(std::mem::take(&mut cur));
+                in_arg = false;
+            }
+            continue;
+        }
+        cur.push(ch);
+        in_arg = true;
+    }
+    cur.extend(std::iter::repeat_n('\\', backslashes));
+    if quoted {
+        return Err("the helper task's arguments have an unterminated quote".to_owned());
+    }
+    if in_arg {
+        args.push(cur);
+    }
+    let rendered = args
+        .iter()
+        .map(|a| quote_windows_arg(a))
+        .collect::<Vec<_>>()
+        .join(" ");
+    if rendered != raw {
+        return Err(format!(
+            "the helper task's arguments use a form takeover does not read: {raw}"
+        ));
+    }
+    Ok(args)
+}
+
 /// Compare parsed `<Command>` and `<Arguments>` in Windows Task Scheduler XML
 /// against `(exec_path, args)` exactly with XML unescaping (Finding 11: never substring!).
 pub fn windows_task_xml_matches(xml: &str, exec_path: &str, args: &[String]) -> bool {
@@ -3681,6 +3911,11 @@ fn format_unix_rfc3339(secs: u64) -> String {
 
 #[cfg(target_os = "macos")]
 const LAUNCHCTL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Deadline for one Task Scheduler or `systemctl --user` command. A stalled supervisor
+/// command fails instead of holding `.takeover.lock` and the registration lock forever.
+#[cfg(not(target_os = "macos"))]
+const SUPERVISOR_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Live OS registrar. Step 5c fences the old launch authority (macOS: unloads a job
 /// that starts another executable); Step 8 rewrites the registration on disk WITHOUT
@@ -3920,20 +4155,40 @@ impl HelperRegistrar for OsHelperRegistrar {
         {
             let home = std::env::var("HOME")
                 .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
-            let unit = Path::new(&home)
-                .join(".config")
-                .join("systemd")
-                .join("user")
-                .join(LINUX_UNIT_NAME);
-            let raw = fs::read_to_string(&unit)
-                .map_err(|e| format!("cannot read systemd user unit {}: {e}", unit.display()))?;
-            let registered = extract_systemd_exec_start_args(&raw).ok_or_else(|| {
+            Ok(linux_registered_args_at(Path::new(&home))? == args)
+        }
+    }
+
+    fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading LaunchAgent plist".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            let raw = fs::read_to_string(&plist)
+                .map_err(|e| format!("cannot read LaunchAgent plist {}: {e}", plist.display()))?;
+            let registered = extract_plist_program_args(&raw).ok_or_else(|| {
                 format!(
-                    "systemd user unit {} has no parseable ExecStart",
-                    unit.display()
+                    "LaunchAgent plist {} has no ProgramArguments",
+                    plist.display()
                 )
             })?;
-            Ok(registered.get(1..) == Some(args))
+            Ok(Some(registered.get(1..).unwrap_or_default().to_vec()))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let xml = query_windows_task_xml()?
+                .ok_or_else(|| "the helper task disappeared while takeover read it".to_owned())?;
+            parse_windows_task_args(&xml).map(Some)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
+            linux_registered_args_at(Path::new(&home)).map(Some)
         }
     }
 
@@ -4038,7 +4293,7 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
-    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<(), String> {
+    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {
             unload_foreign_launch_agent(
@@ -4046,12 +4301,11 @@ impl HelperRegistrar for OsHelperRegistrar {
                 &|print| self.verify_loaded_job_serves_this_folder(print),
                 LAUNCHCTL_TIMEOUT,
             )
-            .map(|_| ())
         }
         #[cfg(not(target_os = "macos"))]
         {
             let _ = exec_path;
-            Ok(())
+            Ok(false)
         }
     }
 
@@ -4093,9 +4347,14 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
-            let _ = std::env::var("HOME")
+            let home = std::env::var("HOME")
                 .map_err(|_| "HOME not set for systemd user unit rewrite".to_owned())?;
-            let _ = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
+            let unit = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            let _ = render_linux_unit_preserving_env(&unit, exec_path, args)?;
             Ok(())
         }
     }
@@ -4188,13 +4447,17 @@ impl HelperRegistrar for OsHelperRegistrar {
                 std::env::temp_dir().join(format!("cashpilot-task-{}.xml", std::process::id()));
             fs::write(&tmp, utf16le_with_bom(&xml)).map_err(|e| e.to_string())?;
             // Redefine task WITHOUT `/end` so any running instance survives.
-            let out = std::process::Command::new("schtasks")
-                .args(["/create", "/tn", WINDOWS_TASK_NAME, "/xml"])
+            let mut cmd = std::process::Command::new("schtasks");
+            cmd.args(["/create", "/tn", WINDOWS_TASK_NAME, "/xml"])
                 .arg(&tmp)
-                .arg("/f")
-                .output();
+                .arg("/f");
+            let out = crate::helper::run_command_with_timeout(
+                cmd,
+                SUPERVISOR_COMMAND_TIMEOUT,
+                "schtasks /create",
+            );
             let _ = fs::remove_file(&tmp);
-            let out = out.map_err(|e| e.to_string())?;
+            let out = out?;
             if !out.status.success() {
                 return Err(format!(
                     "schtasks /create failed: {}",
@@ -4216,19 +4479,22 @@ impl HelperRegistrar for OsHelperRegistrar {
             // two Desktop data folders share this unit, so the marker and its lock
             // sit next to the unit file.
             let reload_marker = unit.with_file_name(format!("{LINUX_UNIT_NAME}.reload-pending"));
-            let rendered = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
+            let rendered = render_linux_unit_preserving_env(&unit, exec_path, args)?;
             rewrite_systemd_unit_with_reload_marker(
                 &unit,
                 &reload_marker,
                 &rendered,
                 force_reload,
                 || {
-                    let out = std::process::Command::new("systemctl")
-                        .args(["--user", "daemon-reload"])
-                        .output()
-                        .map_err(|e| {
-                            format!("failed to run systemctl --user daemon-reload: {e}")
-                        })?;
+                    let mut cmd = std::process::Command::new("systemctl");
+                    cmd.args(["--user", "daemon-reload"]);
+                    // A timeout is an error like any failed reload: the reload marker
+                    // stays, so the next attempt reloads again.
+                    let out = crate::helper::run_command_with_timeout(
+                        cmd,
+                        SUPERVISOR_COMMAND_TIMEOUT,
+                        "systemctl --user daemon-reload",
+                    )?;
                     if !out.status.success() {
                         return Err(format!(
                             "systemctl --user daemon-reload failed: {}",
@@ -4277,10 +4543,13 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
         utf16_bytes.extend_from_slice(&unit.to_le_bytes());
     }
     let encoded = STANDARD.encode(utf16_bytes);
-    let out = std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
-        .output()
-        .map_err(|e| format!("failed to query Windows scheduled task via PowerShell: {e}"))?;
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
+    let out = crate::helper::run_command_with_timeout(
+        cmd,
+        SUPERVISOR_COMMAND_TIMEOUT,
+        "the PowerShell scheduled task query",
+    )?;
     if !out.status.success() {
         return Err(format!(
             "PowerShell scheduled task query failed: {}",
