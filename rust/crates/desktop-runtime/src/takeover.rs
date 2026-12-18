@@ -1947,7 +1947,10 @@ pub fn effective_registration_binding(
         (b @ (RegistrationBinding::AnotherFolder(_) | RegistrationBinding::Unknown(_)), _) => b,
         (b, None | Some(Ok(RegistrationBinding::NotRegistered))) => b,
         (_, Some(Ok(RegistrationBinding::ThisFolder))) => RegistrationBinding::ThisFolder,
-        (_, Some(Ok(b @ (RegistrationBinding::AnotherFolder(_) | RegistrationBinding::Unknown(_))))) => b,
+        (
+            _,
+            Some(Ok(b @ (RegistrationBinding::AnotherFolder(_) | RegistrationBinding::Unknown(_)))),
+        ) => b,
         (_, Some(Err(e))) => RegistrationBinding::Unknown(format!(
             "cannot read the helper the service manager has loaded ({e})"
         )),
@@ -2579,7 +2582,10 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     }
     let before_fence = registration_snapshot(ctx);
     let fenced = if serves_another_folder {
-        if let Err(err) = ctx.registrar.check_loaded_job_leaves_this_folder(ctx.own_exe) {
+        if let Err(err) = ctx
+            .registrar
+            .check_loaded_job_leaves_this_folder(ctx.own_exe)
+        {
             return refuse(
                 ctx,
                 "old_helper_alive",

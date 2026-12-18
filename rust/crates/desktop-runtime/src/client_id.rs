@@ -230,9 +230,9 @@ impl ClientIdentity {
                 "data/.client_id now holds another identity; the merge confirmation is not saved"
                     .to_owned(),
             ),
-            Ok(None) => Err(
-                "data/.client_id is gone; the merge confirmation is not saved".to_owned(),
-            ),
+            Ok(None) => {
+                Err("data/.client_id is gone; the merge confirmation is not saved".to_owned())
+            }
             Err(e) => Err(e),
         };
         let _ = lock_file.unlock();
@@ -623,8 +623,13 @@ mod tests {
         let other = ClientIdentity::load_or_init(tmp.path(), Some("old-host")).unwrap();
         assert_ne!(other.id, held.id);
         assert!(held.confirm_merge(tmp.path()).is_err());
-        let on_disk = ClientIdentity::validate_existing(tmp.path()).unwrap().unwrap();
-        assert_eq!(on_disk.id, other.id, "the newer identity is not overwritten");
+        let on_disk = ClientIdentity::validate_existing(tmp.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            on_disk.id, other.id,
+            "the newer identity is not overwritten"
+        );
         assert!(!on_disk.merged);
         // A missing record is not recreated either.
         fs::remove_file(ClientIdentity::file_path(tmp.path())).unwrap();
@@ -633,7 +638,12 @@ mod tests {
         // Control: the identity on disk is confirmed.
         let mut current = ClientIdentity::load_or_init(tmp.path(), Some("old-host")).unwrap();
         current.confirm_merge(tmp.path()).unwrap();
-        assert!(ClientIdentity::validate_existing(tmp.path()).unwrap().unwrap().merged);
+        assert!(
+            ClientIdentity::validate_existing(tmp.path())
+                .unwrap()
+                .unwrap()
+                .merged
+        );
     }
 
     #[test]

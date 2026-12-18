@@ -36,8 +36,8 @@ use cashpilot_desktop_runtime::{
         windows_remove_firewall_via,
     },
     upgrade::{
-        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, UpgradeContext,
-        inspect_pre_300_backup, run_preflight,
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, UpgradeContext, inspect_pre_300_backup,
+        run_preflight,
     },
     vm_roles::{
         MACVM_DAEMON_LABEL, MacVmRole, VmGuardOnce, WINVM_MAX_LAB_INSTANCE, WINVM_PRODUCT_DATA_DIR,
@@ -828,7 +828,10 @@ fn m1_existing_backup_manifest_is_never_overwritten_and_corrupt_refuses() {
     let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
     fs::create_dir_all(&backup_dir).unwrap();
     fs::write(backup_dir.join("config.json"), b"original-backup-bytes").unwrap();
-    let bad_manifest = desktop_manifest(BTreeMap::from([("config.json".to_owned(), "0000badhash".to_owned())]));
+    let bad_manifest = desktop_manifest(BTreeMap::from([(
+        "config.json".to_owned(),
+        "0000badhash".to_owned(),
+    )]));
     let bad_bytes = serde_json::to_vec_pretty(&bad_manifest).unwrap();
     fs::write(backup_dir.join(BACKUP_MANIFEST_FILE), &bad_bytes).unwrap();
 
@@ -2708,38 +2711,30 @@ fn r18_done_path_config_lock_wait_is_bounded() {
         );
         run_takeover(&tk)
     };
-    std::thread::scope(|scope| {
-        let (tx, rx) = mpsc::channel();
-        let tx2 = tx.clone();
-        let (run, none, env) = (&window_run, &none, &env);
-        scope.spawn(move || {
-            let _ = tx.send(("none", run(none)));
-        });
-        scope.spawn(move || {
-            let _ = tx2.send(("set", run(env)));
-        });
-        let mut results = BTreeMap::new();
-        for _ in 0..2 {
+    // One case at a time, each in a worker: the no-setting case then tests only the
+    // config lock it promises to skip, and a run that waits without a deadline fails the
+    // test instead of hanging it.
+    let bounded = |env: &BTreeMap<String, String>| {
+        std::thread::scope(|scope| {
+            let (tx, rx) = mpsc::channel();
+            scope.spawn(move || {
+                let _ = tx.send(window_run(env));
+            });
             match rx.recv_timeout(Duration::from_secs(30)) {
-                Ok((name, out)) => {
-                    results.insert(name, out);
+                Ok(out) => out,
+                Err(_) => {
+                    holder.unlock().unwrap();
+                    panic!("a Done launch waited on config.json.lock");
                 }
-                Err(_) => break,
             }
-        }
-        // Let a run that waits without a deadline finish before the assertions.
-        holder.unlock().unwrap();
-        let unbounded = results.len() < 2;
-        assert!(
-            !unbounded,
-            "a Done launch waited on config.json.lock: {results:?}"
-        );
-        let plain = results["none"].as_ref().unwrap();
-        assert_eq!(plain.state, TakeoverState::Done, "{plain:?}");
-        let set = results["set"].as_ref().unwrap();
-        assert_eq!(set.state, TakeoverState::Refused, "{set:?}");
-        assert_eq!(set.reason, "lock_timeout", "{set:?}");
-    });
+        })
+    };
+    let plain = bounded(&none).unwrap();
+    assert_eq!(plain.state, TakeoverState::Done, "{plain:?}");
+    let set = bounded(&env).unwrap();
+    assert_eq!(set.state, TakeoverState::Refused, "{set:?}");
+    assert_eq!(set.reason, "lock_timeout", "{set:?}");
+    holder.unlock().unwrap();
     assert_eq!(
         load_config(app).unwrap().0.proxied_only,
         None,
@@ -2804,34 +2799,46 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
     let reg = NoopRegistrar;
     let clock = RealTestClock(Instant::now());
     let deadline = Duration::from_millis(3_000);
-    let tk = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::current(),
-        app,
-        None,
-        &env,
-        9003,
-        None,
-        "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
-        502,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    )
-    .with_timeouts(
-        deadline,
-        Duration::from_millis(50),
-        Duration::from_millis(20),
-    );
     let (out, elapsed) = std::thread::scope(|scope| {
         scope.spawn(|| {
             std::thread::sleep(Duration::from_millis(2_400));
             takeover_holder.unlock().unwrap();
         });
-        let start = Instant::now();
-        let out = run_takeover(&tk);
-        (out, start.elapsed())
+        // The takeover runs in a worker, so a wait without a deadline fails the test
+        // (after releasing the config lock) instead of hanging it.
+        let (tx, rx) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let tk = TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::current(),
+                app,
+                None,
+                &env,
+                9003,
+                None,
+                "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
+                502,
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            )
+            .with_timeouts(
+                deadline,
+                Duration::from_millis(50),
+                Duration::from_millis(20),
+            );
+            let start = Instant::now();
+            let out = run_takeover(&tk);
+            let _ = tx.send((out, start.elapsed()));
+        });
+        match rx.recv_timeout(Duration::from_secs(20)) {
+            Ok(done) => done,
+            Err(_) => {
+                config_holder.unlock().unwrap();
+                panic!("the takeover waited on config.json.lock without a deadline");
+            }
+        }
     });
     config_holder.unlock().unwrap();
     let out = out.unwrap();

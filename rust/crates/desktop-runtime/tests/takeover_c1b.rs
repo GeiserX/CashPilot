@@ -14,9 +14,7 @@ use cashpilot_desktop_runtime::{
         linux_registered_exe_from_path, macos_registered_exe_from_path, parse_windows_task_state,
         read_takeover_record, run_daemon_with_backoff, windows_task_xml_matches,
     },
-    upgrade::{
-        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup,
-    },
+    upgrade::{BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup},
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use sha2::{Digest, Sha256};
@@ -8316,11 +8314,22 @@ fn r15_try_run(
     reg: &dyn HelperRegistrar,
     kc: &FakeKeychain,
 ) -> Result<takeover::TakeoverOutcome, String> {
+    r15_try_run_on(TargetOs::MacOs, app, pid, procs, reg, kc)
+}
+
+fn r15_try_run_on(
+    os: TargetOs,
+    app: &Path,
+    pid: u32,
+    procs: &dyn ProcessTable,
+    reg: &dyn HelperRegistrar,
+    kc: &FakeKeychain,
+) -> Result<takeover::TakeoverOutcome, String> {
     let env = BTreeMap::new();
     let clock = FakeClock::instant();
     let ctx = TakeoverContext::new(
         CallerRole::Window,
-        TargetOs::MacOs,
+        os,
         app,
         None,
         &env,
@@ -9447,7 +9456,13 @@ fn r17_a_failed_activation_reports_the_published_registration() {
         reg.fail_activation.store(true, Ordering::SeqCst);
         reg.fence_writes.store(linux_fence, Ordering::SeqCst);
         let kc = FakeKeychain::with_master_key(&key);
-        let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+        // The fence that writes is the Linux and Windows one: run that case as Linux.
+        let os = if linux_fence {
+            TargetOs::Linux
+        } else {
+            TargetOs::MacOs
+        };
+        let out = r15_try_run_on(os, &app, 4200, &FakeProcessTable::default(), &reg, &kc).unwrap();
         assert_eq!(out.state, TakeoverState::Refused, "{linux_fence}: {out:?}");
         assert_eq!(out.reason, "registration_failed", "{linux_fence}: {out:?}");
         assert!(
@@ -9659,7 +9674,16 @@ fn r18_a_rewrite_that_keeps_exe_and_args_is_reported_as_published() {
     reg.fence_writes.store(true, Ordering::SeqCst);
     reg.fail_activation.store(true, Ordering::SeqCst);
     let kc = FakeKeychain::with_master_key(&key);
-    let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    // A unit rewrite: run it as Linux.
+    let out = r15_try_run_on(
+        TargetOs::Linux,
+        &app,
+        4200,
+        &FakeProcessTable::default(),
+        &reg,
+        &kc,
+    )
+    .unwrap();
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "registration_failed", "{out:?}");
     assert_eq!(reg.inner.write_count(), 1, "the unit was not written");
@@ -9867,5 +9891,8 @@ fn r19_loaded_job_of_another_executable_needs_proof_of_another_folder() {
     assert!(loaded_job_leaves_this_folder(print(own), own, &this_folder).is_ok());
     let missing = Ok((false, String::new(), "Could not find service".to_owned()));
     assert!(loaded_job_leaves_this_folder(missing, own, &this_folder).is_ok());
-    assert!(loaded_job_leaves_this_folder(Err("launchctl timed out".to_owned()), own, &another).is_err());
+    assert!(
+        loaded_job_leaves_this_folder(Err("launchctl timed out".to_owned()), own, &another)
+            .is_err()
+    );
 }

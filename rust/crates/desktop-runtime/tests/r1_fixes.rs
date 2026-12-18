@@ -9607,7 +9607,10 @@ fn r19_cleanup_checks_the_loaded_helper_before_stopping_it() {
     // This folder's plist, but the loaded job is another folder's: keep it.
     assert_eq!(eff(B::ThisFolder, Some(Ok(other()))), other());
     // The loaded helper's folder cannot be proven, or cannot be read: refuse.
-    assert!(matches!(eff(B::NotRegistered, Some(Ok(unknown()))), B::Unknown(_)));
+    assert!(matches!(
+        eff(B::NotRegistered, Some(Ok(unknown()))),
+        B::Unknown(_)
+    ));
     assert!(matches!(
         eff(B::ThisFolder, Some(Err("launchctl timed out".to_owned()))),
         B::Unknown(_)
@@ -9615,8 +9618,14 @@ fn r19_cleanup_checks_the_loaded_helper_before_stopping_it() {
     // Controls: nothing loaded, or the loaded job serves this folder, keep the on-disk answer.
     assert_eq!(eff(B::NotRegistered, None), B::NotRegistered);
     assert_eq!(eff(B::ThisFolder, None), B::ThisFolder);
-    assert_eq!(eff(B::NotRegistered, Some(Ok(B::ThisFolder))), B::ThisFolder);
-    assert_eq!(eff(B::ThisFolder, Some(Ok(B::NotRegistered))), B::ThisFolder);
+    assert_eq!(
+        eff(B::NotRegistered, Some(Ok(B::ThisFolder))),
+        B::ThisFolder
+    );
+    assert_eq!(
+        eff(B::ThisFolder, Some(Ok(B::NotRegistered))),
+        B::ThisFolder
+    );
     // An on-disk registration of another folder stays kept whatever is loaded.
     assert_eq!(eff(other(), Some(Ok(B::ThisFolder))), other());
 }
