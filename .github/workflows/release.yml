@@ -60,6 +60,10 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+      - name: Hold releases until 4.0.0 is approved
+        run: |
+          echo "::error::Release is held: main carries the 4.0 packaging, but the UI and worker images switch to Rust only in B18, and 4.0.0 needs explicit approval."
+          exit 1
       - name: Compare main with the last release
         id: diff
         env:
