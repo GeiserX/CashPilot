@@ -30,6 +30,11 @@ cleanup() {
         echo "Container cleanup failed. Check $scratch/cid on this host." >&2
         exit 1
     fi
+    # The detached proxy container pins its volume and mounts docker.sock,
+    # so remove it first on every exit path, including a failed start.
+    if [[ -s $scratch/proxy.cid ]]; then
+        docker_local rm -f "$(<"$scratch/proxy.cid")" >/dev/null 2>&1 || true
+    fi
     if [[ -n $proxy_vol ]]; then
         docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
     fi
@@ -207,7 +212,7 @@ proxy_vol="cashpilot-smoke-proxy-${$}"
 # Run the real proxy container with a live upstream socket so sockguard starts
 # cleanly, assert proxy health via its verify subcommand (no `|| true`), and
 # then assert /run/cashpilot-docker/policy.digest matches the worker digest.
-proxy_cid=$(docker_local run -d --pull=never --network=none \
+proxy_cid=$(docker_local run -d --cidfile "$scratch/proxy.cid" --pull=never --network=none \
     -v /var/run/docker.sock:/var/run/docker.sock:ro \
     -v "${proxy_vol}:/run/cashpilot-docker" \
     cashpilot-rust-socket-proxy:disposable)
