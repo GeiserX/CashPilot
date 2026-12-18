@@ -1716,6 +1716,7 @@ fn clear_pending_replacement_note(
 fn verify_registration_when_done(
     ctx: &TakeoverContext<'_>,
     prev: &TakeoverRecord,
+    deadline_mono_ms: u64,
 ) -> Result<TakeoverOutcome, String> {
     // Step 1 -> Step 9: Never stop anything, never migrate.
     // Finding 15: Never re-point an existing registration from a second app copy;
@@ -1745,7 +1746,7 @@ fn verify_registration_when_done(
         .try_exists()
         .map_err(|e| format!("cannot read {}: {e}", intent_path.display()))?;
     if owed && ctx.registrar.registered_exe()?.is_none() {
-        let Some(_registration_lock) = acquire_registration_lock(ctx)? else {
+        let Some(_registration_lock) = acquire_registration_lock(ctx, deadline_mono_ms)? else {
             return Ok(lock_timeout_outcome());
         };
         if ctx.registrar.registered_exe()?.is_none() {
@@ -1776,7 +1777,7 @@ fn verify_registration_when_done(
     // The registration is one per OS account. Hold the account-wide registration lock
     // from reading it through the rewrite, so another folder's takeover cannot replace
     // it after this folder proved it its own.
-    let Some(_registration_lock) = acquire_registration_lock(ctx)? else {
+    let Some(_registration_lock) = acquire_registration_lock(ctx, deadline_mono_ms)? else {
         return Ok(lock_timeout_outcome());
     };
     let reg_exe = ctx.registrar.registered_exe()?;
@@ -1857,11 +1858,15 @@ fn done_unverified_outcome(reason: &str, registration: RegistrationStatus) -> Ta
 
 /// Take the account-wide registration lock, waiting like `.takeover.lock` does: a window
 /// gives up at its lock deadline (`Ok(None)`), a daemon keeps waiting.
+/// Take the account-wide registration lock. A window waits only until its takeover
+/// deadline (`deadline_mono_ms`, the same one that ended its `.takeover.lock` wait), so
+/// the two waits together stay within one deadline; the daemon waits as long as needed.
 fn acquire_registration_lock(
     ctx: &TakeoverContext<'_>,
+    deadline_mono_ms: u64,
 ) -> Result<Option<RegistrationLock>, String> {
     let wait_started_mono_ms = ctx.clock.monotonic_ms();
-    let timeout_ms = ctx.lock_wait_timeout.as_millis() as u64;
+    let timeout_ms = deadline_mono_ms.saturating_sub(wait_started_mono_ms);
     loop {
         if let Some(lock) = ctx.registrar.try_lock_registration()? {
             return Ok(Some(lock));
@@ -2355,7 +2360,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 if !apply_fresh_install_env_settings(ctx, &rec, deadline_mono_ms)? {
                     return Ok(lock_timeout_outcome());
                 }
-                let out = verify_registration_when_done(ctx, &rec)?;
+                let out = verify_registration_when_done(ctx, &rec, deadline_mono_ms)?;
                 registration = out.registration;
                 match confirm_done_generation(ctx, out)? {
                     Ok(out) => return Ok(out),
@@ -2454,7 +2459,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     // it was; only this process's entry in `3x-processes.json` stays behind (Step 0
     // writes it on every launch; nothing removes it on exit, and a later launch prunes
     // it once the PID is gone or its start time no longer matches).
-    let Some(_registration_lock) = acquire_registration_lock(ctx)? else {
+    let Some(_registration_lock) = acquire_registration_lock(ctx, deadline_mono_ms)? else {
         return Ok(lock_timeout_outcome());
     };
 

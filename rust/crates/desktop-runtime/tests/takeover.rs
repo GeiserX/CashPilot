@@ -2844,6 +2844,91 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
     assert_eq!(load_config(app).unwrap().0.proxied_only, None);
 }
 
+/// Review 6413216066, takeover.rs:1851: on the `Done` path the registration lock wait
+/// ends at the window's one takeover deadline, the same one that ended its
+/// `.takeover.lock` wait, instead of starting a full timeout of its own.
+#[test]
+fn r19_registration_lock_wait_stays_within_the_window_takeover_deadline() {
+    use cashpilot_desktop_runtime::helper::RegistrationLock;
+    use std::time::Instant;
+    const EXE: &str = "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop";
+    struct HeldRegistration;
+    impl HelperRegistrar for HeldRegistration {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(Some(EXE.to_owned()))
+        }
+        fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+            Ok(None)
+        }
+        fn rewrite_in_place(
+            &self,
+            _exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            panic!("nothing is rewritten without the registration lock")
+        }
+    }
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    let env = BTreeMap::new();
+    assert_eq!(
+        run_takeover_ctx(&test_ctx(app, None, &env, &kc, &helper))
+            .unwrap()
+            .state,
+        TakeoverState::Done
+    );
+    let takeover_holder = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(app.join(".takeover.lock"))
+        .unwrap();
+    takeover_holder.lock().unwrap();
+
+    let procs = EmptyProcs;
+    let reg = HeldRegistration;
+    let clock = RealTestClock(Instant::now());
+    let tk = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
+        app,
+        None,
+        &env,
+        9004,
+        None,
+        EXE,
+        503,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        Duration::from_millis(3_000),
+        Duration::from_millis(50),
+        Duration::from_millis(20),
+    );
+    let (out, elapsed) = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(2_400));
+            takeover_holder.unlock().unwrap();
+        });
+        let start = Instant::now();
+        let out = run_takeover(&tk);
+        (out, start.elapsed())
+    });
+    let out = out.unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "lock_timeout", "{out:?}");
+    assert!(
+        elapsed < Duration::from_millis(4_200),
+        "the registration lock wait went past the takeover deadline: {elapsed:?}"
+    );
+}
+
 /// A `pre-3.0.0` manifest in the shared `cashpilot-backup` contract, with every Desktop
 /// database listed in `sqlite_files`.
 #[allow(dead_code)]
