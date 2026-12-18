@@ -9762,3 +9762,48 @@ fn r19_plist_text_follows_xml_line_end_normalization() {
     assert!(!rendered.contains('\r'), "{rendered:?}");
     assert_eq!(args(&rendered)[2], "/tmp/A\rB");
 }
+
+/// Review 6413216066, takeover.rs:4402: a registration file that is a FIFO with no
+/// writer is refused at once, never waited on, so a takeover cannot hang inside its
+/// locks before the supervisor command starts. An absent file is still "none".
+#[cfg(unix)]
+#[test]
+fn r19_registration_reads_refuse_a_fifo_without_blocking() {
+    use cashpilot_desktop_runtime::takeover::{
+        linux_registered_args_at, linux_registered_exe_from_path, macos_registered_exe_from_path,
+    };
+    use std::sync::mpsc;
+    let tmp = TempDir::new().unwrap();
+    let mkfifo = |p: &Path| {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let c = std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
+        #[allow(unsafe_code)]
+        let rc = unsafe { libc::mkfifo(c.as_ptr(), 0o600) };
+        assert_eq!(rc, 0);
+    };
+    let plist = tmp.path().join("helper.plist");
+    let unit_home = tmp.path().join("home");
+    let unit = unit_home
+        .join(".config")
+        .join("systemd")
+        .join("user")
+        .join(cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME);
+    assert_eq!(macos_registered_exe_from_path(&plist), Ok(None));
+    assert_eq!(linux_registered_exe_from_path(&unit), Ok(None));
+    mkfifo(&plist);
+    mkfifo(&unit);
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send((
+            macos_registered_exe_from_path(&plist),
+            linux_registered_exe_from_path(&unit),
+            linux_registered_args_at(&unit_home),
+        ));
+    });
+    let (mac, linux, args) = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("a registration read waited on a FIFO");
+    assert!(mac.is_err(), "{mac:?}");
+    assert!(linux.is_err(), "{linux:?}");
+    assert!(args.is_err(), "{args:?}");
+}

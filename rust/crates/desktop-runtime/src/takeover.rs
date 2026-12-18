@@ -4453,7 +4453,7 @@ pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
 /// Read a macOS plist file, returning `Ok(None)` ONLY on `NotFound` and `Err` on
 /// permission/IO errors or an existing plist with no parseable executable (Finding 7).
 pub fn macos_registered_exe_from_path(plist_path: &Path) -> Result<Option<String>, String> {
-    match fs::read_to_string(plist_path) {
+    match crate::crypto::read_regular_file_nonblocking(plist_path) {
         Ok(raw) => extract_plist_first_program_arg(&raw)
             .filter(|s| !s.trim().is_empty())
             .map(Some)
@@ -4474,7 +4474,7 @@ pub fn macos_registered_exe_from_path(plist_path: &Path) -> Result<Option<String
 /// Read a Linux systemd unit file, returning `Ok(None)` ONLY on `NotFound` and `Err` on
 /// permission/IO errors or an existing unit with no parseable executable (Finding 7).
 pub fn linux_registered_exe_from_path(unit_path: &Path) -> Result<Option<String>, String> {
-    match fs::read_to_string(unit_path) {
+    match crate::crypto::read_regular_file_nonblocking(unit_path) {
         Ok(raw) => extract_systemd_exec_start(&raw)
             .filter(|s| !s.trim().is_empty())
             .map(Some)
@@ -4559,7 +4559,7 @@ pub fn render_linux_unit_preserving_env(
             found.display()
         ));
     }
-    let existing = match fs::read_to_string(unit) {
+    let existing = match crate::crypto::read_regular_file_nonblocking(unit) {
         Ok(raw) => Some(raw),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => {
@@ -4644,7 +4644,7 @@ pub fn linux_registered_args_at(home: &Path) -> Result<Vec<String>, String> {
         .join("systemd")
         .join("user")
         .join(crate::helper::LINUX_UNIT_NAME);
-    let raw = fs::read_to_string(&unit)
+    let raw = crate::crypto::read_regular_file_nonblocking(&unit)
         .map_err(|e| format!("cannot read systemd user unit {}: {e}", unit.display()))?;
     if let Some(dropin) = systemd_dropin_for(home)? {
         return Err(format!(
@@ -5135,7 +5135,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("Library")
                 .join("LaunchAgents")
                 .join(format!("{DEFAULT_LABEL}.plist"));
-            let raw = fs::read_to_string(&plist)
+            let raw = crate::crypto::read_regular_file_nonblocking(&plist)
                 .map_err(|e| format!("cannot read LaunchAgent plist {}: {e}", plist.display()))?;
             let registered = extract_plist_program_args(&raw).ok_or_else(|| {
                 format!(
@@ -5166,7 +5166,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("Library")
                 .join("LaunchAgents")
                 .join(format!("{DEFAULT_LABEL}.plist"));
-            let raw = fs::read_to_string(&plist)
+            let raw = crate::crypto::read_regular_file_nonblocking(&plist)
                 .map_err(|e| format!("cannot read LaunchAgent plist {}: {e}", plist.display()))?;
             let registered = extract_plist_program_args(&raw).ok_or_else(|| {
                 format!(
@@ -5199,7 +5199,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("Library")
                 .join("LaunchAgents")
                 .join(format!("{DEFAULT_LABEL}.plist"));
-            let raw = fs::read_to_string(&plist)
+            let raw = crate::crypto::read_regular_file_nonblocking(&plist)
                 .map_err(|e| format!("cannot read LaunchAgent plist {}: {e}", plist.display()))?;
             let own = crate::helper::try_extract_plist_folder_env(&raw)
                 .map_err(|e| format!("LaunchAgent plist {}: {e}", plist.display()))?;
@@ -5220,7 +5220,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
-            let raw = fs::read_to_string(&unit)
+            let raw = crate::crypto::read_regular_file_nonblocking(&unit)
                 .map_err(|e| format!("cannot read systemd user unit {}: {e}", unit.display()))?;
             if let Some(dropin) = systemd_override_for_registrar(Path::new(&home))? {
                 return Err(format!(
@@ -5248,7 +5248,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("Library")
                 .join("LaunchAgents")
                 .join(format!("{DEFAULT_LABEL}.plist"));
-            match fs::read_to_string(&plist) {
+            match crate::crypto::read_regular_file_nonblocking(&plist) {
                 Ok(raw) => try_extract_plist_env_var(&raw, crate::paths::DATA_DIR_ENV)
                     .map_err(|e| format!("LaunchAgent plist {}: {e}", plist.display())),
                 Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -5271,7 +5271,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
-            match fs::read_to_string(&unit) {
+            match crate::crypto::read_regular_file_nonblocking(&unit) {
                 Ok(raw) => {
                     if let Some(dropin) = systemd_override_for_registrar(Path::new(&home))? {
                         return Err(format!(
@@ -5332,7 +5332,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
-            match fs::read_to_string(&path) {
+            match crate::crypto::read_regular_file_nonblocking(&path) {
                 Ok(raw) => Ok(Some(raw)),
                 Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(format!("cannot read {}: {e}", path.display())),
@@ -5387,7 +5387,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("Library")
                 .join("LaunchAgents")
                 .join(format!("{DEFAULT_LABEL}.plist"));
-            let existing = match fs::read_to_string(&plist) {
+            let existing = match crate::crypto::read_regular_file_nonblocking(&plist) {
                 Ok(s) => Some(s),
                 Err(e) if e.kind() == ErrorKind::NotFound => None,
                 Err(e) => {
@@ -5472,7 +5472,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
             fs::create_dir_all(&self.log_dir).map_err(|e| e.to_string())?;
-            let existing = match fs::read_to_string(&plist) {
+            let existing = match crate::crypto::read_regular_file_nonblocking(&plist) {
                 Ok(s) => Some(s),
                 Err(e) if e.kind() == ErrorKind::NotFound => None,
                 Err(e) => {
@@ -5733,7 +5733,7 @@ fn rewrite_systemd_unit_with_reload_marker_locked<F>(
 where
     F: FnOnce() -> Result<(), String>,
 {
-    let existing = match fs::read_to_string(unit_path) {
+    let existing = match crate::crypto::read_regular_file_nonblocking(unit_path) {
         Ok(s) => Some(s),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => {
