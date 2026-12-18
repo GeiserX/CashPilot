@@ -1555,6 +1555,29 @@ fn explicit_registration_folder(
     Ok((dir, comparison))
 }
 
+/// The helper arguments that replace this folder's registration. A launch with
+/// `--data-dir` names its folder. Otherwise a registration bound explicitly to this
+/// folder (`--daemon --data-dir <dir>`) keeps that binding: the rewrite keeps the
+/// registration's own environment, which may name another folder that the argument
+/// overrides, so a bare `--daemon` could start serving that other folder (r15b
+/// re-check A1/I7). Anything else gets the bare `--daemon`, whose folder the
+/// unchanged supervisor environment and the kept registration environment decide,
+/// as they did when the registration was proven this folder's.
+fn replacement_helper_args(ctx: &TakeoverContext<'_>) -> Result<Vec<String>, String> {
+    if ctx.custom_data_dir.is_some() {
+        return Ok(helper_args(ctx.custom_data_dir));
+    }
+    if ctx.registrar.registered_exe()?.is_some()
+        && !ctx.registrar.registered_args_match(&helper_args(None))?
+        && let Some(args) = ctx.registrar.registered_args()?
+        && let Ok((dir, FolderComparison::Same)) =
+            explicit_registration_folder(ctx.os, &args, ctx.app_dir)
+    {
+        return Ok(helper_args(Some(&dir)));
+    }
+    Ok(helper_args(None))
+}
+
 /// Whether the registration is proven to serve another data folder. Returns `Err` when
 /// the folder cannot be determined so callers fail closed rather than guessing.
 fn registration_serves_another_folder(
@@ -1611,7 +1634,7 @@ fn verify_registration_when_done(
             return Ok(registration_unknown_outcome(&reason));
         }
         TargetFolderMatch::ThisFolder => {
-            let args = helper_args(ctx.custom_data_dir);
+            let args = replacement_helper_args(ctx)?;
             match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, false)? {
                 RewriteResult::Rewritten => RegistrationStatus::Rewritten,
                 RewriteResult::Unchanged => RegistrationStatus::Unchanged,
@@ -2213,9 +2236,17 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             return refuse(ctx, "old_helper_alive", e, Vec::new());
         }
     };
+    let replacement_args = if has_registration {
+        match replacement_helper_args(ctx) {
+            Ok(args) => args,
+            Err(e) => return refuse(ctx, "registration_failed", e, Vec::new()),
+        }
+    } else {
+        helper_args(ctx.custom_data_dir)
+    };
     if has_registration {
-        let args = helper_args(ctx.custom_data_dir);
-        if let Err(err) = ctx.registrar.prepare_rewrite(ctx.own_exe, &args) {
+        let args = &replacement_args;
+        if let Err(err) = ctx.registrar.prepare_rewrite(ctx.own_exe, args) {
             return refuse(ctx, "registration_failed", err, Vec::new());
         }
     }
@@ -2239,8 +2270,10 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         if let Err(err) = record_fenced_from(ctx) {
             return refuse(ctx, "old_helper_alive", err, Vec::new());
         }
-        let args = helper_args(ctx.custom_data_dir);
-        match ctx.registrar.fence_launch_authority(ctx.own_exe, &args) {
+        match ctx
+            .registrar
+            .fence_launch_authority(ctx.own_exe, &replacement_args)
+        {
             Ok(result) => result,
             Err(err) => {
                 return refuse(
@@ -3008,7 +3041,7 @@ fn step_rewrite_registration(
     // Finding 10: takeover is not yet `done`, so pass `force_reload = true` so Linux
     // still runs `systemctl --user daemon-reload` even if the unit file is byte-equal.
     let status = if has_registration {
-        let args = helper_args(ctx.custom_data_dir);
+        let args = replacement_helper_args(ctx)?;
         match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, true)? {
             RewriteResult::Rewritten => RegistrationStatus::Rewritten,
             RewriteResult::Unchanged => RegistrationStatus::Unchanged,
@@ -3139,35 +3172,337 @@ pub fn extract_plist_program_args(plist: &str) -> Option<Vec<String>> {
 
 pub use crate::helper::try_extract_plist_env_var;
 
-/// The first systemd drop-in (`*.conf`) that applies to the helper unit, if any: the
-/// unit's own `.d` folder or the `service.d` folder for every service, in the user and
-/// the system configuration. Takeover does not merge drop-ins, so one that exists makes
-/// the registration's environment unknown. Read errors other than `NotFound` fail.
+/// The variables that decide where the systemd user manager looks for units.
+const SYSTEMD_SEARCH_VARS: [&str; 6] = [
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CONFIG_DIRS",
+    "XDG_DATA_DIRS",
+    "XDG_RUNTIME_DIR",
+    "SYSTEMD_UNIT_PATH",
+];
+
+/// This process's values of [`SYSTEMD_SEARCH_VARS`]; one that is not Unicode fails.
+fn systemd_search_env() -> Result<BTreeMap<String, String>, String> {
+    let mut env = BTreeMap::new();
+    for key in SYSTEMD_SEARCH_VARS {
+        match std::env::var(key) {
+            Ok(v) => {
+                env.insert(key.to_owned(), v);
+            }
+            Err(std::env::VarError::NotPresent) => {}
+            Err(std::env::VarError::NotUnicode(_)) => {
+                return Err(format!("{key} is not valid Unicode"));
+            }
+        }
+    }
+    Ok(env)
+}
+
+/// The systemd user unit search path for `home`, highest priority first, as
+/// systemd.unit(5) lists it: the control, transient and generator folders under
+/// `XDG_RUNTIME_DIR`, the configuration folders (`XDG_CONFIG_HOME`, `XDG_CONFIG_DIRS`,
+/// `/etc`), the runtime folders (`/run`), and the data folders (`XDG_DATA_HOME`,
+/// `XDG_DATA_DIRS`, `/usr/local/lib`, `/usr/lib`). Relative XDG values are ignored, as
+/// systemd ignores them. `SYSTEMD_UNIT_PATH` replaces the path in ways this does not
+/// model, and a `XDG_CONFIG_HOME` away from `~/.config` means the manager does not
+/// read the unit the helper installs, so both fail.
+pub fn systemd_user_unit_dirs(
+    home: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<Vec<PathBuf>, String> {
+    if env.contains_key("SYSTEMD_UNIT_PATH") {
+        return Err(
+            "SYSTEMD_UNIT_PATH is set, so the unit search path is not the standard one".to_owned(),
+        );
+    }
+    let abs = |key: &str| {
+        env.get(key)
+            .filter(|v| v.starts_with('/'))
+            .map(PathBuf::from)
+    };
+    let list = |key: &str, default: &[&str]| -> Vec<PathBuf> {
+        let dirs: Vec<PathBuf> = env
+            .get(key)
+            .map(|v| {
+                v.split(':')
+                    .filter(|d| d.starts_with('/'))
+                    .map(PathBuf::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if dirs.is_empty() {
+            default.iter().map(PathBuf::from).collect()
+        } else {
+            dirs
+        }
+    };
+    let config_home = abs("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
+    if config_home != home.join(".config") {
+        return Err(format!(
+            "XDG_CONFIG_HOME is {}, so the systemd user manager does not read the helper unit under {}",
+            config_home.display(),
+            home.join(".config").display()
+        ));
+    }
+    let data_home = abs("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local").join("share"));
+    let runtime = abs("XDG_RUNTIME_DIR").or_else(default_runtime_dir);
+    let sd = |base: &Path, leaf: &str| base.join("systemd").join(leaf);
+    let mut dirs = vec![sd(&config_home, "user.control")];
+    if let Some(rt) = &runtime {
+        dirs.push(sd(rt, "user.control"));
+        dirs.push(sd(rt, "transient"));
+        dirs.push(sd(rt, "generator.early"));
+    }
+    dirs.push(sd(&config_home, "user"));
+    dirs.extend(
+        list("XDG_CONFIG_DIRS", &["/etc/xdg"])
+            .iter()
+            .map(|d| sd(d, "user")),
+    );
+    dirs.push(PathBuf::from("/etc/systemd/user"));
+    if let Some(rt) = &runtime {
+        dirs.push(sd(rt, "user"));
+    }
+    dirs.push(PathBuf::from("/run/systemd/user"));
+    if let Some(rt) = &runtime {
+        dirs.push(sd(rt, "generator"));
+    }
+    dirs.push(sd(&data_home, "user"));
+    dirs.extend(
+        list("XDG_DATA_DIRS", &["/usr/local/share", "/usr/share"])
+            .iter()
+            .map(|d| sd(d, "user")),
+    );
+    dirs.push(PathBuf::from("/usr/local/lib/systemd/user"));
+    dirs.push(PathBuf::from("/usr/lib/systemd/user"));
+    if let Some(rt) = &runtime {
+        dirs.push(sd(rt, "generator.late"));
+    }
+    Ok(dirs)
+}
+
+/// `/run/user/<uid>`, the runtime folder a systemd user manager uses when this process
+/// was not given `XDG_RUNTIME_DIR`.
+fn default_runtime_dir() -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        #[allow(unsafe_code)]
+        let uid = unsafe { libc::getuid() };
+        Some(PathBuf::from(format!("/run/user/{uid}")))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+/// The drop-in folder names systemd reads for `unit`: `<unit>.d`, one for each
+/// dash-truncated prefix (`cashpilot-.service.d` for `cashpilot-helper.service`), and
+/// `<type>.d` for every unit of its type.
+fn systemd_dropin_dir_names(unit: &str) -> Vec<String> {
+    let (stem, kind) = unit.rsplit_once('.').unwrap_or((unit, "service"));
+    let mut names = vec![format!("{unit}.d")];
+    for (i, _) in stem
+        .match_indices('-')
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
+        names.push(format!("{}.{kind}.d", &stem[..=i]));
+    }
+    names.push(format!("{kind}.d"));
+    names
+}
+
+/// Whether a drop-in only sets keys that cannot change how the helper starts or which
+/// folder it serves (timeouts, restart policy, resource limits, ordering). Anything
+/// else, a line continuation, or a line this does not read fails closed.
+fn systemd_dropin_is_inert(text: &str) -> bool {
+    const INERT: [&str; 33] = [
+        "Description",
+        "Documentation",
+        "After",
+        "Before",
+        "Wants",
+        "Requires",
+        "PartOf",
+        "DefaultDependencies",
+        "StartLimitIntervalSec",
+        "StartLimitBurst",
+        "TimeoutSec",
+        "TimeoutStartSec",
+        "TimeoutStopSec",
+        "TimeoutAbortSec",
+        "TimeoutStartFailureMode",
+        "TimeoutStopFailureMode",
+        "Restart",
+        "RestartSec",
+        "WatchdogSec",
+        "Nice",
+        "CPUWeight",
+        "IOWeight",
+        "MemoryHigh",
+        "MemoryMax",
+        "TasksMax",
+        "OOMScoreAdjust",
+        "OOMPolicy",
+        "LimitNOFILE",
+        "KillMode",
+        "KillSignal",
+        "FinalKillSignal",
+        "SendSIGKILL",
+        "WantedBy",
+    ];
+    text.lines().all(|line| {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            return true;
+        }
+        if line.ends_with('\\') {
+            return false;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            return true;
+        }
+        line.split_once('=')
+            .is_some_and(|(key, _)| INERT.contains(&key.trim()))
+    })
+}
+
+/// The first file that may change how systemd starts the helper unit, other than the
+/// unit itself under `~/.config/systemd/user`, if any: a unit file of the same name in
+/// a folder searched before that one (it replaces ours), or a drop-in for the unit in
+/// any folder of the search path ([`systemd_user_unit_dirs`], every name of
+/// [`systemd_dropin_dir_names`]) that sets more than [`systemd_dropin_is_inert`]
+/// allows. Takeover does not merge drop-ins, so one that exists makes the
+/// registration's arguments and environment unknown. Read errors other than `NotFound`
+/// fail. Uses this process's XDG variables when `home` is this process's `HOME` (they
+/// belong to that account); for another home, the defaults under it.
 pub fn systemd_dropin_for(home: &Path) -> Result<Option<PathBuf>, String> {
-    let user = home.join(".config").join("systemd").join("user");
-    let system = Path::new("/etc/systemd/user");
-    let unit_d = format!("{}.d", crate::helper::LINUX_UNIT_NAME);
-    for dir in [
-        user.join(&unit_d),
-        user.join("service.d"),
-        system.join(&unit_d),
-        system.join("service.d"),
-    ] {
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("cannot read {}: {e}", dir.display())),
-        };
-        for entry in entries {
-            let path = entry
-                .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
-                .path();
-            if path.extension().is_some_and(|ext| ext == "conf") {
-                return Ok(Some(path));
+    let own_home = std::env::var_os("HOME").is_some_and(|h| Path::new(&h) == home);
+    let env = if own_home {
+        systemd_search_env()?
+    } else {
+        BTreeMap::new()
+    };
+    systemd_dropin_for_env(home, &env)
+}
+
+/// [`systemd_dropin_for`] with the XDG variables given.
+pub fn systemd_dropin_for_env(
+    home: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<Option<PathBuf>, String> {
+    let unit = crate::helper::LINUX_UNIT_NAME;
+    let ours = home.join(".config").join("systemd").join("user");
+    let dirs = systemd_user_unit_dirs(home, env)?;
+    let mut before_ours = true;
+    for dir in &dirs {
+        if *dir == ours {
+            before_ours = false;
+        } else if before_ours {
+            let shadow = dir.join(unit);
+            match fs::symlink_metadata(&shadow) {
+                Ok(_) => return Ok(Some(shadow)),
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("cannot inspect {}: {e}", shadow.display())),
+            }
+        }
+        for name in systemd_dropin_dir_names(unit) {
+            let dropins = dir.join(name);
+            let entries = match fs::read_dir(&dropins) {
+                Ok(entries) => entries,
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                Err(e) => return Err(format!("cannot read {}: {e}", dropins.display())),
+            };
+            for entry in entries {
+                let path = entry
+                    .map_err(|e| format!("cannot read {}: {e}", dropins.display()))?
+                    .path();
+                if path.extension().is_some_and(|ext| ext == "conf")
+                    && !systemd_file_is_inert(&path)?
+                {
+                    return Ok(Some(path));
+                }
             }
         }
     }
     Ok(None)
+}
+
+/// [`systemd_dropin_is_inert`] on a file; a file that cannot be read fails.
+fn systemd_file_is_inert(path: &Path) -> Result<bool, String> {
+    let text = crate::crypto::read_regular_file_nonblocking(path)
+        .map_err(|e| format!("cannot read systemd drop-in {}: {e}", path.display()))?;
+    Ok(systemd_dropin_is_inert(&text))
+}
+
+/// What the running systemd user manager says about the helper unit: a unit file other
+/// than `ours`, or a drop-in that [`systemd_dropin_is_inert`] does not allow, is
+/// returned. A manager that cannot be asked (no user bus, no `systemctl`) or that has
+/// not loaded the unit answers nothing, and the folder scan of
+/// [`systemd_dropin_for`] decides alone.
+#[cfg(target_os = "linux")]
+fn systemd_manager_override(ours: &Path) -> Result<Option<PathBuf>, String> {
+    let mut cmd = std::process::Command::new("systemctl");
+    cmd.args([
+        "--user",
+        "show",
+        "-p",
+        "FragmentPath",
+        "-p",
+        "DropInPaths",
+        crate::helper::LINUX_UNIT_NAME,
+    ]);
+    let Ok(out) = crate::helper::run_command_with_timeout(
+        cmd,
+        SUPERVISOR_COMMAND_TIMEOUT,
+        "systemctl --user show",
+    ) else {
+        return Ok(None);
+    };
+    if !out.status.success() {
+        return Ok(None);
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        if let Some(fragment) = line.strip_prefix("FragmentPath=") {
+            if !fragment.is_empty() && Path::new(fragment) != ours {
+                return Ok(Some(PathBuf::from(fragment)));
+            }
+        } else if let Some(paths) = line.strip_prefix("DropInPaths=") {
+            for path in paths.split_whitespace().map(Path::new) {
+                if !systemd_file_is_inert(path)? {
+                    return Ok(Some(path.to_path_buf()));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// [`systemd_dropin_for`], then (on Linux) the running manager's own answer
+/// ([`systemd_manager_override`]). The OS registrar uses this; tests use the folder
+/// scan alone, so a real unit on the test machine does not change their result.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn systemd_override_for_registrar(home: &Path) -> Result<Option<PathBuf>, String> {
+    if let Some(found) = systemd_dropin_for(home)? {
+        return Ok(Some(found));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let ours = home
+            .join(".config")
+            .join("systemd")
+            .join("user")
+            .join(crate::helper::LINUX_UNIT_NAME);
+        systemd_manager_override(&ours)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(None)
+    }
 }
 
 /// Read `key` from `Environment=` lines in the `[Service]` section of a Linux systemd
@@ -3568,12 +3903,38 @@ pub fn extract_systemd_exec_start_args(unit: &str) -> Option<Vec<String>> {
         tokens.push(token);
     }
     let mut tokens = tokens.into_iter();
-    let exe = tokens.next()?.replace("%%", "%");
-    Some(
-        std::iter::once(exe)
-            .chain(tokens.map(|t| t.replace("%%", "%").replace("$$", "$")))
-            .collect(),
-    )
+    let exe = decode_systemd_literal(&tokens.next()?, false)?;
+    std::iter::once(Some(exe))
+        .chain(tokens.map(|t| decode_systemd_literal(&t, true)))
+        .collect()
+}
+
+/// A token of `ExecStart=` as the literal systemd passes on, or `None` when systemd
+/// would substitute part of it: a `%` specifier other than `%%`, or (in an argument,
+/// `dollar`) a `$VAR` or `${VAR}` other than `$$`. A substituted value depends on the
+/// manager (`%u`, `%h`, `$USER`), so it is never read as a literal folder (r15b
+/// re-check I4/I8).
+fn decode_systemd_literal(token: &str, dollar: bool) -> Option<String> {
+    let mut out = String::with_capacity(token.len());
+    let mut chars = token.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '%' => {
+                if chars.next()? != '%' {
+                    return None;
+                }
+                out.push('%');
+            }
+            '$' if dollar => {
+                if chars.next()? != '$' {
+                    return None;
+                }
+                out.push('$');
+            }
+            c => out.push(c),
+        }
+    }
+    Some(out)
 }
 
 /// Extract and unescape the executable path from a systemd `ExecStart=` line (Finding 15).
@@ -3748,6 +4109,19 @@ pub fn render_systemd_unit_preserving_env(
     Ok(format!("{}{lines}{}", &rendered[..at], &rendered[at..]))
 }
 
+/// [`linux_registered_args_at`] after the running manager's own answer
+/// ([`systemd_override_for_registrar`]), for the OS registrar.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn linux_registered_args_for_registrar(home: &Path) -> Result<Vec<String>, String> {
+    if let Some(found) = systemd_override_for_registrar(home)? {
+        return Err(format!(
+            "{} may change how the helper starts, which takeover does not read",
+            found.display()
+        ));
+    }
+    linux_registered_args_at(home)
+}
+
 /// The helper arguments (after the executable) of the Linux systemd user unit under
 /// `home`. A drop-in that may override `ExecStart=` (or anything else) fails, so neither
 /// a bare nor an explicit binding is accepted from a base unit that may not be the one
@@ -3768,7 +4142,7 @@ pub fn linux_registered_args_at(home: &Path) -> Result<Vec<String>, String> {
     }
     let registered = extract_systemd_exec_start_args(&raw).ok_or_else(|| {
         format!(
-            "systemd user unit {} has no parseable ExecStart",
+            "systemd user unit {} has no ExecStart= that takeover reads exactly (systemd substitutes a % specifier or $ variable in it, or it does not parse)",
             unit.display()
         )
     })?;
@@ -3781,6 +4155,13 @@ pub fn linux_registered_args_at(home: &Path) -> Result<Vec<String>, String> {
 pub fn parse_windows_task_args(xml: &str) -> Result<Vec<String>, String> {
     let raw = extract_xml_tag(xml, "Arguments").unwrap_or_default();
     let raw = raw.trim();
+    // Task Scheduler expands `%NAME%` in the arguments, so a `%` never names a literal
+    // folder the way it is written.
+    if raw.contains('%') {
+        return Err(format!(
+            "the task's arguments contain %, which Task Scheduler may expand: {raw}"
+        ));
+    }
     let mut args = Vec::new();
     let mut cur = String::new();
     let mut in_arg = false;
@@ -4156,7 +4537,7 @@ impl HelperRegistrar for OsHelperRegistrar {
         {
             let home = std::env::var("HOME")
                 .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
-            Ok(linux_registered_args_at(Path::new(&home))? == args)
+            Ok(linux_registered_args_for_registrar(Path::new(&home))? == args)
         }
     }
 
@@ -4189,7 +4570,7 @@ impl HelperRegistrar for OsHelperRegistrar {
         {
             let home = std::env::var("HOME")
                 .map_err(|_| "HOME not set while reading systemd user unit".to_owned())?;
-            linux_registered_args_at(Path::new(&home)).map(Some)
+            linux_registered_args_for_registrar(Path::new(&home)).map(Some)
         }
     }
 
@@ -4225,7 +4606,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join(LINUX_UNIT_NAME);
             let raw = fs::read_to_string(&unit)
                 .map_err(|e| format!("cannot read systemd user unit {}: {e}", unit.display()))?;
-            if let Some(dropin) = systemd_dropin_for(Path::new(&home))? {
+            if let Some(dropin) = systemd_override_for_registrar(Path::new(&home))? {
                 return Err(format!(
                     "systemd drop-in {} may change the helper's environment, which takeover does not read",
                     dropin.display()
@@ -4276,7 +4657,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join(LINUX_UNIT_NAME);
             match fs::read_to_string(&unit) {
                 Ok(raw) => {
-                    if let Some(dropin) = systemd_dropin_for(Path::new(&home))? {
+                    if let Some(dropin) = systemd_override_for_registrar(Path::new(&home))? {
                         return Err(format!(
                             "systemd drop-in {} may change the helper's environment, which takeover does not read",
                             dropin.display()

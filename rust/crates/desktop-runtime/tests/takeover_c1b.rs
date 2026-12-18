@@ -8544,3 +8544,223 @@ fn r15_empty_folder_never_reaches_the_key_check() {
     assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
     assert_eq!(retry.reason, "fresh_install", "{retry:?}");
 }
+
+/// r15b re-check A1/I7: a registration that binds this folder explicitly
+/// (`--daemon --data-dir A`) while its own environment names B serves A, because the
+/// argument wins. Neither the takeover nor the Done-path repair may replace it with a
+/// bare `--daemon` that keeps the environment: that unit would serve B.
+#[test]
+fn r15b_rewrite_keeps_an_explicit_binding_over_an_inline_folder_variable() {
+    let home = TempDir::new().unwrap();
+    let app = home.path().join("A");
+    let sibling = home.path().join("B");
+    fs::create_dir_all(&app).unwrap();
+    fs::create_dir_all(&sibling).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let f = MigratedDone {
+        home,
+        app,
+        key,
+        exe: "/opt/cashpilot/CashPilotClub",
+    };
+    let explicit = format!("2x:{} --daemon --data-dir {}", f.exe, f.app.display());
+    let reg = FakeRegistrar::with_2x(f.exe);
+    reg.models_args.store(true, Ordering::SeqCst);
+    *reg.current_content.lock().unwrap() = Some(explicit.clone());
+    *reg.helper_env.lock().unwrap() = Some(BTreeMap::from([
+        (
+            "HOME".to_owned(),
+            f.home.path().to_string_lossy().into_owned(),
+        ),
+        (
+            "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),
+            sibling.to_string_lossy().into_owned(),
+        ),
+    ]));
+    let bound = vec![
+        "--daemon".to_owned(),
+        "--data-dir".to_owned(),
+        f.app.display().to_string(),
+    ];
+    let procs = FakeProcessTable::serving(&f.app);
+    // The takeover itself.
+    let first = f.run(4600, &procs, &reg, &FakeClock::instant());
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    for (_, args) in reg.writes.lock().unwrap().iter() {
+        assert_eq!(args, &bound, "the takeover rewrite dropped the binding");
+    }
+    // The Done-path repair of a registration that drifted back to the old form.
+    *reg.current_content.lock().unwrap() = Some(explicit);
+    *reg.registered_exe.lock().unwrap() = Some(f.exe.to_owned());
+    let repaired = f.run(4601, &procs, &reg, &FakeClock::instant());
+    assert_eq!(repaired.state, TakeoverState::Done, "{repaired:?}");
+    assert_eq!(
+        repaired.registration,
+        RegistrationStatus::Rewritten,
+        "{repaired:?}"
+    );
+    assert_eq!(
+        reg.last_write().unwrap().1,
+        bound,
+        "the repair dropped the binding"
+    );
+}
+
+/// Writes the helper unit under `home` and returns `linux_registered_args_at(home)`.
+fn r15b_unit_args(home: &Path, data_dir: &str) -> Result<Vec<String>, String> {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    use cashpilot_desktop_runtime::takeover::linux_registered_args_at;
+    let user = home.join(".config").join("systemd").join("user");
+    fs::create_dir_all(&user).unwrap();
+    fs::write(
+        user.join(LINUX_UNIT_NAME),
+        format!(
+            "[Unit]\nDescription=CashPilot\n\n[Service]\nType=simple\nExecStart=/opt/cashpilot/CashPilotClub --daemon --data-dir {data_dir}\n"
+        ),
+    )
+    .unwrap();
+    linux_registered_args_at(home)
+}
+
+/// r15b re-check I5: systemd also applies drop-ins from dash-truncated prefix
+/// directories and from every unit load path, and a unit file of the same name in a
+/// directory searched first replaces ours. Each of these fails the unit's arguments.
+#[test]
+fn r15b_linux_unit_args_refuse_every_dropin_and_shadowing_unit() {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    let override_conf =
+        "[Service]\nExecStart=\nExecStart=/opt/old/CashPilotClub --daemon --data-dir /srv/b\n";
+    let cases: Vec<(PathBuf, String)> = vec![
+        (
+            PathBuf::from(".config/systemd/user/cashpilot-.service.d"),
+            "override.conf".to_owned(),
+        ),
+        (
+            PathBuf::from(".config/systemd/user/service.d"),
+            "override.conf".to_owned(),
+        ),
+        (
+            PathBuf::from(format!(".local/share/systemd/user/{LINUX_UNIT_NAME}.d")),
+            "override.conf".to_owned(),
+        ),
+        (
+            PathBuf::from(".config/systemd/user.control"),
+            LINUX_UNIT_NAME.to_owned(),
+        ),
+    ];
+    for (dir, file) in cases {
+        let home = TempDir::new().unwrap();
+        assert_eq!(
+            r15b_unit_args(home.path(), "/srv/a").unwrap(),
+            ["--daemon", "--data-dir", "/srv/a"]
+        );
+        fs::create_dir_all(home.path().join(&dir)).unwrap();
+        fs::write(home.path().join(&dir).join(&file), override_conf).unwrap();
+        assert!(
+            r15b_unit_args(home.path(), "/srv/a").is_err(),
+            "{} was not seen",
+            dir.join(&file).display()
+        );
+    }
+}
+
+/// r15b re-check I4/I8: systemd expands `%` specifiers and `$VAR` in `ExecStart=`
+/// arguments, so `--data-dir /srv/%u` may well name this folder. An unresolved
+/// substitution is not a proven folder; only `%%` and `$$` decode to a literal.
+#[test]
+fn r15b_linux_unit_args_refuse_unresolved_substitutions() {
+    for dir in ["/srv/%u", "/srv/%h/x", "/srv/$USER", "/srv/${USER}"] {
+        let home = TempDir::new().unwrap();
+        assert!(
+            r15b_unit_args(home.path(), dir).is_err(),
+            "{dir} was read as a literal folder"
+        );
+    }
+    let home = TempDir::new().unwrap();
+    assert_eq!(
+        r15b_unit_args(home.path(), "/srv/100%%/$$x").unwrap(),
+        ["--daemon", "--data-dir", "/srv/100%/$x"]
+    );
+}
+
+/// r15b re-check I5, the variable folders: drop-ins under the folders the manager's XDG
+/// variables name (data, config dirs, runtime transient) count, a drop-in that only
+/// sets a timeout does not, and a search path this cannot model fails.
+#[test]
+fn r15b_dropin_scan_follows_the_xdg_search_path() {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    use cashpilot_desktop_runtime::takeover::systemd_dropin_for_env;
+    let home = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    let base = elsewhere.path();
+    let env = BTreeMap::from([
+        (
+            "XDG_DATA_HOME".to_owned(),
+            base.join("data").display().to_string(),
+        ),
+        (
+            "XDG_CONFIG_DIRS".to_owned(),
+            format!("relative/ignored:{}", base.join("cfg").display()),
+        ),
+        (
+            "XDG_RUNTIME_DIR".to_owned(),
+            base.join("run").display().to_string(),
+        ),
+    ]);
+    assert_eq!(systemd_dropin_for_env(home.path(), &env).unwrap(), None);
+    let unit_d = format!("{LINUX_UNIT_NAME}.d");
+    for dir in [
+        base.join("data/systemd/user").join(&unit_d),
+        base.join("cfg/systemd/user/service.d"),
+        base.join("run/systemd/transient/cashpilot-.service.d"),
+    ] {
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("10-timeout.conf"), "[Service]\nTimeoutStopSec=5\n").unwrap();
+        assert_eq!(
+            systemd_dropin_for_env(home.path(), &env).unwrap(),
+            None,
+            "an inert drop-in in {} counted",
+            dir.display()
+        );
+        fs::write(
+            dir.join("20-env.conf"),
+            "[Service]\nEnvironment=HOME=/elsewhere\n",
+        )
+        .unwrap();
+        assert_eq!(
+            systemd_dropin_for_env(home.path(), &env).unwrap(),
+            Some(dir.join("20-env.conf"))
+        );
+        fs::remove_file(dir.join("20-env.conf")).unwrap();
+    }
+    // A unit of the same name in the runtime control folder replaces ours.
+    let control = base.join("run/systemd/user.control");
+    fs::create_dir_all(&control).unwrap();
+    fs::write(control.join(LINUX_UNIT_NAME), "[Service]\n").unwrap();
+    assert_eq!(
+        systemd_dropin_for_env(home.path(), &env).unwrap(),
+        Some(control.join(LINUX_UNIT_NAME))
+    );
+    for (key, value) in [
+        ("SYSTEMD_UNIT_PATH", "/x:".to_owned()),
+        ("XDG_CONFIG_HOME", base.join("conf").display().to_string()),
+    ] {
+        let mut env = env.clone();
+        env.insert(key.to_owned(), value);
+        assert!(systemd_dropin_for_env(home.path(), &env).is_err(), "{key}");
+    }
+}
+
+/// r15b: Task Scheduler expands `%NAME%` in a task's arguments, so a `%` there is not
+/// read as a literal folder either.
+#[test]
+fn r15b_windows_task_args_refuse_a_percent() {
+    use cashpilot_desktop_runtime::takeover::parse_windows_task_args;
+    assert!(
+        parse_windows_task_args(
+            "<Arguments>--daemon --data-dir C:\\Users\\%USERNAME%\\CashPilot</Arguments>"
+        )
+        .is_err()
+    );
+}
