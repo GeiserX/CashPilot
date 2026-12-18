@@ -251,6 +251,8 @@ struct FakeRegistrar {
     helper_env: Mutex<Option<BTreeMap<String, String>>>,
     /// Whether `registered_args` reports the content's arguments (`false`: not modelled).
     models_args: std::sync::atomic::AtomicBool,
+    /// What `check_loaded_job_leaves_this_folder` reports (`None`: no such job).
+    loaded_job_err: Mutex<Option<String>>,
 }
 
 impl FakeRegistrar {
@@ -265,6 +267,7 @@ impl FakeRegistrar {
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
             models_args: std::sync::atomic::AtomicBool::new(false),
+            loaded_job_err: Mutex::new(None),
         }
     }
 
@@ -279,6 +282,7 @@ impl FakeRegistrar {
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
             models_args: std::sync::atomic::AtomicBool::new(false),
+            loaded_job_err: Mutex::new(None),
         }
     }
 
@@ -293,6 +297,7 @@ impl FakeRegistrar {
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
             models_args: std::sync::atomic::AtomicBool::new(false),
+            loaded_job_err: Mutex::new(None),
         }
     }
 
@@ -359,6 +364,13 @@ impl HelperRegistrar for FakeRegistrar {
     ) -> Result<bool, String> {
         self.unregistered_fences.fetch_add(1, Ordering::SeqCst);
         Ok(false)
+    }
+
+    fn check_loaded_job_leaves_this_folder(&self, _exec_path: &str) -> Result<(), String> {
+        match self.loaded_job_err.lock().unwrap().clone() {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
     }
 
     fn fence_launch_authority(
@@ -5425,6 +5437,7 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
         unregistered_fences: AtomicUsize::new(0),
         helper_env: Mutex::new(None),
         models_args: std::sync::atomic::AtomicBool::new(false),
+        loaded_job_err: Mutex::new(None),
         fences: AtomicUsize::new(0),
     };
     let kc = FakeKeychain::with_master_key(&key);
@@ -5533,6 +5546,7 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
             models_args: std::sync::atomic::AtomicBool::new(false),
+            loaded_job_err: Mutex::new(None),
         };
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -5745,6 +5759,7 @@ fn r10c_j1_symlinked_data_dir_to_default_folder_stops_bare_helper_and_rewrites_r
         unregistered_fences: AtomicUsize::new(0),
         helper_env: Mutex::new(None),
         models_args: std::sync::atomic::AtomicBool::new(false),
+        loaded_job_err: Mutex::new(None),
         fences: AtomicUsize::new(0),
     };
     let kc = FakeKeychain::with_master_key(&key);
@@ -5868,6 +5883,7 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
             fences: AtomicUsize::new(0),
             helper_env: Mutex::new(None),
             models_args: std::sync::atomic::AtomicBool::new(false),
+            loaded_job_err: Mutex::new(None),
         };
         let kc = FakeKeychain::with_master_key(&key);
         let clock = FakeClock::instant();
@@ -9768,4 +9784,88 @@ fn r19_shared_backup_artifact_is_admitted_and_restorable() {
             "{what} must be refused"
         );
     }
+}
+
+/// Review 6413216066, architecture 3: a sibling's plist on disk does not prove who owns
+/// the job launchd has loaded. When the loaded job may still serve this folder, the
+/// takeover refuses before Step 6, and touches neither the job nor the sibling's plist.
+#[test]
+fn r19_sibling_registration_still_checks_the_loaded_job() {
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let other = format!("3x:{exe} --daemon --data-dir /Users/me/other-folder");
+    for loaded_job_err in [Some("launchd still has the old helper job loaded"), None] {
+        let tmp = TempDir::new().unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(tmp.path(), true, Some(&key));
+        let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
+        let env = BTreeMap::new();
+        let procs = FakeProcessTable::default();
+        let reg = FakeRegistrar::with_2x(exe);
+        *reg.current_content.lock().unwrap() = Some(other.clone());
+        *reg.loaded_job_err.lock().unwrap() = loaded_job_err.map(str::to_owned);
+        let kc = FakeKeychain::with_master_key(&key);
+        let clock = FakeClock::instant();
+        let ctx = TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            tmp.path(),
+            None,
+            &env,
+            1000,
+            Some(1),
+            exe,
+            10000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        );
+        let out = takeover::run(&ctx).unwrap();
+        assert_eq!(reg.write_count(), 0);
+        assert_eq!(reg.fences.load(Ordering::SeqCst), 0);
+        assert_eq!(reg.unregistered_fences.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            reg.current_content.lock().unwrap().as_deref(),
+            Some(other.as_str())
+        );
+        match loaded_job_err {
+            Some(err) => {
+                assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+                assert_eq!(out.reason, "old_helper_alive");
+                assert!(out.detail.contains(err), "{out:?}");
+                assert_eq!(
+                    fs::read(tmp.path().join("config.json")).unwrap(),
+                    cfg_before,
+                    "nothing is migrated"
+                );
+            }
+            None => assert_eq!(out.state, TakeoverState::Done, "{out:?}"),
+        }
+    }
+}
+
+/// The classifier behind the check: no job, or a job of this executable, leaves the
+/// folder; a job of another executable needs proof that it serves another folder.
+#[test]
+fn r19_loaded_job_of_another_executable_needs_proof_of_another_folder() {
+    use cashpilot_desktop_runtime::helper::loaded_job_leaves_this_folder;
+    let own = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let print = |prog: &str| {
+        Ok((
+            true,
+            format!(
+                "gui/501/x = {{\n\tprogram = {prog}\n\targuments = {{\n\t\t{prog}\n\t\t--daemon\n\t}}\n}}\n"
+            ),
+            String::new(),
+        ))
+    };
+    let this_folder = |_: &str| Err("serves this folder".to_owned());
+    let another = |_: &str| Ok(());
+    let old = "/Applications/Old.app/x";
+    assert!(loaded_job_leaves_this_folder(print(old), own, &this_folder).is_err());
+    assert!(loaded_job_leaves_this_folder(print(old), own, &another).is_ok());
+    assert!(loaded_job_leaves_this_folder(print(own), own, &this_folder).is_ok());
+    let missing = Ok((false, String::new(), "Could not find service".to_owned()));
+    assert!(loaded_job_leaves_this_folder(missing, own, &this_folder).is_ok());
+    assert!(loaded_job_leaves_this_folder(Err("launchctl timed out".to_owned()), own, &another).is_err());
 }

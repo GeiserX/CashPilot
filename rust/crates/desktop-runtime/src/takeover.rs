@@ -16,7 +16,7 @@ use crate::helper::LINUX_UNIT_NAME;
 #[cfg(target_os = "macos")]
 use crate::helper::{
     DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, launchctl_print_helper,
-    loaded_job_fence_needs_bootout, loaded_launch_agent,
+    loaded_job_fence_needs_bootout, loaded_job_leaves_this_folder, loaded_launch_agent,
     try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
 };
 use crate::helper::{
@@ -316,6 +316,18 @@ pub trait HelperRegistrar: Send + Sync {
     /// is an error, and the replacement stays owed. Other systems start nothing without
     /// a registration; test doubles that do not model a loaded job keep the default.
     fn check_loaded_job_for_replacement(&self, _exec_path: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// When the registration on disk serves another folder, before Step 6: `Ok(())` when
+    /// no helper job is loaded, the loaded job runs `exec_path`, or the loaded job is
+    /// proven to serve another folder. launchd keeps a job it loaded from an older plist,
+    /// so the sibling's plist on disk does not prove who owns the loaded job. A job of
+    /// another executable that serves this folder, or whose folder cannot be proven, is an
+    /// error: the takeover refuses and touches neither the job nor the sibling's
+    /// registration. Other systems start nothing but what the registration names; test
+    /// doubles that do not model a loaded job keep the default.
+    fn check_loaded_job_leaves_this_folder(&self, _exec_path: &str) -> Result<(), String> {
         Ok(())
     }
 
@@ -2535,6 +2547,16 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     }
     let before_fence = registration_snapshot(ctx);
     let fenced = if serves_another_folder {
+        if let Err(err) = ctx.registrar.check_loaded_job_leaves_this_folder(ctx.own_exe) {
+            return refuse(
+                ctx,
+                "old_helper_alive",
+                format!(
+                    "the background helper registration serves another folder, but the helper job launchd has loaded may still serve this one: {err}"
+                ),
+                Vec::new(),
+            );
+        }
         RewriteResult::Unchanged
     } else if registration_on_disk {
         match ctx
@@ -4804,6 +4826,28 @@ impl OsHelperRegistrar {
     }
 }
 
+impl OsHelperRegistrar {
+    /// Accept the `launchctl print` output of the loaded helper job only when the job is
+    /// proven to serve another data folder.
+    #[cfg(target_os = "macos")]
+    fn verify_loaded_job_serves_another_folder(&self, print: &str) -> Result<(), String> {
+        let binding = parse_launchctl_print_job(print)?;
+        let domain = launchd_domain_folder_env(LAUNCHCTL_TIMEOUT)?;
+        let dir = loaded_job_folder(&binding, domain, account_home_dir())
+            .map_err(|e| format!("cannot tell which data folder the loaded helper job serves ({e}); it was left loaded"))?;
+        match folder_match_of(compare_folders(&dir, &self.app_dir, TargetOs::MacOs)) {
+            TargetFolderMatch::AnotherFolder => Ok(()),
+            TargetFolderMatch::ThisFolder => Err(format!(
+                "launchd still has the old helper job of {} loaded; it was left loaded. Quit CashPilot, log out and back in, then reopen CashPilot 4.0",
+                self.app_dir.display()
+            )),
+            TargetFolderMatch::Unknown(e) => Err(format!(
+                "cannot tell which data folder the loaded helper job serves ({e}); it was left loaded"
+            )),
+        }
+    }
+}
+
 /// The home folder of this account from the user database (`getpwuid_r`), which launchd
 /// and the systemd user manager give the jobs they start as `HOME`.
 #[cfg(unix)]
@@ -5185,6 +5229,22 @@ impl HelperRegistrar for OsHelperRegistrar {
                 Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
                 Err(e) => Err(format!("cannot read {}: {e}", path.display())),
             }
+        }
+    }
+
+    fn check_loaded_job_leaves_this_folder(&self, exec_path: &str) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            loaded_job_leaves_this_folder(
+                launchctl_print_helper(LAUNCHCTL_TIMEOUT),
+                exec_path,
+                &|print| self.verify_loaded_job_serves_another_folder(print),
+            )
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = exec_path;
+            Ok(())
         }
     }
 

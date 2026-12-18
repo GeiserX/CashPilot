@@ -604,6 +604,26 @@ pub fn loaded_job_fence_needs_bootout(
     }
 }
 
+/// When the registration on disk serves another folder: `Ok(())` when launchd has no
+/// helper job loaded, the loaded job starts `own_exe` (it waits for the takeover lock),
+/// or `verify_another_folder` proves that the loaded job serves another folder. launchd
+/// keeps a job it loaded from an older plist, so a sibling's plist on disk does not
+/// prove that the loaded job is the sibling's.
+pub fn loaded_job_leaves_this_folder(
+    print: Result<(bool, String, String), String>,
+    own_exe: &str,
+    verify_another_folder: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<(), String> {
+    let stdout = match &print {
+        Ok((_, out, _)) => out.clone(),
+        Err(_) => String::new(),
+    };
+    match classify_loaded_launch_agent(print, own_exe)? {
+        LoadedLaunchAgent::NotLoaded | LoadedLaunchAgent::Ours => Ok(()),
+        LoadedLaunchAgent::Foreign(_) => verify_another_folder(&stdout),
+    }
+}
+
 /// Unload a loaded helper job that starts another executable, so launchd cannot start
 /// the old program again while takeover migrates. Returns `true` when a job was
 /// unloaded. A job that stays loaded is an error. `verify` gets the `launchctl print`
