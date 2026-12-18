@@ -1,10 +1,10 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 07950ab5fb39
 ---
 # Tiendas de apps { #app-stores }
 
 Puedes instalar CashPilot desde la tienda de apps de varios sistemas para servidores domésticos.
-Los paquetes con un trabajador local instalan el panel (`drumsergio/cashpilot`) y el worker
+Los paquetes con un worker local instalan el panel (`drumsergio/cashpilot`) y el worker
 (`drumsergio/cashpilot-worker`), que arranca y detiene los contenedores
 de los servicios. Las plantillas de Unraid y los paquetes de CasaOS y Runtipi instalan además
 el proxy del socket de Docker de `docker-compose.yml`, así que su worker
@@ -59,7 +59,7 @@ Community Applications nunca cambia un contenedor ya instalado. Para moverlo:
 2. Etiqueta lo que creó el worker antiguo, para que el worker pueda seguir gestionándolo detrás
    del proxy. Esto se ejecuta una vez con el socket directo y termina:
 
-   Sustituye `X.Y.Z` por la versión que aparece en la plantilla actual del trabajador.
+   Sustituye `X.Y.Z` por la versión que aparece en la plantilla actual del worker.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
@@ -122,6 +122,18 @@ https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot y fija
 un digest de imagen exacto. Los propios bots de TrueNAS la mueven a las versiones nuevas, así que puede
 ir unas cuantas versiones por detrás del CashPilot más reciente.
 
+### Umbrel { #umbrel }
+
+Añade la tienda de apps comunitaria de GeiserX en umbrelOS: abre la App Store, haz clic en
+el menú **⋯**, selecciona **Community App Stores** y pega
+https://github.com/GeiserX/umbrel-app-store
+
+Después instala CashPilot desde esa tienda. Instala solo el panel,
+a través de la pasarela de aplicaciones de Umbrel. Al abrirlo por primera vez, usa la contraseña que
+muestra Umbrel como token de configuración de CashPilot. Después elige tu propia contraseña de
+propietario de CashPilot. Para ejecutar apps de ingresos, conecta desde la página Flota un worker
+en otro equipo Linux o en una máquina virtual.
+
 ## En espera de revisión { #waiting-for-review }
 
 ### CasaOS { #casaos }
@@ -142,12 +154,6 @@ Ese archivo fija una versión exacta. Antes de importarlo, pon las dos etiquetas
 de https://github.com/GeiserX/CashPilot/releases. La política del proxy
 del archivo sigue a `main`; si la página de estado del worker dice que su política está
 desactualizada, vuelve a importar el archivo.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-El paquete de CashPilot para Umbrel instala el panel a través de la pasarela de aplicaciones de Umbrel. Al abrirlo por primera vez, usa la contraseña que muestra Umbrel como token de configuración de CashPilot. Elige tu propia contraseña de propietario de CashPilot. Para ejecutar servicios, conecta desde la página Flota un trabajador en otro equipo Linux o en una máquina virtual.
 
 ## Preparado, aún no enviado { #prepared-not-yet-submitted }
 
