@@ -2726,12 +2726,15 @@ fn ensure_kept_live_symlinks_not_targeted_by_restore(
             }
         }
     }
-    let protected_live: BTreeSet<&str> = keep_live
+    let mut protected_live: BTreeSet<String> = keep_live
         .iter()
-        .copied()
-        .chain(kept_live.iter().map(String::as_str))
+        .map(|&s| s.to_owned())
+        .chain(kept_live.iter().cloned())
         .collect();
-    for keep_name in protected_live {
+    if keep_worker_records {
+        collect_live_docker_record_paths(canonical_root, &mut protected_live)?;
+    }
+    for keep_name in &protected_live {
         let segments: Vec<&str> = keep_name.split('/').collect();
         let mut ancestor = canonical_root.to_path_buf();
         let mut rel_parent = String::new();
@@ -2789,6 +2792,62 @@ fn ensure_kept_live_symlinks_not_targeted_by_restore(
                     return Err(PreUpgradeError::CorruptBackup(format!(
                         "kept live path '{keep_name}' is a symlink targeting restore cleanup path '{rel_rem}'; remove or retarget '{keep_name}' before running restore-backup"
                     )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn collect_live_docker_record_paths(
+    canonical_root: &Path,
+    out: &mut BTreeSet<String>,
+) -> Result<(), PreUpgradeError> {
+    for entry in fs::read_dir(canonical_root)? {
+        let entry = entry?;
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        if is_live_docker_record(&name) {
+            out.insert(name);
+            continue;
+        }
+        if !name.eq_ignore_ascii_case(WORKER_DOCKER_RECORD_DIR) {
+            continue;
+        }
+        let path = entry.path();
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(PreUpgradeError::Io(e)),
+        };
+        if is_symlink_or_reparse(&meta) {
+            out.insert(name);
+            continue;
+        }
+        if !meta.is_dir() {
+            continue;
+        }
+        let mut stack = vec![(path, name)];
+        while let Some((dir_path, rel_prefix)) = stack.pop() {
+            for child in fs::read_dir(&dir_path)? {
+                let child = child?;
+                let Ok(child_name) = child.file_name().into_string() else {
+                    continue;
+                };
+                let child_rel = [rel_prefix.as_str(), "/", child_name.as_str()].concat();
+                let child_path = child.path();
+                let child_meta = match fs::symlink_metadata(&child_path) {
+                    Ok(m) => m,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                    Err(e) => return Err(PreUpgradeError::Io(e)),
+                };
+                if is_symlink_or_reparse(&child_meta) {
+                    out.insert(child_rel);
+                } else if child_meta.is_dir() {
+                    stack.push((child_path, child_rel));
+                } else {
+                    out.insert(child_rel);
                 }
             }
         }
@@ -7109,5 +7168,65 @@ mod tests {
             matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains("custom.db-wal") && m.contains("sidecar")),
             "expected CorruptBackup naming custom.db-wal and sidecar, got {err:?}"
         );
+    }
+
+    /// Round 14 (Finding 1): existing live Docker records (fixed names like `.routed`,
+    /// `.proxied_*`, and `.fence_gated_identity/*`) must be protected by preflight even when
+    /// absent from the worker snapshot manifest, while omitted identity cleanup still runs when
+    /// no conflict exists.
+    #[cfg(unix)]
+    #[test]
+    fn r14_live_docker_records_absent_from_snapshot_are_protected() {
+        let cases = [
+            ".routed",
+            ".proxied_moves",
+            ".fence_gated_identity/node-a",
+        ];
+        for record in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join("worker");
+            fs::create_dir_all(&root).unwrap();
+
+            // Create an empty worker snapshot (contains neither the Docker record nor `.worker_key`).
+            let worker_spec = BackupSpec::worker(&root, PRE_4_0_BACKUP_NAME);
+            {
+                let lock = MigrateLock::try_acquire(&root).unwrap();
+                create_pre_upgrade_backup(&worker_spec, &lock).unwrap();
+            }
+
+            fs::write(root.join(".worker_key"), b"live-worker-key").unwrap();
+            let record_path = root.join(record);
+            if let Some(parent) = record_path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            let target = if record.contains('/') {
+                "../.worker_key"
+            } else {
+                ".worker_key"
+            };
+            std::os::unix::fs::symlink(target, &record_path).unwrap();
+
+            let err = restore_worker_backup(&root, PRE_4_0_BACKUP_NAME).expect_err(&format!(
+                "live Docker record '{record}' absent from snapshot targeting omitted .worker_key must be refused"
+            ));
+            assert!(
+                matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(record) && m.contains(".worker_key")),
+                "expected CorruptBackup naming {record} and .worker_key, got {err:?}"
+            );
+            assert_eq!(
+                fs::read(root.join(".worker_key")).unwrap(),
+                b"live-worker-key"
+            );
+            assert_no_restore_marker_or_staging(&root);
+
+            // Control: when the live Docker record is a plain file, restore keeps it and still
+            // removes the omitted `.worker_key`.
+            fs::remove_file(&record_path).unwrap();
+            fs::write(&record_path, b"live-record-data").unwrap();
+            restore_worker_backup(&root, PRE_4_0_BACKUP_NAME)
+                .expect("non-conflicting live Docker record must allow restore and identity cleanup");
+            assert_eq!(fs::read(&record_path).unwrap(), b"live-record-data");
+            assert!(!root.join(".worker_key").exists());
+        }
     }
 }
