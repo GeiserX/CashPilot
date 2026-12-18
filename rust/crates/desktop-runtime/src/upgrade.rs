@@ -1073,11 +1073,11 @@ pub(crate) fn check_db_compatible_no_copy(
     };
     let before = (file_stamp(db_path)?, file_stamp(&journal_path)?);
     let staged_db = stage_dir.join(DATABASE_NAME);
-    fs::copy(db_path, &staged_db)
+    copy_regular_nonblocking(db_path, &staged_db)
         .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
-    fs::copy(
+    copy_regular_nonblocking(
         &journal_path,
-        stage_dir.join(format!("{DATABASE_NAME}-journal")),
+        &stage_dir.join(format!("{DATABASE_NAME}-journal")),
     )
     .map_err(|e| format!("failed to stage journal for read-only check: {e}"))?;
     let after = (file_stamp(db_path)?, file_stamp(&journal_path)?);
@@ -1089,6 +1089,32 @@ pub(crate) fn check_db_compatible_no_copy(
     let res = validate_conn(&conn);
     guard.conn = Some(conn);
     res
+}
+
+/// Copy `src` to a new file `dst`, like `fs::copy`, but open `src` without waiting for
+/// a writer (`O_NONBLOCK` on Unix) and check on that same handle that it is a regular
+/// file, so a FIFO at a database or sidecar path fails at once instead of blocking.
+fn copy_regular_nonblocking(src: &Path, dst: &Path) -> Result<(), String> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut from = opts
+        .open(src)
+        .map_err(|e| format!("cannot open {}: {e}", src.display()))?;
+    let meta = from
+        .metadata()
+        .map_err(|e| format!("cannot stat {}: {e}", src.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file", src.display()));
+    }
+    let mut to =
+        fs::File::create(dst).map_err(|e| format!("cannot create {}: {e}", dst.display()))?;
+    std::io::copy(&mut from, &mut to).map_err(|e| format!("cannot copy {}: {e}", src.display()))?;
+    Ok(())
 }
 
 /// Whether `journal_path` is a non-empty (hot) rollback journal. A missing file or a
@@ -1160,12 +1186,12 @@ fn copy_quiescent_snapshot(
         return Err("a write transaction is in progress (hot journal)".to_owned());
     }
     let before = (file_stamp(db_path)?, wal_stamp(wal_present)?);
-    fs::copy(db_path, stage_dir.join(DATABASE_NAME))
+    copy_regular_nonblocking(db_path, &stage_dir.join(DATABASE_NAME))
         .map_err(|e| format!("failed to stage database for read-only check: {e}"))?;
     #[cfg(test)]
     tests::run_between_copies_hook();
     if wal_present {
-        fs::copy(wal_path, stage_dir.join(format!("{DATABASE_NAME}-wal")))
+        copy_regular_nonblocking(wal_path, &stage_dir.join(format!("{DATABASE_NAME}-wal")))
             .map_err(|e| format!("failed to stage WAL for read-only check: {e}"))?;
     }
     if wal_path.exists() != wal_present || shm_path.exists() || is_hot_journal(journal_path)? {
@@ -1734,6 +1760,54 @@ mod tests {
                 .recv_timeout(Duration::from_secs(10))
                 .expect("the check blocked on a FIFO at the database path");
             assert_eq!(res, Ok(false));
+        }
+    }
+
+    /// CodeRabbit #1434 upgrade.rs:1163: a FIFO at the database or WAL path fails the
+    /// snapshot copy at once instead of blocking the open until a writer appears.
+    #[cfg(unix)]
+    #[test]
+    fn r15_snapshot_copy_does_not_block_on_a_fifo() {
+        let mkfifo = |path: &Path| {
+            let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+            // SAFETY: `c` is a valid NUL-terminated path.
+            #[allow(unsafe_code)]
+            let rc = unsafe { libc::mkfifo(c.as_ptr(), 0o600) };
+            assert_eq!(rc, 0, "mkfifo failed");
+        };
+        for fifo_at_wal in [true, false] {
+            let src = TempDir::new().unwrap();
+            let writer = wal_db_with_rows(src.path(), 2);
+            let live = TempDir::new().unwrap();
+            let db_path = live.path().join(DATABASE_NAME);
+            let wal = live.path().join(format!("{DATABASE_NAME}-wal"));
+            let shm = live.path().join(format!("{DATABASE_NAME}-shm"));
+            let journal = live.path().join(format!("{DATABASE_NAME}-journal"));
+            if fifo_at_wal {
+                fs::copy(src.path().join("data").join(DATABASE_NAME), &db_path).unwrap();
+                mkfifo(&wal);
+            } else {
+                mkfifo(&db_path);
+            }
+            drop(writer);
+            let stage = TempDir::new().unwrap();
+            let stage_path = stage.path().to_path_buf();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(copy_quiescent_snapshot(
+                    &db_path,
+                    &wal,
+                    fifo_at_wal,
+                    &shm,
+                    &journal,
+                    &stage_path,
+                ));
+            });
+            let res = rx
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap_or_else(|_| panic!("the copy blocked on a FIFO (at WAL: {fifo_at_wal})"));
+            let err = res.expect_err("a FIFO is not a database file");
+            assert!(err.contains("not a regular file"), "{err}");
         }
     }
 }

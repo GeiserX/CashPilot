@@ -32,6 +32,176 @@ fn logical_lines(text: &str) -> Vec<String> {
     out
 }
 
+/// The workflow text with every YAML scalar value written as the string it stands for,
+/// so the shell words are read from what the runner executes (r15b re-check I1): a
+/// single-quoted value (`''` is one quote), a double-quoted one (backslash escapes),
+/// either folded over several lines, and a folded (`>`) or literal (`|`) block. A
+/// plain value and every other line are kept as written.
+fn decode_yaml_scalars(text: &str) -> String {
+    decode_yaml(text).0
+}
+
+/// [`decode_yaml_scalars`], plus the reasons the gate cannot read the workflow: a
+/// double-quoted `run:` value, or a double-quoted key or value inside a `with:` block,
+/// that uses a backslash escape. YAML decodes `\x24`, `\u0064` and the rest; this
+/// decoder does not, so such a value is refused instead of read (r15c re-check F9).
+fn decode_yaml(text: &str) -> (String, Vec<String>) {
+    let mut refusals = Vec::new();
+    let mut with_indent: Option<usize> = None;
+    let lines: Vec<&str> = text.lines().map(|l| l.trim_end_matches('\r')).collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        i += 1;
+        let body = line.trim_start();
+        let body = body.strip_prefix("- ").map_or(body, str::trim_start);
+        let key_indent = line.len() - body.len();
+        if !body.is_empty() && with_indent.is_some_and(|w| key_indent <= w) {
+            with_indent = None;
+        }
+        let Some(colon) = body
+            .find(": ")
+            .or_else(|| body.ends_with(':').then(|| body.len() - 1))
+        else {
+            out.push(line.to_owned());
+            continue;
+        };
+        let raw_key = body[..colon].trim();
+        let key = yaml_scalar(raw_key);
+        let value = body[colon + 1..].trim_start();
+        if with_indent.is_some() && raw_key.starts_with('"') && raw_key.contains('\\') {
+            refusals.push(format!(
+                "the with: key {raw_key} uses a backslash escape, which the release gate does not decode"
+            ));
+        }
+        if key == "with" && value.is_empty() {
+            with_indent = Some(key_indent);
+        }
+        let checked = key == "run" || with_indent.is_some();
+        match value.chars().next() {
+            Some(q @ ('\'' | '"')) => {
+                // The quoted scalar runs to its closing quote, possibly over more lines,
+                // whose breaks fold to one space (an empty line to a line break).
+                let mut raw = value[1..].to_owned();
+                let mut decoded = String::new();
+                loop {
+                    let mut chars = raw.chars().peekable();
+                    let mut closed = false;
+                    while let Some(c) = chars.next() {
+                        match (q, c) {
+                            ('\'', '\'') if chars.peek() == Some(&'\'') => {
+                                chars.next();
+                                decoded.push('\'');
+                            }
+                            ('"', '\\') => {
+                                if checked {
+                                    refusals.push(format!(
+                                        "the double-quoted {key}: value uses a backslash escape, which the release gate does not decode"
+                                    ));
+                                }
+                                match chars.next() {
+                                    Some('n') => decoded.push('\n'),
+                                    Some('t') => decoded.push('\t'),
+                                    Some(other) => decoded.push(other),
+                                    None => {}
+                                }
+                            }
+                            (_, c) if c == q => {
+                                closed = true;
+                                break;
+                            }
+                            (_, c) => decoded.push(c),
+                        }
+                    }
+                    if closed || i >= lines.len() {
+                        break;
+                    }
+                    let next = lines[i].trim();
+                    i += 1;
+                    decoded.push(if next.is_empty() { '\n' } else { ' ' });
+                    raw = next.to_owned();
+                }
+                out.extend(decoded.lines().map(str::to_owned));
+            }
+            Some(style @ ('|' | '>')) => {
+                let own = indent(line);
+                let mut block = Vec::new();
+                while i < lines.len() && (lines[i].trim().is_empty() || indent(lines[i]) > own) {
+                    block.push(lines[i].trim());
+                    i += 1;
+                }
+                if style == '|' {
+                    out.extend(block.iter().map(|l| (*l).to_owned()));
+                } else {
+                    let mut folded = String::new();
+                    for l in block {
+                        if l.is_empty() {
+                            folded.push('\n');
+                        } else {
+                            if !folded.is_empty() && !folded.ends_with('\n') {
+                                folded.push(' ');
+                            }
+                            folded.push_str(l);
+                        }
+                    }
+                    out.extend(folded.lines().map(str::to_owned));
+                }
+            }
+            _ => out.push(line.to_owned()),
+        }
+    }
+    (out.join("\n"), refusals)
+}
+
+/// `text` without its `${{ ... }}` expressions.
+fn without_expressions(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("${{") {
+        out.push_str(&rest[..at]);
+        rest = rest[at..]
+            .find("}}")
+            .map_or("", |end| &rest[at + end + 2..]);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The decoded workflow with shell line continuations joined and every run of
+/// whitespace, line breaks included, made one space: a folded or literal `run:` reads
+/// as the words it joins.
+fn joined_words(text: &str) -> String {
+    logical_lines(&decode_yaml_scalars(text))
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Why the release gate cannot read a workflow, so that a publishing workflow with it
+/// fails closed (r15c re-check F9, F10):
+/// - a double-quoted `run:` or `with:` scalar with a backslash escape;
+/// - a `download-artifact` step written with a YAML flow mapping (`{ ... }`);
+/// - `gh run download` once a folded or multi-line command is joined with spaces.
+fn yaml_refusals(text: &str) -> Vec<String> {
+    let mut refusals = decode_yaml(text).1;
+    if download_steps(text)
+        .iter()
+        .any(|step| without_expressions(&step.join("\n")).contains('{'))
+    {
+        refusals.push(
+            "a download-artifact step uses a YAML flow mapping, which the release gate does not read"
+                .to_owned(),
+        );
+    }
+    if joined_words(text).contains("gh run download") {
+        refusals.push("a run: command joins to gh run download".to_owned());
+    }
+    refusals
+}
+
 /// Split one logical shell line into command segments separated by unquoted `&&`, `||`,
 /// `;`, or `|`, resolving single and double quotes (including inline quotes like
 /// `--package="cashpilot-desktop"` or `-p "cashpilot-desktop"`).
@@ -204,7 +374,7 @@ fn cargo_subcommand(tokens: &[String]) -> Option<(&str, usize)> {
 /// `--exclude cashpilot-desktop` is passed. `cargo install` targeting `apps/desktop` or
 /// `cashpilot-desktop` also counts.
 fn builds_desktop(text: &str) -> bool {
-    for line in logical_lines(text) {
+    for line in logical_lines(&decode_yaml_scalars(text)) {
         for tokens in shell_commands(&line) {
             let names_pkg = line_has_flag_value(&tokens, &["-p", "--package"], "cashpilot-desktop");
             let names_bin = line_has_flag_value(&tokens, &["--bin"], "cashpilot-desktop");
@@ -214,6 +384,17 @@ fn builds_desktop(text: &str) -> bool {
             if let Some((sub, sub_idx)) = cargo_subcommand(&tokens) {
                 let tail = &tokens[sub_idx + 1..];
                 if matches!(sub, "build" | "b" | "zigbuild") {
+                    // A package chosen through a variable (`-p "$PACKAGE"`,
+                    // `--package ${{ matrix.pkg }}`) may be Desktop: it is never proof that
+                    // the build leaves Desktop out.
+                    let unresolved = (0..tail.len()).any(|i| {
+                        ["-p", "--package", "--bin"].iter().any(|flag| {
+                            flag_value_at(tail, i, flag).is_some_and(|v| v.contains('$'))
+                        })
+                    });
+                    if unresolved {
+                        return true;
+                    }
                     let all = tail.iter().any(|w| w == "--workspace" || w == "--all");
                     let has_pkg_or_bin = line_has_any_flag(tail, &["-p", "--package", "--bin"]);
                     let excludes = line_has_flag_value(tail, &["--exclude"], "cashpilot-desktop");
@@ -270,6 +451,9 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
         "cargo b --workspace --release",
         "cargo +1.100.1 b --release",
         "cargo build --release --manifest-path rust/Cargo.toml",
+        "cargo build --release --features gui -p \"$PACKAGE\"",
+        "cargo build --release --package=${{ matrix.package }}",
+        "cargo build --release --bin $BIN",
     ] {
         assert!(builds_desktop(built), "{built:?}");
     }
@@ -294,15 +478,82 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
     }
 }
 
+/// The items of the block or flow list at the key path `path` of a YAML document, read
+/// by indentation (comments and blank lines skipped). `None` when the path is absent.
+fn yaml_list_at(text: &str, path: &[&str]) -> Option<Vec<String>> {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut stack: Vec<(usize, String)> = Vec::new();
+    for (n, line) in lines.iter().enumerate() {
+        let body = line.trim();
+        if body.starts_with("- ") {
+            continue;
+        }
+        let Some((key, value)) = body.split_once(':') else {
+            continue;
+        };
+        let level = indent(line);
+        while stack.last().is_some_and(|(i, _)| *i >= level) {
+            stack.pop();
+        }
+        stack.push((level, yaml_scalar(key)));
+        if stack.len() != path.len() || !stack.iter().zip(path).all(|((_, k), p)| k == p) {
+            continue;
+        }
+        let value = yaml_scalar(value);
+        if let Some(flow) = value.strip_prefix('[') {
+            let inner = flow.strip_suffix(']')?;
+            return Some(inner.split(',').map(yaml_scalar).collect());
+        }
+        return Some(
+            lines[n + 1..]
+                .iter()
+                .take_while(|l| indent(l) > level)
+                .filter_map(|l| l.trim().strip_prefix("- ").map(yaml_scalar))
+                .collect(),
+        );
+    }
+    None
+}
+
+/// Whether a workflow starts for pull requests that change only workflow files: the
+/// glob must sit in `on.pull_request.paths`, not in `push.paths` or a comment.
+fn watches_workflows_on_pull_request(text: &str) -> bool {
+    yaml_list_at(text, &["on", "pull_request", "paths"])
+        .is_some_and(|paths| paths.iter().any(|p| p == ".github/workflows/**"))
+}
+
 #[test]
 fn rust_ci_workflow_runs_release_gate_when_any_workflow_changes() {
     let rust_yml =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows/rust.yml");
     let text = std::fs::read_to_string(&rust_yml).expect("read .github/workflows/rust.yml");
     assert!(
-        text.contains("\".github/workflows/**\"") || text.contains("'.github/workflows/**'"),
-        "rust.yml pull_request.paths must watch .github/workflows/** so a PR adding a publishing workflow runs release_gate"
+        watches_workflows_on_pull_request(&text),
+        "rust.yml on.pull_request.paths must watch .github/workflows/** so a PR adding a publishing workflow runs release_gate"
     );
+}
+
+/// CodeRabbit #1434 release_gate.rs:303: only `on.pull_request.paths` counts.
+#[test]
+fn r15_workflow_glob_must_sit_under_pull_request_paths() {
+    let on = |body: &str| format!("name: Rust\n\non:\n{body}\njobs:\n  a:\n    runs-on: x\n");
+    assert!(watches_workflows_on_pull_request(&on(
+        "  pull_request:\n    paths:\n      - \"rust/**\"\n      - \".github/workflows/**\" # gate\n  push:\n    branches: [main]"
+    )));
+    assert!(watches_workflows_on_pull_request(&on(
+        "  pull_request:\n    paths: ['rust/**', '.github/workflows/**']"
+    )));
+    for wrong in [
+        "  pull_request:\n    paths:\n      - \"rust/**\"\n  push:\n    paths:\n      - \".github/workflows/**\"",
+        "  pull_request:\n    paths:\n      - \"rust/**\"\n      # - \".github/workflows/**\"",
+        "  pull_request:\n    branches:\n      - \".github/workflows/**\"",
+    ] {
+        assert!(!watches_workflows_on_pull_request(&on(wrong)), "{wrong}");
+    }
 }
 
 /// Whether a workflow publishes a release.
@@ -313,25 +564,93 @@ fn publishes(text: &str) -> bool {
         || text.contains("gh release")
 }
 
+/// The value of a one-line YAML scalar: a double- or single-quoted string up to its
+/// closing quote, or a plain value up to an inline ` #` comment.
+fn yaml_scalar(raw: &str) -> String {
+    let raw = raw.trim();
+    if let Some(rest) = raw.strip_prefix('"') {
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => out.extend(chars.next()),
+                c => out.push(c),
+            }
+        }
+        return out;
+    }
+    if let Some(rest) = raw.strip_prefix('\'') {
+        return rest.split('\'').next().unwrap_or_default().to_owned();
+    }
+    let plain = match raw.find(" #") {
+        Some(at) => &raw[..at],
+        None => raw,
+    };
+    plain.trim().to_owned()
+}
+
 /// The local reusable workflows a workflow calls (`uses: ./.github/workflows/<file>`).
 fn local_workflow_calls(text: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
             let l = l.trim().trim_start_matches("- ").trim();
-            let rest = l.strip_prefix("uses:")?.trim().trim_matches(['"', '\'']);
-            let file = rest.strip_prefix("./.github/workflows/")?;
-            Some(file.split(['@', ' ', '#']).next()?.to_owned())
+            let value = yaml_scalar(l.strip_prefix("uses:")?);
+            let file = value.strip_prefix("./.github/workflows/")?;
+            Some(file.split('@').next()?.trim().to_owned())
         })
         .collect()
 }
 
-/// Whether a workflow takes artifacts or a trigger from another workflow's run.
+/// Whether a workflow takes artifacts or a trigger from another workflow's run: a
+/// `workflow_run` trigger, any mention of `run-id` (the download input, so every YAML
+/// quoting of the key counts), a `run_id` key, `gh run download`, a third-party
+/// download action, or a `download-artifact` step that passes a token or another
+/// repository (r15b re-check I3). `github.run_id`, this run's own id, is not a key.
 fn imports_other_runs(text: &str) -> bool {
     text.contains("workflow_run")
-        || text.contains("run-id:")
-        || text.contains("run_id:")
-        || text.contains("gh run download")
+        || text.contains("run-id")
+        || text.lines().any(|l| {
+            let l = l.trim();
+            let l = l.strip_prefix("- ").map_or(l, str::trim_start);
+            l.split_once(':')
+                .is_some_and(|(key, _)| yaml_scalar(key) == "run_id")
+        })
+        || joined_words(text).contains("gh run download")
         || text.contains("action-download-artifact")
+        || download_steps_reach_other_runs(text)
+}
+
+/// The lines of every list item (a step, at any depth) that mentions
+/// `download-artifact`, however its key and action reference are quoted.
+fn download_steps(text: &str) -> Vec<Vec<&str>> {
+    let lines: Vec<&str> = text.lines().collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut steps = Vec::new();
+    for i in 0..lines.len() {
+        if !lines[i].trim_start().starts_with("- ") {
+            continue;
+        }
+        let own = indent(lines[i]);
+        let mut end = i + 1;
+        while end < lines.len() && (lines[end].trim().is_empty() || indent(lines[end]) > own) {
+            end += 1;
+        }
+        let step = &lines[i..end];
+        if step.iter().any(|l| l.contains("download-artifact")) {
+            steps.push(step.to_vec());
+        }
+    }
+    steps
+}
+
+/// Whether a step that uses `download-artifact` sets `github-token` or `repository`,
+/// however the key and the action reference are quoted.
+fn download_steps_reach_other_runs(text: &str) -> bool {
+    download_steps(text).iter().any(|step| {
+        step.iter()
+            .any(|l| l.contains("github-token") || l.contains("repository"))
+    })
 }
 
 /// Every workflow file (by name) that publishes the Desktop app, however the build and
@@ -345,15 +664,9 @@ fn workflows_publishing_desktop(files: &[(String, String)]) -> Vec<String> {
             .find(|(n, _)| n == name)
             .map(|(_, t)| t.as_str())
     };
-    let desktop_exporters: Vec<&str> = files
-        .iter()
-        .filter(|(_, t)| builds_desktop(t) && t.contains("upload-artifact"))
-        .map(|(n, _)| n.as_str())
-        .collect();
-    let mut bad = Vec::new();
-    for (name, _) in files {
-        // The workflow and every local workflow it calls, transitively.
-        let mut seen = vec![name.clone()];
+    // The workflow and every local workflow it calls, transitively.
+    let closure = |name: &str| {
+        let mut seen = vec![name.to_owned()];
         let mut i = 0;
         while i < seen.len() {
             let calls = text_of(&seen[i])
@@ -366,11 +679,31 @@ fn workflows_publishing_desktop(files: &[(String, String)]) -> Vec<String> {
             }
             i += 1;
         }
+        seen
+    };
+    // A run exports Desktop when the workflow, or a reusable workflow it calls, builds
+    // Desktop and one of them uploads artifacts, so a delegated build still counts.
+    let desktop_exporters: Vec<&str> = files
+        .iter()
+        .filter(|(n, _)| {
+            let texts: Vec<&str> = closure(n).iter().filter_map(|c| text_of(c)).collect();
+            texts
+                .iter()
+                .any(|t| builds_desktop(t) || !yaml_refusals(t).is_empty())
+                && texts.iter().any(|t| t.contains("upload-artifact"))
+        })
+        .map(|(n, _)| n.as_str())
+        .collect();
+    let mut bad = Vec::new();
+    for (name, _) in files {
+        let seen = closure(name);
         let texts: Vec<&str> = seen.iter().filter_map(|n| text_of(n)).collect();
         if !texts.iter().any(|t| publishes(t)) {
             continue;
         }
-        let builds = texts.iter().any(|t| builds_desktop(t));
+        let builds = texts
+            .iter()
+            .any(|t| builds_desktop(t) || !yaml_refusals(t).is_empty());
         let imports = texts.iter().any(|t| imports_other_runs(t))
             && desktop_exporters
                 .iter()
@@ -396,9 +729,18 @@ fn no_release_workflow_ships_the_desktop_daemon_before_its_workload() {
     }
     assert!(!files.is_empty(), "no workflow was read");
     let bad = workflows_publishing_desktop(&files);
+    let reasons: Vec<String> = files
+        .iter()
+        .filter(|(n, _)| bad.contains(n))
+        .flat_map(|(n, t)| {
+            yaml_refusals(t)
+                .into_iter()
+                .map(move |r| format!("{n}: {r}"))
+        })
+        .collect();
     assert!(
         bad.is_empty(),
-        "{bad:?} publish the desktop app, whose daemon has no background workload yet"
+        "{bad:?} publish the desktop app, whose daemon has no background workload yet, or the gate cannot read them: {reasons:?}"
     );
 }
 
@@ -444,6 +786,37 @@ fn desktop_publish_check_follows_builds_split_across_workflows() {
             "{import:?}"
         );
     }
+    // CodeRabbit #1434 release_gate.rs:220: a job-level variable selects the package.
+    let by_var = format!(
+        "{publish}  r:\n    env:\n      PACKAGE: cashpilot-desktop\n    steps:\n      - run: cargo build --release --features gui -p \"$PACKAGE\"\n"
+    );
+    assert_eq!(
+        workflows_publishing_desktop(&[f("rel.yml", &by_var)]),
+        vec!["rel.yml".to_owned()]
+    );
+    // CodeRabbit #1434 release_gate.rs:323: a quoted reference with an inline comment.
+    let caller =
+        format!("{publish}  build:\n    uses: \"./.github/workflows/desk.yml\" # native build\n");
+    assert_eq!(
+        workflows_publishing_desktop(&[f("rel.yml", &caller), f("desk.yml", build)]),
+        vec!["rel.yml".to_owned()]
+    );
+    // CodeRabbit #1434 release_gate.rs:377: a run whose Desktop build is delegated to a
+    // reusable workflow and whose upload is its own still exports Desktop.
+    let delegated_build =
+        "jobs:\n  b:\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n";
+    let exporter = "jobs:\n  b:\n    uses: ./.github/workflows/desk.yml\n  u:\n    steps:\n      - uses: actions/upload-artifact@v7\n";
+    assert_eq!(
+        workflows_publishing_desktop(&[
+            f(
+                "rel.yml",
+                &format!("{publish}      - run: gh run download 1\n")
+            ),
+            f("exp.yml", exporter),
+            f("desk.yml", delegated_build)
+        ]),
+        vec!["rel.yml".to_owned()]
+    );
     // Publishing without Desktop, and building Desktop without publishing, both pass.
     let server =
         "jobs:\n  s:\n    steps:\n      - run: cargo build --release -p cashpilot-server\n";
@@ -454,4 +827,118 @@ fn desktop_publish_check_follows_builds_split_across_workflows() {
         ])
         .is_empty()
     );
+}
+
+/// r15b re-check I1: a `run:` value written as a YAML quoted or folded scalar is
+/// decoded before the shell words are read, so the variable package is still seen.
+#[test]
+fn r15b_yaml_quoted_run_values_are_decoded_before_the_shell_reads_them() {
+    for run in [
+        "      - run: 'cargo build --release --features gui -p \"$PACKAGE\"'\n",
+        "      - run: \"cargo build --release --features gui -p \\\"$PACKAGE\\\"\"\n",
+        "      - run: 'cargo build --release -p ''cashpilot-desktop'''\n",
+        "      - run: >-\n          cargo build --release\n          -p cashpilot-desktop\n",
+        "      - run: \"cargo build --release\n          -p cashpilot-desktop\"\n",
+    ] {
+        let text = format!("jobs:\n  b:\n    steps:\n{run}");
+        assert!(builds_desktop(&text), "{run}");
+    }
+    assert!(!builds_desktop(
+        "jobs:\n  b:\n    steps:\n      - run: 'cargo build --release -p cashpilot-server'\n"
+    ));
+}
+
+/// r15b re-check I3: a download-artifact step that names a run, a token or another
+/// repository takes artifacts from another run, whatever the key's YAML quoting. With
+/// a Desktop exporter present, the publishing workflow fails.
+#[test]
+fn r15b_cross_run_downloads_are_seen_under_any_key_spelling() {
+    let f = |n: &str, t: &str| (n.to_owned(), t.to_owned());
+    let build = "jobs:\n  b:\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n      - uses: actions/upload-artifact@v7\n";
+    let publish = "on:\n  push:\n    tags: ['v*']\njobs:\n  p:\n    steps:\n      - uses: softprops/action-gh-release@v2\n";
+    for with in [
+        "'run-id': 123",
+        "\"run-id\": 123",
+        "run-id : 123",
+        "'github-token': ${{ secrets.T }}",
+        "repository: other/repo",
+        "'run_id': 123",
+    ] {
+        let rel = format!(
+            "{publish}      - uses: 'actions/download-artifact@v8'\n        with:\n          {with}\n"
+        );
+        assert_eq!(
+            workflows_publishing_desktop(&[f("rel.yml", &rel), f("desk.yml", build)]),
+            vec!["rel.yml".to_owned()],
+            "{with}"
+        );
+    }
+    // This run's own id is not another run.
+    let own = format!("{publish}      - run: echo ${{{{ github.run_id }}}}\n");
+    assert!(workflows_publishing_desktop(&[f("rel.yml", &own), f("desk.yml", build)]).is_empty());
+    // A same-run download names no run.
+    let same = format!(
+        "{publish}      - uses: actions/download-artifact@v8\n        with:\n          name: web\n"
+    );
+    assert!(workflows_publishing_desktop(&[f("rel.yml", &same), f("desk.yml", build)]).is_empty());
+}
+
+/// r15c re-check F9 (I1): a double-quoted `run:` or `with:` value with a backslash
+/// escape is not decoded by the gate (`\x24PACKAGE` is `$PACKAGE` to the runner), so a
+/// publishing workflow that has one fails, with the reason named.
+#[test]
+fn r15c_escaped_double_quoted_values_fail_the_gate() {
+    let f = |n: &str, t: &str| (n.to_owned(), t.to_owned());
+    let publish = "on:\n  push:\n    tags: ['v*']\njobs:\n  p:\n    steps:\n      - uses: softprops/action-gh-release@v2\n";
+    for step in [
+        "      - run: \"cargo build --release --features gui -p \\x24PACKAGE\"\n",
+        "      - run: \"cargo build --release -p cashpilot-\\u0064esktop\"\n",
+        "      - uses: actions/download-artifact@v8\n        with:\n          \"run\\x2did\": 123\n",
+    ] {
+        let rel = format!("{publish}{step}");
+        assert_eq!(
+            workflows_publishing_desktop(&[f("rel.yml", &rel)]),
+            vec!["rel.yml".to_owned()],
+            "{step}"
+        );
+        assert!(
+            yaml_refusals(&rel)
+                .iter()
+                .any(|r| r.contains("backslash escape")),
+            "{step}"
+        );
+    }
+    // A plain or single-quoted value with a backslash is read as written.
+    let plain =
+        format!("{publish}      - run: echo a\\b && cargo build --release -p cashpilot-server\n");
+    assert!(workflows_publishing_desktop(&[f("rel.yml", &plain)]).is_empty());
+}
+
+/// r15c re-check F10 (I3): with a Desktop exporter present, a publishing workflow
+/// fails when a folded or literal `run:` joins to `gh run download`, or when a
+/// download step is written as a YAML flow mapping, which the gate does not read.
+#[test]
+fn r15c_folded_runs_and_flow_mappings_count_as_cross_run_downloads() {
+    let f = |n: &str, t: &str| (n.to_owned(), t.to_owned());
+    let build = "jobs:\n  b:\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n      - uses: actions/upload-artifact@v7\n";
+    let publish = "on:\n  push:\n    tags: ['v*']\njobs:\n  p:\n    steps:\n      - uses: softprops/action-gh-release@v2\n";
+    for step in [
+        "      - run: >\n          gh run\n          download 123\n",
+        "      - run: |\n          gh run \\\n          download 123\n",
+        "      - run: \"gh run\n          download 123\"\n",
+        "      - uses: actions/download-artifact@v8\n        with: { run_id: 123 }\n",
+        "      - { uses: actions/download-artifact@v8, with: { name: web } }\n",
+    ] {
+        let rel = format!("{publish}{step}");
+        assert_eq!(
+            workflows_publishing_desktop(&[f("rel.yml", &rel), f("desk.yml", build)]),
+            vec!["rel.yml".to_owned()],
+            "{step}"
+        );
+    }
+    // An expression is not a flow mapping.
+    let same = format!(
+        "{publish}      - uses: actions/download-artifact@v8\n        with:\n          name: ${{{{ matrix.name }}}}\n"
+    );
+    assert!(workflows_publishing_desktop(&[f("rel.yml", &same), f("desk.yml", build)]).is_empty());
 }

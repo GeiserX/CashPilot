@@ -70,22 +70,37 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   There is no machine-wide entry.
 - Uninstall calls the installed executable with `--uninstall-cleanup` to stop
   and remove the helper and clear the `!CashPilotResumeSetup` RunOnce value.
-  The helper task is one per Windows user, so the cleanup removes it only when
-  it is proven to serve the cleaned data folder. `--remove-account-helper`
-  removes it whichever folder it serves. An uninstaller that deletes the
-  executable the task starts needs that flag.
   Default removal keeps earners and data. `/REMOVEEARNERS` adds
   `--remove-earners`. `/DELETEDATA` adds `--delete-data` for settings,
   stored app secrets and data. Either option removes the folder's native
-  earners and their firewall rules. Secure VM data stays. Docker earner
-  containers carry no data-folder label, so the 3.x cleanup keeps them and
-  prints how to remove them: `--remove-all-desktop-containers` removes every
-  CashPilot Desktop container on the Docker daemon, worker and unrelated
-  containers excluded.
+  earners and their firewall rules. Secure VM data stays.
 - On cleanup failure the uninstaller sets exit code 2 and continues removing
   its files, both shortcut names and the user entry. It removes the install
   directory only if empty. The installed WebView2 cache always goes and the
   portable cache goes only with data deletion.
+
+### Rust `--uninstall-cleanup`
+
+The Rust executable accepts the same cleanup call, with these differences
+from the reference.
+
+- The helper task is one per Windows user. Cleanup removes it only when it
+  is proven to serve the cleaned data folder. `--remove-account-helper`
+  removes it whichever folder it serves.
+- A task can start the executable that the uninstaller deletes and still
+  serve a sibling data folder. Plain cleanup keeps that task. An installer
+  that adopts this contract must keep or rebind the task, or remove it on
+  purpose with `--remove-account-helper`, before it deletes the executable.
+- `--delete-data` removes the selected folder, with the file-backed secrets
+  in it. It keeps the shared OS keychain entries, because another data folder
+  of the same Windows user can use them. To remove those entries, pass
+  `--delete-shared-keychain` with the first `--delete-data` request. After
+  the folder is gone, the flag is refused.
+- Docker earner containers carry no data-folder label, so cleanup keeps them
+  and prints how to remove them. `--remove-all-desktop-containers` removes
+  every CashPilot Desktop container on the Docker daemon, worker and
+  unrelated containers excluded. It skips that removal while a helper of
+  another data folder runs or its state cannot be read.
 
 ## Rust gaps
 
@@ -100,9 +115,10 @@ does not by itself stamp PE version resources.
 
 Bundling and updater artifacts are disabled. NSIS `currentUser` is a
 configuration preference only. WebView2 installation is set to `skip`,
-so a runtime must already exist. The demo has no installed-state migration,
-helper or uninstall implementation. The [CLI](../../../apps/desktop/src/cli.rs)
-rejects daemon and cleanup modes with exit 2. Resume opens the service picker.
+so a runtime must already exist. The [entry point](../../../apps/desktop/src/main.rs)
+runs the installed-state takeover, the `--daemon` helper and
+`--uninstall-cleanup`. Resume opens the service picker. This portable check
+validates none of them, and no installer exists for the Rust executable.
 No setup asset, upgrade, silent install or either legacy uninstall round
 is validated here. The legacy check changes the profile, scheduled tasks,
 Docker and firewall and is outside this portable check.

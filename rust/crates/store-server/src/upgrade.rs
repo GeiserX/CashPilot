@@ -8,6 +8,7 @@
 //! checks. The `migrations` table records what ran on each boot and gates nothing.
 
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
@@ -367,6 +368,60 @@ fn validate_existing_v22_triggers(db: &Connection) -> Result<(), MigrationError>
     Ok(())
 }
 
+fn has_sqlite_header_magic(path: &Path) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut magic = [0u8; 16];
+    file.read_exact(&mut magic).is_ok() && &magic == b"SQLite format 3\0"
+}
+
+/// Read-only preflight: verify `path` is an existing regular file with a supported CashPilot
+/// schema version and layout before key resolution or migration (F5). If a hot rollback
+/// `-journal` is present on a genuine SQLite file, recover it first via a read-write open
+/// without CREATE (A7 / N5) so read-only validation does not fail with `ReadOnly`.
+pub fn validate_existing_db_readonly(path: &Path) -> Result<i32, MigrationError> {
+    if path.as_os_str().is_empty() || path == Path::new(":memory:") {
+        return Err(MigrationError::InvalidPath);
+    }
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(MigrationError::IncompatibleSchema(
+                "database path must be a regular file, not a symlink",
+            ));
+        }
+        Ok(_) => {}
+        Err(e) => {
+            return Err(MigrationError::Sqlite(crate::SqliteErrorKind {
+                code: Some(rusqlite::ErrorCode::CannotOpen),
+                extended: None,
+                os_kind: Some(e.kind()),
+            }));
+        }
+    }
+    // Before any SQLite open: refuse a zero-byte or damaged DB with recovery sidecars so
+    // opening it cannot delete committed WAL frames.
+    if cashpilot_backup::check_database_recoverable(path).is_err() {
+        return Err(MigrationError::IncompatibleSchema(
+            "database file cannot be safely opened while recovery sidecars are present",
+        ));
+    }
+    let journal_path = cashpilot_backup::path_with_suffix(path, "-journal");
+    if std::fs::symlink_metadata(&journal_path)
+        .is_ok_and(|m| !m.file_type().is_symlink() && m.file_type().is_file())
+        && has_sqlite_header_magic(path)
+    {
+        let rw = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(|e| MigrationError::Sqlite(SqliteErrorKind::from_error_for_path(&e, path)))?;
+        rw.busy_timeout(Duration::from_secs(5))?;
+        let _: i32 = rw.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    }
+    let ro = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let ver = check_v4_version(&ro)?;
+    validate_cashpilot_layout(&ro, false)?;
+    Ok(ver)
+}
+
 fn upgrade_to_v4_inner(
     path: &Path,
     create_if_missing: bool,
@@ -374,6 +429,23 @@ fn upgrade_to_v4_inner(
 ) -> Result<UpgradeReport, MigrationError> {
     if path.as_os_str().is_empty() || path == Path::new(":memory:") {
         return Err(MigrationError::InvalidPath);
+    }
+    // A3: Refuse symlinked or non-regular database files before opening or mutating.
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.file_type().is_file() => {
+            return Err(MigrationError::IncompatibleSchema(
+                "database path must be a regular file, not a symlink",
+            ));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(MigrationError::Sqlite(SqliteErrorKind {
+                code: Some(rusqlite::ErrorCode::CannotOpen),
+                extended: None,
+                os_kind: Some(e.kind()),
+            }));
+        }
     }
     let flags = if create_if_missing {
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE

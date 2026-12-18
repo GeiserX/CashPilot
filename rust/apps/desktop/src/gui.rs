@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -302,8 +303,54 @@ async fn get_notifications(
     app_state.0.notifications().await
 }
 
+/// What a second launch does to the running window.
+#[derive(Debug, PartialEq, Eq)]
+enum SecondLaunch {
+    Activate {
+        resume_setup: bool,
+    },
+    /// The launch named a data folder this window may not serve: report it, skip
+    /// `setup:resume`, and only bring the window forward.
+    Conflict {
+        requested: PathBuf,
+    },
+}
+
+/// Only the first instance runs takeover for its folder, so a second launch whose
+/// `--data-dir` is not provably the active folder must not act as if it were. The
+/// callback has no working directory or environment of the second process, so a
+/// relative path, or an active folder that failed to resolve, is a conflict.
+fn second_launch_action(active: Option<&Path>, launch: &cli::Launch) -> SecondLaunch {
+    let Some(requested) = launch.data_dir.as_deref() else {
+        return SecondLaunch::Activate {
+            resume_setup: launch.resume_setup,
+        };
+    };
+    let same = requested.is_absolute()
+        && active.is_some_and(|active| {
+            active == requested
+                || matches!(
+                    (std::fs::canonicalize(active), std::fs::canonicalize(requested)),
+                    (Ok(a), Ok(b)) if a == b
+                )
+        });
+    if same {
+        SecondLaunch::Activate {
+            resume_setup: launch.resume_setup,
+        }
+    } else {
+        SecondLaunch::Conflict {
+            requested: requested.to_path_buf(),
+        }
+    }
+}
+
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
     let cli_data_dir = launch.data_dir.clone();
+    let active_dir =
+        cashpilot_desktop_runtime::paths::resolve_app_dir_and_override(cli_data_dir.as_deref())
+            .ok()
+            .map(|(dir, _)| dir);
     let app = tauri::Builder::default()
         .manage(AtomicBool::new(launch.resume_setup))
         .manage(Accounts::default())
@@ -313,15 +360,26 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         .plugin(
             tauri_plugin_single_instance::Builder::new()
                 .dbus_id(INSTANCE_ID)
-                .callback(|app, argv, _| {
+                .callback(move |app, argv, _| {
                     // Ignore the working directory, executable and all payloads.
                     // Never dispatch service modes from an instance notification.
                     let Ok(launch) = cli::route(argv.into_iter().skip(1)) else {
                         return;
                     };
-                    if launch.resume_setup {
-                        app.state::<AtomicBool>().store(true, Ordering::Release);
-                        let _ = app.emit_to(WINDOW, "setup:resume", ());
+                    match second_launch_action(active_dir.as_deref(), &launch) {
+                        SecondLaunch::Activate { resume_setup } => {
+                            if resume_setup {
+                                app.state::<AtomicBool>().store(true, Ordering::Release);
+                                let _ = app.emit_to(WINDOW, "setup:resume", ());
+                            }
+                        }
+                        SecondLaunch::Conflict { requested } => eprintln!(
+                            "CashPilotClub Desktop: a second launch asked for data folder {}, but this window serves {}. Quit it to open that folder.",
+                            requested.display(),
+                            active_dir
+                                .as_deref()
+                                .map_or_else(|| "another folder".into(), |d| d.display().to_string())
+                        ),
                     }
                     show_window(app);
                 })
@@ -662,6 +720,38 @@ mod tests {
         let mut carried = cashpilot_desktop_runtime::config::CARRIED_OVER_ENV.to_vec();
         carried.sort();
         assert_eq!(keys, carried);
+    }
+
+    #[test]
+    fn r15_second_launch_for_another_folder_is_a_conflict() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let active = tmp.path().join("A");
+        let other = tmp.path().join("B");
+        std::fs::create_dir_all(&active).unwrap();
+        let launch = |dir: Option<PathBuf>| cli::Launch {
+            data_dir: dir,
+            resume_setup: true,
+        };
+        let activate = SecondLaunch::Activate { resume_setup: true };
+        assert_eq!(second_launch_action(Some(&active), &launch(None)), activate);
+        assert_eq!(
+            second_launch_action(Some(&active), &launch(Some(active.clone()))),
+            activate
+        );
+        assert_eq!(
+            second_launch_action(Some(&active), &launch(Some(active.join(".")))),
+            activate
+        );
+        for requested in [other, PathBuf::from("A")] {
+            assert_eq!(
+                second_launch_action(Some(&active), &launch(Some(requested.clone()))),
+                SecondLaunch::Conflict { requested }
+            );
+        }
+        assert_eq!(
+            second_launch_action(None, &launch(Some(active.clone()))),
+            SecondLaunch::Conflict { requested: active }
+        );
     }
 
     #[test]
