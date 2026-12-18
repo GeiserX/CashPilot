@@ -504,6 +504,7 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
 /// the inode (file index on Windows) and, where the platform reports it, the birth time.
 /// A database created later at the same path is another file, so it does not match.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct AccountsDbIdentity {
     dev: u64,
     ino: u64,

@@ -31,9 +31,10 @@ use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
-    BackupState, MigrationParams, accounts_db_created_marker_path,
-    check_backup_covers_live_accounts_db, check_db_compatible_no_copy, inspect_pre_300_backup,
-    open_db_readonly_without_sidecars, run_migration_locked, settle_accounts_db_created_marker,
+    AccountsDbIdentity, BackupState, MigrationParams, accounts_db_created_marker_path,
+    accounts_db_identity, check_backup_covers_live_accounts_db, check_db_compatible_no_copy,
+    inspect_pre_300_backup, open_db_readonly_without_sidecars, run_migration_locked,
+    settle_accounts_db_created_marker,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
@@ -381,6 +382,10 @@ pub enum TakeoverFault {
     AfterRegistrationRewrite,
     /// Simulate insufficient free disk space during Step 4 preflight.
     InsufficientDiskSpace,
+    /// 2.x creates an Accounts database with a row right after Step 5 checked the backup.
+    AccountsDbAppearsAfterBackupCheck,
+    /// The Accounts database is replaced by a copy (another file) while Step 6 stops helpers.
+    AccountsDbReplacedDuringStop,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -2523,7 +2528,15 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         return Ok(refusal);
     }
 
-    // Step 5: Backup verification (c1b checks only; never overwrites a manifest).
+    // Step 5: Backup verification (c1b checks only; never overwrites a manifest). The
+    // Accounts database is observed once before the coverage check and once after it:
+    // 2.x may still be running, and a database that appears or is replaced in between
+    // is not the one the check passed.
+    let accounts_db = ctx.app_dir.join("data").join(DATABASE_NAME);
+    let accounts_db_seen = match observe_accounts_db(&accounts_db) {
+        Ok(seen) => seen,
+        Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
+    };
     match inspect_pre_300_backup(ctx.app_dir) {
         BackupState::Complete => {
             if let Err(msg) = check_backup_covers_live_accounts_db(ctx.app_dir) {
@@ -2544,20 +2557,27 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         }
     }
 
-    // Whether the Accounts database exists now, when Step 5 checked the snapshot covers it.
-    let accounts_db = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let accounts_db_existed = match fs::symlink_metadata(&accounts_db) {
-        Ok(_) => true,
-        Err(e) if e.kind() == ErrorKind::NotFound => false,
-        Err(e) => {
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::AccountsDbAppearsAfterBackupCheck {
+        fault_create_accounts_db_with_row(&accounts_db)?;
+    }
+    match observe_accounts_db(&accounts_db) {
+        Ok(after) if after == accounts_db_seen => {}
+        Ok(_) => {
             return refuse(
                 ctx,
                 "corrupt_backup",
-                format!("cannot stat {}: {e}", accounts_db.display()),
+                format!(
+                    "the Accounts database {} changed while the pre-3.0.0 backup was checked; refusing to migrate it",
+                    accounts_db.display()
+                ),
                 Vec::new(),
             );
         }
-    };
+        Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
+    }
+    // Whether the Accounts database existed when Step 5 checked the snapshot covers it.
+    let accounts_db_existed = accounts_db_seen.is_some();
 
     // Step 5b: Prepare and validate the registration rewrite BEFORE stopping any old helper
     // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
@@ -2707,6 +2727,12 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             return refuse_with(ctx, &reason, detail, pids, fence_status);
         }
     };
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::AccountsDbReplacedDuringStop {
+        let aside = accounts_db.with_extension("db.replaced");
+        fs::rename(&accounts_db, &aside).map_err(|e| format!("fault: {e}"))?;
+        fs::copy(&aside, &accounts_db).map_err(|e| format!("fault: {e}"))?;
+    }
 
     // Step 7a: a database Step 7 is about to create is marked pending as this takeover's
     // own; right after Step 7 the marker is bound to the file Step 7 created, or removed.
@@ -2724,6 +2750,19 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             Err(e) => Err(format!("cannot stat {}: {e}", accounts_db.display())),
         };
         if let Err(err) = marked {
+            return refuse_with(ctx, "corrupt_backup", err, stopped_pids, fence_status);
+        }
+    } else if let Some(checked) = &accounts_db_seen {
+        // Step 7 must open exactly the file the coverage check passed.
+        let same = match observe_accounts_db(&accounts_db) {
+            Ok(Some(live)) if &live == checked => Ok(()),
+            Ok(_) => Err(format!(
+                "the Accounts database {} was replaced after the pre-3.0.0 backup was checked; refusing to migrate it",
+                accounts_db.display()
+            )),
+            Err(msg) => Err(msg),
+        };
+        if let Err(err) = same {
             return refuse_with(ctx, "corrupt_backup", err, stopped_pids, fence_status);
         }
     }
@@ -6105,4 +6144,21 @@ mod r17_record_deadline {
         assert!(probe.try_lock().is_ok(), "the late lock was not released");
         probe.unlock().unwrap();
     }
+}
+
+/// One observation of the live Accounts database: `None` when it does not exist, its file
+/// identity when it does. Any other stat error refuses.
+fn observe_accounts_db(db: &Path) -> Result<Option<AccountsDbIdentity>, String> {
+    match fs::symlink_metadata(db) {
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot stat {}: {e}", db.display())),
+        Ok(_) => accounts_db_identity(db).map(Some),
+    }
+}
+
+#[cfg(any(test, feature = "fault-injection"))]
+fn fault_create_accounts_db_with_row(db: &Path) -> Result<(), String> {
+    let conn = rusqlite::Connection::open(db).map_err(|e| format!("fault: {e}"))?;
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS t2x(v); INSERT INTO t2x VALUES (1);")
+        .map_err(|e| format!("fault: {e}"))
 }

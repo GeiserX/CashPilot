@@ -3311,3 +3311,92 @@ fn r20c_b_a_database_2x_creates_after_a_rollback_needs_the_snapshot() {
     r20c_2x_creates_db(app, false);
     r20c_assert_snapshot_refused(&ctx);
 }
+
+#[cfg(feature = "fault-injection")]
+fn r20d_run(
+    ctx: &UpgradeContext<'_>,
+    fault: cashpilot_desktop_runtime::takeover::TakeoverFault,
+) -> TakeoverOutcome {
+    let procs = EmptyProcs;
+    let reg = NoopRegistrar;
+    let clock = FixedTestClock;
+    let mut tk = TakeoverContext::new(
+        CallerRole::Daemon,
+        TargetOs::current(),
+        ctx.app_dir,
+        ctx.custom_data_dir,
+        ctx.env,
+        9001,
+        None,
+        ctx.current_exe,
+        500,
+        &procs,
+        &reg,
+        ctx.keychain,
+        &clock,
+    );
+    tk.legacy_hostname = ctx.legacy_hostname;
+    tk.fault = fault;
+    run_takeover(&tk).unwrap()
+}
+
+/// Review of round 20c: an Accounts database 2.x creates between the Step 5 coverage
+/// check and the observation that decides whether Step 7a runs was never checked
+/// against the snapshot. The takeover refuses instead of migrating it.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20d_a_database_that_appears_after_the_backup_check_is_refused() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbAppearsAfterBackupCheck);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(
+        out.detail
+            .contains("changed while the pre-3.0.0 backup was checked"),
+        "{out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
+}
+
+/// Review of round 20c: a database the snapshot covers, replaced by another file (here a
+/// byte-identical copy) while Step 6 stops the helpers, is not the file the coverage
+/// check passed. Step 7a refuses before Step 7 opens it.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20d_a_database_replaced_before_step_7_is_refused() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_2x_creates_db(app, true);
+    r20c_legacy(app);
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbReplacedDuringStop);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(
+        out.detail
+            .contains("was replaced after the pre-3.0.0 backup was checked"),
+        "{out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
+
+    // Control: the same database, not replaced, migrates.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_2x_creates_db(app, true);
+    r20c_legacy(app);
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::None);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+}
