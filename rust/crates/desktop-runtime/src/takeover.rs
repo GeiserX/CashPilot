@@ -1802,7 +1802,7 @@ pub fn lock_file_still_linked(lock_file: &fs::File, lock_path: &Path) -> Result<
 }
 
 #[cfg(unix)]
-fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
+pub(crate) fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
     use std::os::unix::fs::MetadataExt;
     let meta = file
         .metadata()
@@ -1812,7 +1812,7 @@ fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
+pub(crate) fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
@@ -1829,7 +1829,7 @@ fn file_identity(file: &fs::File) -> Result<(u64, u64), String> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn file_identity(_file: &fs::File) -> Result<(u64, u64), String> {
+pub(crate) fn file_identity(_file: &fs::File) -> Result<(u64, u64), String> {
     Ok((0, 0))
 }
 
@@ -3319,6 +3319,11 @@ fn systemd_dropin_dir_names(unit: &str) -> Vec<String> {
 /// folder it serves (timeouts, restart policy, resource limits, ordering). Anything
 /// else, a line continuation, or a line this does not read fails closed.
 fn systemd_dropin_is_inert(text: &str) -> bool {
+    // systemd ends a line at `\r` and treats NUL its own way; this reader splits on
+    // `\n` only, so a file with either is not read at all (r15c re-check F5).
+    if text.contains(['\r', '\0']) {
+        return false;
+    }
     const INERT: [&str; 33] = [
         "Description",
         "Documentation",
@@ -3566,6 +3571,12 @@ fn systemd_unspecify(var: &str, value: &str) -> Result<String, String> {
 #[allow(clippy::type_complexity)]
 fn systemd_folder_env_assignments(unit: &str) -> Result<Vec<Option<(String, String)>>, String> {
     use crate::process_probe::FOLDER_ENV_KEYS;
+    if unit.contains(['\r', '\0']) {
+        return Err(
+            "the systemd unit contains a carriage return or NUL, which takeover does not read"
+                .to_owned(),
+        );
+    }
     let mut out = Vec::new();
     let mut section = "";
     for raw_line in unit.lines() {
@@ -3603,9 +3614,14 @@ fn systemd_folder_env_assignments(unit: &str) -> Result<Vec<Option<(String, Stri
             out.push(None);
             continue;
         }
-        let names_folder_key = FOLDER_ENV_KEYS.iter().any(|k| rest.contains(k));
-        if names_folder_key && rest.contains('\\') {
-            return Err("the systemd unit escapes characters in an Environment= line that sets a folder variable".to_owned());
+        // systemd decodes C escapes in `Environment=`, in names as well as values, so
+        // an escaped line may set a folder variable this reader cannot see: any
+        // backslash fails (r15c re-check F6).
+        if rest.contains('\\') {
+            return Err(
+                "the systemd unit escapes characters in an Environment= line, which takeover does not decode"
+                    .to_owned(),
+            );
         }
         let mut words = Vec::new();
         let mut word = String::new();
@@ -3641,6 +3657,11 @@ fn systemd_folder_env_assignments(unit: &str) -> Result<Vec<Option<(String, Stri
             let Some((var, value)) = word.split_once('=') else {
                 continue;
             };
+            if var.contains('%') {
+                return Err(format!(
+                    "the systemd unit names a variable with a % specifier ({var})"
+                ));
+            }
             if FOLDER_ENV_KEYS.contains(&var) {
                 out.push(Some((var.to_owned(), value.to_owned())));
             }
@@ -3863,12 +3884,16 @@ pub fn loaded_job_folder(
 /// The executable and arguments of a systemd `ExecStart=` line, decoded the way
 /// `render_systemd_user_unit` encodes them: quoted tokens with C escapes, `%%` in
 /// every token and `$$` in the arguments.
+///
+/// Fails closed (`None`) on anything else: no effective `ExecStart=` or more than one,
+/// an `ExecStart=` outside `[Service]`, a line continuation, a carriage return or NUL,
+/// an executable prefix (`-`, `@`, `:`, `+`, `!`), a single-quoted token, a quote or
+/// backslash inside an unquoted token, and any escape other than `\\`, `\"`, `\'`,
+/// `\n`, `\r` and `\t` (`\x41`, octal and `\u` are never decoded, r15c re-check F6).
 pub fn extract_systemd_exec_start_args(unit: &str) -> Option<Vec<String>> {
-    let line = unit
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("ExecStart="))?;
+    let line = effective_systemd_exec_start(unit)?;
     let mut tokens = Vec::new();
-    let mut chars = line.trim().chars().peekable();
+    let mut chars = line.chars().peekable();
     loop {
         while chars.peek().is_some_and(|c| c.is_whitespace()) {
             chars.next();
@@ -3885,16 +3910,23 @@ pub fn extract_systemd_exec_start_args(unit: &str) -> Option<Vec<String>> {
                         'n' => '\n',
                         'r' => '\r',
                         't' => '\t',
-                        other => other,
+                        c @ ('\\' | '"' | '\'') => c,
+                        _ => return None,
                     }),
                     '"' => break,
                     ch => token.push(ch),
                 }
             }
+            if chars.peek().is_some_and(|c| !c.is_whitespace()) {
+                return None;
+            }
         } else {
             while let Some(&ch) = chars.peek() {
                 if ch.is_whitespace() {
                     break;
+                }
+                if matches!(ch, '\\' | '"' | '\'') {
+                    return None;
                 }
                 token.push(ch);
                 chars.next();
@@ -3903,10 +3935,57 @@ pub fn extract_systemd_exec_start_args(unit: &str) -> Option<Vec<String>> {
         tokens.push(token);
     }
     let mut tokens = tokens.into_iter();
-    let exe = decode_systemd_literal(&tokens.next()?, false)?;
+    let exe = tokens.next()?;
+    if exe.starts_with(['-', '@', ':', '+', '!']) {
+        return None;
+    }
+    let exe = decode_systemd_literal(&exe, false)?;
     std::iter::once(Some(exe))
         .chain(tokens.map(|t| decode_systemd_literal(&t, true)))
         .collect()
+}
+
+/// The value of the one `ExecStart=` that systemd runs: assignments in `[Service]`
+/// accumulate, an empty one clears those before it, and a simple service runs exactly
+/// one. `None` for zero or several, or for any form this does not read.
+fn effective_systemd_exec_start(unit: &str) -> Option<&str> {
+    if unit.contains(['\r', '\0']) {
+        return None;
+    }
+    let mut section = "";
+    let mut current: Vec<&str> = Vec::new();
+    for raw_line in unit.lines() {
+        let line = raw_line.trim();
+        if line.ends_with('\\') {
+            return None;
+        }
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() != "ExecStart" {
+            continue;
+        }
+        if section != "[Service]" {
+            return None;
+        }
+        let value = value.trim();
+        if value.is_empty() {
+            current.clear();
+        } else {
+            current.push(value);
+        }
+    }
+    match current.as_slice() {
+        [one] => Some(one),
+        _ => None,
+    }
 }
 
 /// A token of `ExecStart=` as the literal systemd passes on, or `None` when systemd
@@ -4056,11 +4135,38 @@ pub fn parse_windows_task_command(xml: &str) -> Option<String> {
 /// start of the rewritten unit serve another folder than the one takeover verified
 /// (CodeRabbit #1434 takeover.rs:4161). An environment this cannot read or write back
 /// exactly fails, so nothing is rewritten.
+///
+/// `unit` must be `<home>/.config/systemd/user/<unit name>`. Before anything is
+/// rendered, the drop-ins and earlier unit folders of that home are checked
+/// ([`systemd_dropin_for`]): a unit systemd would run differently is never published,
+/// whether or not a unit exists yet (r15c re-check F4).
 pub fn render_linux_unit_preserving_env(
     unit: &Path,
     exec_path: &str,
     args: &[String],
 ) -> Result<String, String> {
+    let home = unit
+        .ancestors()
+        .nth(4)
+        .filter(|home| {
+            home.join(".config")
+                .join("systemd")
+                .join("user")
+                .join(crate::helper::LINUX_UNIT_NAME)
+                == unit
+        })
+        .ok_or_else(|| {
+            format!(
+                "{} is not the helper unit of a home folder's systemd user directory",
+                unit.display()
+            )
+        })?;
+    if let Some(found) = systemd_dropin_for(home)? {
+        return Err(format!(
+            "{} may change how the helper starts, which takeover does not read; nothing was written",
+            found.display()
+        ));
+    }
     let existing = match fs::read_to_string(unit) {
         Ok(raw) => Some(raw),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
@@ -4107,6 +4213,20 @@ pub fn render_systemd_unit_preserving_env(
         .ok_or_else(|| "the rendered unit has no [Service] section".to_owned())?
         + anchor.len();
     Ok(format!("{}{lines}{}", &rendered[..at], &rendered[at..]))
+}
+
+/// Fail when the folder scan or the running manager ([`systemd_override_for_registrar`])
+/// finds a file that may change how the helper unit starts, so the registrar writes
+/// nothing then.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn refuse_systemd_override(home: &Path) -> Result<(), String> {
+    match systemd_override_for_registrar(home)? {
+        Some(found) => Err(format!(
+            "{} may change how the helper starts, which takeover does not read; nothing was written",
+            found.display()
+        )),
+        None => Ok(()),
+    }
 }
 
 /// [`linux_registered_args_at`] after the running manager's own answer
@@ -4228,6 +4348,12 @@ pub fn windows_task_xml_matches(xml: &str, exec_path: &str, args: &[String]) -> 
 /// Compare the parsed `<Arguments>` of Windows Task Scheduler XML with `args`.
 pub fn windows_task_args_match(xml: &str, args: &[String]) -> bool {
     let existing_args = extract_xml_tag(xml, "Arguments").unwrap_or_default();
+    // Task Scheduler expands `%NAME%`, so text equal to this folder's arguments does
+    // not prove the task starts with them (r15c re-check F7), as in
+    // [`parse_windows_task_args`].
+    if existing_args.contains('%') {
+        return false;
+    }
     let expected_args = args
         .iter()
         .map(|a| quote_windows_arg(a))
@@ -4736,6 +4862,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("systemd")
                 .join("user")
                 .join(LINUX_UNIT_NAME);
+            refuse_systemd_override(Path::new(&home))?;
             let _ = render_linux_unit_preserving_env(&unit, exec_path, args)?;
             Ok(())
         }
@@ -4861,6 +4988,7 @@ impl HelperRegistrar for OsHelperRegistrar {
             // two Desktop data folders share this unit, so the marker and its lock
             // sit next to the unit file.
             let reload_marker = unit.with_file_name(format!("{LINUX_UNIT_NAME}.reload-pending"));
+            refuse_systemd_override(Path::new(&home))?;
             let rendered = render_linux_unit_preserving_env(&unit, exec_path, args)?;
             rewrite_systemd_unit_with_reload_marker(
                 &unit,

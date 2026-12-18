@@ -4772,9 +4772,17 @@ fn r9_registration_arguments_read_back_as_rendered() {
     assert_eq!(extract_plist_program_args(&plist), Some(full.clone()));
     let unit = render_systemd_user_unit(exe, &args, "d");
     assert_eq!(extract_systemd_exec_start_args(&unit), Some(full));
+    // Task Scheduler expands `%NAME%`, so a `%` never matches (r15c F7); the other
+    // special characters read back.
     let xml = render_windows_task_xml(r"C:\Program Files\CashPilot\c.exe", &args, "u", "d");
-    assert!(windows_task_args_match(&xml, &args));
-    assert!(!windows_task_args_match(&xml, &args[..1]));
+    assert!(!windows_task_args_match(&xml, &args));
+    let win_args: Vec<String> = ["--daemon", "--data-dir", r#"C:\data\a b$HOME "q" \x\"#]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let xml = render_windows_task_xml(r"C:\Program Files\CashPilot\c.exe", &win_args, "u", "d");
+    assert!(windows_task_args_match(&xml, &win_args));
+    assert!(!windows_task_args_match(&xml, &win_args[..1]));
 }
 
 /// takeover.rs:914: a completed migrated install takes the fast path without staging a
@@ -8764,5 +8772,184 @@ fn r15b_windows_task_args_refuse_a_percent() {
             "<Arguments>--daemon --data-dir C:\\Users\\%USERNAME%\\CashPilot</Arguments>"
         )
         .is_err()
+    );
+}
+
+/// Writes `unit` as the helper unit under `home` and returns `linux_registered_args_at`.
+fn r15c_unit_text_args(home: &Path, unit: &str) -> Result<Vec<String>, String> {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    use cashpilot_desktop_runtime::takeover::linux_registered_args_at;
+    let user = home.join(".config").join("systemd").join("user");
+    fs::create_dir_all(&user).unwrap();
+    fs::write(user.join(LINUX_UNIT_NAME), unit).unwrap();
+    linux_registered_args_at(home)
+}
+
+/// r15c re-check F4 (I5): with no base unit, the unit takeover would publish is still
+/// checked against the drop-ins first. A drop-in that replaces `ExecStart=` refuses the
+/// rewrite before anything is written, so takeover never publishes a unit systemd
+/// would run differently.
+#[test]
+fn r15c_linux_unit_rewrite_checks_overrides_before_a_first_unit_is_written() {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    use cashpilot_desktop_runtime::takeover::render_linux_unit_preserving_env;
+    let home = TempDir::new().unwrap();
+    let unit = home
+        .path()
+        .join(".config")
+        .join("systemd")
+        .join("user")
+        .join(LINUX_UNIT_NAME);
+    let args = vec!["--daemon".to_owned()];
+    let exe = "/opt/cashpilot/CashPilotClub";
+    assert!(render_linux_unit_preserving_env(&unit, exe, &args).is_ok());
+    let dropins = unit.with_file_name("cashpilot-.service.d");
+    fs::create_dir_all(&dropins).unwrap();
+    fs::write(
+        dropins.join("override.conf"),
+        "[Service]\nExecStart=\nExecStart=/opt/old/CashPilotClub --daemon --data-dir /srv/b\n",
+    )
+    .unwrap();
+    assert!(
+        render_linux_unit_preserving_env(&unit, exe, &args).is_err(),
+        "a unit was rendered for publication under an ExecStart= override"
+    );
+    assert!(!unit.exists());
+}
+
+/// r15c re-check F5 (I5): systemd ends a line at `\r` and reads NUL differently from
+/// this reader, so a drop-in or unit with either fails before the allowlist applies.
+#[test]
+fn r15c_systemd_files_with_a_carriage_return_or_nul_fail_closed() {
+    use cashpilot_desktop_runtime::helper::LINUX_UNIT_NAME;
+    let plain = "[Unit]\nDescription=CashPilot\n\n[Service]\nType=simple\nExecStart=/opt/cashpilot/CashPilotClub --daemon --data-dir /srv/a\n";
+    for sep in ["\r", "\0"] {
+        let home = TempDir::new().unwrap();
+        assert_eq!(
+            r15c_unit_text_args(home.path(), plain).unwrap(),
+            ["--daemon", "--data-dir", "/srv/a"]
+        );
+        let dir = home
+            .path()
+            .join(".config/systemd/user")
+            .join(format!("{LINUX_UNIT_NAME}.d"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("10-timeout.conf"),
+            format!(
+                "[Service]\nTimeoutStopSec=5{sep}ExecStart={sep}ExecStart=/opt/old/CashPilotClub --daemon --data-dir /srv/b\n"
+            ),
+        )
+        .unwrap();
+        assert!(
+            r15c_unit_text_args(home.path(), plain).is_err(),
+            "a drop-in split by {sep:?} passed"
+        );
+        let home = TempDir::new().unwrap();
+        let unit = plain.replace("Type=simple\n", &format!("Type=simple{sep}"));
+        assert!(
+            r15c_unit_text_args(home.path(), &unit).is_err(),
+            "a unit with {sep:?} passed"
+        );
+    }
+}
+
+/// r15c re-check F6 (I4/I8): the effective `ExecStart=` is the last one after the last
+/// empty reset; two without a reset, or a backslash escape this does not decode
+/// exactly, fail instead of naming a folder.
+#[test]
+fn r15c_linux_unit_args_follow_resets_and_refuse_escapes() {
+    let unit =
+        |exec: &str| format!("[Unit]\nDescription=CashPilot\n\n[Service]\nType=simple\n{exec}\n");
+    let home = TempDir::new().unwrap();
+    assert_eq!(
+        r15c_unit_text_args(
+            home.path(),
+            &unit(
+                "ExecStart=/opt/x --daemon --data-dir /srv/b\nExecStart=\nExecStart=/opt/x --daemon --data-dir /srv/a"
+            )
+        )
+        .unwrap(),
+        ["--daemon", "--data-dir", "/srv/a"],
+        "the reset was ignored"
+    );
+    for exec in [
+        "ExecStart=/opt/x --daemon --data-dir /srv/b\nExecStart=/opt/x --daemon --data-dir /srv/a",
+        "ExecStart=/opt/x --daemon --data-dir \"/srv/\\x41\"",
+        "ExecStart=/opt/x --daemon --data-dir \"/srv/\\101\"",
+        "ExecStart=/opt/x --daemon --data-dir \"/srv/\\u0041\"",
+        "ExecStart=/opt/x --daemon --data-dir /srv/\\x41",
+        "ExecStart=/opt/x --daemon --data-dir '/srv/a'",
+        "ExecStart=@/opt/x x --daemon --data-dir /srv/a",
+        "ExecStart=/opt/x --daemon --data-dir /srv/a\nExecStart=",
+    ] {
+        let home = TempDir::new().unwrap();
+        assert!(
+            r15c_unit_text_args(home.path(), &unit(exec)).is_err(),
+            "{exec:?} named a folder"
+        );
+    }
+    let home = TempDir::new().unwrap();
+    assert_eq!(
+        r15c_unit_text_args(
+            home.path(),
+            &unit("ExecStart=/opt/x --daemon --data-dir \"/srv/a b\\\\c\\\"d\"")
+        )
+        .unwrap(),
+        ["--daemon", "--data-dir", "/srv/a b\\c\"d"],
+        "the escapes the renderer writes still decode"
+    );
+    assert!(
+        takeover::try_extract_systemd_folder_env(&unit(
+            "Environment=\"CASHPILOT_DESKTOP_DATA_DIR=/srv/\\x41\"\nExecStart=/opt/x --daemon"
+        ))
+        .is_err()
+    );
+}
+
+/// A registrar whose registration is the Windows task `xml`, matched and parsed the
+/// way the OS registrar does it on Windows.
+struct R15cWindowsTask {
+    xml: String,
+}
+
+impl HelperRegistrar for R15cWindowsTask {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        Ok(takeover::parse_windows_task_command(&self.xml))
+    }
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        Ok(takeover::windows_task_args_match(&self.xml, args))
+    }
+    fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
+        takeover::parse_windows_task_args(&self.xml).map(Some)
+    }
+    fn rewrite_in_place(
+        &self,
+        _exec_path: &str,
+        _args: &[String],
+        _force_reload: bool,
+    ) -> Result<RewriteResult, String> {
+        Ok(RewriteResult::Unchanged)
+    }
+}
+
+/// r15c re-check F7: a task whose `--data-dir` contains `%` is never this folder, even
+/// when its text equals this folder's path exactly: Task Scheduler expands `%NAME%`,
+/// so the exact-match shortcut refuses it like the parser does.
+#[test]
+fn r15c_windows_exact_match_refuses_a_percent_folder() {
+    use cashpilot_desktop_runtime::helper::{
+        RegistrationBinding, helper_args, render_windows_task_xml,
+    };
+    use cashpilot_desktop_runtime::takeover::registration_binding_for;
+    let app = PathBuf::from(r"C:\Users\%USERNAME%\CashPilot");
+    let args = helper_args(Some(&app));
+    let xml = render_windows_task_xml(r"C:\Program Files\CashPilot\cp.exe", &args, "u", "d");
+    assert!(!takeover::windows_task_args_match(&xml, &args));
+    let reg = R15cWindowsTask { xml };
+    let binding = registration_binding_for(&reg, TargetOs::Windows, &app);
+    assert!(
+        !matches!(binding, Ok(RegistrationBinding::ThisFolder)),
+        "{binding:?}"
     );
 }
