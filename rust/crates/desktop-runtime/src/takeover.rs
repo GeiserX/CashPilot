@@ -15,7 +15,8 @@ use crate::crypto::write_private_atomic;
 use crate::helper::LINUX_UNIT_NAME;
 #[cfg(target_os = "macos")]
 use crate::helper::{
-    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, loaded_launch_agent,
+    DEFAULT_LABEL, LoadedLaunchAgent, bootstrap_launch_agent, launchctl_print_helper,
+    loaded_job_fence_needs_bootout, loaded_launch_agent,
     try_render_launch_agent_plist_preserving_env, unload_foreign_launch_agent,
 };
 use crate::helper::{
@@ -231,8 +232,9 @@ pub trait HelperRegistrar: Send + Sync {
     /// that any start the OS supervisor makes after the final scan runs `exec_path`, which
     /// waits for `.takeover.lock`, and never the old program. Linux and Windows rewrite
     /// the unit or task (and reload systemd) here; macOS unloads a loaded job that starts
-    /// another executable, and Step 8 loads the rewritten plist. Test doubles that do not
-    /// model a supervisor keep the default.
+    /// another executable and writes the plist without loading it, so a login before
+    /// Step 8 loads this version and not the legacy plist; Step 8 loads it. Test doubles
+    /// that do not model a supervisor keep the default.
     fn fence_launch_authority(
         &self,
         _exec_path: &str,
@@ -297,6 +299,24 @@ pub trait HelperRegistrar: Send + Sync {
         _before_unload: &dyn Fn() -> Result<(), String>,
     ) -> Result<bool, String> {
         Ok(false)
+    }
+
+    /// The registration's text as it is on disk (the plist, the unit or the task XML),
+    /// so a write that keeps the executable and arguments but changes anything else is
+    /// still seen as published. `Ok(None)` when there is none. Test doubles that do not
+    /// model it keep the default.
+    fn registration_content(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    /// Before the `Done` path settles a replacement a takeover still owes: `Ok(())` when
+    /// no helper job is loaded, or the loaded job runs this executable and is proven to
+    /// serve this folder. A missing plist does not prove that launchd has no job loaded:
+    /// a job of another folder, of another executable, or whose folder cannot be proven
+    /// is an error, and the replacement stays owed. Other systems start nothing without
+    /// a registration; test doubles that do not model a loaded job keep the default.
+    fn check_loaded_job_for_replacement(&self, _exec_path: &str) -> Result<(), String> {
+        Ok(())
     }
 
     /// Rewrite the helper registration on disk without stopping/restarting the job.
@@ -568,24 +588,34 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
 }
 
 /// Try to lock `lock_file` within `wait`: one immediate attempt, then every later one
-/// only before the deadline, after a sleep capped to the time left, so no attempt lands
-/// after the deadline. `Ok(false)` when the deadline passed with the lock still taken.
+/// only before the deadline, after a sleep capped to the time left. A later attempt that
+/// takes the lock once the deadline has passed (the holder released it between the
+/// deadline check and that attempt) releases it again, so no lock is taken after the
+/// deadline. `Ok(false)` when the deadline passed without the lock. `now` and `sleep`
+/// are the clock and the pause between attempts.
 fn try_lock_until(
     lock_file: &fs::File,
     wait: Duration,
+    now: &dyn Fn() -> std::time::Instant,
     sleep: &dyn Fn(Duration),
 ) -> std::io::Result<bool> {
-    let deadline = std::time::Instant::now() + wait;
+    let deadline = now() + wait;
+    let mut first = true;
     loop {
         match lock_file.try_lock() {
-            Ok(()) => return Ok(true),
+            Ok(()) if first || now() < deadline => return Ok(true),
+            Ok(()) => {
+                lock_file.unlock()?;
+                return Ok(false);
+            }
             Err(fs::TryLockError::WouldBlock) => {
-                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                first = false;
+                let left = deadline.saturating_duration_since(now());
                 if left.is_zero() {
                     return Ok(false);
                 }
                 sleep(left.min(Duration::from_millis(50)));
-                if std::time::Instant::now() >= deadline {
+                if now() >= deadline {
                     return Ok(false);
                 }
             }
@@ -623,7 +653,12 @@ fn record_process_entry(
         None => lock_file
             .lock()
             .map_err(|e| format!("failed to lock 3x-processes: {e}"))?,
-        Some(wait) => match try_lock_until(&lock_file, wait, &std::thread::sleep) {
+        Some(wait) => match try_lock_until(
+            &lock_file,
+            wait,
+            &std::time::Instant::now,
+            &std::thread::sleep,
+        ) {
             Ok(true) => {}
             Ok(false) => {
                 return Err(format!(
@@ -1258,7 +1293,7 @@ fn verify_registration_when_done_locked(
     }
     // `run_locked` is the one locked Done decision: it checks the generation, runs the
     // registration step, and confirms the generation before it returns Done.
-    let res = run_locked(ctx);
+    let res = run_locked(ctx, wait_started_mono_ms.saturating_add(timeout_ms));
     let _ = lock_file.unlock();
     res
 }
@@ -1629,6 +1664,23 @@ fn registration_serves_another_folder(
     }
 }
 
+/// Settle an owed replacement once this folder's registration is in place: save
+/// `takeover.json` without the pending note first, then remove the marker. Any failure
+/// is returned with the marker kept, so the next launch confirms the registration again
+/// and finishes the cleanup.
+fn settle_owed_replacement(
+    ctx: &TakeoverContext<'_>,
+    prev: &TakeoverRecord,
+    intent_path: &Path,
+) -> Result<String, String> {
+    let detail = clear_pending_replacement_note(ctx, prev)?;
+    match fs::remove_file(intent_path) {
+        Ok(()) => Ok(detail),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(detail),
+        Err(e) => Err(format!("cannot remove {}: {e}", intent_path.display())),
+    }
+}
+
 /// The `Done` detail without the pending-replacement note, persisted in `takeover.json`
 /// once this folder's replacement is in place.
 fn clear_pending_replacement_note(
@@ -1685,6 +1737,15 @@ fn verify_registration_when_done(
             return Ok(lock_timeout_outcome());
         };
         if ctx.registrar.registered_exe()?.is_none() {
+            // No plist does not mean no loaded job: a job left loaded for another
+            // folder, or one whose folder cannot be proven, keeps the replacement owed.
+            if ctx
+                .registrar
+                .check_loaded_job_for_replacement(ctx.own_exe)
+                .is_err()
+            {
+                return Ok(done(RegistrationStatus::Unchanged));
+            }
             let status = match ctx.registrar.rewrite_in_place(
                 ctx.own_exe,
                 &helper_args(Some(ctx.app_dir)),
@@ -1693,8 +1754,7 @@ fn verify_registration_when_done(
                 RewriteResult::Rewritten => RegistrationStatus::Rewritten,
                 RewriteResult::Unchanged => RegistrationStatus::Unchanged,
             };
-            let _ = fs::remove_file(&intent_path);
-            *detail.borrow_mut() = clear_pending_replacement_note(ctx, prev)?;
+            *detail.borrow_mut() = settle_owed_replacement(ctx, prev, &intent_path)?;
             return Ok(done(status));
         }
     }
@@ -1720,14 +1780,21 @@ fn verify_registration_when_done(
         }
         TargetFolderMatch::ThisFolder => {
             let args = replacement_helper_args(ctx)?;
-            let status = match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, false)? {
+            // An owed replacement is settled only once launchd runs this folder's job, so
+            // the rewrite also loads the plist when no job is loaded (a `launchctl
+            // bootstrap` that failed on an earlier launch is retried). With nothing owed,
+            // or a loaded job not proven this folder's, the rewrite stays non-disruptive.
+            let settle = owed
+                && ctx
+                    .registrar
+                    .check_loaded_job_for_replacement(ctx.own_exe)
+                    .is_ok();
+            let status = match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, settle)? {
                 RewriteResult::Rewritten => RegistrationStatus::Rewritten,
                 RewriteResult::Unchanged => RegistrationStatus::Unchanged,
             };
-            // This folder's registration is in place: no replacement is owed.
-            if owed {
-                let _ = fs::remove_file(&intent_path);
-                *detail.borrow_mut() = clear_pending_replacement_note(ctx, prev)?;
+            if settle {
+                *detail.borrow_mut() = settle_owed_replacement(ctx, prev, &intent_path)?;
             }
             status
         }
@@ -2067,7 +2134,11 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         return Err(lost_lock_error());
     }
 
-    let result = run_locked(ctx);
+    let deadline_mono_ms = ctx
+        .clock
+        .monotonic_ms()
+        .saturating_add(ctx.lock_wait_timeout.as_millis() as u64);
+    let result = run_locked(ctx, deadline_mono_ms);
     let _ = lock_file.unlock();
     result
 }
@@ -2165,7 +2236,7 @@ fn wait_for_lock_holder(
                 let _ = lock_file.unlock();
                 return Err(lost_lock_error());
             }
-            let res = run_locked(ctx);
+            let res = run_locked(ctx, wait_started_mono_ms.saturating_add(timeout_ms));
             let _ = lock_file.unlock();
             return res;
         }
@@ -2186,30 +2257,51 @@ fn wait_for_lock_holder(
 /// A fresh install has no pre-3.0.0 data, so a carried-over environment setting
 /// (`CASHPILOT_PROXIED_ONLY` with `proxiedOnly` unset) is written into its config on the
 /// `Done` path instead of demoting it to a takeover that would refuse for a missing
-/// pre-3.0.0 backup. `--check` reports the same setting as a planned change. It runs
-/// only after the generation check confirmed the folder is still that fresh install
-/// (its `.client_id`, no legacy database, no 1.x or 2.x markers), and it reads and
-/// writes the config under `config.json.lock`.
+/// pre-3.0.0 backup. `--check` reports the same setting as a planned change, with or
+/// without a `config.json`, and one is created only when a setting must be saved. It
+/// runs only once the folder is confirmed that fresh install (its `.client_id`, no
+/// legacy database, no 1.x or 2.x markers). With no carried-over variable set nothing
+/// can change and `config.json.lock` is not taken; otherwise the config is read and
+/// written under that lock. A window waits for it only until its takeover deadline
+/// (`deadline_mono_ms`, the end of its `.takeover.lock` wait), so the two waits together
+/// stay within that one deadline. `Ok(false)` when the deadline passed.
 fn apply_fresh_install_env_settings(
     ctx: &TakeoverContext<'_>,
     rec: &TakeoverRecord,
-) -> Result<(), String> {
+    deadline_mono_ms: u64,
+) -> Result<bool, String> {
     if !rec.generation.as_ref().is_some_and(|g| g.fresh_install)
-        || !ctx.app_dir.join(crate::config::CONFIG_FILE).exists()
+        || carry_over_env_into_config(&mut crate::config::DesktopConfig::default(), ctx.env)
+            .is_empty()
     {
-        return Ok(());
+        return Ok(true);
     }
-    crate::config::update_config(ctx.app_dir, |cfg, existed| {
-        existed
-            && detect_desktop_1x(ctx.app_dir, cfg).is_none()
+    let lock = |file: &fs::File| match ctx.role {
+        CallerRole::Window => try_lock_until(
+            file,
+            Duration::from_millis(deadline_mono_ms.saturating_sub(ctx.clock.monotonic_ms())),
+            &std::time::Instant::now,
+            &std::thread::sleep,
+        )
+        .map_err(|e| format!("failed to lock config.json.lock: {e}")),
+        CallerRole::Daemon => file
+            .lock()
+            .map(|()| true)
+            .map_err(|e| format!("failed to lock config.json.lock: {e}")),
+    };
+    let written = crate::config::update_config(ctx.app_dir, &lock, |cfg, _| {
+        detect_desktop_1x(ctx.app_dir, cfg).is_none()
             && cfg.legacy_timezone.is_empty()
             && !cfg.legacy_auto_update
             && !carry_over_env_into_config(cfg, ctx.env).is_empty()
-    })
-    .map(|_| ())
+    })?;
+    Ok(written.is_some())
 }
 
-fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
+/// `deadline_mono_ms` is the window's takeover deadline on `ctx.clock`'s monotonic
+/// clock: the end of its `.takeover.lock` wait. A lock taken under `.takeover.lock` is
+/// waited for no longer than that.
+fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<TakeoverOutcome, String> {
     if erase_marker_present(ctx.app_dir) {
         return Ok(erasing_refusal_outcome(ctx.app_dir));
     }
@@ -2227,7 +2319,9 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
                 if check == DoneGenerationCheck::MatchesRefreshGeneration {
                     persist_refreshed_done_generation(ctx, &rec);
                 }
-                apply_fresh_install_env_settings(ctx, &rec)?;
+                if !apply_fresh_install_env_settings(ctx, &rec, deadline_mono_ms)? {
+                    return Ok(lock_timeout_outcome());
+                }
                 let out = verify_registration_when_done(ctx, &rec)?;
                 registration = out.registration;
                 match confirm_done_generation(ctx, out)? {
@@ -2267,6 +2361,10 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             undecryptable_rows: 0,
         };
         write_takeover_record(ctx.app_dir, &rec)?;
+        // The new install is that fresh install: a carried-over setting `--check` plans
+        // is saved now. If the config lock's deadline passes, the folder is still done,
+        // and the next `Done` launch saves the setting.
+        apply_fresh_install_env_settings(ctx, &rec, deadline_mono_ms)?;
         return Ok(TakeoverOutcome {
             state: TakeoverState::Done,
             reason: rec.reason,
@@ -2405,8 +2503,9 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     }
 
     // Step 5c: Fence the OS supervisor. From here on a supervisor start (KeepAlive,
-    // Restart=always, RestartOnFailure) runs our executable, which waits for this lock,
-    // or nothing at all on macOS until Step 8 loads the rewritten plist. A failure here
+    // Restart=always, RestartOnFailure) runs our executable, which waits for this lock.
+    // On macOS nothing runs until Step 8 loads the plist the fence wrote, and a login
+    // before then loads that plist, not the legacy one. A failure here
     // refuses with nothing stopped and nothing migrated. The launch authority of a
     // registration that serves another folder is another install's live helper: leave it
     // alone (on macOS the unregistered fence would `launchctl bootout` it).
@@ -3276,19 +3375,24 @@ fn step_rewrite_registration(
 pub const REPLACEMENT_PENDING_DETAIL: &str = "this folder's background helper registration is still pending: another folder's registration holds this account's job, so it was left alone";
 
 /// The registration as the registrar reads it, to tell whether a failed step had
-/// already published a replacement. `None` when it cannot be read.
-type RegistrationSnapshot = Option<(Option<String>, Option<Vec<String>>)>;
+/// already published a replacement: its executable, its arguments and its whole text,
+/// so a write that changes only other text (a unit's `Description=`) counts too.
+/// `None` when it cannot be read.
+type RegistrationSnapshot = Option<(Option<String>, Option<Vec<String>>, Option<String>)>;
 
 fn registration_snapshot(ctx: &TakeoverContext<'_>) -> RegistrationSnapshot {
     let exe = ctx.registrar.registered_exe().ok()?;
     // No registration has no arguments to read (the OS registrar would fail on the
-    // missing file). Arguments that cannot be read count as none: a write that makes
-    // them readable is a change, and two failed reads are not.
-    let args = match exe {
-        Some(_) => ctx.registrar.registered_args().unwrap_or(None),
-        None => None,
+    // missing file). Arguments or text that cannot be read count as none: a write that
+    // makes them readable is a change, and two failed reads are not.
+    let (args, content) = match exe {
+        Some(_) => (
+            ctx.registrar.registered_args().unwrap_or(None),
+            ctx.registrar.registration_content().unwrap_or(None),
+        ),
+        None => (None, None),
     };
-    Some((exe, args))
+    Some((exe, args, content))
 }
 
 /// `Rewritten` when the registration changed since `before` (a step wrote it and then
@@ -4660,7 +4764,7 @@ const LAUNCHCTL_TIMEOUT: Duration = Duration::from_secs(30);
 const SUPERVISOR_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Live OS registrar. Step 5c fences the old launch authority (macOS: unloads a job
-/// that starts another executable); Step 8 rewrites the registration on disk WITHOUT
+/// that starts another executable and writes the plist without loading it); Step 8 rewrites the registration on disk WITHOUT
 /// stopping, booting out, or restarting the running job (`C1B-SPEC.md` Step 8).
 pub struct OsHelperRegistrar {
     pub log_dir: PathBuf,
@@ -5056,6 +5160,56 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
+    fn registration_content(&self) -> Result<Option<String>, String> {
+        #[cfg(target_os = "windows")]
+        {
+            query_windows_task_xml()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading the helper registration".to_owned())?;
+            #[cfg(target_os = "macos")]
+            let path = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            #[cfg(not(target_os = "macos"))]
+            let path = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            match fs::read_to_string(&path) {
+                Ok(raw) => Ok(Some(raw)),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+            }
+        }
+    }
+
+    fn check_loaded_job_for_replacement(&self, exec_path: &str) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            if loaded_job_fence_needs_bootout(
+                launchctl_print_helper(LAUNCHCTL_TIMEOUT),
+                exec_path,
+                &|print| self.verify_loaded_job_serves_this_folder(print),
+            )? {
+                return Err(
+                    "launchd has a helper job of another executable loaded for this folder; it was left loaded"
+                        .to_owned(),
+                );
+            }
+            Ok(())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = exec_path;
+            Ok(())
+        }
+    }
+
     fn prepare_rewrite(&self, exec_path: &str, args: &[String]) -> Result<(), String> {
         #[cfg(target_os = "macos")]
         {
@@ -5114,14 +5268,17 @@ impl HelperRegistrar for OsHelperRegistrar {
     ) -> Result<RewriteResult, String> {
         #[cfg(target_os = "macos")]
         {
-            let _ = args;
-            unload_foreign_launch_agent(
-                exec_path,
-                &|print| self.verify_loaded_job_serves_this_folder(print),
-                &|| Ok(()),
-                LAUNCHCTL_TIMEOUT,
-            )?;
-            Ok(RewriteResult::Unchanged)
+            fence_then_publish(
+                || {
+                    unload_foreign_launch_agent(
+                        exec_path,
+                        &|print| self.verify_loaded_job_serves_this_folder(print),
+                        &|| Ok(()),
+                        LAUNCHCTL_TIMEOUT,
+                    )
+                },
+                || self.rewrite_in_place(exec_path, args, false),
+            )
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -5258,6 +5415,19 @@ impl HelperRegistrar for OsHelperRegistrar {
     }
 }
 
+/// The macOS fence: unload a loaded job that starts another executable (`unload`), then
+/// write this version's plist without loading it (`publish`). Until Step 8 loads it,
+/// a login loads this version, whose daemon waits for `.takeover.lock`, and never the
+/// old helper from the legacy plist. A failed unload writes nothing.
+#[cfg(any(target_os = "macos", test))]
+fn fence_then_publish(
+    unload: impl FnOnce() -> Result<bool, String>,
+    publish: impl FnOnce() -> Result<RewriteResult, String>,
+) -> Result<RewriteResult, String> {
+    unload()?;
+    publish()
+}
+
 #[cfg(target_os = "windows")]
 fn query_windows_task_xml() -> Result<Option<String>, String> {
     use base64::Engine;
@@ -5335,6 +5505,30 @@ pub fn rewrite_systemd_unit_with_reload_marker<F>(
 where
     F: FnOnce() -> Result<(), String>,
 {
+    rewrite_systemd_unit_with_reload_marker_observed(
+        unit_path,
+        reload_marker_path,
+        rendered,
+        force_reload,
+        reload_fn,
+        &|| {},
+    )
+}
+
+/// [`rewrite_systemd_unit_with_reload_marker`], with `on_contention` run when the
+/// marker's lock is found held, before the rewrite waits for it.
+#[doc(hidden)]
+pub fn rewrite_systemd_unit_with_reload_marker_observed<F>(
+    unit_path: &Path,
+    reload_marker_path: &Path,
+    rendered: &str,
+    force_reload: bool,
+    reload_fn: F,
+    on_contention: &dyn Fn(),
+) -> Result<RewriteResult, String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
     if let Some(parent) = unit_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -5349,9 +5543,7 @@ where
     let lock_path = reload_marker_path.with_file_name(lock_name);
     let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
-    lock_file
-        .lock()
-        .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
+    crate::helper::lock_waiting(&lock_file, &lock_path, on_contention)?;
     let res = rewrite_systemd_unit_with_reload_marker_locked(
         unit_path,
         reload_marker_path,
@@ -5500,13 +5692,61 @@ impl ProcessTable for OsProcessTable {
 }
 
 #[cfg(test)]
+mod r18_macos_fence {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// CodeRabbit #1434 architecture finding (r18): the macOS fence writes this
+    /// version's plist once the old job is unloaded, so a login between the migration
+    /// and Step 8 cannot load the old helper from the legacy plist. A failed unload
+    /// writes nothing.
+    #[test]
+    fn the_fence_writes_the_plist_after_the_unload() {
+        let calls = RefCell::new(Vec::new());
+        let out = fence_then_publish(
+            || {
+                calls.borrow_mut().push("unload");
+                Ok(true)
+            },
+            || {
+                calls.borrow_mut().push("publish");
+                Ok(RewriteResult::Rewritten)
+            },
+        );
+        assert_eq!(out, Ok(RewriteResult::Rewritten));
+        assert_eq!(*calls.borrow(), ["unload", "publish"]);
+
+        calls.borrow_mut().clear();
+        let failed = fence_then_publish(
+            || {
+                calls.borrow_mut().push("unload");
+                Err("launchctl bootout failed".to_owned())
+            },
+            || {
+                calls.borrow_mut().push("publish");
+                Ok(RewriteResult::Rewritten)
+            },
+        );
+        assert!(failed.is_err());
+        assert_eq!(
+            *calls.borrow(),
+            ["unload"],
+            "a failed unload wrote the plist"
+        );
+    }
+}
+
+#[cfg(test)]
 mod r17_record_deadline {
     use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::time::Instant;
 
-    /// CodeRabbit #1434 takeover.rs:566 (r17): a `3x-processes.lock` that is released
-    /// once the deadline has passed is not taken by a late retry: no attempt lands after
-    /// the deadline. The holder releases inside a sleep that ends past the deadline, so
-    /// the result does not depend on how long the sleeps really take.
+    /// CodeRabbit #1434 takeover.rs:566 (r17), test reworked in r18 (takeover.rs:5523):
+    /// a `3x-processes.lock` released once the deadline has passed is not taken. The
+    /// clock is a test clock that only the sleeps move. The holder is released inside
+    /// the sleep that brings the clock to the deadline, and the test checks that the
+    /// release happened, so the result is not a lock that was never released.
     #[test]
     fn a_lock_released_after_the_deadline_is_not_taken() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -5515,37 +5755,88 @@ mod r17_record_deadline {
         holder.lock().unwrap();
         let waiter = crate::crypto::open_regular_lock_file(&path, true).unwrap();
         let wait = Duration::from_millis(60);
-        let start = std::time::Instant::now();
-        let held = std::cell::RefCell::new(Some(holder));
-        // Release inside a sleep that is asked to end 2 ms or more past `start + wait`.
-        // `start` is taken just before `try_lock_until` sets its deadline, so such a
-        // sleep ends after the deadline, and the bounded loop never tries again.
+        let base = Instant::now();
+        let clock = Cell::new(base);
+        let held = RefCell::new(Some(holder));
+        let now = || clock.get();
         let sleep = |d: Duration| {
-            let ends_past = start.elapsed() + d >= wait + Duration::from_millis(2);
-            std::thread::sleep(d);
-            if ends_past && let Some(h) = held.borrow_mut().take() {
+            clock.set(clock.get() + d);
+            if clock.get() >= base + wait
+                && let Some(h) = held.borrow_mut().take()
+            {
                 h.unlock().unwrap();
             }
         };
         assert!(
-            !try_lock_until(&waiter, wait, &sleep).unwrap(),
-            "a lock released after the deadline was taken"
+            !try_lock_until(&waiter, wait, &now, &sleep).unwrap(),
+            "a lock released at the deadline was taken"
         );
-        // A loop that never slept past the deadline left the first holder in place.
-        if let Some(h) = held.into_inner() {
-            h.unlock().unwrap();
-        }
+        assert!(
+            held.borrow().is_none(),
+            "the holder was never released, so the test proves nothing"
+        );
+
         // Released before the deadline, the lock is taken. (The waiter never held it:
         // Windows refuses to unlock a range that is not locked.)
         let holder = crate::crypto::open_regular_lock_file(&path, true).unwrap();
         holder.lock().unwrap();
-        let held = std::cell::RefCell::new(Some(holder));
+        let held = RefCell::new(Some(holder));
         let release_at_once = |d: Duration| {
             if let Some(h) = held.borrow_mut().take() {
                 h.unlock().unwrap();
             }
             std::thread::sleep(d.min(Duration::from_millis(1)));
         };
-        assert!(try_lock_until(&waiter, Duration::from_secs(10), &release_at_once).unwrap());
+        assert!(
+            try_lock_until(
+                &waiter,
+                Duration::from_secs(10),
+                &Instant::now,
+                &release_at_once
+            )
+            .unwrap()
+        );
+    }
+
+    /// CodeRabbit #1434 takeover.rs:589 (r18): the holder releases the lock between the
+    /// deadline check after a sleep and the next attempt, and that attempt lands after
+    /// the deadline. Each clock read moves the test clock by 1 ms, so the check reads
+    /// just before the deadline and the read after the attempt reads the deadline. The
+    /// lock taken late is released again, and the call reports the deadline passed.
+    #[test]
+    fn a_lock_taken_after_the_deadline_is_released_again() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join(PROCESSES_3X_LOCK);
+        let holder = crate::crypto::open_regular_lock_file(&path, true).unwrap();
+        holder.lock().unwrap();
+        let waiter = crate::crypto::open_regular_lock_file(&path, true).unwrap();
+        let tick = Duration::from_millis(1);
+        let wait = Duration::from_millis(9);
+        let base = Instant::now();
+        let clock = Cell::new(base);
+        let held = RefCell::new(Some(holder));
+        let now = || {
+            let t = clock.get();
+            clock.set(t + tick);
+            t
+        };
+        // The next read is the check after this sleep: release when it is the last
+        // reading before the deadline.
+        let sleep = |_: Duration| {
+            if clock.get() + tick == base + wait
+                && let Some(h) = held.borrow_mut().take()
+            {
+                h.unlock().unwrap();
+            }
+        };
+        assert!(
+            !try_lock_until(&waiter, wait, &now, &sleep).unwrap(),
+            "a lock taken after the deadline was kept"
+        );
+        assert!(held.borrow().is_none(), "the holder was never released");
+        // The late attempt gave the lock back.
+        let probe = crate::crypto::open_regular_lock_file(&path, true).unwrap();
+        assert!(probe.try_lock().is_ok(), "the late lock was not released");
+        probe.unlock().unwrap();
     }
 }

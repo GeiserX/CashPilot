@@ -1,0 +1,147 @@
+use cashpilot_socket_policy::{
+    Profile, catalog_commands, catalog_commands_from_dir, digest, digest_matches, digest_of,
+    patch_compose, policy, policy_from_dir, read_digest_file, write_digest_file,
+};
+use std::path::PathBuf;
+
+fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
+}
+
+#[test]
+fn embedded_policy_matches_shipped_digest_and_compose_block() {
+    let rendered = policy(Profile::Default).expect("render default policy");
+    let got_digest = digest().expect("compute digest");
+
+    // Must match the exact 16-hex-char fingerprint currently pinned in docker-compose.yml.
+    let compose = std::fs::read_to_string(repo_root().join("docker-compose.yml")).unwrap();
+    assert!(
+        compose.contains(&format!("CASHPILOT_PROXY_POLICY={got_digest}")),
+        "Rust digest {got_digest} does not match docker-compose.yml"
+    );
+
+    // Must match reading services/ from disk identically.
+    let from_disk = policy_from_dir(&repo_root().join("services"), Profile::Default).unwrap();
+    assert_eq!(rendered, from_disk);
+    assert_eq!(got_digest, digest_of(&from_disk));
+    assert_eq!(
+        catalog_commands().unwrap(),
+        catalog_commands_from_dir(&repo_root().join("services")).unwrap()
+    );
+}
+
+#[test]
+fn ha_profile_narrows_devices_drops_gpu_and_uses_worker_gid_1001() {
+    let ha = policy(Profile::Ha).expect("render ha policy");
+    assert!(
+        ha.contains("  socket_gid: 1001\n"),
+        "HA profile must use worker GID 1001"
+    );
+    assert!(!ha.contains("  socket_gid: 1000\n"));
+    assert!(
+        ha.contains("    allowed_devices: [/dev/net/tun]\n"),
+        "HA profile must narrow devices to /dev/net/tun"
+    );
+    assert!(
+        ha.contains("    allowed_device_requests: []\n"),
+        "HA profile must forbid GPU device requests"
+    );
+    assert!(
+        !ha.contains("/dev/ttyUSB0"),
+        "HA profile must not expose USB serial devices"
+    );
+    assert!(
+        !ha.contains("/dev/dri/renderD128"),
+        "HA profile must not expose GPU render nodes"
+    );
+    assert!(ha.contains("    allowed_bind_mounts: []\n"));
+}
+
+#[test]
+fn patch_compose_is_idempotent_on_current_compose_file() {
+    let compose = std::fs::read_to_string(repo_root().join("docker-compose.yml")).unwrap();
+    let patched = patch_compose(&compose, None).expect("patch docker-compose.yml");
+    assert_eq!(patched, compose);
+}
+
+#[test]
+fn digest_file_roundtrip_and_mismatch_detection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("policy.digest");
+    let want = digest().unwrap();
+
+    assert_eq!(read_digest_file(&path).unwrap(), None);
+    assert!(!digest_matches(&path, &want).unwrap());
+
+    write_digest_file(&path, &want).unwrap();
+    assert_eq!(
+        read_digest_file(&path).unwrap().as_deref(),
+        Some(want.as_str())
+    );
+    assert!(digest_matches(&path, &want).unwrap());
+    assert!(!digest_matches(&path, "0000000000000000").unwrap());
+
+    // Invalid digest is refused.
+    assert!(write_digest_file(&path, "not-a-digest").is_err());
+}
+
+#[test]
+fn catalog_commands_deduplicates_identical_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let svc_yaml = "collector:\n  node_read:\n    command: [\"cat\", \"/run/node-id\"]\n";
+    std::fs::write(dir.path().join("alpha.yml"), svc_yaml).unwrap();
+    std::fs::write(dir.path().join("beta.yml"), svc_yaml).unwrap();
+
+    let cmds = catalog_commands_from_dir(dir.path()).unwrap();
+    assert_eq!(
+        cmds,
+        vec![
+            vec!["cat".to_owned(), "/run/ready".to_owned()],
+            vec!["cat".to_owned(), "/run/node-id".to_owned()],
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn write_digest_file_does_not_follow_preexisting_symlink() {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target.txt");
+    std::fs::write(&target, "untouched\n").unwrap();
+    let digest_path = dir.path().join("policy.digest");
+    symlink(&target, &digest_path).unwrap();
+
+    let want = digest().unwrap();
+    write_digest_file(&digest_path, &want).unwrap();
+
+    // Symlink target must remain untouched and policy.digest must now be a regular file.
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched\n");
+    assert!(
+        !std::fs::symlink_metadata(&digest_path)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        read_digest_file(&digest_path).unwrap().as_deref(),
+        Some(want.as_str())
+    );
+}
+
+#[test]
+fn patch_compose_preserves_windows_line_endings() {
+    let legacy = format!(
+        "services:\n  proxy:\n    environment:\n      - SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=/dev/null/a\n      - CASHPILOT_PROXY_POLICY=0000000000000000\nconfigs:\n  proxy:\n    content: |\n{}{}",
+        cashpilot_socket_policy::BEGIN_MARKER,
+        cashpilot_socket_policy::END_MARKER
+    );
+    let crlf = legacy.replace('\n', "\r\n");
+    let patched = patch_compose(&crlf, Some(1)).unwrap();
+    let expected = patch_compose(&legacy, Some(1))
+        .unwrap()
+        .replace('\n', "\r\n");
+    assert_eq!(patched, expected);
+    assert_eq!(patch_compose(&patched, None).unwrap(), patched);
+}

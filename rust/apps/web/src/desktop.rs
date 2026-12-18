@@ -439,7 +439,10 @@ pub(super) fn app() -> impl IntoView {
                     <p>{detail}</p>
                 </div>
             }.into_any(),
-            TakeoverView::Done => view! {
+            TakeoverView::Done { notice } => view! {
+                {(!notice.is_empty()).then(|| view! {
+                    <p class="cp-warning" role="status" lang="en">{notice}</p>
+                })}
                 {move || navigation(locale.get(), route)}
                 <div id="cp-screen" role="group" tabindex="-1" aria-label=move || heading.get()
                     lang=move || route.with(|r| (*r == Route::Accounts).then_some("en"))

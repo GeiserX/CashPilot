@@ -2112,6 +2112,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-socket-policy"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "regex",
+ "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-socket-proxy"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-socket-policy",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-storage-status-api"
 version = "0.1.0"
 dependencies = [
@@ -2249,6 +2269,8 @@ dependencies = [
  "cashpilot-backup",
  "cashpilot-config",
  "cashpilot-health",
+ "cashpilot-socket-policy",
+ "tempfile",
  "tokio",
 ]
 

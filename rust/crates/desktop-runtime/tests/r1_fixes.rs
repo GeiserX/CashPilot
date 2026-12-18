@@ -2787,7 +2787,9 @@ fn r7_stop_and_wait_clamps_the_poll_sleep_to_the_remaining_budget() {
 /// The retry with B's unit must still reload.
 #[test]
 fn r7_reload_marker_is_not_cleared_by_another_rewrite() {
-    use cashpilot_desktop_runtime::takeover::rewrite_systemd_unit_with_reload_marker;
+    use cashpilot_desktop_runtime::takeover::{
+        rewrite_systemd_unit_with_reload_marker, rewrite_systemd_unit_with_reload_marker_observed,
+    };
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc};
     use std::time::Duration;
@@ -2817,23 +2819,18 @@ fn r7_reload_marker_is_not_cleared_by_another_rewrite() {
     let lock_path = marker.with_file_name(lock_name);
     let (b_done_tx, b_done_rx) = mpsc::channel();
     let (b_blocked_tx, b_blocked_rx) = mpsc::channel::<()>();
-    let (unit_b, marker_b, lock_b) = (unit.clone(), marker.clone(), lock_path.clone());
+    let (unit_b, marker_b) = (unit.clone(), marker.clone());
     let b = std::thread::spawn(move || {
-        // r17 (CodeRabbit #1434 r1_fixes.rs:2839): B itself sees the lock taken before
-        // it starts the rewrite, and says so; the parent waits for that.
-        let own = fs::OpenOptions::new().write(true).open(&lock_b).unwrap();
-        assert!(
-            matches!(own.try_lock(), Err(fs::TryLockError::WouldBlock)),
-            "B does not see A's lock"
-        );
-        drop(own);
-        b_blocked_tx.send(()).unwrap();
-        let res = rewrite_systemd_unit_with_reload_marker(
+        // r18 (CodeRabbit #1434 r1_fixes.rs:2824): the rewrite itself reports that its
+        // own lock attempt met A's lock, just before it waits; a rewrite that skipped
+        // the lock never sends it.
+        let res = rewrite_systemd_unit_with_reload_marker_observed(
             &unit_b,
             &marker_b,
             "new unit\n",
             false,
             || Err("daemon-reload failed".to_owned()),
+            &|| b_blocked_tx.send(()).unwrap(),
         );
         let _ = b_done_tx.send(());
         res
@@ -6909,7 +6906,9 @@ fn r9_native_registry_with_an_unknown_top_level_key_is_malformed() {
 /// was removed stays pending, so the next cleanup still runs it.
 #[test]
 fn r9_systemd_removal_shares_the_unit_lock_and_keeps_a_failed_reload_pending() {
-    use cashpilot_desktop_runtime::helper::{systemd_removal_pending, systemd_uninstall_with};
+    use cashpilot_desktop_runtime::helper::{
+        systemd_removal_pending, systemd_uninstall_observed, systemd_uninstall_with,
+    };
     let tmp = TempDir::new().unwrap();
     let unit = tmp.path().join("cashpilot.service");
     fs::write(&unit, "x").unwrap();
@@ -6933,29 +6932,25 @@ fn r9_systemd_removal_shares_the_unit_lock_and_keeps_a_failed_reload_pending() {
     lock.lock().unwrap();
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let (c, u) = (calls.clone(), unit.clone());
-    let lock_path = tmp.path().join("cashpilot.service.reload-pending.lock");
     let (started_tx, started_rx) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
-        // r17 (CodeRabbit #1434 r1_fixes.rs:6922): the worker signals only after its
-        // own attempt on the lock reports contention.
-        let own = fs::OpenOptions::new().write(true).open(&lock_path).unwrap();
-        assert!(
-            matches!(own.try_lock(), Err(fs::TryLockError::WouldBlock)),
-            "the worker does not see the held lock"
-        );
-        drop(own);
-        started_tx.send(()).unwrap();
-        systemd_uninstall_with(&u, |_: &[&str]| {
-            c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok((true, String::new()))
-        })
+        // r18 (CodeRabbit #1434 r1_fixes.rs:6941): the removal itself reports that its
+        // own lock attempt met the held lock, just before it waits.
+        systemd_uninstall_observed(
+            &u,
+            |_: &[&str]| {
+                c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok((true, String::new()))
+            },
+            &|| started_tx.send(()).unwrap(),
+        )
     });
     // r16 (CodeRabbit #1434 r1_fixes.rs:6860): the worker has started and is still
     // running with nothing removed while this test holds the lock, so it is waiting
     // for that lock rather than not yet scheduled.
     started_rx
         .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the worker never started");
+        .expect("the removal never met the held lock");
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(
         !worker.is_finished(),

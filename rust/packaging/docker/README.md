@@ -8,10 +8,11 @@ build or runtime measurements are included.
 
 Use a disconnected Linux machine with Bash, GNU coreutils, a local Docker
 Engine on the default Unix endpoint and a local builder with a cached,
-trusted `debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e` base. Use a clean machine with no registry
+trusted `debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e` base and a cached, trusted
+`codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a` base for the socket proxy. Use a clean machine with no registry
 credentials or remote builders. Keep it disconnected throughout. Build
 network settings alone cannot prevent a builder from resolving a missing base.
-The digest pins the tested base. Record its local image ID when comparing runs.
+The digests pin the tested bases. Record their local image IDs when comparing runs.
 
 Start in `rust/` with trusted, native Linux executables already available in
 `target/release/`. Use the default features and an architecture, loader,
@@ -26,16 +27,28 @@ download or application source is needed in the build context.
   export HOME="$stage" DOCKER_CONFIG="$stage/config"
   unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDX_BUILDER BUILDKIT_HOST
   docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+  docker image inspect --format '{{.Id}}' codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
   for role in server worker; do
     recipe=Dockerfile
     if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi
     mkdir "$stage/$role"
     install -m 0644 "packaging/docker/$recipe" "$stage/$role/Dockerfile"
     install -m 0644 packaging/docker/probe.sh "$stage/$role/"
+    install -m 0755 packaging/docker/entrypoint.sh "$stage/$role/"
+    install -m 0755 packaging/docker/cashpilot-cli.sh "$stage/$role/"
+    if [ "$role" = worker ]; then
+      install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
+    fi
     install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
     docker build --pull=false --network=none --load \
       -t "cashpilot-rust-$role:disposable" "$stage/$role"
   done
+  mkdir "$stage/socket-proxy"
+  install -m 0644 packaging/docker/Dockerfile.socket-proxy "$stage/socket-proxy/Dockerfile"
+  install -m 0755 target/release/cashpilot-socket-proxy "$stage/socket-proxy/"
+  target/release/cashpilot-worker policy render --out "$stage/socket-proxy"
+  docker build --pull=false --network=none --load \
+    -t "cashpilot-rust-socket-proxy:disposable" "$stage/socket-proxy"
 )
 ```
 
@@ -94,7 +107,11 @@ The [disposable Rust listeners](../../crates/health/README.md) bind only
 container loopback on 8080 and 8081. Nothing listens on 8443. The smoke
 checks invoke the probe directly without waiting for Docker's health timer.
 
-There is no live scheduler, database, Docker control, heartbeat, fleet TLS,
-migration, Python CLI compatibility, entrypoint ownership repair or deployment
-integration in this exercise. Do not substitute these tags into existing
-installations, attach real state or infer readiness from synthetic responses.
+The 4.0 recipes include the `entrypoint.sh` ownership repair and `setpriv`
+privilege drop (skipping under `--user`), the `/usr/local/bin/cashpilot` CLI
+alias, the worker's compatibility `/usr/local/bin/python` shim (D8), and
+`Dockerfile.socket-proxy` with its baked sockguard policy and digest file.
+There is still no live scheduler, database, Docker control, heartbeat, fleet
+TLS, migration or deployment integration in this disposable exercise. Do not
+substitute these tags into existing installations, attach real state or infer
+readiness from synthetic responses.

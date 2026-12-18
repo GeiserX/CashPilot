@@ -2537,6 +2537,10 @@ fn r17_a_fresh_installs_env_setting_needs_no_backup_at_launch() {
     let fresh = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(fresh.state, TakeoverState::Done, "{fresh:?}");
     save_config(app, &DesktopConfig::default()).unwrap();
+    // r18 (CodeRabbit #1434 tests/takeover.rs:2546): without the variable `--check`
+    // plans no setting change.
+    let control = run_preflight(&ctx);
+    assert_eq!(r18_carry_over_steps(&control), 0, "{control:?}");
     let unchanged = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(unchanged.state, TakeoverState::Done, "{unchanged:?}");
 
@@ -2546,6 +2550,14 @@ fn r17_a_fresh_installs_env_setting_needs_no_backup_at_launch() {
     let report = run_preflight(&ctx);
     assert_eq!(report.exit_code, 0, "{report:?}");
     assert!(!report.backup_needed, "{report:?}");
+    assert_eq!(r18_carry_over_steps(&report), 1, "{report:?}");
+    assert!(
+        report
+            .planned_steps
+            .iter()
+            .any(|s| s.starts_with("carry over 1 environment setting")),
+        "{report:?}"
+    );
     let out = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert_eq!(load_config(app).unwrap().0.proxied_only, Some(true));
@@ -2588,4 +2600,246 @@ fn r17b_a_changed_fresh_install_keeps_its_config_untouched() {
             "{change}: config.json was rewritten before the folder was confirmed"
         );
     }
+}
+
+/// The `--check` steps that carry environment settings into `config.json`.
+fn r18_carry_over_steps(report: &cashpilot_desktop_runtime::upgrade::CheckReport) -> usize {
+    report
+        .planned_steps
+        .iter()
+        .filter(|s| s.starts_with("carry over "))
+        .count()
+}
+
+/// CodeRabbit #1434 takeover.rs:2200 (r18): a fresh install with no `config.json` gets
+/// the setting `--check` plans, both when the folder is new and on a later `Done`
+/// launch. With no carried-over variable no `config.json` is created.
+#[test]
+fn r18_fresh_install_without_config_gets_the_planned_setting() {
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let mut env = BTreeMap::new();
+    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+    let none = BTreeMap::new();
+
+    // A fresh install recorded without the variable and without a config.
+    let done = TempDir::new().unwrap();
+    let plain = test_ctx(done.path(), None, &none, &kc, &helper);
+    assert_eq!(run_takeover_ctx(&plain).unwrap().state, TakeoverState::Done);
+    assert!(
+        !done.path().join("config.json").exists(),
+        "a config was created with nothing to save"
+    );
+    assert_eq!(run_takeover_ctx(&plain).unwrap().state, TakeoverState::Done);
+    assert!(!done.path().join("config.json").exists());
+    let ctx = test_ctx(done.path(), None, &env, &kc, &helper);
+    assert_eq!(r18_carry_over_steps(&run_preflight(&ctx)), 1);
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(
+        load_config(done.path()).unwrap().0.proxied_only,
+        Some(true),
+        "the Done launch did not save the planned setting"
+    );
+
+    // A new folder: the first launch records the fresh install and saves the setting.
+    let new = TempDir::new().unwrap();
+    let ctx = test_ctx(new.path(), None, &env, &kc, &helper);
+    assert_eq!(r18_carry_over_steps(&run_preflight(&ctx)), 1);
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    let (cfg, existed) = load_config(new.path()).unwrap();
+    assert!(existed, "the new folder got no config.json");
+    assert_eq!(
+        cfg.proxied_only,
+        Some(true),
+        "the new folder did not get the planned setting"
+    );
+}
+
+/// CodeRabbit #1434 takeover.rs:2202 (r18): on the `Done` path a window does not wait
+/// on `config.json.lock` when no setting can change, and waits no longer than its lock
+/// deadline when one can. The run is in a thread, so a wait without a deadline shows
+/// as a timeout here instead of a hung test.
+#[test]
+fn r18_done_path_config_lock_wait_is_bounded() {
+    use std::sync::mpsc;
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    let none = BTreeMap::new();
+    let ctx = test_ctx(app, None, &none, &kc, &helper);
+    assert_eq!(run_takeover_ctx(&ctx).unwrap().state, TakeoverState::Done);
+    cashpilot_desktop_runtime::config::save_config(app, &DesktopConfig::default()).unwrap();
+    let mut env = BTreeMap::new();
+    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+
+    let holder = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(app.join("config.json.lock"))
+        .unwrap();
+    holder.lock().unwrap();
+    let window_run = |env: &BTreeMap<String, String>| {
+        let procs = EmptyProcs;
+        let reg = NoopRegistrar;
+        let clock = FixedTestClock;
+        let tk = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::current(),
+            app,
+            None,
+            env,
+            9002,
+            None,
+            "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
+            501,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+        .with_timeouts(
+            Duration::from_millis(200),
+            Duration::from_millis(50),
+            Duration::from_millis(1),
+        );
+        run_takeover(&tk)
+    };
+    std::thread::scope(|scope| {
+        let (tx, rx) = mpsc::channel();
+        let tx2 = tx.clone();
+        let (run, none, env) = (&window_run, &none, &env);
+        scope.spawn(move || {
+            let _ = tx.send(("none", run(none)));
+        });
+        scope.spawn(move || {
+            let _ = tx2.send(("set", run(env)));
+        });
+        let mut results = BTreeMap::new();
+        for _ in 0..2 {
+            match rx.recv_timeout(Duration::from_secs(30)) {
+                Ok((name, out)) => {
+                    results.insert(name, out);
+                }
+                Err(_) => break,
+            }
+        }
+        // Let a run that waits without a deadline finish before the assertions.
+        holder.unlock().unwrap();
+        let unbounded = results.len() < 2;
+        assert!(
+            !unbounded,
+            "a Done launch waited on config.json.lock: {results:?}"
+        );
+        let plain = results["none"].as_ref().unwrap();
+        assert_eq!(plain.state, TakeoverState::Done, "{plain:?}");
+        let set = results["set"].as_ref().unwrap();
+        assert_eq!(set.state, TakeoverState::Refused, "{set:?}");
+        assert_eq!(set.reason, "lock_timeout", "{set:?}");
+    });
+    assert_eq!(
+        load_config(app).unwrap().0.proxied_only,
+        None,
+        "the config changed without its lock"
+    );
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    assert_eq!(run_takeover_ctx(&ctx).unwrap().state, TakeoverState::Done);
+    assert_eq!(load_config(app).unwrap().0.proxied_only, Some(true));
+}
+
+/// A clock that really passes, for deadline tests.
+struct RealTestClock(std::time::Instant);
+impl Clock for RealTestClock {
+    fn now_rfc3339(&self) -> String {
+        "2026-12-15T00:00:00Z".to_owned()
+    }
+    fn now_ms(&self) -> u64 {
+        1_700_000_000_000 + self.0.elapsed().as_millis() as u64
+    }
+    fn sleep(&self, dur: Duration) {
+        std::thread::sleep(dur);
+    }
+}
+
+/// CodeRabbit #1452 review 6412176100 (config.rs:665, r18): the window's wait for
+/// `config.json.lock` stays within its one takeover deadline. Here the window first
+/// waits 2.4 s of its 3 s for `.takeover.lock`, then meets a held `config.json.lock`.
+/// It returns `lock_timeout` at about 3 s; a wait that restarted the full 3 s for the
+/// config lock would return at about 5.4 s.
+#[test]
+fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
+    use std::time::Instant;
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    let none = BTreeMap::new();
+    assert_eq!(
+        run_takeover_ctx(&test_ctx(app, None, &none, &kc, &helper))
+            .unwrap()
+            .state,
+        TakeoverState::Done
+    );
+    cashpilot_desktop_runtime::config::save_config(app, &DesktopConfig::default()).unwrap();
+    let mut env = BTreeMap::new();
+    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+
+    let open = |name: &str| {
+        fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(app.join(name))
+            .unwrap()
+    };
+    let config_holder = open("config.json.lock");
+    config_holder.lock().unwrap();
+    let takeover_holder = open(".takeover.lock");
+    takeover_holder.lock().unwrap();
+
+    let procs = EmptyProcs;
+    let reg = NoopRegistrar;
+    let clock = RealTestClock(Instant::now());
+    let deadline = Duration::from_millis(3_000);
+    let tk = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
+        app,
+        None,
+        &env,
+        9003,
+        None,
+        "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
+        502,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        deadline,
+        Duration::from_millis(50),
+        Duration::from_millis(20),
+    );
+    let (out, elapsed) = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(2_400));
+            takeover_holder.unlock().unwrap();
+        });
+        let start = Instant::now();
+        let out = run_takeover(&tk);
+        (out, start.elapsed())
+    });
+    config_holder.unlock().unwrap();
+    let out = out.unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "lock_timeout", "{out:?}");
+    assert!(
+        elapsed < Duration::from_millis(4_200),
+        "the config lock wait went past the takeover deadline: {elapsed:?}"
+    );
+    assert_eq!(load_config(app).unwrap().0.proxied_only, None);
 }
