@@ -1011,11 +1011,19 @@ fn app_with_enroller(
     dir: &std::path::Path,
     wrap: impl FnOnce(DesktopPairingEnroller) -> Arc<dyn PairingEnroller>,
 ) -> cashpilot_desktop_app::DesktopApp {
+    app_on_keychain(dir, Arc::new(FakeKeychain::default()), wrap)
+}
+
+/// [`app_with_enroller`] on a keychain the test keeps, so it can seed shared entries.
+fn app_on_keychain(
+    dir: &std::path::Path,
+    kc: Arc<FakeKeychain>,
+    wrap: impl FnOnce(DesktopPairingEnroller) -> Arc<dyn PairingEnroller>,
+) -> cashpilot_desktop_app::DesktopApp {
     use cashpilot_desktop_app::traits::{
         FakeCatalogProvider, FakeContainerRuntime, FakeLanFence, FakeSchedulerProvider,
         FakeServiceRegistrar, FakeUpstreamProvider, Keychain,
     };
-    let kc = Arc::new(FakeKeychain::default());
     let transport = Arc::new(FakeUpstreamTransport::default());
     let enroller = DesktopPairingEnroller::new(
         dir,
@@ -1108,4 +1116,113 @@ async fn f06_settings_enrolment_with_a_mismatched_revision_is_refused() {
         .await
         .expect_err("a receipt for another revision is not this enrolment's");
     assert!(err.contains("no matching pairing was published"), "{err}");
+}
+
+/// The desktop app's own credential reads (the Settings page here) must not use a
+/// same-revision shared keychain entry that another data folder tagged as its own.
+/// They read through the owner-checked reader, like `PairingStore` does.
+#[tokio::test]
+async fn the_settings_page_never_shows_another_folders_pairing_key() {
+    use cashpilot_desktop_app::Keychain;
+    use cashpilot_desktop_runtime::keychain::{
+        ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, KEYRING_SERVICE, Secret,
+    };
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::default());
+    let app = app_on_keychain(dir.path(), Arc::clone(&kc), |e| Arc::new(e));
+    app.save_settings(&join_values()).await.unwrap();
+    let shown_key = || {
+        app.get_settings_state()
+            .unwrap()
+            .environment
+            .into_iter()
+            .find(|e| e.key == "upstreamKey")
+            .unwrap()
+            .value
+    };
+    assert_eq!(shown_key(), "enrol-secret-1");
+
+    let pairing: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("pairing.json")).unwrap())
+            .unwrap();
+    let account = if pairing["alternate"].as_bool().unwrap_or(false) {
+        ACCOUNT_PAIRING_ALT
+    } else {
+        ACCOUNT_PAIRING
+    };
+    let foreign = serde_json::json!({
+        "revision": pairing["revision"],
+        "worker": "wk-foreign",
+        "enrolment": "enr-foreign",
+        "owner": "00000000-0000-4000-8000-000000000001@/some/other/folder",
+    });
+    kc.set(KEYRING_SERVICE, account, &Secret::new(foreign.to_string()))
+        .unwrap();
+    assert_eq!(
+        shown_key(),
+        "enrol-secret-1",
+        "the Settings page showed another data folder's pairing key"
+    );
+}
+
+/// Go's untagged shared entry stays exactly as Go wrote it through every writer: the
+/// fleet's one-time copy into this folder's file, the app's owner-checked reads, and a
+/// Leave from Settings (the app routes its publication and cleanup away from an
+/// untagged entry).
+#[tokio::test]
+async fn the_go_entry_is_untouched_by_the_fleet_copy_and_the_app() {
+    use cashpilot_desktop_app::Keychain;
+    use cashpilot_desktop_runtime::keychain::{
+        ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT,
+        KEYRING_SERVICE, Secret,
+    };
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::default());
+    let app = app_on_keychain(dir.path(), Arc::clone(&kc), |e| Arc::new(e));
+    app.save_settings(&join_values()).await.unwrap();
+    let pairing: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("pairing.json")).unwrap())
+            .unwrap();
+    let (account, fallback) = if pairing["alternate"].as_bool().unwrap_or(false) {
+        (ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
+    } else {
+        (ACCOUNT_PAIRING, FALLBACK_PAIRING)
+    };
+    // An upgrade from Go: the credential is only in the untagged shared entry.
+    fs::remove_file(dir.path().join(fallback)).unwrap();
+    let go_entry = serde_json::json!({
+        "revision": pairing["revision"],
+        "worker": "wk-go",
+        "enrolment": "enrol-secret-1",
+    })
+    .to_string();
+    kc.set(KEYRING_SERVICE, account, &Secret::new(go_entry.clone()))
+        .unwrap();
+    let entry = || {
+        kc.get(KEYRING_SERVICE, account)
+            .map(|s| s.expose().to_owned())
+            .unwrap_or_default()
+    };
+
+    let (_, cred) = PairingStore::new(dir.path(), kc.as_ref())
+        .read_pairing_credential(false)
+        .unwrap();
+    assert_eq!(cred.worker, "wk-go");
+    assert!(
+        dir.path().join(fallback).exists(),
+        "the fleet did not copy it"
+    );
+    assert_eq!(entry(), go_entry, "the fleet's copy changed the Go entry");
+
+    app.get_settings_state().unwrap();
+    assert_eq!(entry(), go_entry, "the app's read changed the Go entry");
+
+    let mut leave = BTreeMap::new();
+    leave.insert("upstreamUrl".to_owned(), String::new());
+    leave.insert("upstreamKey".to_owned(), String::new());
+    app.save_settings(&leave).await.unwrap();
+    let cfg: DesktopConfig =
+        serde_json::from_str(&fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap()).unwrap();
+    assert_eq!(cfg.upstream_url, "", "the Leave did not happen");
+    assert_eq!(entry(), go_entry, "the app's Leave changed the Go entry");
 }
