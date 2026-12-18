@@ -3192,7 +3192,9 @@ fn publish_pairing_locked_with_report(
                 owned_retire_written = true;
             }
         } else if owner.is_empty() {
-            if left {
+            // A Leave or a cleared enrolment key must retire the old slot; with no readable
+            // owner it cannot be journaled, so refuse when the old entry may be ours.
+            if left || key.is_empty() {
                 let tagged_or_unreadable = match backend.get(KEYRING_SERVICE, prev_account) {
                     Ok(secret) => {
                         let raw = secret.expose().trim();
@@ -10316,6 +10318,57 @@ mod tests {
         assert!(
             new_raw.expose().contains("wk-keep"),
             "preserved worker must remain in active slot"
+        );
+    }
+
+    #[test]
+    fn r13b_clearing_enrolment_key_with_unreadable_owner_is_refused_for_a_tagged_slot() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-1", "https://hub.example.test:8443", false);
+        let old_cred = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-1",
+            worker: "wk-keep",
+            enrolment: "secret-enrol-key",
+            owner: "some-owner@/some/folder",
+        })
+        .unwrap();
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &old_cred);
+        let cid = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path());
+        std::fs::create_dir_all(cid.parent().unwrap()).unwrap();
+        std::fs::write(&cid, "not json").unwrap();
+        assert!(pairing_owner_id(dir.path()).is_empty());
+
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-1",
+            "https://hub.example.test:8443",
+            "",
+            "wk-keep",
+            false,
+            write_file_atomic,
+        )
+        .expect_err("clearing the enrolment key with an unreadable owner must be refused");
+        assert!(
+            err.contains("cannot record owned pairing slot retirement"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING).as_deref(),
+            Some(old_cred.as_str()),
+            "the tagged slot holding the enrolment key must stay as it was"
+        );
+        assert!(
+            read_owned_retire_markers(dir.path()).unwrap().is_empty(),
+            "a refused save must not write a retirement record"
+        );
+        let (after, _) = load_config(dir.path()).unwrap();
+        assert_eq!(
+            after.pairing_revision, "rev-1",
+            "a refused save must not advance the revision"
         );
     }
 
