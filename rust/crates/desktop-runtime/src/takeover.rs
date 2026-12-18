@@ -554,6 +554,7 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_process_entry(
     app_dir: &Path,
     own_pid: u32,
