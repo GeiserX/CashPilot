@@ -597,19 +597,28 @@ fn record_process_entry(
             .lock()
             .map_err(|e| format!("failed to lock 3x-processes: {e}"))?,
         Some(wait) => {
+            // One immediate attempt; every later one only before the deadline, after a
+            // sleep capped to the time left, so no attempt lands after the deadline.
             let deadline = std::time::Instant::now() + wait;
+            let timed_out = || {
+                format!(
+                    "{RECORD_LOCK_TIMEOUT} in {} after {} ms",
+                    run_dir.display(),
+                    wait.as_millis()
+                )
+            };
             loop {
                 match lock_file.try_lock() {
                     Ok(()) => break,
-                    Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
-                        std::thread::sleep(Duration::from_millis(50));
-                    }
                     Err(fs::TryLockError::WouldBlock) => {
-                        return Err(format!(
-                            "{RECORD_LOCK_TIMEOUT} in {} after {} ms",
-                            run_dir.display(),
-                            wait.as_millis()
-                        ));
+                        let left = deadline.saturating_duration_since(std::time::Instant::now());
+                        if left.is_zero() {
+                            return Err(timed_out());
+                        }
+                        std::thread::sleep(left.min(Duration::from_millis(50)));
+                        if std::time::Instant::now() >= deadline {
+                            return Err(timed_out());
+                        }
                     }
                     Err(fs::TryLockError::Error(e)) => {
                         return Err(format!("failed to lock 3x-processes: {e}"));
@@ -5420,5 +5429,46 @@ impl ProcessTable for OsProcessTable {
             expected.start_time_ms,
             matches!(sig, StopSignal::Kill),
         )
+    }
+}
+
+#[cfg(test)]
+mod r17_record_deadline {
+    use super::*;
+
+    /// CodeRabbit #1434 takeover.rs:566 (r17): a `3x-processes.lock` that is released
+    /// just after the deadline is not acquired by a late retry: no attempt lands after
+    /// the deadline, so the process list is not updated.
+    #[test]
+    fn a_lock_released_after_the_deadline_is_not_taken() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let run_dir = tmp.path().join(TAKEOVER_RUN_DIR);
+        fs::create_dir_all(&run_dir).unwrap();
+        let holder =
+            crate::crypto::open_regular_lock_file(&run_dir.join(PROCESSES_3X_LOCK), true).unwrap();
+        holder.lock().unwrap();
+        // The holder releases 20 ms after the 60 ms deadline; a retry that ignored the
+        // deadline would sleep its 50 ms past it and take the lock at about 100 ms.
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            holder.unlock().unwrap();
+        });
+        let err = record_process_entry(
+            tmp.path(),
+            std::process::id(),
+            0,
+            None,
+            TargetOs::MacOs,
+            &OsProcessTable::default(),
+            false,
+            Some(Duration::from_millis(60)),
+        )
+        .unwrap_err();
+        assert!(err.contains(RECORD_LOCK_TIMEOUT), "{err}");
+        assert!(
+            !run_dir.join(PROCESSES_3X_FILE).exists(),
+            "the list was written"
+        );
+        releaser.join().unwrap();
     }
 }
