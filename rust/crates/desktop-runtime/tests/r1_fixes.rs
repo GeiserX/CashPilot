@@ -9521,3 +9521,35 @@ fn r16_a_visible_marker_after_a_failed_sync_is_reported() {
         );
     }
 }
+
+/// CodeRabbit #1434 uninstall.rs:1404 (r17): native cleanup may already have removed
+/// earner folders and `native/state.json` when the erase marker cannot be written, so
+/// the failure names what was skipped (the keychain deletion and the folder erase)
+/// instead of claiming that no data was deleted.
+#[test]
+fn r17_a_failed_erase_marker_names_what_was_skipped() {
+    let tmp = TempDir::new().unwrap();
+    let app = r16_installation(tmp.path(), "CashPilot");
+    let mut hooks = R15bHooks::new(tmp.path().join("home"));
+    hooks.marker_write = Some(Box::new(|_, _| {
+        Err((
+            false,
+            std::io::Error::other("injected marker write failure"),
+        ))
+    }));
+    let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, "fixture-r17");
+    let opts = UninstallOptions {
+        delete_data: true,
+        delete_shared_keychain: true,
+        ..UninstallOptions::default()
+    };
+    let report = run_uninstall(&app, &opts, &NoopHelper, &kc, &hooks);
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    let text = report.failures.join("\n");
+    assert!(
+        text.contains("skipped deleting the keychain entries and erasing the data folder"),
+        "{text}"
+    );
+    assert!(!text.contains("no data"), "{text}");
+    assert!(kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
+}
