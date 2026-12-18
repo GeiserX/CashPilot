@@ -6,12 +6,24 @@
 # no CARGO_MANIFEST_DIR at runtime, write a matching socket-proxy policy digest,
 # and start cleanly on a shared isolated Docker network.
 #
-# Phase 2 (--full or E2E_REQUIRE_PART3=1): proves one real provider end to end
+# Phase 2 (--full or E2E_REQUIRE_PART3=1|true): proves one real provider end to end
 # through live non-disposable server (8080/8443), worker, and socket-proxy
-# containers. Marked PENDING_PART3 until B17b part3 and B17e part3 land.
+# containers, including cross-container /api/health and /api/version checks.
+# Marked PENDING_PART3 until B17b part3 and B17e part3 land.
 set -euo pipefail
 
-require_part3=${E2E_REQUIRE_PART3:-0}
+require_part3=0
+if [[ -n ${E2E_REQUIRE_PART3+x} ]]; then
+    case "$E2E_REQUIRE_PART3" in
+        1|true) require_part3=1 ;;
+        0|false) require_part3=0 ;;
+        *)
+            echo "invalid E2E_REQUIRE_PART3 value: ${E2E_REQUIRE_PART3} (expected 0, 1, false, or true)" >&2
+            exit 2
+            ;;
+    esac
+fi
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --full) require_part3=1; shift ;;
@@ -22,30 +34,53 @@ done
 [[ $OSTYPE == linux* ]] || { echo 'e2e-provider-proof.sh must run on Linux Docker' >&2; exit 2; }
 umask 077
 
-run_id="$$"
 scratch=$(mktemp -d /tmp/cashpilot-e2e.XXXXXXXXXX)
+run_id="${scratch##*.}"
+[[ -n $run_id && $run_id =~ ^[A-Za-z0-9]+$ ]] || {
+    echo "unexpected mktemp suffix: $scratch" >&2
+    rm -rf -- "$scratch"
+    exit 1
+}
+run_label="cashpilot.e2e.run=${run_id}"
 net_name="cashpilot-e2e-net-${run_id}"
 proxy_vol="cashpilot-e2e-proxy-${run_id}"
-server_cid=""
-worker_cid=""
+net_created=0
+vol_created=0
 
 docker_local() {
     env -i PATH="$PATH" HOME="$scratch" DOCKER_CONFIG="$scratch" \
         timeout --kill-after=2s 15s docker "$@"
 }
 
+remove_cidfile() {
+    local cidfile=$1 id
+    if [[ -s $cidfile ]]; then
+        id=$(<"$cidfile")
+        if [[ $id =~ ^[0-9a-f]{64}$ ]]; then
+            docker_local rm -f -v "$id" >/dev/null 2>&1 || true
+        fi
+        rm -f -- "$cidfile"
+    fi
+}
+
 cleanup() {
     local rc=$?
     trap - EXIT
     trap '' HUP INT TERM
-    if [[ -n $worker_cid ]]; then
-        docker_local rm -f -v "$worker_cid" >/dev/null 2>&1 || true
+    remove_cidfile "$scratch/worker.cid"
+    remove_cidfile "$scratch/server.cid"
+    local labeled_cids
+    labeled_cids=$(docker_local ps -aq --filter "label=${run_label}" 2>/dev/null || true)
+    if [[ -n $labeled_cids ]]; then
+        # shellcheck disable=SC2086
+        docker_local rm -f -v $labeled_cids >/dev/null 2>&1 || true
     fi
-    if [[ -n $server_cid ]]; then
-        docker_local rm -f -v "$server_cid" >/dev/null 2>&1 || true
+    if [[ $net_created -eq 1 ]]; then
+        docker_local network rm "$net_name" >/dev/null 2>&1 || true
     fi
-    docker_local network rm "$net_name" >/dev/null 2>&1 || true
-    docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    if [[ $vol_created -eq 1 ]]; then
+        docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    fi
     rm -rf -- "$scratch"
     exit "$rc"
 }
@@ -53,6 +88,10 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=verify-server-assets.sh
+source "$script_dir/verify-server-assets.sh"
 
 SERVER_IMAGE="${E2E_SERVER_IMAGE:-cashpilot-rust-server:disposable}"
 WORKER_IMAGE="${E2E_WORKER_IMAGE:-cashpilot-rust-worker:disposable}"
@@ -67,33 +106,22 @@ for img in "$SERVER_IMAGE" "$WORKER_IMAGE" "$PROXY_IMAGE"; do
 done
 
 # 2. Verify packaged assets in server image from / with CARGO_MANIFEST_DIR unset.
-docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
-    --workdir / --cap-drop=ALL --security-opt=no-new-privileges \
-    --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
-    --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
-    --entrypoint /bin/sh "$SERVER_IMAGE" -c '
-        set -eu
-        unset CARGO_MANIFEST_DIR
-        test -f /app/services/_ratings.yml
-        test -f /app/app/themes.json
-        test -f /app/app/i18n/en.json
-        test -f /app/app/static/favicon.svg
-        test -f /app/web/dist-csr/index.html
-        test -f /app/web/dist-csr/cashpilot_web_bg.wasm
-        test -f /app/web/dist-hydrate/index.html
-        test -f /app/web/dist-hydrate/cashpilot_web_bg.wasm
-        ! cmp -s /app/web/dist-csr/index.html /app/web/dist-hydrate/index.html
-        /usr/local/bin/cashpilot check --json >/dev/null
-    '
+verify_server_assets "$SERVER_IMAGE" "$run_label"
 
 # 3. Verify socket-proxy policy digest matches worker digest on a fresh volume.
-docker_local volume create "$proxy_vol" >/dev/null
-worker_digest=$(docker_local run --rm --pull=never --network=none --user 1000:0 \
-    --entrypoint /app/cashpilot-worker "$WORKER_IMAGE" policy digest)
-docker_local run --rm --pull=never --network=none \
+if docker_local volume inspect "$proxy_vol" >/dev/null 2>&1; then
+    echo "refusing to reuse existing docker volume: $proxy_vol" >&2
+    exit 1
+fi
+docker_local volume create --label "$run_label" "$proxy_vol" >/dev/null
+vol_created=1
+
+worker_digest=$(docker_local run --rm --pull=never --network=none --label "$run_label" \
+    --user 1000:0 --entrypoint /app/cashpilot-worker "$WORKER_IMAGE" policy digest)
+docker_local run --rm --pull=never --network=none --label "$run_label" \
     -v "${proxy_vol}:/run/cashpilot-docker" \
     "$PROXY_IMAGE" >/dev/null 2>&1 || true
-proxy_digest=$(docker_local run --rm --pull=never --network=none \
+proxy_digest=$(docker_local run --rm --pull=never --network=none --label "$run_label" \
     -v "${proxy_vol}:/run/cashpilot-docker:ro" \
     --entrypoint /bin/cat "$PROXY_IMAGE" /run/cashpilot-docker/policy.digest)
 [[ $proxy_digest == "$worker_digest" ]] || {
@@ -102,18 +130,22 @@ proxy_digest=$(docker_local run --rm --pull=never --network=none \
 }
 
 # 4. Start server and worker on an isolated Docker network and probe health.
-docker_local network create --internal "$net_name" >/dev/null
+docker_local network create --internal --label "$run_label" "$net_name" >/dev/null
+net_created=1
 
-server_cid=$(docker_local run -d --pull=never --network "$net_name" --name "cp-e2e-server-${run_id}" \
+docker_local run -d --cidfile "$scratch/server.cid" --label "$run_label" \
+    --pull=never --network "$net_name" \
     --user 1000:0 --read-only --workdir / --cap-drop=ALL --security-opt=no-new-privileges \
     --pids-limit=32 --memory=128m \
     --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
     --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
     "$SERVER_IMAGE" --state-json \
-    '{"scheduler_running":true,"collection_interval_minutes":60,"collection_age_ms":0,"database_readable":true}')
+    '{"scheduler_running":true,"collection_interval_minutes":60,"collection_age_ms":0,"database_readable":true}' >/dev/null
+server_cid=$(<"$scratch/server.cid")
 
-worker_cid=$(docker_local run -d --pull=never --network "$net_name" --name "cp-e2e-worker-${run_id}" \
+docker_local run -d --cidfile "$scratch/worker.cid" --label "$run_label" \
+    --pull=never --network "$net_name" \
     --user 1000:0 --read-only --workdir / --cap-drop=ALL --security-opt=no-new-privileges \
     --pids-limit=32 --memory=128m \
     --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
@@ -121,7 +153,8 @@ worker_cid=$(docker_local run -d --pull=never --network "$net_name" --name "cp-e
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
     -v "${proxy_vol}:/run/cashpilot-docker:ro" \
     "$WORKER_IMAGE" --state-json \
-    '{"worker":"e2e-box","heartbeat":{"state":"unconfigured"},"docker":{"state":"reachable"}}')
+    '{"worker":"e2e-box","heartbeat":{"state":"unconfigured"},"docker":{"state":"reachable"}}' >/dev/null
+worker_cid=$(<"$scratch/worker.cid")
 
 wait_probe() {
     local cid=$1 port=$2 expected=$3
@@ -147,7 +180,8 @@ printf 'PHASE1_OK\timages=3\tpolicy_digest=%s\n' "$proxy_digest"
 # Waiting on:
 # - B17b part3: real ServerStore, scheduler, collectors, worker Docker/socket-policy wiring
 # - B17e part3: real 8080/8443/8081 listeners mounting all routes with real auth/sessions
-if [[ $require_part3 == "1" ]]; then
+# - Cross-container /api/health and /api/version checks (CARRIED to Phase 2)
+if [[ $require_part3 -eq 1 ]]; then
     echo "PENDING_PART3: Phase 2 live provider proof requires B17b part3 and B17e part3 trains to land" >&2
     exit 1
 fi

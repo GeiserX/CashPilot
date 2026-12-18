@@ -35,13 +35,16 @@ fn content(value: &Value) -> Option<Vec<u8>> {
     }
 }
 
-fn unchanged(headers: &HeaderMap, etag: &str, modified: &str) -> bool {
+fn unchanged(headers: &HeaderMap, etag: &str, modified: Option<&str>) -> bool {
     if let Some(tags) = headers.get(header::IF_NONE_MATCH) {
         return tags.to_str().is_ok_and(|list| {
             list.split(',')
                 .any(|t| t.trim().trim_start_matches("W/") == etag)
         });
     }
+    let Some(modified) = modified else {
+        return false;
+    };
     let Some(since) = headers
         .get(header::IF_MODIFIED_SINCE)
         .and_then(|v| v.to_str().ok())
@@ -118,10 +121,12 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
                 .as_str()
                 .unwrap_or_else(|| media_type(path))
                 .to_owned();
-            let modified = entry["last_modified"]
-                .as_str()
-                .unwrap_or("Thu, 01 Jan 1970 00:00:00 GMT")
-                .to_owned();
+            let modified = Some(
+                entry["last_modified"]
+                    .as_str()
+                    .unwrap_or("Thu, 01 Jan 1970 00:00:00 GMT")
+                    .to_owned(),
+            );
             let etag = entry["etag"]
                 .as_str()
                 .map(str::to_owned)
@@ -131,15 +136,14 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
         None if allow_bundled => {
             let bytes = cashpilot_bundled_assets::static_file(path)?.to_vec();
             let media = media_type(path).to_owned();
-            let modified = "Thu, 01 Jan 1970 00:00:00 GMT".to_owned();
             let etag = tag(&bytes);
-            (bytes, media, modified, etag)
+            (bytes, media, None, etag)
         }
         None => return None,
     };
     let etag_value = HeaderValue::from_str(&etag).ok()?;
     let headers = request.headers();
-    if unchanged(headers, &etag, &modified) {
+    if unchanged(headers, &etag, modified.as_deref()) {
         // StaticFiles filters entity headers on 304. The version wrapper
         // only applies Cache-Control to an actual 200 FileResponse.
         let mut response = StatusCode::NOT_MODIFIED.into_response();
@@ -151,7 +155,7 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
         .filter(|_| {
             headers
                 .get(header::IF_RANGE)
-                .is_none_or(|v| v == etag_value || v == modified.as_str())
+                .is_none_or(|v| v == etag_value || modified.as_deref().is_some_and(|m| v == m))
         })
         .and_then(|v| v.to_str().ok());
     let media = HeaderValue::from_str(&media).ok()?;
@@ -193,7 +197,9 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
     };
     let headers = response.headers_mut();
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    headers.insert(header::LAST_MODIFIED, modified.parse().ok()?);
+    if let Some(modified) = modified {
+        headers.insert(header::LAST_MODIFIED, modified.parse().ok()?);
+    }
     headers.insert(header::ETAG, etag_value);
     Some(response)
 }

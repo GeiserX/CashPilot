@@ -278,29 +278,7 @@ docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
 
 # B18-pre packaging gate: server image carries catalog, themes, locales, static assets,
 # and separate per-mode web dists, and runs check from / with no CARGO_MANIFEST_DIR.
-asset_check=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
-    --workdir / --cap-drop=ALL --security-opt=no-new-privileges \
-    --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
-    --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
-    --entrypoint /bin/sh cashpilot-rust-server:disposable -c '
-        set -eu
-        test -f /app/services/_ratings.yml
-        svc_count=$(find /app/services -maxdepth 3 -name "*.yml" ! -name "_*" ! -path "*/_i18n/*" | wc -l)
-        test "$svc_count" -ge 50
-        test -f /app/app/themes.json
-        locale_count=$(find /app/app/i18n -maxdepth 1 -name "*.json" | wc -l)
-        test "$locale_count" -ge 20
-        test -f /app/app/static/favicon.svg
-        test -f /app/web/dist-csr/index.html
-        test -f /app/web/dist-csr/cashpilot_web_bg.wasm
-        test -f /app/web/dist-hydrate/index.html
-        test -f /app/web/dist-hydrate/cashpilot_web_bg.wasm
-        ! cmp -s /app/web/dist-csr/index.html /app/web/dist-hydrate/index.html
-        unset CARGO_MANIFEST_DIR
-        /usr/local/bin/cashpilot check --json >/dev/null
-        printf "ASSETS_OK services=%s locales=%s\n" "$svc_count" "$locale_count"
-    ')
-[[ $asset_check == ASSETS_OK* ]] || {
-    echo "server image packaged asset check failed: $asset_check" >&2
-    exit 1
-}
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=verify-server-assets.sh
+source "$script_dir/verify-server-assets.sh"
+verify_server_assets cashpilot-rust-server:disposable

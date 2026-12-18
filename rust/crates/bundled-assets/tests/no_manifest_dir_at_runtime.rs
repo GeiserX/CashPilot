@@ -28,73 +28,497 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Strip `#[cfg(test)]` trailing module/test items so the static guard checks
-/// only production runtime code while still allowing unit tests to load
-/// fixtures from the checkout.
-fn strip_cfg_test_sections(source: &str) -> String {
-    let mut out = String::with_capacity(source.len());
-    let mut lines = source.lines().peekable();
-    let mut skipping_brace_depth: Option<i32> = None;
-    let mut pending_cfg_test = false;
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TokenKind {
+    Ident(String),
+    StringLit(String),
+    CharLit,
+    Punct(char),
+}
 
-    while let Some(line) = lines.next() {
-        let trimmed = line.trim();
-        if let Some(depth) = skipping_brace_depth.as_mut() {
-            for ch in line.chars() {
-                match ch {
-                    '{' => *depth += 1,
-                    '}' => *depth -= 1,
-                    _ => {}
+#[derive(Debug, Clone)]
+struct Token {
+    kind: TokenKind,
+    line: usize,
+}
+
+fn is_ident_start(ch: char) -> bool {
+    ch.is_ascii_alphabetic() || ch == '_'
+}
+
+fn is_ident_continue(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_'
+}
+
+fn tokenize_rust(source: &str) -> Vec<Token> {
+    let chars: Vec<char> = source.chars().collect();
+    let len = chars.len();
+    let mut i = 0usize;
+    let mut line = 1usize;
+    let mut tokens = Vec::new();
+
+    while i < len {
+        let ch = chars[i];
+        if ch == '\n' {
+            line += 1;
+            i += 1;
+            continue;
+        }
+        if ch.is_whitespace() {
+            i += 1;
+            continue;
+        }
+
+        // Line comment
+        if ch == '/' && i + 1 < len && chars[i + 1] == '/' {
+            i += 2;
+            while i < len && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+
+        // Nested block comment
+        if ch == '/' && i + 1 < len && chars[i + 1] == '*' {
+            i += 2;
+            let mut nest = 1usize;
+            while i < len && nest > 0 {
+                if chars[i] == '\n' {
+                    line += 1;
+                    i += 1;
+                } else if chars[i] == '/' && i + 1 < len && chars[i + 1] == '*' {
+                    nest += 1;
+                    i += 2;
+                } else if chars[i] == '*' && i + 1 < len && chars[i + 1] == '/' {
+                    nest -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
                 }
             }
-            if *depth <= 0 {
-                skipping_brace_depth = None;
-            }
             continue;
         }
 
-        if trimmed.starts_with("#[cfg(test)]") || trimmed.starts_with("#[cfg(all(test,") {
-            pending_cfg_test = true;
-            continue;
-        }
-
-        if pending_cfg_test {
-            if trimmed.starts_with("#[") || trimmed.is_empty() || trimmed.starts_with("//") {
-                continue;
+        // Raw string literals: r"...", r#"..."#, br#"..."#, cr#"..."#
+        let raw_prefix_len = if ch == 'r' {
+            Some(1)
+        } else if (ch == 'b' || ch == 'c') && i + 1 < len && chars[i + 1] == 'r' {
+            Some(2)
+        } else {
+            None
+        };
+        if let Some(plen) = raw_prefix_len {
+            let mut j = i + plen;
+            let mut hashes = 0usize;
+            while j < len && chars[j] == '#' {
+                hashes += 1;
+                j += 1;
             }
-            let opens = line.chars().filter(|&c| c == '{').count() as i32;
-            let closes = line.chars().filter(|&c| c == '}').count() as i32;
-            let net = opens - closes;
-            if net > 0 {
-                skipping_brace_depth = Some(net);
-            } else if opens == 0 && !trimmed.ends_with(';') {
-                // Multi-line function signature before opening brace.
-                let mut depth = 0i32;
-                for next_line in lines.by_ref() {
-                    for ch in next_line.chars() {
-                        match ch {
-                            '{' => depth += 1,
-                            '}' => depth -= 1,
-                            _ => {}
+            if j < len && chars[j] == '"' {
+                let start_line = line;
+                j += 1;
+                let mut content = String::new();
+                while j < len {
+                    if chars[j] == '"' {
+                        let mut k = j + 1;
+                        let mut matched = 0usize;
+                        while matched < hashes && k < len && chars[k] == '#' {
+                            matched += 1;
+                            k += 1;
+                        }
+                        if matched == hashes {
+                            j = k;
+                            break;
                         }
                     }
-                    if depth > 0 {
-                        skipping_brace_depth = Some(depth);
-                        break;
+                    if chars[j] == '\n' {
+                        line += 1;
                     }
-                    if next_line.trim().ends_with(';') {
-                        break;
-                    }
+                    content.push(chars[j]);
+                    j += 1;
                 }
+                tokens.push(Token {
+                    kind: TokenKind::StringLit(content),
+                    line: start_line,
+                });
+                i = j;
+                continue;
             }
-            pending_cfg_test = false;
+        }
+
+        // Byte / C string literal: b"..." or c"..."
+        if (ch == 'b' || ch == 'c') && i + 1 < len && chars[i + 1] == '"' {
+            let start_line = line;
+            i += 2;
+            let mut content = String::new();
+            while i < len {
+                if chars[i] == '\\' && i + 1 < len {
+                    content.push(chars[i]);
+                    content.push(chars[i + 1]);
+                    if chars[i + 1] == '\n' {
+                        line += 1;
+                    }
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == '"' {
+                    i += 1;
+                    break;
+                }
+                if chars[i] == '\n' {
+                    line += 1;
+                }
+                content.push(chars[i]);
+                i += 1;
+            }
+            tokens.push(Token {
+                kind: TokenKind::StringLit(content),
+                line: start_line,
+            });
             continue;
         }
 
-        out.push_str(line);
-        out.push('\n');
+        // Normal string literal: "..."
+        if ch == '"' {
+            let start_line = line;
+            i += 1;
+            let mut content = String::new();
+            while i < len {
+                if chars[i] == '\\' && i + 1 < len {
+                    content.push(chars[i]);
+                    content.push(chars[i + 1]);
+                    if chars[i + 1] == '\n' {
+                        line += 1;
+                    }
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == '"' {
+                    i += 1;
+                    break;
+                }
+                if chars[i] == '\n' {
+                    line += 1;
+                }
+                content.push(chars[i]);
+                i += 1;
+            }
+            tokens.push(Token {
+                kind: TokenKind::StringLit(content),
+                line: start_line,
+            });
+            continue;
+        }
+
+        // Byte char literal: b'...'
+        if ch == 'b' && i + 1 < len && chars[i + 1] == '\'' {
+            let start_line = line;
+            i += 2;
+            while i < len {
+                if chars[i] == '\\' && i + 1 < len {
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == '\'' {
+                    i += 1;
+                    break;
+                }
+                if chars[i] == '\n' {
+                    line += 1;
+                }
+                i += 1;
+            }
+            tokens.push(Token {
+                kind: TokenKind::CharLit,
+                line: start_line,
+            });
+            continue;
+        }
+
+        // Char literal vs lifetime: '\...' or '<char>'
+        if ch == '\'' {
+            if i + 1 < len && chars[i + 1] == '\\' {
+                let start_line = line;
+                i += 2;
+                while i < len {
+                    if chars[i] == '\'' {
+                        i += 1;
+                        break;
+                    }
+                    if chars[i] == '\n' {
+                        line += 1;
+                    }
+                    i += 1;
+                }
+                tokens.push(Token {
+                    kind: TokenKind::CharLit,
+                    line: start_line,
+                });
+                continue;
+            }
+            if i + 2 < len && chars[i + 1] != '\'' && chars[i + 2] == '\'' {
+                let start_line = line;
+                if chars[i + 1] == '\n' {
+                    line += 1;
+                }
+                i += 3;
+                tokens.push(Token {
+                    kind: TokenKind::CharLit,
+                    line: start_line,
+                });
+                continue;
+            }
+            tokens.push(Token {
+                kind: TokenKind::Punct('\''),
+                line,
+            });
+            i += 1;
+            continue;
+        }
+
+        // Identifier
+        if is_ident_start(ch) {
+            let start_line = line;
+            let start = i;
+            i += 1;
+            while i < len && is_ident_continue(chars[i]) {
+                i += 1;
+            }
+            let ident: String = chars[start..i].iter().collect();
+            tokens.push(Token {
+                kind: TokenKind::Ident(ident),
+                line: start_line,
+            });
+            continue;
+        }
+
+        tokens.push(Token {
+            kind: TokenKind::Punct(ch),
+            line,
+        });
+        i += 1;
+    }
+
+    tokens
+}
+
+fn find_matching_delim(tokens: &[Token], open_idx: usize, open: char, close: char) -> usize {
+    let mut depth = 0usize;
+    let mut i = open_idx;
+    while i < tokens.len() {
+        match tokens[i].kind {
+            TokenKind::Punct(c) if c == open => depth += 1,
+            TokenKind::Punct(c) if c == close => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    tokens.len().saturating_sub(1)
+}
+
+fn is_cfg_test_attr(tokens: &[Token], idx: usize) -> Option<usize> {
+    // Match `#[cfg(test)]` or `#[cfg(all(test, ...))]`
+    if idx + 4 >= tokens.len() {
+        return None;
+    }
+    if tokens[idx].kind != TokenKind::Punct('#') || tokens[idx + 1].kind != TokenKind::Punct('[') {
+        return None;
+    }
+    let close_bracket = find_matching_delim(tokens, idx + 1, '[', ']');
+    let inner = &tokens[idx + 2..close_bracket];
+    if inner.len() < 4 {
+        return None;
+    }
+    if inner[0].kind != TokenKind::Ident("cfg".to_owned()) || inner[1].kind != TokenKind::Punct('(')
+    {
+        return None;
+    }
+    let cfg_body = &inner[2..inner.len().saturating_sub(1)];
+    let is_test = (cfg_body.len() == 1 && cfg_body[0].kind == TokenKind::Ident("test".to_owned()))
+        || (cfg_body.len() >= 4
+            && cfg_body[0].kind == TokenKind::Ident("all".to_owned())
+            && cfg_body[1].kind == TokenKind::Punct('(')
+            && cfg_body[2].kind == TokenKind::Ident("test".to_owned())
+            && cfg_body[3].kind == TokenKind::Punct(','));
+    if is_test {
+        Some(close_bracket + 1)
+    } else {
+        None
+    }
+}
+
+/// Remove `#[cfg(test)]` and `#[cfg(all(test, ...))]` items using the tokenized
+/// stream so `{`/`}` inside strings, raw strings, char literals, or comments
+/// never corrupt brace depth.
+fn strip_cfg_test_tokens(tokens: &[Token]) -> Vec<Token> {
+    let mut out = Vec::with_capacity(tokens.len());
+    let mut i = 0usize;
+    while i < tokens.len() {
+        if let Some(after_attr) = is_cfg_test_attr(tokens, i) {
+            i = after_attr;
+            // Skip any chained outer attributes on the same test item.
+            while i + 1 < tokens.len()
+                && tokens[i].kind == TokenKind::Punct('#')
+                && tokens[i + 1].kind == TokenKind::Punct('[')
+            {
+                i = find_matching_delim(tokens, i + 1, '[', ']') + 1;
+            }
+            // Skip the item body until `;` at brace depth 0 or matching `{ ... }`.
+            while i < tokens.len() {
+                match tokens[i].kind {
+                    TokenKind::Punct(';') => {
+                        i += 1;
+                        break;
+                    }
+                    TokenKind::Punct('{') => {
+                        i = find_matching_delim(tokens, i, '{', '}') + 1;
+                        break;
+                    }
+                    _ => i += 1,
+                }
+            }
+            continue;
+        }
+        out.push(tokens[i].clone());
+        i += 1;
     }
     out
+}
+
+const FORBIDDEN: &[&str] = &[
+    "CARGO_MANIFEST_DIR",
+    "shipped_services",
+    "../../../services",
+    "../../../app/i18n",
+    "../../../../server/",
+];
+
+fn scan_runtime_source(source: &str) -> Vec<String> {
+    let tokens = strip_cfg_test_tokens(&tokenize_rust(source));
+    let mut violations = Vec::new();
+
+    for (idx, tok) in tokens.iter().enumerate() {
+        match &tok.kind {
+            TokenKind::StringLit(content) => {
+                for &needle in FORBIDDEN {
+                    if content.contains(needle) {
+                        violations.push(format!("line {} contains {:?}", tok.line, needle));
+                    }
+                }
+            }
+            TokenKind::Ident(ident) => {
+                if ident == "shipped_services" {
+                    violations.push(format!(
+                        "line {} references forbidden identifier \"shipped_services\"",
+                        tok.line
+                    ));
+                }
+                if (ident == "env" || ident == "option_env")
+                    && idx + 2 < tokens.len()
+                    && tokens[idx + 1].kind == TokenKind::Punct('!')
+                {
+                    let delim = match tokens[idx + 2].kind {
+                        TokenKind::Punct('(') => Some(('(', ')')),
+                        TokenKind::Punct('[') => Some(('[', ']')),
+                        TokenKind::Punct('{') => Some(('{', '}')),
+                        _ => None,
+                    };
+                    if let Some((open, close)) = delim {
+                        let end = find_matching_delim(&tokens, idx + 2, open, close);
+                        let args = &tokens[idx + 3..end];
+                        let valid_single_lit =
+                            matches!(args.first().map(|t| &t.kind), Some(TokenKind::StringLit(_)))
+                                && (args.len() == 1
+                                    || matches!(
+                                        args.get(1).map(|t| &t.kind),
+                                        Some(TokenKind::Punct(','))
+                                    ));
+                        if !valid_single_lit {
+                            violations.push(format!(
+                                "line {} invokes {ident}! without a plain string literal argument",
+                                tok.line
+                            ));
+                        }
+                    }
+                }
+            }
+            TokenKind::CharLit | TokenKind::Punct(_) => {}
+        }
+    }
+
+    violations
+}
+
+#[test]
+fn static_scan_catches_env_concat_and_brace_string_in_cfg_test_dodges() {
+    // Dodge 1: obfuscating CARGO_MANIFEST_DIR via env!(concat!(...)) / option_env!(concat!(...))
+    let env_concat = r#"
+        fn sneak() -> &'static str {
+            env!(concat!("CARGO_MANIFEST", "_DIR"))
+        }
+    "#;
+    let v1 = scan_runtime_source(env_concat);
+    assert!(
+        !v1.is_empty(),
+        "expected env!(concat!(...)) dodge to be flagged"
+    );
+
+    let option_env_concat = r#"
+        fn sneak_opt() -> Option<&'static str> {
+            option_env!(concat!("CARGO_MANIFEST", "_DIR"))
+        }
+    "#;
+    let v1b = scan_runtime_source(option_env_concat);
+    assert!(
+        !v1b.is_empty(),
+        "expected option_env!(concat!(...)) dodge to be flagged"
+    );
+
+    // Dodge 2: unmatched "{" / '{' / r#"{"# inside #[cfg(test)] followed by a real runtime read
+    let brace_dodge = r##"
+        #[cfg(test)]
+        mod tests {
+            fn trick() {
+                let _a = "{";
+                let _b = '{';
+                let _c = r#"{"#;
+                let _d = env!("CARGO_MANIFEST_DIR");
+            }
+        }
+
+        pub fn production_fn() -> &'static str {
+            env!("CARGO_MANIFEST_DIR")
+        }
+    "##;
+    let v2 = scan_runtime_source(brace_dodge);
+    assert!(
+        !v2.is_empty(),
+        "expected runtime read after #[cfg(test)] containing \"{{\" / '{{' to be flagged"
+    );
+
+    // Control: legitimate runtime env!("OUT_DIR") + #[cfg(test)] with CARGO_MANIFEST_DIR passes.
+    let clean = r##"
+        pub const OUT: &str = env!("OUT_DIR");
+        pub const TAG: Option<&str> = option_env!("CASHPILOT_BUILD_TAG");
+        #[cfg(test)]
+        mod tests {
+            fn fixture() {
+                let _brace = "{";
+                let _ch = '{';
+                let _ = env!("CARGO_MANIFEST_DIR");
+            }
+        }
+    "##;
+    let v_clean = scan_runtime_source(clean);
+    assert!(
+        v_clean.is_empty(),
+        "expected clean source to pass, got: {v_clean:?}"
+    );
 }
 
 #[test]
@@ -115,34 +539,12 @@ fn no_runtime_source_file_resolves_through_cargo_manifest_dir_or_source_tree() {
         files.len()
     );
 
-    const FORBIDDEN: &[&str] = &[
-        "CARGO_MANIFEST_DIR",
-        "shipped_services",
-        "../../../services",
-        "../../../app/i18n",
-        "../../../../server/",
-    ];
-
     let mut violations = Vec::new();
     for file in files {
         let raw = fs::read_to_string(&file).unwrap();
-        let runtime_code = strip_cfg_test_sections(&raw);
-        for (idx, line) in runtime_code.lines().enumerate() {
-            let trimmed = line.trim();
-            if trimmed.starts_with("//") {
-                continue;
-            }
-            for &needle in FORBIDDEN {
-                if line.contains(needle) {
-                    let rel = file.strip_prefix(&root).unwrap_or(&file);
-                    violations.push(format!(
-                        "{}:{} contains {:?}",
-                        rel.display(),
-                        idx + 1,
-                        needle
-                    ));
-                }
-            }
+        let rel = file.strip_prefix(&root).unwrap_or(&file);
+        for issue in scan_runtime_source(&raw) {
+            violations.push(format!("{}: {issue}", rel.display()));
         }
     }
 
