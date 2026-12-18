@@ -3074,3 +3074,57 @@ fn r20b_check_passes_after_a_db_less_install_completes_its_takeover() {
     let out = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out.reason, "corrupt_backup", "{out:?}");
 }
+
+/// Review re-check of round 20: a 2.x install without an Accounts database passes Step 5,
+/// Step 7 creates the database, and the run fails before Done. The retry finds a database
+/// the snapshot does not hold, but this takeover created it, so the retry finishes. A
+/// database that existed before the takeover is still refused without coverage.
+#[test]
+fn r20b_a_retry_finishes_after_the_takeover_created_the_database() {
+    use cashpilot_desktop_runtime::upgrade::FaultPoint;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let db = |app: &Path| app.join("data").join(DATABASE_NAME);
+    let legacy = |app: &Path| {
+        fs::write(
+            app.join("config.json"),
+            r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+        )
+        .unwrap();
+        add_complete_pre300_backup(app);
+    };
+
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    legacy(app);
+    let mut ctx = test_ctx(app, None, &env, &kc, &helper);
+    ctx.fault = FaultPoint::AfterDbCommit;
+    let first = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert!(
+        db(app).exists(),
+        "Step 7 created the database before the fault"
+    );
+    ctx.fault = FaultPoint::None;
+    let retry = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
+    assert_ne!(run_preflight(&ctx).exit_code, 1);
+
+    // Control: the same fault on an install whose database existed before the takeover,
+    // with a snapshot that lacks it, is refused before Step 7 and on every retry.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    drop(Store::open(&app.join("data")).unwrap());
+    let mut ctx = test_ctx(app, None, &env, &kc, &helper);
+    ctx.fault = FaultPoint::AfterDbCommit;
+    assert_eq!(
+        run_takeover_ctx(&ctx).unwrap().reason,
+        "corrupt_backup",
+        "the snapshot does not hold a database that existed before"
+    );
+    ctx.fault = FaultPoint::None;
+    assert_eq!(run_takeover_ctx(&ctx).unwrap().reason, "corrupt_backup");
+}

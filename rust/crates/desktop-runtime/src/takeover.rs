@@ -55,6 +55,11 @@ pub const FENCED_FROM_FILE: &str = "fenced-from.json";
 /// that has no plist and no `helper-version` until Step 8 has written its replacement,
 /// so a takeover that stops in between still owes the replacement on its next run.
 pub const REPLACE_UNLOADED_JOB_FILE: &str = "replace-unloaded-job";
+/// Written to `.takeover.run/` just before Step 7 creates the Accounts database of a 2.x
+/// install that had none, and kept: the database is this takeover's own, not 2.x data the
+/// pre-3.0.0 snapshot had to hold. A retry after a failure past Step 7, or a later
+/// takeover of the demoted install, then does not ask the snapshot to hold it.
+pub const ACCOUNTS_DB_CREATED_FILE: &str = "accounts-db-created";
 const PROCESSES_3X_LOCK: &str = "3x-processes.lock";
 pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DEFAULT_HELPER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -2536,6 +2541,20 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         }
     }
 
+    // Whether the Accounts database exists now, when Step 5 checked the snapshot covers it.
+    let accounts_db = ctx.app_dir.join("data").join(DATABASE_NAME);
+    let accounts_db_existed = match accounts_db.try_exists() {
+        Ok(existed) => existed,
+        Err(e) => {
+            return refuse(
+                ctx,
+                "corrupt_backup",
+                format!("cannot stat {}: {e}", accounts_db.display()),
+                Vec::new(),
+            );
+        }
+    };
+
     // Step 5b: Prepare and validate the registration rewrite BEFORE stopping any old helper
     // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
     // A registration that serves another folder belongs to another install: it is neither
@@ -2684,6 +2703,28 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             return refuse_with(ctx, &reason, detail, pids, fence_status);
         }
     };
+
+    // Step 7a: a database Step 7 is about to create is recorded as this takeover's own, so
+    // a retry after a later failure does not ask the snapshot to hold it. One that appeared
+    // since Step 5 was not checked against the snapshot: refuse before migrating it.
+    if !accounts_db_existed {
+        let created_marker = ctx
+            .app_dir
+            .join(TAKEOVER_RUN_DIR)
+            .join(ACCOUNTS_DB_CREATED_FILE);
+        let marked = match accounts_db.try_exists() {
+            Ok(false) => write_private_atomic(&created_marker, b"")
+                .map_err(|e| format!("cannot write {}: {e}", created_marker.display())),
+            Ok(true) => Err(format!(
+                "the Accounts database {} appeared after the pre-3.0.0 backup was checked; refusing to migrate it",
+                accounts_db.display()
+            )),
+            Err(e) => Err(format!("cannot stat {}: {e}", accounts_db.display())),
+        };
+        if let Err(err) = marked {
+            return refuse_with(ctx, "corrupt_backup", err, stopped_pids, fence_status);
+        }
+    }
 
     // Step 7: Migrate under lock (idempotent).
     let undecryptable_rows = match step_migrate(ctx) {

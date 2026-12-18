@@ -502,8 +502,11 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
 /// The takeover migrates the live Accounts database, so a snapshot that does not hold it
 /// cannot undo the takeover. Run on a `Complete` backup ([`inspect_pre_300_backup`] has
 /// already verified every entry's path and SHA-256): when `data/cashpilot-desktop.db`
-/// exists, the manifest must list it in both `files` and `sqlite_files`. `Err` holds the
-/// refusal text.
+/// exists, the manifest must list it in both `files` and `sqlite_files`. A database that
+/// this takeover created itself (its marker [`crate::takeover::ACCOUNTS_DB_CREATED_FILE`]
+/// is in `.takeover.run/`) is not 2.x data, so a retry after a failure past Step 7, or a
+/// later takeover of the same install, needs no coverage for it. `Err` holds the refusal
+/// text.
 pub fn check_backup_covers_live_accounts_db(app_dir: &Path) -> Result<(), String> {
     let db_rel = format!("data/{DATABASE_NAME}");
     match fs::symlink_metadata(app_dir.join("data").join(DATABASE_NAME)) {
@@ -514,6 +517,14 @@ pub fn check_backup_covers_live_accounts_db(app_dir: &Path) -> Result<(), String
                 "cannot check whether the live Accounts database {db_rel} exists: {e}; refusing to admit the pre-3.0.0 backup"
             ));
         }
+    }
+    let marker = app_dir
+        .join(crate::takeover::TAKEOVER_RUN_DIR)
+        .join(crate::takeover::ACCOUNTS_DB_CREATED_FILE);
+    match marker.try_exists() {
+        Ok(true) => return Ok(()),
+        Ok(false) => {}
+        Err(e) => return Err(format!("cannot read {}: {e}", marker.display())),
     }
     let manifest_path = app_dir
         .join("backups")
