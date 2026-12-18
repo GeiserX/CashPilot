@@ -121,13 +121,23 @@ fn is_known_sqlite_sidecar(rel_key: &str) -> bool {
     known_sqlite_sidecar_main(rel_key).is_some()
 }
 
-/// Refuse any entry whose name matches a known SQLite sidecar (`-wal`, `-shm`, `-journal` of a
-/// known database name). Shared by backup writers and restore so the writer never approves an
-/// upgrade whose snapshot restore would refuse.
-fn reject_known_sqlite_sidecar(rel_key: &str) -> Result<(), PreUpgradeError> {
+/// Refuse any backup spec entry whose name matches a known SQLite sidecar (`-wal`, `-shm`,
+/// `-journal` of a known database name). Uses the same [`is_known_sqlite_sidecar`] predicate as
+/// restore so the writer never approves an upgrade whose snapshot restore would refuse.
+fn reject_known_sqlite_sidecar_for_backup(rel_key: &str) -> Result<(), PreUpgradeError> {
+    if is_known_sqlite_sidecar(rel_key) {
+        return Err(PreUpgradeError::UnsafeDatabase(format!(
+            "'{rel_key}' has a name reserved for a SQLite sidecar; rename the database file and retry"
+        )));
+    }
+    Ok(())
+}
+
+/// Refuse any snapshot manifest entry whose name matches a known SQLite sidecar.
+fn reject_known_sqlite_sidecar_for_restore(rel_key: &str) -> Result<(), PreUpgradeError> {
     if is_known_sqlite_sidecar(rel_key) {
         return Err(PreUpgradeError::CorruptBackup(format!(
-            "'{rel_key}' matches a reserved SQLite sidecar name and cannot be backed up or restored; rename the file and retry"
+            "the snapshot lists '{rel_key}', a name reserved for a SQLite sidecar; restore never writes a sidecar"
         )));
     }
     Ok(())
@@ -1448,13 +1458,13 @@ fn create_pre_upgrade_backup_inner(
         match kind {
             EntryKind::SqliteFile(rel) => {
                 validate_relative_key(rel)?;
-                reject_known_sqlite_sidecar(rel)?;
+                reject_known_sqlite_sidecar_for_backup(rel)?;
                 ensure_source_parents_safe(&spec.root, rel)?;
                 check_database_recoverable(&spec.root.join(rel))?;
             }
             EntryKind::PlainFile(rel) => {
                 validate_relative_key(rel)?;
-                reject_known_sqlite_sidecar(rel)?;
+                reject_known_sqlite_sidecar_for_backup(rel)?;
             }
             EntryKind::Folder { .. } => {}
         }
@@ -2307,7 +2317,7 @@ fn restore_backup_inner(
     // A sidecar is never restored as an ordinary file: it would land next to a database it
     // was not captured with. Writers and restore share the same predicate.
     for rel_key in manifest.files.keys() {
-        reject_known_sqlite_sidecar(rel_key)?;
+        reject_known_sqlite_sidecar_for_restore(rel_key)?;
     }
 
     // Worker Docker-state records (`.restore_unfinished`, `.routed`, `.fence_gated_*`,
@@ -2747,13 +2757,20 @@ fn normalize_with_existing_ancestor(path: &Path) -> Result<PathBuf, String> {
             Component::ParentDir => {
                 // Resolve existing symlinks in the prefix before popping so `a/..` where
                 // `a -> x/y` resolves to `x` just as the OS does, rather than collapsing lexically.
-                // Fail closed if the prefix itself is a dangling symlink (e.g. `a -> x/y` with
-                // `x/` missing, which restore could later create).
+                // Fail closed if the prefix is a dangling symlink or a missing directory (which
+                // restore could later create, letting the link resolve to an existing file).
                 if let Ok(canon) = fs::canonicalize(&normalized) {
                     normalized = canon;
-                } else if fs::symlink_metadata(&normalized).is_ok_and(|m| is_symlink_or_reparse(&m))
-                {
-                    return Err("dangling symlink in path".to_owned());
+                } else {
+                    match fs::symlink_metadata(&normalized) {
+                        Ok(m) if is_symlink_or_reparse(&m) => {
+                            return Err("dangling symlink in path".to_owned());
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                            return Err("missing directory before '..' in path".to_owned());
+                        }
+                        _ => {}
+                    }
                 }
                 if !normalized.pop() {
                     normalized.push(comp.as_os_str());
@@ -2890,7 +2907,7 @@ fn collect_spec_entries(spec: &BackupSpec) -> Result<Vec<CollectedEntry>, PreUpg
         match kind {
             EntryKind::SqliteFile(rel) | EntryKind::PlainFile(rel) => {
                 validate_relative_key(rel)?;
-                reject_known_sqlite_sidecar(rel)?;
+                reject_known_sqlite_sidecar_for_backup(rel)?;
                 if rel.eq_ignore_ascii_case(MANIFEST_FILENAME) {
                     return Err(PreUpgradeError::CorruptBackup(
                         "reserved filename 'manifest.json' cannot be backed up".to_owned(),
@@ -4348,7 +4365,7 @@ mod tests {
         fs::write(root.join("cashpilot.db-wal"), b"live").unwrap();
         let err = restore_backup(root, PRE_4_0_BACKUP_NAME).unwrap_err();
         assert!(
-            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains("sidecar")),
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains("sidecar") && m.contains("restore never writes a sidecar") && !m.contains("rename")),
             "got {err:?}"
         );
         assert_eq!(fs::read(root.join("cashpilot.db-wal")).unwrap(), b"live");
@@ -6520,8 +6537,12 @@ mod tests {
             "backup writer must refuse standalone DB named like a known SQLite sidecar",
         );
         assert!(
-            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(db_name) && m.contains("sidecar")),
-            "expected CorruptBackup naming {db_name} and sidecar, got {err:?}"
+            matches!(err, PreUpgradeError::UnsafeDatabase(ref m) if m.contains(db_name) && m.contains("sidecar")),
+            "expected UnsafeDatabase naming {db_name} and sidecar, got {err:?}"
+        );
+        assert!(
+            !err.to_string().contains("backup integrity check failed"),
+            "writer refusal must not say backup integrity check failed: {err}"
         );
         assert!(
             !root.join("backups").join(&spec.label).exists(),
@@ -6614,5 +6635,75 @@ mod tests {
         .expect("kept symlink targeting existing directory sub/ must be allowed");
         assert_eq!(fs::read(root.join("sub/note.txt")).unwrap(), b"sub-v3");
         assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v3-note");
+    }
+
+    /// Round 12b (Item 1): a `..` after a missing non-symlink directory (`data/.fernet_key ->
+    /// sub/../key.txt` when `sub/` is missing, live `key.txt` exists outside the snapshot, and
+    /// the snapshot restores `sub/note.txt` and `note.txt`) must be refused before `sub/` is
+    /// created, otherwise creating `sub/` lets `.fernet_key` resolve to live `key.txt`.
+    #[cfg(unix)]
+    #[test]
+    fn r12b_kept_live_symlink_with_dotdot_after_missing_dir_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[("sub/note.txt", b"sub-v3"), ("note.txt", b"v3-note")],
+        );
+        fs::remove_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        fs::write(root.join("key.txt"), b"live-key-not-in-snapshot").unwrap();
+        std::os::unix::fs::symlink("sub/../key.txt", root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("kept symlink with '..' after missing dir sub/ must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("could not be resolved")),
+            "expected CorruptBackup naming .fernet_key and unresolvable reason, got {err:?}"
+        );
+        assert!(
+            !root.join("sub").exists(),
+            "refused restore must not create missing directory sub/"
+        );
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 12b (Item 2 + Item 3 + Item 4): an up-to-date standalone DB (`user_version = 23`)
+    /// named like a known sidecar (`cashpilot.db-wal`) must be refused by the early guard in
+    /// `create_pre_upgrade_backup_inner` before any SQLite open or `SkippedUpToDate` return,
+    /// using the backup-specific error text rather than "backup integrity check failed".
+    #[test]
+    fn r12b_backup_writer_refuses_up_to_date_sidecar_named_db_before_sqlite_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let db_name = "cashpilot.db-wal";
+        {
+            let conn = Connection::open(root.join(db_name)).unwrap();
+            conn.execute_batch("PRAGMA user_version = 23; CREATE TABLE items (v TEXT);")
+                .unwrap();
+        }
+        let spec = BackupSpec::custom_database(root, db_name);
+        let lock = MigrateLock::try_acquire(root).unwrap();
+        let err = create_pre_upgrade_backup(&spec, &lock)
+            .expect_err("up-to-date standalone DB named like a sidecar must be refused early");
+        assert!(
+            matches!(err, PreUpgradeError::UnsafeDatabase(ref m) if m.contains(db_name) && m.contains("sidecar")),
+            "expected UnsafeDatabase naming {db_name} and sidecar, got {err:?}"
+        );
+        let display = err.to_string();
+        assert!(
+            !display.contains("backup integrity check failed")
+                && display.contains("rename the database file and retry"),
+            "unexpected writer error display: {display}"
+        );
+        assert!(!root.join("backups").join(&spec.label).exists());
     }
 }
