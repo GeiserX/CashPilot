@@ -344,6 +344,26 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             manifest_path.display()
         ));
     }
+    // The takeover migrates the live Accounts database, so a snapshot that does not hold it
+    // cannot undo the takeover. When the database exists, the manifest must list it as a
+    // SQLite file, and the loop below verifies its hash like every other entry.
+    let db_rel = format!("data/{DATABASE_NAME}");
+    match fs::symlink_metadata(app_dir.join("data").join(DATABASE_NAME)) {
+        Ok(_) => {
+            if !manifest.files.contains_key(&db_rel) || !manifest.sqlite_files.contains(&db_rel) {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup manifest {} does not cover the live Accounts database {db_rel}; refusing to change an installation the backup cannot restore",
+                    manifest_path.display()
+                ));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return BackupState::CorruptManifest(format!(
+                "cannot check whether the live Accounts database {db_rel} exists: {e}; refusing to admit the pre-3.0.0 backup"
+            ));
+        }
+    }
     let canonical_backup_dir = match fs::canonicalize(&backup_dir) {
         Ok(p) => p,
         Err(e) => {

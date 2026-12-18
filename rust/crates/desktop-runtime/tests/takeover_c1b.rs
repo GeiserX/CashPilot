@@ -9810,6 +9810,99 @@ fn r19_shared_backup_artifact_is_admitted_and_restorable() {
     }
 }
 
+/// Review 6415120092, architecture: a valid Desktop snapshot is not enough on its own. When
+/// the folder holds a live Accounts database, the takeover migrates it, so the admitted
+/// snapshot must cover it. A config-only snapshot from the shared producer is refused
+/// before anything is stopped, fenced or migrated; one that covers the database is admitted.
+#[test]
+fn r20_a_snapshot_must_cover_the_live_accounts_database() {
+    use cashpilot_backup::{
+        BackupOutcome, BackupRole, BackupSpec, EntryKind, MigrateLock, PRE_3_0_BACKUP_NAME,
+        create_pre_upgrade_backup,
+    };
+    let snapshot = |app: &Path, entries: Vec<EntryKind>| {
+        let spec = BackupSpec {
+            root: app.to_path_buf(),
+            label: PRE_3_0_BACKUP_NAME.to_owned(),
+            entries,
+            skip_if_user_version_at_least: None,
+            allow_target_version_backup: false,
+            source_app_version: Some("2.3.0".to_owned()),
+            role: Some(BackupRole::Desktop),
+        };
+        let lock = MigrateLock::try_acquire(app).unwrap();
+        let outcome = create_pre_upgrade_backup(&spec, &lock).unwrap();
+        assert!(
+            matches!(outcome, BackupOutcome::Created { .. }),
+            "{outcome:?}"
+        );
+    };
+    let db_rel = format!("data/{DATABASE_NAME}");
+    let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+
+    // A valid config-only Desktop snapshot while the live Accounts database exists.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    let key = generate_master_key();
+    create_go_2x_fixture(app, false, Some(&key));
+    snapshot(app, vec![EntryKind::PlainFile("config.json".to_owned())]);
+    match inspect_pre_300_backup(app) {
+        BackupState::CorruptManifest(msg) => assert!(msg.contains(&db_rel), "{msg}"),
+        other => panic!("a snapshot without the live Accounts database was admitted: {other:?}"),
+    }
+    let before = snapshot_user_files(app);
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(500, exe, 5000);
+    procs.insert_alive(501, exe, 1000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::MacOs,
+        app,
+        None,
+        &env,
+        500,
+        Some(1),
+        exe,
+        5000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+    let out = takeover::run(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(!out.migrated);
+    assert!(procs.signalled_pids().is_empty(), "nothing stopped");
+    assert_eq!(reg.write_count(), 0, "the registration was not touched");
+    assert_eq!(before, snapshot_user_files(app), "nothing changed");
+
+    // Control: the same folder with a snapshot that covers the database is admitted.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    create_go_2x_fixture(app, false, Some(&key));
+    snapshot(
+        app,
+        vec![
+            EntryKind::PlainFile("config.json".to_owned()),
+            EntryKind::SqliteFile(db_rel.clone()),
+        ],
+    );
+    assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
+
+    // Control: a config-only snapshot of a folder with no Accounts database is admitted.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    create_go_2x_fixture(app, false, None);
+    fs::remove_file(app.join(&db_rel)).unwrap();
+    snapshot(app, vec![EntryKind::PlainFile("config.json".to_owned())]);
+    assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
+}
+
 /// Review 6413216066, architecture 3: a sibling's plist on disk does not prove who owns
 /// the job launchd has loaded. When the loaded job may still serve this folder, the
 /// takeover refuses before Step 6, and touches neither the job nor the sibling's plist.
