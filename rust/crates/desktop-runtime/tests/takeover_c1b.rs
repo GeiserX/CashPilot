@@ -14,7 +14,10 @@ use cashpilot_desktop_runtime::{
         linux_registered_exe_from_path, macos_registered_exe_from_path, parse_windows_task_state,
         read_takeover_record, run_daemon_with_backoff, windows_task_xml_matches,
     },
-    upgrade::{BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup},
+    upgrade::{
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, check_backup_covers_live_accounts_db,
+        inspect_pre_300_backup,
+    },
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use sha2::{Digest, Sha256};
@@ -9846,9 +9849,11 @@ fn r20_a_snapshot_must_cover_the_live_accounts_database() {
     let key = generate_master_key();
     create_go_2x_fixture(app, false, Some(&key));
     snapshot(app, vec![EntryKind::PlainFile("config.json".to_owned())]);
-    match inspect_pre_300_backup(app) {
-        BackupState::CorruptManifest(msg) => assert!(msg.contains(&db_rel), "{msg}"),
-        other => panic!("a snapshot without the live Accounts database was admitted: {other:?}"),
+    // The snapshot itself is intact; it just does not hold the database.
+    assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
+    match check_backup_covers_live_accounts_db(app) {
+        Err(msg) => assert!(msg.contains(&db_rel), "{msg}"),
+        Ok(()) => panic!("a snapshot without the live Accounts database was admitted"),
     }
     let before = snapshot_user_files(app);
     let env = BTreeMap::new();
@@ -9893,6 +9898,7 @@ fn r20_a_snapshot_must_cover_the_live_accounts_database() {
         ],
     );
     assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
+    assert_eq!(check_backup_covers_live_accounts_db(app), Ok(()));
 
     // Control: a config-only snapshot of a folder with no Accounts database is admitted.
     let tmp = TempDir::new().unwrap();

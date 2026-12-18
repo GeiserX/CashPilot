@@ -3046,6 +3046,13 @@ fn r20b_check_passes_after_a_db_less_install_completes_its_takeover() {
     let out = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert!(db(app).exists(), "Step 7 created the Accounts database");
+    // Without the Step 7a marker too (a run folder cleared after Done), the completed
+    // install is not legacy, so `--check` does not ask the old snapshot for the database.
+    fs::remove_file(
+        app.join(".takeover.run")
+            .join(cashpilot_desktop_runtime::takeover::ACCOUNTS_DB_CREATED_FILE),
+    )
+    .unwrap();
     let report = run_preflight(&ctx);
     assert!(
         !report
