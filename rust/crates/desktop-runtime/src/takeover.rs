@@ -31,9 +31,9 @@ use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
-    BackupState, MigrationParams, check_backup_covers_live_accounts_db,
-    check_db_compatible_no_copy, inspect_pre_300_backup, open_db_readonly_without_sidecars,
-    run_migration_locked,
+    BackupState, MigrationParams, accounts_db_created_marker_path,
+    check_backup_covers_live_accounts_db, check_db_compatible_no_copy, inspect_pre_300_backup,
+    open_db_readonly_without_sidecars, run_migration_locked, settle_accounts_db_created_marker,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
@@ -55,10 +55,13 @@ pub const FENCED_FROM_FILE: &str = "fenced-from.json";
 /// that has no plist and no `helper-version` until Step 8 has written its replacement,
 /// so a takeover that stops in between still owes the replacement on its next run.
 pub const REPLACE_UNLOADED_JOB_FILE: &str = "replace-unloaded-job";
-/// Written to `.takeover.run/` just before Step 7 creates the Accounts database of a 2.x
-/// install that had none, and kept: the database is this takeover's own, not 2.x data the
-/// pre-3.0.0 snapshot had to hold. A retry after a failure past Step 7, or a later
-/// takeover of the demoted install, then does not ask the snapshot to hold it.
+/// Written empty (pending) to `.takeover.run/` just before Step 7 creates the Accounts
+/// database of a 2.x install that had none. Right after Step 7 it is bound to the file
+/// Step 7 created (its device, inode and birth time), or removed when Step 7 stopped
+/// before creating one. It is kept after `Done`: that file is this takeover's own, not 2.x
+/// data the pre-3.0.0 snapshot had to hold, so a retry or a later takeover of the demoted
+/// install does not ask the snapshot to hold it. Any other file at that path, such as
+/// one 2.x creates after a rollback, still needs the snapshot.
 pub const ACCOUNTS_DB_CREATED_FILE: &str = "accounts-db-created";
 const PROCESSES_3X_LOCK: &str = "3x-processes.lock";
 pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -2543,8 +2546,9 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
 
     // Whether the Accounts database exists now, when Step 5 checked the snapshot covers it.
     let accounts_db = ctx.app_dir.join("data").join(DATABASE_NAME);
-    let accounts_db_existed = match accounts_db.try_exists() {
-        Ok(existed) => existed,
+    let accounts_db_existed = match fs::symlink_metadata(&accounts_db) {
+        Ok(_) => true,
+        Err(e) if e.kind() == ErrorKind::NotFound => false,
         Err(e) => {
             return refuse(
                 ctx,
@@ -2704,18 +2708,16 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         }
     };
 
-    // Step 7a: a database Step 7 is about to create is recorded as this takeover's own, so
-    // a retry after a later failure does not ask the snapshot to hold it. One that appeared
-    // since Step 5 was not checked against the snapshot: refuse before migrating it.
+    // Step 7a: a database Step 7 is about to create is marked pending as this takeover's
+    // own; right after Step 7 the marker is bound to the file Step 7 created, or removed.
+    // One that appeared since Step 5 was not checked against the snapshot: refuse before
+    // migrating it.
     if !accounts_db_existed {
-        let created_marker = ctx
-            .app_dir
-            .join(TAKEOVER_RUN_DIR)
-            .join(ACCOUNTS_DB_CREATED_FILE);
-        let marked = match accounts_db.try_exists() {
-            Ok(false) => write_private_atomic(&created_marker, b"")
+        let created_marker = accounts_db_created_marker_path(ctx.app_dir);
+        let marked = match fs::symlink_metadata(&accounts_db) {
+            Err(e) if e.kind() == ErrorKind::NotFound => write_private_atomic(&created_marker, b"")
                 .map_err(|e| format!("cannot write {}: {e}", created_marker.display())),
-            Ok(true) => Err(format!(
+            Ok(_) => Err(format!(
                 "the Accounts database {} appeared after the pre-3.0.0 backup was checked; refusing to migrate it",
                 accounts_db.display()
             )),
@@ -2726,17 +2728,37 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         }
     }
 
-    // Step 7: Migrate under lock (idempotent).
-    let undecryptable_rows = match step_migrate(ctx) {
+    // Step 7: Migrate under lock (idempotent). A pending marker is then bound to the
+    // database Step 7 created, or removed if Step 7 failed before creating one, so it
+    // never stands for a database 2.x or a restore puts there later.
+    let migrated = step_migrate(ctx);
+    let settled = settle_accounts_db_created_marker(ctx.app_dir);
+    let undecryptable_rows = match migrated {
         Ok(count) => count,
         Err(err) => {
             #[cfg(any(test, feature = "fault-injection"))]
             if ctx.fault == TakeoverFault::AfterMigrate {
                 return Err(err);
             }
+            // A marker that could not be settled stays pending, which exempts only a
+            // database that holds no rows.
+            let err = match settled {
+                Ok(()) => err,
+                Err(settle_err) => format!("{err}; {settle_err}"),
+            };
             return refuse_with(ctx, "migration_failed", err, stopped_pids, fence_status);
         }
     };
+    if let Err(err) = settled {
+        // Never reach Done with a pending marker: the retry binds it.
+        return refuse_with(
+            ctx,
+            "migration_failed",
+            format!("cannot record the Accounts database this takeover created: {err}"),
+            stopped_pids,
+            fence_status,
+        );
+    }
 
     // Step 8: Rewrite registration on disk without stopping/restarting the job.
     let before_rewrite = registration_snapshot(ctx);

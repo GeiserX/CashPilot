@@ -9907,6 +9907,7 @@ fn r20_a_snapshot_must_cover_the_live_accounts_database() {
     fs::remove_file(app.join(&db_rel)).unwrap();
     snapshot(app, vec![EntryKind::PlainFile("config.json".to_owned())]);
     assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
+    assert_eq!(check_backup_covers_live_accounts_db(app), Ok(()));
 }
 
 /// Review 6413216066, architecture 3: a sibling's plist on disk does not prove who owns

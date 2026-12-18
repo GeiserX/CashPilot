@@ -3135,3 +3135,179 @@ fn r20b_a_retry_finishes_after_the_takeover_created_the_database() {
     ctx.fault = FaultPoint::None;
     assert_eq!(run_takeover_ctx(&ctx).unwrap().reason, "corrupt_backup");
 }
+
+fn r20c_legacy(app: &Path) {
+    fs::write(
+        app.join("config.json"),
+        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+    )
+    .unwrap();
+    add_complete_pre300_backup(app);
+}
+
+fn r20c_marker(app: &Path) -> PathBuf {
+    app.join(".takeover.run")
+        .join(cashpilot_desktop_runtime::takeover::ACCOUNTS_DB_CREATED_FILE)
+}
+
+/// What a 2.x launch does on a folder with no Accounts database: create one, maybe with a row.
+fn r20c_2x_creates_db(app: &Path, with_row: bool) {
+    fs::create_dir_all(app.join("data")).unwrap();
+    drop(Store::open(app.join("data")).unwrap());
+    if with_row {
+        let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
+        db.execute(
+            "INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then')",
+            [],
+        )
+        .unwrap();
+    }
+}
+
+fn r20c_assert_snapshot_refused(ctx: &UpgradeContext<'_>) {
+    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
+    assert!(check_backup_covers_live_accounts_db(ctx.app_dir).is_err());
+    let report = run_preflight(ctx);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.code == "corrupt_backup_manifest"),
+        "--check admits a database the snapshot lacks: {report:?}"
+    );
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    let out = run_takeover_ctx(ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+}
+
+/// Review re-check of round 20b, hole A: Step 7 fails before it creates the Accounts
+/// database (a locked keychain, a failed `config.json` write). No marker may stay behind,
+/// so a database 2.x creates afterwards still needs the snapshot, in `--check` and in the
+/// takeover.
+#[test]
+fn r20c_a_failure_before_the_database_leaves_no_marker() {
+    use cashpilot_desktop_runtime::upgrade::FaultPoint;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    for fault in [FaultPoint::DuringKeyRead, FaultPoint::AfterConfigWrite] {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path();
+        r20c_legacy(app);
+        let mut ctx = test_ctx(app, None, &env, &kc, &helper);
+        ctx.fault = fault;
+        let out = run_takeover_ctx(&ctx).unwrap();
+        assert_eq!(out.reason, "migration_failed", "{fault:?}: {out:?}");
+        assert!(!app.join("data").join(DATABASE_NAME).exists(), "{fault:?}");
+        assert!(
+            !r20c_marker(app).exists(),
+            "{fault:?}: the marker outlived Step 7"
+        );
+
+        ctx.fault = FaultPoint::None;
+        r20c_2x_creates_db(app, false);
+        r20c_assert_snapshot_refused(&ctx);
+    }
+}
+
+/// Review re-check of round 20b, the pending window: a takeover stopped after Step 7a
+/// wrote the marker and before it was bound or removed. The marker then exempts only a
+/// database that holds no rows: the one Step 7 was creating is retried and bound; one
+/// holding rows, which may be 2.x data, still needs the snapshot.
+#[test]
+fn r20c_a_pending_marker_admits_only_an_empty_database() {
+    use cashpilot_desktop_runtime::upgrade::{FaultPoint, check_backup_covers_live_accounts_db};
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+
+    // A crash between Step 7 creating the database and binding the marker.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    let mut ctx = test_ctx(app, None, &env, &kc, &helper);
+    ctx.fault = FaultPoint::AfterDbCommit;
+    assert_eq!(run_takeover_ctx(&ctx).unwrap().reason, "migration_failed");
+    assert!(
+        !fs::read(r20c_marker(app)).unwrap().is_empty(),
+        "the marker is bound to the database Step 7 created"
+    );
+    fs::write(r20c_marker(app), b"").unwrap();
+    assert_eq!(check_backup_covers_live_accounts_db(app), Ok(()));
+    ctx.fault = FaultPoint::None;
+    let retry = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
+    assert!(
+        !fs::read(r20c_marker(app)).unwrap().is_empty(),
+        "the retry binds the pending marker"
+    );
+
+    // A pending marker left behind (it could not be removed), then 2.x creates a
+    // database and writes to it.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join(".takeover.run")).unwrap();
+    fs::write(r20c_marker(app), b"").unwrap();
+    r20c_2x_creates_db(app, true);
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    r20c_assert_snapshot_refused(&ctx);
+}
+
+/// Review re-check of round 20b, hole B: a 2.x install without an Accounts database
+/// completes its takeover, and the marker stays. The user rolls back to 2.x, which
+/// creates a new database. That file is not the one the takeover created, so the next
+/// takeover needs the snapshot to hold it. The database the takeover created, with rows
+/// 3.0 wrote, stays exempt.
+#[test]
+fn r20c_b_a_database_2x_creates_after_a_rollback_needs_the_snapshot() {
+    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    let data = app.join("data");
+    r20c_legacy(app);
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(r20c_marker(app).exists());
+
+    // Control: 3.0 writes to the database it created; that file needs no snapshot, and a
+    // demoted re-takeover (a carried-over setting) finishes.
+    {
+        let db = rusqlite::Connection::open(data.join(DATABASE_NAME)).unwrap();
+        db.execute(
+            "INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then')",
+            [],
+        )
+        .unwrap();
+    }
+    assert_eq!(check_backup_covers_live_accounts_db(app), Ok(()));
+    let mut demoting_env = BTreeMap::new();
+    demoting_env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+    let demoted_ctx = test_ctx(app, None, &demoting_env, &kc, &helper);
+    let out = run_takeover_ctx(&demoted_ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+
+    // Roll back: the 2.x settings come back, the 3.0 identity goes, and the 3.0 database
+    // is moved aside (kept, so its inode cannot be reused). 2.x creates a new one.
+    fs::write(
+        app.join("config.json"),
+        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+    )
+    .unwrap();
+    fs::remove_file(data.join(".client_id")).unwrap();
+    fs::remove_file(data.join("takeover.json")).unwrap();
+    for suffix in ["", "-wal", "-shm"] {
+        let from = data.join(format!("{DATABASE_NAME}{suffix}"));
+        if from.exists() {
+            fs::rename(&from, data.join(format!("rolled-back-3.0.db{suffix}"))).unwrap();
+        }
+    }
+    assert!(r20c_marker(app).exists(), "the rollback leaves the marker");
+    r20c_2x_creates_db(app, false);
+    r20c_assert_snapshot_refused(&ctx);
+}

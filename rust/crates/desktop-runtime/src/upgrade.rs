@@ -499,17 +499,201 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
     BackupState::Complete
 }
 
+/// The file identity of an Accounts database a takeover created, bound into its marker
+/// [`crate::takeover::ACCOUNTS_DB_CREATED_FILE`]: the device (volume serial on Windows),
+/// the inode (file index on Windows) and, where the platform reports it, the birth time.
+/// A database created later at the same path is another file, so it does not match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct AccountsDbIdentity {
+    dev: u64,
+    ino: u64,
+    birth_ns: Option<u64>,
+}
+
+/// What `.takeover.run/accounts-db-created` says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AccountsDbCreatedMarker {
+    Absent,
+    /// Empty: written by Step 7a just before Step 7 creates the database, not yet bound
+    /// to the file Step 7 created.
+    Pending,
+    /// Bound to the database file Step 7 created.
+    Bound(AccountsDbIdentity),
+    /// Not a regular file, or content this version does not write: binds nothing.
+    Unrecognised,
+}
+
+pub(crate) fn accounts_db_created_marker_path(app_dir: &Path) -> PathBuf {
+    app_dir
+        .join(crate::takeover::TAKEOVER_RUN_DIR)
+        .join(crate::takeover::ACCOUNTS_DB_CREATED_FILE)
+}
+
+pub(crate) fn read_accounts_db_created_marker(
+    app_dir: &Path,
+) -> Result<AccountsDbCreatedMarker, String> {
+    let marker = accounts_db_created_marker_path(app_dir);
+    match fs::symlink_metadata(&marker) {
+        Ok(meta) if !meta.is_file() => return Ok(AccountsDbCreatedMarker::Unrecognised),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(AccountsDbCreatedMarker::Absent);
+        }
+        Err(e) => return Err(format!("cannot read {}: {e}", marker.display())),
+    }
+    let (mut file, _) = open_regular_file_nofollow(&marker)?;
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut file, &mut raw)
+        .map_err(|e| format!("cannot read {}: {e}", marker.display()))?;
+    if raw.is_empty() {
+        return Ok(AccountsDbCreatedMarker::Pending);
+    }
+    Ok(serde_json::from_slice(&raw)
+        .map(AccountsDbCreatedMarker::Bound)
+        .unwrap_or(AccountsDbCreatedMarker::Unrecognised))
+}
+
+/// The identity of the regular file at `db`, without following a symbolic link.
+pub(crate) fn accounts_db_identity(db: &Path) -> Result<AccountsDbIdentity, String> {
+    let meta =
+        fs::symlink_metadata(db).map_err(|e| format!("cannot stat {}: {e}", db.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file", db.display()));
+    }
+    let birth_ns = meta
+        .created()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|d| u64::try_from(d.as_nanos()).ok());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(AccountsDbIdentity {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            birth_ns,
+        })
+    }
+    #[cfg(windows)]
+    {
+        let (dev, ino) = windows_file_id(db)?;
+        Ok(AccountsDbIdentity { dev, ino, birth_ns })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = birth_ns;
+        Err(format!("cannot identify {} on this platform", db.display()))
+    }
+}
+
+/// Volume serial number and file index of the file at `path`, opened without following
+/// a reparse point.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_file_id(path: &Path) -> Result<(u64, u64), String> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_OPEN_REPARSE_POINT, GetFileInformationByHandle,
+    };
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    // SAFETY: a zeroed plain-data struct filled by the call on a handle we own.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) } == 0 {
+        return Err(format!(
+            "cannot identify {}: {}",
+            path.display(),
+            std::io::Error::last_os_error()
+        ));
+    }
+    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    Ok((u64::from(info.dwVolumeSerialNumber), index))
+}
+
+/// Whether the regular file at `db` provably holds no rows: every table in one consistent
+/// read-only snapshot is empty. A file that cannot be read as SQLite is not provably empty.
+fn accounts_db_holds_no_rows(db: &Path) -> Result<bool, String> {
+    let meta =
+        fs::symlink_metadata(db).map_err(|e| format!("cannot stat {}: {e}", db.display()))?;
+    if !meta.is_file() {
+        return Ok(false);
+    }
+    let guard = open_db_readonly_without_sidecars(db)?;
+    let conn = guard.connection();
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .and_then(|mut stmt| {
+            stmt.query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .map_err(|e| format!("cannot list the tables of {}: {e}", db.display()))?;
+    for table in tables {
+        let quoted = table.replace('"', "\"\"");
+        let has_row: bool = conn
+            .query_row(
+                &format!("SELECT EXISTS(SELECT 1 FROM \"{quoted}\")"),
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("cannot read table {table} of {}: {e}", db.display()))?;
+        if has_row {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// After Step 7, settle a pending marker: bind it to the database Step 7 created, or
+/// remove it when Step 7 stopped before creating one, so it never stands for a database
+/// that appears later. A bound, absent or unrecognised marker is left as it is.
+pub(crate) fn settle_accounts_db_created_marker(app_dir: &Path) -> Result<(), String> {
+    if read_accounts_db_created_marker(app_dir)? != AccountsDbCreatedMarker::Pending {
+        return Ok(());
+    }
+    let marker = accounts_db_created_marker_path(app_dir);
+    let db = app_dir.join("data").join(DATABASE_NAME);
+    match fs::symlink_metadata(&db) {
+        Ok(_) => {
+            let identity = accounts_db_identity(&db)?;
+            let raw = serde_json::to_vec(&identity)
+                .map_err(|e| format!("cannot encode {}: {e}", marker.display()))?;
+            crate::crypto::write_private_atomic(&marker, &raw)
+                .map_err(|e| format!("cannot write {}: {e}", marker.display()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            match fs::remove_file(&marker) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("cannot remove {}: {e}", marker.display())),
+            }
+            let run_dir = app_dir.join(crate::takeover::TAKEOVER_RUN_DIR);
+            crate::client_id::sync_dir(&run_dir)
+                .map_err(|e| format!("cannot sync {}: {e}", run_dir.display()))
+        }
+        Err(e) => Err(format!("cannot stat {}: {e}", db.display())),
+    }
+}
+
 /// The takeover migrates the live Accounts database, so a snapshot that does not hold it
 /// cannot undo the takeover. Run on a `Complete` backup ([`inspect_pre_300_backup`] has
 /// already verified every entry's path and SHA-256): when `data/cashpilot-desktop.db`
-/// exists, the manifest must list it in both `files` and `sqlite_files`. A database that
-/// this takeover created itself (its marker [`crate::takeover::ACCOUNTS_DB_CREATED_FILE`]
-/// is in `.takeover.run/`) is not 2.x data, so a retry after a failure past Step 7, or a
-/// later takeover of the same install, needs no coverage for it. `Err` holds the refusal
-/// text.
+/// exists, the manifest must list it in both `files` and `sqlite_files`. Two databases
+/// are exempt, because they hold no 2.x data the snapshot must restore:
+/// - the very file a takeover created, named by the identity bound into its marker
+///   [`crate::takeover::ACCOUNTS_DB_CREATED_FILE`]. Any other file at that path, such as
+///   one 2.x creates after a rollback, needs coverage;
+/// - under a pending marker (a takeover stopped between Step 7a and binding the file it
+///   created), a database that provably holds no rows.
+///
+/// `Err` holds the refusal text.
 pub fn check_backup_covers_live_accounts_db(app_dir: &Path) -> Result<(), String> {
     let db_rel = format!("data/{DATABASE_NAME}");
-    match fs::symlink_metadata(app_dir.join("data").join(DATABASE_NAME)) {
+    let db_path = app_dir.join("data").join(DATABASE_NAME);
+    match fs::symlink_metadata(&db_path) {
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => {
@@ -518,14 +702,27 @@ pub fn check_backup_covers_live_accounts_db(app_dir: &Path) -> Result<(), String
             ));
         }
     }
-    let marker = app_dir
-        .join(crate::takeover::TAKEOVER_RUN_DIR)
-        .join(crate::takeover::ACCOUNTS_DB_CREATED_FILE);
-    match marker.try_exists() {
-        Ok(true) => return Ok(()),
-        Ok(false) => {}
-        Err(e) => return Err(format!("cannot read {}: {e}", marker.display())),
-    }
+    let marker_note = match read_accounts_db_created_marker(app_dir)? {
+        AccountsDbCreatedMarker::Bound(created) => match accounts_db_identity(&db_path) {
+            Ok(live) if live == created => return Ok(()),
+            Ok(_) => format!(
+                "; it is not the file the takeover created ({} names another file)",
+                crate::takeover::ACCOUNTS_DB_CREATED_FILE
+            ),
+            Err(e) => format!("; cannot match it to the file the takeover created: {e}"),
+        },
+        AccountsDbCreatedMarker::Pending => match accounts_db_holds_no_rows(&db_path) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {
+                "; a takeover stopped while creating it, but it holds rows, so it may hold 2.x data"
+                    .to_owned()
+            }
+            Err(e) => format!(
+                "; a takeover stopped while creating it, and it cannot be proven empty: {e}"
+            ),
+        },
+        AccountsDbCreatedMarker::Absent | AccountsDbCreatedMarker::Unrecognised => String::new(),
+    };
     let manifest_path = app_dir
         .join("backups")
         .join(BACKUP_DIR_NAME)
@@ -551,7 +748,7 @@ pub fn check_backup_covers_live_accounts_db(app_dir: &Path) -> Result<(), String
     })?;
     if !manifest.files.contains_key(&db_rel) || !manifest.sqlite_files.contains(&db_rel) {
         return Err(format!(
-            "pre-3.0.0 backup manifest {} does not cover the live Accounts database {db_rel}; refusing to change an installation the backup cannot restore",
+            "pre-3.0.0 backup manifest {} does not cover the live Accounts database {db_rel}{marker_note}; refusing to change an installation the backup cannot restore",
             manifest_path.display()
         ));
     }
