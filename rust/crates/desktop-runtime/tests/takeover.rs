@@ -2520,3 +2520,35 @@ fn r16_check_counts_a_native_only_install_as_legacy() {
         "{report:?}"
     );
 }
+
+/// CodeRabbit #1434 upgrade.rs:502 (r17): on a completed fresh install with no backup,
+/// `CASHPILOT_PROXIED_ONLY` with `proxiedOnly` unset is a planned change for `--check`
+/// (exit 0), and launch applies it on the `Done` path instead of refusing with
+/// `backup_missing`. An unchanged fresh install still needs no backup.
+#[test]
+fn r17_a_fresh_installs_env_setting_needs_no_backup_at_launch() {
+    use cashpilot_desktop_runtime::config::save_config;
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    let none = BTreeMap::new();
+    let ctx = test_ctx(app, None, &none, &kc, &helper);
+    let fresh = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(fresh.state, TakeoverState::Done, "{fresh:?}");
+    save_config(app, &DesktopConfig::default()).unwrap();
+    let unchanged = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(unchanged.state, TakeoverState::Done, "{unchanged:?}");
+
+    let mut env = BTreeMap::new();
+    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let report = run_preflight(&ctx);
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!report.backup_needed, "{report:?}");
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(load_config(app).unwrap().0.proxied_only, Some(true));
+    let again = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(again.state, TakeoverState::Done, "{again:?}");
+}

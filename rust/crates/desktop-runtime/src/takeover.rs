@@ -2148,6 +2148,32 @@ fn wait_for_lock_holder(
     }
 }
 
+/// A fresh install has no pre-3.0.0 data, so a carried-over environment setting
+/// (`CASHPILOT_PROXIED_ONLY` with `proxiedOnly` unset) is written into its config here,
+/// on the `Done` path, instead of demoting it to a takeover that would refuse for a
+/// missing pre-3.0.0 backup. `--check` reports the same setting as a planned change and
+/// needs no backup for it either. A config with 1.x or 2.x markers is left for the
+/// generation check, which sends it through takeover.
+fn apply_fresh_install_env_settings(
+    ctx: &TakeoverContext<'_>,
+    rec: &TakeoverRecord,
+) -> Result<(), String> {
+    if !rec.generation.as_ref().is_some_and(|g| g.fresh_install) {
+        return Ok(());
+    }
+    let Ok((mut cfg, true)) = load_config(ctx.app_dir) else {
+        return Ok(());
+    };
+    if detect_desktop_1x(ctx.app_dir, &cfg).is_some()
+        || !cfg.legacy_timezone.is_empty()
+        || cfg.legacy_auto_update
+        || carry_over_env_into_config(&mut cfg, ctx.env).is_empty()
+    {
+        return Ok(());
+    }
+    crate::config::save_config(ctx.app_dir, &cfg)
+}
+
 fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     if erase_marker_present(ctx.app_dir) {
         return Ok(erasing_refusal_outcome(ctx.app_dir));
@@ -2157,6 +2183,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     if let Some(rec) = read_takeover_record_strict(ctx.app_dir)?
         && rec.state == TakeoverState::Done
     {
+        apply_fresh_install_env_settings(ctx, &rec)?;
         // Every Done this path returns is decided here, under `.takeover.lock`: the
         // generation matches before the registration step and again after it.
         let mut registration = RegistrationStatus::Unchanged;
