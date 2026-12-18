@@ -2737,9 +2737,14 @@ fn read_pairing_owned_with_backend(
     let read_matching_fallback = || -> Result<Option<PairingCredential>, String> {
         match read_secret(&FallbackOnly, app_dir, account, fallback) {
             Ok(Some(secret)) => {
-                let parsed: PairingCredential = serde_json::from_str(secret.expose())
-                    .map_err(|_| "invalid pairing credential JSON".to_owned())?;
-                Ok((parsed.revision == pairing.revision).then_some(parsed))
+                let (parsed, entry_owner) = parse_stored_pairing_credential(secret.expose())?;
+                if parsed.revision != pairing.revision {
+                    return Ok(None);
+                }
+                let allowed = entry_owner.trim().is_empty()
+                    || (!owner.is_empty()
+                        && (entry_owner == owner || tag_folder_left(&entry_owner, &owner)));
+                Ok(allowed.then_some(parsed))
             }
             Ok(None) => Ok(None),
             Err(err) => Err(format!("failed to read pairing credential: {err}")),
@@ -2750,8 +2755,9 @@ fn read_pairing_owned_with_backend(
             match parse_stored_pairing_credential(secret.expose()) {
                 Ok((parsed, entry_owner)) if parsed.revision == pairing.revision => {
                     if entry_owner.trim().is_empty() {
-                        // Untagged legacy entry: a matching private fallback written by this
-                        // folder takes precedence; otherwise return the untagged entry read-only.
+                        // Untagged legacy entry: a matching owned/untagged private fallback
+                        // written by this folder takes precedence; otherwise return the
+                        // untagged entry read-only.
                         match read_matching_fallback()? {
                             Some(fb) => Some(fb),
                             None => Some(parsed),
@@ -2759,7 +2765,16 @@ fn read_pairing_owned_with_backend(
                     } else if !owner.is_empty()
                         && (entry_owner == owner || tag_folder_left(&entry_owner, &owner))
                     {
-                        Some(parsed)
+                        // If the owned shared entry has no worker key yet while a same-revision
+                        // owned fallback holds a post-join worker key, prefer the worker key.
+                        if parsed.worker.trim().is_empty()
+                            && let Some(fb) = read_matching_fallback()?
+                            && !fb.worker.trim().is_empty()
+                        {
+                            Some(fb)
+                        } else {
+                            Some(parsed)
+                        }
                     } else {
                         // Foreign-tagged shared entry (or tagged entry while local owner is
                         // unreadable): ignore it and fall through to the private fallback.
@@ -11539,5 +11554,111 @@ mod tests {
                 .is_some_and(|n| n.contains(ACCOUNT_PAIRING))
         );
         assert_eq!(kc2.inner.entry(ACCOUNT_PAIRING).as_deref(), Some(untagged2));
+    }
+
+    #[test]
+    fn r13_read_pairing_owned_checks_fallback_owner_and_prefers_post_join_worker() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let other_dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        let foreign_owner = pairing_owner_id(other_dir.path());
+        seed_pairing(
+            dir.path(),
+            "rev-parity",
+            "https://hub.example.test:8443",
+            false,
+        );
+
+        let fb_path = dir.path().join(FALLBACK_PAIRING);
+
+        // (a) Foreign-tagged fallback must be ignored even when shared slot is absent or foreign.
+        let foreign_fb = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-parity",
+            worker: "wk-foreign",
+            enrolment: "",
+            owner: &foreign_owner,
+        })
+        .unwrap();
+        std::fs::write(&fb_path, &foreign_fb).unwrap();
+        let empty_kc = crate::traits::FakeKeychain::default();
+        let (_, cred) = read_pairing_owned(dir.path(), &empty_kc).unwrap().unwrap();
+        assert!(
+            cred.is_none(),
+            "foreign-tagged fallback file must be ignored by read_pairing_owned"
+        );
+
+        // (a2) Malformed owner in fallback file must return Err.
+        std::fs::write(
+            &fb_path,
+            r#"{"revision":"rev-parity","worker":"wk-bad","enrolment":"","owner":null}"#,
+        )
+        .unwrap();
+        let err = read_pairing_owned(dir.path(), &empty_kc)
+            .expect_err("malformed owner in fallback file must be rejected");
+        assert!(
+            err.contains("invalid pairing credential JSON"),
+            "unexpected: {err}"
+        );
+
+        // (b1) Same-revision untagged shared entry without worker key next to an owned
+        //      fallback with a post-join worker key -> returns the worker key.
+        let owned_fb = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-parity",
+            worker: "wk-post-join",
+            enrolment: "",
+            owner: &owner,
+        })
+        .unwrap();
+        std::fs::write(&fb_path, &owned_fb).unwrap();
+        let untagged_no_worker =
+            r#"{"revision":"rev-parity","worker":"","enrolment":"enrol-only"}"#;
+        let kc_untagged = crate::traits::FakeKeychain::default();
+        kc_untagged
+            .set(
+                KEYRING_SERVICE,
+                ACCOUNT_PAIRING,
+                &Secret::new(untagged_no_worker.to_owned()),
+            )
+            .unwrap();
+        let (_, cred) = read_pairing_owned(dir.path(), &kc_untagged)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            cred.expect("post-join worker must win over untagged shared without worker")
+                .worker,
+            "wk-post-join"
+        );
+
+        // (b2) Same-revision OURS shared entry without worker key next to an owned
+        //      fallback with a post-join worker key -> returns the worker key.
+        let ours_no_worker = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-parity",
+            worker: "",
+            enrolment: "enrol-only",
+            owner: &owner,
+        })
+        .unwrap();
+        let kc_ours = crate::traits::FakeKeychain::default();
+        kc_ours
+            .set(
+                KEYRING_SERVICE,
+                ACCOUNT_PAIRING,
+                &Secret::new(ours_no_worker),
+            )
+            .unwrap();
+        let (_, cred) = read_pairing_owned(dir.path(), &kc_ours).unwrap().unwrap();
+        assert_eq!(
+            cred.expect("post-join worker must win over ours shared without worker")
+                .worker,
+            "wk-post-join"
+        );
+
+        // (b3) Same-revision OURS shared entry without worker key next to a FOREIGN-tagged
+        //      fallback -> ignores foreign fallback and returns ours shared entry.
+        std::fs::write(&fb_path, &foreign_fb).unwrap();
+        let (_, cred) = read_pairing_owned(dir.path(), &kc_ours).unwrap().unwrap();
+        let cred = cred.expect("ours shared entry must be returned");
+        assert!(cred.worker.is_empty());
+        assert_eq!(cred.enrolment, "enrol-only");
     }
 }
