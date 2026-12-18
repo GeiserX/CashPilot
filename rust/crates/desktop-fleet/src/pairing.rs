@@ -17,19 +17,17 @@
 //!   store never replaces or deletes a shared keychain entry. A credential it publishes
 //!   goes to this folder's own fallback file, tagged with this folder's owner ID
 //!   (`<client ID>@<folder path>`, the desktop app's format), and cleanup removes only
-//!   this folder's files. Its one write to a shared entry is the Go migration below,
-//!   which adds this folder's tag to an untagged entry, as the desktop app's
-//!   `adopt_legacy_slot` does.
+//!   this folder's files.
 //! - A credential is used only when it is this pairing's revision and is proven to be
 //!   this folder's: its owner tag is this folder's, or names this folder at a path it
 //!   has left. An explicitly foreign tag is never used. An untagged credential (Go
 //!   writes none) is taken once, by a migration that rewrites it into this folder's own
 //!   file with the tag; after that the folder no longer depends on the shared entry.
 //!   When the untagged credential is the shared entry, the migration runs under the
-//!   account-wide keychain lock (after the folder locks, the desktop app's order),
-//!   re-reads the entry under it, and tags the entry for this folder before it copies
-//!   it. Another folder, or the desktop app's own adoption, then sees a foreign tag and
-//!   never copies the same credential.
+//!   account-wide keychain lock (after the folder locks, the desktop app's order) and
+//!   re-reads the entry under it. It only copies: the untagged entry is never tagged,
+//!   replaced or deleted, so a copied data folder with the same revision cannot take
+//!   or remove another folder's credential.
 //! - Every transaction holds `pairing.json.lock` and then this folder's
 //!   `config.json.lock` (Go's order). The desktop app publishes while it holds the
 //!   config lock, so holding it here too keeps the two writers from both accepting the
@@ -44,7 +42,6 @@ use cashpilot_desktop_runtime::config::{
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
-    Secret,
 };
 use std::fmt;
 use std::fs;
@@ -425,8 +422,8 @@ impl<'a> PairingStore<'a> {
     ///
     /// The credential must carry this pairing's revision and be this folder's by its
     /// owner tag (module notes). `promote` is kept for Go's signature only: this store
-    /// never promotes a fallback credential into a shared keychain entry. Go's untagged
-    /// shared entry is migrated once under the account lock (folder locks first).
+    /// never writes a shared keychain entry. Go's untagged shared entry is copied once
+    /// into this folder's file under the account lock (folder locks first).
     pub fn read_pairing_credential(
         &self,
         promote: bool,
@@ -587,27 +584,11 @@ impl<'a> PairingStore<'a> {
                 (Some((o, retag)), _) => (o, retag),
                 (None, Some((sh, false))) => (sh, false),
                 (None, Some((sh, true))) => {
-                    // Go's untagged shared entry. Only under the account lock, read
-                    // again under it, and claimed for this folder before the copy.
+                    // Go's untagged shared entry: copied only under the account lock,
+                    // read again under it. The entry itself is left exactly as it is.
                     if account_lock.is_none() {
                         return Ok(CredentialRead::NeedsAccountLock);
                     }
-                    let tagged = serde_json::to_string(&StoredCredential {
-                        revision: sh.revision.clone(),
-                        worker: sh.worker.clone(),
-                        enrolment: sh.enrolment.clone(),
-                        owner: owner.clone(),
-                    })
-                    .map_err(|e| {
-                        PairingStoreError::Io(format!("encode pairing credential: {e}"))
-                    })?;
-                    self.keychain
-                        .set(KEYRING_SERVICE, account, &Secret::new(tagged))
-                        .map_err(|e| {
-                            PairingStoreError::Io(format!(
-                                "could not tag the {account} keychain entry for this data folder: {e}"
-                            ))
-                        })?;
                     (sh, true)
                 }
                 (None, None) if own_missing && p.server_url.is_empty() => {

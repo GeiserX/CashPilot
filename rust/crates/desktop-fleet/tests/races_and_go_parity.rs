@@ -1597,8 +1597,8 @@ fn a_go_credential_migrates_once_and_keeps_working() {
 }
 
 /// Go's untagged shared entry is migrated only under the account-wide keychain lock,
-/// read again under it. Here another data folder's desktop app adopts the entry (tags
-/// it as its own) while it holds that lock; this folder must then not copy it.
+/// read again under it. Here another data folder's desktop app replaces the entry with
+/// its own tagged credential while it holds that lock; this folder must then not copy it.
 #[test]
 fn a_go_migration_waits_for_the_account_lock_and_reads_again() {
     let (dir, _owner) = owned_folder();
@@ -1614,7 +1614,7 @@ fn a_go_migration_waits_for_the_account_lock_and_reads_again() {
     std::fs::remove_file(&own_file).unwrap();
     set_shared(&kc, account, &stored(&p.revision, "wk-go", "enr-go", ""));
 
-    // The other folder's desktop app holds the account lock for its adoption.
+    // The other folder's desktop app holds the account lock for its publication.
     let held = std::fs::OpenOptions::new()
         .create(true)
         .write(true)
@@ -1656,45 +1656,66 @@ fn a_go_migration_waits_for_the_account_lock_and_reads_again() {
 }
 
 /// Two data folders with the same pairing (a copied Go data folder) and one untagged
-/// Go entry: the first folder to migrate claims it, and the second does not copy it.
+/// Go entry. The migration only copies: neither folder tags, replaces or deletes the
+/// entry, so the copy can neither take nor remove the original's credential, even when
+/// it then leaves.
 #[test]
-fn a_go_credential_is_migrated_into_one_folder_only() {
-    let (first, first_owner) = owned_folder();
-    let (second, _) = owned_folder();
+fn a_copied_folder_cannot_retag_or_remove_the_go_entry() {
+    use cashpilot_desktop_app::Keychain;
+    use cashpilot_desktop_runtime::keychain::KEYRING_SERVICE;
+    let (original, original_owner) = owned_folder();
+    let (copy, copy_owner) = owned_folder();
     let kc = FakeKeychain::new(true);
-    let p = PairingStore::new(first.path(), &kc)
+    let p = PairingStore::new(original.path(), &kc)
         .publish_pairing("", SERVER, false, cred(""))
         .unwrap();
     let (account, fallback) = slot_names(p.alternate);
-    std::fs::remove_file(first.path().join(fallback)).unwrap();
+    std::fs::remove_file(original.path().join(fallback)).unwrap();
     for name in [PAIRING_FILE, CONFIG_FILE] {
-        std::fs::copy(first.path().join(name), second.path().join(name)).unwrap();
+        std::fs::copy(original.path().join(name), copy.path().join(name)).unwrap();
     }
-    set_shared(&kc, account, &stored(&p.revision, "wk-go", "enr-go", ""));
+    let go_entry = stored(&p.revision, "wk-go", "enr-go", "");
+    set_shared(&kc, account, &go_entry);
+    let entry = || {
+        kc.get(KEYRING_SERVICE, account)
+            .unwrap()
+            .expose()
+            .to_owned()
+    };
 
-    let (_, got) = PairingStore::new(first.path(), &kc)
+    // The copy migrates first; the entry stays exactly as Go wrote it.
+    let copy_store = PairingStore::new(copy.path(), &kc);
+    let (_, got) = copy_store.read_pairing_credential(false).unwrap();
+    assert_eq!(got.worker, "wk-go");
+    assert_eq!(entry(), go_entry, "the copy retagged the Go entry");
+    let copied: Value =
+        serde_json::from_str(&std::fs::read_to_string(copy.path().join(fallback)).unwrap())
+            .unwrap();
+    assert_eq!(copied["owner"], serde_json::json!(copy_owner));
+
+    // The original still gets its credential, and the entry is still untouched.
+    let (_, got) = PairingStore::new(original.path(), &kc)
         .read_pairing_credential(false)
         .unwrap();
     assert_eq!(got.worker, "wk-go");
-    let claimed: Value = {
-        use cashpilot_desktop_app::Keychain;
-        let raw = kc
-            .get(
-                cashpilot_desktop_runtime::keychain::KEYRING_SERVICE,
-                account,
-            )
-            .unwrap();
-        serde_json::from_str(raw.expose()).unwrap()
-    };
-    assert_eq!(claimed["owner"], serde_json::json!(first_owner));
-    assert_eq!(claimed["worker"], serde_json::json!("wk-go"));
-
     assert_eq!(
-        PairingStore::new(second.path(), &kc)
-            .read_pairing_credential(false)
-            .err(),
-        Some(cashpilot_desktop_fleet::pairing::PairingStoreError::CredentialUnavailable),
-        "the second folder copied a Go credential the first one already took"
+        entry(),
+        go_entry,
+        "the original's migration retagged the Go entry"
     );
-    assert!(!second.path().join(fallback).exists());
+    let migrated: Value =
+        serde_json::from_str(&std::fs::read_to_string(original.path().join(fallback)).unwrap())
+            .unwrap();
+    assert_eq!(migrated["owner"], serde_json::json!(original_owner));
+
+    // The copy leaves: only its own file goes, and the Go entry stays.
+    copy_store
+        .publish_pairing(&p.revision, "", false, cred(""))
+        .unwrap();
+    assert_eq!(
+        entry(),
+        go_entry,
+        "the copy's Leave removed or changed the Go entry"
+    );
+    assert!(original.path().join(fallback).exists());
 }
