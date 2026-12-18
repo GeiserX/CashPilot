@@ -209,14 +209,31 @@ impl<'a> PairingStore<'a> {
             .map_err(|e| PairingStoreError::Io(format!("write pairing credential: {e}")))
     }
 
-    /// This folder's owner ID for credential tags, `<client ID>@<folder path>`
-    /// (`cashpilot_desktop_app::pairing_slot_owner_id`). Empty when it cannot be
-    /// proven: no `data/.client_id` yet (the desktop app's lookup would create one, so
-    /// it is not called then), an unreadable one, or a folder path that is not UTF-8.
+    /// This folder's owner ID for credential tags, `<client ID>@<folder path>`, the
+    /// string `cashpilot_desktop_app::pairing_slot_owner_id` makes for an existing
+    /// client ID. Empty when it cannot be proven: no `data/.client_id` yet, an
+    /// unreadable one, or a folder path that is not UTF-8.
+    ///
+    /// Read-only, like the desktop app's own credential readers: it never creates the
+    /// client ID and never takes `data/.client_id.lock`. The desktop app's lookup
+    /// waits on that lock, with no bound, to sync an identity this process has not
+    /// synced yet, and the callers here hold the pairing locks and may run on the async
+    /// executor, where such a wait would outlast any cancel.
     fn owner_id(&self) -> String {
-        match cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(&self.app_dir)
-        {
-            Ok(Some(_)) => cashpilot_desktop_app::pairing_slot_owner_id(&self.app_dir),
+        let id = match cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(
+            &self.app_dir,
+        ) {
+            Ok(Some(identity)) => identity.id,
+            _ => return String::new(),
+        };
+        // The desktop app's folder path: canonical, or absolute when it cannot be
+        // resolved, and never a lossy conversion (two folders must not share a tag).
+        let folder = fs::canonicalize(&self.app_dir)
+            .or_else(|_| std::path::absolute(&self.app_dir))
+            .ok()
+            .and_then(|path| path.to_str().map(str::to_owned));
+        match folder {
+            Some(folder) if !id.is_empty() => format!("{id}@{folder}"),
             _ => String::new(),
         }
     }

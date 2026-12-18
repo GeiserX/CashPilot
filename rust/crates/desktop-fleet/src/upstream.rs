@@ -349,10 +349,11 @@ impl DesktopUpstreamManager {
             }
         };
 
-        // Re-check revision after receiving response so a concurrent leave/re-pair is not overwritten.
-        match pairing_store.read_pairing() {
-            Ok(Some(cur)) if cur.revision == pairing.revision && !cur.suspended => {}
-            _ => return false,
+        // Re-check revision after receiving response so a concurrent leave/re-pair is not
+        // overwritten, including one that has marked config.json but not yet written
+        // pairing.json (as before the send).
+        if !still_current(&pairing_store, &pairing.revision) {
+            return false;
         }
 
         // A worker key issued after the join (the join reply had none) is saved for this
@@ -367,9 +368,8 @@ impl DesktopUpstreamManager {
             // have landed meanwhile. The reply is then the old server's, and none of it
             // is applied. A save that failed for the still-current revision does not
             // stop the rest of the reply.
-            match pairing_store.read_pairing() {
-                Ok(Some(cur)) if cur.revision == pairing.revision && !cur.suspended => {}
-                _ => return false,
+            if !still_current(&pairing_store, &pairing.revision) {
+                return false;
             }
         }
 
@@ -570,10 +570,20 @@ impl UpstreamProvider for DesktopUpstreamManager {
     }
 }
 
+/// Whether `revision` is still this folder's live pairing: `pairing.json` names it, it
+/// is not suspended, and `config.json`'s marker has not moved on to a publication in
+/// progress.
+fn still_current(store: &PairingStore<'_>, revision: &str) -> bool {
+    matches!(
+        store.read_pairing(),
+        Ok(Some(cur)) if cur.revision == revision && !cur.suspended && !store.is_superseded(&cur)
+    )
+}
+
 /// This folder's client identity for a heartbeat, `None` when it cannot be had.
 ///
-/// A missing `data/.client_id` is created under `data/.client_id.lock`, and that lock
-/// wait observes nothing. It runs off the executor here, and the heartbeat stops waiting
+/// A missing `data/.client_id` is created, and one this process has not synced yet is
+/// synced, under `data/.client_id.lock`, and that lock wait observes nothing. It runs off the executor here, and the heartbeat stops waiting
 /// for it on `cancel` or after [`file_lock::LOCK_WAIT`], so a stop of the loop is never
 /// held by another process's lock. The heartbeat then reports under the worker name, as
 /// it does for an unreadable identity.

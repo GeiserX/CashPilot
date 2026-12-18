@@ -1955,6 +1955,138 @@ async fn a_reply_is_dropped_when_the_pairing_changed_during_the_key_save() {
     );
 }
 
+/// Like [`ReplacedDuringTheKeySave`], but the other process has only started its
+/// publication: it marks config.json with the next revision, and pairing.json still
+/// names the old one when the lock is let go.
+struct MarkedDuringTheKeySave {
+    dir: PathBuf,
+}
+
+impl UpstreamTransport for MarkedDuringTheKeySave {
+    fn send_heartbeat<'a>(
+        &'a self,
+        _server_url: &'a str,
+        _token: &'a str,
+        _payload: &'a HeartbeatPayload,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>> {
+        Box::pin(async move {
+            let held = file_lock::acquire_blocking(
+                &self.dir.join("pairing.json.lock"),
+                file_lock::LOCK_WAIT,
+            )
+            .unwrap();
+            let dir = self.dir.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                set_json(
+                    &dir,
+                    CONFIG_FILE,
+                    "pairingRevision",
+                    serde_json::json!("rev-next"),
+                );
+                let _ = held.unlock();
+            });
+            Ok(HeartbeatResponse {
+                features: vec!["desktop_commands".to_owned()],
+                earnings: Some(serde_json::json!({ "total": 1 })),
+                ..issuing("wk-issued")
+            })
+        })
+    }
+}
+
+/// A publication that marked config.json during the issued-key save makes the reply
+/// the old server's, even though pairing.json still names its revision: none of it is
+/// applied.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reply_is_dropped_when_a_publication_started_during_the_key_save() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let first = PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred(""))
+        .unwrap();
+    let transport = Arc::new(MarkedDuringTheKeySave {
+        dir: dir.path().to_path_buf(),
+    });
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc.clone(), transport);
+    assert!(!mgr.send_once(SERVER, CancellationToken::new()).await);
+    let now = PairingStore::new(dir.path(), kc.as_ref())
+        .read_pairing()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        now.revision, first.revision,
+        "control: pairing.json still names the old revision"
+    );
+    let snap = mgr.snapshot();
+    assert!(
+        !snap.commands_known,
+        "the old server's features were applied"
+    );
+    assert!(
+        snap.fleet_earnings.is_none(),
+        "the old server's earnings were shown"
+    );
+}
+
+/// A transport whose reply arrives after another process marked config.json with the
+/// next revision. pairing.json still names the old one.
+struct MarkedDuringTheSend {
+    dir: PathBuf,
+}
+
+impl UpstreamTransport for MarkedDuringTheSend {
+    fn send_heartbeat<'a>(
+        &'a self,
+        _server_url: &'a str,
+        _token: &'a str,
+        _payload: &'a HeartbeatPayload,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>> {
+        Box::pin(async move {
+            set_json(
+                &self.dir,
+                CONFIG_FILE,
+                "pairingRevision",
+                serde_json::json!("rev-next"),
+            );
+            Ok(HeartbeatResponse {
+                status: "ok".to_owned(),
+                worker_id: 1,
+                features: vec!["desktop_commands".to_owned()],
+                earnings: Some(serde_json::json!({ "total": 1 })),
+                ..HeartbeatResponse::default()
+            })
+        })
+    }
+}
+
+/// A publication that marked config.json while the heartbeat was out makes the reply
+/// the old server's: none of it is applied.
+#[tokio::test]
+async fn a_reply_is_dropped_when_a_publication_started_during_the_send() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    let transport = Arc::new(MarkedDuringTheSend {
+        dir: dir.path().to_path_buf(),
+    });
+    let mgr = DesktopUpstreamManager::new(dir.path(), "my-pc", kc, transport);
+    assert!(!mgr.send_once(SERVER, CancellationToken::new()).await);
+    let snap = mgr.snapshot();
+    assert!(
+        !snap.commands_known,
+        "the old server's features were applied"
+    );
+    assert!(
+        snap.fleet_earnings.is_none(),
+        "the old server's earnings were shown"
+    );
+}
+
 /// A missing client ID is created under data/.client_id.lock. Another process that
 /// holds that lock does not hold the heartbeat past its cancel.
 #[test]
@@ -2178,6 +2310,13 @@ fn the_merge_confirmation_does_not_hold_a_cancelled_heartbeat() {
         serde_json::to_vec(&identity).unwrap(),
     )
     .unwrap();
+    // The running app has loaded, and so synced, its identity once. Without that, the
+    // heartbeat's own load waits for the lock (bounded by its cancel) and never sends,
+    // so the merge confirmation below would not be reached.
+    let loaded =
+        cashpilot_desktop_runtime::client_id::ClientIdentity::load_or_init(dir.path(), None)
+            .unwrap();
+    assert!(!loaded.merged, "control: the merge is still pending");
     let held = std::fs::OpenOptions::new()
         .create(true)
         .write(true)
@@ -2225,4 +2364,70 @@ fn the_merge_confirmation_does_not_hold_a_cancelled_heartbeat() {
         res.is_ok(),
         "the heartbeat waited for the client ID lock past its cancel"
     );
+}
+
+/// The owner ID that tags this folder's credential is read from `data/.client_id`
+/// without `data/.client_id.lock`. The desktop app's identity lookup takes that lock
+/// to sync an identity this process has not synced yet, and another process may hold
+/// it, so the owner lookup must not wait for it while the pairing locks are held or on
+/// a heartbeat's executor. The tag stays the desktop app's owner ID, byte for byte.
+#[test]
+fn the_owner_id_does_not_wait_for_the_client_id_lock() {
+    let dir = TempDir::new().unwrap();
+    // An identity written by an earlier process: on disk, never synced by this one.
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    let identity = serde_json::json!({
+        "id": "6f1c2d3e-4b5a-4c6d-8e7f-0123456789ab",
+        "merged": true,
+    });
+    std::fs::write(
+        dir.path().join("data/.client_id"),
+        serde_json::to_vec(&identity).unwrap(),
+    )
+    .unwrap();
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.path().join("data/.client_id.lock"))
+        .unwrap();
+    held.lock().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let path = dir.path().to_path_buf();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let store = PairingStore::new(&path, kc.as_ref());
+        let published = store.publish_pairing("", SERVER, false, cred("wk-1"));
+        let _ = tx.send(published.map(|p| p.alternate));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let read =
+            rt.block_on(store.read_pairing_credential_async(true, &CancellationToken::new()));
+        let _ = tx.send(read.map(|(p, c)| {
+            assert_eq!(c.worker, "wk-1");
+            p.alternate
+        }));
+    });
+    let published = rx.recv_timeout(Duration::from_secs(3));
+    let read = published
+        .is_ok()
+        .then(|| rx.recv_timeout(Duration::from_secs(3)));
+    let _ = held.unlock();
+    let _ = worker.join();
+    let alternate = published
+        .expect("publishing waited for the client ID lock")
+        .unwrap();
+    let read_alternate = read
+        .unwrap()
+        .expect("the credential read waited for the client ID lock")
+        .unwrap();
+    assert_eq!(read_alternate, alternate);
+    let (_, fallback) = slot_names(alternate);
+    let tagged: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join(fallback)).unwrap()).unwrap();
+    let owner = cashpilot_desktop_app::pairing_slot_owner_id(dir.path());
+    assert!(!owner.is_empty());
+    assert_eq!(tagged["owner"], serde_json::json!(owner));
 }
