@@ -7145,11 +7145,12 @@ fn r9_malformed_shared_pairing_value_takes_the_matching_fallback() {
     assert!(read_pairing(tmp.path(), &kc).is_err());
 }
 
-/// uninstall.rs:1198: when the final removal fails on the folder itself (injected via
-/// UninstallHooks so it is independent of runner privileges like CAP_DAC_OVERRIDE),
-/// the erase marker is restored so a retry still finishes.
+/// uninstall.rs:1198: when the erase cannot rename the cleared folder to its tombstone
+/// (injected via UninstallHooks so it is independent of runner privileges like
+/// CAP_DAC_OVERRIDE), the folder stays at its path with its erase marker, so a retry is
+/// still authorized and finishes.
 #[test]
-fn r9_failed_final_removal_keeps_the_erase_authorization() {
+fn r9_failed_rename_leaves_the_folder_authorized_for_retry() {
     use cashpilot_desktop_runtime::uninstall::ProcessProbe;
     use std::sync::atomic::{AtomicBool, Ordering};
     struct FailFinalDirHooks {
@@ -7183,24 +7184,6 @@ fn r9_failed_final_removal_keeps_the_erase_authorization() {
         fn user_home(&self) -> Option<PathBuf> {
             Some(self.home.clone())
         }
-        fn remove_dir_all(&self, path: &Path) -> Result<(), String> {
-            if path == self.app_dir && self.fail_app_dir.load(Ordering::SeqCst) {
-                // Simulate a partial removal that deletes contents (including the erase marker)
-                // but fails to unlink the app directory itself.
-                if let Ok(entries) = fs::read_dir(path) {
-                    for entry in entries.flatten() {
-                        let p = entry.path();
-                        let _ = if p.is_dir() {
-                            fs::remove_dir_all(&p)
-                        } else {
-                            fs::remove_file(&p)
-                        };
-                    }
-                }
-                return Err("injected failure removing app directory".to_owned());
-            }
-            fs::remove_dir_all(path).map_err(|e| e.to_string())
-        }
         fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
             if from == self.app_dir && self.fail_app_dir.load(Ordering::SeqCst) {
                 return Err("injected failure renaming app directory".to_owned());
@@ -7225,10 +7208,220 @@ fn r9_failed_final_removal_keeps_the_erase_authorization() {
     let first = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
     assert_eq!(first.exit_code, 1, "{first:?}");
     assert!(app.exists());
+    assert!(
+        app.join(".cashpilot-erasing").exists(),
+        "the marker authorizes the retry"
+    );
     hooks.fail_app_dir.store(false, Ordering::SeqCst);
     let retry = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
     assert_eq!(retry.exit_code, 0, "{retry:?}");
     assert!(!app.exists());
+}
+
+/// Uninstall hooks for the r15 cleanup tests: records every folder rename, and its
+/// `disarm_run_once` (step 2, after cleanup took its locks) can create a data folder.
+struct R15Hooks {
+    home: PathBuf,
+    renames: std::sync::Mutex<Vec<PathBuf>>,
+    appear: Option<PathBuf>,
+    /// `remove_containers` records whether this registration lock was free then.
+    registration_lock: Option<PathBuf>,
+    containers: std::sync::Mutex<Vec<bool>>,
+}
+
+impl R15Hooks {
+    fn new(home: PathBuf) -> Self {
+        Self {
+            home,
+            renames: std::sync::Mutex::new(Vec::new()),
+            appear: None,
+            registration_lock: None,
+            containers: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl UninstallHooks for R15Hooks {
+    fn disarm_run_once(&self) -> Result<(), String> {
+        if let Some(dir) = &self.appear {
+            fs::create_dir_all(dir.join("data")).unwrap();
+            fs::write(dir.join("config.json"), b"{}").unwrap();
+        }
+        Ok(())
+    }
+    fn remove_containers(&self) -> Result<Vec<String>, String> {
+        let free = self.registration_lock.as_deref().is_some_and(|path| {
+            cashpilot_desktop_runtime::helper::try_lock_registration_at(path)
+                .unwrap()
+                .is_some()
+        });
+        self.containers.lock().unwrap().push(free);
+        Ok(Vec::new())
+    }
+    fn installation_lock_wait(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(200)
+    }
+    fn process_alive(&self, _pid: i32) -> bool {
+        false
+    }
+    fn process_identity(&self, _pid: i32) -> cashpilot_desktop_runtime::uninstall::ProcessProbe {
+        cashpilot_desktop_runtime::uninstall::ProcessProbe::NotFound
+    }
+    fn stop_native_process(&self, _slug: &str, _pid: i32) -> Result<(), String> {
+        Ok(())
+    }
+    fn remove_native_firewall(&self, _slug: &str, _bin: &str) -> Result<FirewallRemoval, String> {
+        Ok(FirewallRemoval::Removed(String::new()))
+    }
+    fn user_home(&self) -> Option<PathBuf> {
+        Some(self.home.clone())
+    }
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
+        self.renames.lock().unwrap().push(from.to_path_buf());
+        fs::rename(from, to).map_err(|e| e.to_string())
+    }
+}
+
+/// CodeRabbit #1434 uninstall.rs:1482: `--data-dir <dir>/.` is validated, locked,
+/// erased and renamed as `<dir>`, so the erase finishes instead of failing on a rename
+/// of `<dir>/.` after the folder was cleared.
+#[test]
+fn r15_uninstall_erases_a_dot_suffixed_folder_by_its_normal_path() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    let hooks = R15Hooks::new(tmp.path().join("home"));
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    let report = run_uninstall(
+        &app.join("."),
+        &opts,
+        &NoopHelper,
+        &MemKeychain::default(),
+        &hooks,
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert_eq!(*hooks.renames.lock().unwrap(), vec![app.clone()]);
+    assert!(!app.exists());
+}
+
+/// CodeRabbit #1434 uninstall.rs:1413: a folder that appears after cleanup found the
+/// path empty is not locked, so native cleanup and the erase both refuse it, and no
+/// erase marker is written into it.
+#[test]
+fn r15_uninstall_refuses_a_folder_that_appeared_unlocked() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    let hooks = R15Hooks {
+        appear: Some(app.clone()),
+        ..R15Hooks::new(tmp.path().join("home"))
+    };
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    let report = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &hooks);
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    assert!(
+        report
+            .failures
+            .iter()
+            .any(|f| f.contains("skipped native earner cleanup") && f.contains("appeared")),
+        "{report:?}"
+    );
+    assert!(app.join("config.json").exists());
+    assert!(!app.join(".cashpilot-erasing").exists());
+    assert!(hooks.renames.lock().unwrap().is_empty());
+}
+
+/// CodeRabbit #1434 uninstall.rs:1055: daemon-wide Docker removal needs every helper
+/// of the account stopped. A sibling folder's helper is not stopped by this cleanup, so
+/// while it runs (or its state cannot be read) the containers stay; once it is stopped
+/// they go. The registration lock stays held through the removal.
+#[test]
+fn r15_daemon_wide_docker_removal_waits_for_a_sibling_helper() {
+    use cashpilot_desktop_runtime::helper::{RegistrationBinding, RegistrationLock};
+    struct SiblingHelper {
+        status: Result<bool, String>,
+        lock: PathBuf,
+    }
+    impl HelperManager for SiblingHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            self.status.clone().map(|running| HelperStatus {
+                installed: true,
+                running,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            panic!("a sibling folder's helper is never stopped")
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            panic!("a sibling folder's helper is never removed")
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+        fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+            cashpilot_desktop_runtime::helper::try_lock_registration_at(&self.lock)
+        }
+        fn registration_binding(
+            &self,
+            _app_dir: &Path,
+        ) -> Result<Option<RegistrationBinding>, String> {
+            Ok(Some(RegistrationBinding::AnotherFolder(
+                "/elsewhere".to_owned(),
+            )))
+        }
+    }
+    let run = |status: Result<bool, String>| {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(app.join("data")).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let lock = tmp.path().join("registration.lock");
+        let helper = SiblingHelper {
+            status,
+            lock: lock.clone(),
+        };
+        let hooks = R15Hooks {
+            registration_lock: Some(lock),
+            ..R15Hooks::new(tmp.path().join("home"))
+        };
+        let opts = UninstallOptions {
+            remove_all_desktop_containers: true,
+            ..UninstallOptions::default()
+        };
+        let report = run_uninstall(&app, &opts, &helper, &MemKeychain::default(), &hooks);
+        let calls = hooks.containers.lock().unwrap().clone();
+        (report, calls)
+    };
+
+    for status in [Ok(true), Err("denied".to_owned())] {
+        let (report, calls) = run(status);
+        assert!(
+            calls.is_empty(),
+            "containers stay while a sibling helper may run: {report:?}"
+        );
+        assert_eq!(report.exit_code, 1, "{report:?}");
+        assert!(
+            report
+                .failures
+                .iter()
+                .any(|f| f.contains("--remove-account-helper")),
+            "{report:?}"
+        );
+    }
+    let (report, calls) = run(Ok(false));
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert_eq!(
+        calls,
+        vec![false],
+        "removed once, with the registration lock still held: {report:?}"
+    );
 }
 
 /// helper.rs:900: the checked LaunchAgent renderer parses the whole plist, nested
