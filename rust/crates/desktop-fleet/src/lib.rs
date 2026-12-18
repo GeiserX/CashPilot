@@ -121,9 +121,9 @@ pub use worker_api::{
     ServerCommand, ServerCommandsState, WorkerActionError, WorkerApiBackend, WorkerApiBindFn,
     WorkerApiContainer, WorkerApiListener, WorkerApiState, WorkerApiSyncContext,
     WorkerCatalogEntry, WorkerDeployError, WorkerRemovalPlan, catalog_image_matches,
-    format_worker_api_url, go_listen_error, health_body_matches, image_repository, key_matches,
-    other_process_serves, read_last_command, record_last_command, worker_api_identity,
-    worker_api_router,
+    catalog_image_matches_on, format_worker_api_url, go_listen_error, health_body_matches,
+    image_repository, key_matches, other_process_serves, read_last_command, record_last_command,
+    worker_api_identity, worker_api_router, worker_catalog_image,
 };
 pub use worker_net::{
     IfaceAddr, is_private_addr, listen_addrs, machine_addrs, pick_url_addr, route_addr,

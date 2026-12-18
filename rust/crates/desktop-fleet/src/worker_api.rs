@@ -74,7 +74,8 @@ pub struct WorkerCatalogEntry {
     pub manual_only: bool,
     pub wallet_managed: bool,
     pub image: String,
-    pub image_by_arch: Vec<String>,
+    /// `docker.image_by_arch`: architecture family (`amd64`, `arm64`, `arm`) to image.
+    pub image_by_arch: BTreeMap<String, String>,
 }
 
 /// One volume entry in a removal plan (F22).
@@ -277,20 +278,31 @@ pub fn canonical_image(ref_str: &str) -> String {
     out
 }
 
-/// Reports whether `image` is exactly an image this computer's catalog pins for `entry`
-/// (its default image or one of its per-architecture images): same repository, same
-/// tag and same digest. The backend deploys only the catalog image, so a request for
-/// any other tag or digest is refused instead of being answered `deployed` for an
-/// image that was never run. Go `catalogImage` (`worker_api.go:544-558`) compares the
-/// repository only.
+/// Reports whether `image` is exactly the image this computer runs for `entry`: the
+/// catalog's image for this machine's architecture ([`worker_catalog_image`]), same
+/// repository, same tag and same digest. The backend deploys only that image, so a
+/// request for any other tag or digest, or another architecture's pin, is refused
+/// instead of being answered `deployed` for an image that was never run. Go
+/// `catalogImage` (`worker_api.go:544-558`) compares the repository only.
 pub fn catalog_image_matches(entry: &WorkerCatalogEntry, image: &str) -> bool {
+    catalog_image_matches_on(entry, image, std::env::consts::ARCH)
+}
+
+/// [`catalog_image_matches`] on a machine whose architecture is `machine`.
+pub fn catalog_image_matches_on(entry: &WorkerCatalogEntry, image: &str, machine: &str) -> bool {
     let want = canonical_image(image);
-    if want.is_empty() {
-        return false;
+    !want.is_empty() && canonical_image(&worker_catalog_image(entry, machine)) == want
+}
+
+/// The image `entry` runs on a machine whose architecture is `machine`: the catalog's
+/// image for its architecture family, else the default image (Go
+/// `runtime.ImageForArch`, `arch.go:191-199`).
+pub fn worker_catalog_image(entry: &WorkerCatalogEntry, machine: &str) -> String {
+    let family = crate::catalog_spec::arch_family(machine);
+    match entry.image_by_arch.get(family).map(|s| s.trim()) {
+        Some(img) if !family.is_empty() && !img.is_empty() => img.to_owned(),
+        _ => entry.image.clone(),
     }
-    std::iter::once(&entry.image)
-        .chain(entry.image_by_arch.iter())
-        .any(|pinned| canonical_image(pinned) == want)
 }
 
 pub fn record_last_command(data_dir: &StdPath, action: &str, slug: &str, ok: bool, answer: &str) {
@@ -780,7 +792,7 @@ async fn deploy_for_server(
             StatusCode::FORBIDDEN,
             format!(
                 "'{slug}' runs only the image this computer's catalog pins ({}), not {}; update CashPilot on the computer whose catalog is older",
-                one_line(&entry.image),
+                one_line(&worker_catalog_image(&entry, std::env::consts::ARCH)),
                 one_line(&spec.image)
             ),
             None,
@@ -1258,12 +1270,18 @@ impl WorkerApiListener {
 
     /// Ask all active listeners to stop, without waiting. For `Drop`, which cannot
     /// await: a socket may stay open for a moment after this returns. Use
-    /// [`Self::shutdown`] where the address is bound again.
+    /// [`Self::shutdown`] where the address is bound again. The stopped loops are kept
+    /// with any already closing, so a later [`Self::shutdown`] or sync waits for them.
     pub fn stop(&mut self) {
         for b in self.bindings.drain(..) {
             b.cancel.cancel();
+            self.closing.push(b.handle);
         }
-        self.closing.clear();
+    }
+
+    /// Accept loops told to stop that have not been waited for yet.
+    pub fn closing_count(&self) -> usize {
+        self.closing.len()
     }
 
     /// Go `syncWorkerAPI` on this machine's private and Tailscale addresses.
@@ -1362,6 +1380,14 @@ impl WorkerApiListener {
                     // drop it and every address published for that pairing.
                     if !self.still_current(ctx, &p, &key).await {
                         self.elsewhere.clear();
+                        return;
+                    }
+                    // Server Commands turned off while the probe ran: nothing is served
+                    // or reported, as a sync with the switch off leaves it.
+                    if !(ctx.wanted)() {
+                        self.close_except(&[]).await;
+                        self.elsewhere.clear();
+                        self.problem = String::new();
                         return;
                     }
                     if serves {

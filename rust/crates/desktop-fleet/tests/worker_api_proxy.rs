@@ -7,15 +7,16 @@
 
 use cashpilot_desktop_app::{BoxFuture, FakeKeychain};
 use cashpilot_desktop_fleet::{
-    DeployTargetError, PairingStore, WorkerActionError, WorkerApiBackend, WorkerApiContainer,
-    WorkerApiListener, WorkerApiState, WorkerApiSyncContext, WorkerCatalogEntry, WorkerDeployError,
-    WorkerRemovalPlan, miner_addr_allowed, worker_api_identity,
+    DeployTargetError, PairingStore, WorkerActionError, WorkerApiBackend, WorkerApiBindFn,
+    WorkerApiContainer, WorkerApiListener, WorkerApiState, WorkerApiSyncContext,
+    WorkerCatalogEntry, WorkerDeployError, WorkerRemovalPlan, miner_addr_allowed,
+    worker_api_identity,
 };
 use cashpilot_desktop_runtime::config::PairingCredential;
 use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
 /// The worker API backend the listener needs; only the key matters to the probe.
@@ -108,12 +109,27 @@ fn lan_ip() -> IpAddr {
         .expect("this test needs a private IPv4 address on some interface")
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("0.0.0.0:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// A port reserved on `ip` until the listener binds it: the socket stays open, and
+/// the returned bind function hands that same socket to the first bind of `ip:port`.
+/// No other test or process can take the port in between.
+fn reserved_port(ip: IpAddr) -> (u16, Arc<WorkerApiBindFn>) {
+    let sock = std::net::TcpListener::bind((ip, 0)).unwrap();
+    sock.set_nonblocking(true).unwrap();
+    let port = sock.local_addr().unwrap().port();
+    let slot = Mutex::new(Some(sock));
+    let bind: Arc<WorkerApiBindFn> = Arc::new(move |addr: SocketAddr| {
+        let reserved = slot
+            .lock()
+            .unwrap()
+            .take_if(|s| s.local_addr().ok() == Some(addr));
+        if let Some(s) = reserved {
+            return Ok(s);
+        }
+        let l = std::net::TcpListener::bind(addr)?;
+        l.set_nonblocking(true)?;
+        Ok(l)
+    });
+    (port, bind)
 }
 
 /// A proxy that counts connections and answers every request with a health reply for
@@ -181,7 +197,7 @@ fn n1_elsewhere_holds_with_http_proxy_set() {
         .unwrap();
     rt.block_on(async {
         let ip = lan_ip();
-        let port = free_port();
+        let (port, bind) = reserved_port(ip);
 
         // Control: a client that reads the environment does go through the proxy, so
         // the variables are in effect and this test can fail.
@@ -229,7 +245,7 @@ fn n1_elsewhere_holds_with_http_proxy_set() {
             ))
         };
 
-        let mut helper = WorkerApiListener::new(port);
+        let mut helper = WorkerApiListener::new(port).with_bind_fn(bind);
         helper.sync_with_addrs(&ctx(), &[ip], state()).await;
         assert_eq!(helper.bound_addrs(), vec![ip], "{}", helper.problem());
 

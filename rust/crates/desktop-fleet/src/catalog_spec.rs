@@ -1117,7 +1117,9 @@ static UNSAFE_NAME: LazyLock<Regex> =
 
 /// Go `workerapi.DeviceName` (`client_spec.go:419-436`).
 pub fn device_name(prefix: &str, client_id: &str, worker_id: i64) -> String {
-    let lowered = prefix.to_lowercase();
+    // Go `strings.ToLower` maps `İ` (U+0130) to a plain `i`; Rust's full mapping gives
+    // `i` and a combining dot, which the dash rule below would split off.
+    let lowered = prefix.replace('\u{130}', "i").to_lowercase();
     let replaced = UNSAFE_NAME.replace_all(&lowered, "-");
     let mut clean = replaced.trim_matches('-').to_owned();
     if clean.len() > 32 {

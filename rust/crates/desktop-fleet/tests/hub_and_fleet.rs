@@ -164,6 +164,12 @@ async fn f14_d14_android_object_apps_and_per_worker_key_cutover() {
     assert!(!issued_key.is_empty());
     // Mobile heartbeats do not get fleet_exits.
     assert!(body.get("fleet_exits").is_none());
+    // Both app forms reached the inventory (read before the next heartbeat replaces it).
+    let id = body["worker_id"].as_i64().unwrap();
+    assert_eq!(
+        services_of(&state.conn.lock().unwrap(), id),
+        vec!["honeygain", "earnapp"]
+    );
 
     // Confirm the per-worker key by presenting it.
     let (status, body2) = send_json(
@@ -347,6 +353,10 @@ fn f31_ensure_fleet_api_key_refuses_locked_keychain_and_reuses() {
     assert!(
         !dir.path().join(FALLBACK_FLEET_KEY).exists(),
         "locked keychain must never write a fallback fleet key"
+    );
+    assert!(
+        kc.is_empty(),
+        "locked keychain must never be given a replacement key"
     );
 
     // Once unlocked, fresh install mints a 32-byte base64url key (43 chars) and reuses it.

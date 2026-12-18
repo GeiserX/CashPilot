@@ -78,11 +78,19 @@ impl http_body::Body for Endless {
 }
 
 async fn start(t: GoServerTimeouts) -> (SocketAddr, CancellationToken) {
+    let (addr, cancel, _server) = start_joinable(t).await;
+    (addr, cancel)
+}
+
+/// [`start`], with the server task's handle.
+async fn start_joinable(
+    t: GoServerTimeouts,
+) -> (SocketAddr, CancellationToken, tokio::task::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
-    tokio::spawn(serve_go_style(listener, app(), t, cancel.clone()));
-    (addr, cancel)
+    let server = tokio::spawn(serve_go_style(listener, app(), t, cancel.clone()));
+    (addr, cancel, server)
 }
 
 /// Read one HTTP/1.1 response with a Content-Length body; `None` when the server
@@ -131,6 +139,28 @@ async fn closed_after(s: &mut TcpStream, since: Instant, limit: Duration) -> Dur
     since.elapsed()
 }
 
+/// Like [`closed_after`], and the server sent nothing before it closed.
+async fn closed_silently_after(s: &mut TcpStream, since: Instant, limit: Duration) -> Duration {
+    let mut chunk = [0u8; 4096];
+    let mut got = Vec::new();
+    let res = tokio::time::timeout(limit, async {
+        loop {
+            match s.read(&mut chunk).await {
+                Ok(0) | Err(_) => return,
+                Ok(n) => got.extend_from_slice(&chunk[..n]),
+            }
+        }
+    })
+    .await;
+    assert!(res.is_ok(), "the connection was still open after {limit:?}");
+    assert!(
+        got.is_empty(),
+        "the server answered before it closed: {:?}",
+        String::from_utf8_lossy(&got)
+    );
+    since.elapsed()
+}
+
 #[test]
 fn go_http_server_timeouts_match_go() {
     // worker_api.go:263-270
@@ -173,26 +203,35 @@ async fn go_http_stalled_head_closes_at_read_header_timeout() {
     let started = Instant::now();
     let mut s = TcpStream::connect(addr).await.unwrap();
     s.write_all(b"POST /echo HTTP/1.1\r\n").await.unwrap();
-    let took = closed_after(&mut s, started, Duration::from_secs(5)).await;
+    let took = closed_silently_after(&mut s, started, Duration::from_secs(5)).await;
     assert!(
         took >= Duration::from_millis(350) && took < Duration::from_millis(1000),
         "{took:?}"
     );
 }
 
-/// ReadTimeout: a stalled body is cut off at the whole-request deadline, not the head
-/// deadline.
+/// ReadTimeout: a stalled body is cut off at the whole-request deadline, counted from
+/// the start of the request, not from the end of the head. The head arrives in two
+/// parts 700 ms apart, within the head deadline, so a deadline started at the end of
+/// the head would close at about 2200 ms instead of 1500 ms.
 #[tokio::test(flavor = "multi_thread")]
 async fn go_http_stalled_body_closes_at_read_timeout() {
-    let (addr, _cancel) = start(SHORT).await;
+    let (addr, _cancel) = start(GoServerTimeouts {
+        read_header: Duration::from_millis(1000),
+        read: Duration::from_millis(1500),
+        ..SHORT
+    })
+    .await;
     let started = Instant::now();
     let mut s = TcpStream::connect(addr).await.unwrap();
-    s.write_all(b"POST /echo HTTP/1.1\r\nhost: x\r\ncontent-length: 10\r\n\r\nab")
+    s.write_all(b"POST /echo HTTP/1.1\r\nhost: x\r\n")
         .await
         .unwrap();
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    s.write_all(b"content-length: 10\r\n\r\nab").await.unwrap();
     let took = closed_after(&mut s, started, Duration::from_secs(5)).await;
     assert!(
-        took >= Duration::from_millis(1100) && took < Duration::from_millis(2000),
+        took >= Duration::from_millis(1400) && took < Duration::from_millis(1900),
         "{took:?}"
     );
 }
@@ -283,11 +322,15 @@ async fn go_http_read_response_ends_at_the_write_deadline() {
     );
 }
 
-/// Shutdown: the listener closes at once on cancel.
+/// Shutdown: the listener closes at once on cancel. The server task is awaited before
+/// the reconnect, so the check does not depend on a fixed wait.
 #[tokio::test(flavor = "multi_thread")]
 async fn go_http_cancel_closes_the_listener() {
-    let (addr, cancel) = start(SHORT).await;
+    let (addr, cancel, server) = start_joinable(SHORT).await;
     cancel.cancel();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::timeout(Duration::from_secs(2), server)
+        .await
+        .expect("the server did not stop on cancel")
+        .unwrap();
     assert!(TcpStream::connect(addr).await.is_err());
 }

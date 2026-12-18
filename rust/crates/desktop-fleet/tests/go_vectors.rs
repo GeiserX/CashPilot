@@ -8,6 +8,13 @@
 //! The named cases and the arch images read a fixed copy of the service files Go read
 //! (`tests/vectors/catalog`), so they keep running when the live catalog changes. The
 //! whole-catalog sweep reads the live catalog and skips rows for changed files.
+//!
+//! The generator reads the live catalog for every row, the named cases included, and
+//! records each file's `source_sha256`. So a regeneration also refreshes the fixed copy
+//! from the same catalog: for each service under `tests/vectors/catalog/<category>/`,
+//! copy `services/<category>/<slug>.yml` over it, and copy `services/_ratings.yml` to
+//! `tests/vectors/catalog/_ratings.yml`. `fixture_catalog` then finds the hashes the new
+//! vectors carry, and fails on any file that was not refreshed.
 
 use cashpilot_desktop_fleet::catalog_spec::image_for_arch;
 use cashpilot_desktop_fleet::{
@@ -249,6 +256,13 @@ fn ma_device_name_matches_go() {
             "{row}"
         );
     }
+    // Go `strings.ToLower("İstanbul")` is "istanbul" (checked with Go 1.26), so the
+    // prefix keeps its first letter instead of a dash.
+    assert_eq!(
+        device_name("İstanbul", "client-abc", 42),
+        device_name("istanbul", "client-abc", 42)
+    );
+    assert!(device_name("İstanbul", "", 42).starts_with("istanbul-"));
 }
 
 /// M-B: Go `runtime.ArchFamily` and `ImageForArch` over the traffmonetizer entry Go

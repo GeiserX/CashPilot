@@ -238,11 +238,20 @@ async fn cgminer_server(delay: Duration) -> u16 {
                 return;
             };
             tokio::spawn(async move {
+                // One whole JSON request, however the bytes arrive, up to 256 bytes.
+                let mut req = Vec::new();
                 let mut buf = [0u8; 256];
-                let n = sock.read(&mut buf).await.unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let command = loop {
+                    if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&req) {
+                        break v["command"].as_str().unwrap_or("").to_owned();
+                    }
+                    match sock.read(&mut buf).await {
+                        Ok(n) if n > 0 && req.len() + n <= 256 => req.extend_from_slice(&buf[..n]),
+                        _ => return,
+                    }
+                };
                 tokio::time::sleep(delay).await;
-                let answer = if req.contains("summary") {
+                let answer = if command == "summary" {
                     r#"{"STATUS":[{"Description":"cgminer 4.11.1"}],"SUMMARY":[{"MHS 1m":13500000,"Elapsed":60}]}"#
                 } else {
                     r#"{"POOLS":[]}"#

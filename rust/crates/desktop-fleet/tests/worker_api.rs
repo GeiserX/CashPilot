@@ -4,9 +4,9 @@ use cashpilot_desktop_app::{BoxFuture, FakeFirewall};
 use cashpilot_desktop_fleet::{
     DeployTargetError, IfaceAddr, NO_CONTAINER, RemovalVolumeInfo, WorkerActionError,
     WorkerApiBackend, WorkerApiContainer, WorkerApiState, WorkerCatalogEntry, WorkerDeployError,
-    WorkerRemovalPlan, catalog_image_matches, image_repository, is_private_addr, listen_addrs,
-    pick_url_addr, read_last_command, set_server_commands, skipped_interface, source_allowed,
-    worker_api_identity, worker_api_router,
+    WorkerRemovalPlan, catalog_image_matches, catalog_image_matches_on, image_repository,
+    is_private_addr, listen_addrs, pick_url_addr, read_last_command, set_server_commands,
+    skipped_interface, source_allowed, worker_api_identity, worker_api_router,
 };
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig};
 use http_body_util::BodyExt;
@@ -41,7 +41,7 @@ impl FakeWorkerBackend {
                 manual_only: false,
                 wallet_managed: false,
                 image: "docker.io/honeygain/honeygain:latest".to_owned(),
-                image_by_arch: vec![],
+                image_by_arch: Default::default(),
             },
         );
         catalog.insert(
@@ -53,7 +53,7 @@ impl FakeWorkerBackend {
                 manual_only: false,
                 wallet_managed: true,
                 image: "wallet/coin:1".to_owned(),
-                image_by_arch: vec![],
+                image_by_arch: Default::default(),
             },
         );
         Self {
@@ -238,18 +238,24 @@ async fn f15_through_f23_worker_api_routes_and_guards() {
     assert_eq!(body.as_array().unwrap().len(), 1);
 
     // F18: POST /api/containers/{slug}/deploy refuses NVIDIA_ env vars, unknown image, wallet deploy.
-    let (st, _) = call(
+    // The pinned image, so the NVIDIA check itself is what refuses.
+    let (st, body) = call(
         &app,
         "POST",
         "/api/containers/honeygain/deploy",
         auth,
         Some(json!({
-            "image": "honeygain/honeygain:1.0",
+            "image": "honeygain/honeygain:latest",
             "env": { "NVIDIA_VISIBLE_DEVICES": "all" }
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::FORBIDDEN);
+    assert_eq!(st, StatusCode::FORBIDDEN, "{body}");
+    assert!(
+        body.to_string()
+            .contains("sets the NVIDIA_ variables itself; refused: NVIDIA_VISIBLE_DEVICES"),
+        "{body}"
+    );
 
     // Another tag of the catalog repository is refused before the backend is called:
     // the backend runs only the catalog image.
@@ -526,30 +532,65 @@ fn worker_net_private_and_interface_filtering() {
     );
     let entry = WorkerCatalogEntry {
         image: "docker.io/honeygain/honeygain:latest".to_owned(),
-        image_by_arch: vec!["honeygain/honeygain:arm@sha256:abc".to_owned()],
+        image_by_arch: [(
+            "arm".to_owned(),
+            "honeygain/honeygain:arm@sha256:abc".to_owned(),
+        )]
+        .into(),
         ..WorkerCatalogEntry::default()
     };
-    // The exact catalog image, however it is written, is accepted.
-    for same in [
-        "honeygain/honeygain:latest",
-        "honeygain/honeygain",
-        "index.docker.io/HoneyGain/honeygain:latest",
-        "docker.io/honeygain/honeygain:arm@sha256:abc",
-    ] {
-        assert!(catalog_image_matches(&entry, same), "{same}");
+    // The exact image this machine runs, however it is written, is accepted: the
+    // default image on x86-64 and ARM64, the arm pin on 32-bit ARM.
+    for machine in ["x86_64", "aarch64"] {
+        for same in [
+            "honeygain/honeygain:latest",
+            "honeygain/honeygain",
+            "index.docker.io/HoneyGain/honeygain:latest",
+        ] {
+            assert!(
+                catalog_image_matches_on(&entry, same, machine),
+                "{machine} {same}"
+            );
+        }
     }
+    assert!(catalog_image_matches_on(
+        &entry,
+        "docker.io/honeygain/honeygain:arm@sha256:abc",
+        "armv7l"
+    ));
+    // Another architecture's pin is refused: the backend runs this machine's image.
+    assert!(!catalog_image_matches_on(
+        &entry,
+        "docker.io/honeygain/honeygain:arm@sha256:abc",
+        "x86_64"
+    ));
+    assert!(!catalog_image_matches_on(
+        &entry,
+        "honeygain/honeygain:latest",
+        "armv7l"
+    ));
     // Another tag or digest of the same repository is refused: the backend would run
     // the catalog image and answer `deployed` for an image it never received.
-    for other in [
-        "honeygain/honeygain:v2",
-        "honeygain/honeygain:latest@sha256:abc",
-        "honeygain/honeygain:arm@sha256:def",
-        "honeygain/honeygain:arm",
-        "honeygain/other:latest",
-        "",
-    ] {
-        assert!(!catalog_image_matches(&entry, other), "{other}");
+    for machine in ["x86_64", "armv7l"] {
+        for other in [
+            "honeygain/honeygain:v2",
+            "honeygain/honeygain:latest@sha256:abc",
+            "honeygain/honeygain:arm@sha256:def",
+            "honeygain/honeygain:arm",
+            "honeygain/other:latest",
+            "",
+        ] {
+            assert!(
+                !catalog_image_matches_on(&entry, other, machine),
+                "{machine} {other}"
+            );
+        }
     }
+    // This machine's own architecture, as the route checks it.
+    assert!(catalog_image_matches(
+        &entry,
+        &cashpilot_desktop_fleet::worker_catalog_image(&entry, std::env::consts::ARCH)
+    ));
 }
 
 /// M1, m2, m3 & m6: Source guard fails closed when ConnectInfo is absent, rejects public
@@ -682,8 +723,8 @@ mod listener_sync {
     use super::FakeWorkerBackend;
     use cashpilot_desktop_app::FakeKeychain;
     use cashpilot_desktop_fleet::{
-        PairingStore, WORKER_API_TIMEOUTS, WorkerApiListener, WorkerApiState, WorkerApiSyncContext,
-        miner_addr_allowed, worker_api_identity,
+        PairingStore, WORKER_API_TIMEOUTS, WorkerApiBindFn, WorkerApiListener, WorkerApiState,
+        WorkerApiSyncContext, miner_addr_allowed, worker_api_identity,
     };
     use cashpilot_desktop_runtime::config::{Pairing, PairingCredential};
     use serde_json::Value;
@@ -716,12 +757,27 @@ mod listener_sync {
             .expect("this test needs a private IPv4 address on some interface")
     }
 
-    fn free_port() -> u16 {
-        std::net::TcpListener::bind("0.0.0.0:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
+    /// A port reserved on `ip` until the listener binds it: the socket stays open, and
+    /// the returned bind function hands that same socket to the first bind of `ip:port`.
+    /// No other test or process can take the port in between.
+    fn reserved_port(ip: IpAddr) -> (u16, Arc<WorkerApiBindFn>) {
+        let sock = std::net::TcpListener::bind((ip, 0)).unwrap();
+        sock.set_nonblocking(true).unwrap();
+        let port = sock.local_addr().unwrap().port();
+        let slot = Mutex::new(Some(sock));
+        let bind: Arc<WorkerApiBindFn> = Arc::new(move |addr: SocketAddr| {
+            let reserved = slot
+                .lock()
+                .unwrap()
+                .take_if(|s| s.local_addr().ok() == Some(addr));
+            if let Some(s) = reserved {
+                return Ok(s);
+            }
+            let l = std::net::TcpListener::bind(addr)?;
+            l.set_nonblocking(true)?;
+            Ok(l)
+        });
+        (port, bind)
     }
 
     fn joined(store: &PairingStore<'_>, key: &str) -> Pairing {
@@ -895,13 +951,13 @@ mod listener_sync {
     #[tokio::test(flavor = "multi_thread")]
     async fn mb_port_the_other_process_serves_is_elsewhere() {
         let ip = lan_ip();
-        let port = free_port();
+        let (port, bind) = reserved_port(ip);
         let dir = TempDir::new().unwrap();
         let kc = FakeKeychain::new(true);
         let store = PairingStore::new(dir.path(), &kc);
         joined(&store, "wk-1");
         let on = || true;
-        let mut helper = WorkerApiListener::new(port);
+        let mut helper = WorkerApiListener::new(port).with_bind_fn(bind);
         helper
             .sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
             .await;
@@ -918,6 +974,74 @@ mod listener_sync {
         assert_eq!(
             window.worker_api_url(None),
             Some(format!("http://{ip}:{port}"))
+        );
+    }
+
+    /// Server Commands turned off while the probe of the other process ran: the sync
+    /// reports nothing served, here or elsewhere, as a sync with the switch off does.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_switch_turned_off_during_the_probe_publishes_nothing() {
+        let ip = lan_ip();
+        let (port, bind) = reserved_port(ip);
+        let dir = TempDir::new().unwrap();
+        let kc = FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        joined(&store, "wk-1");
+        let on = || true;
+        let mut helper = WorkerApiListener::new(port).with_bind_fn(bind);
+        helper
+            .sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
+            .await;
+        assert_eq!(helper.bound_addrs(), vec![ip], "{}", helper.problem());
+
+        // On for the read and the bind attempt, off once the probe answered.
+        let calls = AtomicUsize::new(0);
+        let off_after_probe = || calls.fetch_add(1, Ordering::SeqCst) < 2;
+        let mut window = WorkerApiListener::new(port);
+        window
+            .sync_with_addrs(
+                &ctx(&store, &off_after_probe, None, "en"),
+                &[ip],
+                state(&dir, "wk-1"),
+            )
+            .await;
+        assert!(
+            calls.load(Ordering::SeqCst) >= 3,
+            "the switch was not read after the probe"
+        );
+        assert!(
+            window.elsewhere_addrs().is_empty(),
+            "the probe result was published"
+        );
+        assert!(!window.listening());
+        assert_eq!(window.problem(), "");
+        helper.shutdown().await;
+    }
+
+    /// `stop` does not wait, but it keeps the stopped loops, so the next `shutdown`
+    /// waits for them and only then reports the address free.
+    #[tokio::test]
+    async fn stop_keeps_the_loops_for_the_next_shutdown() {
+        let dir = TempDir::new().unwrap();
+        let kc = FakeKeychain::new(true);
+        let store = PairingStore::new(dir.path(), &kc);
+        joined(&store, "wk-1");
+        let on = || true;
+        let ip: IpAddr = "127.0.0.1".parse().unwrap();
+        let (port, bind) = reserved_port(ip);
+        let mut l = WorkerApiListener::new(port).with_bind_fn(bind);
+        l.sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
+            .await;
+        assert_eq!(l.bound_addrs(), vec![ip], "{}", l.problem());
+        l.stop();
+        assert!(!l.listening());
+        assert_eq!(l.closing_count(), 1, "stop dropped the loop's handle");
+        l.shutdown().await;
+        assert_eq!(l.closing_count(), 0);
+        let again = std::net::TcpListener::bind((ip, port));
+        assert!(
+            again.is_ok(),
+            "the address was still bound after shutdown: {again:?}"
         );
     }
 
@@ -1040,13 +1164,13 @@ mod listener_sync {
         assert_eq!(WORKER_API_TIMEOUTS.write, None);
         assert_eq!(WORKER_API_TIMEOUTS.idle, Duration::from_secs(60));
         let ip = lan_ip();
-        let port = free_port();
+        let (port, bind) = reserved_port(ip);
         let dir = TempDir::new().unwrap();
         let kc = FakeKeychain::new(true);
         let store = PairingStore::new(dir.path(), &kc);
         joined(&store, "wk-1");
         let on = || true;
-        let mut l = WorkerApiListener::new(port);
+        let mut l = WorkerApiListener::new(port).with_bind_fn(bind);
         l.sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
             .await;
         assert_eq!(l.bound_addrs(), vec![ip], "{}", l.problem());
@@ -1072,8 +1196,8 @@ mod listener_sync {
         joined(&store, "wk-1");
         let on = || true;
         let ip: IpAddr = "127.0.0.1".parse().unwrap();
-        let port = free_port();
-        let mut l = WorkerApiListener::new(port);
+        let (port, bind) = reserved_port(ip);
+        let mut l = WorkerApiListener::new(port).with_bind_fn(bind);
         l.sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
             .await;
         assert_eq!(l.bound_addrs(), vec![ip], "{}", l.problem());
@@ -1111,8 +1235,8 @@ mod listener_sync {
         joined(&store, "wk-1");
         let on = || true;
         let ip: IpAddr = "127.0.0.1".parse().unwrap();
-        let port = free_port();
-        let mut l = WorkerApiListener::new(port);
+        let (port, bind) = reserved_port(ip);
+        let mut l = WorkerApiListener::new(port).with_bind_fn(bind);
         l.sync_with_addrs(&ctx(&store, &on, None, "en"), &[ip], state(&dir, "wk-1"))
             .await;
         assert_eq!(l.bound_addrs(), vec![ip], "{}", l.problem());
