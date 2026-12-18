@@ -232,8 +232,9 @@ pub trait HelperRegistrar: Send + Sync {
     /// that any start the OS supervisor makes after the final scan runs `exec_path`, which
     /// waits for `.takeover.lock`, and never the old program. Linux and Windows rewrite
     /// the unit or task (and reload systemd) here; macOS unloads a loaded job that starts
-    /// another executable, and Step 8 loads the rewritten plist. Test doubles that do not
-    /// model a supervisor keep the default.
+    /// another executable and writes the plist without loading it, so a login before
+    /// Step 8 loads this version and not the legacy plist; Step 8 loads it. Test doubles
+    /// that do not model a supervisor keep the default.
     fn fence_launch_authority(
         &self,
         _exec_path: &str,
@@ -2493,8 +2494,9 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     }
 
     // Step 5c: Fence the OS supervisor. From here on a supervisor start (KeepAlive,
-    // Restart=always, RestartOnFailure) runs our executable, which waits for this lock,
-    // or nothing at all on macOS until Step 8 loads the rewritten plist. A failure here
+    // Restart=always, RestartOnFailure) runs our executable, which waits for this lock.
+    // On macOS nothing runs until Step 8 loads the plist the fence wrote, and a login
+    // before then loads that plist, not the legacy one. A failure here
     // refuses with nothing stopped and nothing migrated. The launch authority of a
     // registration that serves another folder is another install's live helper: leave it
     // alone (on macOS the unregistered fence would `launchctl bootout` it).
@@ -4753,7 +4755,7 @@ const LAUNCHCTL_TIMEOUT: Duration = Duration::from_secs(30);
 const SUPERVISOR_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Live OS registrar. Step 5c fences the old launch authority (macOS: unloads a job
-/// that starts another executable); Step 8 rewrites the registration on disk WITHOUT
+/// that starts another executable and writes the plist without loading it); Step 8 rewrites the registration on disk WITHOUT
 /// stopping, booting out, or restarting the running job (`C1B-SPEC.md` Step 8).
 pub struct OsHelperRegistrar {
     pub log_dir: PathBuf,
@@ -5257,14 +5259,17 @@ impl HelperRegistrar for OsHelperRegistrar {
     ) -> Result<RewriteResult, String> {
         #[cfg(target_os = "macos")]
         {
-            let _ = args;
-            unload_foreign_launch_agent(
-                exec_path,
-                &|print| self.verify_loaded_job_serves_this_folder(print),
-                &|| Ok(()),
-                LAUNCHCTL_TIMEOUT,
-            )?;
-            Ok(RewriteResult::Unchanged)
+            fence_then_publish(
+                || {
+                    unload_foreign_launch_agent(
+                        exec_path,
+                        &|print| self.verify_loaded_job_serves_this_folder(print),
+                        &|| Ok(()),
+                        LAUNCHCTL_TIMEOUT,
+                    )
+                },
+                || self.rewrite_in_place(exec_path, args, false),
+            )
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -5399,6 +5404,19 @@ impl HelperRegistrar for OsHelperRegistrar {
             )
         }
     }
+}
+
+/// The macOS fence: unload a loaded job that starts another executable (`unload`), then
+/// write this version's plist without loading it (`publish`). Until Step 8 loads it,
+/// a login loads this version, whose daemon waits for `.takeover.lock`, and never the
+/// old helper from the legacy plist. A failed unload writes nothing.
+#[cfg(any(target_os = "macos", test))]
+fn fence_then_publish(
+    unload: impl FnOnce() -> Result<bool, String>,
+    publish: impl FnOnce() -> Result<RewriteResult, String>,
+) -> Result<RewriteResult, String> {
+    unload()?;
+    publish()
 }
 
 #[cfg(target_os = "windows")]
@@ -5661,6 +5679,51 @@ impl ProcessTable for OsProcessTable {
             expected.start_time_ms,
             matches!(sig, StopSignal::Kill),
         )
+    }
+}
+
+#[cfg(test)]
+mod r18_macos_fence {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// CodeRabbit #1434 architecture finding (r18): the macOS fence writes this
+    /// version's plist once the old job is unloaded, so a login between the migration
+    /// and Step 8 cannot load the old helper from the legacy plist. A failed unload
+    /// writes nothing.
+    #[test]
+    fn the_fence_writes_the_plist_after_the_unload() {
+        let calls = RefCell::new(Vec::new());
+        let out = fence_then_publish(
+            || {
+                calls.borrow_mut().push("unload");
+                Ok(true)
+            },
+            || {
+                calls.borrow_mut().push("publish");
+                Ok(RewriteResult::Rewritten)
+            },
+        );
+        assert_eq!(out, Ok(RewriteResult::Rewritten));
+        assert_eq!(*calls.borrow(), ["unload", "publish"]);
+
+        calls.borrow_mut().clear();
+        let failed = fence_then_publish(
+            || {
+                calls.borrow_mut().push("unload");
+                Err("launchctl bootout failed".to_owned())
+            },
+            || {
+                calls.borrow_mut().push("publish");
+                Ok(RewriteResult::Rewritten)
+            },
+        );
+        assert!(failed.is_err());
+        assert_eq!(
+            *calls.borrow(),
+            ["unload"],
+            "a failed unload wrote the plist"
+        );
     }
 }
 
