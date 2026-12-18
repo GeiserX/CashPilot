@@ -89,7 +89,11 @@ async fn guards_precede_lookup_and_ignore_fixture_role() {
 
 #[tokio::test]
 async fn catalog_omits_only_estimates_and_only_wizard_filters_statuses() {
-    let catalog = Catalog::load(cashpilot_catalog_api::shipped_services()).unwrap();
+    let catalog = Catalog::load_entries(
+        cashpilot_bundled_assets::service_entries().map(|(p, b)| (std::path::PathBuf::from(p), b)),
+        cashpilot_bundled_assets::ratings_yml(),
+    )
+    .unwrap();
     let all = get(LIST, "viewer", Value::Null).await;
     assert_eq!(all.as_array().unwrap().len(), catalog.services().len());
     for (actual, expected) in all.as_array().unwrap().iter().zip(catalog.services()) {

@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-bundled-assets = { path = "../bundled-assets" }
 cashpilot-i18n = { path = "../i18n" }
 flate2 = "1"
 form_urlencoded = "1"

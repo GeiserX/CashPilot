@@ -350,3 +350,31 @@ async fn compression_starts_at_1024_and_keeps_the_uncompressed_tag() {
     let (_, h, _) = send("GET", SCRIPT, f, &[("accept-encoding", "gzip")]).await;
     assert!(!h.contains_key("content-encoding"));
 }
+
+#[tokio::test]
+async fn bundled_static_assets_serve_without_a_fixture_or_source_tree() {
+    let app = cashpilot_assets_api::routes_bundled();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["content-type"], "image/svg+xml");
+    let body = to_bytes(response.into_body(), 2_000_000).await.unwrap();
+    assert!(!body.is_empty());
+
+    let missing = app
+        .oneshot(
+            Request::get("/static/does-not-exist.txt")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+}

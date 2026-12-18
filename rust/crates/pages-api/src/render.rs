@@ -2,7 +2,6 @@ use crate::{
     navigation::{Page, Role},
     providers::{Provider, providers},
 };
-use cashpilot_catalog_api::shipped_services;
 use cashpilot_dashboard::{Dashboard as Data, view::project};
 use cashpilot_i18n::{Catalog, LANGUAGES, SOURCE, direction};
 use cashpilot_ui::{DASHBOARD_CSS, Dashboard};
@@ -19,27 +18,31 @@ static RESOURCES: OnceLock<std::path::PathBuf> = OnceLock::new();
 /// Read page text, themes and languages from another server checkout's `app`
 /// folder. A replay tool calls this once, before its first request, so pages
 /// render from the same files as the Python app it is compared with. The
-/// server never calls it and keeps the shipped files. Returns false when the
-/// folder was already chosen.
+/// server never calls it and keeps the compile-time bundled files. Returns
+/// false when the folder was already chosen.
 pub fn use_page_resources(app: std::path::PathBuf) -> bool {
     RESOURCES.set(app).is_ok()
 }
 
-// Reuse the server checkout layout supported by catalog-api. The only file
-// names come from the language registry and the built-in theme specification.
-fn resource(name: &str) -> std::path::PathBuf {
-    match RESOURCES.get() {
-        Some(app) => app.join(name),
-        None => shipped_services().parent().unwrap().join("app").join(name),
-    }
+fn read_themes() -> Value {
+    let raw = match RESOURCES.get() {
+        Some(app) => fs::read(app.join("themes.json")).expect("read override themes.json"),
+        None => cashpilot_bundled_assets::themes_json().to_vec(),
+    };
+    serde_json::from_slice(&raw).expect("parse themes.json")
 }
 
-fn read_json(name: &str) -> Value {
-    serde_json::from_slice(&fs::read(resource(name)).expect("read shipped page resource"))
-        .expect("parse shipped page resource")
+fn read_locale(code: &str) -> Value {
+    let raw = match RESOURCES.get() {
+        Some(app) => fs::read(app.join(format!("i18n/{code}.json"))).expect("read override locale"),
+        None => cashpilot_bundled_assets::locale_json(code)
+            .expect("missing bundled locale")
+            .to_vec(),
+    };
+    serde_json::from_slice(&raw).expect("parse locale json")
 }
 
-static THEMES: LazyLock<Value> = LazyLock::new(|| read_json("themes.json"));
+static THEMES: LazyLock<Value> = LazyLock::new(read_themes);
 
 pub(super) fn theme(saved: Option<&str>) -> &'static str {
     THEMES["themes"]
@@ -59,11 +62,17 @@ static TABLES: LazyLock<HashMap<&'static str, OnceLock<Value>>> = LazyLock::new(
 });
 
 pub(super) fn installed(code: &str) -> bool {
-    TABLES.contains_key(code) && resource(&format!("i18n/{code}.json")).is_file()
+    if !TABLES.contains_key(code) {
+        return false;
+    }
+    match RESOURCES.get() {
+        Some(app) => app.join(format!("i18n/{code}.json")).is_file(),
+        None => cashpilot_bundled_assets::locale_json(code).is_some(),
+    }
 }
 
 fn table(code: &str) -> &'static Value {
-    TABLES[code].get_or_init(|| read_json(&format!("i18n/{code}.json")))
+    TABLES[code].get_or_init(|| read_locale(code))
 }
 
 pub(super) fn messages(code: &str) -> Catalog<'static> {

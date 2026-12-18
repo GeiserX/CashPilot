@@ -9,7 +9,7 @@ publish.workspace = true
 default = ["ssr"]
 ssr = [
     "dep:axum",
-    "dep:cashpilot-catalog-api",
+    "dep:cashpilot-bundled-assets",
     "dep:cashpilot-i18n",
     "dep:leptos",
     "dep:serde",
@@ -19,7 +19,7 @@ ssr = [
 [dependencies]
 cashpilot-pages-api = { path = "../pages-api", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["json"], optional = true }
-cashpilot-catalog-api = { path = "../catalog-api", optional = true }
+cashpilot-bundled-assets = { path = "../bundled-assets", optional = true }
 cashpilot-i18n = { path = "../i18n", optional = true }
 leptos = { version = "0.8", default-features = false, features = ["ssr"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }

@@ -27,8 +27,8 @@ cargo build --locked --offline -p cashpilot-desktop --features gui
 cargo test --locked --offline -p cashpilot-desktop --features gui
 ```
 
-Both the `desktop` and standalone `csr` builds write to `../web/dist`.
-Build `desktop` last so the GUI embeds the IPC client. The GUI serves the
+The `desktop` build writes to `../web/dist-desktop`, separate from `dist-csr`
+and `dist-hydrate`, so builds never overwrite one another. The GUI serves the
 assets with Tauri's custom protocol. It has no
 development server URL. The native frame supplies move, minimize and close
 controls while the shared page lacks title bar controls. Closing the last
