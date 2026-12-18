@@ -19,7 +19,10 @@ fn non_utf8_argument_is_refused_without_panic() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "stderr: {stderr}");
     assert!(!stderr.contains("panicked"), "stderr: {stderr}");
-    assert!(stderr.contains("cashpilot-socket-proxy:"), "stderr: {stderr}");
+    assert!(
+        stderr.contains("cashpilot-socket-proxy:"),
+        "stderr: {stderr}"
+    );
 }
 
 #[test]

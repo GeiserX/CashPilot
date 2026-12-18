@@ -221,9 +221,15 @@ def test_entrypoint_skips_privilege_setup_when_non_root(entrypoint: Path, tmp_pa
         _make_stub(bin_dir, name, f'echo "unexpected {name} $*" >&2; exit 99')
     data_dir = tmp_path / "data"
     data_dir.mkdir()
+    fleet_dir = tmp_path / "fleet"
+    fleet_dir.mkdir()
     res = subprocess.run(
         ["/bin/sh", str(entrypoint), "/bin/sh", "-c", f"umask > '{out}'"],
-        env={"PATH": f"{bin_dir}:{os.environ['PATH']}", "CASHPILOT_DATA_DIR": str(data_dir)},
+        env={
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "CASHPILOT_DATA_DIR": str(data_dir),
+            "CASHPILOT_FLEET_DIR": str(fleet_dir),
+        },
         capture_output=True,
         text=True,
         check=False,
