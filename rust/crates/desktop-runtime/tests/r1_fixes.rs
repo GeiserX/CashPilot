@@ -18,6 +18,26 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tempfile::TempDir;
 
+/// Add the live Accounts database to a hand-written pre-3.0.0 snapshot, so the snapshot
+/// covers the database the takeover migrates (review 6415120092 admission rule).
+fn cover_live_db_in_backup(app_dir: &Path) {
+    use sha2::{Digest, Sha256};
+    let db_rel = format!("data/{}", cashpilot_store_desktop::DATABASE_NAME);
+    let live = app_dir.join(&db_rel);
+    if !live.exists() {
+        return;
+    }
+    let bdir = app_dir.join("backups").join("pre-3.0.0");
+    fs::create_dir_all(bdir.join("data")).unwrap();
+    let bytes = fs::read(&live).unwrap();
+    fs::write(bdir.join(&db_rel), &bytes).unwrap();
+    let path = bdir.join("manifest.json");
+    let mut m: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    m["files"][&db_rel] = serde_json::json!(format!("{:x}", Sha256::digest(&bytes)));
+    m["sqlite_files"] = serde_json::json!([db_rel]);
+    fs::write(&path, serde_json::to_vec(&m).unwrap()).unwrap();
+}
+
 #[derive(Default)]
 struct MemKeychain {
     store: Mutex<BTreeMap<(String, String), String>>,
@@ -1058,6 +1078,7 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
         r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-01-01T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
     );
     fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
+    cover_live_db_in_backup(&app_dir);
 
     struct CountingProcTable {
         signals: AtomicUsize,
@@ -1301,6 +1322,7 @@ fn r3_stale_done_marker_detects_post_fresh_install_db_and_go_rollback_while_keep
         ),
     )
     .unwrap();
+    cover_live_db_in_backup(&app2);
 
     let mut env2 = BTreeMap::new();
     env2.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
@@ -1566,6 +1588,7 @@ fn r3_migration_faults_after_config_after_db_before_id_and_during_registration_r
             ),
         )
         .unwrap();
+        cover_live_db_in_backup(&root);
     };
 
     let mut env = BTreeMap::new();
@@ -1811,6 +1834,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
             ),
         )
         .unwrap();
+        cover_live_db_in_backup(&root);
     };
 
     // 1. Signal error must NOT be ignored and must NOT record PID in stopped_pids.
@@ -2456,6 +2480,7 @@ fn r3_localized_windows_schtasks_docker_cmd_preflight_backup_and_multi_sample_ke
         ),
     )
     .unwrap();
+    cover_live_db_in_backup(&app_dir);
 
     let report_ok = run_preflight(&upg_ctx);
     assert_eq!(report_ok.exit_code, 0, "{report_ok:?}");
@@ -4254,6 +4279,7 @@ fn r4_f2_completed_install_refuses_unreadable_files_and_keeps_added_column() {
         ),
     )
     .unwrap();
+    cover_live_db_in_backup(&app_dir);
 
     let env = BTreeMap::new();
     let kc = MemKeychain::default();
