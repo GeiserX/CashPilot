@@ -1935,6 +1935,8 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         .open(app2.join(TAKEOVER_LOCK_FILE))
         .unwrap();
     lock_file.lock().unwrap();
+    // The waiter sleeps on this clock only after a `try_lock` found the lock taken.
+    let before_wait = clock2.ms.load(Ordering::SeqCst);
 
     let app2_clone = app2.clone();
     let procs2_c = procs2.clone();
@@ -1961,7 +1963,16 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         run_takeover(&ctx)
     });
 
-    std::thread::sleep(Duration::from_millis(80));
+    // r16 (CodeRabbit #1434 r1_fixes.rs:1964): see the worker contend for the lock
+    // before releasing it, so the test cannot pass without the contention.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while clock2.ms.load(Ordering::SeqCst) == before_wait {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the worker never waited for .takeover.lock"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(
         !rewrote.load(Ordering::SeqCst),
         "Done-path registration repair must block until .takeover.lock is released"
@@ -2141,6 +2152,51 @@ fn r3_uninstall_guards_native_cleanup_dangling_symlink_transition_states_and_dea
         res.is_err(),
         "a 10ms budget whose stop exceeded the deadline must fail with timeout, not succeed"
     );
+
+    // r16 (CodeRabbit #1434 r1_fixes.rs:2139): when the stop uses only part of the
+    // budget, the status call runs and gets what is left, not the whole budget.
+    struct RecordingHelper {
+        status_timeouts: Mutex<Vec<Duration>>,
+    }
+    impl HelperManager for RecordingHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            unreachable!("only the timed calls are used")
+        }
+        fn stop(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+        fn stop_with_timeout(&self, _timeout: Duration) -> Result<(), String> {
+            std::thread::sleep(Duration::from_millis(300));
+            Ok(())
+        }
+        fn status_with_timeout(&self, timeout: Duration) -> Result<HelperStatus, String> {
+            self.status_timeouts.lock().unwrap().push(timeout);
+            Ok(HelperStatus {
+                installed: true,
+                running: false,
+                label: "test".to_owned(),
+            })
+        }
+    }
+    let partial = RecordingHelper {
+        status_timeouts: Mutex::new(Vec::new()),
+    };
+    let budget = Duration::from_secs(5);
+    stop_and_wait(&partial, budget, Duration::from_millis(5)).unwrap();
+    let seen = partial.status_timeouts.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(
+        seen[0] <= budget - Duration::from_millis(300),
+        "status got {:?} of a {budget:?} budget after a 300ms stop",
+        seen[0]
+    );
+    assert!(!seen[0].is_zero(), "{seen:?}");
 }
 
 #[test]
@@ -2771,6 +2827,16 @@ fn r7_reload_marker_is_not_cleared_by_another_rewrite() {
     });
     // Without serialization B finishes while A is paused; with it B waits for A.
     let _ = b_done_rx.recv_timeout(Duration::from_millis(500));
+    // r16 (CodeRabbit #1434 r1_fixes.rs:2773): A holds the marker's lock while it is
+    // paused, and B has not finished, so B is waiting rather than not yet started.
+    let mut lock_name = marker.file_name().unwrap().to_owned();
+    lock_name.push(".lock");
+    let probe = fs::File::open(marker.with_file_name(lock_name)).unwrap();
+    assert!(
+        matches!(probe.try_lock(), Err(fs::TryLockError::WouldBlock)),
+        "A does not hold the marker's lock while paused"
+    );
+    assert!(!b.is_finished(), "B finished while A held the lock");
     go_tx.send(()).unwrap();
     a.join().unwrap().expect("A's reload succeeds");
     assert!(b.join().unwrap().is_err(), "B's reload fails");
@@ -6851,13 +6917,25 @@ fn r9_systemd_removal_shares_the_unit_lock_and_keeps_a_failed_reload_pending() {
     lock.lock().unwrap();
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let (c, u) = (calls.clone(), unit.clone());
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
+        started_tx.send(()).unwrap();
         systemd_uninstall_with(&u, |_: &[&str]| {
             c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok((true, String::new()))
         })
     });
+    // r16 (CodeRabbit #1434 r1_fixes.rs:6860): the worker has started and is still
+    // running with nothing removed while this test holds the lock, so it is waiting
+    // for that lock rather than not yet scheduled.
+    started_rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the worker never started");
     std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        !worker.is_finished(),
+        "removal finished while the lock was held"
+    );
     assert_eq!(
         calls.load(std::sync::atomic::Ordering::SeqCst),
         0,
@@ -8948,8 +9026,12 @@ struct R15bHooks {
     on_vm_dir: Option<(usize, Box<dyn Fn()>)>,
     /// Runs inside `before_native_removal`.
     before_native: Option<Box<dyn Fn()>>,
+    /// Replaces `write_erase_marker`.
+    marker_write: Option<MarkerWrite>,
     vm_dir_calls: Mutex<usize>,
 }
+
+type MarkerWrite = Box<dyn Fn(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>>;
 
 impl R15bHooks {
     fn new(home: PathBuf) -> Self {
@@ -8959,12 +9041,19 @@ impl R15bHooks {
             on_disarm: None,
             on_vm_dir: None,
             before_native: None,
+            marker_write: None,
             vm_dir_calls: Mutex::new(0),
         }
     }
 }
 
 impl UninstallHooks for R15bHooks {
+    fn write_erase_marker(&self, path: &Path, data: &[u8]) -> Result<(), (bool, std::io::Error)> {
+        match &self.marker_write {
+            Some(f) => f(path, data),
+            None => fs::write(path, data).map_err(|e| (false, e)),
+        }
+    }
     fn before_native_removal(&self) {
         if let Some(f) = &self.before_native {
             f();
@@ -9238,4 +9327,172 @@ fn r15c_a_replaced_folder_stops_cleanup_without_a_retry() {
     fs::remove_dir_all(&app).unwrap();
     let later = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &plain);
     assert_eq!(later.exit_code, 0, "{later:?}");
+}
+
+/// Runs one cleanup of `app` whose rename to the tombstone first puts a new
+/// installation without `.takeover.lock` at the path, and checks that it stopped with
+/// exit code 3 and recorded that installation.
+fn r16_stop_for_an_unlocked_replacement(tmp: &Path, app: &Path, opts: &UninstallOptions) {
+    let mut hooks = R15bHooks::new(tmp.join("home"));
+    let target = app.to_path_buf();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    hooks.before_rename = Some(Box::new(move |from, _| {
+        if from == target && !done.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            r15b_replace_installation(&target);
+        }
+    }));
+    let report = run_uninstall(app, opts, &NoopHelper, &MemKeychain::default(), &hooks);
+    assert_eq!(report.exit_code, 3, "{report:?}");
+    r15b_assert_new_installation_intact(app);
+}
+
+fn r16_installation(tmp: &Path, name: &str) -> PathBuf {
+    let app = tmp.join(name);
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), b"{}").unwrap();
+    app
+}
+
+/// CodeRabbit #1434 uninstall.rs:1484 (also #1458 item 2): the note identifies the
+/// replacement by its folder, so launching CashPilot there (which creates
+/// `.takeover.lock`) does not make it look like a new installation.
+#[test]
+fn r16_a_launch_in_the_replacement_keeps_cleanup_refusing() {
+    let tmp = TempDir::new().unwrap();
+    let app = r16_installation(tmp.path(), "CashPilot");
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    r16_stop_for_an_unlocked_replacement(tmp.path(), &app, &opts);
+    assert!(!app.join(".takeover.lock").exists());
+
+    // The user launches the replacement: takeover creates its lock file.
+    fs::write(app.join(".takeover.lock"), b"").unwrap();
+    let plain = R15bHooks::new(tmp.path().join("home"));
+    let again = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &plain);
+    assert_eq!(again.exit_code, 3, "{again:?}");
+    r15b_assert_new_installation_intact(&app);
+
+    fs::remove_dir_all(&app).unwrap();
+    let later = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &plain);
+    assert_eq!(later.exit_code, 0, "{later:?}");
+}
+
+/// CodeRabbit #1434 uninstall.rs:1467: a retry spelled differently but opening the
+/// same folder (a case-insensitive volume) finds the same note. On a case-sensitive
+/// volume two such names are two folders and keep separate notes.
+#[test]
+fn r16_equivalent_spellings_share_the_refusal_note() {
+    let tmp = TempDir::new().unwrap();
+    let app = r16_installation(tmp.path(), "CashPilot");
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    r16_stop_for_an_unlocked_replacement(tmp.path(), &app, &opts);
+    let other = tmp.path().join("cashpilot");
+    let plain = R15bHooks::new(tmp.path().join("home"));
+    if other.exists() {
+        // Case-insensitive volume: `cashpilot` opens the replacement.
+        let again = run_uninstall(&other, &opts, &NoopHelper, &MemKeychain::default(), &plain);
+        assert_eq!(again.exit_code, 3, "{again:?}");
+        r15b_assert_new_installation_intact(&app);
+    } else {
+        // Case-sensitive volume: `cashpilot` is another folder, not refused, and the
+        // refusal for `CashPilot` stays.
+        r16_installation(tmp.path(), "cashpilot");
+        let other_run = run_uninstall(&other, &opts, &NoopHelper, &MemKeychain::default(), &plain);
+        assert_eq!(other_run.exit_code, 0, "{other_run:?}");
+        assert!(!other.exists());
+        let again = run_uninstall(&app, &opts, &NoopHelper, &MemKeychain::default(), &plain);
+        assert_eq!(again.exit_code, 3, "{again:?}");
+        r15b_assert_new_installation_intact(&app);
+    }
+}
+
+/// CodeRabbit #1434 uninstall.rs:1476: checking a saved note opens nothing in the
+/// replacement, so a FIFO at its `.takeover.lock` cannot block cleanup.
+#[cfg(unix)]
+#[test]
+fn r16_a_fifo_lock_in_the_replacement_does_not_block_cleanup() {
+    let tmp = TempDir::new().unwrap();
+    let app = r16_installation(tmp.path(), "CashPilot");
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    r16_stop_for_an_unlocked_replacement(tmp.path(), &app, &opts);
+    let fifo = std::ffi::CString::new(
+        app.join(".takeover.lock")
+            .to_str()
+            .unwrap()
+            .as_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    #[allow(unsafe_code)]
+    let rc = unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) };
+    assert_eq!(rc, 0, "mkfifo failed");
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let home = tmp.path().join("home");
+    let path = app.clone();
+    std::thread::spawn(move || {
+        let plain = R15bHooks::new(home);
+        let opts = UninstallOptions {
+            delete_data: true,
+            ..UninstallOptions::default()
+        };
+        let report = run_uninstall(&path, &opts, &NoopHelper, &MemKeychain::default(), &plain);
+        let _ = tx.send(report.exit_code);
+    });
+    let code = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("cleanup blocked on a FIFO lock file");
+    assert_eq!(code, 3);
+    r15b_assert_new_installation_intact(&app);
+}
+
+/// CodeRabbit #1434 uninstall.rs:1401: when the erase marker was renamed into place
+/// but its folder sync failed, cleanup says the marker is already in place (so the next
+/// launch refuses with `erasing`) and to run the same cleanup again. It deletes no key
+/// and no data, on both the keychain path and the folder-only path.
+#[test]
+fn r16_a_visible_marker_after_a_failed_sync_is_reported() {
+    for shared in [true, false] {
+        let tmp = TempDir::new().unwrap();
+        let app = r16_installation(tmp.path(), "CashPilot");
+        let mut hooks = R15bHooks::new(tmp.path().join("home"));
+        hooks.marker_write = Some(Box::new(|path, data| {
+            fs::write(path, data).map_err(|e| (false, e))?;
+            Err((true, std::io::Error::other("injected folder sync failure")))
+        }));
+        let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, "fixture-r16");
+        let opts = UninstallOptions {
+            delete_data: true,
+            delete_shared_keychain: shared,
+            ..UninstallOptions::default()
+        };
+        let report = run_uninstall(&app, &opts, &NoopHelper, &kc, &hooks);
+        assert_eq!(report.exit_code, 1, "shared={shared}: {report:?}");
+        let text = report.failures.join("\n");
+        assert!(
+            text.contains("marker is in place"),
+            "shared={shared}: {text}"
+        );
+        assert!(
+            text.contains("until the same cleanup runs again"),
+            "shared={shared}: {text}"
+        );
+        assert!(app.join(".cashpilot-erasing").exists(), "shared={shared}");
+        assert!(
+            app.join("config.json").exists(),
+            "shared={shared}: data deleted"
+        );
+        assert!(
+            kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
+            "shared={shared}: a key was deleted"
+        );
+    }
 }

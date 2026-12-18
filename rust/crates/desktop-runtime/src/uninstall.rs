@@ -21,7 +21,7 @@ use crate::helper::{HelperManager, RegistrationBinding};
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
 use crate::process_probe::PidLiveness;
-use crate::takeover::{TAKEOVER_LOCK_FILE, file_identity, lock_file_still_linked};
+use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -314,9 +314,15 @@ pub trait UninstallHooks {
     fn secure_vm_dir(&self) -> Option<PathBuf> {
         None
     }
-    /// How long cleanup waits for a running takeover to release `.takeover.lock`.
     /// Test seam: runs just before native earners are removed. Does nothing by default.
     fn before_native_removal(&self) {}
+    /// Write the erase marker (`crate::crypto::write_private_atomic_report_published`):
+    /// on error, `true` means the marker is already visible. A test seam for a failed
+    /// folder sync after the rename.
+    fn write_erase_marker(&self, path: &Path, data: &[u8]) -> Result<(), (bool, std::io::Error)> {
+        crate::crypto::write_private_atomic_report_published(path, data)
+    }
+    /// How long cleanup waits for a running takeover to release `.takeover.lock`.
     fn installation_lock_wait(&self) -> std::time::Duration {
         std::time::Duration::from_secs(30)
     }
@@ -1393,9 +1399,9 @@ fn erase_shared_keychain_then_folder(
             return;
         }
     }
-    if let Err(e) = write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker()) {
+    if let Err(err) = write_erase_marker(app_dir, hooks) {
         report.failures.push(format!(
-            "could not mark data folder {} for erasing ({e}); deleted no keychain entry and no data",
+            "could not mark data folder {} for erasing ({err}); deleted no keychain entry and no data",
             app_dir.display()
         ));
         return;
@@ -1431,6 +1437,21 @@ fn erase_shared_keychain_then_folder(
     }
 }
 
+/// Write this run's erase marker in `app_dir`. When the marker was renamed into place
+/// but its folder could not be synced, it is already visible: the error says so, so
+/// the operator knows CashPilot will refuse to open the folder (`erasing`) until the
+/// same cleanup runs again and finishes. Either way nothing is deleted.
+fn write_erase_marker(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), String> {
+    match hooks.write_erase_marker(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker()) {
+        Ok(()) => Ok(()),
+        Err((true, e)) => Err(format!(
+            "{ERASE_MARKER_FILE} was written but its folder could not be synced ({e}); the marker is in place, so CashPilot will not open {} until the same cleanup runs again and finishes",
+            app_dir.display()
+        )),
+        Err((false, e)) => Err(format!("cannot write {ERASE_MARKER_FILE}: {e}")),
+    }
+}
+
 /// Whether the `.takeover.lock` this cleanup holds is still the one linked in `app_dir`.
 /// If the folder was moved away (another cleanup renamed it to its tombstone) and a new
 /// installation now sits at the path, the held lock no longer covers what is there, so
@@ -1459,28 +1480,84 @@ enum LockCheck {
 }
 
 /// The note next to `app_dir` that records the installation found in its place. A
-/// short name derived from the folder's name, so it fits a name limit and belongs to
-/// one folder of the parent.
+/// short name derived from the folder's name as the parent directory stores it, so
+/// every spelling that opens the same folder (`CashPilot` and `cashpilot` on a
+/// case-insensitive volume) finds one note, and two folders whose names differ only in
+/// case on a case-sensitive volume keep two. When nothing is at `app_dir`, the name as
+/// given is used.
 fn replacement_note_path(app_dir: &Path) -> Option<PathBuf> {
     let parent = app_dir.parent()?;
-    let name = app_dir.file_name()?;
+    let given = app_dir.file_name()?;
+    let name = stored_entry_name(parent, given, app_dir).unwrap_or_else(|| given.to_owned());
     let digest = Sha256::digest(name.to_string_lossy().as_bytes());
     let tag: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
     Some(parent.join(format!(".cashpilot-cleanup-stopped-{tag}")))
 }
 
-/// What sits at `app_dir`, as far as a later cleanup needs to recognise it: the file
-/// identity of its `.takeover.lock`, or `no-lock` for a folder without one. `None`:
-/// nothing is there. A lock file that cannot be read counts as present.
+/// The name under which `parent` stores the entry that `app_dir` opens, found among
+/// the entries whose name matches `given` ignoring case and proven by its file
+/// identity. `None` when nothing is at `app_dir` or no entry can be proven.
+fn stored_entry_name(
+    parent: &Path,
+    given: &std::ffi::OsStr,
+    app_dir: &Path,
+) -> Option<std::ffi::OsString> {
+    let target = entry_identity(app_dir).ok()?;
+    let wanted = given.to_string_lossy().to_lowercase();
+    let mut fallback = None;
+    for entry in fs::read_dir(parent).ok()?.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().to_lowercase() != wanted {
+            continue;
+        }
+        if name == given {
+            // A name spelled as given that is the same entry wins outright.
+            if entry_identity(&entry.path()).ok() == Some(target) {
+                return Some(name);
+            }
+        } else if fallback.is_none() && entry_identity(&entry.path()).ok() == Some(target) {
+            fallback = Some(name);
+        }
+    }
+    fallback
+}
+
+/// The identity of the entry at `path` itself, never what a symlink points to:
+/// `(device, inode)` on Unix, `(volume serial, file index)` on Windows. It opens
+/// nothing inside the entry, so a FIFO or a locked file there cannot block it.
+fn entry_identity(path: &Path) -> std::io::Result<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = fs::symlink_metadata(path)?;
+        Ok((meta.dev(), meta.ino()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        let handle = fs::OpenOptions::new()
+            .access_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        crate::takeover::file_identity(&handle).map_err(std::io::Error::other)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        fs::symlink_metadata(path).map(|_| (0, 0))
+    }
+}
+
+/// What sits at `app_dir`, as far as a later cleanup needs to recognise it: the
+/// identity of the folder entry itself. Launching CashPilot there (which creates
+/// `.takeover.lock`) does not change it; only removing the folder and putting another
+/// one at the path does. `None`: nothing is there. An entry that cannot be identified
+/// counts as present.
 fn installation_identity(app_dir: &Path) -> Option<String> {
-    match fs::File::open(app_dir.join(TAKEOVER_LOCK_FILE)) {
-        Ok(file) => Some(match file_identity(&file) {
-            Ok((dev, ino)) => format!("lock {dev}:{ino}"),
-            Err(_) => "unreadable".to_owned(),
-        }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::symlink_metadata(app_dir)
-            .is_ok()
-            .then(|| "no-lock".to_owned()),
+    match entry_identity(app_dir) {
+        Ok((dev, ino)) => Some(format!("dir {dev}:{ino}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => Some("unreadable".to_owned()),
     }
 }
@@ -1755,8 +1832,7 @@ fn clear_and_rename_locked(
     hooks: &dyn UninstallHooks,
     lock: fs::File,
 ) -> Result<PathBuf, String> {
-    write_private_atomic(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker())
-        .map_err(|e| format!("cannot write {ERASE_MARKER_FILE}: {e}"))?;
+    write_erase_marker(app_dir, hooks)?;
     let entries = fs::read_dir(app_dir).map_err(|e| e.to_string())?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
