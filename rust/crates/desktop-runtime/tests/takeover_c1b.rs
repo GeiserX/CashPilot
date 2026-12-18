@@ -8145,11 +8145,13 @@ fn r14_run_locked_confirms_the_generation_after_the_registration_step() {
 
 /// Delegates to `inner`; right after `rewrite_in_place` it makes `config.json`
 /// unreadable, so the Done path's final check cannot read it.
+#[cfg(unix)]
 struct UnreadableConfigAfterRewrite<'a> {
     inner: &'a FakeRegistrar,
     config: PathBuf,
 }
 
+#[cfg(unix)]
 impl HelperRegistrar for UnreadableConfigAfterRewrite<'_> {
     fn registered_exe(&self) -> Result<Option<String>, String> {
         self.inner.registered_exe()
