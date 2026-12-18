@@ -2193,6 +2193,14 @@ fn plan_settings_pairing(
                                                 || tag_folder_left(&entry_owner, &owner)));
                                     if allowed {
                                         stored_cred = Some(parsed);
+                                    } else if owner.is_empty() {
+                                        // A tagged entry while this folder's owner ID is
+                                        // unreadable may be ours: its worker is unknown,
+                                        // not absent.
+                                        key_err = Some(format!(
+                                            "cannot verify ownership of the {account} keychain entry while this data folder's owner ID is unreadable ({})",
+                                            unreadable_owner_remediation(app_dir)
+                                        ));
                                     }
                                 }
                                 Ok(_) => {}
@@ -3186,6 +3194,16 @@ fn publish_pairing_locked_with_report(
             expected_revision, disk_rev
         ));
     }
+    // config.json names a revision that pairing.json does not: an earlier publication
+    // wrote its config marker but has not completed. Its credential and staging record
+    // must survive until it completes, so never publish over it. A save completes it
+    // before planning, so this is reached only when one landed after that step.
+    if !cfg.pairing_revision.is_empty() && cfg.pairing_revision != disk_rev {
+        return Err(format!(
+            "an earlier pairing change to revision {:?} has not completed (pairing.json is at {:?}); save again to complete it first",
+            cfg.pairing_revision, disk_rev
+        ));
+    }
 
     let mut rev_bytes = [0u8; 8];
     getrandom::fill(&mut rev_bytes)
@@ -3342,6 +3360,10 @@ fn publish_pairing_locked_with_report(
     // A shared entry this publication wrote, with what it replaced, until the config
     // marker commits it. A known failure before the marker puts the old entry back.
     let mut staged: Option<StagedSlot> = None;
+    // This folder's fallback file this publication wrote, with what it wrote, when the
+    // credential went to the fallback only. A known failure before the config marker
+    // removes it, so an uncommitted key is not left behind.
+    let mut fallback_written: Option<(&'static str, String)> = None;
     if !server_url.is_empty() || !key.is_empty() {
         let (account, fallback) = pairing_slot(alternate);
         // An earlier publication's staged entry is cleaned up before this one stages:
@@ -3440,6 +3462,7 @@ fn publish_pairing_locked_with_report(
             }
             slot.written = cred_json.clone();
         }
+        let written = cred_json.clone();
         if let Err(err) = write_secret(target, app_dir, account, fallback, &Secret::new(cred_json))
         {
             if let Some(slot) = staged.take() {
@@ -3447,6 +3470,9 @@ fn publish_pairing_locked_with_report(
             }
             restore_owned_markers();
             return Err(err);
+        }
+        if staged.is_none() {
+            fallback_written = Some((fallback, written));
         }
         #[cfg(test)]
         tests::run_after_shared_slot_write_hook();
@@ -3489,6 +3515,7 @@ fn publish_pairing_locked_with_report(
             if let Some(slot) = staged.take() {
                 slot.roll_back(app_dir, backend);
             }
+            roll_back_fallback(app_dir, fallback_written.as_ref());
             restore_owned_markers();
             return Err(err);
         }
@@ -3533,6 +3560,7 @@ fn publish_pairing_locked_with_report(
             if let Some(slot) = staged.take() {
                 slot.roll_back(app_dir, backend);
             }
+            roll_back_fallback(app_dir, fallback_written.as_ref());
             restore_owned_markers();
             restore_firewall_marker();
             return Err(err);
@@ -3560,6 +3588,7 @@ fn publish_pairing_locked_with_report(
                 if let Some(slot) = staged.take() {
                     slot.roll_back(app_dir, backend);
                 }
+                roll_back_fallback(app_dir, fallback_written.as_ref());
                 restore_owned_markers();
                 restore_firewall_marker();
                 format!("failed to write pairing.json: {err}")
@@ -4191,6 +4220,19 @@ fn recover_staged_slot_locked(
         committed_revs,
     );
     Ok(())
+}
+
+/// Remove the credential an uncommitted publication wrote to this folder's fallback file,
+/// if the file still holds exactly that value. Only that publication's own value goes.
+fn roll_back_fallback(app_dir: &Path, written: Option<&(&'static str, String)>) {
+    let Some((fallback, value)) = written else {
+        return;
+    };
+    if let Ok(Some(current)) = read_secret(&FallbackOnly, app_dir, "", fallback)
+        && current.expose() == value.as_str()
+    {
+        let _ = std::fs::remove_file(app_dir.join(fallback));
+    }
 }
 
 /// A shared pairing entry written by a publication that has not committed yet.
@@ -12372,5 +12414,207 @@ mod tests {
                 "rev-1"
             );
         }
+    }
+
+    // ---- r15: #1452 CodeRabbit review 6412176100 ---------------------------------
+
+    /// A matching shared entry tagged while this folder's owner ID is unreadable may be
+    /// ours: a key clear must not publish a revision without the worker it may hold.
+    #[test]
+    fn r15_key_clear_refuses_when_tagged_shared_worker_owner_is_unreadable() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        assert!(!owner.is_empty());
+        let url = "https://hub.example.test:8443";
+        let cfg = seed_pairing(dir.path(), "rev-1", url, false);
+        let kc = SharedSlots::with(
+            ACCOUNT_PAIRING,
+            &r14_tagged_credential("rev-1", "wk-keep", "", &owner),
+        );
+        let original = r14_break_client_id(dir.path());
+
+        let err = plan_settings_pairing("en", dir.path(), &kc, &cfg, "", false, "", true)
+            .err()
+            .expect("a key clear must be refused while the shared entry's owner is unknown");
+        assert!(
+            err.contains("owner ID is unreadable"),
+            "unexpected error: {err}"
+        );
+
+        // Explicit Leave stays independent of the worker read.
+        let leave = plan_settings_pairing("en", dir.path(), &kc, &cfg, "", true, "", false)
+            .expect("Leave must not depend on the shared entry's owner");
+        assert!(matches!(leave, PairingPlan::Publish { left: true, .. }));
+
+        // A confirmed absent entry still plans a key clear with no worker.
+        let empty = SharedSlots::default();
+        match plan_settings_pairing("en", dir.path(), &empty, &cfg, "", false, "", true).unwrap() {
+            PairingPlan::Publish { worker, .. } => assert!(worker.is_empty()),
+            _ => panic!("expected a key-clear publication"),
+        }
+
+        // With the owner restored, the entry is ours: its worker is live and the key is
+        // already clear, so nothing is published.
+        std::fs::write(
+            cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir.path()),
+            &original,
+        )
+        .unwrap();
+        assert!(matches!(
+            plan_settings_pairing("en", dir.path(), &kc, &cfg, "", false, "", true).unwrap(),
+            PairingPlan::NoOp
+        ));
+    }
+
+    /// config.json names a revision whose publication has not completed: a later
+    /// publication must leave that revision's credential and staging record intact,
+    /// so completing it still finds its key.
+    #[test]
+    fn r15_publication_refuses_while_config_names_an_uncompleted_revision() {
+        // 1. The uncompleted revision staged its key in the shared entry (the review's case:
+        //    a rejected oversized key must not delete it first).
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        let staged = r14_tagged_credential("rev-b", "", "en-b", &owner);
+        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &staged);
+        write_staged_marker(dir.path(), ACCOUNT_PAIRING_ALT, "rev-b", &owner).unwrap();
+        let cfg_b = DesktopConfig {
+            mode: "lead".to_owned(),
+            pairing_revision: "rev-b".to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        save_config(dir.path(), &cfg_b).unwrap();
+        assert!(read_pairing_file(dir.path()).unwrap().is_none());
+
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            "",
+            &"k".repeat(PAIRING_CREDENTIAL_LIMIT + 1),
+            "",
+            false,
+            write_file_atomic,
+        )
+        .expect_err("a publication over an uncompleted revision must be refused");
+        assert!(err.contains("has not completed"), "unexpected error: {err}");
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT).as_deref(),
+            Some(staged.as_str())
+        );
+        assert_eq!(
+            read_staged_marker(dir.path()).unwrap().unwrap().revision,
+            "rev-b"
+        );
+        assert_eq!(load_config(dir.path()).unwrap().0.pairing_revision, "rev-b");
+
+        // Completing the earlier publication keeps its key.
+        let rec = complete_interrupted_publication_locked(dir.path(), &kc, &Ok(None), false)
+            .unwrap()
+            .expect("the earlier publication completes");
+        assert_eq!(rec.revision, "rev-b");
+        let (_, cred) = read_pairing_owned_with_backend(dir.path(), &kc)
+            .unwrap()
+            .unwrap();
+        assert_eq!(cred.expect("rev-b credential").enrolment, "en-b");
+        assert!(read_staged_marker(dir.path()).unwrap().is_none());
+
+        // 2. The uncompleted revision's key sits only in this folder's fallback file.
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        let fallback_b = r14_tagged_credential("rev-b", "", "en-b", &owner);
+        std::fs::write(dir.path().join(FALLBACK_PAIRING_ALT), &fallback_b).unwrap();
+        save_config(dir.path(), &cfg_b).unwrap();
+        let kc = SharedSlots::default();
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "",
+            "",
+            "en-a",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .expect_err("a publication over an uncompleted revision must be refused");
+        assert!(err.contains("has not completed"), "unexpected error: {err}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(FALLBACK_PAIRING_ALT)).unwrap(),
+            fallback_b
+        );
+        assert!(kc.entry(ACCOUNT_PAIRING_ALT).is_none());
+        assert!(read_pairing_file(dir.path()).unwrap().is_none());
+    }
+
+    /// A publication that wrote only this folder's fallback file and then failed before
+    /// it committed removes the key it wrote; a committed one keeps it.
+    #[test]
+    fn r15_failed_fallback_only_publication_removes_its_uncommitted_key() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let url = "https://hub.example.test:8443";
+        // The next publication uses ACCOUNT_PAIRING, which holds an untagged legacy entry,
+        // so the credential goes to FALLBACK_PAIRING only.
+        let mut cfg = seed_pairing(dir.path(), "rev-1", url, true);
+        let legacy = untagged_credential("rev-0");
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &legacy);
+
+        let err = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-1",
+            url,
+            "en-new",
+            "",
+            false,
+            |_, _| Err("injected".to_owned()),
+        )
+        .expect_err("the injected pairing.json failure must fail the publication");
+        assert!(err.contains("injected"), "unexpected error: {err}");
+        assert!(
+            !dir.path().join(FALLBACK_PAIRING).exists(),
+            "the uncommitted key must not stay in the fallback file"
+        );
+        assert_eq!(kc.entry(ACCOUNT_PAIRING).as_deref(), Some(legacy.as_str()));
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            "rev-1"
+        );
+        assert_eq!(load_config(dir.path()).unwrap().0.pairing_revision, "rev-1");
+
+        // Positive control: the same publication committed keeps its fallback key.
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        let rev = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-1",
+            url,
+            "en-new",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .unwrap();
+        let (stored, _) = parse_stored_pairing_credential(
+            &std::fs::read_to_string(dir.path().join(FALLBACK_PAIRING)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored.revision, rev);
+        assert_eq!(stored.enrolment, "en-new");
+        assert_eq!(kc.entry(ACCOUNT_PAIRING).as_deref(), Some(legacy.as_str()));
     }
 }
