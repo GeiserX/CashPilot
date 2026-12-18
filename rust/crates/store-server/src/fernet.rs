@@ -22,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use aes::Aes128;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE;
-use cashpilot_config::secrets::{decode_fernet_base64, read_key_file};
+use cashpilot_config::secrets::{FileError, decode_fernet_base64, read_key_file};
 use cbc::cipher::block_padding::Pkcs7;
 use cbc::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use hmac::{Hmac, KeyInit, Mac};
@@ -119,6 +119,9 @@ pub enum FernetError {
     DataKeyUnusable {
         reason: String,
     },
+    DataKeyUnreadable {
+        reason: String,
+    },
     KeyPersistFailed {
         reason: String,
     },
@@ -142,6 +145,9 @@ pub enum FernetError {
     KeyRemoveFailed {
         reason: String,
     },
+    KeyPolicySyncFailed {
+        reason: String,
+    },
 }
 
 impl fmt::Display for FernetError {
@@ -158,6 +164,10 @@ impl fmt::Display for FernetError {
             Self::DataKeyUnusable { reason } => write!(
                 f,
                 "existing {FERNET_KEY_FILENAME} is unusable ({reason}); refusing to overwrite"
+            ),
+            Self::DataKeyUnreadable { reason } => write!(
+                f,
+                "{FERNET_KEY_FILENAME} could not be read ({reason}); fix its permissions or remove it"
             ),
             Self::KeyPersistFailed { reason } => write!(
                 f,
@@ -208,6 +218,12 @@ impl fmt::Display for FernetError {
             ),
             Self::KeyRemoveFailed { reason } => {
                 write!(f, "could not delete data folder key file: {reason}")
+            }
+            Self::KeyPolicySyncFailed { reason } => {
+                write!(
+                    f,
+                    "could not update backups/{KEY_POLICY_FILENAME}: {reason}"
+                )
             }
         }
     }
@@ -440,6 +456,9 @@ pub struct EncryptionKeyStatus {
     pub data_file: PathBuf,
     pub data_copy: DataKeyCopy,
     pub env_same: bool,
+    /// True when a retained pre-upgrade backup under `<data_dir>/backups/` still holds a copy
+    /// of the active key (or cannot be scanned).
+    pub backup_copy: bool,
     pub outside: bool,
     pub removable: bool,
 }
@@ -492,9 +511,11 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
         .unwrap_or_else(|| Path::new("."));
     let has_leftover_tmp = has_temp_key_files(parent_dir);
     let has_matching_tmp = has_matching_temp_key_files(parent_dir, &resolved.key);
+    let backup_copy = has_backup_key_copy(parent_dir, &resolved.key);
     let outside = (file_outside || reported_source == KeySource::Env)
         && data_copy == DataKeyCopy::None
-        && !has_leftover_tmp;
+        && !has_leftover_tmp
+        && !backup_copy;
     let removable = (data_copy == DataKeyCopy::Same
         || (data_copy == DataKeyCopy::None && has_matching_tmp))
         && (file_outside
@@ -511,6 +532,7 @@ pub fn encryption_key_status(resolved: &ResolvedKey) -> EncryptionKeyStatus {
         data_file: resolved.data_key_path.clone(),
         data_copy,
         env_same,
+        backup_copy,
         outside,
         removable,
     }
@@ -654,10 +676,17 @@ pub fn encryption_key_value(resolved: &ResolvedKey) -> &str {
 
 /// Remove `<data_dir>/.fernet_key` once an external copy (external file or equal env var) is verified
 /// by re-reading at removal time (`app/database.py:490-501`).
+///
+/// Persists the updated key separation policy (`backups/.key_policy`) BEFORE unlinking the live
+/// key file so a read-only `backups/` directory fails without deleting `.fernet_key` and can be
+/// retried cleanly once permissions are fixed.
 pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError> {
     let status = encryption_key_status(resolved);
     if !status.removable {
         return Err(FernetError::KeyNotRemovable);
+    }
+    if let Some(parent) = resolved.data_key_path.parent() {
+        sync_recorded_key_policy_with_live_copy(parent, resolved, false)?;
     }
     if status.data_copy != DataKeyCopy::None {
         match fs::remove_file(&resolved.data_key_path) {
@@ -675,6 +704,215 @@ pub fn remove_data_folder_key(resolved: &ResolvedKey) -> Result<(), FernetError>
             .map_err(|reason| FernetError::KeyRemoveFailed { reason })?;
     }
     Ok(())
+}
+
+/// Non-secret marker under `<data_dir>/backups/` recording that the server runs with its
+/// encryption key outside `<data_dir>`, so an offline `restore-backup` run without the
+/// service's environment variables still does not write `.fernet_key` back into `<data_dir>`.
+pub const KEY_POLICY_FILENAME: &str = ".key_policy";
+
+/// Key separation policy recorded for `<data_dir>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordedKeyPolicy {
+    ExternalFile,
+    EnvironmentOnly,
+}
+
+/// Read `<data_dir>/backups/.key_policy` strictly.
+///
+/// - Returns `Ok(None)` ONLY when the marker (or `backups/`) is genuinely absent (`NotFound`).
+/// - Returns `Ok(Some(policy))` when the marker is a regular non-symlink file <= 64 bytes holding
+///   `"external-file"` or `"environment-only"`.
+/// - Returns `Err(reason)` when the marker cannot be inspected or read, is a symlink or
+///   non-regular file (such as a FIFO or directory), exceeds 64 bytes, or holds unrecognized text.
+///   Offline `restore-backup` must treat any `Err` as fatal before staging so an unreadable
+///   policy marker never degrades into a no-policy fallback that writes `.fernet_key` back.
+pub fn read_recorded_key_policy_strict(
+    data_dir: &Path,
+) -> Result<Option<RecordedKeyPolicy>, String> {
+    let path = data_dir.join("backups").join(KEY_POLICY_FILENAME);
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(format!(
+                "backups/{KEY_POLICY_FILENAME} could not be inspected ({})",
+                e.kind()
+            ));
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(format!(
+            "backups/{KEY_POLICY_FILENAME} is not a regular file"
+        ));
+    }
+    if meta.len() > 64 {
+        return Err(format!(
+            "backups/{KEY_POLICY_FILENAME} exceeds maximum expected size"
+        ));
+    }
+    let raw = read_regular_policy_string(&path)
+        .map_err(|e| format!("backups/{KEY_POLICY_FILENAME} could not be read ({e})"))?;
+    match raw.trim() {
+        "external-file" => Ok(Some(RecordedKeyPolicy::ExternalFile)),
+        "environment-only" => Ok(Some(RecordedKeyPolicy::EnvironmentOnly)),
+        _ => Err(format!(
+            "backups/{KEY_POLICY_FILENAME} contains an unrecognized key policy"
+        )),
+    }
+}
+
+/// Read `<data_dir>/backups/.key_policy` if it is a readable regular non-symlink file.
+pub fn read_recorded_key_policy(data_dir: &Path) -> Option<RecordedKeyPolicy> {
+    read_recorded_key_policy_strict(data_dir).ok().flatten()
+}
+
+/// Bounded read of a regular non-symlink policy marker file (<= 64 bytes) using
+/// `O_NONBLOCK | O_NOFOLLOW` on Unix and handle-level `is_file()` verification so a FIFO or
+/// symlink swapped in after `symlink_metadata` can never block under `.migrate.lock`.
+fn read_regular_policy_string(path: &Path) -> Result<String, String> {
+    cashpilot_config::secrets::read_regular_file_bounded(path, 64).map_err(|e| e.to_string())
+}
+
+/// True when `data_key_path` holds a non-empty (usable) local key file.
+///
+/// Matches the key resolver's absent-or-blank rule (`resolve_fernet_key_for_db`):
+/// - Missing file (`NotFound`) -> `Ok(false)`
+/// - Readable file containing only whitespace -> `Ok(false)` (does not supply a key)
+/// - Readable file containing non-whitespace bytes -> `Ok(true)` (local-file precedence applies)
+/// - Unreadable, non-regular, or oversized file -> `Err(reason)` (never treated as blank).
+pub fn data_key_has_usable_copy(data_key_path: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(data_key_path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.kind().to_string()),
+        Ok(_) => {}
+    }
+    match read_key_file(data_key_path) {
+        Ok(raw) => Ok(!raw.trim().is_empty()),
+        Err(FileError::Io(io::ErrorKind::NotFound)) => Ok(false),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Update or clear `<data_dir>/backups/.key_policy` to reflect the active key separation policy.
+/// Only writes when `<data_dir>/backups` exists as a regular directory and the value changes.
+/// Returns an error if persisting or clearing the marker fails so callers can surface or retry it.
+pub fn sync_recorded_key_policy(
+    data_dir: &Path,
+    resolved: &ResolvedKey,
+) -> Result<(), FernetError> {
+    let live_copy = data_key_has_usable_copy(&resolved.data_key_path)
+        .map_err(|reason| FernetError::DataKeyUnreadable { reason })?;
+    sync_recorded_key_policy_with_live_copy(data_dir, resolved, live_copy)
+}
+
+fn sync_recorded_key_policy_with_live_copy(
+    data_dir: &Path,
+    resolved: &ResolvedKey,
+    live_copy: bool,
+) -> Result<(), FernetError> {
+    let backups_dir = data_dir.join("backups");
+    let meta = match fs::symlink_metadata(&backups_dir) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(FernetError::KeyPolicySyncFailed {
+                reason: e.kind().to_string(),
+            });
+        }
+    };
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Ok(());
+    }
+    let policy_path = backups_dir.join(KEY_POLICY_FILENAME);
+    let desired: Option<&str> = if live_copy || resolved.ephemeral {
+        None
+    } else if resolved.source == KeySource::File {
+        let outside = resolved
+            .external_file_path
+            .as_deref()
+            .is_some_and(|ext_path| {
+                matches!(
+                    (fs::canonicalize(ext_path), fs::canonicalize(data_dir)),
+                    (Ok(ext_c), Ok(par_c)) if !ext_c.starts_with(&par_c)
+                ) && !path_depends_on_entry(ext_path, &resolved.data_key_path)
+            });
+        outside.then_some("external-file\n")
+    } else if resolved.source == KeySource::Env || resolved.env_key_matches {
+        Some("environment-only\n")
+    } else {
+        None
+    };
+
+    match desired {
+        Some(want) => {
+            // Inspect without following symlinks or opening FIFOs/special files:
+            // - Regular non-symlink file matching `want` (bounded read) -> sync `backups/` only.
+            // - Missing or symlink or regular file with different text -> atomically write/replace.
+            // - Any other non-regular file (e.g. FIFO, directory, socket) -> fail closed without
+            //   opening it (opening a FIFO without a writer would block under `.migrate.lock`).
+            let already_matches = match fs::symlink_metadata(&policy_path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => {
+                    return Err(FernetError::KeyPolicySyncFailed {
+                        reason: e.kind().to_string(),
+                    });
+                }
+                Ok(m) if m.file_type().is_symlink() => false,
+                Ok(m) if !m.is_file() => {
+                    return Err(FernetError::KeyPolicySyncFailed {
+                        reason: "policy marker is not a regular file".to_owned(),
+                    });
+                }
+                Ok(m) if m.len() <= 64 => {
+                    read_regular_policy_string(&policy_path).ok().as_deref() == Some(want)
+                }
+                Ok(_) => false,
+            };
+            if !already_matches {
+                cashpilot_backup::atomic_write_synced(&policy_path, want.as_bytes(), 0o600)
+                    .map_err(|e| FernetError::KeyPolicySyncFailed {
+                        reason: e.kind().to_string(),
+                    })?;
+            } else {
+                cashpilot_backup::sync_dir(&backups_dir).map_err(|e| {
+                    FernetError::KeyPolicySyncFailed {
+                        reason: e.kind().to_string(),
+                    }
+                })?;
+            }
+        }
+        None => {
+            match fs::remove_file(&policy_path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(FernetError::KeyPolicySyncFailed {
+                        reason: e.kind().to_string(),
+                    });
+                }
+            }
+            cashpilot_backup::sync_dir(&backups_dir).map_err(|e| {
+                FernetError::KeyPolicySyncFailed {
+                    reason: e.kind().to_string(),
+                }
+            })?;
+        }
+    }
+    Ok(())
+}
+
+/// True when `path` is a regular non-symlink file up to [`KEY_COPY_CANDIDATE_MAX_BYTES`]
+/// whose trimmed content decodes to `active_key`.
+pub fn file_matches_fernet_key(path: &Path, active_key: &FernetKey) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > KEY_COPY_CANDIDATE_MAX_BYTES
+    {
+        return false;
+    }
+    matches!(staging_file_matches_key(path, active_key), Ok(true))
 }
 
 /// Resolve or generate the Fernet key using CashPilot 3.x precedence, with M7/N1 pre-mint
@@ -972,6 +1210,9 @@ fn warn_if_existing_dir_sync_fails(
     #[cfg(not(feature = "fault-injection"))] fault: Option<()>,
 ) {
     if let Err(reason) = sync_parent_dir_with_fault(parent, fault) {
+        // The reason names the data directory, which can hold a credential: redact it before
+        // it is kept or printed, as every other message naming that directory is.
+        let reason = cashpilot_config::redact_message_naming_dir(&reason, parent);
         warnings.push(reason.clone());
         let _ = writeln!(io::stderr(), "cashpilot-store-server: warning: {reason}");
     }
@@ -1044,8 +1285,13 @@ pub enum KeyPublishFault {
     LinkUnsupportedAndDirSyncFailed,
 }
 
+fn is_temp_or_staging_key_filename(name: &str) -> bool {
+    let tmp_prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
+    let restore_tmp = format!("{FERNET_KEY_FILENAME}.restore.tmp");
+    name.starts_with(&tmp_prefix) || name.eq_ignore_ascii_case(&restore_tmp)
+}
+
 fn has_temp_key_files(dir: &Path) -> bool {
-    let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
@@ -1058,7 +1304,7 @@ fn has_temp_key_files(dir: &Path) -> bool {
             return true;
         };
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&prefix) {
+        if is_temp_or_staging_key_filename(&name.to_string_lossy()) {
             match entry.file_type() {
                 Ok(ft) if ft.is_file() => return true,
                 Ok(_) => {}
@@ -1078,7 +1324,6 @@ fn staging_file_matches_key(
 }
 
 fn has_matching_temp_key_files(dir: &Path, active_key: &FernetKey) -> bool {
-    let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
@@ -1091,7 +1336,7 @@ fn has_matching_temp_key_files(dir: &Path, active_key: &FernetKey) -> bool {
             return true;
         };
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&prefix) {
+        if is_temp_or_staging_key_filename(&name.to_string_lossy()) {
             match entry.file_type() {
                 Ok(ft) if ft.is_file() => match staging_file_matches_key(&entry.path(), active_key)
                 {
@@ -1110,8 +1355,76 @@ fn has_matching_temp_key_files(dir: &Path, active_key: &FernetKey) -> bool {
     false
 }
 
+/// Recursively scan `<data_dir>/backups/` for any retained copy of the active encryption key
+/// (or unreadable key file / unscannable backup directory).
+fn has_backup_key_copy(data_dir: &Path, active_key: &FernetKey) -> bool {
+    let backups_dir = data_dir.join("backups");
+    match fs::symlink_metadata(&backups_dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return false,
+        Err(_) => return true,
+        Ok(m) if !m.is_dir() => return false,
+        Ok(_) => {}
+    }
+    scan_backup_dir_for_key(&backups_dir, active_key)
+}
+
+fn scan_backup_dir_for_key(dir: &Path, active_key: &FernetKey) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return true;
+    };
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            return true;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            if scan_backup_dir_for_key(&path, active_key) {
+                return true;
+            }
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str.eq_ignore_ascii_case(FERNET_KEY_FILENAME)
+            || is_temp_or_staging_key_filename(&name_str)
+        {
+            match read_key_file(&path) {
+                Ok(_) => {
+                    if staging_file_matches_key(&path, active_key).unwrap_or(true) {
+                        return true;
+                    }
+                }
+                Err(_) => return true,
+            }
+        } else if meta.len() <= KEY_COPY_CANDIDATE_MAX_BYTES {
+            // A key file kept under any other name (`CASHPILOT_ENCRYPTION_KEY_FILE` pointed at
+            // `/data/key.txt` during the upgrade): compare small files by content. A file that
+            // cannot be read counts as a copy, so `outside` is never claimed without proof.
+            // Text that is not UTF-8 read fine and is not a key; only a failed read counts.
+            match staging_file_matches_key(&path, active_key) {
+                Ok(false)
+                | Err(cashpilot_config::secrets::FileError::Io(io::ErrorKind::InvalidData)) => {}
+                Ok(true) | Err(_) => return true,
+            }
+        }
+    }
+    false
+}
+
+/// The largest file the key resolver reads ([`read_key_file`]): a key with surrounding
+/// whitespace up to that size is a key the resolver accepts, so it is a key copy too.
+const KEY_COPY_CANDIDATE_MAX_BYTES: u64 = cashpilot_config::secrets::KEY_FILE_LIMIT;
+
 fn cleanup_temp_key_files(dir: &Path, active_key: &FernetKey) -> Result<(), String> {
-    let prefix = format!("{FERNET_KEY_FILENAME}.tmp.");
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -1136,7 +1449,7 @@ fn cleanup_temp_key_files(dir: &Path, active_key: &FernetKey) -> Result<(), Stri
             }
         };
         let name = entry.file_name();
-        if name.to_string_lossy().starts_with(&prefix) {
+        if is_temp_or_staging_key_filename(&name.to_string_lossy()) {
             let is_file = match entry.file_type() {
                 Ok(ft) => ft.is_file(),
                 Err(e) => {
@@ -1469,9 +1782,69 @@ fn replace_empty_key_file_inner(
     Ok(WriteKeyOutcome::Written)
 }
 
+/// Shared predicate (F8): returns `true` when `<data_dir>/.fernet_key` is absent or empty
+/// (0 bytes or whitespace-only), matching `resolve_fernet_key_for_db`'s `raw.trim().is_empty()`.
+///
+/// It uses the resolver's own rule, so both agree on when a key is minted: `exists()` follows
+/// a symlink (a dangling link reads as absent), and `read_key_file` follows it too, so a
+/// symlink to a whitespace-only file reads as empty. An unreadable key never reads as empty.
+fn is_data_key_absent_or_empty(data_key_path: &Path) -> bool {
+    if !data_key_path.exists() {
+        return true;
+    }
+    read_key_file(data_key_path)
+        .map(|raw| raw.trim().is_empty())
+        .unwrap_or(false)
+}
+
+/// Returns `true` if `resolve_fernet_key_for_db` would mint a brand-new `.fernet_key`
+/// (i.e. neither `CASHPILOT_ENCRYPTION_KEY_FILE`, nor `CASHPILOT_ENCRYPTION_KEY`, nor a
+/// non-empty `<data_dir>/.fernet_key` is present). Used by `ServerStore::open` so a blank
+/// install creates its 0-file `pre-4.0.0` backup BEFORE minting a new key.
+pub(crate) fn will_mint_new_key(
+    data_dir: &Path,
+    key_file_env: Option<&Path>,
+    key_env: Option<&str>,
+) -> bool {
+    if key_file_env.is_some_and(|p| !p.as_os_str().is_empty()) {
+        return false;
+    }
+    if key_env.map(str::trim).is_some_and(|s| !s.is_empty()) {
+        return false;
+    }
+    is_data_key_absent_or_empty(&data_dir.join(FERNET_KEY_FILENAME))
+}
+
+/// Read-only preflight check before minting a new key: refuses if `db_path` exists and
+/// holds stored `enc:` ciphertexts (unless `accept_unreadable` is true).
+pub(crate) fn preflight_no_ciphertexts_before_mint(
+    data_dir: &Path,
+    db_path: &Path,
+    accept_unreadable: bool,
+) -> Result<(), FernetError> {
+    if let Some(ciphertexts) = check_db_ciphertexts(db_path)?
+        && !ciphertexts.is_empty()
+        && !accept_unreadable
+    {
+        let data_key_path = data_dir.join(FERNET_KEY_FILENAME);
+        let checked = ciphertexts.len();
+        if data_key_path.exists() {
+            return Err(FernetError::EmptyDataKeyForExistingCiphertexts {
+                checked,
+                data_key_path,
+            });
+        }
+        return Err(FernetError::MissingKeyForExistingCiphertexts {
+            checked,
+            data_key_path,
+        });
+    }
+    Ok(())
+}
+
 /// Inspect `db_path` for stored `enc:` ciphertexts.
 /// - Returns `Ok(None)` ONLY when `db_path` definitely does not exist (`NotFound`).
-/// - Rejects non-regular files (FIFOs, sockets, devices, directories) BEFORE opening (CR #8).
+/// - Rejects symlinks and non-regular files (FIFOs, sockets, devices, directories) BEFORE opening (CR #8, A3).
 /// - Returns `Err(FernetError::DatabaseCheckFailed)` when `db_path` exists (or stat fails) and
 ///   cannot be opened or scanned ("can't tell -> refuse", N1).
 fn check_db_ciphertexts(db_path: &Path) -> Result<Option<Vec<String>>, FernetError> {
@@ -1488,18 +1861,7 @@ fn check_db_ciphertexts(db_path: &Path) -> Result<Option<Vec<String>>, FernetErr
         }
         Ok(m) => m,
     };
-    let meta = if smeta.file_type().is_symlink() {
-        fs::metadata(db_path).map_err(|e| FernetError::DatabaseCheckFailed {
-            sqlite: SqliteErrorKind {
-                code: Some(rusqlite::ErrorCode::CannotOpen),
-                extended: None,
-                os_kind: Some(e.kind()),
-            },
-        })?
-    } else {
-        smeta
-    };
-    if !meta.file_type().is_file() {
+    if smeta.file_type().is_symlink() || !smeta.file_type().is_file() {
         return Err(FernetError::DatabaseCheckFailed {
             sqlite: SqliteErrorKind {
                 code: Some(rusqlite::ErrorCode::CannotOpen),
@@ -1634,7 +1996,10 @@ fn collect_stored_ciphertexts(conn: &Connection) -> rusqlite::Result<Vec<String>
                     let Some(val) = value_ref_utf8(row.get_ref(1)?) else {
                         continue;
                     };
-                    if is_secret_config_key(key) && val.starts_with(ENC_PREFIX) {
+                    if !crate::upgrade::INERT_CONFIG_KEYS.contains(&key)
+                        && is_secret_config_key(key)
+                        && val.starts_with(ENC_PREFIX)
+                    {
                         out.push(val.to_owned());
                     }
                 }
@@ -2176,5 +2541,121 @@ mod tests {
         assert_eq!(resolved.source, KeySource::Data);
         assert_eq!(resolved.key, key);
         assert!(!resolved.warnings.is_empty());
+    }
+    /// CodeRabbit (#1451, fernet.rs:1544): a `.fernet_key` symlink to a whitespace-only file
+    /// is empty for the resolver (it follows the link and mints), so the backup-before-mint
+    /// predicate must say the same, and the backup is taken before the key is minted.
+    #[cfg(unix)]
+    #[test]
+    fn cr_symlinked_whitespace_data_key_counts_as_empty_like_the_resolver() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("blank-key");
+        fs::write(&target, b"  \n").unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join(FERNET_KEY_FILENAME)).unwrap();
+        assert!(will_mint_new_key(dir.path(), None, None));
+        // A dangling link is absent for `exists()`, so the resolver mints there too.
+        let dangling = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(
+            dangling.path().join("missing"),
+            dangling.path().join(FERNET_KEY_FILENAME),
+        )
+        .unwrap();
+        assert!(will_mint_new_key(dangling.path(), None, None));
+        // A valid key is never "empty".
+        let valid = tempfile::tempdir().unwrap();
+        fs::write(
+            valid.path().join(FERNET_KEY_FILENAME),
+            FernetKey::generate().unwrap().as_base64(),
+        )
+        .unwrap();
+        assert!(!will_mint_new_key(valid.path(), None, None));
+    }
+
+    /// CodeRabbit (#1451, fernet.rs:1164): a retained key copy under a custom filename (from
+    /// `CASHPILOT_ENCRYPTION_KEY_FILE=/data/key.txt` at upgrade time) is still found. Other
+    /// small files are not mistaken for it.
+    #[test]
+    fn cr_backup_key_copy_under_custom_name_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = FernetKey::generate().unwrap();
+        let snap = dir.path().join("backups").join("pre-4.0.0");
+        fs::create_dir_all(&snap).unwrap();
+        fs::write(snap.join("notes.txt"), b"not a key").unwrap();
+        // A small binary file reads fine but is not key text: it is not a copy either.
+        fs::write(snap.join("blob.bin"), [0xff_u8, 0xfe, 0x00, 0x81]).unwrap();
+        assert!(!has_backup_key_copy(dir.path(), &key));
+        fs::write(snap.join("key.txt"), format!("{}\n", key.as_base64())).unwrap();
+        assert!(has_backup_key_copy(dir.path(), &key));
+    }
+
+    /// CodeRabbit (#1451, fernet.rs:1164/1182): the resolver reads key files up to 64 KiB and
+    /// trims whitespace, so a valid key padded past 256 bytes under a custom name is a copy.
+    /// A file past the resolver's limit could never have been the key, and is skipped.
+    #[test]
+    fn cr_padded_custom_named_key_copy_past_256_bytes_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = FernetKey::generate().unwrap();
+        let snap = dir.path().join("backups").join("pre-4.0.0");
+        fs::create_dir_all(&snap).unwrap();
+        let limit = cashpilot_config::secrets::KEY_FILE_LIMIT as usize;
+        let too_big = format!("{}{}", key.as_base64(), " ".repeat(limit));
+        fs::write(snap.join("big.txt"), &too_big).unwrap();
+        assert!(!has_backup_key_copy(dir.path(), &key));
+        let padded = format!("{}{}\n", key.as_base64(), " ".repeat(300));
+        assert!(padded.len() > 256);
+        fs::write(snap.join("key.txt"), &padded).unwrap();
+        assert!(has_backup_key_copy(dir.path(), &key));
+    }
+
+    /// Round 10 (PRRT_kwDORwZVOM7F1QRt): a dangling `/data/.fernet_key` symlink yields
+    /// `FileError::Io(NotFound)` from `read_key_file` and must be treated as absent (`Ok(false)`)
+    /// by `data_key_has_usable_copy` and `sync_recorded_key_policy`, matching the resolver, while
+    /// non-regular, oversized, and symlink-loop targets still return `Err`.
+    #[cfg(unix)]
+    #[test]
+    fn r10_dangling_data_key_symlink_is_absent_for_policy_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let ext_dir = dir.path().join("secrets");
+        fs::create_dir_all(data_dir.join("backups")).unwrap();
+        fs::create_dir_all(&ext_dir).unwrap();
+
+        let ext_key = ext_dir.join("key.txt");
+        let key = FernetKey::generate().unwrap();
+        fs::write(&ext_key, key.as_base64()).unwrap();
+
+        let data_key = data_dir.join(FERNET_KEY_FILENAME);
+        std::os::unix::fs::symlink(data_dir.join("missing-target"), &data_key).unwrap();
+
+        assert_eq!(
+            data_key_has_usable_copy(&data_key),
+            Ok(false),
+            "dangling .fernet_key symlink must be treated as absent"
+        );
+
+        let db_path = data_dir.join("cashpilot.db");
+        let resolved =
+            resolve_fernet_key_for_db(&data_dir, &db_path, Some(&ext_key), None, false, false)
+                .unwrap();
+        sync_recorded_key_policy(&data_dir, &resolved)
+            .expect("dangling .fernet_key symlink must not block policy sync");
+        assert_eq!(
+            read_recorded_key_policy_strict(&data_dir).unwrap(),
+            Some(RecordedKeyPolicy::ExternalFile)
+        );
+
+        // Control: non-regular (directory), oversized, and symlink loop still fail closed.
+        let dir_case = dir.path().join("dir-key");
+        fs::create_dir(&dir_case).unwrap();
+        assert!(data_key_has_usable_copy(&dir_case).is_err());
+
+        let big_case = dir.path().join("big-key");
+        let limit = cashpilot_config::secrets::KEY_FILE_LIMIT as usize;
+        fs::write(&big_case, vec![b'a'; limit + 1]).unwrap();
+        assert!(data_key_has_usable_copy(&big_case).is_err());
+
+        let loop_case = dir.path().join("loop-key");
+        std::os::unix::fs::symlink(&loop_case, &loop_case).unwrap();
+        assert!(data_key_has_usable_copy(&loop_case).is_err());
     }
 }

@@ -14,10 +14,24 @@ notes for Vault, 1Password and Bitwarden.
 
 !!! warning "You now back up the key yourself"
 
-    Once the key lives outside the data folder, a backup of the data folder
-    no longer contains it. Keep a copy of the key in your secret manager or
-    your password manager. Without it, the database cannot be decrypted, and
-    nobody can recover it for you.
+    Once the key lives outside the data folder, new backups of the data folder
+    no longer contain it. Pre-upgrade rollback snapshots under `/data/backups/`
+    (such as `/data/backups/pre-4.0.0/.fernet_key`) and temporary staging files
+    still count as copies inside the data folder until you remove or move them.
+    Keep a copy of the key in your secret manager or your password manager.
+    Without it, the database cannot be decrypted, and nobody can recover it for
+    you.
+
+!!! warning "The pre-4.0.0 snapshot keeps old plaintext credentials"
+
+    The server's first 4.0 start copies the database to
+    `/data/backups/pre-4.0.0/` before it changes anything. A very old install
+    can still hold some credentials as plaintext, and 4.0 encrypts them only
+    after that copy. The snapshot keeps them as plaintext, and moving the key
+    out of the data folder does not protect them. When 4.0 runs as you expect
+    and you no longer need to roll back, delete `/data/backups/pre-4.0.0` and
+    any `/data/backups/pre-4.0.0-<n>` folders, or move them somewhere as safe
+    as the key. Copies of the volume taken before that still hold them.
 
 ## Where CashPilotClub reads the key { #where-cashpilot-reads-the-key }
 
@@ -79,6 +93,70 @@ Without the dashboard, read the key with
 `docker exec cashpilot-ui cat /data/.fernet_key`, and delete it with
 `docker exec cashpilot-ui rm /data/.fernet_key` after the UI has started on the
 key from outside.
+
+`restore-backup` keeps this choice. A restore does not write the backup's
+`.fernet_key` back into the data folder in three cases:
+
+- `CASHPILOT_ENCRYPTION_KEY_FILE` points outside the data folder.
+- `CASHPILOT_ENCRYPTION_KEY` holds a valid key, `CASHPILOT_ENCRYPTION_KEY_FILE` is
+  unset or blank, and the data folder has no copy.
+- Neither variable is set in the `restore-backup` process, the data folder has no
+  `.fernet_key`, and `/data/backups/.key_policy` records that the server ran with
+  an external or environment-only key.
+
+In the first two cases it also skips any custom-named file that holds the active
+key. In the third case `restore-backup` has no key to compare files against, so a
+custom-named copy of the key in the backup comes back. Run the restore with the
+key environment the service uses (step 2 below) to skip that copy too.
+
+It says so in its output (`Skipped .fernet_key` or `Skipped <filename>`), and
+verifies that `/data/.fernet_key` stays absent after restore. The backup itself
+still holds its copy of the key.
+
+`restore-backup` refuses before changing any files in two cases:
+
+- `CASHPILOT_ENCRYPTION_KEY_FILE` points outside `/data` and the file is missing,
+  empty or invalid, or the path cannot be resolved at all (for example, when
+  `/run/secrets/...` is not mounted). Mount the secret file or unset the
+  variable, then run `restore-backup` again. A missing `/data/.fernet_key` is
+  not refused: it comes back from the backup only when the snapshot contains
+  `.fernet_key` and restore does not skip it (a database-only snapshot does not
+  contain `.fernet_key`, and an external-key or recorded separation policy skips
+  it, so restore can succeed with `/data/.fernet_key` still absent).
+- `CASHPILOT_ENCRYPTION_KEY` holds an invalid value while `/data/.fernet_key` is
+  absent and `/data/backups/.key_policy` exists. Fix the variable or unset it,
+  then run `restore-backup` again.
+
+If the external key is lost and only the backup still holds a copy, unsetting the
+variable alone still skips `.fernet_key` while `/data/backups/.key_policy`
+exists. Copy `/data/backups/pre-4.0.0/.fernet_key` into `/data/.fernet_key` by
+hand, or remove `/data/backups/.key_policy` before running `restore-backup`.
+
+To roll back to 3.x:
+
+1. Stop CashPilot.
+2. Run `restore-backup` with the same key environment the service uses (for
+   example, under `infisical run` when Infisical injects `CASHPILOT_ENCRYPTION_KEY`,
+   or with `CASHPILOT_ENCRYPTION_KEY_FILE` set).
+3. If you keep the key outside `/data`, verify `/data/.fernet_key` is still absent
+   before starting 3.x (so the returning service does not prefer a restored file
+   over its environment key).
+4. Start the 3.x image.
+
+For the worker, `restore-backup` returns worker identity files (`.worker_key`,
+`.worker_id`, and `.node-accounts.db` with its SQLite sidecars) to the snapshot's
+file set: files present in the snapshot are restored, and any of those files that
+4.0 created when the snapshot did not hold them are removed. Live Docker state
+records (such as `.restore-unfinished`, `.isolation_on`, `.routed`, `.proxied_*`,
+and `.fence_gated_*`) stay live because restoring `/data` does not roll containers
+or volumes back.
+
+After a worker restore, the next 4.0 worker start takes a fresh `pre-4.0.0`
+backup. If you start the 3.x worker without `restore-backup`, the next 4.0 worker
+start checks whether 3.x changed the worker key, the worker ID or the account
+IDs. If it did, the start keeps the old backup as `pre-4.0.0-<n>` and takes a
+fresh `pre-4.0.0` backup, so a later restore does not bring back an older worker
+key.
 
 ## Recipe: Docker secrets with Compose
 
@@ -211,6 +289,20 @@ Then delete the copy in the data folder from the dashboard: the card offers it
 once the variable holds the same key. Docker keeps the variable in the UI
 container's settings, so `docker inspect cashpilot-ui` shows it. The file way
 above does not have that problem.
+
+When rolling back an `infisical run` install, run `restore-backup` with the 4.0
+Rust image (overriding its entrypoint with `/app/cashpilot-server`, because the
+3.7 image has no `restore-backup` command and the 4.0 image's default entrypoint
+prepends `--disposable`) through `infisical run` so the service's key policy
+carries into the restore, then check that `/data/.fernet_key` is absent before
+starting 3.x:
+
+```bash
+docker compose stop cashpilot-ui
+infisical run --projectId <project id> --env prod -- \
+  docker compose run --rm --entrypoint /app/cashpilot-server cashpilot-ui restore-backup pre-4.0.0
+docker compose run --rm --entrypoint sh cashpilot-ui -c 'test ! -e /data/.fernet_key'
+```
 
 ## Other secret managers
 

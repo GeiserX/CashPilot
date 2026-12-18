@@ -559,7 +559,7 @@ pub fn fernet_key(raw: &str) -> bool {
 }
 
 /// The largest key or secret file read. Real ones hold a few hundred bytes.
-const KEY_FILE_LIMIT: u64 = 64 * 1024;
+pub const KEY_FILE_LIMIT: u64 = 64 * 1024;
 
 /// Why a key or secret file could not be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -629,6 +629,45 @@ pub fn read_key_file(path: &Path) -> Result<String, FileError> {
         .read_to_end(&mut bytes)
         .map_err(io)?;
     if bytes.len() as u64 > KEY_FILE_LIMIT {
+        return Err(FileError::TooLarge);
+    }
+    String::from_utf8(bytes).map_err(|_| FileError::Io(std::io::ErrorKind::InvalidData))
+}
+
+/// Read a small regular non-symlink file (at most `limit` bytes) without ever blocking on a
+/// FIFO or following a symlink. Opens with `O_NONBLOCK | O_NOFOLLOW` on Unix and re-checks
+/// `is_file()` on the open handle so a FIFO or symlink swapped in after `symlink_metadata`
+/// cannot block or redirect the read.
+pub fn read_regular_file_bounded(path: &Path, limit: u64) -> Result<String, FileError> {
+    use std::io::Read as _;
+    let io = |error: std::io::Error| FileError::Io(error.kind());
+    let lmeta = fs::symlink_metadata(path).map_err(io)?;
+    if lmeta.file_type().is_symlink() || !lmeta.is_file() {
+        return Err(FileError::NotRegular);
+    }
+    if lmeta.len() > limit {
+        return Err(FileError::TooLarge);
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+    }
+    let file = options.open(path).map_err(io)?;
+    let fmeta = file.metadata().map_err(io)?;
+    if !fmeta.is_file() {
+        return Err(FileError::NotRegular);
+    }
+    if fmeta.len() > limit {
+        return Err(FileError::TooLarge);
+    }
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(io)?;
+    if bytes.len() as u64 > limit {
         return Err(FileError::TooLarge);
     }
     String::from_utf8(bytes).map_err(|_| FileError::Io(std::io::ErrorKind::InvalidData))
@@ -708,5 +747,31 @@ mod tests {
         with_bang.insert(12, '!');
         assert!(super::decode_fernet_base64(&with_bang).is_none());
         assert!(!super::fernet_key(&with_bang));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn r9b_read_regular_file_bounded_rejects_fifo_and_symlink() {
+        let dir = dir("bounded");
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let regular = dir.join("policy");
+        std::fs::write(&regular, "external-file\n").unwrap();
+        assert!(super::read_regular_file_bounded(&regular, 64) == Ok("external-file\n".to_owned()));
+        assert!(super::read_regular_file_bounded(&regular, 4) == Err(FileError::TooLarge));
+
+        let link = dir.join("policy-link");
+        std::os::unix::fs::symlink(&regular, &link).unwrap();
+        assert!(super::read_regular_file_bounded(&link, 64) == Err(FileError::NotRegular));
+
+        let fifo = dir.join("policy-fifo");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert!(super::read_regular_file_bounded(&fifo, 64) == Err(FileError::NotRegular));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

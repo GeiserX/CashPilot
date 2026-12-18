@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+cashpilot-backup = { path = "../../crates/backup" }
 cashpilot-config = { path = "../../crates/config" }
 cashpilot-health = { path = "../../crates/health" }
 tokio = { version = "1", features = ["macros", "rt"] }

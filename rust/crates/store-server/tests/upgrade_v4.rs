@@ -1152,16 +1152,19 @@ fn r1_cr6_finish_open_does_not_recreate_missing_db() {
         key_env: Some(key.as_base64()),
         ..Default::default()
     };
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(dir.path()).unwrap();
     let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
     let verified = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
-    let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
+    let backup = cashpilot_store_server::BackupOutcome::AlreadyExists;
+    let upgrade = ServerStore::upgrade_schema(dir.path(), &lock).unwrap();
 
     // Remove the database between upgrade_schema and finish_open.
     fs::remove_file(&db_path).unwrap();
     let _ = fs::remove_file(dir.path().join("cashpilot.db-wal"));
     let _ = fs::remove_file(dir.path().join("cashpilot.db-shm"));
 
-    let err = ServerStore::finish_open(dir.path(), resolved, verified, upgrade).unwrap_err();
+    let err = ServerStore::finish_open(dir.path(), lock, resolved, verified, backup, upgrade)
+        .unwrap_err();
     assert!(
         matches!(err, StoreError::Sqlite(_)),
         "finish_open on vanished DB must return Sqlite error, got {err:?}"
@@ -1350,6 +1353,9 @@ fn r1_cr11_account_aware_v22_duplicates_fail_without_deleting_rows() {
     // CLI must also print this actionable message instead of SQLite ConstraintViolation
     let cli_out = std::process::Command::new(env!("CARGO_BIN_EXE_cashpilot-store-server"))
         .args(["upgrade", "--database", db_path.to_str().unwrap()])
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
         .output()
         .expect("run cashpilot-store-server upgrade");
     assert!(!cli_out.status.success());
@@ -2076,9 +2082,11 @@ fn a22_p1_3_finish_open_rejects_replaced_database() {
         key_env: Some(fixture_key()),
         ..Default::default()
     };
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(dir.path()).unwrap();
     let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
     let verify = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
-    let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
+    let backup = cashpilot_store_server::BackupOutcome::AlreadyExists;
+    let upgrade = ServerStore::upgrade_schema(dir.path(), &lock).unwrap();
 
     // Substitute a config-only DB stamped 888 with a plaintext row
     let _ = fs::remove_file(dir.path().join("cashpilot.db-wal"));
@@ -2100,7 +2108,8 @@ fn a22_p1_3_finish_open_rejects_replaced_database() {
         .unwrap();
     }
 
-    let err = ServerStore::finish_open(dir.path(), resolved, verify, upgrade).unwrap_err();
+    let err =
+        ServerStore::finish_open(dir.path(), lock, resolved, verify, backup, upgrade).unwrap_err();
     assert!(
         matches!(err, StoreError::UnsupportedSchema(888)),
         "finish_open must reject substituted DB stamped 888, got {err:?}"
@@ -2132,9 +2141,10 @@ fn a22_p1_3_finish_open_rejects_replaced_v23_database_with_wrong_key() {
         key_env: Some(fixture_key()),
         ..Default::default()
     };
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(dir.path()).unwrap();
     let resolved = ServerStore::resolve_key(dir.path(), &opts).unwrap();
     let verify = ServerStore::verify_key(dir.path(), &resolved, false).unwrap();
-    let upgrade = ServerStore::upgrade_schema(dir.path()).unwrap();
+    let upgrade = ServerStore::upgrade_schema(dir.path(), &lock).unwrap();
 
     // Build a second valid v23 DB encrypted with a different key plus a plaintext secret row.
     let sub_dir = tempdir().unwrap();
@@ -2168,7 +2178,15 @@ fn a22_p1_3_finish_open_rejects_replaced_v23_database_with_wrong_key() {
     let _ = fs::remove_file(dir.path().join("cashpilot.db-shm"));
     fs::copy(&sub_db, &db_path).unwrap();
 
-    let err = ServerStore::finish_open(dir.path(), resolved, verify, upgrade).unwrap_err();
+    let err = ServerStore::finish_open(
+        dir.path(),
+        lock,
+        resolved,
+        verify,
+        cashpilot_store_server::BackupOutcome::AlreadyExists,
+        upgrade,
+    )
+    .unwrap_err();
     assert!(
         matches!(err, StoreError::Fernet(FernetError::KeyMismatch { .. })),
         "finish_open must reach final key verification and return KeyMismatch, got {err:?}"
@@ -2762,4 +2780,105 @@ fn r3_k_surviving_inert_config_row_aborts_and_rolls_back_upgrade() {
         uv, 22,
         "upgrade must roll back when inert config row survives"
     );
+}
+
+/// C (compat dispatch): `cashpilot-store-server` CLI `upgrade --database` and
+/// `compat upgrade --data-dir` must run schema 23 AND legacy plaintext credential conversion
+/// (never skipping either).
+#[test]
+fn compat_dispatch_cli_runs_schema_23_and_credential_conversion() {
+    let bin = env!("CARGO_BIN_EXE_cashpilot-store-server");
+
+    // 1. `upgrade --database <path>` upgrades v22 -> v23 AND encrypts plaintext `earnapp_token`.
+    let dir1 = tempdir().unwrap();
+    let db1 = dir1.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db1).unwrap();
+    {
+        let c = Connection::open(&db1).unwrap();
+        let before: String = c
+            .query_row(
+                "SELECT value FROM config WHERE key = 'earnapp_token'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            !before.starts_with(ENC_PREFIX),
+            "fixture earnapp_token should start as plaintext"
+        );
+    }
+
+    let out1 = std::process::Command::new(bin)
+        .args(["upgrade", "--database"])
+        .arg(&db1)
+        .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+        .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+        .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+        .output()
+        .expect("run cashpilot-store-server upgrade");
+    assert!(
+        out1.status.success(),
+        "upgrade --database failed: {}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
+    {
+        let c = Connection::open(&db1).unwrap();
+        assert_eq!(read::<i32>(&c, "PRAGMA user_version"), SCHEMA_VERSION);
+        let after: String = c
+            .query_row(
+                "SELECT value FROM config WHERE key = 'earnapp_token'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            after.starts_with(ENC_PREFIX),
+            "upgrade --database must convert plaintext credentials to enc:, got: {after}"
+        );
+    }
+
+    // 2. `compat upgrade --data-dir <dir>` runs full ServerStore::open (pre-4.0.0 backup +
+    // schema 23 + credential conversion) and is idempotent on a second run.
+    let dir2 = tempdir().unwrap();
+    let db2 = dir2.path().join(SERVER_DB_FILENAME);
+    fs::copy(fixture_path("server_v22_main.db"), &db2).unwrap();
+
+    for attempt in 1..=2 {
+        let out2 = std::process::Command::new(bin)
+            .args(["compat", "upgrade", "--data-dir"])
+            .arg(dir2.path())
+            .env("CASHPILOT_ENCRYPTION_KEY", fixture_key())
+            .env_remove("CASHPILOT_ENCRYPTION_KEY_FILE")
+            .env_remove("CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS")
+            .output()
+            .expect("run cashpilot-store-server compat upgrade");
+        assert!(
+            out2.status.success(),
+            "compat upgrade attempt {attempt} failed: {}",
+            String::from_utf8_lossy(&out2.stderr)
+        );
+    }
+    assert!(
+        dir2.path()
+            .join("backups")
+            .join("pre-4.0.0")
+            .join("manifest.json")
+            .is_file(),
+        "compat upgrade must create backups/pre-4.0.0/manifest.json"
+    );
+    {
+        let c = Connection::open(&db2).unwrap();
+        assert_eq!(read::<i32>(&c, "PRAGMA user_version"), SCHEMA_VERSION);
+        let after: String = c
+            .query_row(
+                "SELECT value FROM config WHERE key = 'earnapp_token'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            after.starts_with(ENC_PREFIX),
+            "compat upgrade must convert plaintext credentials to enc:"
+        );
+    }
 }

@@ -1,0 +1,236 @@
+//! Typed accessors for the five 3.x database keys that had no Rust reader in B16
+//! (§1.7, §7 #44, matrix row 22):
+//! - `supporter_key` (encrypted secret)
+//! - `drift_ignored` (JSON object `{"<slug>|<worker_id>": "<catalog_fingerprint>"}`, `app/main.py:4549-4576`)
+//! - `_setup_token` (Umbrel first-run setup token, written only when 0 users exist)
+//! - `_background_locale` (locale used for background notifications/tasks)
+//! - `_removed_deployment:{slug}` (tombstones for removed deployments)
+
+use std::collections::BTreeMap;
+
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use subtle::ConstantTimeEq;
+
+use crate::{ServerStore, StoreError};
+
+pub const KEY_SUPPORTER_KEY: &str = "supporter_key";
+pub const KEY_DRIFT_IGNORED: &str = "drift_ignored";
+pub const KEY_SETUP_TOKEN: &str = "_setup_token";
+pub const KEY_BACKGROUND_LOCALE: &str = "_background_locale";
+pub const PREFIX_REMOVED_DEPLOYMENT: &str = "_removed_deployment:";
+
+/// Format the 3.x `drift_ignored` map key: `"<slug>|<worker_id>"` (`app/main.py:4575`).
+pub fn drift_ignore_key(slug: &str, worker_id: i64) -> String {
+    format!("{slug}|{worker_id}")
+}
+
+impl ServerStore {
+    /// Read the stored paid supporter key (decrypted via Fernet).
+    pub fn get_supporter_key(&self) -> Result<Option<String>, StoreError> {
+        self.get_config(KEY_SUPPORTER_KEY)
+            .map(|v| v.filter(|s| !s.trim().is_empty()))
+    }
+
+    /// Save the paid supporter key (automatically Fernet-encrypted at rest).
+    pub fn set_supporter_key(&self, key: &str) -> Result<(), StoreError> {
+        self.set_config(KEY_SUPPORTER_KEY, key.trim())
+    }
+
+    /// Remove the stored supporter key.
+    pub fn clear_supporter_key(&self) -> Result<bool, StoreError> {
+        self.delete_config(KEY_SUPPORTER_KEY)
+    }
+
+    /// Read the muted drift warnings map `{"<slug>|<worker_id>": "<catalog_fingerprint>"}`
+    /// (`app/main.py:4549-4556`). Non-object or malformed JSON falls back to an empty map.
+    pub fn get_drift_ignored(&self) -> Result<BTreeMap<String, String>, StoreError> {
+        let Some(raw) = self.get_config(KEY_DRIFT_IGNORED)? else {
+            return Ok(BTreeMap::new());
+        };
+        let Ok(serde_json::Value::Object(obj)) = serde_json::from_str::<serde_json::Value>(&raw)
+        else {
+            return Ok(BTreeMap::new());
+        };
+        let mut out = BTreeMap::new();
+        for (k, v) in obj {
+            let val = match v {
+                serde_json::Value::String(s) => s,
+                other => other.to_string(),
+            };
+            out.insert(k, val);
+        }
+        Ok(out)
+    }
+
+    /// Persist the muted drift warnings map as a sorted-key compact JSON object
+    /// (`{"k":"v"}` via `serde_json::to_string`; semantically identical to Python's
+    /// spaced `json.dumps(ignored, sort_keys=True)` at `app/main.py:4576` and readable by 3.x).
+    pub fn set_drift_ignored(&self, map: &BTreeMap<String, String>) -> Result<(), StoreError> {
+        let json = serde_json::to_string(map).unwrap_or_else(|_| "{}".to_owned());
+        self.set_config(KEY_DRIFT_IGNORED, &json)
+    }
+
+    /// Mute drift warning for `(slug, worker_id)` tied to `catalog_fingerprint`.
+    /// Runs the read, merge, and write inside a single `BEGIN IMMEDIATE` transaction so
+    /// concurrent updates never clobber one another (F6 / audit-23 P2).
+    pub fn ignore_drift(
+        &self,
+        slug: &str,
+        worker_id: i64,
+        catalog_fingerprint: &str,
+    ) -> Result<(), StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [KEY_DRIFT_IGNORED],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut map = BTreeMap::new();
+        if let Some(raw) = raw
+            && let Ok(serde_json::Value::Object(obj)) =
+                serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            for (k, v) in obj {
+                let val = match v {
+                    serde_json::Value::String(s) => s,
+                    other => other.to_string(),
+                };
+                map.insert(k, val);
+            }
+        }
+        map.insert(
+            drift_ignore_key(slug, worker_id),
+            catalog_fingerprint.to_owned(),
+        );
+        let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned());
+        let changed = tx.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![KEY_DRIFT_IGNORED, json],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::ConfigWriteSkipped);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Seed `_setup_token` from `CASHPILOT_UMBREL_SETUP_TOKEN` ONLY while no user exists
+    /// (matching Umbrel's 3.x heredoc contract, §1.2 & §3.5).
+    /// Runs the user-count check and encrypted upsert in one `BEGIN IMMEDIATE` transaction.
+    pub fn seed_setup_token_if_no_users(&self, token: &str) -> Result<bool, StoreError> {
+        let trimmed = token.trim();
+        if trimmed.is_empty() {
+            return Ok(false);
+        }
+        if self.is_ephemeral_key() {
+            return Err(StoreError::EphemeralKeyRefused);
+        }
+        let encrypted = self.fernet().encrypt_value(trimmed)?;
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let user_count: i64 = tx.query_row("SELECT count(*) FROM users", [], |row| row.get(0))?;
+        if user_count > 0 {
+            return Ok(false);
+        }
+        let changed = tx.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![KEY_SETUP_TOKEN, encrypted],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::ConfigWriteSkipped);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Whether a pending `_setup_token` is stored.
+    pub fn has_setup_token(&self) -> Result<bool, StoreError> {
+        Ok(self
+            .get_config(KEY_SETUP_TOKEN)?
+            .is_some_and(|v| !v.is_empty()))
+    }
+
+    /// Verify a candidate setup token in constant time and consume (delete) it atomically
+    /// inside a single `BEGIN IMMEDIATE` transaction, requiring `deleted == 1`.
+    pub fn verify_and_consume_setup_token(&self, candidate: &str) -> Result<bool, StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [KEY_SETUP_TOKEN],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(raw) = raw else {
+            return Ok(false);
+        };
+        let Ok(stored) = self.fernet().decrypt_value(&raw) else {
+            return Ok(false);
+        };
+        if stored.is_empty() {
+            return Ok(false);
+        }
+        let matches = stored.len() == candidate.len()
+            && bool::from(stored.as_bytes().ct_eq(candidate.as_bytes()));
+        if !matches {
+            return Ok(false);
+        }
+        let deleted = tx.execute("DELETE FROM config WHERE key = ?1", [KEY_SETUP_TOKEN])?;
+        if deleted != 1 {
+            return Err(StoreError::ConfigWriteSkipped);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// Read `_background_locale` used by background notification/task formatting.
+    pub fn get_background_locale(&self) -> Result<Option<String>, StoreError> {
+        self.get_config(KEY_BACKGROUND_LOCALE)
+            .map(|v| v.filter(|s| !s.trim().is_empty()))
+    }
+
+    /// Save `_background_locale`.
+    pub fn set_background_locale(&self, locale: &str) -> Result<(), StoreError> {
+        self.set_config(KEY_BACKGROUND_LOCALE, locale.trim())
+    }
+
+    /// Record `_removed_deployment:{slug}` tombstone.
+    pub fn mark_deployment_removed(
+        &self,
+        slug: &str,
+        timestamp_iso: &str,
+    ) -> Result<(), StoreError> {
+        let key = format!("{PREFIX_REMOVED_DEPLOYMENT}{slug}");
+        self.set_config(&key, timestamp_iso)
+    }
+
+    /// Check whether `_removed_deployment:{slug}` is present.
+    pub fn is_deployment_removed(&self, slug: &str) -> Result<bool, StoreError> {
+        let key = format!("{PREFIX_REMOVED_DEPLOYMENT}{slug}");
+        Ok(self.get_config(&key)?.is_some())
+    }
+
+    /// Clear `_removed_deployment:{slug}` tombstone.
+    pub fn clear_deployment_removed(&self, slug: &str) -> Result<bool, StoreError> {
+        let key = format!("{PREFIX_REMOVED_DEPLOYMENT}{slug}");
+        self.delete_config(&key)
+    }
+
+    /// List all `(slug, timestamp)` entries stored under `_removed_deployment:*`.
+    pub fn list_removed_deployments(&self) -> Result<Vec<(String, String)>, StoreError> {
+        let rows = self.list_config_prefix(PREFIX_REMOVED_DEPLOYMENT)?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(k, v)| {
+                k.strip_prefix(PREFIX_REMOVED_DEPLOYMENT)
+                    .map(|slug| (slug.to_owned(), v))
+            })
+            .collect())
+    }
+}
