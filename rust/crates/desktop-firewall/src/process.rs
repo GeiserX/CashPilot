@@ -59,9 +59,10 @@ pub async fn run_to_output(
             _ = cancel.cancelled() => Err(FirewallError::Cancelled),
             res = limited => match res {
                 Some((status, out, err)) => Ok((status, out, err)),
+                // The limit as given (`200ms`, `8s`), as Go's `time.Duration` prints it.
                 None => Err(FirewallError::Failed(format!(
-                    "{label} timed out after {}s",
-                    timeout.map_or(0, |t| t.as_secs())
+                    "{label} timed out after {:?}",
+                    timeout.unwrap_or_default()
                 ))),
             },
         }

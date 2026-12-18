@@ -471,6 +471,9 @@ async fn mf_removal_publish_waits_for_config_lock_and_keeps_other_fields() {
 async fn mf_unreadable_config_stops_the_removal_publish() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("config.json"), b"{not json").unwrap();
+    // A legacy prompt record: the stopped publication must not retire it either.
+    let prompt = dir.path().join("server-commands-firewall.json");
+    fs::write(&prompt, br#"{"asked":true}"#).unwrap();
     let fake = FakeFirewall::new(true);
     let cancel = CancellationToken::new();
     fake.ensure_rule(
@@ -487,6 +490,11 @@ async fn mf_unreadable_config_stops_the_removal_publish() {
         b"{not json"
     );
     assert!(!dir.path().join(PAIRING_FILE).exists());
+    assert_eq!(
+        fs::read(&prompt).unwrap(),
+        br#"{"asked":true}"#,
+        "the stopped publication changed the legacy prompt record"
+    );
 }
 
 /// m-i: on Windows, read back the DACL that `write_private_atomic` leaves on the file:
@@ -708,14 +716,17 @@ async fn a_cancelled_helper_process_is_stopped() {
     use cashpilot_desktop_firewall::process::run_to_output;
     let dir = TempDir::new().unwrap();
     let marker = dir.path().join("ran-on");
+    let pid_file = dir.path().join("pid");
     for timeout in [None, Some(std::time::Duration::from_millis(200))] {
         let _ = fs::remove_file(&marker);
+        let _ = fs::remove_file(&pid_file);
         let mut cmd = tokio::process::Command::new("/bin/sh");
-        // The path goes in as an argument, so a quote in it cannot break the script.
+        // The paths go in as arguments, so a quote in them cannot break the script.
         cmd.arg("-c")
-            .arg("sleep 1; touch \"$1\"")
+            .arg("echo $$ > \"$2\"; sleep 1; touch \"$1\"")
             .arg("sh")
-            .arg(&marker);
+            .arg(&marker)
+            .arg(&pid_file);
         let cancel = CancellationToken::new();
         if timeout.is_none() {
             let c = cancel.clone();
@@ -727,8 +738,25 @@ async fn a_cancelled_helper_process_is_stopped() {
         let res = run_to_output(cmd, "sh", timeout, cancel).await;
         match timeout {
             None => assert_eq!(res.unwrap_err(), FirewallError::Cancelled),
-            Some(_) => assert!(res.is_err()),
+            // The limit as given, not cut to whole seconds ("0s").
+            Some(_) => assert_eq!(
+                res.unwrap_err(),
+                FirewallError::Failed("sh timed out after 200ms".to_owned())
+            ),
         }
+        // Reaped when the call returned: the process is gone, not even a zombie, so
+        // a signal to its ID finds nothing.
+        let pid = fs::read_to_string(&pid_file).unwrap().trim().to_owned();
+        let alive = std::process::Command::new("/bin/kill")
+            .args(["-0", &pid])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(
+            !alive,
+            "process {pid} was not reaped before the call returned"
+        );
         tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
         assert!(
             !marker.exists(),
@@ -903,8 +931,10 @@ fn windows_install_keeps_block_rules_it_did_not_make() {
     let owner = pos("if ($existing.Count -gt 0 -and -not ");
     let removal = pos("$fromPrompt | Remove-NetFirewallRule");
     let change = pos("Set-NetFirewallRule");
+    // The Allow rule is written before the prompt's Block rule goes, so a failed
+    // write leaves the Block rule in place.
     assert!(
-        others < owner && owner < removal && removal < change,
+        others < owner && owner < change && change < removal,
         "{script}"
     );
 
@@ -1083,6 +1113,57 @@ fn windows_rule_must_take_any_remote_port() {
     );
 }
 
+/// A rule narrowed to one local address misses traffic to the computer's other
+/// addresses: the inspection reports the local address, and the confirmation refuses
+/// anything but any. The rule is still found, so a Leave removes it.
+#[test]
+fn windows_rule_must_take_any_local_address() {
+    let inspect = windows::named_firewall_rule_script(SERVER_COMMANDS_RULE_ID);
+    assert!(
+        inspect.contains("LocalAddress = [string](@($af.LocalAddress) -join ',')"),
+        "{inspect}"
+    );
+    let row = |local: Option<&str>| {
+        let local = local.map_or(String::new(), |l| format!(r#","LocalAddress":"{l}""#));
+        format!(
+            r#"{{"Found":true,"Program":"C:\\cp.exe","Enabled":"True","Direction":"Inbound","Action":"Allow","Profile":"Private","Port":"8086","Protocol":"TCP","RemotePort":"Any","Remote":["10.0.0.0/255.0.0.0","172.16.0.0/255.240.0.0","192.168.0.0/255.255.0.0","100.64.0.0/255.192.0.0","fc00::/7"]{local}}}"#
+        )
+    };
+    let parse = |raw: String| {
+        windows::parse_named_rule_json(&raw, Some(WORKER_API_PORT), Some(PRIVATE_SUBNETS)).unwrap()
+    };
+    // Any, and output from before the field, are the rule as made.
+    assert_eq!(parse(row(Some("Any"))).program, "C:\\cp.exe");
+    assert_eq!(parse(row(None)).program, "C:\\cp.exe");
+    let narrowed = parse(row(Some("192.168.1.5")));
+    assert!(narrowed.found);
+    assert!(
+        narrowed.program.is_empty(),
+        "a local-address filter passed as ready"
+    );
+}
+
+/// Windows reads `C:\CashPilot` and `C:/CashPilot` as one folder, so both spellings give
+/// one owner tag; another folder gives another. Elsewhere the path is taken as written.
+#[test]
+fn the_owner_tag_names_the_folder_however_its_path_is_written() {
+    let back = windows::owner_tag_for("C:\\Users\\a\\CashPilot\\pairing.json", true);
+    for same in [
+        "C:/Users/a/CashPilot/pairing.json",
+        "c:\\users\\A\\cashpilot/pairing.json",
+    ] {
+        assert_eq!(windows::owner_tag_for(same, true), back, "{same}");
+    }
+    assert_ne!(
+        windows::owner_tag_for("C:/Users/a/Other/pairing.json", true),
+        back
+    );
+    assert_ne!(
+        windows::owner_tag_for("/home/a/CashPilot/pairing.json", false),
+        windows::owner_tag_for("/home/A/CashPilot/pairing.json", false)
+    );
+}
+
 /// Through UAC the elevated script runs in a process this one cannot stop. Once it is
 /// launched, a cancel must not report `Cancelled` while the script can still change the
 /// rule: the run waits for its outcome. Already elevated, the child is the script, and
@@ -1240,7 +1321,7 @@ mod mocked_powershell {
     /// lookup fail. With `$env:CP_MOCK_PROBE`, each change also records whether another
     /// process could take the host mutex at that moment.
     const MOCKS: &str = r#"trap { [Console]::Error.WriteLine('ERROR: ' + $_.Exception.Message); exit 1 }
-$__defaults = @{ Name = ''; Direction = 'Inbound'; Action = 'Block'; Profile = 'Private'; Description = ''; Program = ''; Package = ''; Protocol = 'TCP'; LocalPort = 'Any'; RemotePort = 'Any'; DynamicTarget = 'Any'; LocalAddress = 'Any'; RemoteAddress = 'Any'; Service = 'Any'; InterfaceAlias = 'Any'; InterfaceType = 'Any'; Authentication = 'NotRequired'; Encryption = 'NotRequired'; OverrideBlockRules = $false; LocalUser = 'Any'; RemoteUser = 'Any'; RemoteMachine = 'Any'; EdgeTraversalPolicy = 'Block'; Owner = ''; LooseSourceMapping = $false; LocalOnlyMapping = $false }
+$__defaults = @{ Name = ''; Enabled = 'True'; Direction = 'Inbound'; Action = 'Block'; Profile = 'Private'; Description = ''; Program = ''; Package = ''; Protocol = 'TCP'; LocalPort = 'Any'; RemotePort = 'Any'; DynamicTarget = 'Any'; LocalAddress = 'Any'; RemoteAddress = 'Any'; Service = 'Any'; InterfaceAlias = 'Any'; InterfaceType = 'Any'; Authentication = 'NotRequired'; Encryption = 'NotRequired'; OverrideBlockRules = $false; LocalUser = 'Any'; RemoteUser = 'Any'; RemoteMachine = 'Any'; EdgeTraversalPolicy = 'Block'; Owner = ''; LooseSourceMapping = $false; LocalOnlyMapping = $false }
 $__rules = @()
 foreach ($x in (ConvertFrom-Json (Get-Content -Raw -LiteralPath $env:CP_MOCK_RULES))) {
   if ($null -eq $x) { continue }
@@ -1292,9 +1373,9 @@ function Get-NetFirewallSecurityFilter {
   [CmdletBinding()] param([Parameter(ValueFromPipeline = $true)] $InputObject)
   process { [pscustomobject]@{ Authentication = $InputObject.Authentication; Encryption = $InputObject.Encryption; OverrideBlockRules = $InputObject.OverrideBlockRules; LocalUser = $InputObject.LocalUser; RemoteUser = $InputObject.RemoteUser; RemoteMachine = $InputObject.RemoteMachine } }
 }
-function Set-NetFirewallRule { __log ('SET ' + ($args -join ' ')) }
-function New-NetFirewallRule { __log ('NEW ' + ($args -join ' ')) }
-function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE ' + $_.Name) } } }
+function Set-NetFirewallRule { if ($env:CP_MOCK_FAIL -eq 'write') { throw 'mock: the rule write failed' }; __log ('SET ' + ($args -join ' ')) }
+function New-NetFirewallRule { if ($env:CP_MOCK_FAIL -eq 'write') { throw 'mock: the rule write failed' }; __log ('NEW ' + ($args -join ' ')) }
+function Remove-NetFirewallRule { process { if ($null -ne $_) { if ($env:CP_MOCK_FAIL -eq 'remove') { throw 'mock: the rule removal failed' }; __log ('REMOVE ' + $_.Name) } } }
 "#;
 
     fn powershell() -> Option<PathBuf> {
@@ -1474,7 +1555,7 @@ function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE '
     }
 
     /// A Windows prompt rule whose scope is exactly this program, TCP on this port (or
-    /// any port) and the Allow rule's profile is removed before the rule is created.
+    /// any port) and the Allow rule's profile is removed once the rule is created.
     #[test]
     fn an_exact_prompt_rule_is_removed() {
         for port in ["8086", "Any"] {
@@ -1487,13 +1568,95 @@ function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE '
             };
             assert!(r.ok, "{port}: {}", r.output);
             assert_eq!(r.log.len(), 2, "{port}: {:?}", r.log);
+            assert!(r.log[0].starts_with("NEW "), "{:?}", r.log);
             assert!(
-                r.log[0].starts_with("REMOVE TCP Query User{1D2C}"),
+                r.log[1].starts_with("REMOVE TCP Query User{1D2C}"),
                 "{:?}",
                 r.log
             );
-            assert!(r.log[1].starts_with("NEW "), "{:?}", r.log);
         }
+    }
+
+    /// A failed Allow write leaves the prompt's Block rule in place. A failed removal
+    /// after the write says the Allow rule is there and the Block rule still wins.
+    #[test]
+    fn the_prompt_rule_stays_until_the_allow_rule_is_written() {
+        let Some(r) = run(
+            &install(),
+            serde_json::json!([prompt("Private", "8086")]),
+            &[("CP_MOCK_FAIL", "write")],
+        ) else {
+            return;
+        };
+        assert!(!r.ok, "{}", r.output);
+        assert!(
+            r.log.is_empty(),
+            "the prompt rule went before the write: {:?}",
+            r.log
+        );
+        assert!(
+            r.output.contains("mock: the rule write failed"),
+            "{}",
+            r.output
+        );
+
+        let Some(r) = run(
+            &install(),
+            serde_json::json!([prompt("Private", "8086")]),
+            &[("CP_MOCK_FAIL", "remove")],
+        ) else {
+            return;
+        };
+        assert!(!r.ok, "{}", r.output);
+        assert_eq!(r.log.len(), 1, "{:?}", r.log);
+        assert!(r.log[0].starts_with("NEW "), "{:?}", r.log);
+        assert!(
+            r.output
+                .contains("rule is in place, but the Block rule Windows made")
+                && r.output.contains("mock: the rule removal failed"),
+            "{}",
+            r.output
+        );
+    }
+
+    /// A disabled Block rule blocks nothing, so it does not stop the install, even an
+    /// administrator's. An enabled one still does (`other_block_rules_stay`).
+    #[test]
+    fn a_disabled_block_rule_is_no_conflict() {
+        let admin = with(
+            rule("Block CashPilot", "Block", "Private", "Any", ""),
+            "Enabled",
+            serde_json::json!("False"),
+        );
+        let Some(r) = run(&install(), serde_json::json!([admin]), &[]) else {
+            return;
+        };
+        assert!(r.ok, "{}", r.output);
+        assert_eq!(r.log.len(), 1, "{:?}", r.log);
+        assert!(r.log[0].starts_with("NEW "), "{:?}", r.log);
+    }
+
+    /// A retry over this folder's rule narrowed to one local address writes the rule
+    /// back to any local address (the repair; the inspection is checked apart, in
+    /// `windows_rule_must_take_any_local_address`).
+    #[test]
+    fn a_retry_resets_a_narrowed_local_address() {
+        let narrowed = with(
+            ours(&tag(OURS)),
+            "LocalAddress",
+            serde_json::json!("192.168.1.5"),
+        );
+        let Some(r) = run(&install(), serde_json::json!([narrowed]), &[]) else {
+            return;
+        };
+        assert!(r.ok, "{}", r.output);
+        assert_eq!(r.log.len(), 1, "{:?}", r.log);
+        assert!(
+            r.log[0].starts_with(&format!("SET -Name {SERVER_COMMANDS_RULE_ID}"))
+                && r.log[0].contains("-LocalAddress Any"),
+            "{:?}",
+            r.log
+        );
     }
 
     /// A prompt rule that also covers more (another profile, a port range) is not
@@ -1740,8 +1903,10 @@ function Remove-NetFirewallRule { process { if ($null -ne $_) { __log ('REMOVE '
             return;
         };
         assert!(out.ok, "{}", out.output);
+        assert_eq!(out.log.len(), 2, "{:?}", out.log);
+        assert!(out.log[0].starts_with("NEW "), "{:?}", out.log);
         assert!(
-            out.log[0].starts_with("REMOVE TCP Query User"),
+            out.log[1].starts_with("REMOVE TCP Query User"),
             "{:?}",
             out.log
         );

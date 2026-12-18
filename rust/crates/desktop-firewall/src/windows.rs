@@ -75,15 +75,23 @@ pub fn ps_encode(script: &str) -> String {
 pub const OWNER_TAG_PREFIX: &str = "CashPilot server commands; folder ";
 
 /// The owner tag of the data folder whose `pairing.json` is at `pairing_path`: the first
-/// 16 hex digits of the SHA-256 of the path (compared without regard to case on
-/// Windows, where paths are not case-sensitive). It names the folder without putting
-/// the path, which can carry the user name, into the firewall settings.
+/// 16 hex digits of the SHA-256 of the path. It names the folder without putting the
+/// path, which can carry the user name, into the firewall settings. On Windows the path
+/// is compared as Windows compares it ([`owner_tag_for`]).
 pub fn owner_tag(pairing_path: &std::path::Path) -> String {
+    owner_tag_for(&pairing_path.to_string_lossy(), cfg!(windows))
+}
+
+/// [`owner_tag`] for a path written as `path`. With `windows`, the spellings Windows
+/// reads as one folder give one tag: `/` and `\` are the same separator, and case does
+/// not matter.
+pub fn owner_tag_for(path: &str, windows: bool) -> String {
     use sha2::{Digest, Sha256};
-    let mut path = pairing_path.to_string_lossy().into_owned();
-    if cfg!(windows) {
-        path = path.to_lowercase();
-    }
+    let path = if windows {
+        path.replace('/', "\\").to_lowercase()
+    } else {
+        path.to_owned()
+    };
     let digest = Sha256::digest(path.as_bytes());
     digest[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -133,10 +141,11 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
     } else {
         &spec.profile
     };
-    // `-RemotePort Any`: an update must also undo a remote-port filter edited in by
-    // hand, or the rule would stay narrower than its definition.
+    // `-RemotePort Any` and `-LocalAddress Any`: an update must also undo a remote-port
+    // or local-address filter edited in by hand, or the rule would stay narrower than
+    // its definition.
     let mut scope = format!(
-        " -Enabled True -Direction {} -Action {} -Protocol {} -LocalPort {} -RemotePort Any -Profile {} -Program {}",
+        " -Enabled True -Direction {} -Action {} -Protocol {} -LocalPort {} -RemotePort Any -LocalAddress Any -Profile {} -Program {}",
         ps_literal(direction),
         ps_literal(action),
         ps_literal(protocol),
@@ -173,7 +182,7 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
         // here stops the script before anything is changed.
         "$rules = @(Get-NetFirewallApplicationFilter | Where-Object { [string]$_.Program -eq $program } | ForEach-Object { $_ | Get-NetFirewallRule })".to_owned(),
         format!(
-            "$conflicts = @($rules | Where-Object {{ [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' -and (Test-SharesProfile $_.Profile $ours) -and (Test-CoversPort ($_ | Get-NetFirewallPortFilter) {port}) }})"
+            "$conflicts = @($rules | Where-Object {{ [string]$_.Enabled -eq 'True' -and [string]$_.Direction -eq 'Inbound' -and [string]$_.Action -eq 'Block' -and (Test-SharesProfile $_.Profile $ours) -and (Test-CoversPort ($_ | Get-NetFirewallPortFilter) {port}) }})"
         ),
     ]);
     if spec.remove_conflicting_blocks {
@@ -194,7 +203,8 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
         "if ($existing.Count -gt 0 -and -not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilot made. It stays as it is. Turn server commands off in the data folder that made it, or remove the rule in Windows Defender Firewall > Inbound Rules, then try again.' }}",
         owned_rule(owner, "$existing[0]", true)
     ));
-    body.push("$fromPrompt | Remove-NetFirewallRule".to_owned());
+    // The Allow rule goes in first. A failed write then leaves the prompt's Block rule
+    // in place, and a failed removal after it is reported and fixed by trying again.
     body.push("if ($existing.Count -gt 0) {".to_owned());
     body.push(format!("  Set-NetFirewallRule -Name $id{scope} | Out-Null"));
     body.push("} else {".to_owned());
@@ -202,6 +212,9 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
         "  New-NetFirewallRule -Name $id -DisplayName {display}{scope} | Out-Null"
     ));
     body.push("}".to_owned());
+    body.push(
+        "try { $fromPrompt | Remove-NetFirewallRule } catch { throw ('The CashPilot server commands rule is in place, but the Block rule Windows made from its prompt could not be removed, so it still wins. Try again: ' + $_.Exception.Message) }".to_owned(),
+    );
 
     let mut lines = vec![
         "$ErrorActionPreference = 'Stop'".to_owned(),
@@ -477,6 +490,7 @@ $af = $rule | Get-NetFirewallAddressFilter | Select-Object -First 1
   RemotePort = [string](@($pf.RemotePort) -join ',')
   Protocol = [string]$pf.Protocol
   Remote = @($af.RemoteAddress | ForEach-Object {{ [string]$_ }})
+  LocalAddress = [string](@($af.LocalAddress) -join ',')
 }} | ConvertTo-Json -Compress
 exit 0"#,
         id = ps_literal(id)
@@ -548,6 +562,9 @@ struct RawNamedRule {
     /// Absent in output from before the field: read as `Any`.
     #[serde(default = "any_port")]
     remote_port: String,
+    /// Absent in output from before the field: read as `Any`.
+    #[serde(default = "any_port")]
+    local_address: String,
     #[serde(default)]
     remote: Vec<String>,
 }
@@ -585,7 +602,10 @@ pub fn parse_named_rule_json(
         let proto_ok = parsed.protocol.eq_ignore_ascii_case("tcp") || parsed.protocol.trim() == "6";
         // A remote-port filter blocks peers that connect from ephemeral ports.
         let remote_port_ok = parsed.remote_port.trim().eq_ignore_ascii_case("any");
+        // A rule narrowed to one local address misses traffic to the others.
+        let local_address_ok = parsed.local_address.trim().eq_ignore_ascii_case("any");
         let scope_ok = enabled
+            && local_address_ok
             && parsed.direction.eq_ignore_ascii_case("inbound")
             && parsed.action.eq_ignore_ascii_case("allow")
             && parsed.profile.eq_ignore_ascii_case("private")

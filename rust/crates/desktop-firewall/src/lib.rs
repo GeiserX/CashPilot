@@ -388,6 +388,9 @@ impl<'a> ServerCommandsFirewall<'a> {
                 firewall_program: String::new(),
                 remove_firewall: true,
             };
+            // A config.json that cannot be read stops the publication below; check it
+            // first, so it also leaves the legacy prompt record as it is.
+            read_config_object(&self.app_dir.join(CONFIG_FILE))?;
             // :89-95: retire the legacy prompt state before anything is published.
             let prompt_path = self.app_dir.join(FIREWALL_PROMPT_FILE);
             if prompt_path.exists() {
