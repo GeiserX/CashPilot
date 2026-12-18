@@ -1,7 +1,7 @@
 name: SRBMiner-Multi (GPU mining)
 slug: srbminer-multi
 category: mining
-status: beta
+status: active
 website: https://github.com/doktor83/SRBMiner-Multi
 description: >-
   Mine Pearl, Zano or Ravencoin with one NVIDIA GPU. CashPilot downloads the

@@ -1,7 +1,7 @@
 name: Kryptex Pool (Ravencoin)
 slug: kryptex-ravencoin
 category: mining
-status: beta
+status: active
 website: https://pool.kryptex.com/en/rvn
 description: >-
   Mine Ravencoin with SRBMiner-Multi on one NVIDIA GPU. Kryptex converts the

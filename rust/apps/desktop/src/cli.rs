@@ -24,6 +24,10 @@ pub enum Command {
         remove_earners: bool,
         delete_data: bool,
         delete_shared_keychain: bool,
+        /// Daemon-wide: every CashPilot Desktop container on the caller's Docker daemon.
+        remove_all_desktop_containers: bool,
+        /// Account-wide: the background helper even when it may serve another data folder.
+        remove_account_helper: bool,
         data_dir: Option<PathBuf>,
     },
     MacVm {
@@ -80,6 +84,8 @@ const NON_WINDOW_FLAGS: &[&str] = &[
     "remove-earners",
     "delete-data",
     "delete-shared-keychain",
+    "remove-all-desktop-containers",
+    "remove-account-helper",
     "disposable",
 ];
 
@@ -148,6 +154,8 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     let mut remove_earners = false;
     let mut delete_data = false;
     let mut delete_shared_keychain = false;
+    let mut remove_all_desktop_containers = false;
+    let mut remove_account_helper = false;
     let mut vm_guard: Option<String> = None;
     let mut once: Option<String> = None;
     let mut unsupported_hit: Option<&'static str> = None;
@@ -217,6 +225,13 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             "delete-shared-keychain" => {
                 delete_shared_keychain = parse_bool_flag(value, "delete-shared-keychain")?;
             }
+            "remove-all-desktop-containers" => {
+                remove_all_desktop_containers =
+                    parse_bool_flag(value, "remove-all-desktop-containers")?;
+            }
+            "remove-account-helper" => {
+                remove_account_helper = parse_bool_flag(value, "remove-account-helper")?;
+            }
             "vm-guard" => {
                 let dir = if let Some(v) = value {
                     v.to_owned()
@@ -277,8 +292,16 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             remove_earners,
             delete_data,
             delete_shared_keychain,
+            remove_all_desktop_containers,
+            remove_account_helper,
             data_dir: launch.data_dir,
         });
+    }
+    if remove_all_desktop_containers {
+        return Err("remove-all-desktop-containers");
+    }
+    if remove_account_helper {
+        return Err("remove-account-helper");
     }
     if remove_earners {
         return Err("remove-earners");
@@ -357,6 +380,8 @@ pub fn route(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Launch
                 | "remove-earners"
                 | "delete-data"
                 | "delete-shared-keychain"
+                | "remove-all-desktop-containers"
+                | "remove-account-helper"
                 | "check" => parse_bool_flag(value, NON_WINDOW_FLAGS[index])?,
                 _ => true,
             };
@@ -480,7 +505,35 @@ mod tests {
                 remove_earners: true,
                 delete_data: true,
                 delete_shared_keychain: false,
+                remove_all_desktop_containers: false,
+                remove_account_helper: false,
                 data_dir: Some(PathBuf::from(win_path)),
+            })
+        );
+        assert_eq!(
+            command([
+                "--uninstall-cleanup",
+                "--remove-earners",
+                "--remove-all-desktop-containers"
+            ]),
+            Ok(Command::UninstallCleanup {
+                remove_earners: true,
+                delete_data: false,
+                delete_shared_keychain: false,
+                remove_all_desktop_containers: true,
+                remove_account_helper: false,
+                data_dir: None,
+            })
+        );
+        assert_eq!(
+            command(["--uninstall-cleanup", "--remove-account-helper"]),
+            Ok(Command::UninstallCleanup {
+                remove_earners: false,
+                delete_data: false,
+                delete_shared_keychain: false,
+                remove_all_desktop_containers: false,
+                remove_account_helper: true,
+                data_dir: None,
             })
         );
         assert_eq!(
@@ -526,6 +579,11 @@ mod tests {
             (vec!["--once", "pass"], "once"),
             (vec!["--remove-earners"], "remove-earners"),
             (vec!["--delete-data"], "delete-data"),
+            (
+                vec!["--remove-all-desktop-containers"],
+                "remove-all-desktop-containers",
+            ),
+            (vec!["--remove-account-helper"], "remove-account-helper"),
             (vec!["-psn_1", "--vm-guard="], "vm-guard"),
         ] {
             assert_eq!(command(&args), Err(mode));

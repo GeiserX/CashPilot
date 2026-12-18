@@ -203,6 +203,13 @@ impl Reference {
     }
 
     pub(crate) fn validate(&self, db: &Connection) -> Result<()> {
+        self.validate_columns(db, true)
+    }
+
+    /// `validate`, where `allow_missing_guarded` decides whether a guarded column the
+    /// upgrade would add may be absent. Before migration it may; on a migrated install
+    /// every column was added, so a missing one means the file is not that install's.
+    fn validate_columns(&self, db: &Connection, allow_missing_guarded: bool) -> Result<()> {
         for pragma in ["application_id", "user_version"] {
             let value: i64 = db.pragma_query_value(None, pragma, |row| row.get(0))?;
             if value != 0 {
@@ -260,7 +267,7 @@ impl Reference {
                     || ADDITIONS
                         .iter()
                         .any(|&(table, col, _)| table == name && col == column);
-                if !guarded && !actual.contains_key(column) {
+                if (!guarded || !allow_missing_guarded) && !actual.contains_key(column) {
                     return Err(Error::Unsupported(format!("missing {name}.{column}")));
                 }
             }
@@ -288,7 +295,9 @@ impl Reference {
                 return Err(Error::Unsupported(format!("missing {}", key.1)));
             }
         }
-        if self.validate(db).is_ok() {
+        // The known shapes of a migrated install: every column present, none missing.
+        // A missing guarded column is accepted only before migration (`validate`).
+        if self.validate_columns(db, false).is_ok() {
             return Ok(());
         }
         for pragma in ["application_id", "user_version"] {
@@ -325,10 +334,9 @@ impl Reference {
                 "CONFLICT",
                 "STRICT",
             ];
-            let upper = appended.to_ascii_uppercase();
-            if upper
-                .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
-                .any(|token| CONSTRAINT_WORDS.contains(&token))
+            if sql_keywords(&appended)
+                .iter()
+                .any(|token| CONSTRAINT_WORDS.contains(&token.as_str()))
             {
                 return Err(Error::Unsupported(name.clone()));
             }
@@ -337,15 +345,102 @@ impl Reference {
     }
 }
 
-/// The column definitions that `ALTER TABLE ... ADD COLUMN` appended to `original` to
-/// give `actual`: `actual` must be `original` up to (not including) its final `)`, then
-/// `,`, the definitions, and `)`. `None` when `actual` differs in any other way, or when
-/// `original` ends in a table option rather than `)`.
-fn appended_columns<'a>(original: &str, actual: &'a str) -> Option<&'a str> {
-    let body = original.trim_end().strip_suffix(')')?.trim_end();
-    let rest = actual.strip_prefix(body)?.trim_start();
-    let inner = rest.strip_prefix(',')?.trim_end().strip_suffix(')')?;
-    (!inner.trim().is_empty()).then_some(inner)
+/// The column definitions that `ALTER TABLE ... ADD COLUMN` added to `original` to
+/// give `actual`. SQLite inserts `, <column-def>` where the column list ends: before
+/// the comma that starts the table constraints (`PRIMARY KEY (...)`, `UNIQUE`, ...),
+/// or before the final `)` when there are none. So `actual` must be `original` up to
+/// that point, then `,` and the definitions, then the rest of `original` unchanged
+/// (constraints and the final `)`). `None` when `actual` differs in any other way.
+fn appended_columns(original: &str, actual: &str) -> Option<String> {
+    let split = column_list_end(original)?;
+    let (head, tail) = original.split_at(split);
+    let head = head.trim_end();
+    let tail = tail.trim_start();
+    let rest = actual.strip_prefix(head)?.trim_start();
+    let inner = rest
+        .strip_prefix(',')?
+        .trim_end()
+        .strip_suffix(tail)?
+        .trim();
+    (!inner.is_empty()).then(|| inner.to_owned())
+}
+
+/// Byte offset in a `CREATE TABLE` statement where its column list ends: the top-level
+/// comma before the first table constraint, else the closing `)` of the definition.
+fn column_list_end(sql: &str) -> Option<usize> {
+    const TABLE_CONSTRAINTS: [&str; 5] = ["CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN"];
+    let bytes = sql.as_bytes();
+    let mut depth = 0usize;
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'\'' | b'"' | b'`' => quote = Some(b),
+            b'[' => quote = Some(b']'),
+            b'(' => depth += 1,
+            b')' => {
+                if depth == 1 {
+                    return Some(i);
+                }
+                depth = depth.checked_sub(1)?;
+            }
+            b',' if depth == 1 => {
+                let next = sql[i + 1..].trim_start();
+                let word: String = next
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                if TABLE_CONSTRAINTS.contains(&word.to_ascii_uppercase().as_str()) {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The upper-cased words of SQL text outside string literals and quoted identifiers,
+/// so `DEFAULT 'CHECK'` or a column named `"unique"` is not taken for a constraint.
+/// An unterminated quote keeps the rest of the text as one quoted region, which hides
+/// nothing: the caller has already required the text to sit inside a valid table.
+fn sql_keywords(sql: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    for ch in sql.chars() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' | '`' => quote = Some(ch),
+            '[' => quote = Some(']'),
+            c if c.is_alphanumeric() || c == '_' || c == '$' => {
+                word.push(c.to_ascii_uppercase());
+                continue;
+            }
+            _ => {}
+        }
+        if !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
 }
 
 #[cfg(test)]

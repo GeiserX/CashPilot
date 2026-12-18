@@ -4,10 +4,6 @@ Some catalog services need a GPU, such as a GPU miner. CashPilotClub gives that 
 to that one container, and to no other. This page says what it passes in, what it
 never does, and what your host needs first.
 
-!!! warning "Beta"
-
-    The GPU grant stays in beta until it runs on a real NVIDIA host.
-
 ## Who gets a GPU
 
 A GPU goes only to a **catalog service whose entry declares `docker.gpu`**.
