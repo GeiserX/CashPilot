@@ -2669,7 +2669,7 @@ fn resolve_symlink_hop_targets(link_path: &Path) -> Result<Vec<PathBuf>, String>
                 .unwrap_or_else(|| Path::new("."))
                 .join(target)
         };
-        current = normalize_with_existing_ancestor(&next);
+        current = normalize_with_existing_ancestor(&next)?;
         hops.push(current.clone());
         match fs::symlink_metadata(&current) {
             Ok(meta) if is_symlink_or_reparse(&meta) => continue,
@@ -2681,7 +2681,7 @@ fn resolve_symlink_hop_targets(link_path: &Path) -> Result<Vec<PathBuf>, String>
     Err("too many symlink levels".to_owned())
 }
 
-fn normalize_with_existing_ancestor(path: &Path) -> PathBuf {
+fn normalize_with_existing_ancestor(path: &Path) -> Result<PathBuf, String> {
     use std::path::Component;
 
     let mut normalized = PathBuf::new();
@@ -2693,8 +2693,13 @@ fn normalize_with_existing_ancestor(path: &Path) -> PathBuf {
             Component::ParentDir => {
                 // Resolve existing symlinks in the prefix before popping so `a/..` where
                 // `a -> x/y` resolves to `x` just as the OS does, rather than collapsing lexically.
+                // Fail closed if the prefix itself is a dangling symlink (e.g. `a -> x/y` with
+                // `x/` missing, which restore could later create).
                 if let Ok(canon) = fs::canonicalize(&normalized) {
                     normalized = canon;
+                } else if fs::symlink_metadata(&normalized).is_ok_and(|m| is_symlink_or_reparse(&m))
+                {
+                    return Err("dangling symlink in path".to_owned());
                 }
                 if !normalized.pop() {
                     normalized.push(comp.as_os_str());
@@ -2711,14 +2716,18 @@ fn normalize_with_existing_ancestor(path: &Path) -> PathBuf {
             for part in tail.into_iter().rev() {
                 result.push(part);
             }
-            return result;
+            return Ok(result);
+        }
+        if !tail.is_empty() && fs::symlink_metadata(&probe).is_ok_and(|m| is_symlink_or_reparse(&m))
+        {
+            return Err("dangling symlink in path".to_owned());
         }
         let Some(name) = probe.file_name().map(std::ffi::OsStr::to_os_string) else {
-            return normalized;
+            return Ok(normalized);
         };
         tail.push(name);
         if !probe.pop() {
-            return normalized;
+            return Ok(normalized);
         }
     }
 }
@@ -6347,6 +6356,86 @@ mod tests {
         assert!(
             matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("could not be resolved")),
             "expected CorruptBackup naming .fernet_key and unresolvable reason, got {err:?}"
+        );
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 11c (P1): a dangling directory symlink in the link's path prefix (`data/a -> x/y`
+    /// with `x/` missing, `data/.fernet_key -> a/key.txt`) must be refused fail-closed when the
+    /// snapshot restores `x/y/key.txt`.
+    #[cfg(unix)]
+    #[test]
+    fn r11c_p1_dangling_dir_symlink_in_prefix_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[("x/y/key.txt", b"key-b"), ("note.txt", b"v3-note")],
+        );
+        fs::remove_dir_all(root.join("x")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        std::os::unix::fs::symlink("x/y", root.join("a")).unwrap();
+        std::os::unix::fs::symlink("a/key.txt", root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("P1: dangling directory symlink in .fernet_key prefix must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("could not be resolved")),
+            "expected CorruptBackup naming .fernet_key and unresolvable reason, got {err:?}"
+        );
+        assert!(
+            !root.join("x").exists(),
+            "refused restore must not create x/"
+        );
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 11c (P2): a dangling directory symlink before `..` (`data/a -> x/y` with `x/`
+    /// missing, `data/.fernet_key -> a/../key.txt`) must be refused fail-closed when the snapshot
+    /// restores `x/y/f` and `x/key.txt`.
+    #[cfg(unix)]
+    #[test]
+    fn r11c_p2_dangling_dir_symlink_before_dotdot_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[
+                ("x/y/f", b"f-v3"),
+                ("x/key.txt", b"key-b"),
+                ("note.txt", b"v3-note"),
+            ],
+        );
+        fs::remove_dir_all(root.join("x")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        std::os::unix::fs::symlink("x/y", root.join("a")).unwrap();
+        std::os::unix::fs::symlink("a/../key.txt", root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("P2: dangling directory symlink before .. in .fernet_key must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("could not be resolved")),
+            "expected CorruptBackup naming .fernet_key and unresolvable reason, got {err:?}"
+        );
+        assert!(
+            !root.join("x").exists(),
+            "refused restore must not create x/"
         );
         assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
         assert_no_restore_marker_or_staging(&root);
