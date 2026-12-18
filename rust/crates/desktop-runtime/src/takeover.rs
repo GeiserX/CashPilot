@@ -1928,6 +1928,27 @@ pub fn registration_binding_for(
     })
 }
 
+/// The binding of the helper the supervisor really runs: `on_disk` from
+/// [`registration_binding_for`], corrected by `active`, what the supervisor has loaded
+/// (`None` when nothing is loaded or the system has no separate loaded state). launchd
+/// keeps a job after its plist is removed or replaced, and systemd can load the unit
+/// from another search folder, so a stop is allowed only when the loaded helper is not
+/// proven to serve another folder and its folder is known.
+pub fn effective_registration_binding(
+    on_disk: RegistrationBinding,
+    active: Option<Result<RegistrationBinding, String>>,
+) -> RegistrationBinding {
+    match (on_disk, active) {
+        (b @ (RegistrationBinding::AnotherFolder(_) | RegistrationBinding::Unknown(_)), _) => b,
+        (b, None | Some(Ok(RegistrationBinding::NotRegistered))) => b,
+        (_, Some(Ok(RegistrationBinding::ThisFolder))) => RegistrationBinding::ThisFolder,
+        (_, Some(Ok(b @ (RegistrationBinding::AnotherFolder(_) | RegistrationBinding::Unknown(_))))) => b,
+        (_, Some(Err(e))) => RegistrationBinding::Unknown(format!(
+            "cannot read the helper the service manager has loaded ({e})"
+        )),
+    }
+}
+
 fn refuse(
     ctx: &TakeoverContext<'_>,
     reason: &str,
@@ -4827,6 +4848,61 @@ impl OsHelperRegistrar {
 }
 
 impl OsHelperRegistrar {
+    /// What the service manager has loaded for the helper, as a binding to `app_dir`
+    /// (see [`effective_registration_binding`]). `None` when nothing is loaded, or on
+    /// Windows, where Task Scheduler runs only the registered task.
+    pub fn active_registration_binding(
+        &self,
+        app_dir: &Path,
+    ) -> Option<Result<RegistrationBinding, String>> {
+        #[cfg(target_os = "macos")]
+        {
+            let print = launchctl_print_helper(LAUNCHCTL_TIMEOUT);
+            let stdout = match &print {
+                Ok((_, out, _)) => out.clone(),
+                Err(_) => String::new(),
+            };
+            match crate::helper::classify_loaded_launch_agent(print, "") {
+                Ok(LoadedLaunchAgent::NotLoaded) => None,
+                Ok(_) => Some(Ok(loaded_print_binding(&stdout, app_dir))),
+                Err(e) => Some(Err(e)),
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let _ = app_dir;
+            None
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let _ = app_dir;
+            let home = match std::env::var("HOME") {
+                Ok(home) => home,
+                Err(_) => return Some(Err("HOME not set".to_owned())),
+            };
+            let ours = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(crate::helper::LINUX_UNIT_NAME);
+            #[cfg(target_os = "linux")]
+            let loaded = systemd_manager_override(&ours);
+            #[cfg(not(target_os = "linux"))]
+            let loaded: Result<Option<PathBuf>, String> = {
+                let _ = &ours;
+                Ok(None)
+            };
+            match loaded {
+                Ok(None) => None,
+                Ok(Some(path)) => Some(Ok(RegistrationBinding::Unknown(format!(
+                    "systemd loads the helper from {}, which this check does not read",
+                    path.display()
+                )))),
+                Err(e) => Some(Err(e)),
+            }
+        }
+    }
+
     /// Accept the `launchctl print` output of the loaded helper job only when the job is
     /// proven to serve another data folder.
     #[cfg(target_os = "macos")]
@@ -4845,6 +4921,27 @@ impl OsHelperRegistrar {
                 "cannot tell which data folder the loaded helper job serves ({e}); it was left loaded"
             )),
         }
+    }
+}
+
+/// The data folder a loaded launchd job serves, from its `launchctl print` output.
+#[cfg(target_os = "macos")]
+fn loaded_print_binding(print: &str, app_dir: &Path) -> RegistrationBinding {
+    let dir = parse_launchctl_print_job(print).and_then(|binding| {
+        let domain = launchd_domain_folder_env(LAUNCHCTL_TIMEOUT)?;
+        loaded_job_folder(&binding, domain, account_home_dir())
+    });
+    match dir {
+        Ok(dir) => match compare_folders(&dir, app_dir, TargetOs::MacOs) {
+            FolderComparison::Same => RegistrationBinding::ThisFolder,
+            FolderComparison::Different => {
+                RegistrationBinding::AnotherFolder(dir.display().to_string())
+            }
+            FolderComparison::Indeterminate(e) => RegistrationBinding::Unknown(e),
+        },
+        Err(e) => RegistrationBinding::Unknown(format!(
+            "cannot tell which data folder the loaded helper job serves ({e})"
+        )),
     }
 }
 

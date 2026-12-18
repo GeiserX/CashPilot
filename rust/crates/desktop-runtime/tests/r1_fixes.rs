@@ -9591,3 +9591,32 @@ fn desktop_manifest(
         role: Some(cashpilot_desktop_runtime::upgrade::BackupRole::Desktop),
     }
 }
+
+/// Review 6413216066, helper.rs: a folder cleanup may stop the helper only when the one
+/// the service manager has loaded is not proven to serve another folder and its folder
+/// is known. A removed or replaced plist (launchd keeps the job) or a unit loaded from
+/// another search folder (systemd) does not let a cleanup stop another folder's helper.
+#[test]
+fn r19_cleanup_checks_the_loaded_helper_before_stopping_it() {
+    use cashpilot_desktop_runtime::helper::RegistrationBinding as B;
+    use cashpilot_desktop_runtime::takeover::effective_registration_binding as eff;
+    let other = || B::AnotherFolder("/Users/me/other".to_owned());
+    let unknown = || B::Unknown("loaded elsewhere".to_owned());
+    // No plist, but launchd still runs another folder's job: keep it.
+    assert_eq!(eff(B::NotRegistered, Some(Ok(other()))), other());
+    // This folder's plist, but the loaded job is another folder's: keep it.
+    assert_eq!(eff(B::ThisFolder, Some(Ok(other()))), other());
+    // The loaded helper's folder cannot be proven, or cannot be read: refuse.
+    assert!(matches!(eff(B::NotRegistered, Some(Ok(unknown()))), B::Unknown(_)));
+    assert!(matches!(
+        eff(B::ThisFolder, Some(Err("launchctl timed out".to_owned()))),
+        B::Unknown(_)
+    ));
+    // Controls: nothing loaded, or the loaded job serves this folder, keep the on-disk answer.
+    assert_eq!(eff(B::NotRegistered, None), B::NotRegistered);
+    assert_eq!(eff(B::ThisFolder, None), B::ThisFolder);
+    assert_eq!(eff(B::NotRegistered, Some(Ok(B::ThisFolder))), B::ThisFolder);
+    assert_eq!(eff(B::ThisFolder, Some(Ok(B::NotRegistered))), B::ThisFolder);
+    // An on-disk registration of another folder stays kept whatever is loaded.
+    assert_eq!(eff(other(), Some(Ok(B::ThisFolder))), other());
+}

@@ -65,7 +65,8 @@ pub trait HelperManager {
     }
 
     /// Which data folder the registered helper serves, compared with `app_dir`. The OS
-    /// manager always reads the registration or fails. `Ok(None)` is for test doubles
+    /// manager always reads the registration or fails, and corrects it by what the
+    /// service manager has loaded ([`crate::takeover::effective_registration_binding`]). `Ok(None)` is for test doubles
     /// that do not model a registration.
     fn registration_binding(&self, _app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
         Ok(None)
@@ -1627,12 +1628,15 @@ impl HelperManager for OsHelperManager {
 
     fn registration_binding(&self, app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
         let registrar = crate::takeover::OsHelperRegistrar::new(&self.app_dir);
-        crate::takeover::registration_binding_for(
+        let on_disk = crate::takeover::registration_binding_for(
             &registrar,
             crate::paths::TargetOs::current(),
             app_dir,
-        )
-        .map(Some)
+        )?;
+        Ok(Some(crate::takeover::effective_registration_binding(
+            on_disk,
+            registrar.active_registration_binding(app_dir),
+        )))
     }
 
     fn status(&self) -> Result<HelperStatus, String> {
