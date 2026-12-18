@@ -1641,7 +1641,10 @@ mod tests {
 
     /// CodeRabbit #1434 uninstall.rs:1472: a cleanup whose locked folder was moved away
     /// (another cleanup renamed it to a tombstone) and replaced by a new installation
-    /// erases nothing at the path: the lock it holds is not the new folder's.
+    /// erases nothing at the path: the lock it holds is not the new folder's. Unix only:
+    /// Windows refuses to rename a folder while the lock handle inside it is open, so
+    /// the move cannot be staged there.
+    #[cfg(unix)]
     #[test]
     fn r15_stale_installation_lock_erases_nothing() {
         let tmp = tempfile::tempdir().unwrap();
