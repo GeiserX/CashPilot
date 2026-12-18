@@ -98,6 +98,12 @@ pub struct CollectorKeys {
 }
 
 impl CollectorKeys {
+    /// Neither key is set: `collectorKeys` is left out of `config.json`. An explicitly
+    /// empty key is kept, so a save does not turn it back into "not configured".
+    pub fn is_unset(&self) -> bool {
+        self.earnfm_supabase_anon_key.is_none() && self.repocket_firebase_key.is_none()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.earnfm_supabase_anon_key
             .as_deref()
@@ -210,7 +216,7 @@ pub struct DesktopConfig {
     pub pids_limit: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tunnel_image: Option<String>,
-    #[serde(default, skip_serializing_if = "CollectorKeys::is_empty")]
+    #[serde(default, skip_serializing_if = "CollectorKeys::is_unset")]
     pub collector_keys: CollectorKeys,
 
     // Read-only detection fields (never serialized back out):
@@ -769,6 +775,40 @@ mod r18_config_sync {
                 .is_err_and(|e| e.contains("failed to sync the config.json folder")),
             "{declined:?}"
         );
+    }
+
+    /// Review 6413216066, config.rs:104: an explicitly empty collector key survives a
+    /// save of an unrelated setting, so the next launch does not carry the environment
+    /// value over it.
+    #[test]
+    fn r19_an_empty_collector_key_survives_a_save() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().join("app");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(
+            app.join(CONFIG_FILE),
+            r#"{"collectorKeys":{"earnfmSupabaseAnonKey":""}}"#,
+        )
+        .unwrap();
+        let (cfg, _) = load_config(&app).unwrap();
+        save_config(&app, &cfg).unwrap();
+        let (again, _) = load_config(&app).unwrap();
+        assert_eq!(
+            again.collector_keys.earnfm_supabase_anon_key.as_deref(),
+            Some("")
+        );
+        let env = BTreeMap::from([(ENV_EARNFM_KEY.to_owned(), "from-env".to_owned())]);
+        let mut carried = again;
+        let _ = carry_over_env_into_config(&mut carried, &env);
+        assert_eq!(
+            carried.collector_keys.earnfm_supabase_anon_key.as_deref(),
+            Some(""),
+            "the explicit empty key is not replaced by the environment"
+        );
+        // Control: an unconfigured object is still left out.
+        save_config(&app, &DesktopConfig::default()).unwrap();
+        let raw = fs::read_to_string(app.join(CONFIG_FILE)).unwrap();
+        assert!(!raw.contains("collectorKeys"), "{raw}");
     }
 
     /// A lock that gives up reads and writes nothing.
