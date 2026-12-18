@@ -497,11 +497,9 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     // 1. Check backup state (M1: fail closed on corrupt manifest; never overwrite).
     //    Align `--check` with daemon takeover: refuse `backup_missing` on legacy installs
     //    that lack a complete pre-3.0.0 backup (until c2 wires backup creation).
-    let has_legacy = ctx.app_dir.join("data").join(DATABASE_NAME).exists()
-        || ctx.app_dir.join(crate::helper::HELPER_RECORD_FILE).exists()
-        || ctx.app_dir.join("config.json").exists()
-        || ctx.app_dir.join("desktop.db").exists()
-        || ctx.app_dir.join("data").join("desktop.db").exists();
+    //    The legacy test is takeover's own, so a folder holding only a 2.x
+    //    `native/state.json` needs the backup here too.
+    let has_legacy = crate::takeover::has_legacy_install(ctx.app_dir);
     let has_valid_client_id = ClientIdentity::validate_existing(ctx.app_dir)
         .ok()
         .flatten()
@@ -1117,13 +1115,37 @@ fn copy_regular_nonblocking(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether `journal_path` is a non-empty (hot) rollback journal. A missing file or a
-/// 0-byte truncated journal left by `journal_mode=TRUNCATE` is not a hot journal.
+/// Whether `journal_path` is a rollback journal a reader must replay (hot), by
+/// SQLite's own test: the file is non-empty and its first byte is not zero. A missing
+/// file, the 0-byte journal `journal_mode=TRUNCATE` leaves, and the journal with a
+/// zeroed header that `journal_mode=PERSIST` leaves after a commit are not hot. The
+/// file is opened without waiting for a writer, and anything but a regular file is an
+/// error rather than a guess.
 fn is_hot_journal(journal_path: &Path) -> Result<bool, String> {
-    match fs::metadata(journal_path) {
-        Ok(meta) => Ok(meta.len() > 0),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(format!("cannot stat {}: {e}", journal_path.display())),
+    use std::io::Read;
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut file = match opts.open(journal_path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("cannot open {}: {e}", journal_path.display())),
+    };
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot stat {}: {e}", journal_path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} is not a regular file", journal_path.display()));
+    }
+    let mut first = [0u8; 1];
+    match file.read(&mut first) {
+        Ok(0) => Ok(false),
+        Ok(_) => Ok(first[0] != 0),
+        Err(e) => Err(format!("cannot read {}: {e}", journal_path.display())),
     }
 }
 
@@ -1809,5 +1831,49 @@ mod tests {
             let err = res.expect_err("a FIFO is not a database file");
             assert!(err.contains("not a regular file"), "{err}");
         }
+    }
+
+    /// CodeRabbit #1434 upgrade.rs:1187: after a `journal_mode=PERSIST` commit SQLite
+    /// leaves a non-empty journal with a zeroed header. That journal is not a write in
+    /// progress, so the snapshot succeeds and shows the committed row. A journal whose
+    /// header is set still counts as hot.
+    #[test]
+    fn r16_a_persist_journal_with_a_zeroed_header_is_not_a_write() {
+        let dir = TempDir::new().unwrap();
+        let data = dir.path().join("data");
+        fs::create_dir_all(&data).unwrap();
+        let db_path = data.join(DATABASE_NAME);
+        let journal = data.join(format!("{DATABASE_NAME}-journal"));
+        {
+            let w = Connection::open(&db_path).unwrap();
+            w.pragma_update(None, "journal_mode", "PERSIST").unwrap();
+            w.execute_batch("CREATE TABLE credentials (slug TEXT, key TEXT, value TEXT);")
+                .unwrap();
+            w.execute("INSERT INTO credentials VALUES ('svc', 'k', 'v')", [])
+                .unwrap();
+        }
+        let len = fs::metadata(&journal).unwrap().len();
+        assert!(len > 0, "PERSIST left no journal");
+        assert_eq!(
+            fs::read(&journal).unwrap()[0],
+            0,
+            "the header is not zeroed"
+        );
+        assert!(!is_hot_journal(&journal).unwrap());
+        let guard = open_db_readonly_without_sidecars(&db_path).unwrap();
+        assert_eq!(staged_count(&guard), 1);
+        drop(guard);
+        assert_eq!(
+            fs::metadata(&journal).unwrap().len(),
+            len,
+            "the live journal changed"
+        );
+
+        let mut bytes = fs::read(&journal).unwrap();
+        bytes[0] = 0xd9;
+        fs::write(&journal, &bytes).unwrap();
+        assert!(is_hot_journal(&journal).unwrap());
+        let err = open_db_readonly_without_sidecars(&db_path).err().unwrap();
+        assert!(err.contains("hot journal"), "{err}");
     }
 }
