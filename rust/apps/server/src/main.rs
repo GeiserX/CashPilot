@@ -140,13 +140,13 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
             for kept in &report.kept_live {
                 match policy {
                     Some(KeyPolicy::ExternalFile) => println!(
-                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY_FILE points outside the data directory, so the key stays there; the backup still holds its copy"
+                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY_FILE points outside the data directory, so the key stays there"
                     ),
                     Some(KeyPolicy::EnvironmentOnly) => println!(
-                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY supplies the key and the data directory has no copy, so restore does not add one; the backup still holds its copy"
+                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY supplies the key and the data directory has no copy, so restore does not add one"
                     ),
                     Some(KeyPolicy::Recorded(_)) => println!(
-                        "Skipped {kept}: backups/{KEY_POLICY_FILENAME} records that this server keeps its encryption key outside the data directory, so restore does not add a copy; the backup still holds its copy"
+                        "Skipped {kept}: backups/{KEY_POLICY_FILENAME} records that this server keeps its encryption key outside the data directory, so restore does not add a copy"
                     ),
                     None => println!("Kept the live {kept}"),
                 }

@@ -778,3 +778,200 @@ fn r9_server_cli_refuses_worker_snapshot() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Round 11 (Minor, main.rs:143-149): skip messages must not claim "the backup still holds its
+/// copy" when a snapshot's `.fernet_key` is skipped by name without verifying it holds a valid
+/// key (e.g. a whitespace-only or empty `.fernet_key`).
+#[test]
+fn r11_skip_messages_do_not_claim_backup_holds_key_copy() {
+    let root = std::env::temp_dir().join(format!(
+        "cashpilot-server-r11-skip-msg-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let setup = |name: &str| {
+        let data_dir = root.join(name);
+        let backup_dir = data_dir.join("backups").join("pre-4.0.0");
+        std::fs::create_dir_all(&backup_dir).unwrap();
+        std::fs::write(backup_dir.join("note.txt"), b"hello-v3").unwrap();
+        std::fs::write(backup_dir.join(".fernet_key"), b"").unwrap();
+        let note_sha = "0005f12a6ca8277ba63364ad9a8a21e43bedea6f209373e27b662fcb7a93b11a";
+        let empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        let manifest = format!(
+            r#"{{"version":1,"name":"pre-4.0.0","files":{{"note.txt":"{note_sha}",".fernet_key":"{empty_sha}"}},"sqlite_files":[],"source_db_present":false,"role":"server"}}"#
+        );
+        std::fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
+        data_dir
+    };
+
+    let valid_key = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+
+    // 1. KeyPolicy::ExternalFile
+    let external = root.join("secrets");
+    std::fs::create_dir_all(&external).unwrap();
+    let key_file = external.join("key.txt");
+    std::fs::write(&key_file, &valid_key).unwrap();
+    let data_ext = setup("ext");
+    let out_ext = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_ext)
+        .env("CASHPILOT_ENCRYPTION_KEY_FILE", &key_file)
+        .output()
+        .unwrap();
+    let stdout_ext = String::from_utf8_lossy(&out_ext.stdout);
+    assert!(out_ext.status.success(), "{stdout_ext}");
+    assert!(stdout_ext.contains("Skipped .fernet_key"), "{stdout_ext}");
+    assert!(
+        !stdout_ext.contains("the backup still holds its copy"),
+        "ExternalFile skip message must not claim the backup holds a key copy: {stdout_ext}"
+    );
+
+    // 2. KeyPolicy::EnvironmentOnly
+    let data_env = setup("env");
+    let out_env = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_env)
+        .env("CASHPILOT_ENCRYPTION_KEY", &valid_key)
+        .output()
+        .unwrap();
+    let stdout_env = String::from_utf8_lossy(&out_env.stdout);
+    assert!(out_env.status.success(), "{stdout_env}");
+    assert!(stdout_env.contains("Skipped .fernet_key"), "{stdout_env}");
+    assert!(
+        !stdout_env.contains("the backup still holds its copy"),
+        "EnvironmentOnly skip message must not claim the backup holds a key copy: {stdout_env}"
+    );
+
+    // 3. KeyPolicy::Recorded
+    let data_rec = setup("rec");
+    std::fs::write(
+        data_rec
+            .join("backups")
+            .join(cashpilot_store_server::KEY_POLICY_FILENAME),
+        b"environment-only\n",
+    )
+    .unwrap();
+    let out_rec = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_rec)
+        .output()
+        .unwrap();
+    let stdout_rec = String::from_utf8_lossy(&out_rec.stdout);
+    assert!(out_rec.status.success(), "{stdout_rec}");
+    assert!(stdout_rec.contains("Skipped .fernet_key"), "{stdout_rec}");
+    assert!(
+        !stdout_rec.contains("the backup still holds its copy"),
+        "Recorded skip message must not claim the backup holds a key copy: {stdout_rec}"
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Round 11 (Minor, fernet.rs:792 / pre-staging symlink guard): when `data/.fernet_key` is a
+/// dangling symlink to a missing `key.txt` inside `data/` and `CASHPILOT_ENCRYPTION_KEY` holds
+/// key A while the snapshot contains `key.txt` (key B), `restore-backup` must refuse BEFORE
+/// staging so `data/` stays untouched and key B is never installed.
+#[cfg(unix)]
+#[test]
+fn r11_env_only_restore_refuses_dangling_fernet_key_symlink_targeting_restored_file() {
+    let root = std::env::temp_dir().join(format!(
+        "cashpilot-server-r11-dangling-link-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let data_dir = root.join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+
+    let key_a = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+    let key_b = cashpilot_store_server::FernetKey::generate()
+        .unwrap()
+        .as_base64()
+        .to_owned();
+    assert_ne!(key_a, key_b);
+
+    // Snapshot holds key.txt (key B) and note.txt (v3-note).
+    std::fs::write(data_dir.join("key.txt"), &key_b).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v3-note").unwrap();
+    let lock = cashpilot_store_server::MigrateLock::try_acquire(&data_dir).unwrap();
+    cashpilot_store_server::create_pre_upgrade_backup(
+        &cashpilot_store_server::BackupSpec::server(&data_dir, "pre-4.0.0"),
+        &lock,
+    )
+    .unwrap();
+    drop(lock);
+
+    // Live state: key.txt removed, note.txt advanced to v4-note, .fernet_key is a dangling
+    // symlink to key.txt.
+    std::fs::remove_file(data_dir.join("key.txt")).unwrap();
+    std::fs::write(data_dir.join("note.txt"), b"v4-note").unwrap();
+    std::os::unix::fs::symlink("key.txt", data_dir.join(".fernet_key")).unwrap();
+
+    let out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_ENCRYPTION_KEY", &key_a)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "restore must fail when dangling .fernet_key symlink targets a restored file"
+    );
+    assert!(
+        stderr.contains(".fernet_key") && stderr.contains("key.txt"),
+        "stderr must name .fernet_key and key.txt with actionable guidance: {stderr}"
+    );
+    assert!(
+        !data_dir.join("key.txt").exists(),
+        "refused restore must not create key.txt (key B)"
+    );
+    assert!(
+        std::fs::symlink_metadata(data_dir.join(".fernet_key"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+            && !data_dir.join(".fernet_key").exists(),
+        ".fernet_key must remain a dangling symlink"
+    );
+    assert_eq!(
+        std::fs::read(data_dir.join("note.txt")).unwrap(),
+        b"v4-note",
+        "refused restore must leave live data/ untouched"
+    );
+
+    // Control: a dangling .fernet_key symlink pointing outside data_dir is not materialized by
+    // the restore, so EnvironmentOnly restore succeeds.
+    std::fs::remove_file(data_dir.join(".fernet_key")).unwrap();
+    std::os::unix::fs::symlink(
+        root.join("outside-missing.key"),
+        data_dir.join(".fernet_key"),
+    )
+    .unwrap();
+    let ok_out = Command::new(BIN)
+        .args(["restore-backup", "pre-4.0.0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_ENCRYPTION_KEY", &key_a)
+        .output()
+        .unwrap();
+    assert!(
+        ok_out.status.success(),
+        "dangling symlink outside data_dir must not block restore: {}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    assert_eq!(
+        std::fs::read(data_dir.join("note.txt")).unwrap(),
+        b"v3-note"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

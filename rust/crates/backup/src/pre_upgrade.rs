@@ -2326,18 +2326,24 @@ fn restore_backup_inner(
         .cloned()
         .collect();
 
+    let sqlite_set: BTreeSet<&str> = manifest.sqlite_files.iter().map(String::as_str).collect();
+    let is_sqlite_entry =
+        |rel_key: &str| sqlite_set.contains(rel_key) || is_known_sqlite_name(rel_key);
+
     // A server restore promises to restore every verified SQLite database entry in the manifest;
     // refuse fail-closed if any keep-live rule would skip one.
     if manifest.role == Some(BackupRole::Server)
-        && let Some(skipped_db) = manifest
-            .sqlite_files
-            .iter()
-            .find(|db| kept_live.contains(db))
+        && let Some(skipped_db) = kept_live.iter().find(|k| is_sqlite_entry(k))
     {
         return Err(PreUpgradeError::CorruptBackup(format!(
             "server restore cannot skip database entry '{skipped_db}'"
         )));
     }
+
+    // Refuse before creating directories or staging if any kept-live path is a symlink whose
+    // target chain would be created or replaced by this restore (e.g. a dangling `.fernet_key`
+    // symlink pointing to a snapshot file `key.txt`).
+    ensure_kept_live_symlinks_not_targeted_by_restore(root, keep_live, &manifest, &kept_live)?;
 
     // A10: If an earlier restore left `.restore-in-progress`, refuse any different backup
     // label, manifest generation, or set of kept files, so we never clear an interrupted
@@ -2363,8 +2369,6 @@ fn restore_backup_inner(
         Err(e) => return Err(PreUpgradeError::Io(e)),
     }
 
-    let sqlite_set: BTreeSet<&str> = manifest.sqlite_files.iter().map(String::as_str).collect();
-
     // A4 + F6: Validate EVERY destination path (and intermediate directories) BEFORE staging,
     // record any newly created ancestor dirs for fsync, and clean up any leftover `.restore.tmp`
     // for our target paths only.
@@ -2389,7 +2393,7 @@ fn restore_backup_inner(
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(PreUpgradeError::Io(e)),
         }
-        let is_sqlite = sqlite_set.contains(rel_key.as_str()) || is_known_sqlite_name(rel_key);
+        let is_sqlite = is_sqlite_entry(rel_key);
         targets.push((rel_key.clone(), src, dest, parent_id, is_sqlite));
     }
     // A staging path must never be a destination of the same restore: removing the stale
@@ -2591,6 +2595,127 @@ fn restore_backup_inner(
         manifest,
         kept_live,
     })
+}
+
+/// Refuse before staging if any `keep_live` path is a live symlink whose target chain touches a
+/// destination path that this restore would create or replace (or cannot be resolved).
+///
+/// For example, if `data/.fernet_key` is a dangling symlink to `key.txt` while key separation keeps
+/// `.fernet_key` live and the snapshot restores `key.txt`, renaming `key.txt` into place would
+/// materialize `data/.fernet_key` and change the active key source. Fail closed so `data/` stays
+/// untouched.
+fn ensure_kept_live_symlinks_not_targeted_by_restore(
+    canonical_root: &Path,
+    keep_live: &[&str],
+    manifest: &BackupManifest,
+    kept_live: &[String],
+) -> Result<(), PreUpgradeError> {
+    let restored_keys: Vec<&str> = manifest
+        .files
+        .keys()
+        .filter(|k| !kept_live.contains(k))
+        .map(String::as_str)
+        .collect();
+    if restored_keys.is_empty() {
+        return Ok(());
+    }
+    for &keep_name in keep_live {
+        let link_path = canonical_root.join(keep_name);
+        let meta = match fs::symlink_metadata(&link_path) {
+            Ok(m) => m,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(PreUpgradeError::Io(e)),
+        };
+        if !is_symlink_or_reparse(&meta) {
+            continue;
+        }
+        let hop_targets = resolve_symlink_hop_targets(&link_path).map_err(|reason| {
+            PreUpgradeError::CorruptBackup(format!(
+                "kept live path '{keep_name}' is a symlink whose target could not be resolved ({reason}); remove or fix '{keep_name}' before running restore-backup"
+            ))
+        })?;
+        for target in &hop_targets {
+            for &rel_key in &restored_keys {
+                let dest = canonical_root.join(rel_key);
+                let matches = target == &dest
+                    || (cfg!(any(target_os = "macos", windows))
+                        && target
+                            .strip_prefix(canonical_root)
+                            .ok()
+                            .and_then(|p| p.to_str())
+                            .is_some_and(|p| p.replace('\\', "/").eq_ignore_ascii_case(rel_key)));
+                if matches {
+                    return Err(PreUpgradeError::CorruptBackup(format!(
+                        "kept live path '{keep_name}' is a symlink targeting restore destination '{rel_key}'; remove or retarget '{keep_name}' before running restore-backup"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn resolve_symlink_hop_targets(link_path: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut hops = Vec::new();
+    let mut current = link_path.to_path_buf();
+    for _ in 0..40 {
+        let target = fs::read_link(&current).map_err(|e| e.kind().to_string())?;
+        let next = if target.is_absolute() {
+            target
+        } else {
+            current
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .join(target)
+        };
+        current = normalize_with_existing_ancestor(&next);
+        hops.push(current.clone());
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if is_symlink_or_reparse(&meta) => continue,
+            Ok(_) => return Ok(hops),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(hops),
+            Err(e) => return Err(e.kind().to_string()),
+        }
+    }
+    Err("too many symlink levels".to_owned())
+}
+
+fn normalize_with_existing_ancestor(path: &Path) -> PathBuf {
+    use std::path::Component;
+
+    let mut normalized = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(p) => normalized.push(p.as_os_str()),
+            Component::RootDir => normalized.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !normalized.pop() {
+                    normalized.push(comp.as_os_str());
+                }
+            }
+            Component::Normal(c) => normalized.push(c),
+        }
+    }
+    let mut probe = normalized.clone();
+    let mut tail = Vec::new();
+    loop {
+        if let Ok(canon) = fs::canonicalize(&probe) {
+            let mut result = canon;
+            for part in tail.into_iter().rev() {
+                result.push(part);
+            }
+            return result;
+        }
+        let Some(name) = probe.file_name().map(std::ffi::OsStr::to_os_string) else {
+            return normalized;
+        };
+        tail.push(name);
+        if !probe.pop() {
+            return normalized;
+        }
+    }
 }
 
 fn remove_sidecar_strict(path: &Path) -> io::Result<()> {
@@ -5879,5 +6004,79 @@ mod tests {
             "kept live .routed must remain intact"
         );
         assert_eq!(fs::read(root.join("settings.json")).unwrap(), b"old");
+    }
+
+    /// Round 11 (Minor, pre_upgrade.rs:2333-2335): a legacy server manifest can list
+    /// `cashpilot.db` in `sqlite_files` and `.node-accounts.db` only in `files`. The kept-file
+    /// guard must use the same SQLite predicate as restore planning (explicit `sqlite_files` OR
+    /// known SQLite name), refusing when `.node-accounts.db` would be kept live while still
+    /// restoring the legacy manifest cleanly when nothing skips it.
+    #[test]
+    fn r11_server_restore_refuses_skipping_unlisted_known_sqlite_in_legacy_manifest() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+
+        for (name, val) in [("cashpilot.db", "main-v3"), (".node-accounts.db", "acc-v3")] {
+            let conn = Connection::open(root.join(name)).unwrap();
+            conn.execute_batch(&format!(
+                "CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('{val}');"
+            ))
+            .unwrap();
+        }
+        let spec = BackupSpec::server(root, PRE_4_0_BACKUP_NAME);
+        {
+            let lock = MigrateLock::try_acquire(root).unwrap();
+            create_pre_upgrade_backup(&spec, &lock).unwrap();
+        }
+
+        // Rewrite manifest.json into the legacy shape: `sqlite_files` lists only `cashpilot.db`,
+        // while `files` still contains both `cashpilot.db` and `.node-accounts.db`.
+        let manifest_path = root
+            .join("backups")
+            .join(PRE_4_0_BACKUP_NAME)
+            .join(MANIFEST_FILENAME);
+        let mut manifest: BackupManifest =
+            serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+        manifest.sqlite_files = vec!["cashpilot.db".to_owned()];
+        fs::write(
+            &manifest_path,
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+
+        // Advance both live DBs and leave a WAL sidecar on `.node-accounts.db`.
+        for (name, val) in [("cashpilot.db", "main-v4"), (".node-accounts.db", "acc-v4")] {
+            let conn = Connection::open(root.join(name)).unwrap();
+            conn.execute_batch(&format!("UPDATE t SET v = '{val}';"))
+                .unwrap();
+        }
+        fs::write(root.join(".node-accounts.db-wal"), b"stale-wal").unwrap();
+
+        // Keeping `.node-accounts.db` live must be refused fail-closed.
+        let err = restore_server_backup_keeping_live_where(
+            root,
+            PRE_4_0_BACKUP_NAME,
+            &[".node-accounts.db"],
+            |_, _| false,
+        )
+        .expect_err("server restore must refuse skipping unlisted known SQLite DB");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".node-accounts.db")),
+            "expected CorruptBackup naming .node-accounts.db, got {err:?}"
+        );
+
+        // Control: restoring the legacy manifest without skipping `.node-accounts.db` succeeds,
+        // restores both databases, and removes `.node-accounts.db-wal`.
+        restore_server_backup_keeping_live_where(root, PRE_4_0_BACKUP_NAME, &[], |_, _| false)
+            .expect("legacy server manifest must still restore when no DB is skipped");
+        assert!(
+            !root.join(".node-accounts.db-wal").exists(),
+            "legacy known SQLite DB sidecar must be removed during restore"
+        );
+        for (name, expected) in [("cashpilot.db", "main-v3"), (".node-accounts.db", "acc-v3")] {
+            let conn = Connection::open(root.join(name)).unwrap();
+            let val: String = conn.query_row("SELECT v FROM t", [], |r| r.get(0)).unwrap();
+            assert_eq!(val, expected, "{name} must be restored to {expected}");
+        }
     }
 }
