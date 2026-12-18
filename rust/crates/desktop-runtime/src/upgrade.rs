@@ -822,6 +822,12 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
     let had_dead_fields = !cfg.legacy_timezone.is_empty() || cfg.legacy_auto_update;
     if !carry_over_events.is_empty() || had_dead_fields || !cfg_existed {
         save_config(params.app_dir, &cfg)?;
+    } else {
+        // A retry finds the settings an earlier run renamed into place, maybe without
+        // its folder sync: sync now, so the migration never completes on a config.json
+        // that a crash could still take back.
+        crate::client_id::sync_dir(params.app_dir)
+            .map_err(|e| format!("failed to sync the config.json folder: {e}"))?;
     }
     #[cfg(any(test, feature = "fault-injection"))]
     if params.fault == FaultPoint::AfterConfigWrite {
@@ -1644,6 +1650,60 @@ mod tests {
         assert!(
             !app_dir.join("data").join(DATABASE_NAME).exists(),
             "no database"
+        );
+    }
+
+    /// Review 6413216066, config.rs:591: a migration retry that finds config.json already
+    /// carried over still syncs its folder. A folder that cannot be opened for the sync
+    /// makes the sync visible as an error; before the fix the retry skipped it.
+    #[cfg(unix)]
+    #[test]
+    fn r19_a_migration_retry_syncs_the_config_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let run = |locked: bool| {
+            let tmp = TempDir::new().unwrap();
+            let app_dir = tmp.path().join("CashPilot");
+            let data_dir = app_dir.join("data");
+            fs::create_dir_all(&data_dir).unwrap();
+            fs::write(
+                app_dir.join("config.json"),
+                r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+            )
+            .unwrap();
+            drop(Store::open(&data_dir).unwrap());
+            let key = MasterKey::generate().unwrap();
+            let mut map = HashMap::new();
+            map.insert(
+                (KEYRING_SERVICE.to_owned(), ACCOUNT_MASTER_KEY.to_owned()),
+                key.to_base64(),
+            );
+            let kc = UnitKeychain(Mutex::new(map));
+            let env = BTreeMap::new();
+            if locked {
+                fs::set_permissions(&app_dir, fs::Permissions::from_mode(0o300)).unwrap();
+            }
+            let unreadable = locked && fs::File::open(&app_dir).is_err();
+            let res = run_migration_locked(MigrationParams {
+                app_dir: &app_dir,
+                env: &env,
+                keychain: &kc,
+                legacy_hostname: None,
+                fault: FaultPoint::None,
+            });
+            fs::set_permissions(&app_dir, fs::Permissions::from_mode(0o700)).unwrap();
+            (res, unreadable)
+        };
+        let (control, _) = run(false);
+        assert!(control.is_ok(), "{control:?}");
+        let (res, unreadable) = run(true);
+        if !unreadable {
+            // Running as root: the folder still opens, so the failure cannot be made.
+            return;
+        }
+        assert!(
+            res.as_ref()
+                .is_err_and(|e| e.contains("failed to sync the config.json folder")),
+            "{res:?}"
         );
     }
 
