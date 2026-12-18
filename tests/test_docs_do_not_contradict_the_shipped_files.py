@@ -74,7 +74,9 @@ class TestTheContainerTableNamesEveryPublishedPort:
         published = {
             re.findall(r"\$\{[A-Z_]+:-(\d+)\}", mapping)[0] for mapping in compose["services"]["cashpilot-ui"]["ports"]
         }
-        assert published == {"8080", "8443"}, published
+        # 4.0 docker-compose.yml keeps 8443 commented out by default so CASHPILOT_FLEET_PORT=off
+        # in .env is safe; every port it publishes must still be listed in the getting-started table.
+        assert published == {"8080"}, published
         row = next(
             line for line in GETTING_STARTED.read_text(encoding="utf-8").splitlines() if "**cashpilot-ui**" in line
         )
