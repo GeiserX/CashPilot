@@ -3894,11 +3894,12 @@ fn publish_record_atomically(path: &Path, rec: &TakeoverRecord) {
 }
 
 /// CodeRabbit #1446 (r1_fixes.rs:1595-1598), ported to `takeover::run` because r6
-/// removed `run_upgrade`: preflight reads the key as missing (NotFound), then the
-/// locked phase reads it as locked. Whatever the first run does, it must not leave
-/// a config or database behind that makes the retry look like an older install.
+/// removed `run_upgrade`: a 2.x folder whose key reads once, then as locked. The first
+/// run refuses without leaving `.client_id` behind, and the retry after the unlock
+/// completes the migration. The empty-folder case is
+/// `r15_empty_folder_never_reaches_the_key_check`.
 #[test]
-fn r7_fresh_install_retry_after_locked_phase_key_failure_stays_fresh() {
+fn r7_legacy_retry_after_locked_phase_key_failure_completes() {
     struct FlipKeychain {
         inner: FakeKeychain,
         gets: AtomicUsize,
@@ -8482,4 +8483,62 @@ fn r15_windows_task_args_round_trip_or_refuse() {
         let xml = format!("<Task><Arguments>{raw}</Arguments></Task>");
         assert!(parse_windows_task_args(&xml).is_err(), "{raw}");
     }
+}
+
+/// CodeRabbit #1434 takeover_c1b.rs:3894: an empty folder (a fresh install) never
+/// reaches the migration key check: even with the keychain locked, the first run ends
+/// `fresh_install` without reading a key, creates no config or database, and a later
+/// launch stays Done without asking for a legacy backup.
+#[test]
+fn r15_empty_folder_never_reaches_the_key_check() {
+    struct LockedKeychain(AtomicUsize);
+    impl KeychainBackend for LockedKeychain {
+        fn get(&self, _service: &str, _account: &str) -> Result<Secret, KeychainError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(KeychainError::LockedOrDenied("locked".into()))
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("locked".into()))
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+            Err(KeychainError::LockedOrDenied("locked".into()))
+        }
+        fn is_always_present(&self) -> bool {
+            true
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    let reg = FakeRegistrar::empty();
+    let clock = FakeClock::instant();
+    let kc = LockedKeychain(AtomicUsize::new(0));
+    let run = |pid: u32| {
+        takeover::run(&TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &app,
+            None,
+            &env,
+            pid,
+            Some(1),
+            R15_OWN_EXE,
+            1000 + i64::from(pid),
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        ))
+        .unwrap()
+    };
+    let first = run(4300);
+    assert_eq!(first.state, TakeoverState::Done, "{first:?}");
+    assert_eq!(first.reason, "fresh_install", "{first:?}");
+    assert_eq!(kc.0.load(Ordering::SeqCst), 0, "no key is read");
+    assert!(!app.join("config.json").exists());
+    assert!(!app.join("data").join(DATABASE_NAME).exists());
+    let retry = run(4301);
+    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
+    assert_eq!(retry.reason, "fresh_install", "{retry:?}");
 }
