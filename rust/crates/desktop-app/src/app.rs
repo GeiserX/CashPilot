@@ -31,9 +31,11 @@ use crate::traits::{
 use crate::window_fit::{DomReadyPlan, fit_window};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+#[cfg(test)]
+use cashpilot_desktop_runtime::config::read_pairing;
 use cashpilot_desktop_runtime::config::{
     CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
-    carry_over_env_into_config, detect_desktop_1x, load_config, read_pairing, save_config,
+    carry_over_env_into_config, detect_desktop_1x, load_config, save_config,
 };
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
 use cashpilot_desktop_runtime::keychain::{
@@ -955,7 +957,7 @@ impl DesktopApp {
                         Arc::clone(&core.master_key),
                     )
                 };
-                let upstream_key = read_pairing(&app_dir, &kc_adapter)
+                let upstream_key = read_pairing_owned_with_backend(&app_dir, &kc_adapter)
                     .ok()
                     .flatten()
                     .filter(|(p, _)| {
@@ -2149,7 +2151,7 @@ fn plan_settings_pairing(
             superseded = true;
             key_err = Some("pairing superseded by config.json".to_owned());
         } else {
-            match read_pairing(app_dir, backend) {
+            match read_pairing_owned_with_backend(app_dir, backend) {
                 Ok(Some((_, Some(cred)))) => {
                     stored_cred = Some(cred);
                 }
@@ -2157,6 +2159,7 @@ fn plan_settings_pairing(
                     // The runtime reader turns an unavailable optional keychain into "no
                     // credential". Only a readable store confirms the worker is absent, so
                     // keep an unreadable one as a read error for the worker carry-over.
+                    let owner = pairing_owner_id(app_dir);
                     let account = if stored.alternate {
                         ACCOUNT_PAIRING_ALT
                     } else {
@@ -2165,13 +2168,22 @@ fn plan_settings_pairing(
                     match backend.get(KEYRING_SERVICE, account) {
                         Ok(secret) if secret.expose().trim().is_empty() => {}
                         Ok(secret) => {
-                            // If the store recovered between `read_pairing` and this check,
-                            // recover the matching credential rather than discarding it and
-                            // publishing an empty worker. A blank value counts as absent and
-                            // an unparseable payload is a read error (matching `read_pairing`).
+                            // If the store recovered between `read_pairing_owned_with_backend`
+                            // and this check, recover the matching credential only when it is
+                            // ours or an untagged legacy entry (never a foreign-tagged entry).
                             match serde_json::from_str::<PairingCredential>(secret.expose()) {
                                 Ok(parsed) if parsed.revision == stored.revision => {
-                                    stored_cred = Some(parsed);
+                                    let entry_owner =
+                                        serde_json::from_str::<StoredSlot>(secret.expose())
+                                            .map(|s| s.owner)
+                                            .unwrap_or_default();
+                                    let allowed = entry_owner.trim().is_empty()
+                                        || (!owner.is_empty()
+                                            && (entry_owner == owner
+                                                || tag_folder_left(&entry_owner, &owner)));
+                                    if allowed {
+                                        stored_cred = Some(parsed);
+                                    }
                                 }
                                 Ok(_) => {}
                                 Err(_) => {
@@ -2514,9 +2526,10 @@ pub enum PairingSlotClearStatus {
 }
 
 /// Write a pairing credential to `alternate`'s slot under the account-wide keychain lock
-/// with fail-closed owner verification. Refuses to overwrite a shared entry that is not
-/// proven empty or owned by this data folder, falling back to this folder's private file
-/// only when the optional backend or local owner ID is unavailable.
+/// with fail-closed owner verification. Refuses to overwrite a shared entry tagged for
+/// another data folder; routes to this folder's private fallback file when the optional
+/// backend or local owner ID is unavailable, or when the shared slot holds an untagged
+/// legacy entry (which is left untouched).
 ///
 /// Caller must hold this folder's `pairing.json.lock` followed by `config.json.lock`;
 /// this function neither stages nor rolls back `pairing.json` or `config.json`.
@@ -2536,6 +2549,9 @@ pub fn publish_pairing_credential(
         match slot_ownership(&backend, alternate, &owner) {
             SlotOwnership::Absent | SlotOwnership::Ours(_) => &backend,
             SlotOwnership::BackendUnavailable | SlotOwnership::OwnerUnknown => &FallbackOnly,
+            SlotOwnership::NotProvenOurs if slot_is_untagged_entry(&backend, account) => {
+                &FallbackOnly
+            }
             SlotOwnership::NotProvenOurs => {
                 return Err(format!(
                     "the {account} keychain entry is not proven to belong to this data folder \
@@ -2666,7 +2682,93 @@ fn tag_folder_left(tag: &str, owner: &str) -> bool {
     }
 }
 
-/// Ownership classification for a local recovery marker (`PendingLegacyRetire` or
+/// Read `pairing.json` and this data folder's matching pairing credential with owner
+/// verification:
+/// - accepts a shared keychain entry tagged as ours (exact owner or verified folder move);
+/// - accepts an untagged legacy shared keychain entry with a matching revision as read-only
+///   (never tagging or mutating it);
+/// - ignores a shared entry tagged for another data folder and falls through to this
+///   folder's private fallback file.
+pub fn read_pairing_owned(
+    app_dir: &Path,
+    keychain: &dyn Keychain,
+) -> Result<Option<(Pairing, Option<PairingCredential>)>, String> {
+    let backend = KeychainBackendAdapter(keychain);
+    read_pairing_owned_with_backend(app_dir, &backend)
+}
+
+fn read_pairing_owned_with_backend(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+) -> Result<Option<(Pairing, Option<PairingCredential>)>, String> {
+    let Some(pairing) = read_pairing_file(app_dir)? else {
+        return Ok(None);
+    };
+    if pairing.revision.is_empty() {
+        return Err("pairing.json has an empty revision".to_owned());
+    }
+    let owner = pairing_owner_id(app_dir);
+    let (account, fallback) = pairing_slot(pairing.alternate);
+    let read_matching_fallback = || -> Result<Option<PairingCredential>, String> {
+        match read_secret(&FallbackOnly, app_dir, account, fallback) {
+            Ok(Some(secret)) => {
+                let parsed: PairingCredential = serde_json::from_str(secret.expose())
+                    .map_err(|_| "invalid pairing credential JSON".to_owned())?;
+                Ok((parsed.revision == pairing.revision).then_some(parsed))
+            }
+            Ok(None) => Ok(None),
+            Err(err) => Err(format!("failed to read pairing credential: {err}")),
+        }
+    };
+    let cred = match backend.get(KEYRING_SERVICE, account) {
+        Ok(secret) if !secret.expose().trim().is_empty() => {
+            match serde_json::from_str::<PairingCredential>(secret.expose()) {
+                Ok(parsed) if parsed.revision == pairing.revision => {
+                    let entry_owner = serde_json::from_str::<StoredSlot>(secret.expose())
+                        .map(|s| s.owner)
+                        .unwrap_or_default();
+                    if entry_owner.trim().is_empty()
+                        || (!owner.is_empty()
+                            && (entry_owner == owner || tag_folder_left(&entry_owner, &owner)))
+                    {
+                        Some(parsed)
+                    } else {
+                        // Foreign-tagged shared entry (or tagged entry while local owner is
+                        // unreadable): ignore it and fall through to the private fallback.
+                        read_matching_fallback()?
+                    }
+                }
+                Ok(_) => read_matching_fallback()?,
+                Err(_) => Some(
+                    read_matching_fallback()?
+                        .ok_or_else(|| "invalid pairing credential JSON".to_owned())?,
+                ),
+            }
+        }
+        Ok(_) | Err(KeychainError::NotFound) => read_matching_fallback()?,
+        Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => {
+            read_matching_fallback()?
+        }
+        Err(err) => match read_matching_fallback()? {
+            Some(found) => Some(found),
+            None => return Err(format!("failed to read pairing credential: {err}")),
+        },
+    };
+    Ok(Some((pairing, cred)))
+}
+
+fn slot_is_untagged_entry(
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    account: &str,
+) -> bool {
+    backend
+        .get(KEYRING_SERVICE, account)
+        .ok()
+        .and_then(|s| serde_json::from_str::<StoredSlot>(s.expose()).ok())
+        .is_some_and(|s| s.owner.trim().is_empty())
+}
+
+/// Ownership classification for a local recovery marker (`PendingOwnedRetire` or
 /// `PendingStagedSlot`) against this data folder's current owner tag.
 enum MarkerOwnership {
     /// Exact match or verified folder move (old path no longer holds the same client ID).
@@ -2710,10 +2812,8 @@ fn classify_marker_owner(record_owner: &str, current_owner: &str) -> MarkerOwner
 /// this folder's own fallback files are private to it. A shared entry is mutated only
 /// when it is confirmed empty or proven to be this folder's: tagged with its owner ID
 /// (or with its client ID under a path this folder left). Untagged legacy (Go 2.4)
-/// entries are tagged on first touch under the account lock when their revision matches
-/// Untagged legacy (Go 2.4) entries are always treated as `NotProvenOurs`: never tagged
-/// or deleted on a revision match alone.
-/// never proven ours and is kept.
+/// entries are always treated as `NotProvenOurs`: never tagged or deleted on a revision
+/// match alone, and kept intact while new writes route to this folder's private fallback.
 #[derive(Debug, PartialEq, Eq)]
 enum SlotOwnership {
     /// Confirmed empty.
@@ -3092,6 +3192,9 @@ fn publish_pairing_locked_with_report(
                 backend
             }
             SlotOwnership::BackendUnavailable | SlotOwnership::OwnerUnknown => &FallbackOnly,
+            SlotOwnership::NotProvenOurs if slot_is_untagged_entry(backend, account) => {
+                &FallbackOnly
+            }
             SlotOwnership::NotProvenOurs => {
                 return Err(format!(
                     "the {account} keychain entry is not proven to belong to this data folder \
@@ -4239,7 +4342,7 @@ fn verify_enrolled_pairing_locked(
     receipt: &str,
 ) -> Result<(), String> {
     let (cfg, _) = load_config(app_dir)?;
-    let (committed, has_worker) = match read_pairing(app_dir, backend)? {
+    let (committed, has_worker) = match read_pairing_owned_with_backend(app_dir, backend)? {
         Some((p, Some(cred))) => {
             let server = canonical_pairing_url(&p.server_url);
             // The enroller's receipt binds the success to the generation this request
@@ -5605,7 +5708,13 @@ mod tests {
     /// A publication never replaces an entry it cannot prove is this folder's.
     #[test]
     fn r3_publication_refuses_an_entry_it_cannot_prove() {
-        let other = untagged_credential("rev-unknown");
+        let other = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-unknown",
+            worker: "wk-other",
+            enrolment: "",
+            owner: "other-client@/other/data/folder",
+        })
+        .unwrap();
         let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &other);
         let dir = tempfile::TempDir::new().unwrap();
         let mut cfg = fresh_lead(dir.path());
@@ -7098,7 +7207,9 @@ mod tests {
         seed_pairing(dir_a.path(), "rev-go", "https://a.example.test:8443", true);
         let dir_b = tempfile::TempDir::new().unwrap();
         copy_tree(dir_a.path(), dir_b.path());
-        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged_credential("rev-go"));
+        let untagged = untagged_credential("rev-go");
+        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged);
+        // Neither copy nor original tags the untagged Go entry on startup.
         complete_interrupted_publication_locked(dir_b.path(), &kc, &Ok(None), false).unwrap();
         complete_interrupted_publication_locked(dir_a.path(), &kc, &Ok(None), false).unwrap();
         let (mut cfg, _) = load_config(dir_a.path()).unwrap();
@@ -7116,7 +7227,9 @@ mod tests {
             write_file_atomic,
         )
         .expect("first change of the original");
-        let second = publish_pairing_locked_with(
+        // Second change lands back on the untagged slot and routes to private fallback,
+        // keeping the untagged entry byte-identical.
+        let rev2 = publish_pairing_locked_with(
             dir_a.path(),
             &kc,
             &Ok(None),
@@ -7128,9 +7241,37 @@ mod tests {
             "",
             false,
             write_file_atomic,
+        )
+        .expect("second change on untagged slot must succeed via private fallback");
+        assert_ne!(rev2, rev1);
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT).as_deref(),
+            Some(untagged.as_str()),
+            "untagged Go entry must stay byte-identical"
         );
-        let err =
-            second.expect_err("documented residual risk: original's second change is refused");
+        // By contrast, a foreign-tagged entry in the target slot is still refused.
+        let foreign = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-foreign",
+            worker: "wk-foreign",
+            enrolment: "",
+            owner: &pairing_owner_id(dir_b.path()),
+        })
+        .unwrap();
+        kc.put(ACCOUNT_PAIRING, &foreign);
+        let third = publish_pairing_locked_with(
+            dir_a.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            &rev2,
+            "https://d.example.test:8443",
+            "en-d",
+            "",
+            false,
+            write_file_atomic,
+        );
+        let err = third.expect_err("foreign-tagged entry in target slot must still be refused");
         assert!(
             err.contains("not proven to belong to this data folder"),
             "unexpected refusal reason: {err}"
@@ -10223,5 +10364,298 @@ mod tests {
             vec!["rev-became-ours"],
             "no-lock filter must retain records classified as Ours alongside Preserve and drop Foreign"
         );
+    }
+
+    #[test]
+    fn review_upgrade_two_publications_after_go_install() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", true);
+        let untagged = untagged_credential("rev-go");
+        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged);
+        let rev1 = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-go",
+            "https://b.example.test:8443",
+            "en-b",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .expect("first publication after the upgrade");
+        let rev2 = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            &rev1,
+            "https://c.example.test:8443",
+            "en-c",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .expect("second publication after upgrade must succeed via private fallback");
+        assert_ne!(rev2, rev1);
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT).as_deref(),
+            Some(untagged.as_str()),
+            "untagged Go entry must stay byte-identical"
+        );
+    }
+
+    #[test]
+    fn review_upgrade_leave_then_rejoin() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-go", "https://a.example.test:8443", true);
+        let untagged = untagged_credential("rev-go");
+        let kc = SharedSlots::with(ACCOUNT_PAIRING_ALT, &untagged);
+        let rev1 = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            "rev-go",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .expect("Leave after the upgrade");
+        let rev2 = publish_pairing_locked_with(
+            dir.path(),
+            &kc,
+            &Ok(None),
+            false,
+            &mut cfg,
+            &rev1,
+            "https://c.example.test:8443",
+            "en-c",
+            "",
+            false,
+            write_file_atomic,
+        )
+        .expect("rejoin after upgrade + Leave must succeed via private fallback");
+        assert_ne!(rev2, rev1);
+        assert_eq!(
+            kc.entry(ACCOUNT_PAIRING_ALT).as_deref(),
+            Some(untagged.as_str()),
+            "untagged Go entry must stay byte-identical"
+        );
+    }
+
+    #[test]
+    fn r12b_publish_pairing_credential_routes_untagged_slot_to_fallback() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let untagged = untagged_credential("rev-go");
+        let kc = FakeKeychain::default();
+        crate::traits::Keychain::set(
+            &kc,
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING,
+            &Secret::new(untagged.clone()),
+        )
+        .unwrap();
+        publish_pairing_credential(dir.path(), &kc, false, "rev-new", "wk-new", "en-new")
+            .expect("publish_pairing_credential must route untagged slot to private fallback");
+        assert_eq!(
+            crate::traits::Keychain::get(&kc, KEYRING_SERVICE, ACCOUNT_PAIRING)
+                .unwrap()
+                .expose(),
+            untagged,
+            "untagged shared entry must remain byte-identical"
+        );
+        let fb = std::fs::read_to_string(dir.path().join(FALLBACK_PAIRING)).unwrap();
+        assert!(fb.contains("rev-new") && fb.contains("wk-new"));
+    }
+
+    #[test]
+    fn r12b_read_pairing_owned_accepts_ours_and_untagged_and_falls_back_on_foreign() {
+        let dir = tempfile::TempDir::new().unwrap();
+        seed_pairing(dir.path(), "rev-1", "https://hub.example.test:8443", false);
+        let owner = pairing_owner_id(dir.path());
+        let kc = FakeKeychain::default();
+
+        // 1. Entry tagged as ours is accepted.
+        let ours = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-1",
+            worker: "wk-ours",
+            enrolment: "en-ours",
+            owner: &owner,
+        })
+        .unwrap();
+        crate::traits::Keychain::set(&kc, KEYRING_SERVICE, ACCOUNT_PAIRING, &Secret::new(ours))
+            .unwrap();
+        let (_, cred) = read_pairing_owned(dir.path(), &kc)
+            .unwrap()
+            .expect("pairing.json must be read");
+        let cred = cred.expect("entry tagged as ours must be accepted");
+        assert_eq!(cred.worker, "wk-ours");
+        assert_eq!(cred.enrolment, "en-ours");
+
+        // 2. Untagged legacy entry with matching revision is accepted read-only and never tagged.
+        let untagged = untagged_credential("rev-1");
+        crate::traits::Keychain::set(
+            &kc,
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING,
+            &Secret::new(untagged.clone()),
+        )
+        .unwrap();
+        let (_, cred_legacy) = read_pairing_owned(dir.path(), &kc).unwrap().unwrap();
+        let cred_legacy = cred_legacy.expect("untagged matching entry must be accepted read-only");
+        assert_eq!(cred_legacy.worker, "wk-x");
+        assert_eq!(
+            crate::traits::Keychain::get(&kc, KEYRING_SERVICE, ACCOUNT_PAIRING)
+                .unwrap()
+                .expose(),
+            untagged,
+            "read_pairing_owned must never tag or mutate an untagged entry"
+        );
+
+        // 3. Foreign-tagged entry (even with matching revision!) is ignored and falls through
+        //    to the private fallback file.
+        let foreign = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-1",
+            worker: "wk-foreign",
+            enrolment: "en-foreign",
+            owner: "other-client@/other/folder",
+        })
+        .unwrap();
+        crate::traits::Keychain::set(&kc, KEYRING_SERVICE, ACCOUNT_PAIRING, &Secret::new(foreign))
+            .unwrap();
+        // With no fallback file, foreign-tagged entry must NOT be returned.
+        let (_, cred_none) = read_pairing_owned(dir.path(), &kc).unwrap().unwrap();
+        assert!(
+            cred_none.is_none(),
+            "foreign-tagged shared entry must not be accepted when fallback is absent"
+        );
+        // With a private fallback file holding our revision, it falls through to the fallback.
+        let fb_cred = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-1",
+            worker: "wk-fallback",
+            enrolment: "en-fallback",
+            owner: &owner,
+        })
+        .unwrap();
+        std::fs::write(dir.path().join(FALLBACK_PAIRING), fb_cred).unwrap();
+        let (_, cred_fb) = read_pairing_owned(dir.path(), &kc).unwrap().unwrap();
+        let cred_fb =
+            cred_fb.expect("must fall through to private fallback on foreign-tagged slot");
+        assert_eq!(cred_fb.worker, "wk-fallback");
+        assert_eq!(cred_fb.enrolment, "en-fallback");
+    }
+
+    #[test]
+    fn r12b_leave_with_unreadable_owner_allows_untagged_legacy_on_both_live_and_interrupted_paths()
+    {
+        // 1. Live Leave path (app.rs:3020): unreadable owner + untagged legacy entry must succeed
+        //    and leave the untagged entry untouched.
+        let dir1 = tempfile::TempDir::new().unwrap();
+        let mut cfg1 = seed_pairing(
+            dir1.path(),
+            "rev-go",
+            "https://hub.example.test:8443",
+            false,
+        );
+        let untagged = untagged_credential("rev-go");
+        let kc1 = SharedSlots::with(ACCOUNT_PAIRING, &untagged);
+        let cid1 = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir1.path());
+        std::fs::create_dir_all(cid1.parent().unwrap()).unwrap();
+        std::fs::write(&cid1, "not json").unwrap();
+        assert!(pairing_owner_id(dir1.path()).is_empty());
+
+        let rev1 = publish_pairing_locked_with(
+            dir1.path(),
+            &kc1,
+            &Ok(None),
+            false,
+            &mut cfg1,
+            "rev-go",
+            "",
+            "",
+            "",
+            true,
+            write_file_atomic,
+        )
+        .expect("live Leave with unreadable owner must allow an untagged legacy entry");
+        assert_ne!(rev1, "rev-go");
+        assert_eq!(
+            kc1.entry(ACCOUNT_PAIRING).as_deref(),
+            Some(untagged.as_str()),
+            "untagged legacy entry must stay untouched"
+        );
+
+        // 2. Interrupted Leave path (app.rs:4101): unreadable owner + untagged legacy entry must
+        //    complete and leave the untagged entry untouched.
+        let dir2 = tempfile::TempDir::new().unwrap();
+        seed_pairing(
+            dir2.path(),
+            "rev-go",
+            "https://hub.example.test:8443",
+            false,
+        );
+        let (mut cfg2, _) = load_config(dir2.path()).unwrap();
+        cfg2.pairing_revision = "rev-next".to_owned();
+        cfg2.upstream_url.clear();
+        cfg2.mode = "lead".to_owned();
+        write_config_atomic(dir2.path(), &cfg2).unwrap();
+        let cid2 = cashpilot_desktop_runtime::client_id::ClientIdentity::file_path(dir2.path());
+        std::fs::create_dir_all(cid2.parent().unwrap()).unwrap();
+        std::fs::write(&cid2, "not json").unwrap();
+        assert!(pairing_owner_id(dir2.path()).is_empty());
+        let kc2 = SharedSlots::with(ACCOUNT_PAIRING, &untagged);
+
+        let rec = complete_interrupted_publication_locked(dir2.path(), &kc2, &Ok(None), false)
+            .expect("interrupted Leave with unreadable owner must allow an untagged legacy entry")
+            .expect("interrupted Leave must return recovery record");
+        assert_eq!(rec.revision, "rev-next");
+        assert_eq!(
+            kc2.entry(ACCOUNT_PAIRING).as_deref(),
+            Some(untagged.as_str()),
+            "untagged legacy entry must stay untouched on interrupted Leave"
+        );
+    }
+
+    #[test]
+    fn r12b_owned_retire_recovery_keeps_fallback_holding_newer_revision() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let owner = pairing_owner_id(dir.path());
+        let records = vec![PendingOwnedRetire {
+            account: ACCOUNT_PAIRING.to_owned(),
+            fallback: FALLBACK_PAIRING.to_owned(),
+            revision: "rev-old".to_owned(),
+            owner: owner.clone(),
+        }];
+        write_owned_retire_markers(dir.path(), &records).unwrap();
+
+        // Private fallback already holds a NEWER revision; owned-retire recovery for rev-old
+        // must NOT delete it (guards app.rs:3460 / mutant M4).
+        let newer = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-newer",
+            worker: "wk-newer",
+            enrolment: "",
+            owner: &owner,
+        })
+        .unwrap();
+        let fb_path = dir.path().join(FALLBACK_PAIRING);
+        std::fs::write(&fb_path, &newer).unwrap();
+
+        let kc = SharedSlots::default();
+        let guard = lock_account_keychain(&Ok(None)).unwrap();
+        let remaining =
+            recover_owned_retirement_with_lock(&guard, dir.path(), &kc, &records, &owner, &[]);
+        assert!(remaining.is_empty());
+        assert!(
+            fb_path.exists(),
+            "owned-retire recovery must leave alone a fallback holding a newer revision"
+        );
+        assert_eq!(std::fs::read_to_string(&fb_path).unwrap(), newer);
     }
 }
