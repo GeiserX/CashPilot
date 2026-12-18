@@ -823,10 +823,13 @@ fn decode_xml_text(s: &str) -> Option<String> {
     if !s.chars().all(is_valid_xml10_char) {
         return None;
     }
+    // XML 1.0 §2.11: a parser reads every literal `\r\n` and lone `\r` as `\n`, CDATA
+    // included, before any reference is decoded, so `&#13;` stays a carriage return.
+    let normalized = s.replace("\r\n", "\n").replace('\r', "\n");
     // A CDATA section is literal text, as Apple's plist parser reads it. Any other
     // markup in a text node is not decoded here: the caller refuses it.
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
+    let mut out = String::with_capacity(normalized.len());
+    let mut rest = normalized.as_str();
     while let Some(start) = rest.find("<![CDATA[") {
         out.push_str(&decode_xml_entities(&rest[..start])?);
         let body = &rest[start + 9..];
@@ -893,6 +896,8 @@ pub fn xml_escape(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
+            // A literal carriage return would be read back as a line feed (XML 1.0 §2.11).
+            '\r' => out.push_str("&#13;"),
             other => out.push(other),
         }
     }

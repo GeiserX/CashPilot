@@ -9734,3 +9734,31 @@ fn r19_legacy_registration_signal_is_honoured_without_legacy_files() {
     let back = run_takeover(&make_ctx(9702)).unwrap();
     assert_eq!(back.state, TakeoverState::Done, "{back:?}");
 }
+
+/// Review 6413216066, helper.rs:807: a literal carriage return in plist text is read as
+/// a line feed (XML 1.0 §2.11), so the folder binding follows what launchd reads, and a
+/// rendered carriage return is written as `&#13;` so it survives the round trip.
+#[test]
+fn r19_plist_text_follows_xml_line_end_normalization() {
+    use cashpilot_desktop_runtime::helper::{
+        render_launch_agent_plist, try_extract_plist_program_args,
+    };
+    let plist = |arg: &str| {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>Label</key><string>x</string><key>ProgramArguments</key><array><string>/a</string><string>--data-dir</string><string>{arg}</string></array></dict></plist>"
+        )
+    };
+    let args = |p: &str| try_extract_plist_program_args(p).unwrap().unwrap();
+    assert_eq!(args(&plist("/tmp/A\rB"))[2], "/tmp/A\nB");
+    assert_eq!(args(&plist("/tmp/A\r\nB"))[2], "/tmp/A\nB");
+    assert_eq!(args(&plist("/tmp/A&#13;B"))[2], "/tmp/A\rB");
+    let rendered = render_launch_agent_plist(
+        "x",
+        "/a",
+        &["--data-dir".to_owned(), "/tmp/A\rB".to_owned()],
+        "/tmp/o",
+        "/tmp/e",
+    );
+    assert!(!rendered.contains('\r'), "{rendered:?}");
+    assert_eq!(args(&rendered)[2], "/tmp/A\rB");
+}
