@@ -5,8 +5,11 @@
 //! applies `fchown` / `fchmod` to that same descriptor. Never follows symlinks,
 //! never crosses filesystem boundaries (`st_dev`) or mount points listed in
 //! `/proc/self/mountinfo`, never chmods unless `fchown` succeeded on a
-//! root-owned top-level directory, and skips recursive repair if `mountinfo`
-//! cannot be read.
+//! root-owned top-level directory (and hands the directory back to its
+//! original owner when that chmod fails, so the next start retries it), and
+//! skips recursive repair if `mountinfo` cannot be read. The target must be
+//! absolute and is opened one component at a time, so no symlink in its path
+//! is followed.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -121,18 +124,55 @@ mod unix_impl {
         }
     }
 
-    fn open_root_dir(target: &Path) -> Result<OwnedFd, io::Error> {
-        let c_path = CString::new(target.as_os_str().as_bytes())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "interior NUL in path"))?;
-        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
-        // SAFETY: `c_path` is a valid NUL-terminated C string.
-        let fd = unsafe { libc::open(c_path.as_ptr(), flags) };
-        if fd < 0 {
-            Err(io::Error::last_os_error())
-        } else {
-            // SAFETY: `fd` was just returned by `open` and is owned exclusively here.
-            Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    /// Open an absolute `target` one component at a time with `O_NOFOLLOW`, so
+    /// a symlink anywhere in the path (including a trailing-slash referent) is
+    /// refused with `ELOOP`. Returns the descriptor and the normalized path that
+    /// `/proc/self/mountinfo` uses for the same directory ("" for `/`).
+    fn open_root_dir(target: &Path) -> Result<(OwnedFd, String), io::Error> {
+        use std::path::Component;
+        let invalid = |msg: &str| io::Error::new(io::ErrorKind::InvalidInput, msg.to_owned());
+        if !target.is_absolute() {
+            return Err(invalid("target must be an absolute path"));
         }
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+        // SAFETY: the literal is a valid NUL-terminated C string.
+        let fd = unsafe { libc::open(c"/".as_ptr(), flags) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `fd` was just returned by `open` and is owned exclusively here.
+        let mut dir = unsafe { OwnedFd::from_raw_fd(fd) };
+        let mut normalized = String::new();
+        let mut walked = std::path::PathBuf::from("/");
+        for component in target.components() {
+            let name = match component {
+                Component::RootDir | Component::CurDir => continue,
+                Component::Normal(name) => name,
+                Component::ParentDir | Component::Prefix(_) => {
+                    return Err(invalid("target must not contain '..'"));
+                }
+            };
+            let c_name =
+                CString::new(name.as_bytes()).map_err(|_| invalid("interior NUL in path"))?;
+            walked.push(name);
+            // SAFETY: `dir` is an open directory fd and `c_name` is NUL-terminated.
+            let fd = unsafe { libc::openat(dir.as_raw_fd(), c_name.as_ptr(), flags) };
+            if fd < 0 {
+                let err = io::Error::last_os_error();
+                // Some kernels report a symlink opened with O_DIRECTORY as ENOTDIR.
+                if err.raw_os_error() == Some(libc::ENOTDIR)
+                    && std::fs::symlink_metadata(&walked).is_ok_and(|m| m.file_type().is_symlink())
+                {
+                    return Err(io::Error::from_raw_os_error(libc::ELOOP));
+                }
+                return Err(err);
+            }
+            // SAFETY: `fd` was just returned by `openat` and is owned exclusively here.
+            dir = unsafe { OwnedFd::from_raw_fd(fd) };
+            normalized.push('/');
+            normalized.push_str(&name.to_string_lossy());
+        }
+        Ok((dir, normalized))
     }
 
     fn open_child_nofollow(dir_fd: RawFd, name: &CStr) -> Result<OwnedFd, io::Error> {
@@ -163,10 +203,20 @@ mod unix_impl {
         }
 
         let mut names = Vec::new();
+        let mut read_err = None;
         loop {
-            // SAFETY: `dir` is a valid DIR* stream.
-            let entry = unsafe { libc::readdir(dir) };
+            // A null readdir is either the end or an error; only errno tells them apart.
+            // SAFETY: `errno_ptr` returns this thread's errno and `dir` is a valid DIR* stream.
+            let entry = unsafe {
+                *errno_ptr() = 0;
+                libc::readdir(dir)
+            };
             if entry.is_null() {
+                // SAFETY: as above.
+                let errno = unsafe { *errno_ptr() };
+                if errno != 0 {
+                    read_err = Some(io::Error::from_raw_os_error(errno));
+                }
                 break;
             }
             // SAFETY: `d_name` is a NUL-terminated string inside the dirent returned by readdir.
@@ -179,7 +229,22 @@ mod unix_impl {
         }
         // SAFETY: closes `dir` and its underlying `dup_fd`.
         unsafe { libc::closedir(dir) };
-        Ok(names)
+        match read_err {
+            Some(err) => Err(err),
+            None => Ok(names),
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    unsafe fn errno_ptr() -> *mut libc::c_int {
+        // SAFETY: always returns a valid pointer to this thread's errno.
+        unsafe { libc::__errno_location() }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    unsafe fn errno_ptr() -> *mut libc::c_int {
+        // SAFETY: always returns a valid pointer to this thread's errno.
+        unsafe { libc::__error() }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -296,23 +361,14 @@ mod unix_impl {
     {
         let mut report = RepairReport::default();
 
-        let root_fd = match open_root_dir(target) {
-            Ok(fd) => fd,
+        let (root_fd, root_path) = match open_root_dir(target) {
+            Ok(opened) => opened,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return report,
             Err(e) if e.raw_os_error() == Some(libc::ELOOP) => {
                 report.skipped_symlink_root = true;
                 return report;
             }
-            Err(e) if e.raw_os_error() == Some(libc::ENOTDIR) => {
-                // On Linux/macOS, O_DIRECTORY|O_NOFOLLOW on a symlink may return ENOTDIR or ELOOP.
-                if std::fs::symlink_metadata(target)
-                    .map(|m| m.file_type().is_symlink())
-                    .unwrap_or(false)
-                {
-                    report.skipped_symlink_root = true;
-                }
-                return report;
-            }
+            Err(e) if e.raw_os_error() == Some(libc::ENOTDIR) => return report,
             Err(e) => {
                 report
                     .errors
@@ -340,9 +396,21 @@ mod unix_impl {
                     if let Some(mode) = opts.chmod_root {
                         match chmod_fn(root_fd.as_raw_fd(), mode) {
                             Ok(()) => report.top_chmodded = true,
-                            Err(e) => report
-                                .errors
-                                .push(format!("fchmod {} failed: {e}", target.display())),
+                            Err(e) => {
+                                report
+                                    .errors
+                                    .push(format!("fchmod {} failed: {e}", target.display()));
+                                // Hand the directory back to its original owner so the
+                                // next start sees it root-owned and retries the mode.
+                                match chown_fn(root_fd.as_raw_fd(), root_st.st_uid, root_st.st_gid)
+                                {
+                                    Ok(()) => report.top_chowned = false,
+                                    Err(e) => report.errors.push(format!(
+                                        "restoring the owner of {} failed: {e}",
+                                        target.display()
+                                    )),
+                                }
+                            }
                         }
                     }
                 }
@@ -377,11 +445,10 @@ mod unix_impl {
                 return report;
             }
         };
-        let mounts = parse_submounts(&mountinfo, target);
-        let cur_path = target.to_string_lossy().trim_end_matches('/').to_owned();
+        let mounts = parse_submounts(&mountinfo, Path::new(&root_path));
         walk_dir(
             root_fd.as_raw_fd(),
-            &cur_path,
+            &root_path,
             root_st.st_dev,
             &mounts,
             opts,
@@ -475,14 +542,27 @@ pub fn run_cli(args: &[String]) -> u8 {
     }
 
     let target = PathBuf::from(&positional[0]);
-    let Ok(to_uid) = positional[1].parse::<u32>() else {
+    // u32::MAX is the fchown "leave unchanged" sentinel, never a real owner.
+    let Some(to_uid) = positional[1]
+        .parse::<u32>()
+        .ok()
+        .filter(|&id| id != u32::MAX)
+    else {
         eprintln!("entrypoint: invalid uid {:?}", positional[1]);
         return 64;
     };
-    let Ok(to_gid) = positional[2].parse::<u32>() else {
+    let Some(to_gid) = positional[2]
+        .parse::<u32>()
+        .ok()
+        .filter(|&id| id != u32::MAX)
+    else {
         eprintln!("entrypoint: invalid gid {:?}", positional[2]);
         return 64;
     };
+    if !target.is_absolute() {
+        eprintln!("entrypoint: fix-owner target {:?} must be absolute", target);
+        return 64;
+    }
 
     let opts = RepairOptions {
         recursive,
@@ -550,12 +630,14 @@ mod tests {
     #[test]
     fn p1_1_and_p1_2_descriptor_walker_skips_symlinks_hardlinks_mounts_and_foreign_owner() {
         let tmp = tempfile::tempdir().unwrap();
-        let outside = tmp.path().join("outside");
+        // macOS temp dirs sit under the /var symlink, which the walker refuses.
+        let base = tmp.path().canonicalize().unwrap();
+        let outside = base.join("outside");
         fs::create_dir(&outside).unwrap();
         let outside_file = outside.join("secret");
         fs::write(&outside_file, "x").unwrap();
 
-        let data = tmp.path().join("data");
+        let data = base.join("data");
         fs::create_dir(&data).unwrap();
         let regular = data.join("cashpilot.db");
         fs::write(&regular, "db").unwrap();
@@ -569,7 +651,7 @@ mod tests {
         let inside_mount = mounted.join("should_not_touch.db");
         fs::write(&inside_mount, "m").unwrap();
 
-        let mountinfo = tmp.path().join("mountinfo");
+        let mountinfo = base.join("mountinfo");
         fs::write(
             &mountinfo,
             format!(
@@ -657,7 +739,7 @@ mod tests {
 
         // P1-2: unreadable mountinfo skips recursive repair and reports the error.
         let bad_mi_opts = RepairOptions {
-            mountinfo_path: tmp.path().join("no-such-mountinfo"),
+            mountinfo_path: base.join("no-such-mountinfo"),
             ..opts
         };
         let report_mi = repair_dir_with(&data, &bad_mi_opts, |_, _, _| Ok(()), |_, _| Ok(()));
@@ -671,7 +753,9 @@ mod tests {
         use std::os::unix::fs::MetadataExt;
 
         let tmp = tempfile::tempdir().unwrap();
-        let data = tmp.path().join("data");
+        // macOS temp dirs sit under the /var symlink, which the walker refuses.
+        let base = tmp.path().canonicalize().unwrap();
+        let data = base.join("data");
         fs::create_dir(&data).unwrap();
         let child = data.join("root_owned.db");
         fs::write(&child, "db").unwrap();
@@ -679,7 +763,7 @@ mod tests {
         fs::create_dir(&other_dev_dir).unwrap();
         let other_dev_file = other_dev_dir.join("nested.db");
         fs::write(&other_dev_file, "m").unwrap();
-        let mountinfo = tmp.path().join("mountinfo");
+        let mountinfo = base.join("mountinfo");
         fs::write(&mountinfo, "").unwrap();
 
         let data_ino = fs::symlink_metadata(&data).unwrap().ino();
@@ -765,7 +849,7 @@ mod tests {
         );
 
         // M3: deep tree (> 256 levels) hits the depth cap and logs without failing.
-        let deep_root = tmp.path().join("deep");
+        let deep_root = base.join("deep");
         fs::create_dir(&deep_root).unwrap();
         let mut dir_fds: Vec<libc::c_int> = Vec::new();
         {
@@ -840,5 +924,136 @@ mod tests {
             "expected max walk depth error, got: {:?}",
             report_deep.errors
         );
+    }
+
+    #[test]
+    fn failed_root_chmod_restores_the_owner_so_the_next_start_retries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let data = base.join("data");
+        fs::create_dir(&data).unwrap();
+        let mountinfo = base.join("mountinfo");
+        fs::write(&mountinfo, "").unwrap();
+        let uid = current_uid();
+        let opts = RepairOptions {
+            recursive: false,
+            chmod_root: Some(0o700),
+            from_uid: uid,
+            to_uid: 1000,
+            to_gid: 0,
+            mountinfo_path: mountinfo,
+        };
+        let gid = {
+            use std::os::unix::fs::MetadataExt;
+            fs::metadata(&data).unwrap().gid()
+        };
+        let chowns = RefCell::new(Vec::<(u32, u32)>::new());
+        let report = repair_dir_with(
+            &data,
+            &opts,
+            |_, u, g| {
+                chowns.borrow_mut().push((u, g));
+                Ok(())
+            },
+            |_, _| Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied")),
+        );
+        assert_eq!(*chowns.borrow(), vec![(1000, 0), (uid, gid)]);
+        assert!(!report.top_chowned);
+        assert!(!report.top_chmodded);
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    }
+
+    #[test]
+    fn symlinks_anywhere_in_the_target_path_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let real = base.join("real");
+        fs::create_dir_all(real.join("data")).unwrap();
+        symlink(&real, base.join("link")).unwrap();
+        symlink(real.join("data"), base.join("data_link")).unwrap();
+        let opts = RepairOptions {
+            recursive: true,
+            chmod_root: Some(0o700),
+            from_uid: current_uid(),
+            to_uid: 1000,
+            to_gid: 0,
+            mountinfo_path: base.join("mountinfo"),
+        };
+        for target in [
+            base.join("link").join("data"),
+            PathBuf::from(format!("{}/data_link/", base.display())),
+        ] {
+            let called = RefCell::new(false);
+            let report = repair_dir_with(
+                &target,
+                &opts,
+                |_, _, _| {
+                    *called.borrow_mut() = true;
+                    Ok(())
+                },
+                |_, _| Ok(()),
+            );
+            assert!(report.skipped_symlink_root, "{target:?}");
+            assert!(!*called.borrow(), "chowned through a symlink at {target:?}");
+        }
+    }
+
+    #[test]
+    fn mount_exclusions_use_the_normalized_absolute_target() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let data = base.join("data");
+        let mounted = data.join("submount");
+        fs::create_dir_all(&mounted).unwrap();
+        let mountinfo = base.join("mountinfo");
+        fs::write(
+            &mountinfo,
+            format!("42 1 8:1 / {} rw - ext4 /dev/sda1 rw\n", mounted.display()),
+        )
+        .unwrap();
+        let opts = RepairOptions {
+            recursive: true,
+            chmod_root: None,
+            from_uid: current_uid(),
+            to_uid: 1000,
+            to_gid: 0,
+            mountinfo_path: mountinfo,
+        };
+        let mounted_ino = fs::metadata(&mounted).unwrap().ino();
+        let target = PathBuf::from(format!("{}//./data/", base.display()));
+        let chowned = RefCell::new(Vec::<u64>::new());
+        let report = repair_dir_with(
+            &target,
+            &opts,
+            |fd, _, _| {
+                let mut st: libc::stat = unsafe { std::mem::zeroed() };
+                assert_eq!(unsafe { libc::fstat(fd, &mut st) }, 0);
+                chowned.borrow_mut().push(st.st_ino);
+                Ok(())
+            },
+            |_, _| Ok(()),
+        );
+        assert!(report.top_chowned, "{:?}", report.errors);
+        assert!(
+            !chowned.borrow().contains(&mounted_ino),
+            "chowned a listed submount"
+        );
+
+        let relative = repair_dir_with(Path::new("data"), &opts, |_, _, _| Ok(()), |_, _| Ok(()));
+        assert!(!relative.top_chowned);
+        assert!(!relative.errors.is_empty());
+    }
+
+    #[test]
+    fn cli_rejects_the_keep_owner_sentinel_and_relative_targets() {
+        let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(run_cli(&args(&["/nonexistent-cp", "4294967295", "0"])), 64);
+        assert_eq!(
+            run_cli(&args(&["/nonexistent-cp", "1000", "4294967295"])),
+            64
+        );
+        assert_eq!(run_cli(&args(&["relative", "1000", "0"])), 64);
+        assert_eq!(run_cli(&args(&["/nonexistent-cp", "1000", "0"])), 0);
     }
 }

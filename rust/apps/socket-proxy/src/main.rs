@@ -8,12 +8,21 @@ use std::{
     process::{Command, ExitCode},
 };
 
+fn clear_marker(path: &Path) {
+    if let Err(err) = remove_digest_marker(path) {
+        eprintln!(
+            "cashpilot-socket-proxy: failed to remove {}: {err}",
+            path.display()
+        );
+    }
+}
+
 #[cfg(unix)]
 fn exec_command(cmd: &mut Command, digest_to_clean: Option<&Path>) -> ExitCode {
     use std::os::unix::process::CommandExt;
     let err = cmd.exec();
     if let Some(path) = digest_to_clean {
-        remove_digest_marker(path);
+        clear_marker(path);
     }
     eprintln!("failed to exec {:?}: {err}", cmd.get_program());
     ExitCode::FAILURE
@@ -25,13 +34,13 @@ fn exec_command(cmd: &mut Command, digest_to_clean: Option<&Path>) -> ExitCode {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => {
             if let Some(path) = digest_to_clean {
-                remove_digest_marker(path);
+                clear_marker(path);
             }
             ExitCode::from(status.code().unwrap_or(1) as u8)
         }
         Err(err) => {
             if let Some(path) = digest_to_clean {
-                remove_digest_marker(path);
+                clear_marker(path);
             }
             eprintln!("failed to run {:?}: {err}", cmd.get_program());
             ExitCode::FAILURE

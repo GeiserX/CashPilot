@@ -17,7 +17,9 @@ use cashpilot_socket_policy::{
     write_custom_policy_marker, write_digest_file,
 };
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     io::Write,
     path::{Path, PathBuf},
     process::Command,
@@ -199,7 +201,8 @@ impl LaunchConfig {
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedLaunch {
     pub bin: PathBuf,
-    pub args: Vec<String>,
+    /// Native arguments, so a non-UTF-8 verified policy path reaches sockguard unchanged.
+    pub args: Vec<OsString>,
     pub verified_policy_path: PathBuf,
     pub runtime_digest_path: PathBuf,
     pub allowed_bind_mounts: String,
@@ -295,9 +298,24 @@ fn write_verified_policy_copy(
 }
 
 /// Remove any runtime digest marker (used when validation or exec fails so a
-/// stale or premature digest can never survive a failed startup).
-pub fn remove_digest_marker(digest_path: &Path) {
-    let _ = fs::remove_file(digest_path);
+/// stale or premature digest can never survive a failed startup). A marker
+/// that is already gone is not an error.
+pub fn remove_digest_marker(digest_path: &Path) -> std::io::Result<()> {
+    match fs::remove_file(digest_path) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
+}
+
+/// Clear the marker after a failed start and name any removal failure.
+fn clear_marker_after(digest_path: &Path, message: String) -> String {
+    match remove_digest_marker(digest_path) {
+        Ok(()) => message,
+        Err(err) => format!(
+            "{message}; also failed to remove {}: {err}",
+            digest_path.display()
+        ),
+    }
 }
 
 /// Validate the private verified policy with sockguard itself and publish
@@ -307,12 +325,8 @@ pub fn validate_and_publish(
     env_vars: &[(String, String)],
 ) -> Result<(), String> {
     let mut cmd = Command::new(&launch.bin);
-    cmd.args([
-        "validate",
-        "--strict",
-        "--config",
-        &launch.verified_policy_path.display().to_string(),
-    ]);
+    cmd.args(["validate", "--strict", "--config"])
+        .arg(&launch.verified_policy_path);
     cmd.env(SOCKGUARD_BIND_MOUNTS_ENV, &launch.allowed_bind_mounts);
     for (k, v) in env_vars {
         if ALLOWED_SOCKGUARD_ENV.contains(&k.as_str()) {
@@ -320,14 +334,15 @@ pub fn validate_and_publish(
         }
     }
     let output = cmd.output().map_err(|e| {
-        remove_digest_marker(&launch.runtime_digest_path);
-        format!("failed to run {:?} validate: {e}", launch.bin.display())
+        clear_marker_after(
+            &launch.runtime_digest_path,
+            format!("failed to run {:?} validate: {e}", launch.bin.display()),
+        )
     })?;
     if !output.status.success() {
-        remove_digest_marker(&launch.runtime_digest_path);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
-        return Err(format!(
+        let message = format!(
             "sockguard config validation failed ({}): {}{}",
             output.status,
             stderr.trim(),
@@ -336,14 +351,17 @@ pub fn validate_and_publish(
             } else {
                 format!(" {}", stdout.trim())
             }
-        ));
+        );
+        return Err(clear_marker_after(&launch.runtime_digest_path, message));
     }
 
     write_digest_file(&launch.runtime_digest_path, &launch.policy_digest).map_err(|e| {
-        remove_digest_marker(&launch.runtime_digest_path);
-        format!(
-            "failed to write {}: {e}",
-            launch.runtime_digest_path.display()
+        clear_marker_after(
+            &launch.runtime_digest_path,
+            format!(
+                "failed to write {}: {e}",
+                launch.runtime_digest_path.display()
+            ),
         )
     })
 }
@@ -501,7 +519,12 @@ pub fn prepare_with_args(
     // P1-6: clear any stale digest before validation/startup; digest is only
     // published by `validate_and_publish` after sockguard validates the private
     // verified copy.
-    remove_digest_marker(&config.runtime_digest_path);
+    remove_digest_marker(&config.runtime_digest_path).map_err(|e| {
+        format!(
+            "failed to remove stale {}: {e}",
+            config.runtime_digest_path.display()
+        )
+    })?;
 
     let verified_policy_path =
         write_verified_policy_copy(&config.runtime_digest_path, policy_text.as_bytes())
@@ -510,9 +533,9 @@ pub fn prepare_with_args(
     Ok(PreparedLaunch {
         bin: config.sockguard_bin.clone(),
         args: vec![
-            "serve".to_owned(),
-            "--config".to_owned(),
-            verified_policy_path.display().to_string(),
+            "serve".into(),
+            "--config".into(),
+            verified_policy_path.clone().into_os_string(),
         ],
         verified_policy_path,
         runtime_digest_path: config.runtime_digest_path.clone(),

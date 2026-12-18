@@ -49,19 +49,21 @@ except KeyError:
 to_gid = 0
 
 
-def unescape_mountinfo(raw: str) -> str:
-    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), raw)
+def unescape_mountinfo(raw: bytes) -> bytes:
+    return re.sub(rb"\\([0-7]{3})", lambda m: bytes([int(m.group(1), 8) & 0xFF]), raw)
 
 
-def parse_submounts(text: str, root: str) -> set[str]:
-    prefix = root.rstrip("/") + "/"
-    mounts: set[str] = set()
-    for line in text.splitlines():
-        parts = line.split(" ")
+# Mount points stay raw bytes and records split only on LF, so a name with
+# U+2028 or undecodable bytes still matches the directory entry it names.
+def parse_submounts(text: bytes, root: str) -> set[bytes]:
+    prefix = os.fsencode(root).rstrip(b"/") + b"/"
+    mounts: set[bytes] = set()
+    for line in text.split(b"\n"):
+        parts = line.split(b" ")
         if len(parts) > 4:
             mp = unescape_mountinfo(parts[4])
             if mp.startswith(prefix):
-                mounts.add(mp.rstrip("/"))
+                mounts.add(mp.rstrip(b"/"))
     return mounts
 
 
@@ -83,7 +85,11 @@ except OSError as exc:
 
 errors: list[str] = []
 try:
-    root_st = os.fstat(root_fd)
+    try:
+        root_st = os.fstat(root_fd)
+    except OSError as exc:
+        print(f"entrypoint: cannot stat {target}: {exc}", file=sys.stderr)
+        sys.exit(0)
     if root_st.st_uid == from_uid:
         try:
             os.fchown(root_fd, to_uid, to_gid)
@@ -95,6 +101,11 @@ try:
                     os.fchmod(root_fd, chmod_root)
                 except OSError as exc:
                     errors.append(f"fchmod {target} failed: {exc}")
+                    # Hand it back so the next start sees it root-owned and retries the mode.
+                    try:
+                        os.fchown(root_fd, root_st.st_uid, root_st.st_gid)
+                    except OSError as exc:
+                        errors.append(f"restoring the owner of {target} failed: {exc}")
 
     # M2 (P1-2): never recurse into a share root owned by a foreign user.
     if root_st.st_uid not in (from_uid, to_uid):
@@ -103,7 +114,7 @@ try:
 
     if recursive:
         try:
-            with open(mountinfo_path, "r", encoding="utf-8", errors="replace") as fh:
+            with open(mountinfo_path, "rb") as fh:
                 mounts = parse_submounts(fh.read(), target)
         except OSError as exc:
             errors.append(f"cannot read {mountinfo_path} ({exc}); skipping recursive repair of {target}")
@@ -143,7 +154,7 @@ try:
                             os.close(dir_fd)
                         continue
                     child_path = f"{cur_path}/{name}"
-                    if child_path in mounts:
+                    if os.fsencode(child_path) in mounts:
                         continue
                     try:
                         child_fd = os.open(name, open_child_flags, dir_fd=dir_fd)
@@ -154,7 +165,11 @@ try:
                         continue
                     keep_open = False
                     try:
-                        st = os.fstat(child_fd)
+                        try:
+                            st = os.fstat(child_fd)
+                        except OSError as exc:
+                            errors.append(f"cannot stat {child_path}: {exc}")
+                            continue
                         if st.st_dev != root_dev:
                             continue
                         mode = stat.S_IFMT(st.st_mode)

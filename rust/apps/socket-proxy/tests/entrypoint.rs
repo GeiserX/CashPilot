@@ -514,9 +514,9 @@ fn p1_6_sockguard_receives_private_verified_copy_and_no_digest_on_failed_validat
     assert_eq!(
         launch.args,
         vec![
-            "serve".to_owned(),
-            "--config".to_owned(),
-            launch.verified_policy_path.display().to_string(),
+            std::ffi::OsString::from("serve"),
+            "--config".into(),
+            launch.verified_policy_path.clone().into_os_string(),
         ]
     );
     #[cfg(unix)]
@@ -562,8 +562,13 @@ fn p1_6_sockguard_receives_private_verified_copy_and_no_digest_on_failed_validat
     // Direct cleanup helper removes any digest marker on exec failure.
     write_digest_file(&runtime_digest, &want_digest).unwrap();
     assert!(runtime_digest.exists());
-    remove_digest_marker(&runtime_digest);
+    remove_digest_marker(&runtime_digest).unwrap();
     assert!(!runtime_digest.exists());
+    // A marker that is already gone is fine; one that cannot be removed is reported.
+    remove_digest_marker(&runtime_digest).unwrap();
+    std::fs::create_dir(&runtime_digest).unwrap();
+    assert!(remove_digest_marker(&runtime_digest).is_err());
+    std::fs::remove_dir(&runtime_digest).unwrap();
 }
 
 #[test]
@@ -635,4 +640,34 @@ fn verified_policy_refuses_a_symlink_before_cleanup() {
     assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "keep");
     assert!(result.unwrap_err().contains("private verified policy copy"));
     assert!(!outside.join("sockguard.yaml").exists());
+}
+
+// macOS refuses non-UTF-8 file names, so this runs where the image runs.
+#[cfg(target_os = "linux")]
+#[test]
+fn non_utf8_runtime_dir_reaches_sockguard_byte_for_byte() {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+    let run_dir = dir.path().join(std::ffi::OsStr::from_bytes(b"run-\xff"));
+    let runtime_digest = run_dir.join("policy.digest");
+    let cfg = LaunchConfig {
+        baked_digest_path,
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path,
+        sockguard_bin: write_stub_sockguard(dir.path(), Validation::Accept),
+        env_vars: vec![],
+    };
+    let launch = prepare(&cfg).expect("prepare should succeed");
+    assert!(launch.verified_policy_path.starts_with(&run_dir));
+    assert_eq!(
+        launch.args[2].clone().into_vec(),
+        launch.verified_policy_path.as_os_str().as_bytes()
+    );
+    // The stub validator exits 3 unless its --config path names an existing file.
+    validate_and_publish(&launch, &cfg.env_vars).expect("validate with the exact path");
+    assert_eq!(
+        std::fs::read_to_string(&runtime_digest).unwrap().trim(),
+        want_digest
+    );
 }

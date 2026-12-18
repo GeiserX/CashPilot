@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -545,22 +546,20 @@ os.fstat = fake_fstat
 
 
 def test_m3_python_walker_survives_deep_tree_without_recursion_error(tmp_path: Path) -> None:
-    """M3: an 1,100-deep directory tree must not crash entrypoint.sh with RecursionError."""
+    """M3: a tree just past the 256-level cap is skipped with an error, not a crash."""
     fake_data = tmp_path / "data"
     fake_data.mkdir()
-    fds: list[int] = []
+    # Hold at most two descriptors at a time so a 1024 soft fd limit never matters.
     cur_fd = os.open(fake_data, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        for _ in range(1100):
+        for _ in range(300):
             os.mkdir("a", dir_fd=cur_fd)
             next_fd = os.open("a", os.O_RDONLY | os.O_DIRECTORY, dir_fd=cur_fd)
-            fds.append(cur_fd)
+            os.close(cur_fd)
             cur_fd = next_fd
+    finally:
         os.close(cur_fd)
-        for fd in fds:
-            os.close(fd)
-        fds.clear()
-
+    try:
         fake_fleet = tmp_path / "fleet"
         fake_fleet.mkdir()
         mountinfo = tmp_path / "mountinfo"
@@ -600,22 +599,140 @@ exec(compile(code, "<entrypoint>", "exec"), {{"__name__": "__main__"}})
         assert "RecursionError" not in res.stderr
         assert "max walk depth" in res.stderr
     finally:
-        # Remove the 1,100-deep tree via dir_fd so PATH_MAX does not block cleanup on macOS.
-        stack: list[int] = [os.open(fake_data, os.O_RDONLY | os.O_DIRECTORY)]
-        try:
-            while True:
-                top = stack[-1]
-                try:
-                    nxt = os.open("a", os.O_RDONLY | os.O_DIRECTORY, dir_fd=top)
-                    stack.append(nxt)
-                except FileNotFoundError:
-                    break
-            while len(stack) > 1:
-                os.close(stack.pop())
-                os.rmdir("a", dir_fd=stack[-1])
-        finally:
-            for fd in stack:
-                os.close(fd)
+        shutil.rmtree(fake_data)
+
+
+def _run_python_repair(tmp_path: Path, fake_data: Path, mountinfo: Path, preamble: str) -> subprocess.CompletedProcess:
+    """Run the root entrypoint's Python repair with `preamble` patching os before it starts."""
+    fake_fleet = tmp_path / "fleet"
+    fake_fleet.mkdir(exist_ok=True)
+    py_wrapper = tmp_path / "py_custom.sh"
+    script = tmp_path / "preamble.py"
+    script.write_text(
+        "import os, sys\n"
+        + preamble
+        + """
+args = [a for a in sys.argv[1:] if a != "-I"]
+sys.argv = args
+exec(compile(sys.stdin.read(), "<entrypoint>", "exec"), {"__name__": "__main__"})
+"""
+    )
+    py_wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
+    py_wrapper.chmod(0o755)
+    bin_dir, _ = _setup_root_stubs(tmp_path)
+    copy_script = _patch_targets(ROOT_ENTRYPOINT, tmp_path, fake_data, fake_fleet)
+    return subprocess.run(
+        ["/bin/sh", str(copy_script), "echo", "ok"],
+        env={
+            "PATH": f"{bin_dir}:/usr/bin:/bin",
+            "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
+            "CP_PYTHON_BIN": str(py_wrapper),
+            "CP_MOUNTINFO_PATH": str(mountinfo),
+            "CP_REPAIR_FROM_UID": str(os.getuid()),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_python_failed_fchmod_hands_data_back_to_its_owner(tmp_path: Path) -> None:
+    """A failed chmod after the chown restores the owner so the next start retries the mode."""
+    fake_data = tmp_path / "data"
+    fake_data.mkdir()
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text("")
+    log = tmp_path / "ops.log"
+    res = _run_python_repair(
+        tmp_path,
+        fake_data,
+        mountinfo,
+        f"""
+def rec_chown(fd, uid, gid):
+    with open({str(log)!r}, "a") as f:
+        f.write(f"fchown {{os.fstat(fd).st_ino}} {{uid}}:{{gid}}\\n")
+def fail_chmod(fd, mode):
+    raise PermissionError(1, "Operation not permitted")
+os.fchown = rec_chown
+os.fchmod = fail_chmod
+""",
+    )
+    assert res.returncode == 0, res.stderr
+    st = os.lstat(fake_data)
+    calls = [line for line in log.read_text().splitlines() if line.startswith(f"fchown {st.st_ino} ")]
+    assert calls[0].endswith(" 1000:0"), calls
+    assert calls[-1] == f"fchown {st.st_ino} {st.st_uid}:{st.st_gid}", calls
+    assert "fchmod " in res.stderr
+
+
+def test_python_mount_exclusion_matches_raw_mount_names(tmp_path: Path) -> None:
+    """Mount names with U+2028 or undecodable bytes are excluded byte for byte."""
+    fake_data = tmp_path / "data"
+    fake_data.mkdir()
+    names = ["sub\u2028mount".encode()]
+    if sys.platform.startswith("linux"):
+        names.append(b"sub\xffmount")
+    records = []
+    for name in names:
+        path = os.fsencode(fake_data) + b"/" + name
+        os.mkdir(path)
+        records.append(b"42 1 8:1 / " + path + b" rw - ext4 /dev/sda1 rw\n")
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_bytes(b"".join(records))
+    log = tmp_path / "ops.log"
+    res = _run_python_repair(
+        tmp_path,
+        fake_data,
+        mountinfo,
+        f"""
+def rec_chown(fd, uid, gid):
+    with open({str(log)!r}, "a") as f:
+        f.write(f"{{os.fstat(fd).st_ino}}\\n")
+os.fchown = rec_chown
+os.fchmod = lambda fd, mode: None
+""",
+    )
+    assert res.returncode == 0, res.stderr
+    touched = set(log.read_text().split())
+    assert str(os.lstat(fake_data).st_ino) in touched
+    for name in names:
+        ino = os.lstat(os.fsencode(fake_data) + b"/" + name).st_ino
+        assert str(ino) not in touched, f"chowned listed mount {name!r}"
+
+
+def test_python_child_stat_error_is_reported_and_the_walk_continues(tmp_path: Path) -> None:
+    """A failed fstat on one entry is reported; startup and the rest of the walk continue."""
+    fake_data = tmp_path / "data"
+    fake_data.mkdir()
+    bad = fake_data / "a_bad.db"
+    good = fake_data / "b_good.db"
+    bad.write_text("x")
+    good.write_text("y")
+    mountinfo = tmp_path / "mountinfo"
+    mountinfo.write_text("")
+    log = tmp_path / "ops.log"
+    res = _run_python_repair(
+        tmp_path,
+        fake_data,
+        mountinfo,
+        f"""
+orig_fstat = os.fstat
+def fstat(fd):
+    st = orig_fstat(fd)
+    if st.st_ino == {os.lstat(bad).st_ino}:
+        raise OSError(75, "Value too large for defined data type")
+    return st
+def rec_chown(fd, uid, gid):
+    with open({str(log)!r}, "a") as f:
+        f.write(f"{{orig_fstat(fd).st_ino}}\\n")
+os.fstat = fstat
+os.fchown = rec_chown
+os.fchmod = lambda fd, mode: None
+""",
+    )
+    assert res.returncode == 0, res.stderr
+    assert f"cannot stat {bad}" in res.stderr
+    assert str(os.lstat(good).st_ino) in log.read_text().split()
 
 
 @pytest.mark.parametrize("publish", [True, False], ids=["late-digest", "no-digest"])

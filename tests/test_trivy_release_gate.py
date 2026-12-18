@@ -453,11 +453,24 @@ else
     case "$digest" in sha256:a*|sha256:b*|sha256:c*) build=123-1 ;; *) build=123-2 ;; esac
     arm64_version=1.2.10
     if [[ "$4" == drumsergio/cashpilot@* ]]; then arm64_version=$UI_ARM64_VERSION; fi
+    if [[ "$4" == drumsergio/cashpilot-socket-proxy@* && -z "$PROXY_ENV" ]]; then
+        printf '{"linux/amd64":{"config":{"Env":[],"Labels":{"io.cashpilot.build-run":"%s","org.opencontainers.image.version":"1.2.10"}}},"linux/arm64":{"config":{"Env":[]}}}\\n' "$build"
+        exit 0
+    fi
     printf '{"linux/amd64":{"config":{"Env":["CASHPILOT_VERSION=1.2.10"],"Labels":{"io.cashpilot.build-run":"%s"}}},"linux/arm64":{"config":{"Env":["CASHPILOT_VERSION=%s"]}}}\\n' "$build" "$arm64_version"
 fi""",
     )
 
-    def publish(ui=INDEX, worker=AMD64, tunnel=ARM64, deny="", stale_alias="", ui_arm64_version="1.2.10"):
+    def publish(
+        ui=INDEX,
+        worker=AMD64,
+        tunnel=ARM64,
+        deny="",
+        stale_alias="",
+        ui_arm64_version="1.2.10",
+        proxy="",
+        proxy_env="1",
+    ):
         return run(
             tmp_path,
             f"{check_version}\n{promote}",
@@ -469,6 +482,11 @@ fi""",
                 else ""
             ),
             TUNNEL_TAGS="drumsergio/cashpilot-tunnel:1.2.10" if tunnel else "",
+            PROXY_TAGS="drumsergio/cashpilot-socket-proxy:1.2.10\ndrumsergio/cashpilot-socket-proxy:1.2"
+            if proxy
+            else "",
+            PROXY_DIGEST=proxy,
+            PROXY_ENV=proxy_env,
             UI_DIGEST=ui,
             WORKER_DIGEST=worker,
             TUNNEL_DIGEST=tunnel,
@@ -490,6 +508,52 @@ def test_staged_index_with_an_empty_arm64_version_writes_no_tags(release_promoti
     assert published() == {}
     assert result.returncode != 0
     assert "Could not verify CASHPILOT_VERSION=1.2.10 in every scanned image" in result.stdout
+
+
+def test_socket_proxy_version_is_checked_from_its_image_env_before_promotion(release_promotion):
+    publish, published = release_promotion
+    proxy = "sha256:" + "c" * 63 + "f"
+    result = publish(proxy=proxy, proxy_env="")
+    assert result.returncode != 0
+    assert published() == {}
+    assert "Could not read the version from drumsergio/cashpilot-socket-proxy@" in result.stderr
+
+    result = publish(proxy=proxy)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ok      drumsergio/cashpilot-socket-proxy@" in result.stdout
+    assert published()["cashpilot-socket-proxy:1.2.10"] == proxy
+    assert published()["cashpilot-socket-proxy:1.2"] == proxy
+
+
+def test_socket_proxy_image_bakes_the_version_into_its_env():
+    dockerfile = (ROOT / "rust" / "packaging" / "docker" / "Dockerfile.socket-proxy").read_text()
+    assert "ENV CASHPILOT_VERSION=${CASHPILOT_VERSION}" in dockerfile
+
+
+def test_auto_release_recovery_requires_the_socket_proxy_tag(tmp_path):
+    jobs = workflow("release")["jobs"]
+    recovery = next(step["run"] for step in jobs["publish"]["steps"] if step.get("id") == "recovery-images")
+    stub(
+        tmp_path,
+        "docker",
+        f"""case "$4" in
+    drumsergio/cashpilot-socket-proxy:*) [[ -n "$PROXY_PUBLISHED" ]] || {{ echo "ERROR: $4: not found" >&2; exit 1; }} ;;
+esac
+echo {INDEX}""",
+    )
+    result = run(tmp_path, recovery, TAG="v1.2.10", PROXY_PUBLISHED="")
+    assert result.returncode != 0
+    assert "Could not verify the promoted image drumsergio/cashpilot-socket-proxy:1.2.10" in result.stdout
+    assert run(tmp_path, recovery, TAG="v1.2.10", PROXY_PUBLISHED="1").returncode == 0
+
+
+def test_auto_release_skips_a_version_whose_socket_proxy_tag_exists():
+    bump = next(
+        step["run"]
+        for step in workflow("release")["jobs"]["release"]["steps"]
+        if "is already published" in step.get("run", "")
+    )
+    assert "cashpilot-socket-proxy" in bump.split("for repo in", 1)[1].split(";", 1)[0]
 
 
 def test_alias_failure_leaves_every_exact_tag_and_original_digests_can_retry(release_promotion):

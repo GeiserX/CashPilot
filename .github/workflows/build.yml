@@ -424,7 +424,8 @@ jobs:
               bad=1
             fi
           done <<< "$(printf '%s\n' "drumsergio/cashpilot@$UI_DIGEST" \
-            "drumsergio/cashpilot-worker@$WORKER_DIGEST" "drumsergio/cashpilot-tunnel@$TUNNEL_DIGEST")"
+            "drumsergio/cashpilot-worker@$WORKER_DIGEST" "drumsergio/cashpilot-tunnel@$TUNNEL_DIGEST" \
+            "drumsergio/cashpilot-socket-proxy@$PROXY_DIGEST")"
           if [ "$bad" -ne 0 ]; then
             echo "::error::Could not verify CASHPILOT_VERSION=$want in every scanned image"
             exit 1

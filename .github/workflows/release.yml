@@ -365,7 +365,7 @@ jobs:
           # Re-running all jobs can leave an unannounced partial version in
           # the registry. Skip it and rebuild at the next free patch.
           while true; do
-            for repo in cashpilot-tunnel cashpilot-worker cashpilot; do
+            for repo in cashpilot-tunnel cashpilot-socket-proxy cashpilot-worker cashpilot; do
               tag="drumsergio/$repo:${NEW_TAG#v}"
               digest=$(.github/trivy/read-tag.sh "$tag" '{{.Manifest.Digest}}' digest)
               if [ -n "$digest" ]; then
@@ -507,7 +507,7 @@ jobs:
         id: recovery-images
         if: needs.build.result == 'skipped'
         run: |
-          for image in cashpilot cashpilot-worker cashpilot-tunnel; do
+          for image in cashpilot cashpilot-worker cashpilot-tunnel cashpilot-socket-proxy; do
             ref="drumsergio/$image:${TAG#v}"
             if ! digest=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}') ||
                 [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
