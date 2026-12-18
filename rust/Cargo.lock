@@ -1275,6 +1275,7 @@ version = "0.1.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
+ "cashpilot-backup",
  "cashpilot-config",
  "cashpilot-desktop-runtime",
  "cashpilot-store-desktop",

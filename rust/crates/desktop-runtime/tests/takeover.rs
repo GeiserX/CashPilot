@@ -36,7 +36,7 @@ use cashpilot_desktop_runtime::{
         windows_remove_firewall_via,
     },
     upgrade::{
-        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, UpgradeContext,
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, UpgradeContext,
         inspect_pre_300_backup, run_preflight,
     },
     vm_roles::{
@@ -478,7 +478,10 @@ fn add_complete_pre300_backup(app_dir: &Path) {
         files.insert("config.json".to_owned(), hex);
     }
     let manifest = serde_json::json!({
-        "version": BACKUP_DIR_NAME,
+        "version": 1,
+        "name": BACKUP_DIR_NAME,
+        "role": "desktop",
+        "sqlite_files": files.keys().filter(|k| k.ends_with(DATABASE_NAME)).collect::<Vec<_>>(),
         "files": files,
     });
     fs::write(
@@ -825,10 +828,7 @@ fn m1_existing_backup_manifest_is_never_overwritten_and_corrupt_refuses() {
     let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
     fs::create_dir_all(&backup_dir).unwrap();
     fs::write(backup_dir.join("config.json"), b"original-backup-bytes").unwrap();
-    let bad_manifest = BackupManifest {
-        version: BACKUP_DIR_NAME.to_owned(),
-        files: BTreeMap::from([("config.json".to_owned(), "0000badhash".to_owned())]),
-    };
+    let bad_manifest = desktop_manifest(BTreeMap::from([("config.json".to_owned(), "0000badhash".to_owned())]));
     let bad_bytes = serde_json::to_vec_pretty(&bad_manifest).unwrap();
     fs::write(backup_dir.join(BACKUP_MANIFEST_FILE), &bad_bytes).unwrap();
 
@@ -1881,7 +1881,7 @@ fn item7_corrupt_native_state_is_tolerated_and_empty_manifest_is_rejected() {
     fs::create_dir_all(&backup_dir).unwrap();
     fs::write(
         backup_dir.join(BACKUP_MANIFEST_FILE),
-        r#"{"version":"pre-3.0.0","files":{}}"#,
+        r#"{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"files":{}}"#,
     )
     .unwrap();
     assert!(
@@ -2842,4 +2842,29 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
         "the config lock wait went past the takeover deadline: {elapsed:?}"
     );
     assert_eq!(load_config(app).unwrap().0.proxied_only, None);
+}
+
+/// A `pre-3.0.0` manifest in the shared `cashpilot-backup` contract, with every Desktop
+/// database listed in `sqlite_files`.
+#[allow(dead_code)]
+fn desktop_manifest(
+    files: std::collections::BTreeMap<String, String>,
+) -> cashpilot_desktop_runtime::upgrade::BackupManifest {
+    let sqlite_files = files
+        .keys()
+        .filter(|k| k.rsplit('/').next() == Some(cashpilot_store_desktop::DATABASE_NAME))
+        .cloned()
+        .collect();
+    cashpilot_desktop_runtime::upgrade::BackupManifest {
+        version: cashpilot_desktop_runtime::upgrade::BACKUP_MANIFEST_VERSION,
+        name: cashpilot_desktop_runtime::upgrade::BACKUP_DIR_NAME.to_owned(),
+        source_app_version: Some("2.3.0".to_owned()),
+        files,
+        sqlite_files,
+        source_db_present: false,
+        source_user_version: None,
+        source_db_sha256: None,
+        scope: None,
+        role: Some(cashpilot_desktop_runtime::upgrade::BackupRole::Desktop),
+    }
 }

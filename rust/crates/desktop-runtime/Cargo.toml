@@ -12,6 +12,7 @@ fault-injection = []
 [dependencies]
 aes-gcm = "0.10"
 base64 = "0.22"
+cashpilot-backup = { path = "../backup" }
 cashpilot-config = { path = "../config" }
 cashpilot-store-desktop = { path = "../store-desktop" }
 getrandom = "0.3"

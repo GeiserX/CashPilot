@@ -343,7 +343,10 @@ fn r1_m03_takeover_verifies_key_decrypts_ciphertext_and_falls_back_to_file() {
     let digest = Sha256::digest(&db_bytes);
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     let manifest = serde_json::json!({
-        "version": "pre-3.0.0",
+        "version": 1,
+        "name": BACKUP_DIR_NAME,
+        "role": "desktop",
+        "sqlite_files": [format!("data/{DATABASE_NAME}")],
         "files": { format!("data/{DATABASE_NAME}"): hex }
     });
     fs::write(
@@ -1052,7 +1055,7 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
     fs::write(backup_dir.join("config.json"), &cfg_bytes).unwrap();
     let cfg_hash = format!("{:x}", Sha256::digest(&cfg_bytes));
     let manifest = format!(
-        r#"{{"version":"1","created_at":"2026-01-01T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+        r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-01-01T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
     );
     fs::write(backup_dir.join("manifest.json"), manifest).unwrap();
 
@@ -1294,7 +1297,7 @@ fn r3_stale_done_marker_detects_post_fresh_install_db_and_go_rollback_while_keep
     fs::write(
         bdir.join("manifest.json"),
         format!(
-            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+            r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
         ),
     )
     .unwrap();
@@ -1559,7 +1562,7 @@ fn r3_migration_faults_after_config_after_db_before_id_and_during_registration_r
         fs::write(
             bdir.join("manifest.json"),
             format!(
-                r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+                r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
             ),
         )
         .unwrap();
@@ -1679,7 +1682,7 @@ fn r3_backup_rejects_aliased_root_linked_manifest_and_hard_linked_live_file() {
     let payload = br#"{"firstRunComplete":true,"mode":"standalone"}"#;
     let payload_hash = hash_bytes(payload);
     let manifest_json = format!(
-        r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{payload_hash}"}}}}"#
+        r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{payload_hash}"}}}}"#
     );
 
     // 1. Symlinked backup root pointing to the live folder.
@@ -1804,7 +1807,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         fs::write(
             bdir.join("manifest.json"),
             format!(
-                r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+                r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
             ),
         )
         .unwrap();
@@ -2449,7 +2452,7 @@ fn r3_localized_windows_schtasks_docker_cmd_preflight_backup_and_multi_sample_ke
     fs::write(
         bdir.join("manifest.json"),
         format!(
-            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+            r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
         ),
     )
     .unwrap();
@@ -3022,7 +3025,7 @@ fn r1_m12_unreadable_younger_candidate_not_exempt_by_age_alone() {
         .collect();
     fs::write(
         backup_dir.join("manifest.json"),
-        serde_json::to_vec(&serde_json::json!({"version":"pre-3.0.0","files":{"config.json":hex}}))
+        serde_json::to_vec(&serde_json::json!({"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"files":{"config.json":hex}}))
             .unwrap(),
     )
     .unwrap();
@@ -3298,7 +3301,10 @@ fn r1_minor43_sqlite_uri_encodes_literal_percent_in_data_dir() {
     fs::write(
         backup_dir.join("manifest.json"),
         serde_json::to_vec(&serde_json::json!({
-            "version": "pre-3.0.0",
+            "version": 1,
+            "name": BACKUP_DIR_NAME,
+            "role": "desktop",
+            "sqlite_files": [format!("data/{DATABASE_NAME}")],
             "files": { format!("data/{DATABASE_NAME}"): hex }
         }))
         .unwrap(),
@@ -3346,7 +3352,10 @@ fn r1_minor47_manifest_rejects_windows_roots_and_drive_prefixes() {
         let bdir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
         fs::create_dir_all(&bdir).unwrap();
         let manifest = serde_json::json!({
-            "version": BACKUP_DIR_NAME,
+            "version": 1,
+            "name": BACKUP_DIR_NAME,
+            "role": "desktop",
+            "sqlite_files": [],
             "files": { bad_entry: "0000" }
         });
         fs::write(
@@ -3362,7 +3371,10 @@ fn r1_minor47_manifest_rejects_windows_roots_and_drive_prefixes() {
         }
         match inspect_pre_300_backup(tmp.path()) {
             BackupState::CorruptManifest(msg) => assert!(
-                msg.contains("unsafe entry path"),
+                // Desktop's own guard, or the shared contract's key check that runs first.
+                msg.contains("unsafe entry path")
+                    || msg.contains("unsafe relative path")
+                    || msg.contains("Windows drive path forbidden"),
                 "manifest entry {bad_entry:?} must fail the path guard: {msg}"
             ),
             other => panic!("manifest entry {bad_entry:?} must be rejected: {other:?}"),
@@ -3390,7 +3402,10 @@ fn r1_minor48_manifest_rejects_symlink_escape_outside_backup_dir() {
     fs::create_dir_all(&bdir).unwrap();
     std::os::unix::fs::symlink(&live_cfg, bdir.join("config.json")).unwrap();
     let manifest = serde_json::json!({
-        "version": BACKUP_DIR_NAME,
+        "version": 1,
+        "name": BACKUP_DIR_NAME,
+        "role": "desktop",
+        "sqlite_files": [],
         "files": { "config.json": hex }
     });
     fs::write(
@@ -3662,7 +3677,10 @@ fn r1_minor56_sha256_streaming_verifies_multi_chunk_backup() {
     fs::write(
         bdir.join(BACKUP_MANIFEST_FILE),
         serde_json::to_vec(&serde_json::json!({
-            "version": BACKUP_DIR_NAME,
+            "version": 1,
+            "name": BACKUP_DIR_NAME,
+            "role": "desktop",
+            "sqlite_files": [],
             "files": { "large.bin": hex }
         }))
         .unwrap(),
@@ -4232,7 +4250,7 @@ fn r4_f2_completed_install_refuses_unreadable_files_and_keeps_added_column() {
     fs::write(
         bdir.join("manifest.json"),
         format!(
-            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+            r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
         ),
     )
     .unwrap();
@@ -4453,7 +4471,7 @@ fn r4_f4_mixed_key_accepted_preserves_stale_row_backup_and_surfaces_count() {
     fs::write(
         bdir.join("manifest.json"),
         format!(
-            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}","data/{DATABASE_NAME}":"{db_hash}"}}}}"#
+            r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":["data/{DATABASE_NAME}"],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}","data/{DATABASE_NAME}":"{db_hash}"}}}}"#
         ),
     )
     .unwrap();
@@ -4652,7 +4670,7 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
     fs::write(
         bdir.join("manifest.json"),
         format!(
-            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
+            r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}"}}}}"#
         ),
     )
     .unwrap();
@@ -4922,7 +4940,7 @@ fn r5_r4_1_mixed_key_six_stale_rows_first_accepted_and_counted() {
     fs::write(
         bdir.join("manifest.json"),
         format!(
-            r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}","data/{DATABASE_NAME}":"{db_hash}"}}}}"#
+            r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":["data/{DATABASE_NAME}"],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{cfg_hash}","data/{DATABASE_NAME}":"{db_hash}"}}}}"#
         ),
     )
     .unwrap();
@@ -5175,7 +5193,7 @@ fn r5_r4_2_go2x_after_fresh_install_triggers_full_takeover() {
         fs::write(
             bdir.join("manifest.json"),
             format!(
-                r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"data/{DATABASE_NAME}":"{db_hash}"}}}}"#
+                r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":["data/{DATABASE_NAME}"],"created_at":"2026-12-15T00:00:00Z","files":{{"data/{DATABASE_NAME}":"{db_hash}"}}}}"#
             ),
         )
         .unwrap();
@@ -6709,7 +6727,7 @@ fn r8_hard_linked_backup_entry_is_refused_on_every_os() {
     use sha2::{Digest, Sha256};
     let payload = br#"{"firstRunComplete":true,"mode":"standalone"}"#;
     let manifest = format!(
-        r#"{{"version":"1","created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{:x}"}}}}"#,
+        r#"{{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"created_at":"2026-12-15T00:00:00Z","files":{{"config.json":"{:x}"}}}}"#,
         Sha256::digest(payload)
     );
     let build = |linked: bool| {
@@ -9547,4 +9565,29 @@ fn r17_a_failed_erase_marker_names_what_was_skipped() {
     );
     assert!(!text.contains("no data"), "{text}");
     assert!(kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok());
+}
+
+/// A `pre-3.0.0` manifest in the shared `cashpilot-backup` contract, with every Desktop
+/// database listed in `sqlite_files`.
+#[allow(dead_code)]
+fn desktop_manifest(
+    files: std::collections::BTreeMap<String, String>,
+) -> cashpilot_desktop_runtime::upgrade::BackupManifest {
+    let sqlite_files = files
+        .keys()
+        .filter(|k| k.rsplit('/').next() == Some(cashpilot_store_desktop::DATABASE_NAME))
+        .cloned()
+        .collect();
+    cashpilot_desktop_runtime::upgrade::BackupManifest {
+        version: cashpilot_desktop_runtime::upgrade::BACKUP_MANIFEST_VERSION,
+        name: cashpilot_desktop_runtime::upgrade::BACKUP_DIR_NAME.to_owned(),
+        source_app_version: Some("2.3.0".to_owned()),
+        files,
+        sqlite_files,
+        source_db_present: false,
+        source_user_version: None,
+        source_db_sha256: None,
+        scope: None,
+        role: Some(cashpilot_desktop_runtime::upgrade::BackupRole::Desktop),
+    }
 }

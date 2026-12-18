@@ -51,12 +51,10 @@ pub enum FaultPoint {
     AfterDbCommit,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BackupManifest {
-    pub version: String,
-    pub files: BTreeMap<String, String>,
-}
+/// The one pre-upgrade manifest, owned by `cashpilot-backup`: the producer writes it, this
+/// admission check reads it, and `cashpilot_backup::restore_backup` restores from it. Desktop
+/// keeps no manifest type of its own, so the three cannot disagree on the format.
+pub use cashpilot_backup::{BACKUP_MANIFEST_VERSION, BackupManifest, BackupRole};
 
 /// Fail-closed state of `<appDir>/backups/pre-3.0.0/` (M1).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -324,6 +322,22 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             ));
         }
     };
+    // The shared reader's own rules (numeric format version, folder name, safe keys, and
+    // `sqlite_files` for every database), so an admitted backup is one `restore_backup` reads
+    // and whose SQLite sidecars it clears.
+    if let Err(e) = cashpilot_backup::validate_manifest(&manifest, BACKUP_DIR_NAME) {
+        return BackupState::CorruptManifest(format!(
+            "pre-3.0.0 backup manifest {} does not follow the shared backup contract: {e}",
+            manifest_path.display()
+        ));
+    }
+    if manifest.role != Some(BackupRole::Desktop) {
+        return BackupState::CorruptManifest(format!(
+            "pre-3.0.0 backup manifest {} is not a Desktop snapshot (role {:?}); refusing to admit it",
+            manifest_path.display(),
+            manifest.role.map(BackupRole::as_str)
+        ));
+    }
     if manifest.files.is_empty() {
         return BackupState::CorruptManifest(format!(
             "pre-3.0.0 backup manifest {} lists no files; refusing to treat an empty manifest as complete",

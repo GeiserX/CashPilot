@@ -15,7 +15,7 @@ use cashpilot_desktop_runtime::{
         read_takeover_record, run_daemon_with_backoff, windows_task_xml_matches,
     },
     upgrade::{
-        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupManifest, BackupState, inspect_pre_300_backup,
+        BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE, BackupState, inspect_pre_300_backup,
     },
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
@@ -560,10 +560,7 @@ fn add_complete_backup(app_dir: &Path) {
         }
     }
 
-    let manifest = BackupManifest {
-        version: "2.3.0".to_owned(),
-        files,
-    };
+    let manifest = desktop_manifest(files);
     fs::write(
         backup_dir.join(BACKUP_MANIFEST_FILE),
         serde_json::to_vec_pretty(&manifest).unwrap(),
@@ -1769,7 +1766,7 @@ fn t17_each_manifest_guard_has_its_own_unmasked_case() {
         fs::create_dir_all(&backup_dir).unwrap();
         fs::write(
             backup_dir.join(BACKUP_MANIFEST_FILE),
-            r#"{"version":"2.3.0","files":{}}"#,
+            r#"{"version":1,"name":"pre-3.0.0","role":"desktop","sqlite_files":[],"files":{}}"#,
         )
         .unwrap();
 
@@ -1917,10 +1914,7 @@ fn t17_each_manifest_guard_has_its_own_unmasked_case() {
         let live_cfg_hash = sha256_file(&tmp.path().join("config.json"));
         let mut files = BTreeMap::new();
         files.insert("../../config.json".to_owned(), live_cfg_hash);
-        let manifest = BackupManifest {
-            version: "2.3.0".to_owned(),
-            files,
-        };
+        let manifest = desktop_manifest(files);
         fs::write(
             backup_dir.join(BACKUP_MANIFEST_FILE),
             serde_json::to_vec_pretty(&manifest).unwrap(),
@@ -9661,4 +9655,117 @@ fn r18_a_rewrite_that_keeps_exe_and_args_is_reported_as_published() {
     assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
     let rec = read_takeover_record(&app).unwrap();
     assert_eq!(rec.registration, RegistrationStatus::Rewritten);
+}
+
+/// A `pre-3.0.0` manifest in the shared `cashpilot-backup` contract, with every Desktop
+/// database listed in `sqlite_files`.
+#[allow(dead_code)]
+fn desktop_manifest(
+    files: std::collections::BTreeMap<String, String>,
+) -> cashpilot_desktop_runtime::upgrade::BackupManifest {
+    let sqlite_files = files
+        .keys()
+        .filter(|k| k.rsplit('/').next() == Some(cashpilot_store_desktop::DATABASE_NAME))
+        .cloned()
+        .collect();
+    cashpilot_desktop_runtime::upgrade::BackupManifest {
+        version: cashpilot_desktop_runtime::upgrade::BACKUP_MANIFEST_VERSION,
+        name: cashpilot_desktop_runtime::upgrade::BACKUP_DIR_NAME.to_owned(),
+        source_app_version: Some("2.3.0".to_owned()),
+        files,
+        sqlite_files,
+        source_db_present: false,
+        source_user_version: None,
+        source_db_sha256: None,
+        scope: None,
+        role: Some(cashpilot_desktop_runtime::upgrade::BackupRole::Desktop),
+    }
+}
+
+/// Review 6413216066, architecture 1: one artifact contract. A `pre-3.0.0` snapshot that
+/// `cashpilot-backup` produces for a stock 2.x install is admitted by Desktop, and the same
+/// snapshot is restored by `cashpilot-backup`, which clears the database's SQLite sidecars.
+#[test]
+fn r19_shared_backup_artifact_is_admitted_and_restorable() {
+    use cashpilot_backup::{
+        BackupOutcome, BackupRole, BackupSpec, EntryKind, MigrateLock, PRE_3_0_BACKUP_NAME,
+        create_pre_upgrade_backup, restore_backup,
+    };
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    let key = generate_master_key();
+    create_go_2x_fixture(app, false, Some(&key));
+    let db_rel = format!("data/{DATABASE_NAME}");
+    let cfg_before = fs::read(app.join("config.json")).unwrap();
+    assert_eq!(inspect_pre_300_backup(app), BackupState::Absent);
+
+    let spec = BackupSpec {
+        root: app.to_path_buf(),
+        label: PRE_3_0_BACKUP_NAME.to_owned(),
+        entries: vec![
+            EntryKind::PlainFile("config.json".to_owned()),
+            EntryKind::SqliteFile(db_rel.clone()),
+        ],
+        skip_if_user_version_at_least: None,
+        allow_target_version_backup: false,
+        source_app_version: Some("2.3.0".to_owned()),
+        role: Some(BackupRole::Desktop),
+    };
+    {
+        let lock = MigrateLock::try_acquire(app).unwrap();
+        let outcome = create_pre_upgrade_backup(&spec, &lock).unwrap();
+        assert!(
+            matches!(outcome, BackupOutcome::Created { .. }),
+            "{outcome:?}"
+        );
+    }
+
+    // Admitted: the shared producer's manifest passes Desktop's check.
+    assert_eq!(inspect_pre_300_backup(app), BackupState::Complete);
+
+    // Restorable: change the live files, leave stale sidecars, restore with the shared crate.
+    fs::write(app.join("config.json"), br#"{"deviceName":"changed"}"#).unwrap();
+    fs::write(app.join(&db_rel), b"not the snapshot").unwrap();
+    for suffix in ["-wal", "-shm", "-journal"] {
+        fs::write(app.join(format!("{db_rel}{suffix}")), b"stale sidecar").unwrap();
+    }
+    let manifest = restore_backup(app, PRE_3_0_BACKUP_NAME).unwrap();
+    assert_eq!(manifest.sqlite_files, vec![db_rel.clone()]);
+    assert_eq!(fs::read(app.join("config.json")).unwrap(), cfg_before);
+    assert_eq!(sha256_file(&app.join(&db_rel)), manifest.files[&db_rel]);
+    let restored = rusqlite::Connection::open(app.join(&db_rel)).unwrap();
+    let n: i64 = restored
+        .query_row("SELECT count(*) FROM credentials", [], |r| r.get(0))
+        .unwrap();
+    assert!(n > 0, "the restored database holds the snapshot's rows");
+    drop(restored);
+    for suffix in ["-wal", "-shm", "-journal"] {
+        assert!(
+            !app.join(format!("{db_rel}{suffix}")).exists(),
+            "restore must clear the {suffix} sidecar"
+        );
+    }
+
+    // A manifest outside the shared contract is refused, never admitted: the old Desktop-only
+    // string version, and a shared manifest that does not record the Desktop role.
+    let manifest_path = app
+        .join("backups")
+        .join(BACKUP_DIR_NAME)
+        .join(BACKUP_MANIFEST_FILE);
+    let shared: serde_json::Value =
+        serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
+    for (what, edit) in [
+        ("string version", ("version", serde_json::json!("2.3.0"))),
+        ("server role", ("role", serde_json::json!("server"))),
+        ("no sqlite_files", ("sqlite_files", serde_json::json!([]))),
+    ] {
+        let mut bad = shared.clone();
+        bad[edit.0] = edit.1;
+        fs::remove_file(&manifest_path).unwrap();
+        fs::write(&manifest_path, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert!(
+            matches!(inspect_pre_300_backup(app), BackupState::CorruptManifest(_)),
+            "{what} must be refused"
+        );
+    }
 }
