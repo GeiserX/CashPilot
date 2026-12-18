@@ -5498,9 +5498,9 @@ mod r17_record_deadline {
             "a lock released after the deadline was taken"
         );
         assert!(held.borrow().is_none(), "the holder never released");
-        // Released before the deadline, the lock is taken.
+        // Released before the deadline, the lock is taken. (The waiter never held it:
+        // Windows refuses to unlock a range that is not locked.)
         let holder = crate::crypto::open_regular_lock_file(&path, true).unwrap();
-        waiter.unlock().unwrap();
         holder.lock().unwrap();
         let held = std::cell::RefCell::new(Some(holder));
         let release_at_once = |d: Duration| {
