@@ -567,6 +567,33 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
     )
 }
 
+/// Try to lock `lock_file` within `wait`: one immediate attempt, then every later one
+/// only before the deadline, after a sleep capped to the time left, so no attempt lands
+/// after the deadline. `Ok(false)` when the deadline passed with the lock still taken.
+fn try_lock_until(
+    lock_file: &fs::File,
+    wait: Duration,
+    sleep: &dyn Fn(Duration),
+) -> std::io::Result<bool> {
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        match lock_file.try_lock() {
+            Ok(()) => return Ok(true),
+            Err(fs::TryLockError::WouldBlock) => {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    return Ok(false);
+                }
+                sleep(left.min(Duration::from_millis(50)));
+                if std::time::Instant::now() >= deadline {
+                    return Ok(false);
+                }
+            }
+            Err(fs::TryLockError::Error(e)) => return Err(e),
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn record_process_entry(
     app_dir: &Path,
@@ -596,36 +623,17 @@ fn record_process_entry(
         None => lock_file
             .lock()
             .map_err(|e| format!("failed to lock 3x-processes: {e}"))?,
-        Some(wait) => {
-            // One immediate attempt; every later one only before the deadline, after a
-            // sleep capped to the time left, so no attempt lands after the deadline.
-            let deadline = std::time::Instant::now() + wait;
-            let timed_out = || {
-                format!(
+        Some(wait) => match try_lock_until(&lock_file, wait, &std::thread::sleep) {
+            Ok(true) => {}
+            Ok(false) => {
+                return Err(format!(
                     "{RECORD_LOCK_TIMEOUT} in {} after {} ms",
                     run_dir.display(),
                     wait.as_millis()
-                )
-            };
-            loop {
-                match lock_file.try_lock() {
-                    Ok(()) => break,
-                    Err(fs::TryLockError::WouldBlock) => {
-                        let left = deadline.saturating_duration_since(std::time::Instant::now());
-                        if left.is_zero() {
-                            return Err(timed_out());
-                        }
-                        std::thread::sleep(left.min(Duration::from_millis(50)));
-                        if std::time::Instant::now() >= deadline {
-                            return Err(timed_out());
-                        }
-                    }
-                    Err(fs::TryLockError::Error(e)) => {
-                        return Err(format!("failed to lock 3x-processes: {e}"));
-                    }
-                }
+                ));
             }
-        }
+            Err(e) => return Err(format!("failed to lock 3x-processes: {e}")),
+        },
     }
 
     let list_path = run_dir.join(PROCESSES_3X_FILE);
@@ -5464,39 +5472,43 @@ mod r17_record_deadline {
     use super::*;
 
     /// CodeRabbit #1434 takeover.rs:566 (r17): a `3x-processes.lock` that is released
-    /// just after the deadline is not acquired by a late retry: no attempt lands after
-    /// the deadline, so the process list is not updated.
+    /// once the deadline has passed is not taken by a late retry: no attempt lands after
+    /// the deadline. The holder releases inside the first sleep that ends past the
+    /// deadline, so the result does not depend on how long the sleeps really take.
     #[test]
     fn a_lock_released_after_the_deadline_is_not_taken() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let run_dir = tmp.path().join(TAKEOVER_RUN_DIR);
-        fs::create_dir_all(&run_dir).unwrap();
-        let holder =
-            crate::crypto::open_regular_lock_file(&run_dir.join(PROCESSES_3X_LOCK), true).unwrap();
+        let path = tmp.path().join(PROCESSES_3X_LOCK);
+        let holder = crate::crypto::open_regular_lock_file(&path, true).unwrap();
         holder.lock().unwrap();
-        // The holder releases about 15 ms after the 101 ms deadline. The bounded loop
-        // tries at 0, 50 and 100 ms and stops at the deadline; a loop that ignored it
-        // would sleep its full 50 ms and take the lock at about 150 ms.
-        let releaser = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(116));
-            holder.unlock().unwrap();
-        });
-        let err = record_process_entry(
-            tmp.path(),
-            std::process::id(),
-            0,
-            None,
-            TargetOs::MacOs,
-            &OsProcessTable::default(),
-            false,
-            Some(Duration::from_millis(101)),
-        )
-        .unwrap_err();
-        assert!(err.contains(RECORD_LOCK_TIMEOUT), "{err}");
+        let waiter = crate::crypto::open_regular_lock_file(&path, true).unwrap();
+        let wait = Duration::from_millis(60);
+        let start = std::time::Instant::now();
+        let held = std::cell::RefCell::new(Some(holder));
+        let sleep = |d: Duration| {
+            std::thread::sleep(d);
+            if start.elapsed() >= wait
+                && let Some(h) = held.borrow_mut().take()
+            {
+                h.unlock().unwrap();
+            }
+        };
         assert!(
-            !run_dir.join(PROCESSES_3X_FILE).exists(),
-            "the list was written"
+            !try_lock_until(&waiter, wait, &sleep).unwrap(),
+            "a lock released after the deadline was taken"
         );
-        releaser.join().unwrap();
+        assert!(held.borrow().is_none(), "the holder never released");
+        // Released before the deadline, the lock is taken.
+        let holder = crate::crypto::open_regular_lock_file(&path, true).unwrap();
+        waiter.unlock().unwrap();
+        holder.lock().unwrap();
+        let held = std::cell::RefCell::new(Some(holder));
+        let release_at_once = |d: Duration| {
+            if let Some(h) = held.borrow_mut().take() {
+                h.unlock().unwrap();
+            }
+            std::thread::sleep(d.min(Duration::from_millis(1)));
+        };
+        assert!(try_lock_until(&waiter, Duration::from_secs(10), &release_at_once).unwrap());
     }
 }
