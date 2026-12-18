@@ -160,7 +160,7 @@ mig_err=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read
     --cap-drop=ALL --security-opt=no-new-privileges \
     --entrypoint /usr/local/bin/python cashpilot-rust-worker:disposable \
     -m app.owner_migrate --check 2>&1) || mig_rc=$?
-[[ $mig_rc -ne 0 && $mig_err == *"not implemented in this build yet; volumes not changed"* ]] || {
+[[ $mig_rc -ne 0 && $mig_err == *"not implemented in this build yet; your volumes were not changed"* ]] || {
     echo "compat python -m app.owner_migrate unexpected result (rc=$mig_rc): $mig_err" >&2
     exit 1
 }
