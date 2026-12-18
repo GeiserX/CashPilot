@@ -214,6 +214,17 @@ fn builds_desktop(text: &str) -> bool {
             if let Some((sub, sub_idx)) = cargo_subcommand(&tokens) {
                 let tail = &tokens[sub_idx + 1..];
                 if matches!(sub, "build" | "b" | "zigbuild") {
+                    // A package chosen through a variable (`-p "$PACKAGE"`,
+                    // `--package ${{ matrix.pkg }}`) may be Desktop: it is never proof that
+                    // the build leaves Desktop out.
+                    let unresolved = (0..tail.len()).any(|i| {
+                        ["-p", "--package", "--bin"].iter().any(|flag| {
+                            flag_value_at(tail, i, flag).is_some_and(|v| v.contains('$'))
+                        })
+                    });
+                    if unresolved {
+                        return true;
+                    }
                     let all = tail.iter().any(|w| w == "--workspace" || w == "--all");
                     let has_pkg_or_bin = line_has_any_flag(tail, &["-p", "--package", "--bin"]);
                     let excludes = line_has_flag_value(tail, &["--exclude"], "cashpilot-desktop");
@@ -270,6 +281,9 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
         "cargo b --workspace --release",
         "cargo +1.100.1 b --release",
         "cargo build --release --manifest-path rust/Cargo.toml",
+        "cargo build --release --features gui -p \"$PACKAGE\"",
+        "cargo build --release --package=${{ matrix.package }}",
+        "cargo build --release --bin $BIN",
     ] {
         assert!(builds_desktop(built), "{built:?}");
     }
@@ -294,15 +308,82 @@ fn package_flag_matches_the_whole_crate_name_anywhere_on_a_line() {
     }
 }
 
+/// The items of the block or flow list at the key path `path` of a YAML document, read
+/// by indentation (comments and blank lines skipped). `None` when the path is absent.
+fn yaml_list_at(text: &str, path: &[&str]) -> Option<Vec<String>> {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.trim_start().starts_with('#'))
+        .collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut stack: Vec<(usize, String)> = Vec::new();
+    for (n, line) in lines.iter().enumerate() {
+        let body = line.trim();
+        if body.starts_with("- ") {
+            continue;
+        }
+        let Some((key, value)) = body.split_once(':') else {
+            continue;
+        };
+        let level = indent(line);
+        while stack.last().is_some_and(|(i, _)| *i >= level) {
+            stack.pop();
+        }
+        stack.push((level, yaml_scalar(key)));
+        if stack.len() != path.len() || !stack.iter().zip(path).all(|((_, k), p)| k == p) {
+            continue;
+        }
+        let value = yaml_scalar(value);
+        if let Some(flow) = value.strip_prefix('[') {
+            let inner = flow.strip_suffix(']')?;
+            return Some(inner.split(',').map(yaml_scalar).collect());
+        }
+        return Some(
+            lines[n + 1..]
+                .iter()
+                .take_while(|l| indent(l) > level)
+                .filter_map(|l| l.trim().strip_prefix("- ").map(yaml_scalar))
+                .collect(),
+        );
+    }
+    None
+}
+
+/// Whether a workflow starts for pull requests that change only workflow files: the
+/// glob must sit in `on.pull_request.paths`, not in `push.paths` or a comment.
+fn watches_workflows_on_pull_request(text: &str) -> bool {
+    yaml_list_at(text, &["on", "pull_request", "paths"])
+        .is_some_and(|paths| paths.iter().any(|p| p == ".github/workflows/**"))
+}
+
 #[test]
 fn rust_ci_workflow_runs_release_gate_when_any_workflow_changes() {
     let rust_yml =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows/rust.yml");
     let text = std::fs::read_to_string(&rust_yml).expect("read .github/workflows/rust.yml");
     assert!(
-        text.contains("\".github/workflows/**\"") || text.contains("'.github/workflows/**'"),
-        "rust.yml pull_request.paths must watch .github/workflows/** so a PR adding a publishing workflow runs release_gate"
+        watches_workflows_on_pull_request(&text),
+        "rust.yml on.pull_request.paths must watch .github/workflows/** so a PR adding a publishing workflow runs release_gate"
     );
+}
+
+/// CodeRabbit #1434 release_gate.rs:303: only `on.pull_request.paths` counts.
+#[test]
+fn r15_workflow_glob_must_sit_under_pull_request_paths() {
+    let on = |body: &str| format!("name: Rust\n\non:\n{body}\njobs:\n  a:\n    runs-on: x\n");
+    assert!(watches_workflows_on_pull_request(&on(
+        "  pull_request:\n    paths:\n      - \"rust/**\"\n      - \".github/workflows/**\" # gate\n  push:\n    branches: [main]"
+    )));
+    assert!(watches_workflows_on_pull_request(&on(
+        "  pull_request:\n    paths: ['rust/**', '.github/workflows/**']"
+    )));
+    for wrong in [
+        "  pull_request:\n    paths:\n      - \"rust/**\"\n  push:\n    paths:\n      - \".github/workflows/**\"",
+        "  pull_request:\n    paths:\n      - \"rust/**\"\n      # - \".github/workflows/**\"",
+        "  pull_request:\n    branches:\n      - \".github/workflows/**\"",
+    ] {
+        assert!(!watches_workflows_on_pull_request(&on(wrong)), "{wrong}");
+    }
 }
 
 /// Whether a workflow publishes a release.
@@ -313,14 +394,40 @@ fn publishes(text: &str) -> bool {
         || text.contains("gh release")
 }
 
+/// The value of a one-line YAML scalar: a double- or single-quoted string up to its
+/// closing quote, or a plain value up to an inline ` #` comment.
+fn yaml_scalar(raw: &str) -> String {
+    let raw = raw.trim();
+    if let Some(rest) = raw.strip_prefix('"') {
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' => break,
+                '\\' => out.extend(chars.next()),
+                c => out.push(c),
+            }
+        }
+        return out;
+    }
+    if let Some(rest) = raw.strip_prefix('\'') {
+        return rest.split('\'').next().unwrap_or_default().to_owned();
+    }
+    let plain = match raw.find(" #") {
+        Some(at) => &raw[..at],
+        None => raw,
+    };
+    plain.trim().to_owned()
+}
+
 /// The local reusable workflows a workflow calls (`uses: ./.github/workflows/<file>`).
 fn local_workflow_calls(text: &str) -> Vec<String> {
     text.lines()
         .filter_map(|l| {
             let l = l.trim().trim_start_matches("- ").trim();
-            let rest = l.strip_prefix("uses:")?.trim().trim_matches(['"', '\'']);
-            let file = rest.strip_prefix("./.github/workflows/")?;
-            Some(file.split(['@', ' ', '#']).next()?.to_owned())
+            let value = yaml_scalar(l.strip_prefix("uses:")?);
+            let file = value.strip_prefix("./.github/workflows/")?;
+            Some(file.split('@').next()?.trim().to_owned())
         })
         .collect()
 }
@@ -345,15 +452,9 @@ fn workflows_publishing_desktop(files: &[(String, String)]) -> Vec<String> {
             .find(|(n, _)| n == name)
             .map(|(_, t)| t.as_str())
     };
-    let desktop_exporters: Vec<&str> = files
-        .iter()
-        .filter(|(_, t)| builds_desktop(t) && t.contains("upload-artifact"))
-        .map(|(n, _)| n.as_str())
-        .collect();
-    let mut bad = Vec::new();
-    for (name, _) in files {
-        // The workflow and every local workflow it calls, transitively.
-        let mut seen = vec![name.clone()];
+    // The workflow and every local workflow it calls, transitively.
+    let closure = |name: &str| {
+        let mut seen = vec![name.to_owned()];
         let mut i = 0;
         while i < seen.len() {
             let calls = text_of(&seen[i])
@@ -366,6 +467,22 @@ fn workflows_publishing_desktop(files: &[(String, String)]) -> Vec<String> {
             }
             i += 1;
         }
+        seen
+    };
+    // A run exports Desktop when the workflow, or a reusable workflow it calls, builds
+    // Desktop and one of them uploads artifacts, so a delegated build still counts.
+    let desktop_exporters: Vec<&str> = files
+        .iter()
+        .filter(|(n, _)| {
+            let texts: Vec<&str> = closure(n).iter().filter_map(|c| text_of(c)).collect();
+            texts.iter().any(|t| builds_desktop(t))
+                && texts.iter().any(|t| t.contains("upload-artifact"))
+        })
+        .map(|(n, _)| n.as_str())
+        .collect();
+    let mut bad = Vec::new();
+    for (name, _) in files {
+        let seen = closure(name);
         let texts: Vec<&str> = seen.iter().filter_map(|n| text_of(n)).collect();
         if !texts.iter().any(|t| publishes(t)) {
             continue;
@@ -444,6 +561,37 @@ fn desktop_publish_check_follows_builds_split_across_workflows() {
             "{import:?}"
         );
     }
+    // CodeRabbit #1434 release_gate.rs:220: a job-level variable selects the package.
+    let by_var = format!(
+        "{publish}  r:\n    env:\n      PACKAGE: cashpilot-desktop\n    steps:\n      - run: cargo build --release --features gui -p \"$PACKAGE\"\n"
+    );
+    assert_eq!(
+        workflows_publishing_desktop(&[f("rel.yml", &by_var)]),
+        vec!["rel.yml".to_owned()]
+    );
+    // CodeRabbit #1434 release_gate.rs:323: a quoted reference with an inline comment.
+    let caller =
+        format!("{publish}  build:\n    uses: \"./.github/workflows/desk.yml\" # native build\n");
+    assert_eq!(
+        workflows_publishing_desktop(&[f("rel.yml", &caller), f("desk.yml", build)]),
+        vec!["rel.yml".to_owned()]
+    );
+    // CodeRabbit #1434 release_gate.rs:377: a run whose Desktop build is delegated to a
+    // reusable workflow and whose upload is its own still exports Desktop.
+    let delegated_build =
+        "jobs:\n  b:\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n";
+    let exporter = "jobs:\n  b:\n    uses: ./.github/workflows/desk.yml\n  u:\n    steps:\n      - uses: actions/upload-artifact@v7\n";
+    assert_eq!(
+        workflows_publishing_desktop(&[
+            f(
+                "rel.yml",
+                &format!("{publish}      - run: gh run download 1\n")
+            ),
+            f("exp.yml", exporter),
+            f("desk.yml", delegated_build)
+        ]),
+        vec!["rel.yml".to_owned()]
+    );
     // Publishing without Desktop, and building Desktop without publishing, both pass.
     let server =
         "jobs:\n  s:\n    steps:\n      - run: cargo build --release -p cashpilot-server\n";
