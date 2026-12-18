@@ -91,19 +91,13 @@ impl ClientIdentity {
         W: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
         S: Fn(&Path) -> std::io::Result<()>,
     {
-        // A new identity that this process published but whose folder sync failed is
-        // not acknowledged until a later sync succeeds (CodeRabbit #1434 client_id.rs:80).
-        let path = Self::file_path(app_dir);
-        if owed_dir_sync(&path, None) {
-            let data_dir = app_dir.join("data");
-            sync(&data_dir)
-                .map_err(|e| format!("failed to sync data/ after writing .client_id: {e}"))?;
-            owed_dir_sync(&path, Some(false));
-        }
-        // An existing identity is returned without any write, so a read-only lock
-        // file or data folder never blocks reading it. Only a missing identity takes
-        // the lock, and the locked path reads again before generating one.
+        // An identity is returned only once its folder is known synced in this process
+        // (CodeRabbit #1434 client_id.rs:80, r15b re-check B2). The debt follows the
+        // folder, not the spelling of its path, and it is not kept across processes:
+        // a write by an earlier process may have lost its sync in a crash, so this
+        // process syncs the folder once before it first returns an existing identity.
         if let Some(existing) = Self::validate_existing(app_dir)? {
+            ensure_data_dir_synced(app_dir, &sync)?;
             return Ok(existing);
         }
         let data_dir = app_dir.join("data");
@@ -118,14 +112,20 @@ impl ClientIdentity {
 
         let res = Self::load_or_init_locked(app_dir, legacy_hostname, writer);
         let _ = lock_file.unlock();
-        res
+        let (identity, wrote) = res?;
+        if !wrote {
+            ensure_data_dir_synced(app_dir, &sync)?;
+        }
+        Ok(identity)
     }
 
+    /// Reads, or writes, the identity under the lock. `true`: this call wrote it (and the
+    /// writer synced the folder).
     fn load_or_init_locked<W>(
         app_dir: &Path,
         legacy_hostname: Option<&str>,
         writer: W,
-    ) -> Result<Self, String>
+    ) -> Result<(Self, bool), String>
     where
         W: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
     {
@@ -137,7 +137,7 @@ impl ClientIdentity {
                 if Uuid::parse_str(&parsed.id).is_err() {
                     return Err(format!("invalid UUID in data/.client_id: {}", parsed.id));
                 }
-                return Ok(parsed);
+                return Ok((parsed, false));
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(format!("failed to read data/.client_id: {e}")),
@@ -157,11 +157,12 @@ impl ClientIdentity {
             .map_err(|e| format!("failed to serialize .client_id: {e}"))?;
         if let Err((published, e)) = writer(&path, &bytes) {
             if published {
-                owed_dir_sync(&path, Some(true));
+                synced_data_dir(app_dir, Some(false));
             }
             return Err(format!("failed to write data/.client_id: {e}"));
         }
-        Ok(identity)
+        synced_data_dir(app_dir, Some(true));
+        Ok((identity, true))
     }
 
     /// Return the identity fields to send on the next heartbeat.
@@ -223,28 +224,45 @@ impl ClientIdentity {
     }
 }
 
-/// Whether a `.client_id` this process published at `path` still owes its folder
-/// sync. `set` records (`Some(true)`) or clears (`Some(false)`) the debt; `None` only
-/// reads it. Kept in memory, like `pending_dir_sync`: the debt concerns this process's
-/// own write.
-fn owed_dir_sync(path: &Path, set: Option<bool>) -> bool {
+/// Whether this process knows the `data/` folder of `app_dir` synced since its
+/// `.client_id` was written. Keyed by the folder's canonical path, so every spelling of
+/// one folder shares the answer; a folder that cannot be canonicalized is never known
+/// synced. `set` records (`Some(true)`) or clears (`Some(false)`) it; `None` only reads.
+fn synced_data_dir(app_dir: &Path, set: Option<bool>) -> bool {
     use std::collections::BTreeSet;
     use std::sync::{Mutex, OnceLock};
-    static OWED: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
-    let mut owed = OWED
+    static SYNCED: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
+    let Ok(key) = fs::canonicalize(app_dir.join("data")) else {
+        return false;
+    };
+    let mut synced = SYNCED
         .get_or_init(|| Mutex::new(BTreeSet::new()))
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     match set {
         Some(true) => {
-            owed.insert(path.to_path_buf());
+            synced.insert(key.clone());
         }
         Some(false) => {
-            owed.remove(path);
+            synced.remove(&key);
         }
         None => {}
     }
-    owed.contains(path)
+    synced.contains(&key)
+}
+
+/// Sync `data/` of `app_dir` unless this process already knows it synced.
+fn ensure_data_dir_synced<S>(app_dir: &Path, sync: &S) -> Result<(), String>
+where
+    S: Fn(&Path) -> std::io::Result<()>,
+{
+    if synced_data_dir(app_dir, None) {
+        return Ok(());
+    }
+    sync(&app_dir.join("data"))
+        .map_err(|e| format!("failed to sync data/ after writing .client_id: {e}"))?;
+    synced_data_dir(app_dir, Some(true));
+    Ok(())
 }
 
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
@@ -391,6 +409,55 @@ mod tests {
         let id = ClientIdentity::load_or_init_with(tmp.path(), None, unused, sync_ok).unwrap();
         assert_eq!(id.id, published.id);
         assert_eq!(syncs.get(), 2, "nothing is owed after a successful sync");
+    }
+
+    /// r15b re-check B2: the folder-sync debt follows the folder, not the path's
+    /// spelling, and an identity this process did not write (a crash may have lost the
+    /// write's sync) is synced once before this process first returns it.
+    #[cfg(unix)]
+    #[test]
+    fn r15b_owed_sync_follows_the_folder_and_covers_a_fresh_process() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().join("app");
+        fs::create_dir_all(&app).unwrap();
+        let alias = tmp.path().join("alias");
+        std::os::unix::fs::symlink(&app, &alias).unwrap();
+        let failing = |path: &Path, bytes: &[u8]| {
+            crate::crypto::write_private_atomic_report_published(path, bytes)?;
+            Err((true, std::io::Error::other("parent dir fsync failed")))
+        };
+        let syncs = std::cell::Cell::new(0usize);
+        let sync_ok = |_: &Path| {
+            syncs.set(syncs.get() + 1);
+            Ok(())
+        };
+        let unused = |_: &Path, _: &[u8]| -> Result<(), (bool, std::io::Error)> {
+            panic!("an identity on disk is never written again")
+        };
+        ClientIdentity::load_or_init_with(&app, None, failing, sync_ok).unwrap_err();
+        let id = ClientIdentity::load_or_init_with(&alias, None, unused, sync_ok).unwrap();
+        assert_eq!(
+            syncs.get(),
+            1,
+            "the retry through an alias skipped the owed sync"
+        );
+        ClientIdentity::load_or_init_with(&app, None, unused, sync_ok).unwrap();
+        assert_eq!(syncs.get(), 1, "synced once, under either spelling");
+        assert!(!id.id.is_empty());
+
+        // Written by an earlier process: synced on this process's first read only.
+        let other = tmp.path().join("other");
+        fs::create_dir_all(other.join("data")).unwrap();
+        fs::copy(
+            ClientIdentity::file_path(&app),
+            ClientIdentity::file_path(&other),
+        )
+        .unwrap();
+        let before = syncs.get();
+        ClientIdentity::load_or_init_with(&other, None, unused, sync_ok).unwrap();
+        assert_eq!(syncs.get(), before + 1, "a first read must sync the folder");
+        ClientIdentity::load_or_init_with(&other, None, unused, sync_ok).unwrap();
+        assert_eq!(syncs.get(), before + 1);
     }
 
     /// client_id.rs:170: after a rename whose folder sync failed, a retry of
