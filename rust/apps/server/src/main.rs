@@ -143,7 +143,7 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
                         "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY_FILE points outside the data directory, so the key stays there"
                     ),
                     Some(KeyPolicy::EnvironmentOnly) => println!(
-                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY supplies the key and the data directory has no copy, so restore does not add one"
+                        "Skipped {kept}: CASHPILOT_ENCRYPTION_KEY supplies the key and the data directory has no {FERNET_KEY_FILENAME} copy, so restore does not add one"
                     ),
                     Some(KeyPolicy::Recorded(_)) => println!(
                         "Skipped {kept}: backups/{KEY_POLICY_FILENAME} records that this server keeps its encryption key outside the data directory, so restore does not add a copy"

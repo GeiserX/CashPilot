@@ -843,6 +843,10 @@ fn r11_skip_messages_do_not_claim_backup_holds_key_copy() {
     assert!(out_env.status.success(), "{stdout_env}");
     assert!(stdout_env.contains("Skipped .fernet_key"), "{stdout_env}");
     assert!(
+        stdout_env.contains("no .fernet_key copy"),
+        "EnvironmentOnly skip message must name .fernet_key specifically: {stdout_env}"
+    );
+    assert!(
         !stdout_env.contains("the backup still holds its copy"),
         "EnvironmentOnly skip message must not claim the backup holds a key copy: {stdout_env}"
     );
@@ -946,7 +950,18 @@ fn r11_env_only_restore_refuses_dangling_fernet_key_symlink_targeting_restored_f
     assert_eq!(
         std::fs::read(data_dir.join("note.txt")).unwrap(),
         b"v4-note",
-        "refused restore must leave live data/ untouched"
+        "refused restore must leave live files untouched"
+    );
+    assert!(
+        !data_dir.join(".restore-in-progress").exists(),
+        "refused restore must not write .restore-in-progress"
+    );
+    assert!(
+        std::fs::read_dir(&data_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .all(|e| !e.file_name().to_string_lossy().ends_with(".restore.tmp")),
+        "refused restore must not leave any .restore.tmp staging files"
     );
 
     // Control: a dangling .fernet_key symlink pointing outside data_dir is not materialized by

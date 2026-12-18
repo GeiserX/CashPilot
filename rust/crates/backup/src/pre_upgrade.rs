@@ -2691,6 +2691,11 @@ fn normalize_with_existing_ancestor(path: &Path) -> PathBuf {
             Component::RootDir => normalized.push(comp.as_os_str()),
             Component::CurDir => {}
             Component::ParentDir => {
+                // Resolve existing symlinks in the prefix before popping so `a/..` where
+                // `a -> x/y` resolves to `x` just as the OS does, rather than collapsing lexically.
+                if let Ok(canon) = fs::canonicalize(&normalized) {
+                    normalized = canon;
+                }
                 if !normalized.pop() {
                     normalized.push(comp.as_os_str());
                 }
@@ -6078,5 +6083,272 @@ mod tests {
             let val: String = conn.query_row("SELECT v FROM t", [], |r| r.get(0)).unwrap();
             assert_eq!(val, expected, "{name} must be restored to {expected}");
         }
+    }
+
+    #[cfg(unix)]
+    fn assert_no_restore_marker_or_staging(root: &Path) {
+        assert!(
+            matches!(
+                fs::symlink_metadata(root.join(RESTORE_IN_PROGRESS_FILENAME)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound
+            ),
+            "refused restore must not leave {RESTORE_IN_PROGRESS_FILENAME}"
+        );
+        fn check_dir(dir: &Path, is_root: bool) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let entry = entry.unwrap();
+                let name = entry.file_name();
+                if is_root && name == "backups" {
+                    continue;
+                }
+                let path = entry.path();
+                let name_str = name.to_string_lossy();
+                assert!(
+                    !name_str.ends_with(RESTORE_TMP_SUFFIX),
+                    "refused restore must not leave staging file {}",
+                    path.display()
+                );
+                let meta = fs::symlink_metadata(&path).unwrap();
+                if !meta.file_type().is_symlink() && meta.is_dir() {
+                    check_dir(&path, false);
+                }
+            }
+        }
+        check_dir(root, true);
+    }
+
+    #[cfg(unix)]
+    fn create_server_snapshot_with_files(root: &Path, files: &[(&str, &[u8])]) {
+        let backup_dir = root.join("backups").join(PRE_4_0_BACKUP_NAME);
+        fs::create_dir_all(&backup_dir).unwrap();
+        let mut manifest_files = BTreeMap::new();
+        for (rel, bytes) in files {
+            let live_path = root.join(rel);
+            if let Some(parent) = live_path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&live_path, bytes).unwrap();
+            let snap_path = backup_dir.join(rel);
+            if let Some(parent) = snap_path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(&snap_path, bytes).unwrap();
+            let (digest, _) = sha256_file(&snap_path).unwrap();
+            manifest_files.insert((*rel).to_owned(), digest);
+        }
+        let manifest = BackupManifest {
+            version: BACKUP_MANIFEST_VERSION,
+            name: PRE_4_0_BACKUP_NAME.to_owned(),
+            source_app_version: None,
+            files: manifest_files,
+            sqlite_files: Vec::new(),
+            source_db_present: false,
+            source_user_version: None,
+            source_db_sha256: None,
+            scope: Some(BackupScope::DataDir),
+            role: Some(BackupRole::Server),
+        };
+        write_manifest(&backup_dir, &manifest).unwrap();
+    }
+
+    /// Round 11b (Item 1): `..` after a symlinked directory must resolve like the OS
+    /// (`data/a -> x/y`, `data/.fernet_key -> a/../key.txt` resolves to `data/x/key.txt`,
+    /// not `data/key.txt`). When the snapshot restores `x/key.txt`, restore must refuse before
+    /// staging.
+    #[cfg(unix)]
+    #[test]
+    fn r11b_kept_live_symlink_with_dotdot_after_symlinked_dir_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[("x/key.txt", b"key-b"), ("note.txt", b"v3-note")],
+        );
+
+        fs::remove_file(root.join("x/key.txt")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        fs::create_dir_all(root.join("x/y")).unwrap();
+        std::os::unix::fs::symlink("x/y", root.join("a")).unwrap();
+        std::os::unix::fs::symlink("a/../key.txt", root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("dangling .fernet_key -> a/../key.txt must be refused when x/key.txt restores");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("x/key.txt")),
+            "expected CorruptBackup naming .fernet_key and x/key.txt, got {err:?}"
+        );
+        assert!(!root.join("x/key.txt").exists());
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 11b (Item 2, kills mutation D): multi-hop symlink chain
+    /// `data/.fernet_key -> mid -> key.txt` must be refused when `key.txt` is restored.
+    #[cfg(unix)]
+    #[test]
+    fn r11b_kept_live_symlink_multi_hop_chain_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[("key.txt", b"key-b"), ("note.txt", b"v3-note")],
+        );
+        fs::remove_file(root.join("key.txt")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        std::os::unix::fs::symlink("key.txt", root.join("mid")).unwrap();
+        std::os::unix::fs::symlink("mid", root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("multi-hop .fernet_key -> mid -> key.txt must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("key.txt")),
+            "expected CorruptBackup naming .fernet_key and key.txt, got {err:?}"
+        );
+        assert!(!root.join("key.txt").exists());
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 11b (Item 2): relative `../<root>/./key.txt` target must be refused.
+    #[cfg(unix)]
+    #[test]
+    fn r11b_kept_live_symlink_relative_dotdot_root_dot_target_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[("key.txt", b"key-b"), ("note.txt", b"v3-note")],
+        );
+        fs::remove_file(root.join("key.txt")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        std::os::unix::fs::symlink("../data/./key.txt", root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("relative ../data/./key.txt symlink target must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("key.txt")),
+            "expected CorruptBackup naming .fernet_key and key.txt, got {err:?}"
+        );
+        assert!(!root.join("key.txt").exists());
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 11b (Item 2): absolute target pointing to a restored file must be refused.
+    #[cfg(unix)]
+    #[test]
+    fn r11b_kept_live_symlink_absolute_target_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[("key.txt", b"key-b"), ("note.txt", b"v3-note")],
+        );
+        fs::remove_file(root.join("key.txt")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        std::os::unix::fs::symlink(root.join("key.txt"), root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("absolute symlink target into data/ must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("key.txt")),
+            "expected CorruptBackup naming .fernet_key and key.txt, got {err:?}"
+        );
+        assert!(!root.join("key.txt").exists());
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 11b (Item 2): target in a missing folder that restore would create (`sub/key.txt`)
+    /// must be refused BEFORE `sub/` is created.
+    #[cfg(unix)]
+    #[test]
+    fn r11b_kept_live_symlink_target_in_missing_restore_dir_is_refused_without_creating_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[("sub/key.txt", b"key-b"), ("note.txt", b"v3-note")],
+        );
+        fs::remove_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        std::os::unix::fs::symlink("sub/key.txt", root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("symlink targeting missing sub/key.txt must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("sub/key.txt")),
+            "expected CorruptBackup naming .fernet_key and sub/key.txt, got {err:?}"
+        );
+        assert!(
+            !root.join("sub").exists(),
+            "refused restore must not create missing ancestor directory sub/"
+        );
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 11b (Item 2): a symlink loop on a kept-live path must be refused fail-closed.
+    #[cfg(unix)]
+    #[test]
+    fn r11b_kept_live_symlink_loop_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(&root, &[("note.txt", b"v3-note")]);
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        std::os::unix::fs::symlink("loop_b", root.join("loop_a")).unwrap();
+        std::os::unix::fs::symlink("loop_a", root.join("loop_b")).unwrap();
+        std::os::unix::fs::symlink("loop_a", root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("symlink loop on kept-live path must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("could not be resolved")),
+            "expected CorruptBackup naming .fernet_key and unresolvable reason, got {err:?}"
+        );
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
     }
 }
