@@ -526,9 +526,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compile disposable default server and worker binaries
-        run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker
-      - name: Probe both isolated images without publishing
+      - name: Compile disposable default server, worker, and socket-proxy binaries
+        run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker -p cashpilot-socket-proxy
+      - name: Probe isolated images without publishing
         timeout-minutes: 5
         run: |
           set -euo pipefail
@@ -536,6 +536,7 @@ jobs:
           trap 'rm -rf -- "$stage"' EXIT
           export HOME="$stage" DOCKER_CONFIG="$stage/config"
           docker pull debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+          docker pull codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
           docker image inspect --format '{{.Id}}' debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
           for role in server worker; do
             recipe=Dockerfile
@@ -543,9 +544,19 @@ jobs:
             mkdir "$stage/$role"
             install -m 0644 "packaging/docker/$recipe" "$stage/$role/Dockerfile"
             install -m 0644 packaging/docker/probe.sh "$stage/$role/"
+            install -m 0755 packaging/docker/entrypoint.sh "$stage/$role/"
+            install -m 0755 packaging/docker/cashpilot-cli.sh "$stage/$role/"
+            if [ "$role" = worker ]; then
+              install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
+            fi
             install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
             docker build --pull=false --network=none --load -t "cashpilot-rust-$role:disposable" "$stage/$role"
           done
+          mkdir "$stage/socket-proxy"
+          install -m 0644 packaging/docker/Dockerfile.socket-proxy "$stage/socket-proxy/Dockerfile"
+          install -m 0755 target/release/cashpilot-socket-proxy "$stage/socket-proxy/"
+          target/release/cashpilot-worker policy render --out "$stage/socket-proxy"
+          docker build --pull=false --network=none --load -t "cashpilot-rust-socket-proxy:disposable" "$stage/socket-proxy"
           timeout --kill-after=30s 130s bash packaging/docker/smoke.sh
       - name: Check that a default compose install of both images is ready
         timeout-minutes: 3
@@ -557,7 +568,7 @@ jobs:
               --user 1000:0 --read-only --cap-drop=ALL --security-opt=no-new-privileges \
               --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
               --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
-              --entrypoint "/app/cashpilot-$role" "cashpilot-rust-$role:disposable" check --json) || status=$?
+              --entrypoint /usr/local/bin/cashpilot "cashpilot-rust-$role:disposable" check --json) || status=$?
             printf '%s\n' "$report"
             if [ "$status" != 0 ]; then
               echo "$role check exited $status; a default install must be ready" >&2

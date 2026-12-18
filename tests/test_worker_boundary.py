@@ -478,7 +478,7 @@ def test_entrypoint_sets_a_private_umask_before_any_exec():
     text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
     assert "umask 077" in text
     assert text.index("umask 077") < text.index("exec ")
-    assert "chmod 700 /data" in text
+    assert 'chmod 700 "$target"' in text
 
 
 def _restore_block() -> str:
@@ -486,7 +486,7 @@ def _restore_block() -> str:
     text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
     start = text.index("CP_DATA_MOUNTS=")
     end = text.index("unset CP_DATA_MOUNTS")
-    assert text.count("find /data ") == 1
+    assert text.count('find -P "$target" ') == 1
     return text[start:end]
 
 
@@ -495,10 +495,10 @@ def test_entrypoint_gives_restored_files_back_before_dropping_root():
     entrypoint hands root-owned folders and files back before su-exec."""
     text = (_ROOT / "entrypoint.sh").read_text(encoding="utf-8")
     block = _restore_block()
-    assert "-xdev" in block and "-user 0" in block and "-links 1" in block
+    assert "-xdev" in block and "-user 0" in block and "-links 1" in block and "! -type l" in block
     assert "-L" not in block.split() and "-follow" not in block
-    assert "chown -h" not in block and "chown -R" not in block
-    assert text.index(block) < text.index("exec su-exec")
+    assert "chown -h" in block and "chown -R" not in block
+    assert text.index(block) < text.index("fix_data_dir /data") < text.index("exec su-exec")
 
 
 def _run_restore(tmp_path, data, mountinfo=""):
@@ -511,17 +511,14 @@ def _run_restore(tmp_path, data, mountinfo=""):
     bin_dir.mkdir(exist_ok=True)
     record = tmp_path / "chowned"
     record.write_text("")
-    (bin_dir / "chown").write_text(f'#!/bin/sh\nshift\nfor p in "$@"; do echo "$p" >> "{record}"; done\n')
+    (bin_dir / "chown").write_text(
+        f'#!/bin/sh\nwhile [ "${{1#-}}" != "$1" ]; do shift; done\nshift\nfor p in "$@"; do echo "$p" >> "{record}"; done\n'
+    )
     (bin_dir / "chown").chmod(0o755)
     info = tmp_path / "mountinfo"
     info.write_text(mountinfo)
-    block = (
-        _restore_block()
-        .replace("/proc/self/mountinfo", str(info))
-        .replace("/data", str(data))
-        .replace("-user 0", f"-user {os.getuid()}")
-    )
-    subprocess.run(["sh", "-c", block], env={"PATH": f"{bin_dir}:/usr/bin:/bin"}, check=True)
+    block = _restore_block().replace("/proc/self/mountinfo", str(info)).replace("-user 0", f"-user {os.getuid()}")
+    subprocess.run(["sh", "-c", block], env={"PATH": f"{bin_dir}:/usr/bin:/bin", "target": str(data)}, check=True)
     return {os.path.relpath(p, data) for p in record.read_text().splitlines()}
 
 

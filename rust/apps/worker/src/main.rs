@@ -1,9 +1,18 @@
 use cashpilot_backup::{WORKER_RESTORE_RECORD_FILENAME, restore_worker_backup};
 use cashpilot_config::{Env, Redacted, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
-use std::process::ExitCode;
+use cashpilot_socket_policy::{Profile, digest, patch_compose, policy, write_digest_file};
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 fn main() -> ExitCode {
+    if let Some(code) = policy_command() {
+        return code;
+    }
     let env = Env::from_process();
     let hostname = check::hostname();
     if let Some(code) = check_command(&env, &hostname) {
@@ -99,6 +108,175 @@ fn restore_backup_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                 cashpilot_config::redact_message_naming_dir(&msg, &data_dir)
             );
             Some(ExitCode::FAILURE)
+        }
+    }
+}
+
+/// `policy render [--profile default|ha] [--out <dir>] [--unraid-stderr]`
+/// `policy digest`
+/// `policy compose-patch [--passes 1|2]`
+fn policy_command() -> Option<ExitCode> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()? != "policy" {
+        return None;
+    }
+    let rest: Vec<String> = match args.map(|a| a.into_string()).collect() {
+        Ok(v) => v,
+        Err(_) => {
+            eprintln!(
+                "usage: cashpilot-worker policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
+            );
+            return Some(ExitCode::from(64));
+        }
+    };
+    let Some(sub) = rest.first().map(String::as_str) else {
+        eprintln!(
+            "usage: cashpilot-worker policy <render [--profile default|ha] [--out DIR] [--unraid-stderr] | digest | compose-patch [--passes 1|2]>"
+        );
+        return Some(ExitCode::from(64));
+    };
+
+    let code = match sub {
+        "digest" => {
+            if rest.len() != 1 {
+                eprintln!("usage: cashpilot-worker policy digest");
+                64
+            } else {
+                match digest() {
+                    Ok(d) => {
+                        println!("{d}");
+                        0
+                    }
+                    Err(err) => {
+                        eprintln!("cashpilot-worker policy digest: {err}");
+                        1
+                    }
+                }
+            }
+        }
+        "render" => run_policy_render(&rest[1..]),
+        "compose-patch" => run_policy_compose_patch(&rest[1..]),
+        other => {
+            eprintln!(
+                "unknown policy subcommand {other:?}; expected render, digest, or compose-patch"
+            );
+            64
+        }
+    };
+    Some(ExitCode::from(code))
+}
+
+fn run_policy_render(args: &[String]) -> u8 {
+    let mut profile = Profile::Default;
+    let mut out_dir: Option<PathBuf> = None;
+    let mut unraid_stderr = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--profile" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("--profile requires a value (default or ha)");
+                    return 64;
+                };
+                match Profile::parse(val) {
+                    Ok(p) => profile = p,
+                    Err(err) => {
+                        eprintln!("{err}");
+                        return 64;
+                    }
+                }
+                i += 2;
+            }
+            "--out" => {
+                let Some(val) = args.get(i + 1) else {
+                    eprintln!("--out requires a directory path");
+                    return 64;
+                };
+                out_dir = Some(PathBuf::from(val));
+                i += 2;
+            }
+            "--unraid-stderr" => {
+                unraid_stderr = true;
+                i += 1;
+            }
+            other => {
+                eprintln!("unknown option {other:?}");
+                return 64;
+            }
+        }
+    }
+
+    let rendered = match policy(profile) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("cashpilot-worker policy render: {err}");
+            return 1;
+        }
+    };
+    let fingerprint = match digest() {
+        Ok(d) => d,
+        Err(err) => {
+            eprintln!("cashpilot-worker policy render: {err}");
+            return 1;
+        }
+    };
+
+    if let Some(dir) = out_dir {
+        if let Err(err) = fs::create_dir_all(&dir) {
+            eprintln!("failed to create {}: {err}", dir.display());
+            return 1;
+        }
+        let yaml_path = dir.join("sockguard.yaml");
+        if let Err(err) = fs::write(&yaml_path, &rendered) {
+            eprintln!("failed to write {}: {err}", yaml_path.display());
+            return 1;
+        }
+        let digest_path = dir.join("policy.digest");
+        if let Err(err) = write_digest_file(&digest_path, &fingerprint) {
+            eprintln!("failed to write {}: {err}", digest_path.display());
+            return 1;
+        }
+        return 0;
+    }
+
+    if let Err(err) = io::stdout().write_all(rendered.as_bytes()) {
+        eprintln!("failed to write policy: {err}");
+        return 1;
+    }
+    if unraid_stderr {
+        eprintln!("Proxy policy fingerprint: {fingerprint}");
+    }
+    0
+}
+
+fn run_policy_compose_patch(args: &[String]) -> u8 {
+    let passes = match args {
+        [] => None,
+        [flag, val] if flag == "--passes" && (val == "1" || val == "2") => {
+            Some(val.parse::<u32>().unwrap())
+        }
+        _ => {
+            eprintln!("usage: python -m app.socket_policy [--passes 1|2] < compose.yml");
+            return 2;
+        }
+    };
+    let mut input = String::new();
+    if let Err(err) = io::stdin().read_to_string(&mut input) {
+        eprintln!("failed to read compose file from stdin: {err}");
+        return 1;
+    }
+    match patch_compose(&input, passes) {
+        Ok(output) => {
+            if let Err(err) = io::stdout().write_all(output.as_bytes()) {
+                eprintln!("failed to write patched compose file: {err}");
+                return 1;
+            }
+            0
+        }
+        Err(err) => {
+            eprintln!("{err}; take the compose file of this release instead");
+            1
         }
     }
 }
