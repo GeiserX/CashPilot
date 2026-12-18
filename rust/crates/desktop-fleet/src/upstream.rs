@@ -23,7 +23,7 @@ use crate::traffic::{LiveReading, ProxiedCopyInfo, apply_live_units_async};
 use cashpilot_desktop_app::{
     BoxFuture, ContainerInfo, Keychain, SaveSettingsOutcome, UpstreamProvider,
 };
-use cashpilot_desktop_runtime::client_id::ClientIdentity;
+use cashpilot_desktop_runtime::client_id::{ClientIdentity, HeartbeatIdentity};
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig};
 use chrono::Utc;
 use serde_json::Value;
@@ -208,13 +208,15 @@ impl DesktopUpstreamManager {
             return false;
         }
 
-        let mut client_identity =
-            ClientIdentity::load_or_init(&self.app_dir, None).unwrap_or_else(|_| ClientIdentity {
-                id: self.worker_name.clone(),
-                legacy_hostname: None,
-                merged: true,
-            });
-        let hb_id = client_identity.heartbeat_identity();
+        // Without a readable client ID, report under the worker name with no merge.
+        let mut client_identity = ClientIdentity::load_or_init(&self.app_dir, None).ok();
+        let hb_id = client_identity.as_ref().map_or_else(
+            || HeartbeatIdentity {
+                client_id: self.worker_name.clone(),
+                new_client_id: None,
+            },
+            ClientIdentity::heartbeat_identity,
+        );
 
         let command_url = if !cred.worker.trim().is_empty() {
             (self.command_url_fn)(server_url)
@@ -339,8 +341,11 @@ impl DesktopUpstreamManager {
                 .await;
         }
 
-        if hb_id.new_client_id.is_some() && resp.client_id_merged {
-            let _ = client_identity.confirm_merge(&self.app_dir);
+        if hb_id.new_client_id.is_some()
+            && resp.client_id_merged
+            && let Some(identity) = client_identity.as_mut()
+        {
+            let _ = identity.confirm_merge(&self.app_dir);
         }
 
         let (exits, exits_known, judged) = parse_fleet_exits(&resp.fleet_exits);
