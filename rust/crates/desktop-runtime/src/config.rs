@@ -596,9 +596,17 @@ pub fn save_config(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
 
 /// Read `config.json`, let `change` edit it, and write it back when `change` returns
 /// `true`, all while holding `config.json.lock`, so no other writer lands between the
-/// read and the write. `change` also gets whether the file existed. Returns whether
-/// it was written.
-pub fn update_config<F>(app_dir: &Path, change: F) -> Result<bool, String>
+/// read and the write. `change` also gets whether the file existed. `lock` takes the
+/// opened lock file and returns `false` when it gave up waiting; nothing is read or
+/// written then, and the result is `None`. Otherwise the result is whether it was
+/// written. Every successful return syncs the folder under the lock, so a write whose
+/// rename landed before its folder sync failed is made durable by the next call, even
+/// when that call finds the value already in place.
+pub fn update_config<F>(
+    app_dir: &Path,
+    lock: &dyn Fn(&fs::File) -> Result<bool, String>,
+    change: F,
+) -> Result<Option<bool>, String>
 where
     F: FnOnce(&mut DesktopConfig, bool) -> bool,
 {
@@ -606,12 +614,12 @@ where
     let lock_path = app_dir.join(CONFIG_LOCK_FILE);
     let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
-    lock_file
-        .lock()
-        .map_err(|e| format!("failed to lock config.json.lock: {e}"))?;
+    if !lock(&lock_file)? {
+        return Ok(None);
+    }
     let res = update_config_locked(app_dir, change);
     let _ = lock_file.unlock();
-    res
+    res.map(Some)
 }
 
 fn update_config_locked<F>(app_dir: &Path, change: F) -> Result<bool, String>
@@ -620,6 +628,8 @@ where
 {
     let (mut cfg, existed) = load_config(app_dir)?;
     if !change(&mut cfg, existed) {
+        crate::client_id::sync_dir(app_dir)
+            .map_err(|e| format!("failed to sync the config.json folder: {e}"))?;
         return Ok(false);
     }
     let bytes = serde_json::to_vec_pretty(&cfg)
@@ -726,4 +736,54 @@ pub fn settings_rows(cfg: &DesktopConfig, app_dir: &Path) -> Vec<SettingsRow> {
 
 pub fn config_path(app_dir: &Path) -> PathBuf {
     app_dir.join(CONFIG_FILE)
+}
+
+#[cfg(all(test, unix))]
+mod r18_config_sync {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// CodeRabbit #1434 config.rs:628 (r18): an update that finds the value already in
+    /// place (an earlier write renamed it but failed its folder sync) still syncs the
+    /// folder. A folder that cannot be opened for the sync makes that visible as an
+    /// error; before the fix the declined update returned `Ok(false)` without a sync.
+    #[test]
+    fn a_declined_update_still_syncs_the_folder() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().join("app");
+        save_config(&app, &DesktopConfig::default()).unwrap();
+        let lock = |f: &fs::File| f.lock().map(|()| true).map_err(|e| e.to_string());
+        assert_eq!(update_config(&app, &lock, |_, _| false), Ok(Some(false)));
+        // Search but no read: the config and its lock still open, the folder does not.
+        fs::set_permissions(&app, fs::Permissions::from_mode(0o300)).unwrap();
+        if fs::File::open(&app).is_ok() {
+            // Running as root: the folder still opens, so the failure cannot be made.
+            fs::set_permissions(&app, fs::Permissions::from_mode(0o700)).unwrap();
+            return;
+        }
+        let declined = update_config(&app, &lock, |_, _| false);
+        fs::set_permissions(&app, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            declined
+                .as_ref()
+                .is_err_and(|e| e.contains("failed to sync the config.json folder")),
+            "{declined:?}"
+        );
+    }
+
+    /// A lock that gives up reads and writes nothing.
+    #[test]
+    fn a_lock_that_gives_up_changes_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().join("app");
+        let give_up = |_: &fs::File| Ok(false);
+        let called = std::cell::Cell::new(false);
+        let res = update_config(&app, &give_up, |_, _| {
+            called.set(true);
+            true
+        });
+        assert_eq!(res, Ok(None));
+        assert!(!called.get());
+        assert!(!app.join(CONFIG_FILE).exists());
+    }
 }

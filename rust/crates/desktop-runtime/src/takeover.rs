@@ -579,24 +579,34 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
 }
 
 /// Try to lock `lock_file` within `wait`: one immediate attempt, then every later one
-/// only before the deadline, after a sleep capped to the time left, so no attempt lands
-/// after the deadline. `Ok(false)` when the deadline passed with the lock still taken.
+/// only before the deadline, after a sleep capped to the time left. A later attempt that
+/// takes the lock once the deadline has passed (the holder released it between the
+/// deadline check and that attempt) releases it again, so no lock is taken after the
+/// deadline. `Ok(false)` when the deadline passed without the lock. `now` and `sleep`
+/// are the clock and the pause between attempts.
 fn try_lock_until(
     lock_file: &fs::File,
     wait: Duration,
+    now: &dyn Fn() -> std::time::Instant,
     sleep: &dyn Fn(Duration),
 ) -> std::io::Result<bool> {
-    let deadline = std::time::Instant::now() + wait;
+    let deadline = now() + wait;
+    let mut first = true;
     loop {
         match lock_file.try_lock() {
-            Ok(()) => return Ok(true),
+            Ok(()) if first || now() < deadline => return Ok(true),
+            Ok(()) => {
+                lock_file.unlock()?;
+                return Ok(false);
+            }
             Err(fs::TryLockError::WouldBlock) => {
-                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                first = false;
+                let left = deadline.saturating_duration_since(now());
                 if left.is_zero() {
                     return Ok(false);
                 }
                 sleep(left.min(Duration::from_millis(50)));
-                if std::time::Instant::now() >= deadline {
+                if now() >= deadline {
                     return Ok(false);
                 }
             }
@@ -634,7 +644,12 @@ fn record_process_entry(
         None => lock_file
             .lock()
             .map_err(|e| format!("failed to lock 3x-processes: {e}"))?,
-        Some(wait) => match try_lock_until(&lock_file, wait, &std::thread::sleep) {
+        Some(wait) => match try_lock_until(
+            &lock_file,
+            wait,
+            &std::time::Instant::now,
+            &std::thread::sleep,
+        ) {
             Ok(true) => {}
             Ok(false) => {
                 return Err(format!(
@@ -2229,27 +2244,43 @@ fn wait_for_lock_holder(
 /// A fresh install has no pre-3.0.0 data, so a carried-over environment setting
 /// (`CASHPILOT_PROXIED_ONLY` with `proxiedOnly` unset) is written into its config on the
 /// `Done` path instead of demoting it to a takeover that would refuse for a missing
-/// pre-3.0.0 backup. `--check` reports the same setting as a planned change. It runs
-/// only after the generation check confirmed the folder is still that fresh install
-/// (its `.client_id`, no legacy database, no 1.x or 2.x markers), and it reads and
-/// writes the config under `config.json.lock`.
+/// pre-3.0.0 backup. `--check` reports the same setting as a planned change, with or
+/// without a `config.json`, and one is created only when a setting must be saved. It
+/// runs only once the folder is confirmed that fresh install (its `.client_id`, no
+/// legacy database, no 1.x or 2.x markers). With no carried-over variable set nothing
+/// can change and `config.json.lock` is not taken; otherwise the config is read and
+/// written under that lock, which a window waits for no longer than its lock deadline.
+/// `Ok(false)` when that deadline passed.
 fn apply_fresh_install_env_settings(
     ctx: &TakeoverContext<'_>,
     rec: &TakeoverRecord,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if !rec.generation.as_ref().is_some_and(|g| g.fresh_install)
-        || !ctx.app_dir.join(crate::config::CONFIG_FILE).exists()
+        || carry_over_env_into_config(&mut crate::config::DesktopConfig::default(), ctx.env)
+            .is_empty()
     {
-        return Ok(());
+        return Ok(true);
     }
-    crate::config::update_config(ctx.app_dir, |cfg, existed| {
-        existed
-            && detect_desktop_1x(ctx.app_dir, cfg).is_none()
+    let lock = |file: &fs::File| match ctx.role {
+        CallerRole::Window => try_lock_until(
+            file,
+            ctx.lock_wait_timeout,
+            &std::time::Instant::now,
+            &std::thread::sleep,
+        )
+        .map_err(|e| format!("failed to lock config.json.lock: {e}")),
+        CallerRole::Daemon => file
+            .lock()
+            .map(|()| true)
+            .map_err(|e| format!("failed to lock config.json.lock: {e}")),
+    };
+    let written = crate::config::update_config(ctx.app_dir, &lock, |cfg, _| {
+        detect_desktop_1x(ctx.app_dir, cfg).is_none()
             && cfg.legacy_timezone.is_empty()
             && !cfg.legacy_auto_update
             && !carry_over_env_into_config(cfg, ctx.env).is_empty()
-    })
-    .map(|_| ())
+    })?;
+    Ok(written.is_some())
 }
 
 fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
@@ -2270,7 +2301,9 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
                 if check == DoneGenerationCheck::MatchesRefreshGeneration {
                     persist_refreshed_done_generation(ctx, &rec);
                 }
-                apply_fresh_install_env_settings(ctx, &rec)?;
+                if !apply_fresh_install_env_settings(ctx, &rec)? {
+                    return Ok(lock_timeout_outcome());
+                }
                 let out = verify_registration_when_done(ctx, &rec)?;
                 registration = out.registration;
                 match confirm_done_generation(ctx, out)? {
@@ -2310,6 +2343,10 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             undecryptable_rows: 0,
         };
         write_takeover_record(ctx.app_dir, &rec)?;
+        // The new install is that fresh install: a carried-over setting `--check` plans
+        // is saved now. If the config lock's deadline passes, the folder is still done,
+        // and the next `Done` launch saves the setting.
+        apply_fresh_install_env_settings(ctx, &rec)?;
         return Ok(TakeoverOutcome {
             state: TakeoverState::Done,
             reason: rec.reason,
@@ -5567,11 +5604,14 @@ impl ProcessTable for OsProcessTable {
 #[cfg(test)]
 mod r17_record_deadline {
     use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::time::Instant;
 
-    /// CodeRabbit #1434 takeover.rs:566 (r17): a `3x-processes.lock` that is released
-    /// once the deadline has passed is not taken by a late retry: no attempt lands after
-    /// the deadline. The holder releases inside a sleep that ends past the deadline, so
-    /// the result does not depend on how long the sleeps really take.
+    /// CodeRabbit #1434 takeover.rs:566 (r17), test reworked in r18 (takeover.rs:5523):
+    /// a `3x-processes.lock` released once the deadline has passed is not taken. The
+    /// clock is a test clock that only the sleeps move. The holder is released inside
+    /// the sleep that brings the clock to the deadline, and the test checks that the
+    /// release happened, so the result is not a lock that was never released.
     #[test]
     fn a_lock_released_after_the_deadline_is_not_taken() {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -5580,37 +5620,88 @@ mod r17_record_deadline {
         holder.lock().unwrap();
         let waiter = crate::crypto::open_regular_lock_file(&path, true).unwrap();
         let wait = Duration::from_millis(60);
-        let start = std::time::Instant::now();
-        let held = std::cell::RefCell::new(Some(holder));
-        // Release inside a sleep that is asked to end 2 ms or more past `start + wait`.
-        // `start` is taken just before `try_lock_until` sets its deadline, so such a
-        // sleep ends after the deadline, and the bounded loop never tries again.
+        let base = Instant::now();
+        let clock = Cell::new(base);
+        let held = RefCell::new(Some(holder));
+        let now = || clock.get();
         let sleep = |d: Duration| {
-            let ends_past = start.elapsed() + d >= wait + Duration::from_millis(2);
-            std::thread::sleep(d);
-            if ends_past && let Some(h) = held.borrow_mut().take() {
+            clock.set(clock.get() + d);
+            if clock.get() >= base + wait
+                && let Some(h) = held.borrow_mut().take()
+            {
                 h.unlock().unwrap();
             }
         };
         assert!(
-            !try_lock_until(&waiter, wait, &sleep).unwrap(),
-            "a lock released after the deadline was taken"
+            !try_lock_until(&waiter, wait, &now, &sleep).unwrap(),
+            "a lock released at the deadline was taken"
         );
-        // A loop that never slept past the deadline left the first holder in place.
-        if let Some(h) = held.into_inner() {
-            h.unlock().unwrap();
-        }
+        assert!(
+            held.borrow().is_none(),
+            "the holder was never released, so the test proves nothing"
+        );
+
         // Released before the deadline, the lock is taken. (The waiter never held it:
         // Windows refuses to unlock a range that is not locked.)
         let holder = crate::crypto::open_regular_lock_file(&path, true).unwrap();
         holder.lock().unwrap();
-        let held = std::cell::RefCell::new(Some(holder));
+        let held = RefCell::new(Some(holder));
         let release_at_once = |d: Duration| {
             if let Some(h) = held.borrow_mut().take() {
                 h.unlock().unwrap();
             }
             std::thread::sleep(d.min(Duration::from_millis(1)));
         };
-        assert!(try_lock_until(&waiter, Duration::from_secs(10), &release_at_once).unwrap());
+        assert!(
+            try_lock_until(
+                &waiter,
+                Duration::from_secs(10),
+                &Instant::now,
+                &release_at_once
+            )
+            .unwrap()
+        );
+    }
+
+    /// CodeRabbit #1434 takeover.rs:589 (r18): the holder releases the lock between the
+    /// deadline check after a sleep and the next attempt, and that attempt lands after
+    /// the deadline. Each clock read moves the test clock by 1 ms, so the check reads
+    /// just before the deadline and the read after the attempt reads the deadline. The
+    /// lock taken late is released again, and the call reports the deadline passed.
+    #[test]
+    fn a_lock_taken_after_the_deadline_is_released_again() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join(PROCESSES_3X_LOCK);
+        let holder = crate::crypto::open_regular_lock_file(&path, true).unwrap();
+        holder.lock().unwrap();
+        let waiter = crate::crypto::open_regular_lock_file(&path, true).unwrap();
+        let tick = Duration::from_millis(1);
+        let wait = Duration::from_millis(9);
+        let base = Instant::now();
+        let clock = Cell::new(base);
+        let held = RefCell::new(Some(holder));
+        let now = || {
+            let t = clock.get();
+            clock.set(t + tick);
+            t
+        };
+        // The next read is the check after this sleep: release when it is the last
+        // reading before the deadline.
+        let sleep = |_: Duration| {
+            if clock.get() + tick == base + wait
+                && let Some(h) = held.borrow_mut().take()
+            {
+                h.unlock().unwrap();
+            }
+        };
+        assert!(
+            !try_lock_until(&waiter, wait, &now, &sleep).unwrap(),
+            "a lock taken after the deadline was kept"
+        );
+        assert!(held.borrow().is_none(), "the holder was never released");
+        // The late attempt gave the lock back.
+        let probe = crate::crypto::open_regular_lock_file(&path, true).unwrap();
+        assert!(probe.try_lock().is_ok(), "the late lock was not released");
+        probe.unlock().unwrap();
     }
 }
