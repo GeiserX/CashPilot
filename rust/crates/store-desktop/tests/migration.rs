@@ -191,6 +191,14 @@ fn account_opt_in_rejects_unknown_or_incompatible_schema_before_wal() {
         "ALTER TABLE earnings ADD COLUMN account_id TEXT NOT NULL DEFAULT '';
          ALTER TABLE earnings ADD COLUMN future TEXT",
         "CREATE TABLE unknown(x)",
+        // r17 (CodeRabbit #1434 schema.rs:161): the account migrator compares the raw
+        // text, so a comment it refuses is refused before WAL, not stripped first.
+        "CREATE TABLE earnings_imports (
+            target TEXT NOT NULL,
+            client TEXT NOT NULL, -- a note
+            through_id INTEGER NOT NULL,
+            PRIMARY KEY(target, client)
+        )",
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(DATABASE_NAME);

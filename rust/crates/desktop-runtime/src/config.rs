@@ -649,6 +649,41 @@ pub fn save_config(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
     res
 }
 
+/// Read `config.json`, let `change` edit it, and write it back when `change` returns
+/// `true`, all while holding `config.json.lock`, so no other writer lands between the
+/// read and the write. `change` also gets whether the file existed. Returns whether
+/// it was written.
+pub fn update_config<F>(app_dir: &Path, change: F) -> Result<bool, String>
+where
+    F: FnOnce(&mut DesktopConfig, bool) -> bool,
+{
+    fs::create_dir_all(app_dir).map_err(|e| format!("failed to create app dir: {e}"))?;
+    let lock_path = app_dir.join(CONFIG_LOCK_FILE);
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
+        .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
+    lock_file
+        .lock()
+        .map_err(|e| format!("failed to lock config.json.lock: {e}"))?;
+    let res = update_config_locked(app_dir, change);
+    let _ = lock_file.unlock();
+    res
+}
+
+fn update_config_locked<F>(app_dir: &Path, change: F) -> Result<bool, String>
+where
+    F: FnOnce(&mut DesktopConfig, bool) -> bool,
+{
+    let (mut cfg, existed) = load_config(app_dir)?;
+    if !change(&mut cfg, existed) {
+        return Ok(false);
+    }
+    let bytes = serde_json::to_vec_pretty(&cfg)
+        .map_err(|e| format!("failed to serialize config.json: {e}"))?;
+    crate::crypto::write_private_atomic(&app_dir.join(CONFIG_FILE), &bytes)
+        .map_err(|e| format!("failed to write config.json: {e}"))?;
+    Ok(true)
+}
+
 /// A Settings UI row with plain human-readable labels (§3.7, §7 #27, #28).
 /// Never exposes `CASHPILOT_*` variable names, `CASHPILOT_DATA_DIR`, `timezone`, or `autoUpdate`.
 #[derive(Debug, Clone, PartialEq, Eq)]

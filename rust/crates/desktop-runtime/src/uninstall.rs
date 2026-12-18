@@ -1376,7 +1376,7 @@ fn erase_shared_keychain_then_folder(
     if installation_lock.is_none() {
         report.stop_for_replacement(
             app_dir,
-            "refused --delete-shared-keychain, deleted no keychain entry and no data",
+            "refused --delete-shared-keychain, skipped deleting the keychain entries and erasing the data folder",
         );
         return;
     }
@@ -1388,20 +1388,20 @@ fn erase_shared_keychain_then_folder(
         Err(LockCheck::Replaced) => {
             report.stop_for_replacement(
                 app_dir,
-                "refused --delete-shared-keychain, deleted no keychain entry and no data",
+                "refused --delete-shared-keychain, skipped deleting the keychain entries and erasing the data folder",
             );
             return;
         }
         Err(LockCheck::Error(err)) => {
             report.failures.push(format!(
-                "refused --delete-shared-keychain: {err}; deleted no keychain entry and no data"
+                "refused --delete-shared-keychain: {err}; skipped deleting the keychain entries and erasing the data folder"
             ));
             return;
         }
     }
     if let Err(err) = write_erase_marker(app_dir, hooks) {
         report.failures.push(format!(
-            "could not mark data folder {} for erasing ({err}); deleted no keychain entry and no data",
+            "could not mark data folder {} for erasing ({err}); skipped deleting the keychain entries and erasing the data folder",
             app_dir.display()
         ));
         return;
@@ -1413,10 +1413,10 @@ fn erase_shared_keychain_then_folder(
         match lost {
             LockCheck::Replaced => report.stop_for_replacement(
                 app_dir,
-                "refused --delete-shared-keychain, deleted no keychain entry and no data",
+                "refused --delete-shared-keychain, skipped deleting the keychain entries and erasing the data folder",
             ),
             LockCheck::Error(err) => report.failures.push(format!(
-                "refused --delete-shared-keychain: {err}; deleted no keychain entry and no data"
+                "refused --delete-shared-keychain: {err}; skipped deleting the keychain entries and erasing the data folder"
             )),
         }
         return;
@@ -1440,7 +1440,7 @@ fn erase_shared_keychain_then_folder(
 /// Write this run's erase marker in `app_dir`. When the marker was renamed into place
 /// but its folder could not be synced, it is already visible: the error says so, so
 /// the operator knows CashPilot will refuse to open the folder (`erasing`) until the
-/// same cleanup runs again and finishes. Either way nothing is deleted.
+/// same cleanup runs again and finishes. Either way no key and no folder is deleted.
 fn write_erase_marker(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), String> {
     match hooks.write_erase_marker(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker()) {
         Ok(()) => Ok(()),

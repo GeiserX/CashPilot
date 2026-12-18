@@ -51,10 +51,13 @@ CMD ["/sbin/init"]
 DOCKERFILE
 CREATED_IMG=1
 
-docker run -d --name "$NAME" --privileged --cgroupns=host \
+# Create, record ownership, then start: a start that fails after creation still leaves
+# a container this run owns, and cleanup removes it.
+docker create --name "$NAME" --privileged --cgroupns=host \
     --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
     "$IMG" >/dev/null
 CREATED_CTR=1
+docker start "$NAME" >/dev/null
 
 # Wait for systemd PID 1 to finish booting
 for _ in $(seq 1 40); do

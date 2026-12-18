@@ -325,10 +325,25 @@ where
     {
         return Ok(());
     }
-    sync(&app_dir.join("data"))
-        .map_err(|e| format!("failed to sync data/ after writing .client_id: {e}"))?;
-    remember_synced(app_dir, identity);
-    Ok(())
+    // Hold `.client_id.lock` from identifying the file through the sync and the cache
+    // update, as confirmation writers do: a replacement published meanwhile (whose own
+    // sync failed) cannot be recorded as synced by this earlier sync.
+    let lock_file =
+        crate::crypto::open_regular_lock_file(&app_dir.join("data").join(".client_id.lock"), true)
+            .map_err(|e| format!("failed to open data/.client_id.lock: {e}"))?;
+    lock_file
+        .lock()
+        .map_err(|e| format!("failed to lock data/.client_id.lock: {e}"))?;
+    let known = synced_key(app_dir, identity);
+    let res = sync(&app_dir.join("data"))
+        .map_err(|e| format!("failed to sync data/ after writing .client_id: {e}"));
+    if res.is_ok()
+        && let Some((folder, key)) = known
+    {
+        synced_files().insert(folder, key);
+    }
+    let _ = lock_file.unlock();
+    res
 }
 
 fn sync_dir(dir: &Path) -> std::io::Result<()> {
@@ -685,6 +700,56 @@ mod tests {
             synced.load(std::sync::atomic::Ordering::SeqCst),
             1,
             "the second confirmation's unsynced file was taken as synced"
+        );
+    }
+
+    /// CodeRabbit #1434 client_id.rs:223 (r17): a reader that syncs the folder holds
+    /// `.client_id.lock` through the cache update, so a confirmation that publishes a
+    /// replacement during that sync (and fails its own sync) cannot be recorded as
+    /// synced by the reader's earlier sync. The next load syncs again.
+    #[test]
+    fn r17_a_readers_sync_does_not_cover_a_replacement_published_during_it() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().to_path_buf();
+        let unmerged = ClientIdentity::load_or_init(&app, Some("host")).unwrap();
+        let mut first = unmerged.clone();
+        first
+            .confirm_merge_with(&app, |p, b| {
+                crate::crypto::write_private_atomic_report_published(p, b)
+            })
+            .unwrap();
+        forget_synced(&app);
+        let unused = |_: &Path, _: &[u8]| -> Result<(), (bool, std::io::Error)> {
+            panic!("an identity on disk is never written again")
+        };
+        let racer = std::sync::Mutex::new(None);
+        ClientIdentity::load_or_init_with(&app, None, unused, |_: &Path| {
+            let mut second = unmerged.clone();
+            let app2 = app.clone();
+            let handle = std::thread::spawn(move || {
+                let _ = second.confirm_merge_with(&app2, |path, bytes| {
+                    crate::crypto::write_private_atomic_report_published(path, bytes)?;
+                    Err((true, std::io::Error::other("second sync failed")))
+                });
+            });
+            // Leave the confirmation time to publish if nothing stops it.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            *racer.lock().unwrap() = Some(handle);
+            Ok(())
+        })
+        .unwrap();
+        racer.lock().unwrap().take().unwrap().join().unwrap();
+        let synced = AtomicUsize::new(0);
+        ClientIdentity::load_or_init_with(&app, None, unused, |_: &Path| {
+            synced.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            synced.load(Ordering::SeqCst),
+            1,
+            "the replacement was taken as synced by the reader's earlier sync"
         );
     }
 }
