@@ -5478,6 +5478,30 @@ pub fn rewrite_systemd_unit_with_reload_marker<F>(
 where
     F: FnOnce() -> Result<(), String>,
 {
+    rewrite_systemd_unit_with_reload_marker_observed(
+        unit_path,
+        reload_marker_path,
+        rendered,
+        force_reload,
+        reload_fn,
+        &|| {},
+    )
+}
+
+/// [`rewrite_systemd_unit_with_reload_marker`], with `on_contention` run when the
+/// marker's lock is found held, before the rewrite waits for it.
+#[doc(hidden)]
+pub fn rewrite_systemd_unit_with_reload_marker_observed<F>(
+    unit_path: &Path,
+    reload_marker_path: &Path,
+    rendered: &str,
+    force_reload: bool,
+    reload_fn: F,
+    on_contention: &dyn Fn(),
+) -> Result<RewriteResult, String>
+where
+    F: FnOnce() -> Result<(), String>,
+{
     if let Some(parent) = unit_path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -5492,9 +5516,7 @@ where
     let lock_path = reload_marker_path.with_file_name(lock_name);
     let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
-    lock_file
-        .lock()
-        .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
+    crate::helper::lock_waiting(&lock_file, &lock_path, on_contention)?;
     let res = rewrite_systemd_unit_with_reload_marker_locked(
         unit_path,
         reload_marker_path,

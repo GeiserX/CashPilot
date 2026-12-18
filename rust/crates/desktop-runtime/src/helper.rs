@@ -345,6 +345,36 @@ pub fn systemd_uninstall_with(
     unit: &Path,
     systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
 ) -> Result<(), String> {
+    systemd_uninstall_observed(unit, systemctl, &|| {})
+}
+
+/// Take `lock` (opened at `path`), waiting while another holder has it. `on_contention`
+/// runs when the first attempt finds the lock held, just before the wait, so a test can
+/// see that the operation itself met the lock.
+pub(crate) fn lock_waiting(
+    lock: &fs::File,
+    path: &Path,
+    on_contention: &dyn Fn(),
+) -> Result<(), String> {
+    match lock.try_lock() {
+        Ok(()) => return Ok(()),
+        Err(fs::TryLockError::WouldBlock) => on_contention(),
+        Err(fs::TryLockError::Error(e)) => {
+            return Err(format!("failed to lock {}: {e}", path.display()));
+        }
+    }
+    lock.lock()
+        .map_err(|e| format!("failed to lock {}: {e}", path.display()))
+}
+
+/// [`systemd_uninstall_with`], with `on_contention` run when the unit's lock is found
+/// held, before the removal waits for it (see [`lock_waiting`]).
+#[doc(hidden)]
+pub fn systemd_uninstall_observed(
+    unit: &Path,
+    systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+    on_contention: &dyn Fn(),
+) -> Result<(), String> {
     let marker = systemd_reload_marker(unit);
     let mut lock_name = marker.file_name().unwrap_or_default().to_os_string();
     lock_name.push(".lock");
@@ -354,8 +384,7 @@ pub fn systemd_uninstall_with(
     }
     let lock = crate::crypto::open_regular_lock_file(&lock_path, true)
         .map_err(|e| format!("failed to open {}: {e}", lock_path.display()))?;
-    lock.lock()
-        .map_err(|e| format!("failed to lock {}: {e}", lock_path.display()))?;
+    lock_waiting(&lock, &lock_path, on_contention)?;
     let res = systemd_uninstall_locked(unit, &marker, systemctl);
     let _ = lock.unlock();
     res
