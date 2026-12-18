@@ -3193,18 +3193,25 @@ fn publish_pairing_locked_with_report(
             }
         } else if owner.is_empty() {
             // A Leave or a cleared enrolment key must retire the old slot; with no readable
-            // owner it cannot be journaled, so refuse when the old entry may be ours.
+            // owner it cannot be journaled, so refuse when the old entry may be ours
+            // and, for a key clear, still holds an enrolment key.
             if left || key.is_empty() {
                 let tagged_or_unreadable = match backend.get(KEYRING_SERVICE, prev_account) {
                     Ok(secret) => {
                         let raw = secret.expose().trim();
                         if raw.is_empty() {
                             false
-                        } else {
+                        } else if left {
                             // Untagged legacy entries are NotProvenOurs and never deleted;
                             // refuse only if the shared entry is tagged or unparsable.
                             serde_json::from_str::<StoredSlot>(raw)
                                 .map(|s| !s.owner.trim().is_empty())
+                                .unwrap_or(true)
+                        } else {
+                            // A key clear owes a retirement only when the old entry still
+                            // holds an enrolment key; untagged entries are never deleted.
+                            parse_stored_pairing_credential(raw)
+                                .map(|(c, o)| !o.trim().is_empty() && !c.enrolment.is_empty())
                                 .unwrap_or(true)
                         }
                     }
