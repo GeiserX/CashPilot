@@ -2622,20 +2622,6 @@ fn r18_fresh_install_without_config_gets_the_planned_setting() {
     env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
     let none = BTreeMap::new();
 
-    // A new folder: the first launch records the fresh install and saves the setting.
-    let new = TempDir::new().unwrap();
-    let ctx = test_ctx(new.path(), None, &env, &kc, &helper);
-    assert_eq!(r18_carry_over_steps(&run_preflight(&ctx)), 1);
-    let out = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
-    let (cfg, existed) = load_config(new.path()).unwrap();
-    assert!(existed, "the new folder got no config.json");
-    assert_eq!(
-        cfg.proxied_only,
-        Some(true),
-        "the new folder did not get the planned setting"
-    );
-
     // A fresh install recorded without the variable and without a config.
     let done = TempDir::new().unwrap();
     let plain = test_ctx(done.path(), None, &none, &kc, &helper);
@@ -2654,6 +2640,20 @@ fn r18_fresh_install_without_config_gets_the_planned_setting() {
         load_config(done.path()).unwrap().0.proxied_only,
         Some(true),
         "the Done launch did not save the planned setting"
+    );
+
+    // A new folder: the first launch records the fresh install and saves the setting.
+    let new = TempDir::new().unwrap();
+    let ctx = test_ctx(new.path(), None, &env, &kc, &helper);
+    assert_eq!(r18_carry_over_steps(&run_preflight(&ctx)), 1);
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    let (cfg, existed) = load_config(new.path()).unwrap();
+    assert!(existed, "the new folder got no config.json");
+    assert_eq!(
+        cfg.proxied_only,
+        Some(true),
+        "the new folder did not get the planned setting"
     );
 }
 
