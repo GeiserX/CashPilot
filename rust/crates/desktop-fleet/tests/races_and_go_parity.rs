@@ -17,7 +17,7 @@ use cashpilot_desktop_fleet::{
     route_addr, set_server_commands,
 };
 use cashpilot_desktop_runtime::config::{
-    CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PairingCredential,
+    CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, PairingCredential,
 };
 use cashpilot_store_desktop::Store;
 use http_body_util::BodyExt;
@@ -1594,4 +1594,107 @@ fn a_go_credential_migrates_once_and_keeps_working() {
     let tagged: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&own_file).unwrap()).unwrap();
     assert_eq!(tagged["owner"], serde_json::json!(owner));
+}
+
+/// Go's untagged shared entry is migrated only under the account-wide keychain lock,
+/// read again under it. Here another data folder's desktop app adopts the entry (tags
+/// it as its own) while it holds that lock; this folder must then not copy it.
+#[test]
+fn a_go_migration_waits_for_the_account_lock_and_reads_again() {
+    let (dir, _owner) = owned_folder();
+    let account_dir = TempDir::new().unwrap();
+    let lock_path = account_dir.path().join("keychain.lock");
+    let kc = Arc::new(FakeKeychain::new(true));
+    kc.set_account_lock_path(Some(lock_path.clone()));
+    let p = PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred(""))
+        .unwrap();
+    let (account, fallback) = slot_names(p.alternate);
+    let own_file = dir.path().join(fallback);
+    std::fs::remove_file(&own_file).unwrap();
+    set_shared(&kc, account, &stored(&p.revision, "wk-go", "enr-go", ""));
+
+    // The other folder's desktop app holds the account lock for its adoption.
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .unwrap();
+    held.lock().unwrap();
+    let before = file_lock::contested::count(&lock_path);
+    let (path, kc2) = (dir.path().to_path_buf(), Arc::clone(&kc));
+    let reader = std::thread::spawn(move || {
+        PairingStore::new(&path, kc2.as_ref())
+            .read_pairing_credential(false)
+            .map(|(_, c)| c.worker)
+    });
+    let waited = Instant::now();
+    while file_lock::contested::count(&lock_path) == before && !reader.is_finished() {
+        assert!(
+            waited.elapsed() < Duration::from_secs(5),
+            "the read neither finished nor asked for the account lock"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    set_shared(
+        &kc,
+        account,
+        &stored(&p.revision, "wk-go", "enr-go", FOREIGN_OWNER),
+    );
+    held.unlock().unwrap();
+
+    assert_eq!(
+        reader.join().unwrap(),
+        Err(cashpilot_desktop_fleet::pairing::PairingStoreError::CredentialUnavailable),
+        "the Go credential was taken without the account lock"
+    );
+    assert!(
+        !own_file.exists(),
+        "another folder's credential was copied into this folder"
+    );
+}
+
+/// Two data folders with the same pairing (a copied Go data folder) and one untagged
+/// Go entry: the first folder to migrate claims it, and the second does not copy it.
+#[test]
+fn a_go_credential_is_migrated_into_one_folder_only() {
+    let (first, first_owner) = owned_folder();
+    let (second, _) = owned_folder();
+    let kc = FakeKeychain::new(true);
+    let p = PairingStore::new(first.path(), &kc)
+        .publish_pairing("", SERVER, false, cred(""))
+        .unwrap();
+    let (account, fallback) = slot_names(p.alternate);
+    std::fs::remove_file(first.path().join(fallback)).unwrap();
+    for name in [PAIRING_FILE, CONFIG_FILE] {
+        std::fs::copy(first.path().join(name), second.path().join(name)).unwrap();
+    }
+    set_shared(&kc, account, &stored(&p.revision, "wk-go", "enr-go", ""));
+
+    let (_, got) = PairingStore::new(first.path(), &kc)
+        .read_pairing_credential(false)
+        .unwrap();
+    assert_eq!(got.worker, "wk-go");
+    let claimed: Value = {
+        use cashpilot_desktop_app::Keychain;
+        let raw = kc
+            .get(
+                cashpilot_desktop_runtime::keychain::KEYRING_SERVICE,
+                account,
+            )
+            .unwrap();
+        serde_json::from_str(raw.expose()).unwrap()
+    };
+    assert_eq!(claimed["owner"], serde_json::json!(first_owner));
+    assert_eq!(claimed["worker"], serde_json::json!("wk-go"));
+
+    assert_eq!(
+        PairingStore::new(second.path(), &kc)
+            .read_pairing_credential(false)
+            .err(),
+        Some(cashpilot_desktop_fleet::pairing::PairingStoreError::CredentialUnavailable),
+        "the second folder copied a Go credential the first one already took"
+    );
+    assert!(!second.path().join(fallback).exists());
 }

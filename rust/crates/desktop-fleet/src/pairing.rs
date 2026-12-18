@@ -14,15 +14,22 @@
 //!
 //! Two rules go beyond Go, to fail closed:
 //! - The OS keychain entries are shared by every data folder of one OS account. So this
-//!   store never writes, replaces or deletes a shared keychain entry. A credential it
-//!   publishes goes to this folder's own fallback file, tagged with this folder's owner
-//!   ID (`<client ID>@<folder path>`, the desktop app's format), and cleanup removes
-//!   only this folder's files.
+//!   store never replaces or deletes a shared keychain entry. A credential it publishes
+//!   goes to this folder's own fallback file, tagged with this folder's owner ID
+//!   (`<client ID>@<folder path>`, the desktop app's format), and cleanup removes only
+//!   this folder's files. Its one write to a shared entry is the Go migration below,
+//!   which adds this folder's tag to an untagged entry, as the desktop app's
+//!   `adopt_legacy_slot` does.
 //! - A credential is used only when it is this pairing's revision and is proven to be
 //!   this folder's: its owner tag is this folder's, or names this folder at a path it
 //!   has left. An explicitly foreign tag is never used. An untagged credential (Go
 //!   writes none) is taken once, by a migration that rewrites it into this folder's own
 //!   file with the tag; after that the folder no longer depends on the shared entry.
+//!   When the untagged credential is the shared entry, the migration runs under the
+//!   account-wide keychain lock (after the folder locks, the desktop app's order),
+//!   re-reads the entry under it, and tags the entry for this folder before it copies
+//!   it. Another folder, or the desktop app's own adoption, then sees a foreign tag and
+//!   never copies the same credential.
 //! - Every transaction holds `pairing.json.lock` and then this folder's
 //!   `config.json.lock` (Go's order). The desktop app publishes while it holds the
 //!   config lock, so holding it here too keeps the two writers from both accepting the
@@ -37,6 +44,7 @@ use cashpilot_desktop_runtime::config::{
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
+    Secret,
 };
 use std::fmt;
 use std::fs;
@@ -415,16 +423,24 @@ impl<'a> PairingStore<'a> {
 
     /// Read the active pairing and its matching credential.
     ///
-    /// The credential comes from the shared keychain slot when that slot holds one for
-    /// this pairing's revision (a read only), else from this folder's fallback file.
-    /// `promote` is kept for Go's signature, but this store never writes a shared
-    /// keychain entry, so a fallback credential stays in its file (module notes).
+    /// The credential must carry this pairing's revision and be this folder's by its
+    /// owner tag (module notes). `promote` is kept for Go's signature only: this store
+    /// never promotes a fallback credential into a shared keychain entry. Go's untagged
+    /// shared entry is migrated once under the account lock (folder locks first).
     pub fn read_pairing_credential(
         &self,
         promote: bool,
     ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        let _ = promote;
         let locks = self.lock_both()?;
-        self.read_credential_locked(&locks, promote)
+        match self.read_credential_locked(&locks, None)? {
+            CredentialRead::Ready(p, cred) => Ok((p, cred)),
+            CredentialRead::NeedsAccountLock => {
+                let account_lock = self.lock_account()?;
+                self.read_credential_locked(&locks, Some(&account_lock))?
+                    .ready()
+            }
+        }
     }
 
     /// [`Self::read_pairing_credential`] with the lock waits on the async timer.
@@ -433,18 +449,78 @@ impl<'a> PairingStore<'a> {
         promote: bool,
         cancel: &CancellationToken,
     ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        let _ = promote;
         let locks = self.lock_both_async(cancel).await?;
-        self.read_credential_locked(&locks, promote)
+        self.read_credential_locked_async(&locks, cancel).await
     }
 
+    /// [`Self::read_credential_locked`], taking the account lock on the async timer
+    /// when a Go migration needs it. The caller holds both folder locks.
+    async fn read_credential_locked_async(
+        &self,
+        locks: &Locks,
+        cancel: &CancellationToken,
+    ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        match self.read_credential_locked(locks, None)? {
+            CredentialRead::Ready(p, cred) => Ok((p, cred)),
+            CredentialRead::NeedsAccountLock => {
+                let account_lock = self.lock_account_async(cancel).await?;
+                self.read_credential_locked(locks, Some(&account_lock))?
+                    .ready()
+            }
+        }
+    }
+
+    /// The account-wide keychain lock the desktop app takes for the shared entries
+    /// ([`Keychain::account_lock_path`]). Taken only after both folder locks.
+    /// `Ok(None)` from the keychain is a keychain private to this process; `Err`
+    /// means the lock cannot be located, and nothing shared is then changed.
+    fn account_lock_path(&self) -> Result<Option<PathBuf>, PairingStoreError> {
+        self.keychain.account_lock_path().map_err(|e| {
+            PairingStoreError::Io(format!(
+                "cannot lock the keychain entries shared by every data folder: {e}"
+            ))
+        })
+    }
+
+    fn lock_account(&self) -> Result<AccountLock, PairingStoreError> {
+        let Some(path) = self.account_lock_path()? else {
+            return Ok(AccountLock(None));
+        };
+        file_lock::acquire_blocking(&path, file_lock::LOCK_WAIT)
+            .map(|f| AccountLock(Some(f)))
+            .map_err(|e| {
+                PairingStoreError::Io(format!("could not lock the shared keychain entries: {e}"))
+            })
+    }
+
+    async fn lock_account_async(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<AccountLock, PairingStoreError> {
+        let Some(path) = self.account_lock_path()? else {
+            return Ok(AccountLock(None));
+        };
+        file_lock::acquire(&path, file_lock::LOCK_WAIT, cancel)
+            .await
+            .map(|f| AccountLock(Some(f)))
+            .map_err(|e| {
+                PairingStoreError::Io(format!("could not lock the shared keychain entries: {e}"))
+            })
+    }
+
+    /// Choose this pairing's credential. The caller holds both folder locks. With
+    /// `account_lock` `None`, a choice that must migrate Go's untagged shared entry
+    /// returns [`CredentialRead::NeedsAccountLock`]; the caller then takes the account
+    /// lock and calls again, so the whole read is redone under it.
     fn read_credential_locked(
         &self,
         _locks: &Locks,
-        _promote: bool,
-    ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        account_lock: Option<&AccountLock>,
+    ) -> Result<CredentialRead, PairingStoreError> {
         (|| {
             let Some(p) = self.read_pairing()? else {
-                return Ok((
+                return Ok(CredentialRead::Ready(
                     Pairing::default(),
                     PairingCredential {
                         revision: String::new(),
@@ -509,9 +585,33 @@ impl<'a> PairingStore<'a> {
                 (Some((o, retag)), _) if has_worker(&o) => (o, retag),
                 (Some(_), Some((sh, false))) if has_worker(&sh) => (sh, false),
                 (Some((o, retag)), _) => (o, retag),
-                (None, Some((sh, migrate))) => (sh, migrate),
+                (None, Some((sh, false))) => (sh, false),
+                (None, Some((sh, true))) => {
+                    // Go's untagged shared entry. Only under the account lock, read
+                    // again under it, and claimed for this folder before the copy.
+                    if account_lock.is_none() {
+                        return Ok(CredentialRead::NeedsAccountLock);
+                    }
+                    let tagged = serde_json::to_string(&StoredCredential {
+                        revision: sh.revision.clone(),
+                        worker: sh.worker.clone(),
+                        enrolment: sh.enrolment.clone(),
+                        owner: owner.clone(),
+                    })
+                    .map_err(|e| {
+                        PairingStoreError::Io(format!("encode pairing credential: {e}"))
+                    })?;
+                    self.keychain
+                        .set(KEYRING_SERVICE, account, &Secret::new(tagged))
+                        .map_err(|e| {
+                            PairingStoreError::Io(format!(
+                                "could not tag the {account} keychain entry for this data folder: {e}"
+                            ))
+                        })?;
+                    (sh, true)
+                }
                 (None, None) if own_missing && p.server_url.is_empty() => {
-                    return Ok((
+                    return Ok(CredentialRead::Ready(
                         p,
                         PairingCredential {
                             revision: String::new(),
@@ -532,7 +632,7 @@ impl<'a> PairingStore<'a> {
                 // failed write hands out nothing, and the next read tries again.
                 self.save_credential(&p, &cred)?;
             }
-            Ok((p, cred))
+            Ok(CredentialRead::Ready(p, cred))
         })()
     }
 
@@ -570,7 +670,7 @@ impl<'a> PairingStore<'a> {
             return Ok(false);
         }
         let locks = self.lock_both_async(cancel).await?;
-        let (p, mut cred) = self.read_credential_locked(&locks, false)?;
+        let (p, mut cred) = self.read_credential_locked_async(&locks, cancel).await?;
         if p.revision != revision
             || p.suspended
             || p.server_url.is_empty()
@@ -692,6 +792,35 @@ impl cashpilot_desktop_firewall::RemovalPublisher for PairingStore<'_> {
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         })
+    }
+}
+
+/// Proof that the account-wide keychain lock is held; dropping it releases the lock.
+/// `None` for a keychain private to this process.
+struct AccountLock(Option<fs::File>);
+
+impl Drop for AccountLock {
+    fn drop(&mut self) {
+        if let Some(file) = self.0.take() {
+            let _ = file.unlock();
+        }
+    }
+}
+
+/// The outcome of one credential read under the folder locks.
+enum CredentialRead {
+    Ready(Pairing, PairingCredential),
+    /// Go's untagged shared entry must be migrated, which needs the account lock.
+    NeedsAccountLock,
+}
+
+impl CredentialRead {
+    /// The credential of a read done under the account lock, which never asks for it.
+    fn ready(self) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        match self {
+            Self::Ready(p, cred) => Ok((p, cred)),
+            Self::NeedsAccountLock => Err(PairingStoreError::CredentialUnavailable),
+        }
     }
 }
 
