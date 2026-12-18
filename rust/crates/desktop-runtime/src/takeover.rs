@@ -2377,8 +2377,11 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         }
     }
 
-    // Step 2: Detect legacy (2.x or 1.x) install (under lock per Finding 15).
-    if !has_legacy_install(ctx.app_dir) {
+    // Step 2: Detect legacy (2.x or 1.x) install (under lock per Finding 15). A `Done`
+    // folder demoted by a verified legacy helper or daemon signal is not a fresh install
+    // even without legacy files: the 2.x registration still points at it, so it goes to
+    // the R5-1 guard below instead of being recorded `fresh_install` again.
+    if !helper_or_daemon_only_demotion && !has_legacy_install(ctx.app_dir) {
         // Persist `data/.client_id` (merged=true, no legacy hostname) BEFORE writing Done
         // so later 3.0 runtime writes to config.json, the DB, or native/state.json keep
         // the install on the Done fast path instead of triggering a legacy takeover.

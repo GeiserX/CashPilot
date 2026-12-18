@@ -9620,3 +9620,117 @@ fn r19_cleanup_checks_the_loaded_helper_before_stopping_it() {
     // An on-disk registration of another folder stays kept whatever is loaded.
     assert_eq!(eff(other(), Some(Ok(B::ThisFolder))), other());
 }
+
+/// Review 6413216066, takeover.rs: a fresh `Done` folder with no legacy files whose
+/// helper registration is now a 2.x one bound to it is not recorded `fresh_install`
+/// again. The verified signal refuses `backup_missing`, keeps the `Done` record, sends
+/// no signal and leaves the registration as it is.
+#[test]
+fn r19_legacy_registration_signal_is_honoured_without_legacy_files() {
+    use cashpilot_desktop_runtime::paths::TargetOs;
+    use cashpilot_desktop_runtime::takeover::{
+        CallerRole, Clock, HelperRegistrar, ProcProbe, ProcessTable, RewriteResult, StopSignal,
+        TakeoverContext, TakeoverState, read_takeover_record, run as run_takeover,
+    };
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    struct StaticClock;
+    impl Clock for StaticClock {
+        fn now_rfc3339(&self) -> String {
+            "2026-12-18T12:00:00Z".to_owned()
+        }
+        fn now_ms(&self) -> u64 {
+            1_797_595_200_000
+        }
+        fn sleep(&self, _dur: Duration) {}
+    }
+    struct MutableReg {
+        exe: Mutex<Option<String>>,
+        writes: AtomicUsize,
+    }
+    impl HelperRegistrar for MutableReg {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            Ok(self.exe.lock().unwrap().clone())
+        }
+        fn rewrite_in_place(
+            &self,
+            exec_path: &str,
+            _args: &[String],
+            _force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            self.writes.fetch_add(1, Ordering::SeqCst);
+            *self.exe.lock().unwrap() = Some(exec_path.to_owned());
+            Ok(RewriteResult::Rewritten)
+        }
+    }
+    struct NoProcs {
+        signals: AtomicUsize,
+    }
+    impl ProcessTable for NoProcs {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![])
+        }
+        fn probe(&self, _pid: u32) -> ProcProbe {
+            ProcProbe::Gone
+        }
+        fn signal(&self, _pid: u32, _sig: StopSignal) -> Result<(), String> {
+            self.signals.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let own_exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
+    let exe_2x = "/Applications/CashPilotClub-2.4.0.app/Contents/MacOS/CashPilotClub";
+    let env = BTreeMap::new();
+    let clock = StaticClock;
+    let tmp = TempDir::new().unwrap();
+    let app_dir = tmp.path().join("CashPilot");
+    let kc = MemKeychain::default();
+    let reg = MutableReg {
+        exe: Mutex::new(None),
+        writes: AtomicUsize::new(0),
+    };
+    let procs = NoProcs {
+        signals: AtomicUsize::new(0),
+    };
+    let make_ctx = |pid: u32| {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            &app_dir,
+            None,
+            &env,
+            pid,
+            None,
+            own_exe,
+            500,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    let fresh = run_takeover(&make_ctx(9700)).unwrap();
+    assert_eq!(fresh.state, TakeoverState::Done);
+    assert_eq!(fresh.reason, "fresh_install");
+
+    // A 2.x registration that may serve this folder appears; the folder has no legacy file.
+    *reg.exe.lock().unwrap() = Some(exe_2x.to_owned());
+    let out = run_takeover(&make_ctx(9701)).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "backup_missing", "{out:?}");
+    assert_eq!(procs.signals.load(Ordering::SeqCst), 0);
+    assert_eq!(reg.writes.load(Ordering::SeqCst), 0);
+    assert_eq!(reg.exe.lock().unwrap().as_deref(), Some(exe_2x));
+    let on_disk = read_takeover_record(&app_dir).expect("takeover.json stays");
+    assert_eq!(on_disk.state, TakeoverState::Done, "{on_disk:?}");
+    assert_eq!(on_disk.reason, "fresh_install");
+
+    // Control: once the registration is this version's again, the folder is done.
+    *reg.exe.lock().unwrap() = Some(own_exe.to_owned());
+    let back = run_takeover(&make_ctx(9702)).unwrap();
+    assert_eq!(back.state, TakeoverState::Done, "{back:?}");
+}
