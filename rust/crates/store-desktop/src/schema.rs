@@ -155,6 +155,10 @@ fn objects(db: &Connection) -> rusqlite::Result<BTreeMap<(String, String), Strin
     .query_map([], |row| {
         let name: String = row.get(1)?;
         let sql: String = row.get(2)?;
+        // A `--` comment ends at its line break, which the whitespace normalization
+        // below would remove, so the comment would swallow what follows it (a `CHECK`
+        // on the next line). Comments carry no meaning in the schema: drop them first.
+        let sql = strip_line_comments(&sql);
         // Match the account migrator's token comparison before enabling WAL.
         // It also requires the pinned spacing around punctuation.
         if matches!(name.as_str(), "earnings_accounts" | "earnings_imports") {
@@ -183,6 +187,48 @@ fn objects(db: &Connection) -> rusqlite::Result<BTreeMap<(String, String), Strin
         Ok(((row.get(0)?, name), compact))
     })?
     .collect()
+}
+
+/// `sql` without its `--` comments: each one is removed up to, not including, the line
+/// break that ends it. String literals, quoted identifiers and `/* */` comments are
+/// copied as they are, so `--` inside them is not a comment. An unterminated quote or
+/// block comment is copied to the end, as SQLite would read it.
+fn strip_line_comments(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut chars = sql.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' | '"' | '`' | '[' => {
+                let close = if ch == '[' { ']' } else { ch };
+                out.push(ch);
+                for c in chars.by_ref() {
+                    out.push(c);
+                    if c == close {
+                        break;
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                out.push(ch);
+                out.push(chars.next().unwrap_or('*'));
+                let mut star = false;
+                for c in chars.by_ref() {
+                    out.push(c);
+                    if star && c == '/' {
+                        break;
+                    }
+                    star = c == '*';
+                }
+            }
+            '-' if chars.peek() == Some(&'-') => {
+                while chars.peek().is_some_and(|c| *c != '\n') {
+                    chars.next();
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 impl Reference {
@@ -516,5 +562,25 @@ mod tests {
             })
             .collect();
         assert_eq!(actual, expected);
+    }
+
+    /// CodeRabbit #1434 schema.rs:436: `--` comments go before the whitespace is
+    /// normalized, so the line break that ends one cannot be lost; quoted text and
+    /// block comments keep their `--`.
+    #[test]
+    fn r16_strip_line_comments_keeps_the_line_break_and_quoted_text() {
+        assert_eq!(
+            strip_line_comments("x INTEGER -- note\n CHECK (x > 0)"),
+            "x INTEGER \n CHECK (x > 0)"
+        );
+        assert_eq!(
+            strip_line_comments("x TEXT DEFAULT '--' -- it's\n UNIQUE"),
+            "x TEXT DEFAULT '--' \n UNIQUE"
+        );
+        assert_eq!(
+            strip_line_comments("x /* -- */ CHECK (1) \"a--b\" [c--d]"),
+            "x /* -- */ CHECK (1) \"a--b\" [c--d]"
+        );
+        assert_eq!(strip_line_comments("x - 1 -- end"), "x - 1 ");
     }
 }

@@ -288,6 +288,11 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
         return Err("once");
     }
     if uninstall {
+        // `--check` asks for a read-only report. Combined with cleanup it must not
+        // quietly become an erase, so the pair is refused before anything runs.
+        if check {
+            return Err("check --uninstall-cleanup");
+        }
         // The account-wide erase only extends a data erase; alone it would delete the
         // master key while the folder's ciphertext stays behind.
         if delete_shared_keychain && !delete_data {
@@ -484,6 +489,28 @@ mod tests {
             Err("remove-earners")
         );
         assert_eq!(command(["--check=nope"]), Err("check"));
+    }
+
+    /// CodeRabbit #1434 cli.rs:290: `--check` with `--uninstall-cleanup` is refused
+    /// instead of running the cleanup; each flag alone still parses.
+    #[test]
+    fn r16_check_with_uninstall_cleanup_is_refused() {
+        for args in [
+            vec!["--check", "--uninstall-cleanup", "--delete-data"],
+            vec!["--uninstall-cleanup", "--delete-data", "--check"],
+            vec!["--check=true", "--uninstall-cleanup"],
+        ] {
+            assert_eq!(command(&args), Err("check --uninstall-cleanup"), "{args:?}");
+        }
+        assert!(matches!(
+            command(["--check", "--uninstall-cleanup=false"]),
+            Ok(Command::Check { .. })
+        ));
+        assert!(matches!(
+            command(["--check=false", "--uninstall-cleanup"]),
+            Ok(Command::UninstallCleanup { .. })
+        ));
+        assert!(matches!(command(["--check"]), Ok(Command::Check { .. })));
     }
 
     #[test]

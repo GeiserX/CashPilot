@@ -231,3 +231,79 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
         .unwrap();
     assert_eq!(bad_bool.status.code(), Some(2));
 }
+
+/// CodeRabbit #1434 main.rs:289: the `--macvm` and `--vm-guard` stubs never use a
+/// Desktop folder, so they record nothing in one, even when it exists.
+#[test]
+fn r16_vm_role_stubs_write_nothing_in_the_desktop_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["--macvm", "daemon"],
+        vec!["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+            .args(&args)
+            .env("CASHPILOT_DESKTOP_DATA_DIR", folder.path())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(
+            !folder.path().join(".takeover.run").exists(),
+            "{args:?} wrote Desktop state"
+        );
+    }
+}
+
+/// CodeRabbit #1434 main.rs:45: with `--json`, a `--check` that cannot resolve its
+/// folder or read its environment still prints a refusal report and exits 1. Text
+/// mode keeps the message on stderr.
+#[cfg(unix)]
+#[test]
+fn r16_check_json_reports_setup_errors() {
+    use std::os::unix::ffi::OsStrExt;
+    let bad = std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9");
+    let folder = tempfile::tempdir().unwrap();
+    let cases: [(&str, Vec<std::ffi::OsString>, &str); 2] = [
+        (
+            "CASHPILOT_DESKTOP_DATA_DIR",
+            vec!["--check".into(), "--json".into()],
+            "invalid_data_dir",
+        ),
+        (
+            "CASHPILOT_R16_PROBE",
+            vec![
+                "--check".into(),
+                "--json".into(),
+                "--data-dir".into(),
+                folder.path().into(),
+            ],
+            "invalid_environment",
+        ),
+    ];
+    for (var, args, code) in cases {
+        let out = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+            .args(&args)
+            .env(var, bad)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{code}");
+        let report: Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{code}: no JSON report ({e}): {out:?}"));
+        assert_eq!(report["exitCode"], 1, "{report}");
+        assert_eq!(report["findings"][0]["level"], "refuse", "{report}");
+        assert_eq!(report["findings"][0]["code"], code, "{report}");
+
+        let text_args: Vec<_> = args.iter().filter(|a| *a != "--json").collect();
+        let text = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+            .args(&text_args)
+            .env(var, bad)
+            .output()
+            .unwrap();
+        assert_eq!(text.status.code(), Some(1), "{code}");
+        assert!(text.stdout.is_empty(), "{code}");
+        assert!(
+            String::from_utf8_lossy(&text.stderr).contains("not valid Unicode"),
+            "{code}"
+        );
+    }
+}

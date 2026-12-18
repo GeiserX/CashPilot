@@ -166,18 +166,23 @@ impl ClientIdentity {
         Ok((identity, true))
     }
 
-    /// Return the identity fields to send on the next heartbeat.
+    /// Return the identity fields to send on the next heartbeat. The UUID goes on the
+    /// wire as 32 lowercase hex digits without hyphens, the only form Fleet accepts as
+    /// a merge target; `data/.client_id` keeps the hyphenated form it always had.
     pub fn heartbeat_identity(&self) -> HeartbeatIdentity {
+        let wire_id = Uuid::parse_str(&self.id)
+            .map(|u| u.simple().to_string())
+            .unwrap_or_else(|_| self.id.clone());
         if !self.merged
             && let Some(ref legacy) = self.legacy_hostname
         {
             return HeartbeatIdentity {
                 client_id: legacy.clone(),
-                new_client_id: Some(self.id.clone()),
+                new_client_id: Some(wire_id),
             };
         }
         HeartbeatIdentity {
-            client_id: self.id.clone(),
+            client_id: wire_id,
             new_client_id: None,
         }
     }
@@ -204,7 +209,34 @@ impl ClientIdentity {
         let path = Self::file_path(app_dir);
         let bytes = serde_json::to_vec_pretty(&confirmed)
             .map_err(|e| format!("failed to serialize .client_id: {e}"))?;
-        match writer(&path, &bytes) {
+        // Hold `.client_id.lock` from the write until what is known synced is updated,
+        // so another write for this folder cannot land in between and be taken for
+        // this one's synced file.
+        let lock_file = crate::crypto::open_regular_lock_file(
+            &app_dir.join("data").join(".client_id.lock"),
+            true,
+        )
+        .map_err(|e| format!("failed to open data/.client_id.lock: {e}"))?;
+        lock_file
+            .lock()
+            .map_err(|e| format!("failed to lock data/.client_id.lock: {e}"))?;
+        let res = self.publish_confirmed(app_dir, &path, &bytes, confirmed, writer);
+        let _ = lock_file.unlock();
+        res
+    }
+
+    fn publish_confirmed<F>(
+        &mut self,
+        app_dir: &Path,
+        path: &Path,
+        bytes: &[u8],
+        confirmed: Self,
+        writer: F,
+    ) -> Result<(), String>
+    where
+        F: FnOnce(&Path, &[u8]) -> Result<(), (bool, std::io::Error)>,
+    {
+        match writer(path, bytes) {
             Ok(()) => {
                 self.merged = true;
                 self.pending_dir_sync = false;
@@ -399,7 +431,7 @@ mod tests {
             id.merged,
             "post-rename sync failure must reconcile live identity with published record"
         );
-        assert_eq!(id.heartbeat_identity().client_id, id.id);
+        assert_eq!(id.heartbeat_identity().client_id, id.id.replace('-', ""));
         assert!(id.heartbeat_identity().new_client_id.is_none());
     }
 
@@ -578,5 +610,81 @@ mod tests {
 
         assert!(id.confirm_merge_with(tmp.path(), ok).is_ok());
         assert_eq!(calls.get(), 2, "nothing is owed after a successful sync");
+    }
+
+    /// CodeRabbit #1434 client_id.rs:152: the heartbeat carries the UUID as 32
+    /// lowercase hex digits, the form Fleet's merge accepts, before and after the merge.
+    /// `data/.client_id` keeps the hyphenated form.
+    #[test]
+    fn r16_heartbeat_sends_the_uuid_in_simple_hex_form() {
+        let is_fleet_uuid =
+            |s: &str| s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut id = ClientIdentity::load_or_init(tmp.path(), Some("legacy-host")).unwrap();
+        assert_eq!(id.id.len(), 36, "the stored id keeps its hyphens");
+        let hb = id.heartbeat_identity();
+        assert_eq!(hb.client_id, "legacy-host");
+        let new_id = hb.new_client_id.expect("a merge is requested");
+        assert!(is_fleet_uuid(&new_id), "{new_id}");
+        assert_eq!(new_id, id.id.replace('-', ""));
+
+        id.confirm_merge(tmp.path()).unwrap();
+        let after = id.heartbeat_identity();
+        assert_eq!(
+            after.client_id, new_id,
+            "the merged id is the one Fleet stored"
+        );
+        assert!(after.new_client_id.is_none());
+        let on_disk = ClientIdentity::validate_existing(tmp.path())
+            .unwrap()
+            .unwrap();
+        assert_eq!(on_disk.id, id.id);
+    }
+
+    /// CodeRabbit #1434 client_id.rs:269: two confirmations for one folder in one
+    /// process. The second, whose folder sync fails, cannot land between the first's
+    /// write and its cache update, so the first never marks the second's file synced
+    /// and a later load still owes a sync.
+    #[cfg(unix)]
+    #[test]
+    fn r16_a_concurrent_confirmation_cannot_borrow_the_first_ones_sync() {
+        use std::sync::mpsc;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().to_path_buf();
+        let mut first = ClientIdentity::load_or_init(&app, Some("host")).unwrap();
+        let mut second = first.clone();
+        let (written_tx, written_rx) = mpsc::channel::<()>();
+        let app2 = app.clone();
+        let racer = std::thread::spawn(move || {
+            written_rx.recv().unwrap();
+            let _ = second.confirm_merge_with(&app2, |path, bytes| {
+                crate::crypto::write_private_atomic_report_published(path, bytes)?;
+                Err((true, std::io::Error::other("second sync failed")))
+            });
+        });
+        first
+            .confirm_merge_with(&app, |path, bytes| {
+                crate::crypto::write_private_atomic_report_published(path, bytes)?;
+                written_tx.send(()).unwrap();
+                // Leave the second confirmation time to run if nothing stops it.
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                Ok(())
+            })
+            .unwrap();
+        racer.join().unwrap();
+        let synced = std::sync::atomic::AtomicUsize::new(0);
+        let unused = |_: &Path, _: &[u8]| -> Result<(), (bool, std::io::Error)> {
+            panic!("an identity on disk is never written again")
+        };
+        ClientIdentity::load_or_init_with(&app, None, unused, |_: &Path| {
+            synced.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            synced.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the second confirmation's unsynced file was taken as synced"
+        );
     }
 }

@@ -585,12 +585,14 @@ pub fn loaded_job_fence_needs_bootout(
 pub(crate) fn unload_foreign_launch_agent(
     own_exe: &str,
     verify: &dyn Fn(&str) -> Result<(), String>,
+    before_unload: &dyn Fn() -> Result<(), String>,
     timeout: Duration,
 ) -> Result<bool, String> {
     let deadline = Instant::now() + timeout;
     if !loaded_job_fence_needs_bootout(launchctl_print_helper(timeout), own_exe, verify)? {
         return Ok(false);
     }
+    before_unload()?;
     let target = format!("gui/{}/{DEFAULT_LABEL}", current_uid_string());
     let mut cmd = Command::new("launchctl");
     cmd.args(["bootout", &target]);

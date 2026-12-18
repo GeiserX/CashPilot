@@ -25,7 +25,7 @@ use cashpilot_desktop_runtime::{
         TakeoverState,
     },
     uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
-    upgrade::{UpgradeContext, run_preflight},
+    upgrade::{CheckFinding, CheckReport, UpgradeContext, run_preflight},
     vm_roles::{VmGuardOnce, check_macvm_root, parse_macvm_args, validate_guard_dir},
 };
 use std::path::Path;
@@ -37,20 +37,39 @@ fn current_exe_string() -> String {
         .unwrap_or_default()
 }
 
+/// The `--check` refusal for an error before the preflight runs (the folder or the
+/// environment cannot be read). With `--json` it is a report like any other refusal,
+/// so a caller that parses stdout always gets one; otherwise it goes to stderr.
+fn check_setup_refusal(json: bool, app_dir: Option<&Path>, code: &str, err: &str) -> ExitCode {
+    if json {
+        let report = CheckReport {
+            exit_code: 1,
+            app_dir: app_dir.map(|d| d.display().to_string()).unwrap_or_default(),
+            backup_needed: false,
+            planned_steps: Vec::new(),
+            findings: vec![CheckFinding {
+                level: "refuse".to_owned(),
+                code: code.to_owned(),
+                message: err.to_owned(),
+            }],
+        };
+        if let Ok(out) = serde_json::to_string_pretty(&report) {
+            println!("{out}");
+        }
+    } else {
+        eprintln!("CashPilotClub Desktop: {err}");
+    }
+    ExitCode::from(1)
+}
+
 fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
     let app_dir = match resolve_app_dir(data_dir) {
         Ok(dir) => dir,
-        Err(err) => {
-            eprintln!("CashPilotClub Desktop: {err}");
-            return ExitCode::from(1);
-        }
+        Err(err) => return check_setup_refusal(json, None, "invalid_data_dir", &err),
     };
     let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
         Ok(env) => env,
-        Err(err) => {
-            eprintln!("CashPilotClub Desktop: {err}");
-            return ExitCode::from(1);
-        }
+        Err(err) => return check_setup_refusal(json, Some(&app_dir), "invalid_environment", &err),
     };
     let helper = OsHelperManager::new(&app_dir);
     let exe = current_exe_string();
@@ -245,7 +264,7 @@ fn run_vm_guard_cmd(dir: &str, once: Option<&str>) -> ExitCode {
 }
 
 /// The folder startup records this process in, or `None` to record nothing: the folder
-/// the command will use, only when it exists. An uninstall cleanup records only in a
+/// the command will use, only when it exists, and never for the VM role stubs. An uninstall cleanup records only in a
 /// folder it may act on (`safe_data_dir`, the check that decides whether cleanup locks
 /// it), so a symlinked or unsafe target is never written through.
 fn startup_record_dir<R, E>(
@@ -257,6 +276,14 @@ where
     R: Fn(Option<&Path>) -> Result<std::path::PathBuf, E>,
 {
     let cmd = parsed.as_ref().ok()?;
+    // The VM role stubs exit at once and never use a Desktop folder, and the process
+    // scan already tells them from a window by their arguments, so they write nothing.
+    if matches!(
+        cmd,
+        cli::Command::MacVm { .. } | cli::Command::VmGuard { .. }
+    ) {
+        return None;
+    }
     let app_dir = resolve(cmd.data_dir()).ok()?;
     if !app_dir.exists() {
         return None;
@@ -275,9 +302,12 @@ fn main() -> ExitCode {
     let parsed = cli::command(std::env::args_os().skip(1));
 
     // Finding 3: Record this 3.0 process into `.takeover.run/3x-processes.json` as the
-    // very first step of `main()` for EVERY mode (window, daemon, --check,
-    // --uninstall-cleanup, headless/disposable, and single-instance second process)
-    // so a concurrent takeover scan can never mistake us for a 2.x helper.
+    // very first step of `main()` for every mode that uses a Desktop folder (window,
+    // daemon, --check, --uninstall-cleanup, headless/disposable, and single-instance
+    // second process) so a concurrent takeover scan can never mistake us for a 2.x
+    // helper. `--check` must be recorded too: Go 2.x has no such flag, so the scan
+    // reads its arguments as a window's. The `--macvm` and `--vm-guard` stubs record
+    // nothing (`startup_record_dir`).
     //
     // A rejected command records nothing: it exits 2 below without touching any folder.
     if let Ok(cmd) = &parsed
