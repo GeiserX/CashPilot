@@ -1,13 +1,13 @@
-# CashPilot - Self-hosted passive income orchestrator
+# CashPilotClub - Self-hosted passive income orchestrator
 # https://github.com/GeiserX/CashPilot
 #
 # UI + Worker on the same server. For multi-server fleet, see docker-compose.fleet.yml
 #
 #   Start / update:  docker compose pull && docker compose up -d
 #
-# ONE CashPilot per Docker host. The container names in this file are fixed,
+# ONE CashPilotClub per Docker host. The container names in this file are fixed,
 # and a worker manages every container on its Docker engine that carries
-# CashPilot's labels, whichever install made it. A second install on the same
+# CashPilotClub's labels, whichever install made it. A second install on the same
 # host would list, stop and replace the first one's earners. Put it on another
 # host or VM. docs/getting-started.md has the details.
 #

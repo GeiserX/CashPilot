@@ -9,7 +9,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/GeiserX/CashPilot/issues</Support>
   <Project>https://geiserx.github.io/CashPilot/security-defaults/</Project>
-  <Overview>(Install before CashPilot Worker) The Docker socket proxy for CashPilot. It is the only container that holds the Docker socket, read-only. It gives the CashPilot Worker a filtered copy of the socket and refuses every Docker call the worker does not make: a privileged container, a bind of / or of the socket, a capability or device outside the catalog's, swarm, plugins and builds.&#xD;
+  <Overview>(Install before CashPilotClub Worker) The Docker socket proxy for CashPilotClub. It is the only container that holds the Docker socket, read-only. It gives the CashPilotClub Worker a filtered copy of the socket and refuses every Docker call the worker does not make: a privileged container, a bind of / or of the socket, a capability or device outside the catalog's, swarm, plugins and builds.&#xD;
 [br][br]&#xD;
 [b]Before the first start[/b], run this command in the Unraid terminal. When upgrading, get the command for the target version from the current App Store template. When the worker reports a policy mismatch, use the command on the worker status page. It removes any previous candidate, then writes sockguard.yaml.new from the worker image and prints the policy's fingerprint.&#xD;
 [br]&#xD;
@@ -25,7 +25,7 @@ On a first install or after reviewing the diff, run this command separately to m
 [br]&#xD;
 Put the fingerprint in the worker's Proxy policy fingerprint field. On an update, restart this container and the worker. Without the policy file the proxy serves no socket, and the worker cannot reach Docker.&#xD;
 [br][br]&#xD;
-The proxy image is pinned by digest, so the Docker tab shows its update status as not available. CashPilot releases bump the pin.&#xD;
+The proxy image is pinned by digest, so the Docker tab shows its update status as not available. CashPilotClub releases bump the pin.&#xD;
 [br][br]&#xD;
 More info: https://geiserx.github.io/CashPilot/security-defaults/</Overview>
   <Category>Crypto: Tools: Productivity:</Category>
@@ -36,7 +36,7 @@ More info: https://geiserx.github.io/CashPilot/security-defaults/</Overview>
   <ExtraSearchTerms>cashpilot docker socket proxy sockguard</ExtraSearchTerms>
   <Requires>Its policy file, sockguard.yaml, in /mnt/user/appdata/cashpilot-socket-proxy. Keep the Policy folder at that default. The Overview has the commands that write it.</Requires>
   <Config Name="Docker Socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="ro" Description="The host's Docker socket, read-only. Only this container mounts it." Type="Path" Display="always" Required="true" Mask="false"/>
-  <Config Name="Filtered socket" Target="/run/cashpilot-docker" Default="/var/run/cashpilot-docker" Mode="rw" Description="The folder where the proxy serves the filtered socket. Give the CashPilot Worker the same host folder." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Filtered socket" Target="/run/cashpilot-docker" Default="/var/run/cashpilot-docker" Mode="rw" Description="The folder where the proxy serves the filtered socket. Give the CashPilotClub Worker the same host folder." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Policy" Target="/config" Default="/mnt/user/appdata/cashpilot-socket-proxy" Mode="ro" Description="The folder that holds sockguard.yaml, the proxy's policy. Keep this default: the Overview commands, the install guide and the worker's update steps all use this folder. In another folder the proxy finds no policy and serves no socket." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Allowed bind mounts" Target="SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS" Default="/dev/null/cashpilot-bind-mounts-unset" Mode="" Description="Host paths that service containers may bind, comma-separated, such as Storj's identity and data folders. Each one binds only as itself, never a folder under it. Write each as an exact absolute path, with no trailing slash, //, . or ..: the proxy refuses to start on any other spelling. Put the same list in the worker's Proxy bind mounts. The default sits under /dev/null, where no folder can exist, so it allows nothing." Type="Variable" Display="advanced" Required="true" Mask="false"/>
 </Container>

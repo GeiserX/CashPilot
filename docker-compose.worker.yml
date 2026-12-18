@@ -1,4 +1,4 @@
-# CashPilot Worker - one per additional server in a fleet
+# CashPilotClub Worker - one per additional server in a fleet
 # https://github.com/GeiserX/CashPilot
 #
 # The UI runs elsewhere (docker-compose.yml or docker-compose.fleet.yml on the
@@ -6,9 +6,9 @@
 #
 #   Start / update:  docker compose -f docker-compose.worker.yml pull && docker compose -f docker-compose.worker.yml up -d
 #
-# ONE CashPilot per Docker host. The container names in this file are fixed,
+# ONE CashPilotClub per Docker host. The container names in this file are fixed,
 # and a worker manages every container on its Docker engine that carries
-# CashPilot's labels, whichever install made it. A second install on the same
+# CashPilotClub's labels, whichever install made it. A second install on the same
 # host would list, stop and replace the first one's earners. Put it on another
 # host or VM. docs/getting-started.md has the details.
 #
