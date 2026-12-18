@@ -45,6 +45,11 @@ def _setup_root_stubs(tmp_path: Path) -> tuple[Path, Path]:
     return bin_dir, log_file
 
 
+def _recording_python(bin_dir: Path, log_file: Path) -> Path:
+    """A CP_PYTHON_BIN that logs each repair target and mode, then runs the real helper."""
+    return _make_stub(bin_dir, "py-rec", f'echo "py-repair $3 $4 $5" >> "{log_file}"\nexec "{sys.executable}" "$@"')
+
+
 def _patch_targets(entrypoint: Path, tmp_path: Path, fake_data: Path, fake_fleet: Path) -> Path:
     script_text = entrypoint.read_text()
     assert "fix_data_dir /data" in script_text
@@ -256,7 +261,7 @@ def test_whole_script_runs_repair_for_default_or_exact_data_dir(
         "PATH": f"{bin_dir}:/usr/bin:/bin",
         "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
         "CP_FIX_OWNER_BIN": str(bin_dir / "fix-owner-stub"),
-        "CP_PYTHON_BIN": str(sys.executable),
+        "CP_PYTHON_BIN": str(_recording_python(bin_dir, log_file)),
         "CP_MOUNTINFO_PATH": str(tmp_path / "empty_mi"),
     }
     (tmp_path / "empty_mi").write_text("")
@@ -276,6 +281,8 @@ def test_whole_script_runs_repair_for_default_or_exact_data_dir(
     if entrypoint == RUST_ENTRYPOINT:
         assert f"fix-owner fix-owner --recursive --chmod-root 0700 {fake_data} 1000 0" in calls
         assert f"fix-owner fix-owner {fake_fleet} 1000 0" in calls
+    else:
+        assert calls.splitlines()[:2] == [f"py-repair {fake_data} 1 0700", f"py-repair {fake_fleet} 0 "]
 
 
 @pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
@@ -323,7 +330,7 @@ def test_d1b_single_custom_var_only_skips_that_dir(entrypoint: Path, tmp_path: P
             "PATH": f"{bin_dir}:/usr/bin:/bin",
             "CASHPILOT_DATA_DIR": "/mnt/custom-data",
             "CP_FIX_OWNER_BIN": str(bin_dir / "fix-owner-stub"),
-            "CP_PYTHON_BIN": str(sys.executable),
+            "CP_PYTHON_BIN": str(_recording_python(bin_dir, log_file)),
             "CP_MOUNTINFO_PATH": str(tmp_path / "mi"),
             "DOCKER_HOST": "unix:///run/cashpilot-docker/docker.sock",
         },
@@ -334,10 +341,9 @@ def test_d1b_single_custom_var_only_skips_that_dir(entrypoint: Path, tmp_path: P
     assert res1.returncode == 0, res1.stderr
     assert "CASHPILOT_DATA_DIR=/mnt/custom-data is custom" in res1.stderr
     assert "CASHPILOT_FLEET_DIR" not in res1.stderr
-    if entrypoint == RUST_ENTRYPOINT:
-        calls = log_file.read_text()
-        assert str(fake_data) not in calls
-        assert str(fake_fleet) in calls
+    calls = log_file.read_text()
+    assert str(fake_data) not in calls
+    assert str(fake_fleet) in calls
 
 
 def test_d1c_symlink_at_data_or_fleet_dir_itself_is_not_followed(tmp_path: Path) -> None:
