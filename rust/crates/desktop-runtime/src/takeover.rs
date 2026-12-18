@@ -392,6 +392,9 @@ pub enum TakeoverFault {
     /// The Accounts database is replaced by a copy (another file) after Step 7a and right
     /// before Step 7 opens it.
     AccountsDbReplacedBeforeOpen,
+    /// The empty Accounts database Step 7 created is replaced by a database with a row
+    /// after Step 7 opens it and before Step 7 checks it.
+    AccountsDbReplacedAfterOpen,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -3528,6 +3531,7 @@ fn step_migrate(
     let fault = match ctx.fault {
         TakeoverFault::AccountsDbAppearsBeforeOpen => FaultPoint::AccountsDbAppearsBeforeOpen,
         TakeoverFault::AccountsDbReplacedBeforeOpen => FaultPoint::AccountsDbReplacedBeforeOpen,
+        TakeoverFault::AccountsDbReplacedAfterOpen => FaultPoint::AccountsDbReplacedAfterOpen,
         TakeoverFault::DuringSchemaStep => FaultPoint::DuringSchemaStep,
         TakeoverFault::DuringKeyRead => FaultPoint::DuringKeyRead,
         TakeoverFault::AfterConfigWrite => FaultPoint::AfterConfigWrite,

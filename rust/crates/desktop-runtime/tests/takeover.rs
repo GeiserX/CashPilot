@@ -124,6 +124,7 @@ fn run_takeover_ctx(ctx: &UpgradeContext<'_>) -> Result<TakeoverOutcome, String>
             FaultPoint::AfterDbCommit => TakeoverFault::AfterDbCommit,
             FaultPoint::AccountsDbAppearsBeforeOpen => TakeoverFault::AccountsDbAppearsBeforeOpen,
             FaultPoint::AccountsDbReplacedBeforeOpen => TakeoverFault::AccountsDbReplacedBeforeOpen,
+            FaultPoint::AccountsDbReplacedAfterOpen => TakeoverFault::AccountsDbReplacedAfterOpen,
         };
     }
     run_takeover(&tk)
@@ -3482,4 +3483,56 @@ fn r20e_a_database_replaced_right_before_step_7_opens_it_is_refused() {
         Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
         "Step 7 migrated the replacement database"
     );
+}
+
+/// Review of round 20e: with no Accounts database, Step 7 creates an empty one. A sync
+/// tool replaces it with a database that holds rows after Step 7 opened it and before
+/// Step 7 checks it. The open connection still sees its own empty file, so only a proof
+/// that the file at the path is the file Step 7 opened may bind the marker. Refuse, and
+/// leave no marker that would exempt the replacement from the coverage check.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20f_a_created_database_replaced_before_the_check_is_refused() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbReplacedAfterOpen);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(
+        out.detail
+            .contains("cannot be proven to be the empty file at that path"),
+        "{out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
+
+    // The replacement is untouched: baseline schema, its row, and no marker exempts it.
+    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
+    assert!(
+        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
+        "Step 7 migrated the replacement database"
+    );
+    let rows: i64 = db
+        .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+    drop(db);
+    r20c_assert_snapshot_refused(&ctx);
+
+    // Control: the created database, not replaced, migrates and binds the marker.
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::None);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
+    assert!(check_backup_covers_live_accounts_db(app).is_ok());
 }

@@ -54,6 +54,9 @@ pub enum FaultPoint {
     /// The Accounts database is replaced by a copy (another file) right before Step 7
     /// opens it.
     AccountsDbReplacedBeforeOpen,
+    /// The empty Accounts database Step 7 just created is replaced by a database with a
+    /// row after Step 7 opens it and before Step 7 checks it.
+    AccountsDbReplacedAfterOpen,
 }
 
 /// The one pre-upgrade manifest, owned by `cashpilot-backup`: the producer writes it, this
@@ -687,12 +690,74 @@ pub(crate) fn check_opened_accounts_db(
             db.display()
         )),
         None => match connection_holds_no_rows(conn, db)? {
-            true => Ok(live),
+            true => prove_created_accounts_db(db, conn),
             false => Err(format!(
                 "the Accounts database {} Step 7 opened appeared after the pre-3.0.0 backup was checked and holds rows; refusing to migrate it",
                 db.display()
             )),
         },
+    }
+}
+
+/// The identity of the file at `db`, proven to be the very file `conn` opened and to hold
+/// no rows. The identity at the path is read before and after a separate read of that
+/// path, and must not change. The read must see a random `user_version` written through
+/// `conn` (so it is the file `conn` holds) and no rows. The connection's earlier
+/// `user_version` is then restored. Anything else is a refusal: an identity is never
+/// bound to the created-database marker without this proof.
+fn prove_created_accounts_db(db: &Path, conn: &Connection) -> Result<AccountsDbIdentity, String> {
+    use std::hash::{BuildHasher, Hasher};
+    let refuse = |why: String| {
+        format!(
+            "the Accounts database {} Step 7 created cannot be proven to be the empty file at that path ({why}); refusing to migrate it",
+            db.display()
+        )
+    };
+    let original: i32 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|e| refuse(format!("cannot read its user_version: {e}")))?;
+    let nonce = loop {
+        let raw = std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish();
+        let n = (raw as i32) ^ ((raw >> 32) as i32);
+        if n != 0 && n != original {
+            break n;
+        }
+    };
+    conn.pragma_update(None, "user_version", nonce)
+        .map_err(|e| refuse(format!("cannot mark the file Step 7 opened: {e}")))?;
+    let proven = (|| {
+        let before = accounts_db_identity(db).map_err(&refuse)?;
+        let guard = open_db_readonly_without_sidecars(db).map_err(&refuse)?;
+        let seen: i32 = guard
+            .connection()
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .map_err(|e| refuse(format!("cannot read the file at the path: {e}")))?;
+        if seen != nonce {
+            return Err(refuse(
+                "the file at the path is not the file Step 7 opened".to_owned(),
+            ));
+        }
+        if !connection_holds_no_rows(guard.connection(), db)? {
+            return Err(refuse("the file at the path holds rows".to_owned()));
+        }
+        drop(guard);
+        let after = accounts_db_identity(db).map_err(&refuse)?;
+        if before != after {
+            return Err(refuse(
+                "the file at the path changed while it was checked".to_owned(),
+            ));
+        }
+        Ok(before)
+    })();
+    let restored = conn
+        .pragma_update(None, "user_version", original)
+        .map_err(|e| refuse(format!("cannot restore its user_version: {e}")));
+    match (proven, restored) {
+        (Ok(identity), Ok(())) => Ok(identity),
+        (Err(e), Ok(())) | (Ok(_), Err(e)) => Err(e),
+        (Err(e), Err(restore)) => Err(format!("{e}; {restore}")),
     }
 }
 
@@ -1174,7 +1239,14 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
     let fail_schema = false;
     let store = Store::open_with_accounts_checked(
         &data_dir,
-        |conn| (params.check_opened_db)(conn).map_err(cashpilot_store_desktop::Error::Unsupported),
+        |conn| {
+            #[cfg(any(test, feature = "fault-injection"))]
+            if params.fault == FaultPoint::AccountsDbReplacedAfterOpen {
+                fault_replace_accounts_db_with_rows(&data_dir)
+                    .map_err(cashpilot_store_desktop::Error::Unsupported)?;
+            }
+            (params.check_opened_db)(conn).map_err(cashpilot_store_desktop::Error::Unsupported)
+        },
         |_tx| {
             if fail_schema {
                 return Err(cashpilot_store_desktop::Error::Unsupported(
@@ -1240,6 +1312,16 @@ fn fault_2x_creates_accounts_db(data_dir: &Path) -> Result<(), String> {
     )
     .map(drop)
     .map_err(|e| format!("fault: {e}"))
+}
+
+/// Replace the Accounts database with another file that holds a row, by a rename over it.
+#[cfg(any(test, feature = "fault-injection"))]
+fn fault_replace_accounts_db_with_rows(data_dir: &Path) -> Result<(), String> {
+    let other = data_dir.with_file_name("data.replacement");
+    fault_2x_creates_accounts_db(&other)?;
+    fs::rename(other.join(DATABASE_NAME), data_dir.join(DATABASE_NAME))
+        .map_err(|e| format!("fault: {e}"))?;
+    fs::remove_dir_all(&other).map_err(|e| format!("fault: {e}"))
 }
 
 /// Replace the Accounts database with a byte-identical copy: another file at the same path.
