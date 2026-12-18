@@ -5474,10 +5474,11 @@ mod r17_record_deadline {
         let holder =
             crate::crypto::open_regular_lock_file(&run_dir.join(PROCESSES_3X_LOCK), true).unwrap();
         holder.lock().unwrap();
-        // The holder releases 20 ms after the 60 ms deadline; a retry that ignored the
-        // deadline would sleep its 50 ms past it and take the lock at about 100 ms.
+        // The holder releases about 15 ms after the 101 ms deadline. The bounded loop
+        // tries at 0, 50 and 100 ms and stops at the deadline; a loop that ignored it
+        // would sleep its full 50 ms and take the lock at about 150 ms.
         let releaser = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(80));
+            std::thread::sleep(Duration::from_millis(116));
             holder.unlock().unwrap();
         });
         let err = record_process_entry(
@@ -5488,7 +5489,7 @@ mod r17_record_deadline {
             TargetOs::MacOs,
             &OsProcessTable::default(),
             false,
-            Some(Duration::from_millis(60)),
+            Some(Duration::from_millis(101)),
         )
         .unwrap_err();
         assert!(err.contains(RECORD_LOCK_TIMEOUT), "{err}");
