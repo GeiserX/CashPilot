@@ -2812,9 +2812,22 @@ fn r7_reload_marker_is_not_cleared_by_another_rewrite() {
         .recv_timeout(Duration::from_secs(10))
         .expect("A must reach its reload");
 
+    let mut lock_name = marker.file_name().unwrap().to_owned();
+    lock_name.push(".lock");
+    let lock_path = marker.with_file_name(lock_name);
     let (b_done_tx, b_done_rx) = mpsc::channel();
-    let (unit_b, marker_b) = (unit.clone(), marker.clone());
+    let (b_blocked_tx, b_blocked_rx) = mpsc::channel::<()>();
+    let (unit_b, marker_b, lock_b) = (unit.clone(), marker.clone(), lock_path.clone());
     let b = std::thread::spawn(move || {
+        // r17 (CodeRabbit #1434 r1_fixes.rs:2839): B itself sees the lock taken before
+        // it starts the rewrite, and says so; the parent waits for that.
+        let own = fs::OpenOptions::new().write(true).open(&lock_b).unwrap();
+        assert!(
+            matches!(own.try_lock(), Err(fs::TryLockError::WouldBlock)),
+            "B does not see A's lock"
+        );
+        drop(own);
+        b_blocked_tx.send(()).unwrap();
         let res = rewrite_systemd_unit_with_reload_marker(
             &unit_b,
             &marker_b,
@@ -2825,16 +2838,19 @@ fn r7_reload_marker_is_not_cleared_by_another_rewrite() {
         let _ = b_done_tx.send(());
         res
     });
+    b_blocked_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("B never met A's lock");
     // Without serialization B finishes while A is paused; with it B waits for A.
     let _ = b_done_rx.recv_timeout(Duration::from_millis(500));
     // r16 (CodeRabbit #1434 r1_fixes.rs:2773): A holds the marker's lock while it is
     // paused, and B has not finished, so B is waiting rather than not yet started.
-    let mut lock_name = marker.file_name().unwrap().to_owned();
-    lock_name.push(".lock");
-    let probe = fs::File::open(marker.with_file_name(lock_name)).unwrap();
+    // r17 (CodeRabbit #1434 r1_fixes.rs:2834): the probe opens the lock for writing, as
+    // the writers do, so an exclusive lock test also works on NFS (no EBADF).
+    let probe = fs::OpenOptions::new().write(true).open(&lock_path).unwrap();
     assert!(
         matches!(probe.try_lock(), Err(fs::TryLockError::WouldBlock)),
-        "A does not hold the marker's lock while paused"
+        "A does not hold the marker's lock while paused (a non-WouldBlock error such as EBADF is not contention)"
     );
     assert!(!b.is_finished(), "B finished while A held the lock");
     go_tx.send(()).unwrap();
@@ -6917,8 +6933,17 @@ fn r9_systemd_removal_shares_the_unit_lock_and_keeps_a_failed_reload_pending() {
     lock.lock().unwrap();
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let (c, u) = (calls.clone(), unit.clone());
+    let lock_path = tmp.path().join("cashpilot.service.reload-pending.lock");
     let (started_tx, started_rx) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
+        // r17 (CodeRabbit #1434 r1_fixes.rs:6922): the worker signals only after its
+        // own attempt on the lock reports contention.
+        let own = fs::OpenOptions::new().write(true).open(&lock_path).unwrap();
+        assert!(
+            matches!(own.try_lock(), Err(fs::TryLockError::WouldBlock)),
+            "the worker does not see the held lock"
+        );
+        drop(own);
         started_tx.send(()).unwrap();
         systemd_uninstall_with(&u, |_: &[&str]| {
             c.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
