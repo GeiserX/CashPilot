@@ -1628,6 +1628,33 @@ fn verify_registration_when_done(
         exe.as_deref()
             .is_some_and(|e| same_path(e, ctx.own_exe, ctx.os))
     };
+    // A takeover that unloaded this folder's job while another folder's registration
+    // held the account's job still owes the replacement. Install it once no
+    // registration is left, under the account-wide registration lock.
+    let intent_path = ctx
+        .app_dir
+        .join(TAKEOVER_RUN_DIR)
+        .join(REPLACE_UNLOADED_JOB_FILE);
+    let owed = intent_path
+        .try_exists()
+        .map_err(|e| format!("cannot read {}: {e}", intent_path.display()))?;
+    if owed && ctx.registrar.registered_exe()?.is_none() {
+        let Some(_registration_lock) = acquire_registration_lock(ctx)? else {
+            return Ok(lock_timeout_outcome());
+        };
+        if ctx.registrar.registered_exe()?.is_none() {
+            let status = match ctx.registrar.rewrite_in_place(
+                ctx.own_exe,
+                &helper_args(Some(ctx.app_dir)),
+                true,
+            )? {
+                RewriteResult::Rewritten => RegistrationStatus::Rewritten,
+                RewriteResult::Unchanged => RegistrationStatus::Unchanged,
+            };
+            let _ = fs::remove_file(&intent_path);
+            return Ok(done(status));
+        }
+    }
     if !ours(&ctx.registrar.registered_exe()?) {
         return Ok(done(RegistrationStatus::Unchanged));
     }
@@ -1650,10 +1677,15 @@ fn verify_registration_when_done(
         }
         TargetFolderMatch::ThisFolder => {
             let args = replacement_helper_args(ctx)?;
-            match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, false)? {
+            let status = match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, false)? {
                 RewriteResult::Rewritten => RegistrationStatus::Rewritten,
                 RewriteResult::Unchanged => RegistrationStatus::Unchanged,
+            };
+            // This folder's registration is in place: no replacement is owed.
+            if owed {
+                let _ = fs::remove_file(&intent_path);
             }
+            status
         }
     };
     Ok(done(reg_status))
@@ -2263,13 +2295,17 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
     // A registration that serves another folder belongs to another install: it is neither
     // ours to rewrite nor "no registration", so Step 5c must not fence its job either.
-    let (has_registration, serves_another_folder) = match (
+    // `registration_on_disk` is the plist, unit or task itself; the helper record alone
+    // also counts as a registration for the rewrite and process identification, but
+    // not for the fence: with no plist, only the unregistered fence records that an
+    // unloaded job's replacement must name this folder.
+    let (has_registration, registration_on_disk, serves_another_folder) = match (
         ctx.registrar.registered_exe(),
         read_helper_record_strict(ctx.app_dir),
     ) {
         (Ok(reg), Ok(rec)) => match registration_serves_another_folder(ctx, reg.as_deref()) {
-            Ok(true) => (false, true),
-            Ok(false) => (reg.is_some() || rec.is_some(), false),
+            Ok(true) => (false, false, true),
+            Ok(false) => (reg.is_some() || rec.is_some(), reg.is_some(), false),
             Err(e) => return refuse(ctx, "old_helper_alive", e, Vec::new()),
         },
         (Err(e), _) | (_, Err(e)) => {
@@ -2321,25 +2357,30 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         }
     };
     let mut unregistered_job_unloaded = false;
+    if has_registration
+        && !serves_another_folder
+        && let Err(err) = record_fenced_from(ctx)
+    {
+        return refuse(ctx, "old_helper_alive", err, Vec::new());
+    }
+    let before_fence = registration_snapshot(ctx);
     let fenced = if serves_another_folder {
         RewriteResult::Unchanged
-    } else if has_registration {
-        if let Err(err) = record_fenced_from(ctx) {
-            return refuse(ctx, "old_helper_alive", err, Vec::new());
-        }
+    } else if registration_on_disk {
         match ctx
             .registrar
             .fence_launch_authority(ctx.own_exe, &replacement_args)
         {
             Ok(result) => result,
             Err(err) => {
-                return refuse(
+                return refuse_with(
                     ctx,
                     "registration_failed",
                     format!(
                         "could not take the background helper registration from the old version before stopping it: {err}"
                     ),
                     Vec::new(),
+                    published_status(ctx, &before_fence, RegistrationStatus::Unchanged),
                 );
             }
         }
@@ -2398,26 +2439,43 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     };
 
     // Step 8: Rewrite registration on disk without stopping/restarting the job.
-    let registration = match step_rewrite_registration(ctx, unregistered_job_unloaded) {
-        Ok(_) if fenced == RewriteResult::Rewritten => RegistrationStatus::Rewritten,
-        Ok(status) => status,
+    let before_rewrite = registration_snapshot(ctx);
+    let (registration, installed) = match step_rewrite_registration(ctx, unregistered_job_unloaded)
+    {
+        Ok((_, installed)) if fenced == RewriteResult::Rewritten => {
+            (RegistrationStatus::Rewritten, installed)
+        }
+        Ok(result) => result,
         Err(err) => {
             #[cfg(any(test, feature = "fault-injection"))]
             if ctx.fault == TakeoverFault::AfterRegistrationRewrite {
                 return Err(err);
             }
-            return refuse_with(ctx, "registration_failed", err, stopped_pids, fence_status);
+            // A plist or unit written before its activation failed is published:
+            // report it, and keep the refusal so the next launch retries.
+            let status = published_status(ctx, &before_rewrite, fence_status);
+            return refuse_with(ctx, "registration_failed", err, stopped_pids, status);
         }
     };
-    // Any replacement owed is installed now: nothing is owed any more.
-    let _ = fs::remove_file(&intent_path);
+    // A replacement owed is cleared only once this folder's registration is installed.
+    // When another folder's registration holds the account's job, it stays owed: the
+    // `Done` path installs it once that registration is gone.
+    let replacement_pending = (unregistered_job_unloaded || owed_replacement) && !installed;
+    if !replacement_pending {
+        let _ = fs::remove_file(&intent_path);
+    }
 
     // Step 9: Done.
-    let detail = if undecryptable_rows > 0 {
-        format!("preserved {undecryptable_rows} undecryptable row(s) verbatim")
-    } else {
-        String::new()
-    };
+    let mut notes = Vec::new();
+    if undecryptable_rows > 0 {
+        notes.push(format!(
+            "preserved {undecryptable_rows} undecryptable row(s) verbatim"
+        ));
+    }
+    if replacement_pending {
+        notes.push(REPLACEMENT_PENDING_DETAIL.to_owned());
+    }
+    let detail = notes.join("; ");
     let done_rec = TakeoverRecord {
         state: TakeoverState::Done,
         reason: "ok".to_owned(),
@@ -3102,10 +3160,13 @@ fn step_migrate(ctx: &TakeoverContext<'_>) -> Result<usize, String> {
 /// although no registration was on disk; a registration for this version replaces it,
 /// so takeover never ends with the folder's background helper gone and nothing to start
 /// it again (CodeRabbit #1434 takeover.rs:2127).
+/// Returns the registration status and whether this folder's registration was
+/// installed (written or confirmed); `false` when another folder's registration holds
+/// the account's job or there is none to write.
 fn step_rewrite_registration(
     ctx: &TakeoverContext<'_>,
     replaces_unloaded_job: bool,
-) -> Result<RegistrationStatus, String> {
+) -> Result<(RegistrationStatus, bool), String> {
     let reg_exe = ctx.registrar.registered_exe()?;
     let has_registration = !registration_serves_another_folder(ctx, reg_exe.as_deref())?
         && (reg_exe.is_some()
@@ -3136,7 +3197,37 @@ fn step_rewrite_registration(
         return Err("fault injected after Step 8 (Registration rewrite)".to_owned());
     }
 
-    Ok(status)
+    Ok((status, has_registration))
+}
+
+/// What a takeover still owes after it recorded `Done` with an unloaded job's
+/// replacement not yet installed.
+pub const REPLACEMENT_PENDING_DETAIL: &str = "this folder's background helper registration is still pending: another folder's registration holds this account's job, so it was left alone";
+
+/// The registration as the registrar reads it, to tell whether a failed step had
+/// already published a replacement. `None` when it cannot be read.
+type RegistrationSnapshot = Option<(Option<String>, Option<Vec<String>>)>;
+
+fn registration_snapshot(ctx: &TakeoverContext<'_>) -> RegistrationSnapshot {
+    Some((
+        ctx.registrar.registered_exe().ok()?,
+        ctx.registrar.registered_args().ok()?,
+    ))
+}
+
+/// `Rewritten` when the registration changed since `before` (a step wrote it and then
+/// failed to activate it), otherwise `otherwise`. An unreadable registration after a
+/// readable one counts as changed: it is not known to be unchanged.
+fn published_status(
+    ctx: &TakeoverContext<'_>,
+    before: &RegistrationSnapshot,
+    otherwise: RegistrationStatus,
+) -> RegistrationStatus {
+    match (before, registration_snapshot(ctx)) {
+        (Some(before), Some(after)) if *before == after => otherwise,
+        (None, _) => otherwise,
+        _ => RegistrationStatus::Rewritten,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -3973,57 +4064,68 @@ pub fn loaded_job_folder(
 /// `\n`, `\r` and `\t` (`\x41`, octal and `\u` are never decoded, r15c re-check F6).
 pub fn extract_systemd_exec_start_args(unit: &str) -> Option<Vec<String>> {
     let line = effective_systemd_exec_start(unit)?;
-    let mut tokens = Vec::new();
     let mut chars = line.chars().peekable();
-    loop {
-        while chars.peek().is_some_and(|c| c.is_whitespace()) {
-            chars.next();
-        }
-        let Some(&first) = chars.peek() else {
-            break;
-        };
-        let mut token = String::new();
-        if first == '"' {
-            chars.next();
-            loop {
-                match chars.next()? {
-                    '\\' => token.push(match chars.next()? {
-                        'n' => '\n',
-                        'r' => '\r',
-                        't' => '\t',
-                        c @ ('\\' | '"' | '\'') => c,
-                        _ => return None,
-                    }),
-                    '"' => break,
-                    ch => token.push(ch),
-                }
-            }
-            if chars.peek().is_some_and(|c| !c.is_whitespace()) {
-                return None;
-            }
-        } else {
-            while let Some(&ch) = chars.peek() {
-                if ch.is_whitespace() {
-                    break;
-                }
-                if matches!(ch, '\\' | '"' | '\'') {
-                    return None;
-                }
-                token.push(ch);
-                chars.next();
-            }
-        }
-        tokens.push(token);
+    let exe = systemd_exec_start_exe(&mut chars)?;
+    let mut args = vec![exe];
+    while let Some(token) = next_systemd_token(&mut chars)? {
+        args.push(decode_systemd_literal(&token, true)?);
     }
-    let mut tokens = tokens.into_iter();
-    let exe = tokens.next()?;
+    Some(args)
+}
+
+/// The executable of an `ExecStart=` line: its first token, decoded. Reading it needs
+/// nothing from the arguments after it.
+fn systemd_exec_start_exe(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<String> {
+    let exe = next_systemd_token(chars)??;
     if exe.starts_with(['-', '@', ':', '+', '!']) {
         return None;
     }
-    let exe = decode_systemd_literal(&exe, false)?;
-    std::iter::once(Some(exe))
-        .chain(tokens.map(|t| decode_systemd_literal(&t, true)))
-        .collect()
+    decode_systemd_literal(&exe, false)
+}
+
+/// The next raw token of an `ExecStart=` line: `Some(None)` at the end, `None` for a
+/// form `extract_systemd_exec_start_args` refuses.
+fn next_systemd_token(
+    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
+) -> Option<Option<String>> {
+    while chars.peek().is_some_and(|c| c.is_whitespace()) {
+        chars.next();
+    }
+    let Some(&first) = chars.peek() else {
+        return Some(None);
+    };
+    let mut token = String::new();
+    if first == '"' {
+        chars.next();
+        loop {
+            match chars.next()? {
+                '\\' => token.push(match chars.next()? {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    c @ ('\\' | '"' | '\'') => c,
+                    _ => return None,
+                }),
+                '"' => break,
+                ch => token.push(ch),
+            }
+        }
+        if chars.peek().is_some_and(|c| !c.is_whitespace()) {
+            return None;
+        }
+    } else {
+        while let Some(&ch) = chars.peek() {
+            if ch.is_whitespace() {
+                break;
+            }
+            if matches!(ch, '\\' | '"' | '\'') {
+                return None;
+            }
+            token.push(ch);
+            chars.next();
+        }
+    }
+    Some(Some(token))
 }
 
 /// The value of the one `ExecStart=` that systemd runs: assignments in `[Service]`
@@ -4106,9 +4208,12 @@ fn decode_systemd_literal(token: &str, dollar: bool) -> Option<String> {
 pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
     // The executable comes from the same effective command as the arguments
     // (`extract_systemd_exec_start_args`): after the last empty reset, exactly one
-    // `ExecStart=` in `[Service]`. A cleared command never names the executable, and a
-    // form that reader refuses has no executable either.
-    extract_systemd_exec_start_args(unit)?.into_iter().next()
+    // `ExecStart=` in `[Service]`. A cleared command never names the executable. Only
+    // the first token is read: arguments that do not decode (`%u`, `$USER`) do not hide
+    // which executable a registration starts, so another program's unit is still left
+    // alone. Claiming or rewriting a registration reads every argument.
+    let line = effective_systemd_exec_start(unit)?;
+    systemd_exec_start_exe(&mut line.chars().peekable())
 }
 
 /// Read a macOS plist file, returning `Ok(None)` ONLY on `NotFound` and `Err` on
