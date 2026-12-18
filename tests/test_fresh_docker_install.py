@@ -58,10 +58,8 @@ def test_fresh_install_can_be_rerun_without_fetching_or_overwriting_compose(inst
     assert compose.stat().st_ino == inode
     assert (tmp_path / "docker-invocations").read_text().splitlines() == [
         "compose -f docker-compose.yml pull --quiet",
-        "compose -f docker-compose.yml run --rm --no-deps --entrypoint /usr/local/bin/cashpilot cashpilot-ui check --upgrade",
         "compose -f docker-compose.yml up -d --pull missing",
         "compose -f docker-compose.yml pull --quiet",
-        "compose -f docker-compose.yml run --rm --no-deps --entrypoint /usr/local/bin/cashpilot cashpilot-ui check --upgrade",
         "compose -f docker-compose.yml up -d --pull missing",
     ]
 

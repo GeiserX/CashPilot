@@ -215,7 +215,9 @@ def test_readme_installer_requires_compose_224_and_f8_fresh_only_earner_secrets(
     assert "CASHPILOT_COMPOSE_DIR=" not in readme
     assert "CASHPILOT_EARNER_SECRETS=file" in readme
     assert 'if [[ "$fresh" -eq 1 ]]; then' in readme
-    assert "check --upgrade" in readme
+    # The 3.x UI image has no /usr/local/bin/cashpilot; the upgrade check joins the
+    # installer when the UI image is the Rust one (B18).
+    assert "check --upgrade" not in readme
     assert not re.search(r"drumsergio/cashpilot(?:-[a-z-]+)?:4(?:\.[0-9]+)?(?:[^0-9]|$)", readme)
 
     # Compose files and store templates keep the 3.x earner-secrets default.

@@ -123,7 +123,6 @@ if [[ "$fresh" -eq 1 ]]; then
 fi
 
 docker compose -f docker-compose.yml pull --quiet
-docker compose -f docker-compose.yml run --rm --no-deps --entrypoint /usr/local/bin/cashpilot cashpilot-ui check --upgrade
 docker compose -f docker-compose.yml up -d --pull missing
 CASHPILOT_INSTALL
 ```
