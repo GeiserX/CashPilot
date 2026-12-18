@@ -2403,9 +2403,12 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         };
         write_takeover_record(ctx.app_dir, &rec)?;
         // The new install is that fresh install: a carried-over setting `--check` plans
-        // is saved now. If the config lock's deadline passes, the folder is still done,
-        // and the next `Done` launch saves the setting.
-        apply_fresh_install_env_settings(ctx, &rec, deadline_mono_ms)?;
+        // is saved now. If the config lock's deadline passes, the window is told
+        // `lock_timeout`, as on the `Done` path; the record stays, so the next launch
+        // saves the setting without asking for a legacy backup.
+        if !apply_fresh_install_env_settings(ctx, &rec, deadline_mono_ms)? {
+            return Ok(lock_timeout_outcome());
+        }
         return Ok(TakeoverOutcome {
             state: TakeoverState::Done,
             reason: rec.reason,

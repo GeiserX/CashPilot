@@ -2844,6 +2844,64 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
     assert_eq!(load_config(app).unwrap().0.proxied_only, None);
 }
 
+/// Review 6413216066, takeover.rs:2367: the launch that first records a fresh install
+/// does not report `Done` when its carried-over setting was not saved: it gets
+/// `lock_timeout`, as a later `Done` launch would. The `fresh_install` record stays, so
+/// the next launch saves the setting without asking for a legacy backup.
+#[test]
+fn r19_first_fresh_launch_reports_an_unsaved_setting() {
+    let kc = FakeKeychain::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    let mut env = BTreeMap::new();
+    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+    let holder = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(app.join("config.json.lock"))
+        .unwrap();
+    holder.lock().unwrap();
+    let window_run = || {
+        let procs = EmptyProcs;
+        let reg = NoopRegistrar;
+        let clock = FixedTestClock;
+        let tk = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::current(),
+            app,
+            None,
+            &env,
+            9005,
+            None,
+            "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
+            504,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+        .with_timeouts(
+            Duration::from_millis(200),
+            Duration::from_millis(50),
+            Duration::from_millis(1),
+        );
+        run_takeover(&tk)
+    };
+    let first = window_run().unwrap();
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert_eq!(first.reason, "lock_timeout", "{first:?}");
+    let rec = cashpilot_desktop_runtime::takeover::read_takeover_record(app).unwrap();
+    assert_eq!(rec.state, TakeoverState::Done, "{rec:?}");
+    assert_eq!(rec.reason, "fresh_install");
+    assert_eq!(load_config(app).unwrap().0.proxied_only, None);
+
+    holder.unlock().unwrap();
+    let second = window_run().unwrap();
+    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
+    assert_eq!(load_config(app).unwrap().0.proxied_only, Some(true));
+}
+
 /// Review 6413216066, takeover.rs:1851: on the `Done` path the registration lock wait
 /// ends at the window's one takeover deadline, the same one that ended its
 /// `.takeover.lock` wait, instead of starting a full timeout of its own.
