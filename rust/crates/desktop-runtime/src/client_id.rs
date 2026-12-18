@@ -92,12 +92,13 @@ impl ClientIdentity {
         S: Fn(&Path) -> std::io::Result<()>,
     {
         // An identity is returned only once its folder is known synced in this process
-        // (CodeRabbit #1434 client_id.rs:80, r15b re-check B2). The debt follows the
-        // folder, not the spelling of its path, and it is not kept across processes:
-        // a write by an earlier process may have lost its sync in a crash, so this
-        // process syncs the folder once before it first returns an existing identity.
+        // (CodeRabbit #1434 client_id.rs:80, r15b B2, r15c F8). What is known synced is
+        // one identity file (its file id and content), not a path: another identity
+        // at the same path, or a rewrite whose sync failed, owes a sync again. Nothing
+        // is kept across processes: a write by an earlier process may have lost its
+        // sync in a crash, so this process syncs once before it first returns it.
         if let Some(existing) = Self::validate_existing(app_dir)? {
-            ensure_data_dir_synced(app_dir, &sync)?;
+            ensure_data_dir_synced(app_dir, &existing, &sync)?;
             return Ok(existing);
         }
         let data_dir = app_dir.join("data");
@@ -114,7 +115,7 @@ impl ClientIdentity {
         let _ = lock_file.unlock();
         let (identity, wrote) = res?;
         if !wrote {
-            ensure_data_dir_synced(app_dir, &sync)?;
+            ensure_data_dir_synced(app_dir, &identity, &sync)?;
         }
         Ok(identity)
     }
@@ -157,11 +158,11 @@ impl ClientIdentity {
             .map_err(|e| format!("failed to serialize .client_id: {e}"))?;
         if let Err((published, e)) = writer(&path, &bytes) {
             if published {
-                synced_data_dir(app_dir, Some(false));
+                forget_synced(app_dir);
             }
             return Err(format!("failed to write data/.client_id: {e}"));
         }
-        synced_data_dir(app_dir, Some(true));
+        remember_synced(app_dir, &identity);
         Ok((identity, true))
     }
 
@@ -207,9 +208,13 @@ impl ClientIdentity {
             Ok(()) => {
                 self.merged = true;
                 self.pending_dir_sync = false;
+                remember_synced(app_dir, &confirmed);
                 Ok(())
             }
             Err((published, e)) => {
+                // The record on disk may have changed without a sync: a read of it owes
+                // a sync again, whatever this process knew before (r15c re-check F8).
+                forget_synced(app_dir);
                 if published {
                     // Rename succeeded, so `.client_id` on disk already carries `merged: true`.
                     // Reconcile in-memory state with the published record (the heartbeat
@@ -224,44 +229,73 @@ impl ClientIdentity {
     }
 }
 
-/// Whether this process knows the `data/` folder of `app_dir` synced since its
-/// `.client_id` was written. Keyed by the folder's canonical path, so every spelling of
-/// one folder shares the answer; a folder that cannot be canonicalized is never known
-/// synced. `set` records (`Some(true)`) or clears (`Some(false)`) it; `None` only reads.
-fn synced_data_dir(app_dir: &Path, set: Option<bool>) -> bool {
-    use std::collections::BTreeSet;
+/// The identity file this process last knew synced, per `data/` folder (keyed by its
+/// canonical path, so every spelling of one folder shares it): the file's id and the
+/// record it holds. A folder that cannot be canonicalized, or a file that cannot be
+/// identified, is never known synced.
+type SyncedKey = (u64, u64, String);
+
+fn synced_files() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<PathBuf, SyncedKey>>
+{
+    use std::collections::BTreeMap;
     use std::sync::{Mutex, OnceLock};
-    static SYNCED: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
-    let Ok(key) = fs::canonicalize(app_dir.join("data")) else {
-        return false;
-    };
-    let mut synced = SYNCED
-        .get_or_init(|| Mutex::new(BTreeSet::new()))
+    static SYNCED: OnceLock<Mutex<BTreeMap<PathBuf, SyncedKey>>> = OnceLock::new();
+    SYNCED
+        .get_or_init(|| Mutex::new(BTreeMap::new()))
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    match set {
-        Some(true) => {
-            synced.insert(key.clone());
-        }
-        Some(false) => {
-            synced.remove(&key);
-        }
-        None => {}
-    }
-    synced.contains(&key)
+        .unwrap_or_else(|e| e.into_inner())
 }
 
-/// Sync `data/` of `app_dir` unless this process already knows it synced.
-fn ensure_data_dir_synced<S>(app_dir: &Path, sync: &S) -> Result<(), String>
+/// The folder key and the identity-file key of `identity` as it sits in `app_dir` now.
+fn synced_key(app_dir: &Path, identity: &ClientIdentity) -> Option<(PathBuf, SyncedKey)> {
+    let folder = fs::canonicalize(app_dir.join("data")).ok()?;
+    let meta = fs::symlink_metadata(ClientIdentity::file_path(app_dir)).ok()?;
+    #[cfg(unix)]
+    let id = {
+        use std::os::unix::fs::MetadataExt;
+        (meta.dev(), meta.ino())
+    };
+    #[cfg(not(unix))]
+    let id = {
+        let _ = meta;
+        (0, 0)
+    };
+    let record = serde_json::to_string(identity).ok()?;
+    Some((folder, (id.0, id.1, record)))
+}
+
+/// Record that `identity`'s file in `app_dir` is synced.
+fn remember_synced(app_dir: &Path, identity: &ClientIdentity) {
+    if let Some((folder, key)) = synced_key(app_dir, identity) {
+        synced_files().insert(folder, key);
+    }
+}
+
+/// Forget what this process knew synced in `app_dir`'s `data/` folder.
+fn forget_synced(app_dir: &Path) {
+    if let Ok(folder) = fs::canonicalize(app_dir.join("data")) {
+        synced_files().remove(&folder);
+    }
+}
+
+/// Sync `data/` of `app_dir` unless this process already knows `identity`'s file there
+/// synced.
+fn ensure_data_dir_synced<S>(
+    app_dir: &Path,
+    identity: &ClientIdentity,
+    sync: &S,
+) -> Result<(), String>
 where
     S: Fn(&Path) -> std::io::Result<()>,
 {
-    if synced_data_dir(app_dir, None) {
+    if let Some((folder, key)) = synced_key(app_dir, identity)
+        && synced_files().get(&folder) == Some(&key)
+    {
         return Ok(());
     }
     sync(&app_dir.join("data"))
         .map_err(|e| format!("failed to sync data/ after writing .client_id: {e}"))?;
-    synced_data_dir(app_dir, Some(true));
+    remember_synced(app_dir, identity);
     Ok(())
 }
 
@@ -458,6 +492,61 @@ mod tests {
         assert_eq!(syncs.get(), before + 1, "a first read must sync the folder");
         ClientIdentity::load_or_init_with(&other, None, unused, sync_ok).unwrap();
         assert_eq!(syncs.get(), before + 1);
+    }
+
+    /// r15c re-check F8 (B2): the synced fact belongs to one identity file, not to the
+    /// folder's path. A `data/` replaced at a synced path by another identity, and a
+    /// `confirm_merge` whose rename published but whose sync failed, both owe a sync
+    /// before the identity is returned again.
+    #[test]
+    fn r15c_owed_sync_is_bound_to_the_identity_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().join("app");
+        fs::create_dir_all(&app).unwrap();
+        let sync_ok = |_: &Path| Ok(());
+        let sync_fails = |_: &Path| Err(std::io::Error::other("still failing"));
+        let unused = |_: &Path, _: &[u8]| -> Result<(), (bool, std::io::Error)> {
+            panic!("an identity on disk is never written again")
+        };
+        let write = crate::crypto::write_private_atomic_report_published;
+        let first = ClientIdentity::load_or_init_with(&app, None, write, sync_ok).unwrap();
+        ClientIdentity::load_or_init_with(&app, None, unused, sync_fails)
+            .expect("a synced identity is returned without another sync");
+
+        // Another identity now sits at the same path.
+        fs::remove_dir_all(app.join("data")).unwrap();
+        fs::create_dir_all(app.join("data")).unwrap();
+        let other = ClientIdentity {
+            id: Uuid::new_v4().to_string(),
+            legacy_hostname: None,
+            merged: true,
+            pending_dir_sync: false,
+        };
+        fs::write(
+            ClientIdentity::file_path(&app),
+            serde_json::to_vec_pretty(&other).unwrap(),
+        )
+        .unwrap();
+        let err = ClientIdentity::load_or_init_with(&app, None, unused, sync_fails)
+            .expect_err("a replaced identity was returned unsynced");
+        assert!(err.contains("still failing"), "{err}");
+        assert_ne!(other.id, first.id);
+
+        // A merge confirmation that published but did not sync.
+        let legacy = tmp.path().join("legacy");
+        fs::create_dir_all(&legacy).unwrap();
+        let mut id =
+            ClientIdentity::load_or_init_with(&legacy, Some("host"), write, sync_ok).unwrap();
+        let published_unsynced = |path: &Path, bytes: &[u8]| {
+            crate::crypto::write_private_atomic_report_published(path, bytes)?;
+            Err((true, std::io::Error::other("parent dir fsync failed")))
+        };
+        assert!(id.confirm_merge_with(&legacy, published_unsynced).is_err());
+        let err = ClientIdentity::load_or_init_with(&legacy, None, unused, sync_fails)
+            .expect_err("the unsynced confirmation was returned");
+        assert!(err.contains("still failing"), "{err}");
+        let reread = ClientIdentity::load_or_init_with(&legacy, None, unused, sync_ok).unwrap();
+        assert!(reread.merged);
     }
 
     /// client_id.rs:170: after a rename whose folder sync failed, a retry of
