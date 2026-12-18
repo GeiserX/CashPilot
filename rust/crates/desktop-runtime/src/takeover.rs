@@ -49,6 +49,10 @@ pub const PROCESSES_3X_FILE: &str = "3x-processes.json";
 /// Executables the old registration named before the Step 5c fence rewrote it. Step 6
 /// of this run and of every retry stops helpers at these paths; removed at Done.
 pub const FENCED_FROM_FILE: &str = "fenced-from.json";
+/// Present in `.takeover.run/` from just before takeover unloads a verified macOS job
+/// that has no plist and no `helper-version` until Step 8 has written its replacement,
+/// so a takeover that stops in between still owes the replacement on its next run.
+pub const REPLACE_UNLOADED_JOB_FILE: &str = "replace-unloaded-job";
 const PROCESSES_3X_LOCK: &str = "3x-processes.lock";
 pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
 pub const DEFAULT_HELPER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -284,7 +288,14 @@ pub trait HelperRegistrar: Send + Sync {
     /// Returns `true` when a job (proven to serve this folder) was unloaded: Step 8 then
     /// writes a registration for this version in its place, so the folder keeps a
     /// background helper.
-    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<bool, String> {
+    ///
+    /// `before_unload` runs after the job is verified and before it is unloaded; an
+    /// error from it leaves the job loaded and is returned.
+    fn fence_unregistered_launch_authority(
+        &self,
+        _exec_path: &str,
+        _before_unload: &dyn Fn() -> Result<(), String>,
+    ) -> Result<bool, String> {
         Ok(false)
     }
 
@@ -542,6 +553,8 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
     if ctx.own_start_time_ms <= 0 {
         return Err("cannot self-record: current process start time is unreadable".to_owned());
     }
+    // The same deadline as the startup recorder: a process holding the list's lock
+    // must not keep a window or daemon from reaching its `.takeover.lock` wait.
     record_process_entry(
         ctx.app_dir,
         ctx.own_pid,
@@ -550,7 +563,7 @@ pub fn record_self_process(ctx: &TakeoverContext<'_>) -> Result<(), String> {
         ctx.os,
         ctx.processes,
         true,
-        None,
+        Some(STARTUP_RECORD_LOCK_WAIT),
     )
 }
 
@@ -803,7 +816,9 @@ fn unreadable_hint_matches_targets(hint: Option<&str>, targets: &[String], os: T
     false
 }
 
-fn has_legacy_install(app_dir: &Path) -> bool {
+/// Whether `app_dir` holds anything of a 2.x (or 1.x) install. `--check` uses the same
+/// test, so it asks for the backup exactly when takeover would.
+pub(crate) fn has_legacy_install(app_dir: &Path) -> bool {
     app_dir.join("data").join(DATABASE_NAME).exists()
         || app_dir.join(HELPER_RECORD_FILE).exists()
         || app_dir.join("config.json").exists()
@@ -1764,13 +1779,31 @@ fn refuse(
     detail: String,
     stopped_pids: Vec<u32>,
 ) -> Result<TakeoverOutcome, String> {
+    refuse_with(
+        ctx,
+        reason,
+        detail,
+        stopped_pids,
+        RegistrationStatus::Unchanged,
+    )
+}
+
+/// [`refuse`] after the registration may already have changed: `registration` is what
+/// the record and the outcome report.
+fn refuse_with(
+    ctx: &TakeoverContext<'_>,
+    reason: &str,
+    detail: String,
+    stopped_pids: Vec<u32>,
+    registration: RegistrationStatus,
+) -> Result<TakeoverOutcome, String> {
     let rec = TakeoverRecord {
         state: TakeoverState::Refused,
         reason: reason.to_owned(),
         detail: detail.clone(),
         at: ctx.clock.now_rfc3339(),
         at_ms: Some(ctx.clock.now_ms()),
-        registration: RegistrationStatus::Unchanged,
+        registration,
         generation: None,
         undecryptable_rows: 0,
     };
@@ -1779,7 +1812,7 @@ fn refuse(
         state: TakeoverState::Refused,
         reason: reason.to_owned(),
         detail,
-        registration: RegistrationStatus::Unchanged,
+        registration,
         migrated: false,
         stopped_pids,
         undecryptable_rows: 0,
@@ -1914,10 +1947,17 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // repair WITHOUT overwriting `takeover.json` outside `.takeover.lock`.
     if let Err(err) = record_self_process(ctx) {
         let abs_list_path = ctx.app_dir.join(TAKEOVER_RUN_DIR).join(PROCESSES_3X_FILE);
-        let detail = format!(
-            "{err}; safe repair: once no other CashPilot 4.0 process is running, remove {} and restart",
-            abs_list_path.display()
-        );
+        let detail = if is_record_lock_timeout(&err) {
+            format!(
+                "{err}; another CashPilot process is updating {}; start CashPilot again",
+                abs_list_path.display()
+            )
+        } else {
+            format!(
+                "{err}; safe repair: once no other CashPilot 4.0 process is running, remove {} and restart",
+                abs_list_path.display()
+            )
+        };
         return Ok(TakeoverOutcome {
             state: TakeoverState::Refused,
             reason: "old_helper_alive".to_owned(),
@@ -2263,6 +2303,23 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // refuses with nothing stopped and nothing migrated. The launch authority of a
     // registration that serves another folder is another install's live helper: leave it
     // alone (on macOS the unregistered fence would `launchctl bootout` it).
+    // A job unloaded by an earlier run that stopped before Step 8 still needs its
+    // replacement.
+    let intent_path = ctx
+        .app_dir
+        .join(TAKEOVER_RUN_DIR)
+        .join(REPLACE_UNLOADED_JOB_FILE);
+    let owed_replacement = match intent_path.try_exists() {
+        Ok(owed) => owed,
+        Err(e) => {
+            return refuse(
+                ctx,
+                "registration_failed",
+                format!("cannot read {}: {e}", intent_path.display()),
+                Vec::new(),
+            );
+        }
+    };
     let mut unregistered_job_unloaded = false;
     let fenced = if serves_another_folder {
         RewriteResult::Unchanged
@@ -2287,11 +2344,16 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             }
         }
     } else {
+        // The intent is written after the job is verified and before it is unloaded.
+        let record_intent = || {
+            write_private_atomic(&intent_path, b"")
+                .map_err(|e| format!("cannot write {}: {e}", intent_path.display()))
+        };
         match ctx
             .registrar
-            .fence_unregistered_launch_authority(ctx.own_exe)
+            .fence_unregistered_launch_authority(ctx.own_exe, &record_intent)
         {
-            Ok(unloaded) => unregistered_job_unloaded = unloaded,
+            Ok(unloaded) => unregistered_job_unloaded = unloaded || owed_replacement,
             Err(err) => {
                 return refuse(
                     ctx,
@@ -2306,11 +2368,21 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         RewriteResult::Unchanged
     };
 
+    // A fence that already rewrote the registration stays rewritten: every refusal
+    // from here on reports it, so a waiter is not told the registration is unchanged.
+    let fence_status = if fenced == RewriteResult::Rewritten {
+        RegistrationStatus::Rewritten
+    } else {
+        RegistrationStatus::Unchanged
+    };
+
     // Step 6: Stop old helper process(es) — and ONLY unrecorded same-path processes
     // started strictly before us. Never calls systemctl stop or schtasks /end.
     let stopped_pids = match step_stop_old_helpers(ctx) {
         Ok(pids) => pids,
-        Err((reason, detail, pids)) => return refuse(ctx, &reason, detail, pids),
+        Err((reason, detail, pids)) => {
+            return refuse_with(ctx, &reason, detail, pids, fence_status);
+        }
     };
 
     // Step 7: Migrate under lock (idempotent).
@@ -2321,7 +2393,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             if ctx.fault == TakeoverFault::AfterMigrate {
                 return Err(err);
             }
-            return refuse(ctx, "migration_failed", err, stopped_pids);
+            return refuse_with(ctx, "migration_failed", err, stopped_pids, fence_status);
         }
     };
 
@@ -2334,9 +2406,11 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
             if ctx.fault == TakeoverFault::AfterRegistrationRewrite {
                 return Err(err);
             }
-            return refuse(ctx, "registration_failed", err, stopped_pids);
+            return refuse_with(ctx, "registration_failed", err, stopped_pids, fence_status);
         }
     };
+    // Any replacement owed is installed now: nothing is owed any more.
+    let _ = fs::remove_file(&intent_path);
 
     // Step 9: Done.
     let detail = if undecryptable_rows > 0 {
@@ -3041,7 +3115,14 @@ fn step_rewrite_registration(
     // Finding 10: takeover is not yet `done`, so pass `force_reload = true` so Linux
     // still runs `systemctl --user daemon-reload` even if the unit file is byte-equal.
     let status = if has_registration {
-        let args = replacement_helper_args(ctx)?;
+        // A replacement for an unloaded job with no plist has no arguments or
+        // environment to keep, and launchd's own HOME may select another folder: it
+        // names the folder the fence verified that job served.
+        let args = if reg_exe.is_none() && replaces_unloaded_job {
+            helper_args(Some(ctx.app_dir))
+        } else {
+            replacement_helper_args(ctx)?
+        };
         match ctx.registrar.rewrite_in_place(ctx.own_exe, &args, true)? {
             RewriteResult::Rewritten => RegistrationStatus::Rewritten,
             RewriteResult::Unchanged => RegistrationStatus::Unchanged,
@@ -4023,39 +4104,11 @@ fn decode_systemd_literal(token: &str, dollar: bool) -> Option<String> {
 /// renderer never doubles `$` in the path). Inside quotes, the C escapes `\n`,
 /// `\r` and `\t` decode to their characters, as systemd decodes them.
 pub fn extract_systemd_exec_start(unit: &str) -> Option<String> {
-    fn unescape_systemd_substitutions(s: &str) -> String {
-        s.replace("%%", "%")
-    }
-    for line in unit.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("ExecStart=") {
-            let rest = rest.trim();
-            if let Some(after_open) = rest.strip_prefix('"') {
-                let mut out = String::new();
-                let mut chars = after_open.chars();
-                while let Some(ch) = chars.next() {
-                    if ch == '\\' {
-                        let next = chars.next()?;
-                        out.push(match next {
-                            'n' => '\n',
-                            'r' => '\r',
-                            't' => '\t',
-                            other => other,
-                        });
-                    } else if ch == '"' {
-                        return Some(unescape_systemd_substitutions(&out));
-                    } else {
-                        out.push(ch);
-                    }
-                }
-                // Reject unterminated quoted ExecStart (#10).
-                return None;
-            } else if let Some(first) = rest.split_whitespace().next() {
-                return Some(unescape_systemd_substitutions(first));
-            }
-        }
-    }
-    None
+    // The executable comes from the same effective command as the arguments
+    // (`extract_systemd_exec_start_args`): after the last empty reset, exactly one
+    // `ExecStart=` in `[Service]`. A cleared command never names the executable, and a
+    // form that reader refuses has no executable either.
+    extract_systemd_exec_start_args(unit)?.into_iter().next()
 }
 
 /// Read a macOS plist file, returning `Ok(None)` ONLY on `NotFound` and `Err` on
@@ -4801,18 +4854,23 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
-    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<bool, String> {
+    fn fence_unregistered_launch_authority(
+        &self,
+        exec_path: &str,
+        before_unload: &dyn Fn() -> Result<(), String>,
+    ) -> Result<bool, String> {
         #[cfg(target_os = "macos")]
         {
             unload_foreign_launch_agent(
                 exec_path,
                 &|print| self.verify_loaded_job_serves_this_folder(print),
+                before_unload,
                 LAUNCHCTL_TIMEOUT,
             )
         }
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = exec_path;
+            let _ = (exec_path, before_unload);
             Ok(false)
         }
     }
@@ -4879,6 +4937,7 @@ impl HelperRegistrar for OsHelperRegistrar {
             unload_foreign_launch_agent(
                 exec_path,
                 &|print| self.verify_loaded_job_serves_this_folder(print),
+                &|| Ok(()),
                 LAUNCHCTL_TIMEOUT,
             )?;
             Ok(RewriteResult::Unchanged)

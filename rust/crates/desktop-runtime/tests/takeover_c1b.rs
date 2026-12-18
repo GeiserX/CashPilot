@@ -352,7 +352,11 @@ impl HelperRegistrar for FakeRegistrar {
             .map(|a| a.split_whitespace().map(str::to_owned).collect()))
     }
 
-    fn fence_unregistered_launch_authority(&self, _exec_path: &str) -> Result<bool, String> {
+    fn fence_unregistered_launch_authority(
+        &self,
+        _exec_path: &str,
+        _before_unload: &dyn Fn() -> Result<(), String>,
+    ) -> Result<bool, String> {
         self.unregistered_fences.fetch_add(1, Ordering::SeqCst);
         Ok(false)
     }
@@ -4366,6 +4370,13 @@ fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "old_helper_alive", "{out:?}");
     assert_eq!(*supervisor.registered.lock().unwrap(), own_exe);
+    // r16 (CodeRabbit #1434 takeover.rs:2313): the fence already rewrote the
+    // registration, and the refusal says so, to this caller and in the record.
+    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
+    assert_eq!(
+        read_takeover_record(tmp.path()).unwrap().registration,
+        RegistrationStatus::Rewritten
+    );
     let fenced_from = tmp
         .path()
         .join(TAKEOVER_RUN_DIR)
@@ -7329,9 +7340,14 @@ impl HelperRegistrar for LockingRegistrar {
     ) -> Result<Option<cashpilot_desktop_runtime::helper::RegistrationLock>, String> {
         cashpilot_desktop_runtime::helper::try_lock_registration_at(&self.lock_path)
     }
-    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<bool, String> {
+    fn fence_unregistered_launch_authority(
+        &self,
+        exec_path: &str,
+        before_unload: &dyn Fn() -> Result<(), String>,
+    ) -> Result<bool, String> {
         self.note_lock();
-        self.inner.fence_unregistered_launch_authority(exec_path)
+        self.inner
+            .fence_unregistered_launch_authority(exec_path, before_unload)
     }
     fn fence_launch_authority(
         &self,
@@ -7672,8 +7688,13 @@ impl HelperRegistrar for VersionBumpOnRead<'_> {
     fn registered_helper_env(&self) -> Result<Option<BTreeMap<String, String>>, String> {
         self.inner.registered_helper_env()
     }
-    fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<bool, String> {
-        self.inner.fence_unregistered_launch_authority(exec_path)
+    fn fence_unregistered_launch_authority(
+        &self,
+        exec_path: &str,
+        before_unload: &dyn Fn() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        self.inner
+            .fence_unregistered_launch_authority(exec_path, before_unload)
     }
     fn fence_launch_authority(
         &self,
@@ -8151,8 +8172,9 @@ fn r14_run_locked_confirms_the_generation_after_the_registration_step() {
     assert!(!out.migrated, "{out:?}");
 }
 
-/// Delegates to `inner`; right after `rewrite_in_place` it makes `config.json`
-/// unreadable, so the Done path's final check cannot read it.
+/// Delegates to `inner`; right after `rewrite_in_place` it puts a directory where
+/// `config.json` was, so the Done path's final check cannot read it. Unlike a
+/// permission change, a privileged runner cannot read a directory as the file.
 #[cfg(unix)]
 struct UnreadableConfigAfterRewrite<'a> {
     inner: &'a FakeRegistrar,
@@ -8180,8 +8202,8 @@ impl HelperRegistrar for UnreadableConfigAfterRewrite<'_> {
         force_reload: bool,
     ) -> Result<RewriteResult, String> {
         let res = self.inner.rewrite_in_place(exec_path, args, force_reload);
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&self.config, fs::Permissions::from_mode(0o000)).unwrap();
+        fs::remove_file(&self.config).unwrap();
+        fs::create_dir(&self.config).unwrap();
         res
     }
 }
@@ -8192,7 +8214,6 @@ impl HelperRegistrar for UnreadableConfigAfterRewrite<'_> {
 #[cfg(unix)]
 #[test]
 fn r15_done_unverified_reports_a_registration_rewrite() {
-    use std::os::unix::fs::PermissionsExt;
     let f = MigratedDone::new();
     let procs = FakeProcessTable::serving(&f.app);
     let reg = f.registrar();
@@ -8207,7 +8228,7 @@ fn r15_done_unverified_reports_a_registration_rewrite() {
         config: config.clone(),
     };
     let out = f.run(4001, &procs, &wrapped, &FakeClock::instant());
-    fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(config.is_dir(), "the hook ran");
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "done_unverified", "{out:?}");
     assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
@@ -8429,8 +8450,14 @@ fn r15_unloaded_unregistered_job_is_replaced_by_a_registration() {
         fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
             self.0.registered_args_match(args)
         }
-        fn fence_unregistered_launch_authority(&self, exec_path: &str) -> Result<bool, String> {
-            self.0.fence_unregistered_launch_authority(exec_path)?;
+        fn fence_unregistered_launch_authority(
+            &self,
+            exec_path: &str,
+            before_unload: &dyn Fn() -> Result<(), String>,
+        ) -> Result<bool, String> {
+            self.0
+                .fence_unregistered_launch_authority(exec_path, before_unload)?;
+            before_unload()?;
             Ok(true)
         }
         fn rewrite_in_place(
@@ -8453,9 +8480,18 @@ fn r15_unloaded_unregistered_job_is_replaced_by_a_registration() {
     let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert_eq!(reg.0.unregistered_fences.load(Ordering::SeqCst), 1);
+    // r16 (CodeRabbit #1434 takeover.rs:3044): the replacement names the folder the
+    // fence verified, not whatever launchd's own HOME selects.
     assert_eq!(
         reg.0.last_write(),
-        Some((R15_OWN_EXE.to_owned(), vec!["--daemon".to_owned()])),
+        Some((
+            R15_OWN_EXE.to_owned(),
+            vec![
+                "--daemon".to_owned(),
+                "--data-dir".to_owned(),
+                app.display().to_string()
+            ]
+        )),
         "a registration replaces the unloaded job"
     );
     assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
@@ -8951,5 +8987,163 @@ fn r15c_windows_exact_match_refuses_a_percent_folder() {
     assert!(
         !matches!(binding, Ok(RegistrationBinding::ThisFolder)),
         "{binding:?}"
+    );
+}
+
+/// CodeRabbit #1434 architecture finding and takeover.rs:2294: takeover unloads a
+/// verified job that has no plist and no `helper-version`, then stops before Step 8.
+/// The retry sees no loaded job and no registration, yet still writes the replacement,
+/// because the obligation was saved before the unload. It is cleared once installed.
+#[test]
+fn r16_an_unloaded_jobs_replacement_survives_a_stopped_takeover() {
+    struct LoadedOnly {
+        inner: FakeRegistrar,
+        loaded: std::sync::atomic::AtomicBool,
+        fail_rewrite_once: std::sync::atomic::AtomicBool,
+    }
+    impl HelperRegistrar for LoadedOnly {
+        fn registered_exe(&self) -> Result<Option<String>, String> {
+            self.inner.registered_exe()
+        }
+        fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+            self.inner.registered_args_match(args)
+        }
+        fn fence_unregistered_launch_authority(
+            &self,
+            _exec_path: &str,
+            before_unload: &dyn Fn() -> Result<(), String>,
+        ) -> Result<bool, String> {
+            if !self.loaded.load(Ordering::SeqCst) {
+                return Ok(false);
+            }
+            before_unload()?;
+            self.loaded.store(false, Ordering::SeqCst);
+            Ok(true)
+        }
+        fn rewrite_in_place(
+            &self,
+            exec_path: &str,
+            args: &[String],
+            force_reload: bool,
+        ) -> Result<RewriteResult, String> {
+            if self.fail_rewrite_once.swap(false, Ordering::SeqCst) {
+                return Err("injected: the process stopped before Step 8".to_owned());
+            }
+            self.inner.rewrite_in_place(exec_path, args, force_reload)
+        }
+    }
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let _ = fs::remove_file(app.join("helper-version"));
+    let reg = LoadedOnly {
+        inner: FakeRegistrar::empty(),
+        loaded: std::sync::atomic::AtomicBool::new(true),
+        fail_rewrite_once: std::sync::atomic::AtomicBool::new(true),
+    };
+    let kc = FakeKeychain::with_master_key(&key);
+    let intent = app
+        .join(TAKEOVER_RUN_DIR)
+        .join(takeover::REPLACE_UNLOADED_JOB_FILE);
+
+    let first = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert!(!reg.loaded.load(Ordering::SeqCst), "the job was unloaded");
+    assert!(intent.exists(), "the owed replacement was not saved");
+    assert_eq!(reg.inner.last_write(), None);
+
+    let retry = r15_run(&app, 4201, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
+    assert_eq!(
+        retry.registration,
+        RegistrationStatus::Rewritten,
+        "{retry:?}"
+    );
+    assert_eq!(
+        reg.inner.last_write(),
+        Some((
+            R15_OWN_EXE.to_owned(),
+            vec![
+                "--daemon".to_owned(),
+                "--data-dir".to_owned(),
+                app.display().to_string()
+            ]
+        )),
+        "the retry installs the replacement"
+    );
+    assert!(!intent.exists(), "a met obligation stays behind");
+}
+
+/// CodeRabbit #1434 takeover.rs:553: `run` records its process again before it takes
+/// `.takeover.lock`. That second record waits for `3x-processes.lock` only as long as
+/// the startup recorder does, then refuses, so a process that holds the list's lock
+/// cannot keep a window or daemon blocked.
+#[test]
+fn r16_the_second_process_record_wait_is_bounded() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(app.join(TAKEOVER_RUN_DIR)).unwrap();
+    let holder = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(app.join(TAKEOVER_RUN_DIR).join("3x-processes.lock"))
+        .unwrap();
+    holder.lock().unwrap();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let path = app.clone();
+    std::thread::spawn(move || {
+        let reg = FakeRegistrar::empty();
+        let kc = FakeKeychain::default();
+        let out = r15_run(&path, 4300, &FakeProcessTable::default(), &reg, &kc);
+        let _ = tx.send(out);
+    });
+    let wait = takeover::STARTUP_RECORD_LOCK_WAIT;
+    let out = rx
+        .recv_timeout(wait + Duration::from_secs(20))
+        .expect("takeover blocked on 3x-processes.lock");
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "old_helper_alive", "{out:?}");
+    assert!(
+        out.detail.contains("another CashPilot process is updating"),
+        "{out:?}"
+    );
+    assert!(!out.detail.contains("remove"), "{out:?}");
+    drop(holder);
+}
+
+/// CodeRabbit #1434 takeover.rs:4086: the executable is read from the same effective
+/// `ExecStart=` as the arguments. A first command cleared by an empty `ExecStart=`
+/// does not name the executable, and forms the effective reader refuses have none.
+#[test]
+fn r16_systemd_exe_follows_the_effective_exec_start() {
+    let unit = "[Service]\nExecStart=/opt/one/cashpilot --daemon\nExecStart=\nExecStart=/opt/two/cashpilot --daemon --data-dir /srv/b\n";
+    assert_eq!(
+        extract_systemd_exec_start(unit).as_deref(),
+        Some("/opt/two/cashpilot")
+    );
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("cashpilot.service");
+    fs::write(&path, unit).unwrap();
+    assert_eq!(
+        linux_registered_exe_from_path(&path).unwrap().as_deref(),
+        Some("/opt/two/cashpilot")
+    );
+    for refused in [
+        "[Service]\nExecStart=/opt/one/cashpilot\nExecStart=/opt/two/cashpilot\n",
+        "[Service]\nExecStart=\n",
+        "[Service]\nExecStart=-/opt/one/cashpilot --daemon\n",
+    ] {
+        assert_eq!(extract_systemd_exec_start(refused), None, "{refused}");
+        fs::write(&path, refused).unwrap();
+        assert!(linux_registered_exe_from_path(&path).is_err(), "{refused}");
+    }
+    let single = "[Service]\nExecStart=/opt/one/cashpilot --daemon\n";
+    assert_eq!(
+        extract_systemd_exec_start(single).as_deref(),
+        Some("/opt/one/cashpilot")
     );
 }
