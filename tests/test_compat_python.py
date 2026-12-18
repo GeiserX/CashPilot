@@ -94,8 +94,12 @@ def test_compat_python_forwards_socket_policy_and_users(tmp_path: Path) -> None:
         text=True,
         check=False,
     )
-    assert res_users.returncode == 0
-    assert res_users.stdout.strip() == "server:users list"
+    # No 4.0 binary implements `users` yet, so the shim must refuse with a
+    # pointer to the 3.x image rather than exec a command that rejects it.
+    assert res_users.returncode == 1
+    assert res_users.stdout == ""
+    assert "not implemented in 4.0 builds yet" in res_users.stderr
+    assert "3.x cashpilot-ui image" in res_users.stderr
 
 
 def test_compat_python_exact_unraid_c_and_refuses_variants_and_extra_args(tmp_path: Path) -> None:

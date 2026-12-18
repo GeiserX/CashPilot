@@ -4,6 +4,7 @@ set -euo pipefail
 [[ $OSTYPE == linux* && $# == 0 ]] || { echo 'Usage on Linux: ./smoke.sh' >&2; exit 2; }
 umask 077
 scratch=$(mktemp -d /tmp/cashpilot-smoke.XXXXXXXXXX)
+proxy_vol=""
 
 # Use only the default local engine. Ignore host contexts, proxies and credentials.
 docker_local() {
@@ -28,6 +29,9 @@ cleanup() {
     if ! remove_candidate; then
         echo "Container cleanup failed. Check $scratch/cid on this host." >&2
         exit 1
+    fi
+    if [[ -n $proxy_vol ]]; then
+        docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
     fi
     rm -rf -- "$scratch"
     exit "$result"
@@ -146,7 +150,7 @@ proxy_sock_ok=$(docker_local run --rm --pull=never --network=none \
     --tmpfs /run/cashpilot-docker:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
     --entrypoint /bin/sh cashpilot-rust-worker:disposable -c \
     'perl -MIO::Socket::UNIX -e "my \$s = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => \"/run/cashpilot-docker/docker.sock\", Listen => 1) or die \$!; chown 0, 1000, \"/run/cashpilot-docker/docker.sock\"; chmod 0660, \"/run/cashpilot-docker/docker.sock\"; sleep 5" &
-     sleep 0.3
+     i=0; until [ "$(stat -c %u:%g:%a /run/cashpilot-docker/docker.sock 2>/dev/null)" = 0:1000:660 ]; do i=$((i+1)); [ "$i" -le 50 ] || { echo "proxy socket not ready" >&2; exit 1; }; sleep 0.1; done
      exec /app/entrypoint.sh /bin/sh -c "id -G && perl -MIO::Socket::UNIX -e \"IO::Socket::UNIX->new(Peer => q(/run/cashpilot-docker/docker.sock)) or die \\\$!; print q(SOCK_OK)\""')
 [[ $proxy_sock_ok == *"1000"* && $proxy_sock_ok == *"SOCK_OK"* ]] || {
     echo "worker entrypoint failed to connect to root:1000 0660 proxy socket: $proxy_sock_ok" >&2
@@ -192,8 +196,8 @@ docker_local image inspect cashpilot-rust-socket-proxy:disposable >/dev/null || 
 }
 worker_digest=$(docker_local run --rm --pull=never --network=none --user 1000:0 \
     --entrypoint /app/cashpilot-worker cashpilot-rust-worker:disposable policy digest)
+docker_local volume create "cashpilot-smoke-proxy-${$}" >/dev/null
 proxy_vol="cashpilot-smoke-proxy-${$}"
-docker_local volume create "$proxy_vol" >/dev/null
 # Run the real entrypoint (no docker.sock, so sockguard itself exits after entrypoint writes policy.digest).
 docker_local run --rm --pull=never --network=none \
     -v "${proxy_vol}:/run/cashpilot-docker" \

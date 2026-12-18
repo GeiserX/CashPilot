@@ -28,7 +28,11 @@ fn exec_command(cmd: &mut Command) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().skip(1).collect();
+    // Lossy, so a non-UTF-8 argument reaches the refusal path instead of panicking.
+    let args: Vec<String> = env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
 
     if parse_cli_mode(&args) == Ok(CliMode::Verify) {
         let mut cmd = Command::new(DEFAULT_SOCKGUARD_BIN);

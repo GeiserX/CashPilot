@@ -209,11 +209,21 @@ def test_d1c_symlink_at_data_or_fleet_dir_itself_is_not_followed(entrypoint: Pat
 
 @pytest.mark.parametrize("entrypoint", BOTH_ENTRYPOINTS)
 def test_entrypoint_skips_privilege_setup_when_non_root(entrypoint: Path, tmp_path: Path) -> None:
-    """Under --user (non-root), entrypoint.sh sets umask 077 and execs directly."""
+    """Under --user (non-root), entrypoint.sh sets umask 077 and execs directly.
+
+    `id` is stubbed to a nonzero uid so a root pytest run never reaches the real
+    ownership changes or the privilege drop."""
     out = tmp_path / "umask.txt"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_stub(bin_dir, "id", 'if [ "${1:-}" = "-u" ]; then echo 1000; else exec /usr/bin/id "$@"; fi')
+    for name in ("chown", "chmod", "find", "setpriv", "su-exec", "gosu"):
+        _make_stub(bin_dir, name, f'echo "unexpected {name} $*" >&2; exit 99')
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
     res = subprocess.run(
         ["/bin/sh", str(entrypoint), "/bin/sh", "-c", f"umask > '{out}'"],
-        env={"PATH": os.environ["PATH"]},
+        env={"PATH": f"{bin_dir}:{os.environ['PATH']}", "CASHPILOT_DATA_DIR": str(data_dir)},
         capture_output=True,
         text=True,
         check=False,

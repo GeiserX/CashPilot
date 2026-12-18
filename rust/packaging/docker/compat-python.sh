@@ -6,7 +6,6 @@
 set -eu
 
 WORKER_BIN="/app/cashpilot-worker"
-SERVER_BIN="/app/cashpilot-server"
 
 UNRAID_POLICY_CMD="import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)"
 
@@ -16,7 +15,7 @@ CashPilotClub 4.0 images do not include Python.
 Supported compatibility invocations:
   python -m app.owner_migrate [...]  -> cashpilot-worker migrate-owners [...]
   python -m app.socket_policy [...]  -> cashpilot-worker policy compose-patch [...]
-  python -m app.users [...]          -> cashpilot users [...] (on the server image)
+  python -m app.users [...]          -> not implemented in 4.0 builds yet; keep the 3.x image for it
   python -c "<3.7 Unraid policy>"    -> cashpilot-worker policy render --unraid-stderr
 EOF
   exit 1
@@ -33,10 +32,7 @@ if [ "${1:-}" = "-m" ] && [ "$#" -ge 2 ]; then
       exec "$WORKER_BIN" policy compose-patch "$@"
       ;;
     app.users)
-      if [ -x "$SERVER_BIN" ]; then
-        exec "$SERVER_BIN" users "$@"
-      fi
-      echo "python -m app.users is only available on the server image; run 'cashpilot users' on cashpilot-ui instead." >&2
+      echo "python -m app.users is not implemented in 4.0 builds yet; run it with the 3.x cashpilot-ui image." >&2
       exit 1
       ;;
     *)

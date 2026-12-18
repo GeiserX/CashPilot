@@ -174,7 +174,14 @@ impl LaunchConfig {
             runtime_digest_path: PathBuf::from(DEFAULT_DIGEST_PATH),
             policy_path: PathBuf::from(DEFAULT_POLICY_PATH),
             sockguard_bin: PathBuf::from(DEFAULT_SOCKGUARD_BIN),
-            env_vars: env::vars().collect(),
+            env_vars: env::vars_os()
+                .map(|(k, v)| {
+                    (
+                        k.to_string_lossy().into_owned(),
+                        v.to_string_lossy().into_owned(),
+                    )
+                })
+                .collect(),
         }
     }
 
