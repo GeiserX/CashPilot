@@ -6,7 +6,7 @@ took the compose file from a tag (cashpilot.club/download linked
 blob/v3.6.0/docker-compose.yml) installed 3.5.
 
 The publish job now makes a pin commit on the build commit and tags that, and
-pushes the tag and main in one atomic push. These tests run the real step
+pushes the tag before attempting to update main. These tests run the real step
 scripts and the real release_pins.py against throwaway repositories.
 """
 
@@ -25,10 +25,10 @@ from tests.test_release_assets import FAKE_GH, _calls, _git, _jobs, _publishes, 
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github/scripts/release_pins.py"
-COMPOSE = ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml")
+COMPOSE = ("docker-compose.yml", "docker-compose.worker.yml")
 UNRAID = ("unraid/cashpilot.xml", "unraid/cashpilot-worker.xml", "unraid/cashpilot-socket-proxy.xml")
 VM = "scripts/cashpilot-vm"
-PIN = re.compile(r"drumsergio/cashpilot(?:-worker)?:([0-9]+\.[0-9]+)")
+PIN = re.compile(r"drumsergio/cashpilot(?:-worker|-socket-proxy)?:([0-9]+\.[0-9]+)")
 
 
 @pytest.fixture
@@ -92,15 +92,14 @@ class TestTheOrder:
         assert env["BUILD"] == "${{ steps.pins.outputs.build }}"
         assert env["MAIN"] == "${{ steps.pins.outputs.main }}"
 
-    def test_the_tag_and_main_go_out_in_one_push(self):
+    def test_the_tag_is_pushed_before_main(self):
         run = _step("publish", name="Create and push tag")["run"]
-        assert (
-            'git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" "$main:refs/heads/main" "refs/tags/$TAG"'
-            in run
-        )
+        assert "--atomic" not in run
+        push = 'git push "git@github.com:${GITHUB_REPOSITORY}.git"'
+        assert run.index(f'{push} "refs/tags/$TAG"') < run.index(f'{push} "$main:refs/heads/main"')
 
     def test_the_old_post_tag_bump_still_backs_it_up(self):
-        """When the atomic push is refused, the pins still reach main after the tag."""
+        """When the main push is refused, the pins still reach main after the tag."""
         names = _names("publish")
         assert names.index("Create and push tag") < names.index("Bump the example compose pins to this series")
 
@@ -157,34 +156,36 @@ class TestTheOrder:
 
 
 class TestThePinCommits:
-    def test_the_tag_commit_pins_what_people_install_and_keeps_the_vm_files(self, tmp_path):
+    def test_the_tag_commit_pins_compose_worker_vm_and_unraid(self, tmp_path):
         build = _old_series_repo(tmp_path)
         out = _pin(tmp_path, "v7.3.0")
         assert out["build"] == build
         tag, main = out["tag"], out["main"]
         assert _git(tmp_path, "rev-parse", f"{tag}^") == build
-        assert _git(tmp_path, "rev-parse", f"{main}^") == tag
+        assert main == tag
         assert _git(tmp_path, "rev-parse", "HEAD") == tag
-        for name in ("docker-compose.yml", "docker-compose.fleet.yml"):
+        for name in ("docker-compose.yml", "docker-compose.worker.yml"):
             assert _series(_show(tmp_path, tag, name)) == {"7.3"}, name
         for name in UNRAID:
             assert "7.3.0" in _show(tmp_path, tag, name), name
-        # The UI image bakes scripts/cashpilot-vm from the build commit and
-        # checks the tag's copy against it: both must stay byte for byte.
-        for name in ("docker-compose.worker.yml", VM):
-            assert _show(tmp_path, tag, name) == _show(tmp_path, build, name), name
-        # main gets the worker pins and the hash that matches them.
-        worker = _show(tmp_path, main, "docker-compose.worker.yml")
-        assert _series(worker) == {"7.3"}
+        # The tag commit pins docker-compose.worker.yml and its COMPOSE_SHA256
+        # together so neither cashpilot-vm nor the update link selects an old series.
+        worker = _show(tmp_path, tag, "docker-compose.worker.yml")
+        assert "drumsergio/cashpilot-socket-proxy:7.3" in worker
+        assert "drumsergio/cashpilot-worker:7.3" in worker
         raw = subprocess.run(
-            ["git", "cat-file", "blob", f"{main}:docker-compose.worker.yml"],
+            ["git", "cat-file", "blob", f"{tag}:docker-compose.worker.yml"],
             cwd=tmp_path,
             capture_output=True,
             check=True,
         ).stdout
         digest = hashlib.sha256(raw).hexdigest()
-        assert f"readonly COMPOSE_SHA256={digest}" in _show(tmp_path, main, VM)
+        assert f"readonly COMPOSE_SHA256={digest}" in _show(tmp_path, tag, VM)
         assert _git(tmp_path, "log", "-1", "--format=%s", tag) == "chore(release): pin the install files to v7.3.0"
+
+    def test_recovery_images_verifies_socket_proxy(self):
+        run = _step("publish", id="recovery-images")["run"]
+        assert "cashpilot-socket-proxy" in run
 
     def test_a_rerun_makes_the_same_commits(self, tmp_path):
         """Otherwise a re-run finds its own tag 'moved' and fails."""
@@ -200,14 +201,15 @@ class TestThePinCommits:
         changed = _git(tmp_path, "diff", "--name-only", build, out["tag"]).split()
         assert sorted(changed) == sorted(UNRAID)
 
-    def test_a_failure_leaves_the_build_commit_alone(self, tmp_path):
+    def test_a_failed_pin_aborts_the_release_and_restores_the_checkout(self, tmp_path):
         build = _old_series_repo(tmp_path)
         vm = tmp_path / VM
         vm.write_text(re.sub(r"^readonly COMPOSE_SHA256=\w+$\n", "", vm.read_text(), flags=re.M))
         _git(tmp_path, "commit", "-qam", "a script without its pin")
         build = _git(tmp_path, "rev-parse", "HEAD")
-        out = _pin(tmp_path, "v7.3.0")
-        assert out == {"build": build, "tag": build, "main": build}
+        with pytest.raises(subprocess.CalledProcessError, match="tag-commit"):
+            _pin(tmp_path, "v7.3.0")
+        assert _git(tmp_path, "rev-parse", "HEAD") == build
         assert _git(tmp_path, "status", "--porcelain") == ""
 
     def test_it_moves_pins_as_the_post_tag_step_does(self, tmp_path):
@@ -262,7 +264,7 @@ class TestTheTagStep:
             GH_TOKEN="test-token",
         )
 
-    def test_main_and_the_tag_get_the_pins_together(self, rel):
+    def test_main_and_the_tag_get_the_same_pins(self, rel):
         tmp_path, _ = rel
         _old_series_repo(tmp_path)
         origin = self._origin(tmp_path)
@@ -273,7 +275,7 @@ class TestTheTagStep:
         assert _git(origin, "rev-parse", "refs/heads/main") == out["main"]
         assert _series(_git(origin, "show", "v7.3.0:docker-compose.yml")) == {"7.3"}
 
-    def test_when_main_moved_the_tag_goes_on_the_build_commit(self, rel):
+    def test_when_main_refuses_the_push_the_tag_stays_pinned(self, rel):
         tmp_path, _ = rel
         _old_series_repo(tmp_path)
         origin = self._origin(tmp_path, moved=True)
@@ -281,11 +283,11 @@ class TestTheTagStep:
         out = _pin(tmp_path, "v7.3.0")
         proc = self._tag_step(rel, out)
         assert proc.returncode == 0, proc.stdout + proc.stderr
-        assert "main moved while v7.3.0 was built" in proc.stdout
-        assert _git(origin, "rev-parse", "refs/tags/v7.3.0^{commit}") == out["build"]
+        assert "::warning::" in proc.stdout
+        assert _git(origin, "rev-parse", "refs/tags/v7.3.0^{commit}") == out["tag"] != out["build"]
         assert _git(origin, "rev-parse", "refs/heads/main") == moved_main
 
-    def test_without_the_deploy_key_the_tag_goes_on_the_build_commit(self, rel):
+    def test_without_the_deploy_key_the_tag_stays_pinned(self, rel):
         tmp_path, _ = rel
         _old_series_repo(tmp_path)
         origin = self._origin(tmp_path)
@@ -293,7 +295,7 @@ class TestTheTagStep:
         out = _pin(tmp_path, "v7.3.0")
         proc = self._tag_step(rel, out, deploy_key="")
         assert proc.returncode == 0, proc.stdout + proc.stderr
-        assert _git(origin, "rev-parse", "refs/tags/v7.3.0^{commit}") == out["build"]
+        assert _git(origin, "rev-parse", "refs/tags/v7.3.0^{commit}") == out["tag"] != out["build"]
         assert _git(origin, "rev-parse", "refs/heads/main") == before
 
     @staticmethod
@@ -318,17 +320,30 @@ class TestTheTagStep:
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert any(_publishes(call) for call in _calls(remote))
 
-    def test_the_release_ships_when_the_tag_falls_back_to_the_build_commit(self, rel):
+    def test_the_release_ships_the_pinned_tag_after_a_refused_main_push(self, rel):
         tmp_path, remote = rel
         _old_series_repo(tmp_path)
         self._origin(tmp_path, moved=True)
         out = _pin(tmp_path, "v99.1.0")
         proc = self._tag_step(rel, out, tag="v99.1.0")
         assert proc.returncode == 0, proc.stdout + proc.stderr
-        assert self._tagged(tmp_path) == out["build"]
+        assert self._tagged(tmp_path) == out["tag"] != out["build"]
         proc = _ship(rel, build=out["build"], tag_commit=self._tagged(tmp_path))
         assert proc.returncode == 0, proc.stdout + proc.stderr
         assert any(_publishes(call) for call in _calls(remote))
+
+    def test_a_rerun_rejects_an_unpinned_tag_without_moving_it(self, rel):
+        tmp_path, _ = rel
+        build = _old_series_repo(tmp_path)
+        origin = self._origin(tmp_path)
+        _git(tmp_path, "tag", "v7.3.0")
+        _git(tmp_path, "push", "origin", "refs/tags/v7.3.0")
+        out = _pin(tmp_path, "v7.3.0")
+        proc = self._tag_step(rel, out)
+        assert proc.returncode != 0
+        assert f"expected {out['tag']}" in proc.stdout
+        assert _git(origin, "rev-parse", "refs/tags/v7.3.0^{commit}") == build
+        assert _git(origin, "rev-parse", "refs/heads/main") == build
 
     def test_a_rerun_accepts_its_own_tag(self, rel):
         tmp_path, _ = rel

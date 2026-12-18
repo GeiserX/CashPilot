@@ -1,18 +1,23 @@
 services:
-  cashpilot:
+  # Service and container names, data folders and form fields match the live
+  # runtipi-appstore package (D12), so updates replace containers in place.
+  cashpilot-ui:
     image: drumsergio/cashpilot:3.7.0
+    container_name: cashpilot-ui
     networks:
       - cashpilot_owned
-    ports:
-      - ${APP_PORT}:8080
     volumes:
       - ${APP_DATA_DIR}/data/ui:/data
       - ${APP_DATA_DIR}/data/fleet:/fleet
     environment:
       - TZ=${TZ}
+      - CASHPILOT_SECRET_KEY=${CASHPILOT_SECRET_KEY}
+      - CASHPILOT_API_KEY=${CASHPILOT_API_KEY}
+      - CASHPILOT_ADMIN_API_KEY=${CASHPILOT_ADMIN_API_KEY:-}
       - CASHPILOT_READONLY_API_KEY=${CASHPILOT_READONLY_API_KEY:-}
       - CASHPILOT_METRICS_ENABLED=${CASHPILOT_METRICS_ENABLED:-false}
       - CASHPILOT_METRICS_TOKEN=${CASHPILOT_METRICS_TOKEN:-}
+      - CASHPILOT_DRIFT_WARNINGS=${CASHPILOT_DRIFT_WARNINGS:-true}
     init: true
     security_opt:
       - no-new-privileges:true
@@ -21,154 +26,60 @@ services:
     x-runtipi:
       internal_port: 8080
       is_main: true
-  # Runs at every install or update, before the proxy. Older releases made
-  # service volumes and the LAN fence's network without the proxy's owner
-  # label, which Docker cannot add later: this moves each onto a labelled one,
-  # data checked, and keeps the original as <volume>-pre-isolation.
-  # Runtipi marks the app stopped when one of its containers has exited, and
-  # its next update then leaves CashPilot down. So after a successful run this
-  # sleeps, and turns healthy, which is what the proxy waits for. A failed run
-  # is retried three times and then shows the app as stopped. While it sleeps
-  # it keeps the raw socket mounted, but it runs nothing else, it has no network
-  # and no capabilities, and it has no owner label, so the worker cannot reach it.
-  cashpilot-migrate:
-    image: drumsergio/cashpilot-worker:3.7.0
-    container_name: cashpilot-migrate
-    user: "0:0"
-    entrypoint: ["sh", "-c", "rm -f /state/.done && if [ ! -e /state/.imported ]; then cp -a /legacy-state/. /state/ && touch /state/.imported; fi && python -m app.owner_migrate && touch /state/.done && exec sleep infinity"]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      # A volume, not a folder in the app's data: Runtipi makes that data
-      # world-writable, and the migration reads its saved state from here.
-      # CASHPILOT_COMPOSE_DIR is not set on Runtipi, so the in-app update,
-      # whose Compose run would ask the proxy about this volume, is refused anyway.
-      - cashpilot_migrate_state:/state
-      # Where 3.0.0 kept that state. The first run of this package copies it
-      # into the volume once, so a plan that 3.0.0 left unfinished still
-      # brings its stopped earners back. Read-only, and never read again after
-      # that copy: the volume is the state from then on. On a fresh install
-      # the folder is empty and the copy brings nothing.
-      - ${APP_DATA_DIR}/data/migrate:/legacy-state:ro
-    network_mode: none
-    restart: on-failure:3
-    healthcheck:
-      test: ["CMD", "test", "-f", "/state/.done"]
-      interval: 5s
-      timeout: 3s
-      retries: 3
-      # A migration copies every volume twice, which can take hours on a slow
-      # disk. Probe failures before this deadline do not count, so the proxy
-      # waits for a slow run instead of failing its start. A failed run exits,
-      # and an exited container fails the proxy's gate at once, so this long
-      # window never hides a failure. A finished run turns healthy at its first
-      # passing probe, even inside this window.
-      start_period: 168h
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
 
-  # Holds the host's Docker socket so the worker does not have to. It serves
-  # a filtered copy in the cashpilot_docker_api volume and refuses every call
-  # the worker does not make: a privileged container, a bind of / or of the
-  # socket, a capability or device outside the catalog's, exec of anything but
-  # the catalog's readers, swarm, plugins, builds. The policy is the configs
-  # block below. docs/security-defaults.md has the details.
-  # Same service, same policy as the repository's docker-compose.yml;
-  # scripts/socket_proxy_policy.py writes the policy into both.
   cashpilot-socket-proxy:
-    image: codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
+    image: drumsergio/cashpilot-socket-proxy:3.7.0
     container_name: cashpilot-socket-proxy
-    # Root with no capabilities: uid 0 opens the root-owned host socket, and
-    # group 1000 (the worker's) lets it give the worker its socket.
     user: "0:0"
     group_add:
       - "1000"
     cap_drop:
       - ALL
-    # One capability it never uses, and that no container the worker creates
-    # may ask for. A container that joins this one's process namespace then
-    # holds less than the proxy does, so the kernel refuses it the proxy's
-    # files (/proc/1/root), the host socket among them.
     cap_add:
       - WAKE_ALARM
     security_opt:
       - no-new-privileges:true
-    # Unix sockets only; it needs no network at all.
     network_mode: none
     restart: unless-stopped
-    # It peaks near 45 MB, streams included; the cap only stops a leak
-    # from taking the host's memory with it.
     mem_limit: 256m
-    # One log line per Docker call (refusals included), so the log is capped.
     logging:
       driver: json-file
       options:
         max-size: "5m"
         max-file: "2"
-    # `sockguard verify` asks the host's Docker through the socket this proxy
-    # holds, so a stale or missing host socket (a Docker update replaced it,
-    # docs/faq.md) turns it unhealthy. Exec form: the image has no shell.
-    healthcheck:
-      test: ["CMD", "/sockguard", "verify"]
-      interval: 60s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - cashpilot_docker_api:/run/cashpilot-docker
     environment:
-      # Host paths containers may bind (each folder a service keeps its data
-      # in, Storj's identity and data folders for example), comma-separated.
-      # Set CASHPILOT_PROXY_BIND_MOUNTS in the app's environment to allow them.
-      # The proxy binds a listed path only as itself, never a folder under it.
-      # Write each as an exact absolute path, with no trailing slash, `//`, `.`
-      # or `..`: the proxy refuses to start on any other spelling.
-      # The placeholders sit under /dev/null, where no directory can ever exist
-      # (Docker cannot create one there), so an unset variable allows nothing.
-      - SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=${CASHPILOT_COMPOSE_DIR:-/dev/null/cashpilot-compose-dir-unset},${CASHPILOT_PROXY_BIND_MOUNTS:-/dev/null/cashpilot-bind-mounts-unset}
-      # The policy's fingerprint. Compose does not recreate a container when
-      # only its config's content changes, so this line is what makes
-      # `docker compose up -d` restart the proxy on a new policy.
-      - CASHPILOT_PROXY_POLICY=bf36af85a1e0f393
-    configs:
-      - source: cashpilot_socket_policy
-        target: /etc/sockguard/sockguard.yaml
-    depends_on:
-      cashpilot-migrate:
-        condition: service_healthy
+      - CASHPILOT_COMPOSE_DIR=${CASHPILOT_COMPOSE_DIR:-}
+      - CASHPILOT_PROXY_BIND_MOUNTS=${CASHPILOT_PROXY_BIND_MOUNTS:-}
 
   cashpilot-worker:
     image: drumsergio/cashpilot-worker:3.7.0
-    # The proxy's owner label, so the worker may read its own container.
+    container_name: cashpilot-worker
     labels:
       cashpilot.deployed-by: worker
     networks:
       - cashpilot_owned
     volumes:
-      # No Docker socket here: the worker starts and stops the earning
-      # containers through the proxy's filtered socket in this volume.
       - cashpilot_docker_api:/run/cashpilot-docker
-      # Kept apart from the UI's /data on purpose: the worker drives Docker and
-      # must not be able to read the credential store.
       - ${APP_DATA_DIR}/data/worker:/data
-      # Shared with the UI: holds only the enrolment key both sides need.
       - ${APP_DATA_DIR}/data/fleet:/fleet
     environment:
       - TZ=${TZ}
-      - CASHPILOT_UI_URL=http://cashpilot:8080
+      - CASHPILOT_UI_URL=http://cashpilot-ui:8080
+      - CASHPILOT_API_KEY=${CASHPILOT_API_KEY}
       - CASHPILOT_WORKER_NAME=local
+      - CASHPILOT_ISOLATION=${CASHPILOT_ISOLATION:-auto}
+      - CASHPILOT_CONTAINER_NETWORK=${CASHPILOT_CONTAINER_NETWORK:-}
       - DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock
-      # The proxy policy's fingerprint (scripts/socket_proxy_policy.py), so the
-      # worker can say when its image needs a newer policy than this file has.
-      - CASHPILOT_PROXY_POLICY=bf36af85a1e0f393
-      # The values the proxy gets, so the worker can say what to set before the
-      # proxy refuses a host-folder bind.
       - CASHPILOT_COMPOSE_DIR=${CASHPILOT_COMPOSE_DIR:-}
       - CASHPILOT_PROXY_BIND_MOUNTS=${CASHPILOT_PROXY_BIND_MOUNTS:-}
+      - CASHPILOT_UPGRADE_MODE=${CASHPILOT_UPGRADE_MODE:-}
+      - CASHPILOT_DRIFT_WARNINGS=${CASHPILOT_DRIFT_WARNINGS:-true}
+      - CASHPILOT_EARNER_SECRETS=${CASHPILOT_EARNER_SECRETS:-env}
     depends_on:
-      - cashpilot
+      - cashpilot-ui
       - cashpilot-socket-proxy
     init: true
     security_opt:
@@ -177,160 +88,15 @@ services:
       - /tmp:size=64M
 
 networks:
-  # Carries the proxy's owner label, so the worker may use the network it is on,
-  # instead of the project's default network, which the UI shares unlabelled.
   cashpilot_owned:
     labels:
       cashpilot.deployed-by: worker
 
 volumes:
-  # Fixed name, as in the repository's compose files: the worker and the proxy
-  # meet on the filtered socket in it.
   cashpilot_docker_api:
     name: cashpilot-docker-api-owned
     labels:
       cashpilot.deployed-by: worker
-  # The migration's saved state (see cashpilot-migrate).
-  cashpilot_migrate_state:
-
-# The Docker socket proxy's policy. scripts/socket_proxy_policy.py writes it
-# from the catalog; `$$` is how compose spells a literal `$`.
-configs:
-  cashpilot_socket_policy:
-    content: |
-      # BEGIN socket proxy policy: written by scripts/socket_proxy_policy.py, do not edit by hand
-      listen:
-        socket: /run/cashpilot-docker/docker.sock
-        # The worker runs as uid/gid 1000 (Dockerfile.worker). The proxy runs as
-        # root with no capabilities and joins group 1000, so it can hand the socket
-        # to that group without asking for the host's docker group id.
-        socket_mode: "0660"
-        socket_gid: 1000
-      upstream:
-        socket: /var/run/docker.sock
-        # Image pulls and container waits take minutes; the default cuts them at 60 s.
-        request_timeout: "off"
-      log:
-        level: info
-        format: json
-        # One line per call, refusals included: docker logs cashpilot-socket-proxy
-        # shows what was refused and why. The compose file caps the log's size.
-        access_log: true
-      health:
-        enabled: false
-      # The worker reads its own containers' logs and files (backups, the update check).
-      insecure_allow_read_exfiltration: true
-      response:
-        # A refusal carries the rule's reason, which the worker shows to you.
-        deny_verbosity: verbose
-        # The worker reads Env, Mounts and IPAM back (recreates, the isolation check).
-        redact_container_env: false
-        redact_mount_paths: false
-        redact_network_topology: false
-      request_body:
-        container_create:
-          allow_privileged: false
-          # The LAN fence helper and the isolation check's control probe run on the
-          # host network; no earner does (the worker refuses it for every catalog
-          # service, and the catalog refuses it to any service with NET_ADMIN).
-          allow_host_network: true
-          allow_host_pid: false
-          allow_host_ipc: false
-          allow_host_userns: false
-          allow_host_cgroupns: false
-          allowed_capabilities: [NET_ADMIN, NET_RAW, SETUID, SETGID]
-          allowed_devices: [/dev/net/tun, /dev/dri/renderD128, /dev/dri/renderD129, /dev/dri/renderD130, /dev/dri/renderD131, /dev/dri/renderD132, /dev/dri/renderD133, /dev/dri/renderD134, /dev/dri/renderD135, /dev/kfd, /dev/ttyUSB0, /dev/ttyUSB1, /dev/ttyUSB2, /dev/ttyUSB3, /dev/ttyUSB4, /dev/ttyUSB5, /dev/ttyUSB6, /dev/ttyUSB7, /dev/ttyUSB8, /dev/ttyUSB9, /dev/ttyACM0, /dev/ttyACM1, /dev/ttyACM2, /dev/ttyACM3, /dev/ttyACM4, /dev/ttyACM5, /dev/ttyACM6, /dev/ttyACM7, /dev/ttyACM8, /dev/ttyACM9]
-          allowed_device_requests: [{driver: nvidia, allowed_capabilities: [[gpu]]}]
-          allowed_runtimes: [runc, runsc, runsc-hostnet, runsc-hostnet-raw]
-          allow_sysctls: true               # the tunnel sidecar turns IPv6 off in its own namespace
-          require_no_new_privileges: true
-          deny_unconfined_seccomp: true
-          deny_unconfined_apparmor: true
-          deny_unconfined_system_paths: true
-          # Host folders containers may bind come from CASHPILOT_COMPOSE_DIR and
-          # CASHPILOT_PROXY_BIND_MOUNTS, through the proxy service's environment.
-          allowed_bind_mounts: []
-        container_remove:
-          allow_force: true
-          allow_remove_volumes: true
-        container_archive:
-          # The only folder the worker writes into a container: the tunnel
-          # sidecar's proxy settings.
-          allowed_paths: [/run/cashpilot-secret]
-          allow_setid: false
-          allow_device_nodes: false
-          allow_escaping_links: false
-        exec:
-          allow_privileged: false
-          allow_root_user: true
-          # The worker's exec calls send no environment. This name is never sent,
-          # so any Env entry (PATH, LD_PRELOAD) is refused.
-          allowed_env_vars: [CASHPILOT_EXEC_SENDS_NO_ENV]
-          allowed_commands:
-            - ["cat", "/run/ready"]
-            - ["sh", "-c", "id=$$(wget -qO- -T 5 http://127.0.0.1:4050/identities | grep -o '0x[0-9a-fA-F]\\{40\\}' | head -1) && wget -qO- -T 5 \"http://127.0.0.1:4050/identities/$$id\" && { echo; wget -qO- -T 5 \"http://127.0.0.1:4050/transactor/settle/history?page_size=1000\" || true; }"]
-            - ["sh", "-c", "id=$$(wget -qO- -T 5 http://127.0.0.1:4050/identities | grep -o '0x[0-9a-fA-F]\\{40\\}' | head -1) && wget -qO- -T 5 \"http://127.0.0.1:4050/identities/$$id/beneficiary\""]
-            - ["timeout", "12", "sh", "-c", "if m=$$(wget -qO- -Y off -T 5 http://127.0.0.1:4050/node/monitoring-status); then\n  echo \"monitoring read: $$m\"\nfi\nset -o pipefail\nif s=$$(wget -qO- -Y off -T 5 \"http://127.0.0.1:4050/sessions?direction=Provided&status=Completed&page_size=100\") &&\n  sorted=$$(echo \"$$s\" | sed 's/},{/}\\n{/g' | awk '\n    match($$0, /\"created_at\":\"[^\"]+\"/) {\n      t = substr($$0, RSTART + 14, 19); gsub(/[-T:]/, \" \", t)\n      d = 0; if (match($$0, /\"duration\":[0-9]+/)) d = substr($$0, RSTART + 11, RLENGTH - 11)\n      print mktime(t) + d, $$0\n    }' | sort -rn); then\n  [ -z \"$$sorted\" ] || echo \"$$sorted\" | head -5\n  echo \"sessions read: all\"\nfi"]
-            - ["sh", "-c", "T=\"\"; command -v timeout >/dev/null 2>&1 && T=\"timeout 5\"; $$T iptables-nft -t nat -S MYST 2>/dev/null; if grep -qx nat /proc/net/ip_tables_names 2>/dev/null; then $$T iptables-legacy -t nat -S MYST 2>/dev/null; $$T iptables -t nat -S MYST 2>/dev/null; else case \"$$($$T iptables -V 2>/dev/null)\" in *nf_tables*) $$T iptables -t nat -S MYST 2>/dev/null;; esac; fi"]
-            - ["cat", "/etc/anon/anonrc"]
-        image_pull:
-          allow_all_registries: true        # catalog and custom services come from many registries
-        network:
-          # The LAN fence (app/lan_fence.py) creates its bridge with three driver
-          # options (interface name, no masquerade, no inter-container traffic) and
-          # moves an earner across with a forced disconnect. Custom drivers, swarm
-          # scope, custom IPAM and endpoint settings stay refused.
-          allow_driver_options: true
-          allow_disconnect_force: true
-        volume:
-          # Plain local volumes only: driver options could point one at a host folder.
-          allow_custom_drivers: false
-          allow_driver_opts: false
-      # The worker sees and touches only what carries the owner label below: what
-      # it created through this proxy, and what app/owner_migrate.py labelled. The
-      # UI's container and its data volume never carry it.
-      ownership:
-        owner: worker
-        label_key: cashpilot.deployed-by
-        # Images carry no owner: one pulled for an earner is shared with the host.
-        allow_unowned_images: true
-        allow_cross_owner_namespace_sharing: false
-      rules:
-        - {match: {method: GET, path: "/_ping"}, action: allow}
-        - {match: {method: HEAD, path: "/_ping"}, action: allow}
-        - {match: {method: GET, path: "/version"}, action: allow}
-        - {match: {method: GET, path: "/info"}, action: allow}
-        - {match: {method: GET, path: "/containers/json"}, action: allow}
-        - {match: {method: GET, path: "/containers/*/json"}, action: allow}
-        - {match: {method: POST, path: "/containers/create"}, action: allow}
-        - {match: {method: POST, path: "/containers/*/start"}, action: allow}
-        - {match: {method: POST, path: "/containers/*/stop"}, action: allow}
-        - {match: {method: POST, path: "/containers/*/restart"}, action: allow}
-        - {match: {method: POST, path: "/containers/*/pause"}, action: allow}
-        - {match: {method: POST, path: "/containers/*/unpause"}, action: allow}
-        - {match: {method: POST, path: "/containers/*/wait"}, action: allow}
-        - {match: {method: POST, path: "/containers/*/rename"}, action: allow}
-        - {match: {method: DELETE, path: "/containers/*"}, action: allow}
-        - {match: {method: GET, path: "/containers/*/logs"}, action: allow}
-        - {match: {method: GET, path: "/containers/*/stats"}, action: allow}
-        - {match: {method: GET, path: "/containers/*/archive"}, action: allow}
-        - {match: {method: PUT, path: "/containers/*/archive"}, action: allow}
-        - {match: {method: POST, path: "/containers/*/exec"}, action: allow}
-        - {match: {method: POST, path: "/exec/*/start"}, action: allow}
-        - {match: {method: GET, path: "/exec/*/json"}, action: allow}
-        - {match: {method: GET, path: "/images/**/json"}, action: allow}
-        - {match: {method: POST, path: "/images/create"}, action: allow}
-        - {match: {method: GET, path: "/networks"}, action: allow}
-        - {match: {method: GET, path: "/networks/*"}, action: allow}
-        - {match: {method: POST, path: "/networks/create"}, action: allow}
-        - {match: {method: POST, path: "/networks/*/connect"}, action: allow}
-        - {match: {method: POST, path: "/networks/*/disconnect"}, action: allow}
-        - {match: {method: DELETE, path: "/networks/*"}, action: allow}
-        - {match: {method: POST, path: "/volumes/create"}, action: allow}
-        - {match: {method: GET, path: "/volumes/*"}, action: allow}
-        - {match: {method: DELETE, path: "/volumes/*"}, action: allow}
-        - {match: {method: "*", path: "/**"}, action: deny, reason: "the CashPilot worker does not use this Docker API call"}
-      # END socket proxy policy
 
 x-runtipi:
   schema_version: 2

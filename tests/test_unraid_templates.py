@@ -3,9 +3,9 @@
 Only cashpilot-socket-proxy holds the host's Docker socket, read-only. The
 worker reaches Docker through the proxy's filtered socket in a host folder both
 templates mount, carries the proxy's owner label, and fences its earners off
-the LAN by default. Unraid templates cannot carry the proxy's policy inline, so
-the proxy reads it from a file that the worker image writes (the command is in
-the proxy template's Overview); the worker starts with the policy's fingerprint.
+the LAN by default. In 4.0, drumsergio/cashpilot-socket-proxy bakes the
+sockguard policy and its digest into the image, retiring the 3.x host Policy
+folder, PostArgs, and sockguard.yaml.new promotion tests.
 
 These templates are copied byte for byte to GeiserX/docker-templates, which
 Community Applications reads, so each TemplateURL points there, on main.
@@ -13,9 +13,7 @@ Community Applications reads, so each TemplateURL points there, on main.
 
 from __future__ import annotations
 
-import re
 import shlex
-import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -26,7 +24,9 @@ from app import orchestrator, socket_policy
 
 ROOT = Path(__file__).resolve().parent.parent
 UNRAID = ROOT / "unraid"
-PINNED = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]["cashpilot-socket-proxy"]["image"]
+PINNED_SERIES = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]["cashpilot-socket-proxy"][
+    "image"
+].rsplit(":", 1)[1]
 SOCKET = f"unix://{orchestrator.PROXY_SOCKET_DIR}/docker.sock"
 
 
@@ -56,8 +56,9 @@ def problems(proxy: ET.Element, worker: ET.Element) -> list[str]:
     shared = orchestrator.PROXY_SOCKET_DIR
     if shared not in wpaths or wpaths[shared][0] != ppaths.get(shared, (None,))[0]:
         found.append(f"the worker and the proxy do not share one host folder at {shared}")
-    if proxy.findtext("Repository") != PINNED:
-        found.append(f"the proxy image is not {PINNED}, the one docker-compose.yml pins")
+    proxy_repo = proxy.findtext("Repository") or ""
+    if not proxy_repo.startswith(f"drumsergio/cashpilot-socket-proxy:{PINNED_SERIES}."):
+        found.append(f"the proxy image {proxy_repo!r} does not match series {PINNED_SERIES}")
     if proxy.findtext("Network") != "none":
         found.append("the proxy has a network")
     extra = shlex.split(proxy.findtext("ExtraParams") or "")
@@ -69,8 +70,8 @@ def problems(proxy: ET.Element, worker: ET.Element) -> list[str]:
         found.append(f"the worker lacks the owner label {label}")
     if wvars.get("CASHPILOT_ISOLATION") != "auto":
         found.append("LAN isolation is not the worker's default")
-    if wvars.get("CASHPILOT_PROXY_POLICY") != socket_policy.digest():
-        found.append("the worker's policy fingerprint is not this release's (run scripts/socket_proxy_policy.py)")
+    if "CASHPILOT_PROXY_POLICY" in wvars:
+        found.append("worker template still carries retired CASHPILOT_PROXY_POLICY variable")
     return found
 
 
@@ -92,81 +93,18 @@ def test_the_check_can_fail():
     assert len(found) >= 3, found
 
 
-def test_the_proxy_reads_its_policy_from_its_policy_folder():
+def test_the_proxy_uses_baked_policy_without_postargs_or_config_mount():
+    """4.0 bakes the sockguard policy into drumsergio/cashpilot-socket-proxy."""
     proxy = _load("cashpilot-socket-proxy.xml")
-    args = shlex.split(proxy.findtext("PostArgs") or "")
-    assert args[0] == "serve" and "--config" in args, args
-    config = args[args.index("--config") + 1]
-    folder = str(Path(config).parent)
-    assert _paths(proxy).get(folder, (None, None))[1] == "ro", f"{folder} is not a read-only Path of the proxy"
-    assert "policy()" in proxy.findtext("Overview"), "the Overview no longer says how to write the policy"
+    assert proxy.find("PostArgs") is None
+    assert "/config" not in _paths(proxy)
+    assert "sockguard.yaml.new" not in (proxy.findtext("Overview") or "")
 
 
 @pytest.mark.parametrize("path", sorted(UNRAID.glob("*.xml")), ids=lambda p: p.name)
 def test_the_template_url_is_the_docker_templates_copy_on_main(path):
     url = ET.parse(path).getroot().findtext("TemplateURL")
     assert url == f"https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/{path.name}", url
-
-
-def test_the_policy_command_pulls_and_writes_beside_the_live_policy():
-    """The Overview uses the same worker image as the template."""
-    overview = _load("cashpilot-socket-proxy.xml").findtext("Overview")
-    folder = orchestrator.UNRAID_POLICY_DIR
-    live = f"{folder}/sockguard.yaml"
-    tag = _load("cashpilot-worker.xml").findtext("Repository").rsplit(":", 1)[1]
-    command = orchestrator.unraid_policy_command(tag)
-    assert command in overview
-    assert "--pull always" in command
-    assert f"[ -f '{live}.new' ] && [ -s '{live}.new' ] && mv -f '{live}.new' '{live}'" in overview
-    assert f"diff '{live}' '{live}.new'" in overview
-
-
-def test_both_documented_policy_installs_require_a_nonempty_file():
-    docs = (ROOT / "docs" / "app-stores.md").read_text(encoding="utf-8")
-    install = "[ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'"
-    assert docs.count(install) == 2
-
-
-def test_failed_policy_generation_removes_a_previous_candidate(monkeypatch, tmp_path):
-    monkeypatch.setattr(orchestrator, "UNRAID_POLICY_DIR", str(tmp_path))
-    live = tmp_path / "sockguard.yaml"
-    candidate = tmp_path / "sockguard.yaml.new"
-    old_policy = socket_policy.policy()
-    live.write_text(old_policy, encoding="utf-8")
-    candidate.write_text(old_policy + "\n# Candidate from an earlier run\n", encoding="utf-8")
-
-    command = orchestrator.unraid_policy_command("missing")
-    # Fail the pull without requiring a Docker daemon in CI.
-    result = subprocess.run(["sh", "-c", f"docker() {{ return 125; }}\n{command}"], check=False)
-
-    assert result.returncode == 125
-    assert live.read_text(encoding="utf-8") == old_policy
-    assert list(tmp_path.iterdir()) == [live]
-
-
-def test_the_overview_commands_support_a_policy_folder_with_spaces(tmp_path):
-    folder = tmp_path / "Proxy policy"
-    overview = _load("cashpilot-socket-proxy.xml").findtext("Overview")
-    commands = [
-        cmd.replace(orchestrator.UNRAID_POLICY_DIR, str(folder))
-        for cmd in re.findall(r"\[code\](.*?)\[/code\]", overview)
-    ]
-    generate = commands[0]
-    review = next(cmd for cmd in commands if cmd.startswith("diff "))
-    promote = next(cmd for cmd in commands if cmd.startswith("[ "))
-    candidate = folder / "sockguard.yaml.new"
-    live = folder / "sockguard.yaml"
-
-    subprocess.run(["sh", "-c", f"docker() {{ printf 'policy: new\\n'; }}\n{generate}"], check=True)
-    assert candidate.read_text(encoding="utf-8") == "policy: new\n"
-    live.write_text("policy: live\n", encoding="utf-8")
-    result = subprocess.run(["sh", "-c", review], capture_output=True, text=True, check=False)
-    assert result.returncode == 1
-    assert "policy: live" in result.stdout and "policy: new" in result.stdout
-    assert live.read_text(encoding="utf-8") == "policy: live\n"
-    subprocess.run(["sh", "-c", promote], check=True)
-    assert live.read_text(encoding="utf-8") == "policy: new\n"
-    assert not candidate.exists()
 
 
 def test_the_migration_command_pulls_the_image():
@@ -191,28 +129,9 @@ def test_the_guide_reads_migration_warnings_that_still_exit_0():
     docs = (ROOT / "docs" / "app-stores.md").read_text(encoding="utf-8")
     step = docs[docs.index("Label what the old worker made") : docs.index("Install `cashpilot-socket-proxy` as above")]
     code = (ROOT / "app" / "owner_migrate.py").read_text(encoding="utf-8")
-    # The two last lines the guide quotes are the ones the migration logs.
     assert '"Migration complete: everything the worker uses carries' in code
     assert '"Migration done, with %d thing(s) left as they were (above)."' in code
     flat = " ".join(step.split())
     assert "*Migration complete*" in flat
     assert "*Migration done, with N thing(s) left as they were*" in flat
     assert "until the last line says *Migration complete*" in flat
-
-
-def test_every_policy_instruction_names_the_one_fixed_policy_folder():
-    """The Policy field is editable, but every command uses one folder.
-
-    So the template, the guide and the worker's update steps all say to keep
-    the default. A changed folder would leave the proxy with no policy and an
-    update that looks applied while the proxy keeps the old one.
-    """
-    proxy = _load("cashpilot-socket-proxy.xml")
-    field = next(c for c in proxy.findall("Config") if c.get("Name") == "Policy")
-    assert field.get("Default") == orchestrator.UNRAID_POLICY_DIR
-    assert "Keep this default" in field.get("Description")
-    assert "Keep the Policy folder at that default" in proxy.findtext("Requires")
-    guide = " ".join((ROOT / "docs" / "app-stores.md").read_text().split())
-    assert f"Keep the proxy's **Policy** folder at its default, `{orchestrator.UNRAID_POLICY_DIR}`." in guide
-    fix = {"kind": "unraid", "release": "3.2.1", "command": "c", "recreate": "r", "promote": "p", "url": "u"}
-    assert f"default Policy folder, {orchestrator.UNRAID_POLICY_DIR}" in orchestrator.proxy_policy_fix_text(fix)

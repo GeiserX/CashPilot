@@ -156,7 +156,7 @@ class TestTheShippedComposeDoesNotBreakGpuLessHosts:
 
     ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-    @pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose.fleet.yml"])
+    @pytest.mark.parametrize("name", ["docker-compose.yml"])
     def test_the_device_is_not_hard_required(self, name):
         import yaml
 
@@ -167,7 +167,7 @@ class TestTheShippedComposeDoesNotBreakGpuLessHosts:
             "so this breaks every host without a GPU"
         )
 
-    @pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose.fleet.yml"])
+    @pytest.mark.parametrize("name", ["docker-compose.yml"])
     def test_the_worker_gpu_detection_is_documented_in_place(self, name):
         text = (self.ROOT / name).read_text(encoding="utf-8")
         assert "reads host GPU information from sysfs" in text
@@ -193,7 +193,7 @@ class TestTheNvidiaPathDoesNotStopAtTheToolkit:
     import pathlib
 
     ROOT = pathlib.Path(__file__).resolve().parents[1]
-    COMPOSE = ["docker-compose.yml", "docker-compose.fleet.yml"]
+    COMPOSE = ["docker-compose.yml"]
 
     def _docs(self):
         import re

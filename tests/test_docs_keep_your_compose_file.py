@@ -43,7 +43,7 @@ def _docs_for_running_installs() -> list[Path]:
 
 def test_no_download_writes_over_a_compose_file_without_a_copy_first():
     """A download that writes a live compose file is fine only after the same section copies that file away."""
-    assert {"docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml"} <= LIVE_NAMES
+    assert {"docker-compose.yml", "docker-compose.worker.yml"} <= LIVE_NAMES
     offenders = []
     for path in _docs_for_running_installs():
         for section in _sections(path.read_text(encoding="utf-8")):
@@ -95,5 +95,4 @@ def test_the_metrics_guide_recreates_the_ui_only_after_every_setting():
 def test_the_metrics_guide_names_the_compose_file_it_recreates():
     section = _enable_section()
     assert "docker compose -f docker-compose.yml up -d" in section
-    assert "docker compose -f docker-compose.fleet.yml up -d" in section
-    assert "docker compose up -d" not in section, "a bare up -d uses the default file, not the fleet one"
+    assert "docker-compose.fleet.yml" not in section

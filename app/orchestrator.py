@@ -340,53 +340,34 @@ def docker_access() -> str:
 
 
 _policy_digest: str | None = None
+PROXY_POLICY_DIGEST_PATH = "/run/cashpilot-docker/policy.digest"
 
 
 def proxy_policy_current() -> bool | None:
-    """Whether the proxy's policy is the one this worker image was built for.
+    """Whether the proxy's baked policy digest matches this worker image.
 
-    The policy sits in the operator's compose file, which an image update never
-    rewrites, while the catalog in the image can need new exec readers,
-    capabilities or Docker calls. The compose file gives the worker the policy's
-    fingerprint (CASHPILOT_PROXY_POLICY); a different one means the proxy runs
-    an older (or newer) policy than the image expects. None when not proxied.
+    Reads `/run/cashpilot-docker/policy.digest` written by
+    `cashpilot-socket-proxy` after validating its baked policy. Returns None
+    when not proxied, True when the digest matches `socket_policy.digest()`,
+    and False when missing, unreadable, `"custom policy"`, or mismatched.
     """
     global _policy_digest
     if not proxied():
         return None
     if _policy_digest is None:
         _policy_digest = socket_policy.digest()
-    return os.getenv("CASHPILOT_PROXY_POLICY", "").strip() == _policy_digest
+    digest_path = os.getenv("CP_PROXY_DIGEST_PATH") or PROXY_POLICY_DIGEST_PATH
+    try:
+        with open(digest_path, encoding="utf-8") as fh:
+            actual = fh.read().strip()
+    except OSError:
+        return False
+    return bool(actual) and actual == _policy_digest
 
 
 #: Compose does not recreate a container when only its config's content
 #: changes, so the proxy is named: a plain `up -d` can leave it on the old policy.
 PROXY_RECREATE = f"docker compose up -d --force-recreate {PROXY_SERVICE} cashpilot-worker"
-
-
-#: Where the Unraid template keeps the proxy's policy file. The template's
-#: Policy field must stay at this default (unraid/cashpilot-socket-proxy.xml
-#: says so): every command here, in the overview and in the guide names it.
-UNRAID_POLICY_DIR = "/mnt/user/appdata/cashpilot-socket-proxy"
-
-
-def unraid_policy_command(tag: str) -> str:
-    """The Unraid template's policy command: the worker image ``tag`` writes sockguard.yaml.new.
-
-    It discards any previous candidate and publishes a new one only after the
-    container writes a nonempty policy. The operator reviews it before promotion.
-    --pull always, or a stale local copy of the tag writes an old policy.
-    """
-    live = f"{UNRAID_POLICY_DIR}/sockguard.yaml"
-    candidate = f"'{live}.new'"
-    return (
-        f"(rm -f {candidate} && tmp=$(mktemp '{live}.tmp.XXXXXX') && "
-        "trap 'rm -f \"$tmp\"' EXIT && "
-        f"docker run --rm --pull always --network none --entrypoint python drumsergio/cashpilot-worker:{tag} "
-        '-c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); '
-        "print('Proxy policy fingerprint:', digest(), file=sys.stderr)\" "
-        f'> "$tmp" && [ -s "$tmp" ] && mv -f "$tmp" {candidate})'
-    )
 
 
 _compose_managed: bool | None = None
@@ -427,27 +408,17 @@ def proxy_policy_fix() -> dict[str, str] | None:
     tag = current if release else "latest"
     ref = f"v{current}" if release else "main"
     if not _worker_compose_managed():
-        live = f"{UNRAID_POLICY_DIR}/sockguard.yaml"
         return {
             "kind": "unraid",
             "release": version.display(),
-            "command": unraid_policy_command(tag),
-            # Older dashboards copy command and recreate together. Keep the move out of that block.
-            "recreate": f"diff '{live}' '{live}.new'",
-            "promote": (
-                f"[ -f '{live}.new' ] && [ -s '{live}.new' ] && mv -f '{live}.new' '{live}'"
-                f" && docker restart {PROXY_SERVICE}"
-            ),
+            "command": f"drumsergio/cashpilot-socket-proxy:{tag}",
             "url": f"https://github.com/GeiserX/CashPilot/blob/{ref}/docs/app-stores.md#unraid-community-applications",
         }
     return {
         "kind": "compose",
         "release": version.display(),
-        "command": (
-            f"docker run --rm -i --network none drumsergio/cashpilot-worker:{tag} "
-            "python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml"
-        ),
-        "url": f"https://github.com/GeiserX/CashPilot/blob/{ref}/docker-compose.worker.yml",
+        "command": f"docker compose pull {PROXY_SERVICE} cashpilot-worker",
+        "url": f"https://github.com/GeiserX/CashPilot/blob/{ref}/docker-compose.yml",
         "recreate": PROXY_RECREATE,
     }
 
@@ -457,19 +428,15 @@ def proxy_policy_fix_text(fix: dict[str, str]) -> str:
     if fix.get("kind") == "unraid":
         return (
             f"its policy is not the one this worker image ({fix['release']}) expects, so some calls may be "
-            f"refused. These steps use the proxy's default Policy folder, {UNRAID_POLICY_DIR}. "
-            f"From the Unraid terminal, run `{fix['command']}`. If generation fails, stop. "
-            f"Review the output of `{fix['recreate']}` before running `{fix['promote']}` separately. "
-            "After promotion succeeds, put the fingerprint from the first command in the worker's Proxy policy "
-            f"fingerprint field and apply to restart the worker. Steps: {fix['url']}"
+            f"refused. Set the socket-proxy Repository to `{fix['command']}`, clear any 3.x Post Arguments, "
+            f"and apply. Steps: {fix['url']}"
         )
     return (
         f"its policy is not the one this worker image ({fix['release']}) expects, so some calls may be "
-        "refused. An image update never changes the policy: it lives in your compose file. Update it with "
-        f"`{fix['command']}`, check the diff, use the new file in place of yours, then run "
-        f"`{PROXY_RECREATE}` (with your -f if you use one). "
-        "Or copy the lines from '# BEGIN socket proxy policy' to '# END socket proxy policy', and the "
-        f"CASHPILOT_PROXY_POLICY line, from {fix['url']} (the same in every compose file of the release)."
+        f"refused. Replace the whole cashpilot-socket-proxy service in your compose file with the one in "
+        f"{fix['url']}: a 3.x definition (codeswhat/sockguard image, configs: policy, SOCKGUARD_* bind-mount "
+        f"line) cannot start on the new image; UPGRADING.md has the steps. Then run `{fix['command']}` and "
+        f"`{PROXY_RECREATE}` (with your -f if you use one)."
     )
 
 

@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Docker** with the **Compose v2 plugin, version 2.23.1 or newer**. Check
+- **Docker** with the **Compose v2 plugin, version 2.24.0 or newer**. Check
   with `docker compose version`. Older versions cannot read the inline config
   in the compose file. Docker Desktop includes the plugin. On a bare Docker
   Engine on Linux, install it from Docker's package repository
@@ -38,14 +38,11 @@
 
 Run the [verified Docker install command](https://github.com/GeiserX/CashPilot#quick-start) in Bash. It creates a `cashpilot` folder and starts the app. Run later Compose commands from that folder.
 
-This starts three long-running containers. Before them, a one-shot
-`cashpilot-migrate` runs and exits with code 0 on every `up`, so
-`docker compose ps -a` shows it as `Exited (0)`. That is normal.
+This starts three long-running containers.
 
 | Container | Port | Purpose |
 |-----------|------|---------|
-| **cashpilot-migrate** | none | Runs once and exits. It moves data an older release made onto volumes the socket proxy accepts, and finds nothing to do on a new install |
-| **cashpilot-ui** | 8080, 8443 | Web dashboard, earnings collection, service catalog. 8443 is the [fleet port](fleet.md#the-fleet-port): TLS only, for boxes to report to, never the dashboard |
+| **cashpilot-ui** | 8080 (8443 opt-in) | Web dashboard, earnings collection, service catalog. Port 8443 is the opt-in [fleet port](fleet.md#the-fleet-port) (uncomment in `docker-compose.yml` for remote boxes): TLS only, never the dashboard |
 | **cashpilot-worker** | 8081 | Docker agent that deploys and monitors service containers |
 | **cashpilot-socket-proxy** | none | Holds the Docker socket and gives the worker a filtered copy ([Security defaults](security-defaults.md)) |
 
@@ -153,7 +150,7 @@ The UI's web port inside the container is fixed at `8080` (set via the container
 | `CASHPILOT_API_KEY` | -- | Must match the UI's enrolment key. Needed only to enrol; the worker then uses its own key |
 | `CASHPILOT_WORKER_NAME` | *(hostname)* | Display name for this worker in the fleet dashboard |
 | `CASHPILOT_WORKER_URL` | *(auto-detected)* | URL the UI uses to reach this worker, e.g. `http://192.168.1.50:8081`. Set explicitly for cross-host fleets: auto-detection can report an unreachable container-internal IP |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Fleet and remote-worker compose only** (`docker-compose.fleet.yml`): host interface the worker's Docker-socket API port is published on, loopback by default. The default `docker-compose.yml` does not publish port 8081 at all. The worker API can deploy/stop any container (= root on the host), so for a remote worker bind a private/VPN interface (e.g. a Tailscale IP), **never** a public IP |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Remote-worker compose (`docker-compose.worker.yml`)**: host interface the worker's Docker-socket API port is published on, loopback by default. The default `docker-compose.yml` does not publish port 8081 at all. The worker API can deploy/stop any container (= root on the host), so for a remote worker bind a private/VPN interface (e.g. a Tailscale IP), **never** a public IP |
 | `CASHPILOT_PORT` | `8081` | Port the worker **advertises** to the UI. It does *not* change the listen port, which is fixed by the image's `CMD`; see the [configuration reference](configuration.md) |
 
 ### Docker Compose Example

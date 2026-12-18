@@ -141,7 +141,6 @@ class TestTheReleaseMovesThePin:
     def test_the_step_names_the_compose_files_it_edits(self):
         """Derived, not restated, so a rename cannot slip past the next test."""
         assert self._edited_files() == [
-            "docker-compose.fleet.yml",
             "docker-compose.worker.yml",
             "docker-compose.yml",
         ], self._edited_files()
@@ -151,7 +150,7 @@ class TestTheReleaseMovesThePin:
         assert adds, "the step no longer stages anything"
         return sorted({word for line in adds for word in line.split()[2:] if word.endswith(".yml")})
 
-    @pytest.mark.parametrize("compose", ["docker-compose.yml", "docker-compose.fleet.yml"])
+    @pytest.mark.parametrize("compose", ["docker-compose.yml", "docker-compose.worker.yml"])
     def test_the_commit_cannot_start_another_release(self, compose):
         """release.yml triggers on pushes to main, so a pin bump must not be one.
 
@@ -270,7 +269,7 @@ class TestTheReleaseMovesThePin:
         """
         run = bump_step()["run"]
         read = run[run.index("CURRENT=") : run.index("if [ -z")]
-        assert "docker-compose.yml" in read and "docker-compose.fleet.yml" in read, read
+        assert "docker-compose.yml" in read and "docker-compose.worker.yml" in read, read
 
     def test_finding_no_pin_warns_instead_of_failing_the_release(self):
         """`set -o pipefail` turns a grep that matches nothing into a failed
@@ -288,7 +287,7 @@ class TestTheReleaseMovesThePin:
     def test_both_compose_files_are_covered(self):
         run = bump_step()["run"]
         assert "docker-compose.yml" in run
-        assert "docker-compose.fleet.yml" in run
+        assert "docker-compose.worker.yml" in run
 
 
 class TestTheSeriesArithmetic:

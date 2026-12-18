@@ -21,6 +21,50 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
+## 4.0 (draft): Upgrade notes
+
+### Unraid saved `cashpilot-socket-proxy` template
+
+**Affects you if** you installed `cashpilot-socket-proxy` on Unraid on 3.x and are upgrading it to 4.0.
+
+**What changes.** In 4.0, `drumsergio/cashpilot-socket-proxy` bakes the sockguard policy into the image and refuses extra arguments or policy-overriding `SOCKGUARD_*` environment variables so a stale 3.x config cannot silently run behind a 4.0 image. Unraid keeps your saved XML template across updates, so an upgraded container still points at `codeswhat/sockguard`, still carries the 3.x **Post Arguments** (`serve --config /config/sockguard.yaml`), and still mounts the old `/config` **Policy** folder.
+
+**What to do.**
+
+1. In Unraid's **Docker** tab, click **Edit** on `cashpilot-socket-proxy` and switch on **Advanced View**.
+2. Change **Repository** from `codeswhat/sockguard:...` to `drumsergio/cashpilot-socket-proxy:<4.x>` (matching your CashPilotClub 4.x release; Unraid's container update never switches images automatically).
+3. Clear **Post Arguments** (remove `serve --config /config/sockguard.yaml`).
+4. The `/config` **Policy** path (`/mnt/user/appdata/cashpilot-socket-proxy`) is unused in 4.0 and can be removed.
+5. Remove any `SOCKGUARD_*` environment variables other than `SOCKGUARD_UPSTREAM_SOCKET` or `SOCKGUARD_LOG_LEVEL`. If you previously set `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` for extra host paths (such as Storj), move those comma-separated paths to `CASHPILOT_PROXY_BIND_MOUNTS`.
+6. Click **Apply**.
+
+### Docker Compose: baked socket-proxy, merged `fleet.yml`, and port 8443
+
+**Affects you if** you upgrade an existing 3.x `docker-compose.yml`, `docker-compose.fleet.yml`, or `docker-compose.worker.yml`.
+
+**What changes.**
+- `cashpilot-socket-proxy` now uses `drumsergio/cashpilot-socket-proxy:<4.x>` with the policy baked in. A compose file that keeps the old `codeswhat/sockguard` image, a `configs:` block mounted over `/etc/sockguard/sockguard.yaml`, or an old `SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS` line will either keep the stale 3.x proxy or be refused by the 4.0 proxy.
+- `docker-compose.fleet.yml` is merged into `docker-compose.yml`.
+- The published fleet TLS port (`8443`) is commented out by default in `docker-compose.yml`. If you previously published port `8443` (for remote fleet workers or Android pinned TLS), that published port is lost when you switch to the 4.0 `docker-compose.yml` unless you uncomment the `8443` line in `cashpilot-ui`'s `ports:`.
+- `cashpilot-ui` now loads its environment from `.env` next to `docker-compose.yml` via `env_file` (`required: false`) instead of repeating every `CASHPILOT_*` variable in `environment:`. If you previously passed a custom file with `docker compose --env-file /path/to/custom.env`, Compose uses `--env-file` only for `${VAR}` interpolation and does **not** pass it to `env_file:`, so `cashpilot-ui` would lose `CASHPILOT_SECRET_KEY`, `CASHPILOT_API_KEY`, and other UI settings.
+
+**What to do.**
+1. Back up your existing `docker-compose.yml` and `.env` to a new timestamped folder (e.g. `backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)`).
+2. If you used `docker compose --env-file /path/to/custom.env`, copy that file to `.env` next to `docker-compose.yml` so `cashpilot-ui`'s `env_file` reads it: `cp -p /path/to/custom.env .env && chmod 600 .env`.
+3. Replace `cashpilot-socket-proxy` with the 4.0 service definition from `docker-compose.yml` (removing the old `codeswhat/sockguard` image, the inline `configs:` block, and any `SOCKGUARD_*` bind-mount line; set `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS` in `.env` instead).
+4. If you used `docker-compose.fleet.yml` or published port `8443`, uncomment the `${CASHPILOT_FLEET_PORT:-8443}` line under `cashpilot-ui.ports`.
+5. If you exported UI settings in your shell instead of writing them in `.env` (for example `export CASHPILOT_ADMIN_API_KEY=...` or `export CASHPILOT_FLEET_PORT=...` before `docker compose up`), add each one to `.env` as `NAME=value` before you recreate `cashpilot-ui`. `env_file` reads only the file, so a shell export no longer reaches the container. Check with `docker compose config cashpilot-ui` that every setting you rely on is listed under `environment`.
+6. If a dashboard on another machine reached this worker on a private or VPN address (the old `docker-compose.fleet.yml` published `${CASHPILOT_WORKER_BIND_ADDR:-127.0.0.1}:8081:8081`), uncomment the `ports:` block under `cashpilot-worker` and keep `CASHPILOT_WORKER_BIND_ADDR` set in `.env` to that private or VPN address. A co-located dashboard needs nothing: it reaches the worker over the compose network.
+7. The compose network is now named `cashpilot-owned`. In 3.x it carried your Compose project prefix (for example `cashpilot_cashpilot_owned`). If a reverse proxy container was attached to the old network to reach `cashpilot-ui:8080`, attach it to the new one after `docker compose up -d` and reload it: `docker network connect cashpilot-owned <proxy-container>`, then reload the proxy (for example `docker exec caddy caddy reload --config /etc/caddy/Caddyfile` or `docker exec nginx nginx -s reload`). Update any `external:` network name in the proxy's own compose file to `cashpilot-owned` too.
+
+### Optional: switch existing installs to file-backed earner secrets
+
+Fresh 4.0 installs set `CASHPILOT_EARNER_SECRETS=file` in `.env`. Existing installs keep the 3.x default (`env`) so nothing changes unexpectedly on upgrade.
+
+To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` (or set **Earner credentials** to `file` in your worker template) and recreate `cashpilot-worker`. Newly deployed or recreated earner containers then receive their credentials via read-only `0400` files instead of container environment variables, so `docker inspect` no longer exposes them.
+
+---
+
 ## Unraid: follow `:3`, not `:latest`
 
 **Affects you if** an Unraid app's **Repository** ends in `:latest`:

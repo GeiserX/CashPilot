@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SHIPPED_COMPOSE = ["docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml"]
+SHIPPED_COMPOSE = ["docker-compose.yml", "docker-compose.worker.yml"]
 
 _IMAGE = re.compile(r"^\s*image:\s*(\S+)", re.M)
 

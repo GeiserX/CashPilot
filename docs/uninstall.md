@@ -125,7 +125,7 @@ The in-app updater also pulls `docker:27.5.1-cli`. Other programs use that image
 **Step 7.** Remove the files and folders you no longer need. `cashpilot-folders.txt` lists the host folders the services used, such as the Storj or Sia storage. Read it, and delete only the folders you no longer want.
 
 !!! warning "Keep the old volumes and this folder together"
-    If you kept `<project>_cashpilot_worker_data` or `<project>_cashpilot_fleet` in step 5, keep `cashpilot-migrate-state` too. Without the folder, the next install copies the old worker key and settings from those volumes into its new ones. Step 7 keeps the folder while either volume is on the machine, and when Docker does not answer.
+    If you kept `<project>_cashpilot_worker_data` or `<project>_cashpilot_fleet` in step 5, keep `cashpilot-migrate-state` too. Step 7 keeps the folder while either volume is on the machine, and when Docker does not answer.
 
 ```bash
 cat cashpilot-folders.txt
@@ -140,7 +140,7 @@ ids=$(docker compose ps -aq) && [ -z "$ids" ] && rm -f "${COMPOSE_FILE:-docker-c
 Before step 1, select your compose file. For a source build, substitute `docker-compose.build.yml` below.
 
 ```bash
-export COMPOSE_FILE=docker-compose.fleet.yml
+export COMPOSE_FILE=docker-compose.worker.yml  # or docker-compose.build.yml
 ```
 
 Step 7 then deletes that file. On a source checkout, delete the whole checkout folder instead. A source build also leaves Docker's build cache. `docker builder prune` removes it, but it removes the cache of every other build on the machine too.

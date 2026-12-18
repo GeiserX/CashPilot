@@ -9,7 +9,7 @@ VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 REFERENCES = {
     "cashpilot.xml": ("<Repository>drumsergio/cashpilot:", "</Repository>"),
     "cashpilot-worker.xml": ("<Repository>drumsergio/cashpilot-worker:", "</Repository>"),
-    "cashpilot-socket-proxy.xml": ("--entrypoint python drumsergio/cashpilot-worker:", " "),
+    "cashpilot-socket-proxy.xml": ("<Repository>drumsergio/cashpilot-socket-proxy:", "</Repository>"),
 }
 
 
