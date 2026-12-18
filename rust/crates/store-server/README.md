@@ -72,11 +72,15 @@ before encrypting them. A verified `pre-4.0.0` snapshot from a schema below 23
 stays at `pre-4.0.0` when it matches the requested scope and protects the
 selected database. If a conversion retry switches scope (between
 `database-only` and `data-dir`) while a verified pre-23 `pre-4.0.0` snapshot
-already exists, the command refuses the scope switch so `pre-4.0.0` remains the
-original 3.x rollback point; retry in the original mode or restore `pre-4.0.0`
-first. (For a pre-23 database that has not yet upgraded, a scope mismatch
-archives the earlier snapshot under `backups/pre-4.0.0-<n>` — restorable with
-`restore-backup pre-4.0.0-<n>` — and takes a fresh snapshot at `pre-4.0.0`.)
+already exists and protects the selected database, the command refuses the
+scope switch so `pre-4.0.0` remains the original 3.x rollback point; retry in
+the original mode or restore `pre-4.0.0` first. If that pre-23 snapshot does
+not protect the selected database (for example a database-only snapshot of a
+different file), or the database has not yet upgraded, a scope mismatch
+archives the earlier snapshot under `backups/pre-4.0.0-<n>` and takes a fresh
+snapshot at `pre-4.0.0`. `<n>` is the lowest free number starting at 1 (check
+`ls backups/`); restore the original snapshot with
+`restore-backup pre-4.0.0-<n>`.
 Then they upgrade the schema to 23 and encrypt any credential still stored as
 plaintext.
 
