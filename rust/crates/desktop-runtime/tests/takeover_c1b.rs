@@ -384,6 +384,10 @@ impl HelperRegistrar for FakeRegistrar {
             .map(|(_, dir)| dir.to_owned()))
     }
 
+    fn registration_content(&self) -> Result<Option<String>, String> {
+        Ok(self.current_content.lock().unwrap().clone())
+    }
+
     fn registered_exe(&self) -> Result<Option<String>, String> {
         if let Some(err) = self.registered_exe_err.lock().unwrap().clone() {
             return Err(err);
@@ -9258,6 +9262,9 @@ impl HelperRegistrar for R17Registrar {
         self.loaded.store(false, Ordering::SeqCst);
         Ok(true)
     }
+    fn registration_content(&self) -> Result<Option<String>, String> {
+        self.inner.registration_content()
+    }
     fn check_loaded_job_for_replacement(&self, _exec_path: &str) -> Result<(), String> {
         if self.loaded_other.load(Ordering::SeqCst) {
             return Err("injected: launchd has another folder's job loaded".to_owned());
@@ -9617,4 +9624,41 @@ fn r18_pending_note_cleanup_is_retried_after_a_failed_record_write() {
     let rec = read_takeover_record(&app).unwrap();
     assert!(!rec.detail.contains("still pending"), "{rec:?}");
     assert!(!intent.exists(), "a met obligation stays behind");
+}
+
+/// CodeRabbit #1434 takeover.rs:3305 (r18): the Linux fence rewrites a unit whose
+/// executable and arguments are already this folder's but whose other text differs,
+/// and `daemon-reload` then fails. The unit file was replaced, so the refusal reports
+/// the registration as rewritten, not unchanged.
+#[test]
+fn r18_a_rewrite_that_keeps_exe_and_args_is_reported_as_published() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let reg = R17Registrar::new(FakeRegistrar::empty());
+    reg.inner.models_args.store(true, Ordering::SeqCst);
+    // The fake's "2x:" prefix stands for text other than the executable and arguments.
+    *reg.inner.registered_exe.lock().unwrap() = Some(R15_OWN_EXE.to_owned());
+    *reg.inner.current_content.lock().unwrap() = Some(format!(
+        "2x:{R15_OWN_EXE} --daemon --data-dir {}",
+        app.display()
+    ));
+    let before_args = reg.inner.registered_args().unwrap();
+    reg.fence_writes.store(true, Ordering::SeqCst);
+    reg.fail_activation.store(true, Ordering::SeqCst);
+    let kc = FakeKeychain::with_master_key(&key);
+    let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "registration_failed", "{out:?}");
+    assert_eq!(reg.inner.write_count(), 1, "the unit was not written");
+    assert_eq!(
+        reg.inner.registered_args().unwrap(),
+        before_args,
+        "the write changed the arguments, so it does not test this case"
+    );
+    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
+    let rec = read_takeover_record(&app).unwrap();
+    assert_eq!(rec.registration, RegistrationStatus::Rewritten);
 }

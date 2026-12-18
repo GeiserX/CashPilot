@@ -300,6 +300,14 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(false)
     }
 
+    /// The registration's text as it is on disk (the plist, the unit or the task XML),
+    /// so a write that keeps the executable and arguments but changes anything else is
+    /// still seen as published. `Ok(None)` when there is none. Test doubles that do not
+    /// model it keep the default.
+    fn registration_content(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
     /// Before the `Done` path settles a replacement a takeover still owes: `Ok(())` when
     /// no helper job is loaded, or the loaded job runs this executable and is proven to
     /// serve this folder. A missing plist does not prove that launchd has no job loaded:
@@ -3356,19 +3364,24 @@ fn step_rewrite_registration(
 pub const REPLACEMENT_PENDING_DETAIL: &str = "this folder's background helper registration is still pending: another folder's registration holds this account's job, so it was left alone";
 
 /// The registration as the registrar reads it, to tell whether a failed step had
-/// already published a replacement. `None` when it cannot be read.
-type RegistrationSnapshot = Option<(Option<String>, Option<Vec<String>>)>;
+/// already published a replacement: its executable, its arguments and its whole text,
+/// so a write that changes only other text (a unit's `Description=`) counts too.
+/// `None` when it cannot be read.
+type RegistrationSnapshot = Option<(Option<String>, Option<Vec<String>>, Option<String>)>;
 
 fn registration_snapshot(ctx: &TakeoverContext<'_>) -> RegistrationSnapshot {
     let exe = ctx.registrar.registered_exe().ok()?;
     // No registration has no arguments to read (the OS registrar would fail on the
-    // missing file). Arguments that cannot be read count as none: a write that makes
-    // them readable is a change, and two failed reads are not.
-    let args = match exe {
-        Some(_) => ctx.registrar.registered_args().unwrap_or(None),
-        None => None,
+    // missing file). Arguments or text that cannot be read count as none: a write that
+    // makes them readable is a change, and two failed reads are not.
+    let (args, content) = match exe {
+        Some(_) => (
+            ctx.registrar.registered_args().unwrap_or(None),
+            ctx.registrar.registration_content().unwrap_or(None),
+        ),
+        None => (None, None),
     };
-    Some((exe, args))
+    Some((exe, args, content))
 }
 
 /// `Rewritten` when the registration changed since `before` (a step wrote it and then
@@ -5133,6 +5146,34 @@ impl HelperRegistrar for OsHelperRegistrar {
         {
             let _ = (exec_path, before_unload);
             Ok(false)
+        }
+    }
+
+    fn registration_content(&self) -> Result<Option<String>, String> {
+        #[cfg(target_os = "windows")]
+        {
+            query_windows_task_xml()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set while reading the helper registration".to_owned())?;
+            #[cfg(target_os = "macos")]
+            let path = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            #[cfg(not(target_os = "macos"))]
+            let path = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            match fs::read_to_string(&path) {
+                Ok(raw) => Ok(Some(raw)),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+            }
         }
     }
 
