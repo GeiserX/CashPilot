@@ -9071,6 +9071,9 @@ fn r15b_rename_of_a_replaced_folder_is_undone_and_nothing_is_deleted() {
 
 /// r15b re-check I10/I11: the locked folder is replaced after native cleanup, before
 /// the shared keychain erase. The new folder gets no erase marker and no key goes.
+/// Unix only: on Windows the lock handle cleanup holds keeps the folder from being
+/// moved at all, so the replacement cannot be staged there.
+#[cfg(unix)]
 #[test]
 fn r15b_shared_keychain_erase_refuses_a_replaced_folder() {
     let tmp = TempDir::new().unwrap();
