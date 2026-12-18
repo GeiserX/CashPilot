@@ -220,7 +220,21 @@ impl ClientIdentity {
         lock_file
             .lock()
             .map_err(|e| format!("failed to lock data/.client_id.lock: {e}"))?;
-        let res = self.publish_confirmed(app_dir, &path, &bytes, confirmed, writer);
+        // Confirm only the identity that is still on disk: a folder re-initialized with
+        // another UUID since this one was loaded is never overwritten with it.
+        let res = match Self::validate_existing(app_dir) {
+            Ok(Some(on_disk)) if on_disk.id == self.id => {
+                self.publish_confirmed(app_dir, &path, &bytes, confirmed, writer)
+            }
+            Ok(Some(_)) => Err(
+                "data/.client_id now holds another identity; the merge confirmation is not saved"
+                    .to_owned(),
+            ),
+            Ok(None) => Err(
+                "data/.client_id is gone; the merge confirmation is not saved".to_owned(),
+            ),
+            Err(e) => Err(e),
+        };
         let _ = lock_file.unlock();
         res
     }
@@ -599,6 +613,29 @@ mod tests {
     /// client_id.rs:170: after a rename whose folder sync failed, a retry of
     /// `confirm_merge` writes and syncs again; only a successful sync clears the debt,
     /// and later calls are no-ops. The heartbeat stays UUID-only throughout.
+    #[test]
+    fn r19_confirm_merge_only_confirms_the_identity_on_disk() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        fs::create_dir_all(tmp.path().join("data")).unwrap();
+        let mut held = ClientIdentity::load_or_init(tmp.path(), Some("old-host")).unwrap();
+        // The folder is re-initialized with another identity while `held` is retained.
+        fs::remove_file(ClientIdentity::file_path(tmp.path())).unwrap();
+        let other = ClientIdentity::load_or_init(tmp.path(), Some("old-host")).unwrap();
+        assert_ne!(other.id, held.id);
+        assert!(held.confirm_merge(tmp.path()).is_err());
+        let on_disk = ClientIdentity::validate_existing(tmp.path()).unwrap().unwrap();
+        assert_eq!(on_disk.id, other.id, "the newer identity is not overwritten");
+        assert!(!on_disk.merged);
+        // A missing record is not recreated either.
+        fs::remove_file(ClientIdentity::file_path(tmp.path())).unwrap();
+        assert!(held.confirm_merge(tmp.path()).is_err());
+        assert!(!ClientIdentity::file_path(tmp.path()).exists());
+        // Control: the identity on disk is confirmed.
+        let mut current = ClientIdentity::load_or_init(tmp.path(), Some("old-host")).unwrap();
+        current.confirm_merge(tmp.path()).unwrap();
+        assert!(ClientIdentity::validate_existing(tmp.path()).unwrap().unwrap().merged);
+    }
+
     #[test]
     fn r11_confirm_merge_retries_the_owed_folder_sync() {
         let tmp = tempfile::TempDir::new().unwrap();
