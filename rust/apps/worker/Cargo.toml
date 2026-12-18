@@ -9,4 +9,8 @@ publish.workspace = true
 cashpilot-backup = { path = "../../crates/backup" }
 cashpilot-config = { path = "../../crates/config" }
 cashpilot-health = { path = "../../crates/health" }
+cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 tokio = { version = "1", features = ["macros", "rt"] }
+
+[dev-dependencies]
+tempfile = "3"
