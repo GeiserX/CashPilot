@@ -1293,7 +1293,7 @@ fn verify_registration_when_done_locked(
     }
     // `run_locked` is the one locked Done decision: it checks the generation, runs the
     // registration step, and confirms the generation before it returns Done.
-    let res = run_locked(ctx);
+    let res = run_locked(ctx, wait_started_mono_ms.saturating_add(timeout_ms));
     let _ = lock_file.unlock();
     res
 }
@@ -2134,7 +2134,11 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         return Err(lost_lock_error());
     }
 
-    let result = run_locked(ctx);
+    let deadline_mono_ms = ctx
+        .clock
+        .monotonic_ms()
+        .saturating_add(ctx.lock_wait_timeout.as_millis() as u64);
+    let result = run_locked(ctx, deadline_mono_ms);
     let _ = lock_file.unlock();
     result
 }
@@ -2232,7 +2236,7 @@ fn wait_for_lock_holder(
                 let _ = lock_file.unlock();
                 return Err(lost_lock_error());
             }
-            let res = run_locked(ctx);
+            let res = run_locked(ctx, wait_started_mono_ms.saturating_add(timeout_ms));
             let _ = lock_file.unlock();
             return res;
         }
@@ -2258,11 +2262,13 @@ fn wait_for_lock_holder(
 /// runs only once the folder is confirmed that fresh install (its `.client_id`, no
 /// legacy database, no 1.x or 2.x markers). With no carried-over variable set nothing
 /// can change and `config.json.lock` is not taken; otherwise the config is read and
-/// written under that lock, which a window waits for no longer than its lock deadline.
-/// `Ok(false)` when that deadline passed.
+/// written under that lock. A window waits for it only until its takeover deadline
+/// (`deadline_mono_ms`, the end of its `.takeover.lock` wait), so the two waits together
+/// stay within that one deadline. `Ok(false)` when the deadline passed.
 fn apply_fresh_install_env_settings(
     ctx: &TakeoverContext<'_>,
     rec: &TakeoverRecord,
+    deadline_mono_ms: u64,
 ) -> Result<bool, String> {
     if !rec.generation.as_ref().is_some_and(|g| g.fresh_install)
         || carry_over_env_into_config(&mut crate::config::DesktopConfig::default(), ctx.env)
@@ -2273,7 +2279,7 @@ fn apply_fresh_install_env_settings(
     let lock = |file: &fs::File| match ctx.role {
         CallerRole::Window => try_lock_until(
             file,
-            ctx.lock_wait_timeout,
+            Duration::from_millis(deadline_mono_ms.saturating_sub(ctx.clock.monotonic_ms())),
             &std::time::Instant::now,
             &std::thread::sleep,
         )
@@ -2292,7 +2298,10 @@ fn apply_fresh_install_env_settings(
     Ok(written.is_some())
 }
 
-fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
+/// `deadline_mono_ms` is the window's takeover deadline on `ctx.clock`'s monotonic
+/// clock: the end of its `.takeover.lock` wait. A lock taken under `.takeover.lock` is
+/// waited for no longer than that.
+fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<TakeoverOutcome, String> {
     if erase_marker_present(ctx.app_dir) {
         return Ok(erasing_refusal_outcome(ctx.app_dir));
     }
@@ -2310,7 +2319,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
                 if check == DoneGenerationCheck::MatchesRefreshGeneration {
                     persist_refreshed_done_generation(ctx, &rec);
                 }
-                if !apply_fresh_install_env_settings(ctx, &rec)? {
+                if !apply_fresh_install_env_settings(ctx, &rec, deadline_mono_ms)? {
                     return Ok(lock_timeout_outcome());
                 }
                 let out = verify_registration_when_done(ctx, &rec)?;
@@ -2355,7 +2364,7 @@ fn run_locked(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
         // The new install is that fresh install: a carried-over setting `--check` plans
         // is saved now. If the config lock's deadline passes, the folder is still done,
         // and the next `Done` launch saves the setting.
-        apply_fresh_install_env_settings(ctx, &rec)?;
+        apply_fresh_install_env_settings(ctx, &rec, deadline_mono_ms)?;
         return Ok(TakeoverOutcome {
             state: TakeoverState::Done,
             reason: rec.reason,

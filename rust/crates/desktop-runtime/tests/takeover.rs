@@ -2749,3 +2749,97 @@ fn r18_done_path_config_lock_wait_is_bounded() {
     assert_eq!(run_takeover_ctx(&ctx).unwrap().state, TakeoverState::Done);
     assert_eq!(load_config(app).unwrap().0.proxied_only, Some(true));
 }
+
+/// A clock that really passes, for deadline tests.
+struct RealTestClock(std::time::Instant);
+impl Clock for RealTestClock {
+    fn now_rfc3339(&self) -> String {
+        "2026-12-15T00:00:00Z".to_owned()
+    }
+    fn now_ms(&self) -> u64 {
+        1_700_000_000_000 + self.0.elapsed().as_millis() as u64
+    }
+    fn sleep(&self, dur: Duration) {
+        std::thread::sleep(dur);
+    }
+}
+
+/// CodeRabbit #1452 review 6412176100 (config.rs:665, r18): the window's wait for
+/// `config.json.lock` stays within its one takeover deadline. Here the window first
+/// waits 2.4 s of its 3 s for `.takeover.lock`, then meets a held `config.json.lock`.
+/// It returns `lock_timeout` at about 3 s; a wait that restarted the full 3 s for the
+/// config lock would return at about 5.4 s.
+#[test]
+fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
+    use std::time::Instant;
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    let none = BTreeMap::new();
+    assert_eq!(
+        run_takeover_ctx(&test_ctx(app, None, &none, &kc, &helper))
+            .unwrap()
+            .state,
+        TakeoverState::Done
+    );
+    cashpilot_desktop_runtime::config::save_config(app, &DesktopConfig::default()).unwrap();
+    let mut env = BTreeMap::new();
+    env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
+
+    let open = |name: &str| {
+        fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(app.join(name))
+            .unwrap()
+    };
+    let config_holder = open("config.json.lock");
+    config_holder.lock().unwrap();
+    let takeover_holder = open(".takeover.lock");
+    takeover_holder.lock().unwrap();
+
+    let procs = EmptyProcs;
+    let reg = NoopRegistrar;
+    let clock = RealTestClock(Instant::now());
+    let deadline = Duration::from_millis(3_000);
+    let tk = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
+        app,
+        None,
+        &env,
+        9003,
+        None,
+        "/Applications/CashPilotClub Desktop.app/Contents/MacOS/CashPilot Desktop",
+        502,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    )
+    .with_timeouts(
+        deadline,
+        Duration::from_millis(50),
+        Duration::from_millis(20),
+    );
+    let (out, elapsed) = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(Duration::from_millis(2_400));
+            takeover_holder.unlock().unwrap();
+        });
+        let start = Instant::now();
+        let out = run_takeover(&tk);
+        (out, start.elapsed())
+    });
+    config_holder.unlock().unwrap();
+    let out = out.unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "lock_timeout", "{out:?}");
+    assert!(
+        elapsed < Duration::from_millis(4_200),
+        "the config lock wait went past the takeover deadline: {elapsed:?}"
+    );
+    assert_eq!(load_config(app).unwrap().0.proxied_only, None);
+}
