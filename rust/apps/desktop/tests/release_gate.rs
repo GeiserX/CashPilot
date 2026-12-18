@@ -184,9 +184,21 @@ fn joined_words(text: &str) -> String {
 /// fails closed (r15c re-check F9, F10):
 /// - a double-quoted `run:` or `with:` scalar with a backslash escape;
 /// - a `download-artifact` step written with a YAML flow mapping (`{ ... }`);
-/// - `gh run download` once a folded or multi-line command is joined with spaces.
+/// - `gh run download` once a folded or multi-line command is joined with spaces;
+/// - a local reusable workflow named by a `uses:` that is not its line's own key (a
+///   flow mapping such as `build: { uses: ./.github/workflows/x.yml }`), which
+///   `local_workflow_calls` does not follow.
 fn yaml_refusals(text: &str) -> Vec<String> {
     let mut refusals = decode_yaml(text).1;
+    if text.lines().any(|l| {
+        let key = l.trim().trim_start_matches("- ").trim_start();
+        l.contains("uses:") && l.contains("./.github/workflows/") && !key.starts_with("uses:")
+    }) {
+        refusals.push(
+            "a reusable workflow is called from a YAML flow mapping, which the release gate does not follow"
+                .to_owned(),
+        );
+    }
     if download_steps(text)
         .iter()
         .any(|step| without_expressions(&step.join("\n")).contains('{'))
@@ -556,12 +568,15 @@ fn r15_workflow_glob_must_sit_under_pull_request_paths() {
     }
 }
 
-/// Whether a workflow publishes a release.
+/// Whether a workflow publishes a release. `gh release` is also looked for in the
+/// decoded text with folded and continued lines joined, so a command split over the
+/// lines of a `run: >-` block counts as it runs.
 fn publishes(text: &str) -> bool {
     text.contains("release:")
         || text.contains("tags:")
         || text.contains("softprops/action-gh-release")
         || text.contains("gh release")
+        || joined_words(text).contains("gh release")
 }
 
 /// The value of a one-line YAML scalar: a double- or single-quoted string up to its
@@ -941,4 +956,62 @@ fn r15c_folded_runs_and_flow_mappings_count_as_cross_run_downloads() {
         "{publish}      - uses: actions/download-artifact@v8\n        with:\n          name: ${{{{ matrix.name }}}}\n"
     );
     assert!(workflows_publishing_desktop(&[f("rel.yml", &same), f("desk.yml", build)]).is_empty());
+}
+
+/// CodeRabbit #1434 release_gate.rs:564: `gh` and `release create` on separate lines
+/// of a folded `run: >-` block run as one `gh release create`, so the workflow
+/// publishes and its Desktop build is caught. The one-line spelling still counts, and
+/// a folded command that is not a release does not.
+#[test]
+fn r16_a_folded_gh_release_publishes() {
+    let f = |n: &str, t: &str| (n.to_owned(), t.to_owned());
+    let manual = "on:\n  workflow_dispatch:\njobs:\n  p:\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n";
+    for step in [
+        "      - run: >-\n          gh\n          release create v1 dist/*\n",
+        "      - run: gh release create v1 dist/*\n",
+    ] {
+        let rel = format!("{manual}{step}");
+        assert_eq!(
+            workflows_publishing_desktop(&[f("manual.yml", &rel)]),
+            vec!["manual.yml".to_owned()],
+            "{step}"
+        );
+    }
+    let other = format!("{manual}      - run: >-\n          gh\n          issue list\n");
+    assert!(workflows_publishing_desktop(&[f("manual.yml", &other)]).is_empty());
+}
+
+/// CodeRabbit #1434 release_gate.rs:599: a publishing workflow that calls a local
+/// reusable workflow from a flow mapping fails the gate with a named reason instead of
+/// skipping the callee's Desktop build. Block-style calls are still followed.
+#[test]
+fn r16_flow_style_reusable_workflow_calls_fail_the_gate() {
+    let f = |n: &str, t: &str| (n.to_owned(), t.to_owned());
+    let desk = "on: workflow_call\njobs:\n  b:\n    runs-on: x\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n";
+    let head = "on:\n  push:\n    tags: ['v*']\njobs:\n";
+    let publish =
+        "  p:\n    runs-on: x\n    steps:\n      - uses: softprops/action-gh-release@v2\n";
+    for call in [
+        "  build: { uses: ./.github/workflows/desk.yml }\n",
+        "  build: {uses: \"./.github/workflows/desk.yml\", secrets: inherit}\n",
+    ] {
+        let rel = format!("{head}{call}{publish}");
+        assert!(
+            yaml_refusals(&rel)
+                .iter()
+                .any(|r| r.contains("flow mapping")),
+            "{call}"
+        );
+        assert_eq!(
+            workflows_publishing_desktop(&[f("rel.yml", &rel), f("desk.yml", desk)]),
+            vec!["rel.yml".to_owned()],
+            "{call}"
+        );
+    }
+    let block = format!("{head}  build:\n    uses: ./.github/workflows/desk.yml\n{publish}");
+    assert!(yaml_refusals(&block).is_empty());
+    assert_eq!(
+        workflows_publishing_desktop(&[f("rel.yml", &block), f("desk.yml", desk)]),
+        vec!["rel.yml".to_owned()]
+    );
 }
