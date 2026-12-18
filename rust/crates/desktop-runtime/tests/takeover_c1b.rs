@@ -9147,3 +9147,308 @@ fn r16_systemd_exe_follows_the_effective_exec_start() {
         Some("/opt/one/cashpilot")
     );
 }
+
+/// CodeRabbit #1434 takeover.rs:4111 (r17): another executable's unit is read for its
+/// executable alone, so an argument systemd substitutes (`%u`, `$USER`) does not turn
+/// "a different program, leave it alone" into an error on the `Done` path. The full
+/// argument reader still refuses those arguments before any claim or rewrite.
+#[test]
+fn r17_a_foreign_units_substituted_arguments_do_not_hide_its_executable() {
+    for unit in [
+        "[Service]\nExecStart=/opt/other/cashpilot --daemon --data-dir /srv/%u\n",
+        "[Service]\nExecStart=/opt/other/cashpilot --daemon --data-dir $HOME/cp\n",
+        "[Service]\nExecStart=/opt/other/cashpilot 'single quoted'\n",
+    ] {
+        assert_eq!(
+            extract_systemd_exec_start(unit).as_deref(),
+            Some("/opt/other/cashpilot"),
+            "{unit}"
+        );
+        assert_eq!(
+            cashpilot_desktop_runtime::takeover::extract_systemd_exec_start_args(unit),
+            None,
+            "{unit}"
+        );
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("cashpilot.service");
+        fs::write(&path, unit).unwrap();
+        assert_eq!(
+            linux_registered_exe_from_path(&path).unwrap().as_deref(),
+            Some("/opt/other/cashpilot"),
+            "{unit}"
+        );
+    }
+}
+
+/// A registrar for the r17 cases: a job launchd keeps loaded with no plist (the inner
+/// fake models the plist), a Step 8 that fails once before writing, and an activation
+/// that fails after the plist or unit is written.
+struct R17Registrar {
+    inner: FakeRegistrar,
+    loaded: std::sync::atomic::AtomicBool,
+    fail_rewrite_once: std::sync::atomic::AtomicBool,
+    fail_activation: std::sync::atomic::AtomicBool,
+    fence_writes: std::sync::atomic::AtomicBool,
+    args_need_registration: std::sync::atomic::AtomicBool,
+}
+
+impl R17Registrar {
+    fn new(inner: FakeRegistrar) -> Self {
+        Self {
+            inner,
+            loaded: std::sync::atomic::AtomicBool::new(false),
+            fail_rewrite_once: std::sync::atomic::AtomicBool::new(false),
+            fail_activation: std::sync::atomic::AtomicBool::new(false),
+            fence_writes: std::sync::atomic::AtomicBool::new(false),
+            args_need_registration: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    fn set_registration(&self, content: Option<(&str, &str)>) {
+        *self.inner.registered_exe.lock().unwrap() = content.map(|(exe, _)| exe.to_owned());
+        *self.inner.current_content.lock().unwrap() =
+            content.map(|(exe, args)| format!("3x:{exe} {args}"));
+    }
+}
+
+impl HelperRegistrar for R17Registrar {
+    fn registered_exe(&self) -> Result<Option<String>, String> {
+        self.inner.registered_exe()
+    }
+    fn registered_args_match(&self, args: &[String]) -> Result<bool, String> {
+        self.inner.registered_args_match(args)
+    }
+    fn registered_args(&self) -> Result<Option<Vec<String>>, String> {
+        // The OS registrar fails to read the arguments of a missing plist or unit.
+        if self.args_need_registration.load(Ordering::SeqCst)
+            && self.inner.registered_exe()?.is_none()
+        {
+            return Err("cannot read LaunchAgent plist: No such file".to_owned());
+        }
+        self.inner.registered_args()
+    }
+    fn fence_unregistered_launch_authority(
+        &self,
+        _exec_path: &str,
+        before_unload: &dyn Fn() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        self.inner
+            .unregistered_fences
+            .fetch_add(1, Ordering::SeqCst);
+        if !self.loaded.load(Ordering::SeqCst) {
+            return Ok(false);
+        }
+        before_unload()?;
+        self.loaded.store(false, Ordering::SeqCst);
+        Ok(true)
+    }
+    fn fence_launch_authority(
+        &self,
+        exec_path: &str,
+        args: &[String],
+    ) -> Result<RewriteResult, String> {
+        self.inner.fences.fetch_add(1, Ordering::SeqCst);
+        // The registered fence unloads a loaded job too, but records nothing.
+        self.loaded.store(false, Ordering::SeqCst);
+        if self.fence_writes.load(Ordering::SeqCst) {
+            // Linux: the unit is written, then `daemon-reload` fails.
+            self.inner.rewrite_in_place(exec_path, args, true)?;
+            if self.fail_activation.load(Ordering::SeqCst) {
+                return Err("injected: systemctl --user daemon-reload failed".to_owned());
+            }
+            return Ok(RewriteResult::Rewritten);
+        }
+        Ok(RewriteResult::Unchanged)
+    }
+    fn rewrite_in_place(
+        &self,
+        exec_path: &str,
+        args: &[String],
+        force_reload: bool,
+    ) -> Result<RewriteResult, String> {
+        if self.fail_rewrite_once.swap(false, Ordering::SeqCst) {
+            return Err("injected: the process stopped before Step 8".to_owned());
+        }
+        let result = self.inner.rewrite_in_place(exec_path, args, force_reload)?;
+        if self.fail_activation.load(Ordering::SeqCst) {
+            // macOS: the plist is written, then `launchctl bootstrap` fails.
+            return Err("injected: launchctl bootstrap failed".to_owned());
+        }
+        Ok(result)
+    }
+}
+
+/// CodeRabbit #1434 takeover.rs:2413 (r17): a retry that finds another folder's
+/// registration holding the account's job leaves it alone and keeps this folder's owed
+/// replacement. `Done` says it is pending. Once that registration is gone, the `Done`
+/// path installs this folder's replacement and clears the obligation.
+#[test]
+fn r17_a_siblings_registration_keeps_the_replacement_owed() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let _ = fs::remove_file(app.join("helper-version"));
+    let reg = R17Registrar::new(FakeRegistrar::empty());
+    reg.inner.models_args.store(true, Ordering::SeqCst);
+    reg.loaded.store(true, Ordering::SeqCst);
+    reg.fail_rewrite_once.store(true, Ordering::SeqCst);
+    let kc = FakeKeychain::with_master_key(&key);
+    let intent = app
+        .join(TAKEOVER_RUN_DIR)
+        .join(takeover::REPLACE_UNLOADED_JOB_FILE);
+
+    let first = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert!(intent.exists(), "the owed replacement was not saved");
+
+    // Folder B takes the account's registration before A retries.
+    let sibling = tmp.path().join("other");
+    fs::create_dir_all(&sibling).unwrap();
+    let b_args = format!("--daemon --data-dir {}", sibling.display());
+    reg.set_registration(Some((R15_OWN_EXE, &b_args)));
+    let writes = reg.inner.write_count();
+    let retry = r15_run(&app, 4201, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(retry.state, TakeoverState::Done, "{retry:?}");
+    assert_eq!(
+        reg.inner.write_count(),
+        writes,
+        "B's registration was touched"
+    );
+    assert!(intent.exists(), "A forgot the replacement it still owes");
+    assert!(
+        retry.detail.contains("still pending"),
+        "the pending replacement is not reported: {retry:?}"
+    );
+
+    // B's registration goes away: A's next launch installs its own.
+    reg.set_registration(None);
+    let later = r15_run(&app, 4202, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(later.state, TakeoverState::Done, "{later:?}");
+    assert_eq!(
+        later.registration,
+        RegistrationStatus::Rewritten,
+        "{later:?}"
+    );
+    assert_eq!(
+        reg.inner.last_write(),
+        Some((
+            R15_OWN_EXE.to_owned(),
+            vec![
+                "--daemon".to_owned(),
+                "--data-dir".to_owned(),
+                app.display().to_string()
+            ]
+        )),
+        "the owed replacement names this folder"
+    );
+    assert!(!intent.exists(), "a met obligation stays behind");
+    // r17b: once installed, the pending note is gone from the outcome and from
+    // `takeover.json`.
+    assert!(!later.detail.contains("still pending"), "{later:?}");
+    let rec = read_takeover_record(&app).unwrap();
+    assert!(!rec.detail.contains("still pending"), "{rec:?}");
+}
+
+/// CodeRabbit #1434 takeover.rs:3121 (r17): with the plist gone and only
+/// `helper-version` left, the fence is chosen by the plist, not the helper record, so
+/// the unloaded job's replacement names the folder the fence verified instead of a
+/// bare `--daemon` that launchd's own environment may point elsewhere.
+#[test]
+fn r17_a_helper_record_without_a_plist_keeps_the_proven_folder() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    assert!(
+        app.join("helper-version").exists(),
+        "fixture keeps the record"
+    );
+    let reg = R17Registrar::new(FakeRegistrar::empty());
+    reg.loaded.store(true, Ordering::SeqCst);
+    let kc = FakeKeychain::with_master_key(&key);
+    let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(
+        !reg.loaded.load(Ordering::SeqCst),
+        "the job was not unloaded"
+    );
+    assert_eq!(
+        reg.inner.last_write(),
+        Some((
+            R15_OWN_EXE.to_owned(),
+            vec![
+                "--daemon".to_owned(),
+                "--data-dir".to_owned(),
+                app.display().to_string()
+            ]
+        )),
+        "the replacement does not name the verified folder"
+    );
+}
+
+/// CodeRabbit #1434 takeover.rs:2409 (r17): a plist written before `launchctl
+/// bootstrap` fails, or a unit written before `daemon-reload` fails, is published. The
+/// refusal stays (the next launch retries), but `takeover.json` and the outcome report
+/// the registration as rewritten, not unchanged.
+#[test]
+fn r17_a_failed_activation_reports_the_published_registration() {
+    for linux_fence in [false, true] {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(&app).unwrap();
+        let key = generate_master_key();
+        create_go_2x_fixture(&app, true, Some(&key));
+        let reg = R17Registrar::new(FakeRegistrar::with_2x("/Applications/CashPilot 2.app/cp"));
+        reg.fail_activation.store(true, Ordering::SeqCst);
+        reg.fence_writes.store(linux_fence, Ordering::SeqCst);
+        let kc = FakeKeychain::with_master_key(&key);
+        let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+        assert_eq!(out.state, TakeoverState::Refused, "{linux_fence}: {out:?}");
+        assert_eq!(out.reason, "registration_failed", "{linux_fence}: {out:?}");
+        assert!(
+            reg.inner.write_count() > 0,
+            "{linux_fence}: nothing was written"
+        );
+        assert_eq!(
+            out.registration,
+            RegistrationStatus::Rewritten,
+            "{linux_fence}: {out:?}"
+        );
+        let rec = read_takeover_record(&app).unwrap();
+        assert_eq!(
+            rec.registration,
+            RegistrationStatus::Rewritten,
+            "{linux_fence}"
+        );
+    }
+}
+
+/// r17b re-check item 2: with no plist before Step 8, the "before" reading has no
+/// arguments to read (the OS registrar fails on the missing file). It still counts as a
+/// reading, so a plist written before a failed `launchctl bootstrap` is reported as
+/// rewritten.
+#[test]
+fn r17b_a_first_registration_written_before_a_failed_activation_is_reported() {
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    fs::create_dir_all(&app).unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(&app, true, Some(&key));
+    let _ = fs::remove_file(app.join("helper-version"));
+    let reg = R17Registrar::new(FakeRegistrar::empty());
+    reg.inner.models_args.store(true, Ordering::SeqCst);
+    reg.args_need_registration.store(true, Ordering::SeqCst);
+    reg.loaded.store(true, Ordering::SeqCst);
+    reg.fail_activation.store(true, Ordering::SeqCst);
+    let kc = FakeKeychain::with_master_key(&key);
+    let out = r15_run(&app, 4200, &FakeProcessTable::default(), &reg, &kc);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "registration_failed", "{out:?}");
+    assert_eq!(reg.inner.write_count(), 1, "the plist was not written");
+    assert_eq!(out.registration, RegistrationStatus::Rewritten, "{out:?}");
+    let rec = read_takeover_record(&app).unwrap();
+    assert_eq!(rec.registration, RegistrationStatus::Rewritten);
+}

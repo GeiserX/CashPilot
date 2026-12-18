@@ -155,16 +155,18 @@ fn objects(db: &Connection) -> rusqlite::Result<BTreeMap<(String, String), Strin
     .query_map([], |row| {
         let name: String = row.get(1)?;
         let sql: String = row.get(2)?;
-        // A `--` comment ends at its line break, which the whitespace normalization
-        // below would remove, so the comment would swallow what follows it (a `CHECK`
-        // on the next line). Comments carry no meaning in the schema: drop them first.
-        let sql = strip_line_comments(&sql);
-        // Match the account migrator's token comparison before enabling WAL.
-        // It also requires the pinned spacing around punctuation.
+        // Match the account migrator's token comparison before enabling WAL, on the
+        // raw text as the migrator reads it: a comment it would refuse is refused here,
+        // before takeover changes anything. It also requires the pinned spacing around
+        // punctuation.
         if matches!(name.as_str(), "earnings_accounts" | "earnings_imports") {
             let tokens = sql.split_whitespace().collect::<Vec<_>>().join(" ");
             return Ok(((row.get(0)?, name), tokens));
         }
+        // A `--` comment ends at its line break, which the whitespace normalization
+        // below would remove, so the comment would swallow what follows it (a `CHECK`
+        // on the next line). Comments carry no meaning in the schema: drop them first.
+        let sql = strip_line_comments(&sql);
         // Normalize indentation without merging adjacent identifiers or
         // changing the contents of quoted defaults.
         let mut compact = String::new();
