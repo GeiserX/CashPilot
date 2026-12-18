@@ -4,6 +4,7 @@ set -euo pipefail
 [[ $OSTYPE == linux* && $# == 0 ]] || { echo 'Usage on Linux: ./smoke.sh' >&2; exit 2; }
 umask 077
 scratch=$(mktemp -d /tmp/cashpilot-smoke.XXXXXXXXXX)
+proxy_vol=""
 
 # Use only the default local engine. Ignore host contexts, proxies and credentials.
 docker_local() {
@@ -28,6 +29,9 @@ cleanup() {
     if ! remove_candidate; then
         echo "Container cleanup failed. Check $scratch/cid on this host." >&2
         exit 1
+    fi
+    if [[ -n $proxy_vol ]]; then
+        docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
     fi
     rm -rf -- "$scratch"
     exit "$result"
@@ -99,3 +103,130 @@ smoke_role server 8080 '{"8080/tcp":{},"8443/tcp":{}}' \
 smoke_role worker 8081 '{"8081/tcp":{}}' \
     '{"worker":"box","heartbeat":{"state":"unconfigured"},"docker":{"state":"reachable"}}' \
     '{"status":"ok","worker":"box"}'
+
+# Matrix row 1 + CARRIED q5: `cashpilot check` alias works in both images.
+for role in server worker; do
+    docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
+        --cap-drop=ALL --security-opt=no-new-privileges \
+        --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
+        --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
+        --entrypoint /usr/local/bin/cashpilot "cashpilot-rust-$role:disposable" check --json >/dev/null
+done
+
+# Matrix row 8 (§7 #13, #35): root-owned /data and custom mounted CASHPILOT_DATA_DIR / FLEET_DIR
+# are re-owned to 1000:0 and privileges dropped with HOME set to DATA_DIR.
+row8_out=$(docker_local run --rm --pull=never --network=none \
+    --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=0,gid=0,mode=0755 \
+    --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
+    --entrypoint /bin/sh cashpilot-rust-server:disposable -c \
+    'touch /data/restored.db && exec /app/entrypoint.sh /bin/sh -c "id -u && stat -c %u:%g /data/restored.db && echo \$HOME"')
+[[ $row8_out == $'1000\n1000:0\n/data' ]] || {
+    echo "row 8 /data entrypoint failed: got $row8_out" >&2
+    exit 1
+}
+
+row8_custom_err="$scratch/row8_custom.stderr"
+row8_custom=$(docker_local run --rm --pull=never --network=none \
+    -e CASHPILOT_DATA_DIR=/mnt/custom-data \
+    -e CASHPILOT_FLEET_DIR=/mnt/custom-fleet \
+    --tmpfs /mnt/custom-data:rw,noexec,nosuid,nodev,size=16m,uid=0,gid=0,mode=0755 \
+    --tmpfs /mnt/custom-fleet:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
+    --entrypoint /bin/sh cashpilot-rust-server:disposable -c \
+    'touch /mnt/custom-data/restored.db && exec /app/entrypoint.sh /bin/sh -c "id -u && stat -c %u:%g /mnt/custom-data/restored.db && stat -c %u:%g /mnt/custom-fleet && echo \$HOME"' \
+    2>"$row8_custom_err")
+[[ $row8_custom == $'1000\n0:0\n0:0\n/mnt/custom-data' ]] || {
+    echo "row 8 custom DATA_DIR/FLEET_DIR (D1) failed: got $row8_custom" >&2
+    exit 1
+}
+grep -q 'CASHPILOT_DATA_DIR=/mnt/custom-data is custom; ownership not changed' "$row8_custom_err" || {
+    echo "row 8 custom DATA_DIR missing D1 log line: $(cat "$row8_custom_err")" >&2
+    exit 1
+}
+
+# Item #1: worker entrypoint keeps supplementary group 1000 even when
+# DOCKER_HOST points at the proxy socket, so it can connect to a root:1000 0660 socket.
+proxy_sock_ok=$(docker_local run --rm --pull=never --network=none \
+    -e DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock \
+    --tmpfs /run/cashpilot-docker:rw,noexec,nosuid,nodev,size=1m,uid=0,gid=0,mode=0755 \
+    --entrypoint /bin/sh cashpilot-rust-worker:disposable -c \
+    'perl -MIO::Socket::UNIX -e "my \$s = IO::Socket::UNIX->new(Type => SOCK_STREAM(), Local => \"/run/cashpilot-docker/docker.sock\", Listen => 1) or die \$!; chown 0, 1000, \"/run/cashpilot-docker/docker.sock\"; chmod 0660, \"/run/cashpilot-docker/docker.sock\"; sleep 5" &
+     i=0; until [ "$(stat -c %u:%g:%a /run/cashpilot-docker/docker.sock 2>/dev/null)" = 0:1000:660 ]; do i=$((i+1)); [ "$i" -le 50 ] || { echo "proxy socket not ready" >&2; exit 1; }; sleep 0.1; done
+     exec /app/entrypoint.sh /bin/sh -c "id -G && perl -MIO::Socket::UNIX -e \"IO::Socket::UNIX->new(Peer => q(/run/cashpilot-docker/docker.sock)) or die \\\$!; print q(SOCK_OK)\""')
+[[ $proxy_sock_ok == *"1000"* && $proxy_sock_ok == *"SOCK_OK"* ]] || {
+    echo "worker entrypoint failed to connect to root:1000 0660 proxy socket: $proxy_sock_ok" >&2
+    exit 1
+}
+
+# Matrix row 9 (D8, Q2, Q4): compatibility `python` entry on worker image.
+# -m app.owner_migrate forwards exact argv, exit code, and stderr (exit-0 leg closes in b17b/part3).
+mig_rc=0
+mig_err=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --entrypoint /usr/local/bin/python cashpilot-rust-worker:disposable \
+    -m app.owner_migrate --check 2>&1) || mig_rc=$?
+[[ $mig_rc -ne 0 && $mig_err == *"not implemented in this build yet; your volumes were not changed"* ]] || {
+    echo "compat python -m app.owner_migrate unexpected result (rc=$mig_rc): $mig_err" >&2
+    exit 1
+}
+
+unraid_cmd="import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)"
+unraid_err="$scratch/unraid.stderr"
+unraid_yaml=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --entrypoint /usr/local/bin/python cashpilot-rust-worker:disposable \
+    -c "$unraid_cmd" 2>"$unraid_err")
+[[ $unraid_yaml == *"socket_gid: 1000"* ]] || { echo "compat unraid -c missing policy" >&2; exit 1; }
+grep -q '^Proxy policy fingerprint: [0-9a-f]\{16\}$' "$unraid_err" || {
+    echo "compat unraid -c missing fingerprint: $(cat "$unraid_err")" >&2
+    exit 1
+}
+if docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
+    --cap-drop=ALL --security-opt=no-new-privileges \
+    --entrypoint /usr/local/bin/python cashpilot-rust-worker:disposable \
+    -c "${unraid_cmd} " >/dev/null 2>&1; then
+    echo "compat python accepted a 1-char variant of the Unraid -c command" >&2
+    exit 1
+fi
+
+# Socket-proxy image (Finding #6): fail if image is missing, run the real
+# entrypoint with a volume, and assert /run/cashpilot-docker/policy.digest.
+docker_local image inspect cashpilot-rust-socket-proxy:disposable >/dev/null || {
+    echo "cashpilot-rust-socket-proxy:disposable image is missing" >&2
+    exit 1
+}
+worker_digest=$(docker_local run --rm --pull=never --network=none --user 1000:0 \
+    --entrypoint /app/cashpilot-worker cashpilot-rust-worker:disposable policy digest)
+docker_local volume create "cashpilot-smoke-proxy-${$}" >/dev/null
+proxy_vol="cashpilot-smoke-proxy-${$}"
+# Run the real entrypoint (no docker.sock, so sockguard itself exits after entrypoint writes policy.digest).
+docker_local run --rm --pull=never --network=none \
+    -v "${proxy_vol}:/run/cashpilot-docker" \
+    cashpilot-rust-socket-proxy:disposable >/dev/null 2>&1 || true
+written_digest=$(docker_local run --rm --pull=never --network=none \
+    -v "${proxy_vol}:/run/cashpilot-docker:ro" \
+    --entrypoint /bin/cat cashpilot-rust-socket-proxy:disposable /run/cashpilot-docker/policy.digest)
+[[ $written_digest == "$worker_digest" ]] || {
+    docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    echo "socket-proxy runtime policy.digest ($written_digest) != worker digest ($worker_digest)" >&2
+    exit 1
+}
+# Stray SOCKGUARD_* env var must fail with the specific refusal message AND
+# overwrite policy.digest with "custom policy" (Item #4).
+stray_rc=0
+stray_err=$(docker_local run --rm --pull=never --network=none \
+    -e SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED=true \
+    -v "${proxy_vol}:/run/cashpilot-docker" \
+    cashpilot-rust-socket-proxy:disposable 2>&1) || stray_rc=$?
+[[ $stray_rc -eq 1 && $stray_err == *"SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOW_PRIVILEGED is not accepted"* ]] || {
+    docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    echo "socket-proxy stray SOCKGUARD_* did not emit expected refusal (rc=$stray_rc): $stray_err" >&2
+    exit 1
+}
+custom_marker=$(docker_local run --rm --pull=never --network=none \
+    -v "${proxy_vol}:/run/cashpilot-docker:ro" \
+    --entrypoint /bin/cat cashpilot-rust-socket-proxy:disposable /run/cashpilot-docker/policy.digest)
+docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+[[ $custom_marker == "custom policy" ]] || {
+    echo "socket-proxy did not record 'custom policy' on SOCKGUARD_* override (got: $custom_marker)" >&2
+    exit 1
+}

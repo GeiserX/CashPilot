@@ -184,16 +184,20 @@ pub(crate) struct TakeoverBanner {
 /// Presentation decision for the top-level desktop view based on takeover status.
 /// Normal UI (`Done`) is ONLY shown once takeover status is explicitly confirmed `"done"`.
 /// Before status is known (`None`) or while `"pending"`, the normal UI stays hidden.
+/// `Done` keeps the takeover's detail (a background helper still pending, rows kept
+/// verbatim) as a notice shown above the normal UI; it is empty when there is none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TakeoverView {
-    Done,
+    Done { notice: String },
     Pending(String),
     Refused { reason: String, detail: String },
 }
 
 pub(crate) fn takeover_view(status: Option<&TakeoverBanner>) -> TakeoverView {
     match status {
-        Some(s) if s.state == "done" => TakeoverView::Done,
+        Some(s) if s.state == "done" => TakeoverView::Done {
+            notice: s.detail.clone(),
+        },
         Some(s) if matches!(s.state.as_str(), "refused" | "failed") => TakeoverView::Refused {
             reason: if s.reason.is_empty() && s.state == "failed" {
                 "startup_failed".to_owned()
@@ -431,7 +435,27 @@ mod tests {
                 reason: "ok".to_owned(),
                 detail: String::new(),
             })),
-            TakeoverView::Done
+            TakeoverView::Done {
+                notice: String::new()
+            }
+        );
+    }
+
+    /// CodeRabbit #1434 takeover.rs:2549 (r18): a `Done` takeover whose background
+    /// helper is still pending keeps the normal UI and carries the pending note as a
+    /// notice, until a later status without it.
+    #[test]
+    fn done_view_keeps_the_pending_helper_notice() {
+        let pending = "this folder's background helper registration is still pending";
+        assert_eq!(
+            takeover_view(Some(&TakeoverBanner {
+                state: "done".to_owned(),
+                reason: "ok".to_owned(),
+                detail: pending.to_owned(),
+            })),
+            TakeoverView::Done {
+                notice: pending.to_owned()
+            }
         );
     }
 
