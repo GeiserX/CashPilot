@@ -121,6 +121,18 @@ fn is_known_sqlite_sidecar(rel_key: &str) -> bool {
     known_sqlite_sidecar_main(rel_key).is_some()
 }
 
+/// Refuse any entry whose name matches a known SQLite sidecar (`-wal`, `-shm`, `-journal` of a
+/// known database name). Shared by backup writers and restore so the writer never approves an
+/// upgrade whose snapshot restore would refuse.
+fn reject_known_sqlite_sidecar(rel_key: &str) -> Result<(), PreUpgradeError> {
+    if is_known_sqlite_sidecar(rel_key) {
+        return Err(PreUpgradeError::CorruptBackup(format!(
+            "'{rel_key}' matches a reserved SQLite sidecar name and cannot be backed up or restored; rename the file and retry"
+        )));
+    }
+    Ok(())
+}
+
 /// What [`restore_backup_keeping_live`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RestoreReport {
@@ -1430,13 +1442,21 @@ fn create_pre_upgrade_backup_inner(
     let backups_root = spec.root.join("backups");
     let backup_dir = backups_root.join(&spec.label);
 
-    // Before any SQLite open: an open can delete a WAL that SQLite does not tie to a readable
-    // database, so a database it might not read with recovery data beside it is refused.
+    // Before any SQLite open: refuse reserved sidecar filenames (using the same rule as restore)
+    // and refuse databases with unrecoverable WAL data beside them.
     for kind in &spec.entries {
-        if let EntryKind::SqliteFile(rel) = kind {
-            validate_relative_key(rel)?;
-            ensure_source_parents_safe(&spec.root, rel)?;
-            check_database_recoverable(&spec.root.join(rel))?;
+        match kind {
+            EntryKind::SqliteFile(rel) => {
+                validate_relative_key(rel)?;
+                reject_known_sqlite_sidecar(rel)?;
+                ensure_source_parents_safe(&spec.root, rel)?;
+                check_database_recoverable(&spec.root.join(rel))?;
+            }
+            EntryKind::PlainFile(rel) => {
+                validate_relative_key(rel)?;
+                reject_known_sqlite_sidecar(rel)?;
+            }
+            EntryKind::Folder { .. } => {}
         }
     }
 
@@ -2285,11 +2305,9 @@ fn restore_backup_inner(
     let (manifest_sha256, _) = sha256_file(&manifest_path)?;
 
     // A sidecar is never restored as an ordinary file: it would land next to a database it
-    // was not captured with. Writers never list one; refuse a manifest that does.
-    if let Some(sidecar) = manifest.files.keys().find(|k| is_known_sqlite_sidecar(k)) {
-        return Err(PreUpgradeError::CorruptBackup(format!(
-            "backup lists the database sidecar '{sidecar}' as a file; restore never writes a sidecar"
-        )));
+    // was not captured with. Writers and restore share the same predicate.
+    for rel_key in manifest.files.keys() {
+        reject_known_sqlite_sidecar(rel_key)?;
     }
 
     // Worker Docker-state records (`.restore_unfinished`, `.routed`, `.fence_gated_*`,
@@ -2597,13 +2615,15 @@ fn restore_backup_inner(
     })
 }
 
-/// Refuse before staging if any `keep_live` path is a live symlink whose target chain touches a
-/// destination path that this restore would create or replace (or cannot be resolved).
+/// Refuse before staging if any protected live path (the union of explicit `keep_live` names
+/// and effective `kept_live` entries, including `keep_if` matches) is a live symlink whose
+/// target chain touches a destination file or a missing parent directory that this restore
+/// would create (or cannot be resolved).
 ///
-/// For example, if `data/.fernet_key` is a dangling symlink to `key.txt` while key separation keeps
-/// `.fernet_key` live and the snapshot restores `key.txt`, renaming `key.txt` into place would
-/// materialize `data/.fernet_key` and change the active key source. Fail closed so `data/` stays
-/// untouched.
+/// For example, if `data/.fernet_key` is a dangling symlink to `key.txt` (or to a missing
+/// folder `sub` when `sub/note.txt` is restored), creating that target would materialize
+/// `data/.fernet_key`. Links to existing directories that the restore plan leaves in place
+/// remain allowed.
 fn ensure_kept_live_symlinks_not_targeted_by_restore(
     canonical_root: &Path,
     keep_live: &[&str],
@@ -2619,7 +2639,31 @@ fn ensure_kept_live_symlinks_not_targeted_by_restore(
     if restored_keys.is_empty() {
         return Ok(());
     }
-    for &keep_name in keep_live {
+    let mut missing_parent_dirs = BTreeSet::new();
+    for &rel_key in &restored_keys {
+        let segments: Vec<&str> = rel_key.split('/').collect();
+        let mut cur = canonical_root.to_path_buf();
+        let mut rel_dir = String::new();
+        for seg in &segments[..segments.len().saturating_sub(1)] {
+            cur.push(seg);
+            if !rel_dir.is_empty() {
+                rel_dir.push('/');
+            }
+            rel_dir.push_str(seg);
+            if matches!(
+                fs::symlink_metadata(&cur),
+                Err(e) if e.kind() == io::ErrorKind::NotFound
+            ) {
+                missing_parent_dirs.insert(rel_dir.clone());
+            }
+        }
+    }
+    let protected_live: BTreeSet<&str> = keep_live
+        .iter()
+        .copied()
+        .chain(kept_live.iter().map(String::as_str))
+        .collect();
+    for keep_name in protected_live {
         let link_path = canonical_root.join(keep_name);
         let meta = match fs::symlink_metadata(&link_path) {
             Ok(m) => m,
@@ -2636,23 +2680,33 @@ fn ensure_kept_live_symlinks_not_targeted_by_restore(
         })?;
         for target in &hop_targets {
             for &rel_key in &restored_keys {
-                let dest = canonical_root.join(rel_key);
-                let matches = target == &dest
-                    || (cfg!(any(target_os = "macos", windows))
-                        && target
-                            .strip_prefix(canonical_root)
-                            .ok()
-                            .and_then(|p| p.to_str())
-                            .is_some_and(|p| p.replace('\\', "/").eq_ignore_ascii_case(rel_key)));
-                if matches {
+                if target_matches_rel_path(canonical_root, target, rel_key) {
                     return Err(PreUpgradeError::CorruptBackup(format!(
                         "kept live path '{keep_name}' is a symlink targeting restore destination '{rel_key}'; remove or retarget '{keep_name}' before running restore-backup"
+                    )));
+                }
+            }
+            for rel_dir in &missing_parent_dirs {
+                if target_matches_rel_path(canonical_root, target, rel_dir) {
+                    return Err(PreUpgradeError::CorruptBackup(format!(
+                        "kept live path '{keep_name}' is a symlink targeting missing restore directory '{rel_dir}'; remove or retarget '{keep_name}' before running restore-backup"
                     )));
                 }
             }
         }
     }
     Ok(())
+}
+
+fn target_matches_rel_path(canonical_root: &Path, target: &Path, rel_key: &str) -> bool {
+    let dest = canonical_root.join(rel_key);
+    target == dest
+        || (cfg!(any(target_os = "macos", windows))
+            && target
+                .strip_prefix(canonical_root)
+                .ok()
+                .and_then(|p| p.to_str())
+                .is_some_and(|p| p.replace('\\', "/").eq_ignore_ascii_case(rel_key)))
 }
 
 fn resolve_symlink_hop_targets(link_path: &Path) -> Result<Vec<PathBuf>, String> {
@@ -2836,6 +2890,7 @@ fn collect_spec_entries(spec: &BackupSpec) -> Result<Vec<CollectedEntry>, PreUpg
         match kind {
             EntryKind::SqliteFile(rel) | EntryKind::PlainFile(rel) => {
                 validate_relative_key(rel)?;
+                reject_known_sqlite_sidecar(rel)?;
                 if rel.eq_ignore_ascii_case(MANIFEST_FILENAME) {
                     return Err(PreUpgradeError::CorruptBackup(
                         "reserved filename 'manifest.json' cannot be backed up".to_owned(),
@@ -6439,5 +6494,125 @@ mod tests {
         );
         assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
         assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 12 (Arch Major): in file mode, a standalone valid SQLite DB whose filename matches
+    /// a known SQLite sidecar (e.g. `cashpilot.db-wal` with no `cashpilot.db`) must be refused
+    /// at backup time using the same predicate as restore, rather than publishing a snapshot
+    /// that restore can never accept.
+    #[test]
+    fn r12_backup_writer_refuses_standalone_db_named_like_known_sidecar() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let db_name = "cashpilot.db-wal";
+        {
+            let conn = Connection::open(root.join(db_name)).unwrap();
+            conn.execute_batch(
+                "PRAGMA user_version = 22; CREATE TABLE items (v TEXT); INSERT INTO items VALUES ('v22');",
+            )
+            .unwrap();
+        }
+        assert!(!root.join("cashpilot.db").exists());
+
+        let spec = BackupSpec::custom_database(root, db_name);
+        let lock = MigrateLock::try_acquire(root).unwrap();
+        let err = create_pre_upgrade_backup(&spec, &lock).expect_err(
+            "backup writer must refuse standalone DB named like a known SQLite sidecar",
+        );
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(db_name) && m.contains("sidecar")),
+            "expected CorruptBackup naming {db_name} and sidecar, got {err:?}"
+        );
+        assert!(
+            !root.join("backups").join(&spec.label).exists(),
+            "refused backup must not create backup directory"
+        );
+    }
+
+    /// Round 12 (Minor, 4971906243): a live symlink kept via `keep_if` (not in explicit
+    /// `keep_live`) whose target is a file being restored must be refused before staging.
+    #[cfg(unix)]
+    #[test]
+    fn r12_keep_if_symlink_targeting_restored_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[
+                ("settings.txt", b"secret-key"),
+                ("other.txt", b"other-v3"),
+                ("note.txt", b"v3-note"),
+            ],
+        );
+        fs::remove_file(root.join("settings.txt")).unwrap();
+        fs::remove_file(root.join("other.txt")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        std::os::unix::fs::symlink("other.txt", root.join("settings.txt")).unwrap();
+
+        let err =
+            restore_server_backup_keeping_live_where(&root, PRE_4_0_BACKUP_NAME, &[], |rel, _| {
+                rel == "settings.txt"
+            })
+            .expect_err("keep_if symlink targeting restored file other.txt must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains("settings.txt") && m.contains("other.txt")),
+            "expected CorruptBackup naming settings.txt and other.txt, got {err:?}"
+        );
+        assert!(!root.join("other.txt").exists());
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+    }
+
+    /// Round 12 (Minor, 4971906247): a kept `.fernet_key` symlink targeting a missing parent
+    /// directory (`sub`) that the restore plan will create (for `sub/note.txt`) must be refused
+    /// before `sub/` is created. Control: when `sub/` already exists on disk, restore leaves it
+    /// in place and succeeds.
+    #[cfg(unix)]
+    #[test]
+    fn r12_kept_live_symlink_targeting_missing_parent_dir_is_refused_and_existing_dir_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        fs::create_dir_all(&root).unwrap();
+
+        create_server_snapshot_with_files(
+            &root,
+            &[("sub/note.txt", b"sub-v3"), ("note.txt", b"v3-note")],
+        );
+        fs::remove_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("note.txt"), b"v4-note").unwrap();
+        std::os::unix::fs::symlink("sub", root.join(".fernet_key")).unwrap();
+
+        let err = restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect_err("kept symlink targeting missing parent directory sub must be refused");
+        assert!(
+            matches!(err, PreUpgradeError::CorruptBackup(ref m) if m.contains(".fernet_key") && m.contains("sub")),
+            "expected CorruptBackup naming .fernet_key and sub, got {err:?}"
+        );
+        assert!(
+            !root.join("sub").exists(),
+            "refused restore must not create missing parent directory sub/"
+        );
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v4-note");
+        assert_no_restore_marker_or_staging(&root);
+
+        // Control: when `sub/` already exists on disk, the restore plan does not create it,
+        // so a link to the existing directory is still allowed.
+        fs::create_dir_all(root.join("sub")).unwrap();
+        restore_server_backup_keeping_live_where(
+            &root,
+            PRE_4_0_BACKUP_NAME,
+            &[".fernet_key"],
+            |_, _| false,
+        )
+        .expect("kept symlink targeting existing directory sub/ must be allowed");
+        assert_eq!(fs::read(root.join("sub/note.txt")).unwrap(), b"sub-v3");
+        assert_eq!(fs::read(root.join("note.txt")).unwrap(), b"v3-note");
     }
 }
