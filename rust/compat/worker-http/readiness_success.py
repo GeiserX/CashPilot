@@ -114,12 +114,17 @@ def _reports():
     yield (
         "enable",
         dict(fence, applied=True, outside=[]),
-        dict(enabled, earners_outside=[], earners_outside_stopped=[]),
+        dict(enabled, earners_outside=[], earners_outside_restarting=[], earners_outside_stopped=[]),
     )
     yield (
         "enable",
         dict(fence, applied=True, outside=outside),
-        dict(enabled, earners_outside=["alpha", "zeta"], earners_outside_stopped=["beta"]),
+        dict(
+            enabled,
+            earners_outside=["alpha", "zeta"],
+            earners_outside_restarting=[],
+            earners_outside_stopped=["beta"],
+        ),
     )
 
     # Fixed sample from the pinned worker endpoint test. No address is contacted.

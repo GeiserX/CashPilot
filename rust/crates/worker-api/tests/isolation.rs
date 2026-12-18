@@ -254,12 +254,15 @@ async fn isolation_conflicts_precede_success_and_no_observation_is_an_outage() {
 async fn isolation_keeps_stopped_earners_separate() {
     let input = json!({"enable":{"applied":true,"outside":[
         {"name":"z","running":true},{"name":"a","running":true},{"name":"a","running":true},
-        {"name":"z","running":false},{"name":"b","running":false}
+        {"name":"z","running":false},{"name":"b","running":false},
+        {"name":"c","running":false,"status":"restarting"},
+        {"name":"d","running":false,"status":"paused"}
     ]}});
     let result = send("POST", ENABLE, input, r#"{"enable":true,"extra":1}"#, 200).await;
     assert_eq!(result["mode"], "on");
     assert_eq!(result["earners_outside"], json!(["a", "z"]));
-    assert_eq!(result["earners_outside_stopped"], json!(["b"]));
+    assert_eq!(result["earners_outside_restarting"], json!(["c"]));
+    assert_eq!(result["earners_outside_stopped"], json!(["b", "d"]));
     assert_eq!(result["fence"]["state"], "applied");
 }
 

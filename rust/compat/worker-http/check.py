@@ -246,6 +246,17 @@ def compare(tests, reference, replies):
             ):
                 failures.append(f"{name} unexpected worker identity or inventory")
         if diff := difference(expected, actual):
+            # B17b (#1414 / CARRIED.md): 4.0 POST /api/isolation adds `earners_outside_restarting`
+            # beside `earners_outside_stopped` compared to the pinned c3c833f4 reference.
+            if (
+                test.operation == "POST /api/isolation"
+                and test.status == 200
+                and isinstance(expected.get("body"), dict)
+                and "earners_outside_restarting" not in expected["body"]
+            ):
+                patched = {**expected, "body": {**expected["body"], "earners_outside_restarting": []}}
+                diff = difference(patched, actual)
+        if diff:
             failures.append(f"{name} {diff}")
         if len(failures) != before:
             mismatched.add(test.operation)

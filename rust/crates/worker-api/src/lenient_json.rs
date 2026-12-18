@@ -1,0 +1,585 @@
+//! Python 3.x `json.loads`-compatible iterative JSON parser for the Rust worker (§7 #52):
+//! - Accepts `NaN`, `Infinity`, `-Infinity` and numbers past `f64` (e.g. `1e400`) as non-finite
+//!   numbers rather than syntax errors, so validation can classify them as `finite_number`.
+//! - Accepts lone UTF-16 surrogates (e.g. `\uD800`) as valid string data.
+//! - Uses an explicit heap stack so nesting deeper than 128 never fails with recursion limit.
+//! - Preserves arbitrary-precision integers past `u64` as exact decimal strings so probe
+//!   fingerprint hashing matches Python's exact integer serialization byte-for-byte.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use sha2::{Digest, Sha256};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NonFinite {
+    NaN,
+    PosInfinity,
+    NegInfinity,
+}
+
+/// String representation that can carry lone UTF-16 surrogates (as Python `str` does).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PyString {
+    Utf8(String),
+    /// Raw UTF-16 code units when a lone surrogate was present.
+    Wtf16(Vec<u16>),
+}
+
+impl PyString {
+    pub fn as_utf8(&self) -> Option<&str> {
+        match self {
+            Self::Utf8(s) => Some(s.as_str()),
+            Self::Wtf16(_) => None,
+        }
+    }
+
+    pub fn has_lone_surrogate(&self) -> bool {
+        matches!(self, Self::Wtf16(_))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum PyJson {
+    Null,
+    Bool(bool),
+    /// Exact arbitrary-precision integer in base 10 (e.g. `"18446744073709551616"`).
+    Int(String),
+    /// Finite IEEE-754 floating-point number.
+    Float(f64),
+    /// `NaN`, `Infinity`, `-Infinity`, or float overflow (`1e400`, `-1e400`).
+    NonFinite(NonFinite),
+    String(PyString),
+    Array(Vec<PyJson>),
+    Object(Vec<(PyString, PyJson)>),
+}
+
+impl PyJson {
+    pub fn is_non_finite(&self) -> bool {
+        matches!(self, Self::NonFinite(_))
+    }
+
+    pub fn get(&self, key: &str) -> Option<&PyJson> {
+        let Self::Object(entries) = self else {
+            return None;
+        };
+        entries
+            .iter()
+            .rev()
+            .find(|(k, _)| k.as_utf8() == Some(key))
+            .map(|(_, v)| v)
+    }
+
+    /// Canonical compact JSON matching Python `json.dumps(val, sort_keys=True, separators=(",", ":"))`
+    /// with exact arbitrary-precision integers preserved (never rounded to `f64`).
+    pub fn to_canonical_json(&self) -> String {
+        let mut out = String::new();
+        self.write_canonical(&mut out);
+        out
+    }
+
+    /// SHA-256 hex digest of the canonical Python JSON representation (for probe fingerprints).
+    pub fn probe_fingerprint(&self) -> String {
+        let canonical = self.to_canonical_json();
+        let digest = Sha256::digest(canonical.as_bytes());
+        let mut hex = String::with_capacity(64);
+        for b in digest {
+            use std::fmt::Write as _;
+            let _ = write!(hex, "{b:02x}");
+        }
+        hex
+    }
+
+    fn write_canonical(&self, out: &mut String) {
+        match self {
+            Self::Null => out.push_str("null"),
+            Self::Bool(true) => out.push_str("true"),
+            Self::Bool(false) => out.push_str("false"),
+            Self::Int(digits) => out.push_str(digits),
+            Self::Float(f) => {
+                if f.fract() == 0.0 && f.abs() < 1e16 {
+                    out.push_str(&format!("{f:.1}"));
+                } else {
+                    out.push_str(&format!("{f}"));
+                }
+            }
+            Self::NonFinite(NonFinite::NaN) => out.push_str("NaN"),
+            Self::NonFinite(NonFinite::PosInfinity) => out.push_str("Infinity"),
+            Self::NonFinite(NonFinite::NegInfinity) => out.push_str("-Infinity"),
+            Self::String(s) => write_py_string(s, out),
+            Self::Array(items) => {
+                out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    item.write_canonical(out);
+                }
+                out.push(']');
+            }
+            Self::Object(entries) => {
+                // Python dict deduplicates with last-key-wins and sort_keys=True sorts by key.
+                let mut sorted: BTreeMap<&PyString, &PyJson> = BTreeMap::new();
+                for (k, v) in entries {
+                    sorted.insert(k, v);
+                }
+                out.push('{');
+                for (i, (k, v)) in sorted.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write_py_string(k, out);
+                    out.push(':');
+                    v.write_canonical(out);
+                }
+                out.push('}');
+            }
+        }
+    }
+}
+
+fn write_py_string(s: &PyString, out: &mut String) {
+    out.push('"');
+    match s {
+        PyString::Utf8(text) => {
+            for ch in text.chars() {
+                escape_char(ch, out);
+            }
+        }
+        PyString::Wtf16(units) => {
+            for &u in units {
+                if (0xD800..=0xDFFF).contains(&u) {
+                    out.push_str(&format!("\\u{u:04x}"));
+                } else if let Some(ch) = char::from_u32(u as u32) {
+                    escape_char(ch, out);
+                }
+            }
+        }
+    }
+    out.push('"');
+}
+
+fn escape_char(ch: char, out: &mut String) {
+    match ch {
+        '"' => out.push_str("\\\""),
+        '\\' => out.push_str("\\\\"),
+        '\x08' => out.push_str("\\b"),
+        '\x0c' => out.push_str("\\f"),
+        '\n' => out.push_str("\\n"),
+        '\r' => out.push_str("\\r"),
+        '\t' => out.push_str("\\t"),
+        c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+        c => out.push(c),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JsonSyntaxError {
+    pub offset: usize,
+    pub message: String,
+}
+
+impl fmt::Display for JsonSyntaxError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "JSON syntax error at byte {}: {}",
+            self.offset, self.message
+        )
+    }
+}
+
+impl std::error::Error for JsonSyntaxError {}
+
+enum Frame {
+    Array(Vec<PyJson>),
+    Object {
+        entries: Vec<(PyString, PyJson)>,
+        pending_key: Option<PyString>,
+    },
+}
+
+/// Parse JSON with Python 3.x `json.loads` semantics (iterative, unlimited depth).
+pub fn parse_python_json(input: &str) -> Result<PyJson, JsonSyntaxError> {
+    let bytes = input.as_bytes();
+    let mut pos = 0usize;
+    let mut stack: Vec<Frame> = Vec::new();
+    let mut expecting_value = true;
+    let mut root: Option<PyJson> = None;
+
+    let skip_ws = |p: &mut usize| {
+        while *p < bytes.len() && matches!(bytes[*p], b' ' | b'\t' | b'\n' | b'\r') {
+            *p += 1;
+        }
+    };
+
+    loop {
+        skip_ws(&mut pos);
+        if expecting_value {
+            if pos >= bytes.len() {
+                return Err(JsonSyntaxError {
+                    offset: pos,
+                    message: "unexpected end of input".into(),
+                });
+            }
+            let val = match bytes[pos] {
+                b'[' => {
+                    pos += 1;
+                    skip_ws(&mut pos);
+                    if pos < bytes.len() && bytes[pos] == b']' {
+                        pos += 1;
+                        Some(PyJson::Array(Vec::new()))
+                    } else {
+                        stack.push(Frame::Array(Vec::new()));
+                        None
+                    }
+                }
+                b'{' => {
+                    pos += 1;
+                    skip_ws(&mut pos);
+                    if pos < bytes.len() && bytes[pos] == b'}' {
+                        pos += 1;
+                        Some(PyJson::Object(Vec::new()))
+                    } else {
+                        let key = parse_string(bytes, &mut pos)?;
+                        skip_ws(&mut pos);
+                        if pos >= bytes.len() || bytes[pos] != b':' {
+                            return Err(JsonSyntaxError {
+                                offset: pos,
+                                message: "expected ':'".into(),
+                            });
+                        }
+                        pos += 1;
+                        stack.push(Frame::Object {
+                            entries: Vec::new(),
+                            pending_key: Some(key),
+                        });
+                        None
+                    }
+                }
+                b'"' => Some(PyJson::String(parse_string(bytes, &mut pos)?)),
+                b't' => {
+                    expect_literal(bytes, &mut pos, b"true")?;
+                    Some(PyJson::Bool(true))
+                }
+                b'f' => {
+                    expect_literal(bytes, &mut pos, b"false")?;
+                    Some(PyJson::Bool(false))
+                }
+                b'n' => {
+                    expect_literal(bytes, &mut pos, b"null")?;
+                    Some(PyJson::Null)
+                }
+                b'N' => {
+                    expect_literal(bytes, &mut pos, b"NaN")?;
+                    Some(PyJson::NonFinite(NonFinite::NaN))
+                }
+                b'I' => {
+                    expect_literal(bytes, &mut pos, b"Infinity")?;
+                    Some(PyJson::NonFinite(NonFinite::PosInfinity))
+                }
+                b'-' if bytes[pos..].starts_with(b"-Infinity") => {
+                    pos += 9;
+                    Some(PyJson::NonFinite(NonFinite::NegInfinity))
+                }
+                b'-' | b'0'..=b'9' => Some(parse_number(bytes, &mut pos)?),
+                _ => {
+                    return Err(JsonSyntaxError {
+                        offset: pos,
+                        message: "unexpected character".into(),
+                    });
+                }
+            };
+
+            if let Some(mut completed) = val {
+                loop {
+                    match stack.last_mut() {
+                        None => {
+                            root = Some(completed);
+                            expecting_value = false;
+                            break;
+                        }
+                        Some(Frame::Array(items)) => {
+                            items.push(completed);
+                            skip_ws(&mut pos);
+                            if pos < bytes.len() && bytes[pos] == b',' {
+                                pos += 1;
+                                expecting_value = true;
+                                break;
+                            } else if pos < bytes.len() && bytes[pos] == b']' {
+                                pos += 1;
+                                let Some(Frame::Array(done)) = stack.pop() else {
+                                    unreachable!()
+                                };
+                                completed = PyJson::Array(done);
+                                continue;
+                            } else {
+                                return Err(JsonSyntaxError {
+                                    offset: pos,
+                                    message: "expected ',' or ']'".into(),
+                                });
+                            }
+                        }
+                        Some(Frame::Object {
+                            entries,
+                            pending_key,
+                        }) => {
+                            let key = pending_key.take().expect("pending key");
+                            entries.push((key, completed));
+                            skip_ws(&mut pos);
+                            if pos < bytes.len() && bytes[pos] == b',' {
+                                pos += 1;
+                                skip_ws(&mut pos);
+                                let next_key = parse_string(bytes, &mut pos)?;
+                                skip_ws(&mut pos);
+                                if pos >= bytes.len() || bytes[pos] != b':' {
+                                    return Err(JsonSyntaxError {
+                                        offset: pos,
+                                        message: "expected ':'".into(),
+                                    });
+                                }
+                                pos += 1;
+                                *pending_key = Some(next_key);
+                                expecting_value = true;
+                                break;
+                            } else if pos < bytes.len() && bytes[pos] == b'}' {
+                                pos += 1;
+                                let Some(Frame::Object { entries: done, .. }) = stack.pop() else {
+                                    unreachable!()
+                                };
+                                completed = PyJson::Object(done);
+                                continue;
+                            } else {
+                                return Err(JsonSyntaxError {
+                                    offset: pos,
+                                    message: "expected ',' or '}'".into(),
+                                });
+                            }
+                        }
+                    }
+                }
+                if root.is_some() {
+                    break;
+                }
+            }
+        } else {
+            break;
+        }
+    }
+
+    skip_ws(&mut pos);
+    if pos != bytes.len() {
+        return Err(JsonSyntaxError {
+            offset: pos,
+            message: "trailing data".into(),
+        });
+    }
+    root.ok_or(JsonSyntaxError {
+        offset: pos,
+        message: "empty input".into(),
+    })
+}
+
+fn expect_literal(bytes: &[u8], pos: &mut usize, lit: &[u8]) -> Result<(), JsonSyntaxError> {
+    if bytes[*pos..].starts_with(lit) {
+        *pos += lit.len();
+        Ok(())
+    } else {
+        Err(JsonSyntaxError {
+            offset: *pos,
+            message: "invalid literal".into(),
+        })
+    }
+}
+
+fn parse_number(bytes: &[u8], pos: &mut usize) -> Result<PyJson, JsonSyntaxError> {
+    let start = *pos;
+    if bytes[*pos] == b'-' {
+        *pos += 1;
+    }
+    if *pos >= bytes.len() {
+        return Err(JsonSyntaxError {
+            offset: *pos,
+            message: "incomplete number".into(),
+        });
+    }
+    if bytes[*pos] == b'0' {
+        *pos += 1;
+    } else if bytes[*pos].is_ascii_digit() {
+        while *pos < bytes.len() && bytes[*pos].is_ascii_digit() {
+            *pos += 1;
+        }
+    } else {
+        return Err(JsonSyntaxError {
+            offset: *pos,
+            message: "invalid number".into(),
+        });
+    }
+    let mut is_float = false;
+    if *pos < bytes.len() && bytes[*pos] == b'.' {
+        is_float = true;
+        *pos += 1;
+        let frac_start = *pos;
+        while *pos < bytes.len() && bytes[*pos].is_ascii_digit() {
+            *pos += 1;
+        }
+        if *pos == frac_start {
+            return Err(JsonSyntaxError {
+                offset: *pos,
+                message: "expected digit after decimal point".into(),
+            });
+        }
+    }
+    if *pos < bytes.len() && matches!(bytes[*pos], b'e' | b'E') {
+        is_float = true;
+        *pos += 1;
+        if *pos < bytes.len() && matches!(bytes[*pos], b'+' | b'-') {
+            *pos += 1;
+        }
+        let exp_start = *pos;
+        while *pos < bytes.len() && bytes[*pos].is_ascii_digit() {
+            *pos += 1;
+        }
+        if *pos == exp_start {
+            return Err(JsonSyntaxError {
+                offset: *pos,
+                message: "expected digit in exponent".into(),
+            });
+        }
+    }
+    let text = std::str::from_utf8(&bytes[start..*pos]).expect("ascii number");
+    if !is_float {
+        return Ok(PyJson::Int(text.to_owned()));
+    }
+    match text.parse::<f64>() {
+        Ok(f) if f.is_finite() => Ok(PyJson::Float(f)),
+        Ok(f) if f.is_sign_negative() => Ok(PyJson::NonFinite(NonFinite::NegInfinity)),
+        Ok(_) => Ok(PyJson::NonFinite(NonFinite::PosInfinity)),
+        Err(_) => Err(JsonSyntaxError {
+            offset: start,
+            message: "unparseable float".into(),
+        }),
+    }
+}
+
+fn parse_hex4(bytes: &[u8], pos: &mut usize) -> Result<u16, JsonSyntaxError> {
+    if *pos + 4 > bytes.len() {
+        return Err(JsonSyntaxError {
+            offset: *pos,
+            message: "incomplete unicode escape".into(),
+        });
+    }
+    let hex = std::str::from_utf8(&bytes[*pos..*pos + 4]).map_err(|_| JsonSyntaxError {
+        offset: *pos,
+        message: "invalid unicode escape".into(),
+    })?;
+    let val = u16::from_str_radix(hex, 16).map_err(|_| JsonSyntaxError {
+        offset: *pos,
+        message: "invalid hex digit".into(),
+    })?;
+    *pos += 4;
+    Ok(val)
+}
+
+fn parse_string(bytes: &[u8], pos: &mut usize) -> Result<PyString, JsonSyntaxError> {
+    if *pos >= bytes.len() || bytes[*pos] != b'"' {
+        return Err(JsonSyntaxError {
+            offset: *pos,
+            message: "expected '\"'".into(),
+        });
+    }
+    *pos += 1;
+    let mut utf8 = String::new();
+    let mut wtf16: Option<Vec<u16>> = None;
+
+    let push_char = |ch: char, u8_buf: &mut String, u16_buf: &mut Option<Vec<u16>>| {
+        if let Some(buf) = u16_buf.as_mut() {
+            let mut tmp = [0u16; 2];
+            buf.extend_from_slice(ch.encode_utf16(&mut tmp));
+        } else {
+            u8_buf.push(ch);
+        }
+    };
+
+    while *pos < bytes.len() {
+        let b = bytes[*pos];
+        if b == b'"' {
+            *pos += 1;
+            return Ok(match wtf16 {
+                Some(units) => PyString::Wtf16(units),
+                None => PyString::Utf8(utf8),
+            });
+        }
+        if b < 0x20 {
+            return Err(JsonSyntaxError {
+                offset: *pos,
+                message: "unescaped control character".into(),
+            });
+        }
+        if b == b'\\' {
+            *pos += 1;
+            if *pos >= bytes.len() {
+                return Err(JsonSyntaxError {
+                    offset: *pos,
+                    message: "unterminated escape".into(),
+                });
+            }
+            let esc = bytes[*pos];
+            *pos += 1;
+            match esc {
+                b'"' => push_char('"', &mut utf8, &mut wtf16),
+                b'\\' => push_char('\\', &mut utf8, &mut wtf16),
+                b'/' => push_char('/', &mut utf8, &mut wtf16),
+                b'b' => push_char('\x08', &mut utf8, &mut wtf16),
+                b'f' => push_char('\x0c', &mut utf8, &mut wtf16),
+                b'n' => push_char('\n', &mut utf8, &mut wtf16),
+                b'r' => push_char('\r', &mut utf8, &mut wtf16),
+                b't' => push_char('\t', &mut utf8, &mut wtf16),
+                b'u' => {
+                    let u1 = parse_hex4(bytes, pos)?;
+                    if (0xD800..=0xDBFF).contains(&u1)
+                        && *pos + 6 <= bytes.len()
+                        && bytes[*pos] == b'\\'
+                        && bytes[*pos + 1] == b'u'
+                    {
+                        let saved = *pos;
+                        *pos += 2;
+                        let u2 = parse_hex4(bytes, pos)?;
+                        if (0xDC00..=0xDFFF).contains(&u2) {
+                            let cp =
+                                0x10000 + (((u1 as u32 - 0xD800) << 10) | (u2 as u32 - 0xDC00));
+                            if let Some(ch) = char::from_u32(cp) {
+                                push_char(ch, &mut utf8, &mut wtf16);
+                                continue;
+                            }
+                        }
+                        *pos = saved;
+                    }
+                    if (0xD800..=0xDFFF).contains(&u1) {
+                        // Lone surrogate: promote to Wtf16 to match Python's str semantics.
+                        let buf = wtf16.get_or_insert_with(|| utf8.encode_utf16().collect());
+                        buf.push(u1);
+                    } else if let Some(ch) = char::from_u32(u1 as u32) {
+                        push_char(ch, &mut utf8, &mut wtf16);
+                    }
+                }
+                _ => {
+                    return Err(JsonSyntaxError {
+                        offset: *pos - 1,
+                        message: "invalid escape character".into(),
+                    });
+                }
+            }
+            continue;
+        }
+        // Regular UTF-8 character from the input `&str`.
+        let tail = std::str::from_utf8(&bytes[*pos..]).expect("valid utf8 input");
+        let ch = tail.chars().next().expect("non-empty tail");
+        push_char(ch, &mut utf8, &mut wtf16);
+        *pos += ch.len_utf8();
+    }
+    Err(JsonSyntaxError {
+        offset: *pos,
+        message: "unterminated string".into(),
+    })
+}
