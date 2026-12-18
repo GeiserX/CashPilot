@@ -375,9 +375,9 @@ impl DesktopUpstreamManager {
 
         if hb_id.new_client_id.is_some()
             && resp.client_id_merged
-            && let Some(identity) = client_identity.as_mut()
+            && let Some(identity) = client_identity.take()
         {
-            let _ = identity.confirm_merge(&self.app_dir);
+            confirm_client_merge(&self.app_dir, identity, &cancel).await;
         }
 
         let (exits, exits_known, judged) = parse_fleet_exits(&resp.fleet_exits);
@@ -587,6 +587,26 @@ async fn load_client_identity(
         _ = cancel.cancelled() => None,
         _ = tokio::time::sleep(file_lock::LOCK_WAIT) => None,
         got = load => got.ok().flatten(),
+    }
+}
+
+/// Save the server's confirmation of this folder's client ID merge. The save holds
+/// `data/.client_id.lock`, and that wait observes nothing either, so it runs off the
+/// executor with the same bounds as [`load_client_identity`]. A save that did not
+/// finish is retried: the next heartbeat sends the merge again until it is saved.
+async fn confirm_client_merge(
+    app_dir: &Path,
+    mut identity: ClientIdentity,
+    cancel: &CancellationToken,
+) {
+    let dir = app_dir.to_path_buf();
+    let confirm = tokio::task::spawn_blocking(move || {
+        let _ = identity.confirm_merge(&dir);
+    });
+    tokio::select! {
+        _ = cancel.cancelled() => {}
+        _ = tokio::time::sleep(file_lock::LOCK_WAIT) => {}
+        _ = confirm => {}
     }
 }
 

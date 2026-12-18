@@ -2156,3 +2156,73 @@ async fn a_carry_over_presents_its_worker_key() {
         vec!["wk-carry".to_owned()]
     );
 }
+
+/// Saving the server's merge confirmation holds data/.client_id.lock. Another process
+/// that holds that lock does not hold a cancelled heartbeat either.
+#[test]
+fn the_merge_confirmation_does_not_hold_a_cancelled_heartbeat() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    PairingStore::new(dir.path(), kc.as_ref())
+        .publish_pairing("", SERVER, false, cred("wk-1"))
+        .unwrap();
+    // A 2.x folder that reports under its hostname until the server confirms the merge.
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    let identity = serde_json::json!({
+        "id": "6f1c2d3e-4b5a-4c6d-8e7f-0123456789ab",
+        "legacyHostname": "old-pc",
+        "merged": false,
+    });
+    std::fs::write(
+        dir.path().join("data/.client_id"),
+        serde_json::to_vec(&identity).unwrap(),
+    )
+    .unwrap();
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.path().join("data/.client_id.lock"))
+        .unwrap();
+    held.lock().unwrap();
+    let transport = Arc::new(FakeUpstreamTransport::ok(HeartbeatResponse {
+        status: "ok".to_owned(),
+        worker_id: 7,
+        client_id_merged: true,
+        ..HeartbeatResponse::default()
+    }));
+    let path = dir.path().to_path_buf();
+    let sent = transport.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let mgr = DesktopUpstreamManager::new(&path, "my-pc", kc, sent);
+            let cancel = CancellationToken::new();
+            let stop = cancel.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                stop.cancel();
+            });
+            mgr.send_once(SERVER, cancel).await;
+            let _ = tx.send(());
+        });
+    });
+    let res = rx.recv_timeout(Duration::from_secs(3));
+    let _ = held.unlock();
+    let _ = worker.join();
+    let sent = transport.sent_payloads();
+    assert_eq!(sent.len(), 1, "control: the heartbeat was sent");
+    assert_eq!(
+        sent[0].1.new_client_id.as_deref(),
+        Some("6f1c2d3e4b5a4c6d8e7f0123456789ab"),
+        "control: the heartbeat asked for the merge"
+    );
+    assert!(
+        res.is_ok(),
+        "the heartbeat waited for the client ID lock past its cancel"
+    );
+}
