@@ -1,8 +1,46 @@
 use cashpilot_worker_api::lenient_json::{NonFinite, PyJson, PyString, parse_python_json};
-use sha2::{Digest, Sha256};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct FixtureRow {
+    name: String,
+    input: String,
+    canonical: String,
+    fingerprint: String,
+}
 
 #[test]
-fn section_7_item_52_accepts_nan_infinity_overflow_surrogates_deep_nesting_and_bigint() {
+fn cpython_fixtures_match_canonical_json_and_16_char_fingerprint() {
+    let raw = include_str!("fixtures/lenient_json_python.json");
+    let rows: Vec<FixtureRow> = serde_json::from_str(raw).expect("parse fixture json");
+    assert!(rows.len() >= 40, "expected full CPython fixture table");
+
+    for row in rows {
+        let parsed = parse_python_json(&row.input)
+            .unwrap_or_else(|e| panic!("case {} failed to parse {:?}: {e}", row.name, row.input));
+        let got_canonical = parsed.to_canonical_json();
+        assert_eq!(
+            got_canonical, row.canonical,
+            "case {}: canonical JSON mismatch for input {:?}",
+            row.name, row.input
+        );
+        let got_fp = parsed.probe_fingerprint();
+        assert_eq!(
+            got_fp.len(),
+            16,
+            "case {}: fingerprint must be 16 hex chars",
+            row.name
+        );
+        assert_eq!(
+            got_fp, row.fingerprint,
+            "case {}: fingerprint mismatch for input {:?}",
+            row.name, row.input
+        );
+    }
+}
+
+#[test]
+fn section_7_item_52_accepts_nan_infinity_overflow_surrogates_and_deep_nesting() {
     // 1. NaN, Infinity, -Infinity and float overflow (1e400, -1e400) parse as NonFinite data, not syntax error.
     assert_eq!(
         parse_python_json("NaN").unwrap(),
@@ -44,20 +82,4 @@ fn section_7_item_52_accepts_nan_infinity_overflow_surrogates_deep_nesting_and_b
         cur = items.pop().unwrap();
     }
     assert_eq!(cur, PyJson::Int("1".into()));
-
-    // 4. Integer past u64::MAX preserves exact digits and hashes identically to Python's json.dumps.
-    let big = "184467440737095516160000000001";
-    let doc = parse_python_json(&format!(r#"{{"b":1,"a":{big}}}"#)).unwrap();
-    let canonical = doc.to_canonical_json();
-    let expected_canonical = format!(r#"{{"a":{big},"b":1}}"#);
-    assert_eq!(canonical, expected_canonical);
-
-    let mut hasher = Sha256::new();
-    hasher.update(expected_canonical.as_bytes());
-    let expected_hex: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    assert_eq!(doc.probe_fingerprint(), expected_hex);
 }

@@ -1,5 +1,6 @@
 //! Minimal async Docker Engine HTTP/1.1 client supporting Unix domain sockets
-//! (`unix:///var/run/docker.sock`) and TCP (`http://` / `tcp://`) endpoints.
+//! (`unix:///var/run/docker.sock`) and plaintext TCP (`http://` / `tcp://`) endpoints.
+//! `https://` is explicitly refused rather than downgraded to plaintext TCP.
 
 use std::fmt;
 #[cfg(unix)]
@@ -9,7 +10,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::header::{CONTENT_TYPE, HOST};
 use http::{HeaderValue, Method, Request, Uri};
-use http_body_util::{BodyExt, Full};
+use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use serde_json::Value;
@@ -17,7 +18,13 @@ use tokio::net::TcpStream;
 use tokio::time::timeout;
 use url::Url;
 
+pub const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
+/// Matches Python (`app/owner_migrate.py` `timeout=900`): container stops wait for
+/// each container's own stop timeout (Storj asks for 300 s).
+pub const STOP_TIMEOUT: Duration = Duration::from_secs(900);
+/// Upper bound on a single Docker Engine HTTP response body (32 MiB).
+pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DockerEndpoint {
@@ -50,14 +57,22 @@ impl DockerEndpoint {
                 ));
             }
         }
-        let normalized = if let Some(rest) = trimmed.strip_prefix("tcp://") {
-            format!("http://{rest}")
+        if trimmed.starts_with("https://") || trimmed.starts_with("HTTPS://") {
+            return Err(DockerError::InvalidEndpoint(
+                "https:// Docker endpoints require TLS, which is not supported yet".into(),
+            ));
+        }
+        let (is_tcp_scheme, normalized) = if let Some(rest) = trimmed
+            .strip_prefix("tcp://")
+            .or_else(|| trimmed.strip_prefix("TCP://"))
+        {
+            (true, format!("http://{rest}"))
         } else {
-            trimmed.to_owned()
+            (false, trimmed.to_owned())
         };
         let url = Url::parse(&normalized)
             .map_err(|_| DockerError::InvalidEndpoint("invalid Docker host URL".into()))?;
-        if !matches!(url.scheme(), "http" | "https") {
+        if url.scheme() != "http" {
             return Err(DockerError::InvalidEndpoint(
                 "unsupported Docker scheme".into(),
             ));
@@ -66,7 +81,11 @@ impl DockerEndpoint {
             .host_str()
             .ok_or_else(|| DockerError::InvalidEndpoint("missing Docker host".into()))?
             .to_owned();
-        let port = url.port_or_known_default().unwrap_or(2375);
+        let port = if is_tcp_scheme {
+            url.port().unwrap_or(2375)
+        } else {
+            url.port().unwrap_or(80)
+        };
         Ok(Self::Tcp { host, port })
     }
 }
@@ -76,6 +95,7 @@ pub enum DockerError {
     InvalidEndpoint(String),
     Connect(String),
     Protocol(String),
+    ResponseTooLarge { limit: usize },
     Timeout,
     NotFound(String),
     Api { status: u16, message: String },
@@ -87,6 +107,9 @@ impl fmt::Display for DockerError {
             Self::InvalidEndpoint(e) => write!(f, "invalid Docker endpoint: {e}"),
             Self::Connect(e) => write!(f, "cannot reach Docker: {e}"),
             Self::Protocol(e) => write!(f, "Docker protocol error: {e}"),
+            Self::ResponseTooLarge { limit } => {
+                write!(f, "Docker response exceeded {limit} byte limit")
+            }
             Self::Timeout => write!(f, "Docker request timed out"),
             Self::NotFound(what) => write!(f, "Docker resource not found: {what}"),
             Self::Api { status, message } => write!(f, "Docker API HTTP {status}: {message}"),
@@ -116,6 +139,8 @@ impl DockerResponse {
 pub struct DockerClient {
     endpoint: DockerEndpoint,
     timeout: Duration,
+    stop_timeout: Duration,
+    max_response_bytes: usize,
 }
 
 impl DockerClient {
@@ -123,12 +148,28 @@ impl DockerClient {
         Self {
             endpoint,
             timeout: DEFAULT_TIMEOUT,
+            stop_timeout: STOP_TIMEOUT,
+            max_response_bytes: MAX_RESPONSE_BYTES,
         }
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
+    }
+
+    pub fn with_stop_timeout(mut self, stop_timeout: Duration) -> Self {
+        self.stop_timeout = stop_timeout;
+        self
+    }
+
+    pub fn with_max_response_bytes(mut self, max_response_bytes: usize) -> Self {
+        self.max_response_bytes = max_response_bytes;
+        self
+    }
+
+    pub fn endpoint(&self) -> &DockerEndpoint {
+        &self.endpoint
     }
 
     pub fn from_host(raw: &str) -> Result<Self, DockerError> {
@@ -141,12 +182,39 @@ impl DockerClient {
         path_and_query: &str,
         json_body: Option<&Value>,
     ) -> Result<DockerResponse, DockerError> {
+        self.request_with_timeout(method, path_and_query, json_body, self.timeout)
+            .await
+    }
+
+    pub async fn request_with_timeout(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        json_body: Option<&Value>,
+        req_timeout: Duration,
+    ) -> Result<DockerResponse, DockerError> {
         timeout(
-            self.timeout,
+            req_timeout,
             self.send_once(method, path_and_query, json_body),
         )
         .await
         .map_err(|_| DockerError::Timeout)?
+    }
+
+    async fn read_limited_body(
+        body: hyper::body::Incoming,
+        limit: usize,
+    ) -> Result<Bytes, DockerError> {
+        match Limited::new(body, limit).collect().await {
+            Ok(collected) => Ok(collected.to_bytes()),
+            Err(err) => {
+                if err.downcast_ref::<LengthLimitError>().is_some() {
+                    Err(DockerError::ResponseTooLarge { limit })
+                } else {
+                    Err(DockerError::Protocol(err.to_string()))
+                }
+            }
+        }
     }
 
     async fn send_once(
@@ -190,12 +258,8 @@ impl DockerClient {
                     .await
                     .map_err(|e| DockerError::Protocol(e.to_string()))?;
                 let status = res.status().as_u16();
-                let bytes = res
-                    .into_body()
-                    .collect()
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?
-                    .to_bytes();
+                let bytes =
+                    Self::read_limited_body(res.into_body(), self.max_response_bytes).await?;
                 (status, bytes)
             }
             DockerEndpoint::Tcp { host, port } => {
@@ -214,12 +278,8 @@ impl DockerClient {
                     .await
                     .map_err(|e| DockerError::Protocol(e.to_string()))?;
                 let status = res.status().as_u16();
-                let bytes = res
-                    .into_body()
-                    .collect()
-                    .await
-                    .map_err(|e| DockerError::Protocol(e.to_string()))?
-                    .to_bytes();
+                let bytes =
+                    Self::read_limited_body(res.into_body(), self.max_response_bytes).await?;
                 (status, bytes)
             }
         };
@@ -268,9 +328,25 @@ impl DockerClient {
         Ok(resp.json())
     }
 
-    pub async fn stop_container(&self, id_or_name: &str) -> Result<(), DockerError> {
-        let path = format!("/containers/{id_or_name}/stop");
-        let resp = self.request(Method::POST, &path, None).await?;
+    /// Stop a container. Uses `stop_timeout` (900 s default, matching Python so Storj's
+    /// 300 s stop window never hits the 120 s default request timeout). When `stop_seconds`
+    /// is provided, passes `?t=<stop_seconds>` and ensures the client timeout is at least
+    /// `stop_seconds + 60 s`.
+    pub async fn stop_container(
+        &self,
+        id_or_name: &str,
+        stop_seconds: Option<u64>,
+    ) -> Result<(), DockerError> {
+        let (path, req_timeout) = match stop_seconds {
+            Some(secs) => (
+                format!("/containers/{id_or_name}/stop?t={secs}"),
+                Duration::from_secs(secs.saturating_add(60)).max(self.stop_timeout),
+            ),
+            None => (format!("/containers/{id_or_name}/stop"), self.stop_timeout),
+        };
+        let resp = self
+            .request_with_timeout(Method::POST, &path, None, req_timeout)
+            .await?;
         if resp.status == 304 || (200..=299).contains(&resp.status) {
             return Ok(());
         }

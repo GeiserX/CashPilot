@@ -3,8 +3,7 @@ use cashpilot_config::{Env, Redacted, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
 use cashpilot_socket_policy::{Profile, digest, patch_compose, policy, write_digest_file};
 use cashpilot_worker_runtime::{
-    DEFAULT_DOCKER_HOST, DockerClient, Migrator, OWNER, OWNER_LABEL, State as MigrateState,
-    WorkerRuntime, parse_compose_volume_pairs, validate_docker_host,
+    DEFAULT_DOCKER_HOST, WorkerRuntime, default_digest_path_for_endpoint,
 };
 use std::{
     fs,
@@ -28,7 +27,7 @@ fn main() -> ExitCode {
     if let Some(code) = restore_backup_command(&env, &hostname) {
         return code;
     }
-    if let Some(code) = migrate_owners_command(&env) {
+    if let Some(code) = migrate_owners_command() {
         return code;
     }
     if let Some(code) = serve_command(&env, &hostname) {
@@ -292,124 +291,19 @@ fn run_policy_compose_patch(args: &[String]) -> u8 {
     }
 }
 
-/// `migrate-owners [--check|--dry-run] [--state-dir DIR]`: port of 3.x `app/owner_migrate.py`.
-/// Relabels pre-3.0 CashPilot volumes and networks with `cashpilot.deployed-by=worker`.
-fn migrate_owners_command(env: &Env) -> Option<ExitCode> {
+/// `migrate-owners`: honest non-zero refusal until volume relabelling lands in B17b part3 train2b.
+fn migrate_owners_command() -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     if args.next()? != "migrate-owners" {
         return None;
     }
-    let mut check_only = false;
-    let mut state_dir = PathBuf::from("/state");
-    let rest: Vec<String> = match args.map(|a| a.into_string()).collect() {
-        Ok(v) => v,
-        Err(_) => {
-            eprintln!(
-                "usage: cashpilot-worker migrate-owners [--check|--dry-run] [--state-dir DIR]"
-            );
-            return Some(ExitCode::from(64));
-        }
-    };
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i].as_str() {
-            "--check" | "--dry-run" => {
-                check_only = true;
-                i += 1;
-            }
-            "--state-dir" => {
-                let Some(val) = rest.get(i + 1) else {
-                    eprintln!("--state-dir requires a directory path");
-                    return Some(ExitCode::from(64));
-                };
-                state_dir = PathBuf::from(val);
-                i += 2;
-            }
-            other => {
-                eprintln!("unknown option {other:?}");
-                return Some(ExitCode::from(64));
-            }
-        }
-    }
-
-    let docker_host = match validate_docker_host(env.raw("DOCKER_HOST")) {
-        Ok(host) => host,
-        Err(err) => {
-            eprintln!("{err}");
-            return Some(ExitCode::FAILURE);
-        }
-    };
-    let client = match DockerClient::from_host(&docker_host) {
-        Ok(c) => c,
-        Err(err) => {
-            eprintln!("{err}");
-            return Some(ExitCode::FAILURE);
-        }
-    };
-    let pairs = parse_compose_volume_pairs(
-        env.raw("CASHPILOT_MIGRATE_COMPOSE_VOLUMES")
-            .unwrap_or_default(),
-    );
-    let self_id = check::hostname();
-    let migrator = Migrator::new(client, MigrateState::new(&state_dir), self_id);
-
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("start the runtime");
-    let code = runtime.block_on(async move {
-        if check_only {
-            match migrator.inspect_needed().await {
-                Ok(report) => {
-                    if report.needs_migration() {
-                        eprintln!(
-                            "Migration needed (run `cashpilot-worker migrate-owners`): {} unlabelled volume(s), {} unlabelled network(s)",
-                            report.unlabelled_volumes.len(),
-                            report.unlabelled_networks.len()
-                        );
-                        ExitCode::FAILURE
-                    } else {
-                        println!(
-                            "Migration complete: everything the worker uses carries {OWNER_LABEL}={OWNER}."
-                        );
-                        ExitCode::SUCCESS
-                    }
-                }
-                Err(err) => {
-                    eprintln!("Cannot reach Docker: {err}");
-                    ExitCode::FAILURE
-                }
-            }
-        } else {
-            match migrator.run(&pairs).await {
-                Ok(report) => {
-                    for w in &report.warnings {
-                        eprintln!("WARNING: {w}");
-                    }
-                    for f in &report.failures {
-                        eprintln!("ERROR: {f}");
-                    }
-                    if !report.failures.is_empty() {
-                        ExitCode::FAILURE
-                    } else {
-                        println!(
-                            "Migration complete: everything the worker uses carries {OWNER_LABEL}={OWNER}."
-                        );
-                        ExitCode::SUCCESS
-                    }
-                }
-                Err(err) => {
-                    eprintln!("Cannot reach Docker: {err}");
-                    ExitCode::FAILURE
-                }
-            }
-        }
-    });
-    Some(code)
+    eprintln!("migrate-owners is not implemented in this build yet; your volumes were not changed");
+    Some(ExitCode::FAILURE)
 }
 
 /// `serve`: open the real `WorkerStore` (keeping the store and its process-lifetime lock alive
-/// for the entire serve loop — never dropped) and wire Docker + socket-policy verification.
+/// for the entire serve loop — never dropped), ping Docker, verify `policy.digest` (warn only,
+/// never refuse), run initial container inventory, and exit cleanly on SIGTERM or Ctrl-C.
 fn serve_command(env: &Env, hostname: &str) -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     if args.next()? != "serve" {
@@ -443,14 +337,49 @@ fn serve_command(env: &Env, hostname: &str) -> Option<ExitCode> {
             return Some(ExitCode::FAILURE);
         }
     };
+    let digest_path = default_digest_path_for_endpoint(worker_rt.docker.endpoint());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("start the runtime");
     let code = runtime.block_on(async move {
+        // Install the SIGTERM handler before startup checks so `docker stop` is caught cleanly
+        // even if it arrives during startup.
+        #[cfg(unix)]
+        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install SIGTERM handler");
+
         // Keep `worker_rt` (and its `WorkerStore` + process-lifetime lock) alive until shutdown.
-        let _runtime_guard = worker_rt;
-        let _ = tokio::signal::ctrl_c().await;
+        let summary = match worker_rt.startup_check(&digest_path).await {
+            Ok(summary) => summary,
+            Err(err) => {
+                let msg = err.to_string();
+                eprintln!(
+                    "worker startup failed: {}",
+                    cashpilot_config::redact_message_naming_dir(&msg, &data_dir)
+                );
+                return ExitCode::FAILURE;
+            }
+        };
+        if let Some(warning) = summary.policy.warning_message(&digest_path) {
+            eprintln!("{warning}");
+        }
+        eprintln!(
+            "cashpilot-worker ready (managed containers: {})",
+            summary.managed_containers
+        );
+        #[cfg(unix)]
+        {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = sigterm.recv() => {}
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
+        drop(worker_rt);
         ExitCode::SUCCESS
     });
     Some(code)

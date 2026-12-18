@@ -143,44 +143,41 @@ fn policy_compose_patch_updates_legacy_3x_compose() {
 }
 
 #[test]
-fn migrate_owners_refuses_non_unix_docker_host_without_leaking_credentials() {
-    let out = Command::new(worker_bin())
-        .args(["migrate-owners", "--dry-run"])
-        .env_clear()
-        .env("DOCKER_HOST", "tcp://user:secret-tok@10.0.0.1:2375")
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    let stderr = String::from_utf8(out.stderr).unwrap();
-    assert!(
-        stderr.contains("Unix socket"),
-        "unexpected stderr: {stderr:?}"
-    );
-    assert!(
-        !stderr.contains("secret-tok"),
-        "DOCKER_HOST secret leaked: {stderr:?}"
-    );
+fn migrate_owners_exits_nonzero_with_gate_message() {
+    for args in [
+        &["migrate-owners", "--dry-run"][..],
+        &["migrate-owners", "--check"][..],
+    ] {
+        let out = Command::new(worker_bin()).args(args).output().unwrap();
+        assert!(!out.status.success(), "args={args:?}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            stderr.contains(
+                "migrate-owners is not implemented in this build yet; your volumes were not changed"
+            ),
+            "unexpected stderr for {args:?}: {stderr:?}"
+        );
+    }
 }
 
-/// Real `migrate-owners` exits non-zero cleanly when the Docker socket is unreachable
-/// (and never prints the removed B17b part2 stub message).
+/// Lead requirement: `migrate-owners` must exit non-zero with the honest unimplemented message.
 #[test]
-fn migrate_owners_reports_unreachable_docker_socket() {
+fn migrate_owners_exits_nonzero_with_honest_message() {
     let output = Command::new(BIN)
-        .args(["migrate-owners", "--check"])
-        .env_clear()
-        .env("DOCKER_HOST", "unix:///tmp/cashpilot-no-such-docker.sock")
+        .arg("migrate-owners")
         .output()
         .expect("run cashpilot-worker migrate-owners");
 
-    assert!(!output.status.success());
+    assert!(
+        !output.status.success(),
+        "migrate-owners must exit non-zero, got {:?}",
+        output.status
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        !stderr.contains("not implemented in this build yet"),
-        "old stub still present: {stderr}"
-    );
-    assert!(
-        stderr.contains("Cannot reach Docker") || stderr.contains("not supported"),
+        stderr.contains(
+            "migrate-owners is not implemented in this build yet; your volumes were not changed"
+        ),
         "unexpected stderr: {stderr}"
     );
 }

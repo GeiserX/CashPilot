@@ -175,38 +175,14 @@ proxy_sock_ok=$(docker_local run --rm --pull=never --network=none \
 }
 
 # Matrix row 9 (D8, Q2, Q4): compatibility `python` entry on worker image.
-# -m app.owner_migrate forwards exact argv to the real `cashpilot-worker migrate-owners`
-# and exits 0 when no unlabelled CashPilot volumes/networks exist (exit-0 leg).
-mig_sock_dir="$scratch/mig-sock"
-mkdir -p "$mig_sock_dir"
-chmod 0755 "$mig_sock_dir"
-python3 - "$mig_sock_dir/docker.sock" <<'PY' &
-import os, socket, sys
-path = sys.argv[1]
-srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-srv.bind(path)
-os.chmod(path, 0o666)
-srv.listen(5)
-for _ in range(4):
-    conn, _ = srv.accept()
-    conn.recv(4096)
-    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]")
-    conn.close()
-srv.close()
-PY
-mig_srv_pid=$!
-for _ in $(seq 1 30); do [[ -S "$mig_sock_dir/docker.sock" ]] && break; sleep 0.1; done
+# -m app.owner_migrate forwards exact argv, exit code, and stderr (exit-0 leg closes in b17b/part3 train2b).
 mig_rc=0
-mig_out=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
+mig_err=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
     --cap-drop=ALL --security-opt=no-new-privileges \
-    -v "$mig_sock_dir:/run/mig:ro" \
-    -e DOCKER_HOST=unix:///run/mig/docker.sock \
     --entrypoint /usr/local/bin/python cashpilot-rust-worker:disposable \
     -m app.owner_migrate --check 2>&1) || mig_rc=$?
-kill "$mig_srv_pid" 2>/dev/null || true
-wait "$mig_srv_pid" 2>/dev/null || true
-[[ $mig_rc -eq 0 && $mig_out == *"Migration complete"* ]] || {
-    echo "compat python -m app.owner_migrate unexpected result (rc=$mig_rc): $mig_out" >&2
+[[ $mig_rc -ne 0 && $mig_err == *"not implemented in this build yet; your volumes were not changed"* ]] || {
+    echo "compat python -m app.owner_migrate unexpected result (rc=$mig_rc): $mig_err" >&2
     exit 1
 }
 

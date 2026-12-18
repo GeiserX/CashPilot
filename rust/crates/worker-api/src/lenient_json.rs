@@ -6,8 +6,9 @@
 //! - Preserves arbitrary-precision integers past `u64` as exact decimal strings so probe
 //!   fingerprint hashing matches Python's exact integer serialization byte-for-byte.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 use sha2::{Digest, Sha256};
 
@@ -19,7 +20,9 @@ pub enum NonFinite {
 }
 
 /// String representation that can carry lone UTF-16 surrogates (as Python `str` does).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+/// Equality and ordering follow Python `str` semantics (lexicographical over Unicode
+/// code points, with lone surrogates kept at their U+D800..=U+DFFF code point values).
+#[derive(Debug, Clone)]
 pub enum PyString {
     Utf8(String),
     /// Raw UTF-16 code units when a lone surrogate was present.
@@ -36,6 +39,55 @@ impl PyString {
 
     pub fn has_lone_surrogate(&self) -> bool {
         matches!(self, Self::Wtf16(_))
+    }
+
+    fn code_points(&self) -> Vec<u32> {
+        match self {
+            Self::Utf8(s) => s.chars().map(|c| c as u32).collect(),
+            Self::Wtf16(units) => {
+                let mut out = Vec::with_capacity(units.len());
+                let mut i = 0;
+                while i < units.len() {
+                    let u1 = units[i];
+                    if (0xD800..=0xDBFF).contains(&u1)
+                        && i + 1 < units.len()
+                        && (0xDC00..=0xDFFF).contains(&units[i + 1])
+                    {
+                        let u2 = units[i + 1];
+                        let cp = 0x10000 + (((u1 as u32 - 0xD800) << 10) | (u2 as u32 - 0xDC00));
+                        out.push(cp);
+                        i += 2;
+                    } else {
+                        out.push(u1 as u32);
+                        i += 1;
+                    }
+                }
+                out
+            }
+        }
+    }
+}
+
+impl PartialEq for PyString {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for PyString {}
+
+impl PartialOrd for PyString {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PyString {
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Utf8(a), Self::Utf8(b)) => a.cmp(b),
+            _ => self.code_points().cmp(&other.code_points()),
+        }
     }
 }
 
@@ -71,20 +123,20 @@ impl PyJson {
     }
 
     /// Canonical compact JSON matching Python `json.dumps(val, sort_keys=True, separators=(",", ":"))`
-    /// with exact arbitrary-precision integers preserved (never rounded to `f64`).
+    /// (with `ensure_ascii=True`, Python `float.__repr__`, and exact arbitrary-precision integers).
     pub fn to_canonical_json(&self) -> String {
         let mut out = String::new();
         self.write_canonical(&mut out);
         out
     }
 
-    /// SHA-256 hex digest of the canonical Python JSON representation (for probe fingerprints).
+    /// 16-character SHA-256 hex digest of the canonical Python JSON representation,
+    /// matching `app/health_probe.py:185` (`hexdigest()[:16]`).
     pub fn probe_fingerprint(&self) -> String {
         let canonical = self.to_canonical_json();
         let digest = Sha256::digest(canonical.as_bytes());
-        let mut hex = String::with_capacity(64);
-        for b in digest {
-            use std::fmt::Write as _;
+        let mut hex = String::with_capacity(16);
+        for b in &digest[..8] {
             let _ = write!(hex, "{b:02x}");
         }
         hex
@@ -96,13 +148,7 @@ impl PyJson {
             Self::Bool(true) => out.push_str("true"),
             Self::Bool(false) => out.push_str("false"),
             Self::Int(digits) => out.push_str(digits),
-            Self::Float(f) => {
-                if f.fract() == 0.0 && f.abs() < 1e16 {
-                    out.push_str(&format!("{f:.1}"));
-                } else {
-                    out.push_str(&format!("{f}"));
-                }
-            }
+            Self::Float(f) => write_py_float(*f, out),
             Self::NonFinite(NonFinite::NaN) => out.push_str("NaN"),
             Self::NonFinite(NonFinite::PosInfinity) => out.push_str("Infinity"),
             Self::NonFinite(NonFinite::NegInfinity) => out.push_str("-Infinity"),
@@ -138,38 +184,94 @@ impl PyJson {
     }
 }
 
+/// CPython `float.__repr__` (`PyOS_double_to_string(..., 'r', 0, Py_DTSF_ADD_DOT_0, ...)`):
+/// shortest round-trip decimal digits, fixed notation for `-4 < point <= 16`, otherwise
+/// scientific notation with explicit sign and at least 2 exponent digits (`1e+16`, `1e-07`,
+/// `1.5e+300`, `-0.0`).
+fn write_py_float(value: f64, out: &mut String) {
+    let shortest = format!("{value:e}");
+    let (mantissa, exponent) = shortest.split_once('e').expect("LowerExp has an exponent");
+    let (sign, mantissa) = mantissa
+        .strip_prefix('-')
+        .map_or(("", mantissa), |rest| ("-", rest));
+    let digits = mantissa.replace('.', "");
+    let point = exponent.parse::<i32>().expect("LowerExp exponent") + 1;
+    if point <= -4 || point > 16 {
+        let (first, rest) = digits.split_at(1);
+        let exp = point - 1;
+        let mark = if exp < 0 { '-' } else { '+' };
+        out.push_str(sign);
+        out.push_str(first);
+        if !rest.is_empty() {
+            out.push('.');
+            out.push_str(rest);
+        }
+        let _ = write!(out, "e{mark}{:02}", exp.abs());
+    } else if point <= 0 {
+        out.push_str(sign);
+        out.push_str("0.");
+        for _ in 0..point.unsigned_abs() {
+            out.push('0');
+        }
+        out.push_str(&digits);
+    } else if (point as usize) < digits.len() {
+        let (whole, fraction) = digits.split_at(point as usize);
+        out.push_str(sign);
+        out.push_str(whole);
+        out.push('.');
+        out.push_str(fraction);
+    } else {
+        out.push_str(sign);
+        out.push_str(&digits);
+        for _ in 0..(point as usize - digits.len()) {
+            out.push('0');
+        }
+        out.push_str(".0");
+    }
+}
+
 fn write_py_string(s: &PyString, out: &mut String) {
     out.push('"');
     match s {
         PyString::Utf8(text) => {
             for ch in text.chars() {
-                escape_char(ch, out);
+                escape_char_ascii(ch, out);
             }
         }
         PyString::Wtf16(units) => {
             for &u in units {
-                if (0xD800..=0xDFFF).contains(&u) {
-                    out.push_str(&format!("\\u{u:04x}"));
-                } else if let Some(ch) = char::from_u32(u as u32) {
-                    escape_char(ch, out);
-                }
+                escape_utf16_unit_ascii(u, out);
             }
         }
     }
     out.push('"');
 }
 
-fn escape_char(ch: char, out: &mut String) {
-    match ch {
-        '"' => out.push_str("\\\""),
-        '\\' => out.push_str("\\\\"),
-        '\x08' => out.push_str("\\b"),
-        '\x0c' => out.push_str("\\f"),
-        '\n' => out.push_str("\\n"),
-        '\r' => out.push_str("\\r"),
-        '\t' => out.push_str("\\t"),
-        c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-        c => out.push(c),
+fn escape_char_ascii(ch: char, out: &mut String) {
+    let cp = ch as u32;
+    if cp <= 0xFFFF {
+        escape_utf16_unit_ascii(cp as u16, out);
+    } else {
+        let mut pair = [0u16; 2];
+        for &mut u in ch.encode_utf16(&mut pair) {
+            let _ = write!(out, "\\u{u:04x}");
+        }
+    }
+}
+
+fn escape_utf16_unit_ascii(u: u16, out: &mut String) {
+    match u {
+        0x22 => out.push_str("\\\""),
+        0x5C => out.push_str("\\\\"),
+        0x08 => out.push_str("\\b"),
+        0x0C => out.push_str("\\f"),
+        0x0A => out.push_str("\\n"),
+        0x0D => out.push_str("\\r"),
+        0x09 => out.push_str("\\t"),
+        0x20..=0x7E => out.push(u as u8 as char),
+        _ => {
+            let _ = write!(out, "\\u{u:04x}");
+        }
     }
 }
 
@@ -449,6 +551,9 @@ fn parse_number(bytes: &[u8], pos: &mut usize) -> Result<PyJson, JsonSyntaxError
     }
     let text = std::str::from_utf8(&bytes[start..*pos]).expect("ascii number");
     if !is_float {
+        if text == "-0" {
+            return Ok(PyJson::Int("0".to_owned()));
+        }
         return Ok(PyJson::Int(text.to_owned()));
     }
     match text.parse::<f64>() {
