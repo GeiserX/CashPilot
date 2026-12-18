@@ -52,6 +52,7 @@ function Write-TaskXml([string]$outPath, [string]$pidFile) {
     [System.IO.File]::WriteAllText($outPath, $xml, [System.Text.Encoding]::Unicode)
 }
 
+$proofError = $null
 try {
     # Step 1: Register v1 and start it
     Write-TaskXml -outPath $xmlV1 -pidFile $v1File
@@ -60,12 +61,16 @@ try {
     & schtasks /run /tn $taskName | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "schtasks /run v1 failed ($LASTEXITCODE)" }
 
+    # Wait for a readable positive PID, not just the file: a file that exists but is
+    # still empty would read as PID 0, which names the Idle process.
+    [int]$pidV1 = 0
     for ($i = 0; $i -lt 40; $i++) {
-        if (Test-Path -LiteralPath $v1File) { break }
+        $raw = Get-Content -LiteralPath $v1File -Raw -ErrorAction SilentlyContinue
+        if ($raw -and [int]::TryParse($raw.Trim(), [ref]$pidV1) -and $pidV1 -gt 0) { break }
+        $pidV1 = 0
         Start-Sleep -Milliseconds 250
     }
-    if (-not (Test-Path -LiteralPath $v1File)) { throw "v1 task did not start" }
-    $pidV1 = [int](Get-Content -LiteralPath $v1File -Raw).Trim()
+    if ($pidV1 -le 0) { throw "v1 task did not write a positive PID to $v1File" }
     $stateBefore = [int](Get-ScheduledTask -TaskPath $taskPath -TaskName $taskLeaf).State
     if ($stateBefore -ne 4) { throw "expected State=4 (Running), got $stateBefore" }
     Write-Host "step1: v1 started pid=$pidV1 numericState=$stateBefore task=$taskName"
@@ -87,6 +92,8 @@ try {
     if ($argsAfter -notlike "*v2.pid*") { throw "task definition did not update to v2: $argsAfter" }
     Write-Host "step2: v1 pid=$pidV1 still alive, numericState=$stateAfter, definition updated to v2"
     Write-Host "PASS: Windows Scheduled Task rewrite proof succeeded"
+} catch {
+    $proofError = $_
 } finally {
     $cleanupErrors = @()
     & schtasks /end /tn $taskName 2>$null | Out-Null
@@ -99,7 +106,16 @@ try {
     if ($delExit -ne 0) {
         $cleanupErrors += "schtasks /delete failed with exit code $delExit"
     }
-    Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+    try {
+        Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction Stop
+    } catch {
+        $cleanupErrors += "removing $workDir failed: $($_.Exception.Message)"
+    }
+    # A failed proof keeps its own error; cleanup errors are reported beside it.
+    if ($null -ne $proofError) {
+        foreach ($e in $cleanupErrors) { Write-Warning "cleanup: $e" }
+        throw $proofError
+    }
     if ($cleanupErrors.Count -gt 0) {
         throw ($cleanupErrors -join "; ")
     }

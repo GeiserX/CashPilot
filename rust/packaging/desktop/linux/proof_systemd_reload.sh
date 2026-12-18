@@ -61,7 +61,9 @@ docker start "$NAME" >/dev/null
 
 # Wait for systemd PID 1 to finish booting
 for _ in $(seq 1 40); do
-    if docker exec "$NAME" systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded'; then
+    # `is-system-running` exits non-zero for `degraded`; read its output, not its status.
+    state="$(docker exec "$NAME" systemctl is-system-running 2>/dev/null || true)"
+    if [ "$state" = running ] || [ "$state" = degraded ]; then
         break
     fi
     sleep 0.5
@@ -72,7 +74,8 @@ TESTER_UID="$(docker exec "$NAME" id -u tester)"
 docker exec "$NAME" loginctl enable-linger tester
 docker exec "$NAME" systemctl start "user@${TESTER_UID}.service"
 for _ in $(seq 1 30); do
-    if docker exec "$NAME" su - tester -c "XDG_RUNTIME_DIR=/run/user/${TESTER_UID} systemctl --user is-system-running" 2>/dev/null | grep -qE 'running|degraded'; then
+    state="$(docker exec "$NAME" su - tester -c "XDG_RUNTIME_DIR=/run/user/${TESTER_UID} systemctl --user is-system-running" 2>/dev/null || true)"
+    if [ "$state" = running ] || [ "$state" = degraded ]; then
         break
     fi
     sleep 0.5

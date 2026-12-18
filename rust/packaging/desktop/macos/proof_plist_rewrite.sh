@@ -22,8 +22,14 @@ cleanup() {
         echo "cleanup: LaunchAgent ${LABEL} is still loaded; remove it with: launchctl bootout gui/${UID_NUM}/${LABEL}" >&2
         failed=1
     fi
-    rm -f "$PLIST"
-    rm -rf "$WORKDIR"
+    if ! rm -f "$PLIST"; then
+        echo "cleanup: could not remove $PLIST" >&2
+        failed=1
+    fi
+    if ! rm -rf "$WORKDIR"; then
+        echo "cleanup: could not remove $WORKDIR" >&2
+        failed=1
+    fi
     if [ "$rc" = 0 ] && [ "$failed" = 1 ]; then
         exit 1
     fi
