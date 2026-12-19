@@ -193,7 +193,7 @@ mod unix_serve_tests {
 
         let mut child = ChildGuard(
             Command::new(BIN)
-                .arg("serve")
+                .args(["serve", "--host", "127.0.0.1", "--port", "0"])
                 .env_clear()
                 .env("CASHPILOT_DATA_DIR", &data_dir)
                 .env("CASHPILOT_FLEET_DIR", &fleet_dir)
@@ -287,7 +287,7 @@ mod unix_serve_tests {
 
         let mut child = ChildGuard(
             Command::new(BIN)
-                .arg("serve")
+                .args(["serve", "--host", "127.0.0.1", "--port", "0"])
                 .env_clear()
                 .env("CASHPILOT_DATA_DIR", &data_dir)
                 .env("CASHPILOT_FLEET_DIR", &fleet_dir)
@@ -385,7 +385,7 @@ mod unix_serve_tests {
 
             let mut serve_cmd = Command::new(BIN);
             serve_cmd
-                .arg("serve")
+                .args(["serve", "--host", "127.0.0.1", "--port", "0"])
                 .env_clear()
                 .env("CASHPILOT_DATA_DIR", &data_dir)
                 .env("CASHPILOT_FLEET_DIR", &fleet_dir)

@@ -1,0 +1,327 @@
+//! Production server router assembly: mounts real `ServerStore`-backed routes
+//! plus explicit 501 responses for carried unimplemented routes behind real auth,
+//! sessions, CSRF, and base-path handling, and builds the authenticated 8443 TLS
+//! fleet router (`routes_v4 -> receive_v4`).
+use std::{
+    collections::BTreeMap,
+    num::NonZeroU32,
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
+};
+
+use axum::{
+    Json, Router,
+    http::StatusCode,
+    middleware,
+    response::{IntoResponse, Response},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_contracts::VersionInfo;
+use cashpilot_health::{Server as HealthServer, version_routes};
+use cashpilot_payouts::Cashout;
+use cashpilot_server_auth::{AuthState, BearerKeys, SecureCookiePolicy, enforce_server_auth};
+use cashpilot_store_server::ServerStore;
+use chrono::{DateTime, Utc};
+use ipnet::IpNet;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+use crate::{auth_routes, base_path, fleet_bridge, live_routes, store_bridge};
+
+/// Configuration for building the authenticated production server routers.
+pub struct ServerRouterConfig {
+    pub store: Arc<ServerStore>,
+    pub secret_key: Secret,
+    pub bearer: BearerKeys,
+    pub session_epoch: f64,
+    pub secure_cookie: SecureCookiePolicy,
+    pub base_path_proxies: Vec<IpNet>,
+    pub metrics_enabled: bool,
+    pub fleet_tls_enabled: bool,
+    pub collect_interval_minutes: u32,
+    pub trusted_proxy: bool,
+    pub scheduler: Option<cashpilot_scheduler_runtime::Handle>,
+    /// Optional frozen UTC clock for deterministic tests and parity gates.
+    /// `None` uses the real system clock (`Utc::now()`).
+    pub fixed_now: Option<DateTime<Utc>>,
+}
+
+/// The two real HTTP/TLS routers served by `cashpilot-server`.
+pub struct ServerRouters {
+    /// Mounted on the 8080 UI listener (real routes + explicit 501 fallback).
+    pub ui: Router,
+    /// Mounted on the 8443 `FleetListener` TLS 1.3 listener (`routes_v4 -> receive_v4`
+    /// + `earnings-import`, behind real per-worker / fleet key authentication).
+    pub fleet: Router,
+    pub auth: Arc<AuthState>,
+}
+
+fn open_db_connection(store: &ServerStore) -> Result<Connection, String> {
+    let conn = match store.db_path() {
+        Some(path) => Connection::open(path).map_err(|e| format!("open db: {e}"))?,
+        None => return Err("ServerStore has no file-backed database path".to_owned()),
+    };
+    conn.pragma_update(None, "foreign_keys", true)
+        .map_err(|e| format!("enable foreign_keys: {e}"))?;
+    let _ = conn.busy_timeout(Duration::from_secs(5));
+    Ok(conn)
+}
+
+fn utc_now() -> DateTime<Utc> {
+    Utc::now()
+}
+
+async fn not_implemented() -> impl IntoResponse {
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        Json(json!({ "detail": "not_implemented_in_rust_yet" })),
+    )
+}
+
+async fn prometheus_metrics() -> Response {
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        Json(json!({ "detail": "metrics_snapshot_not_available_in_rust" })),
+    )
+        .into_response()
+}
+
+/// Build `payout_api::Context` from the static `Catalog` so every real service resolves
+/// (never 404s due to an empty context).
+fn catalog_payout_services() -> BTreeMap<String, cashpilot_payout_api::Service> {
+    static SERVICES: OnceLock<BTreeMap<String, cashpilot_payout_api::Service>> = OnceLock::new();
+    SERVICES
+        .get_or_init(|| {
+            let cat = live_routes::load_catalog();
+            let mut map = BTreeMap::new();
+            for svc in cat.services() {
+                let cashout_val = svc.data().get("cashout").and_then(Value::as_object);
+                let mut cashout = Cashout::default();
+                let mut notes: &'static str = "";
+                if let Some(co) = cashout_val {
+                    cashout.min_amount = co.get("min_amount").and_then(Value::as_f64);
+                    cashout.min_after_first = co.get("min_after_first").and_then(Value::as_f64);
+                    cashout.min_exclusive = co
+                        .get("min_exclusive")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if let Some(cur) = co.get("currency").and_then(Value::as_str) {
+                        cashout.currency = Box::leak(cur.to_owned().into_boxed_str());
+                    }
+                    if let Some(aliases) = co.get("currency_aliases").and_then(Value::as_array) {
+                        let leaked: Vec<&'static str> = aliases
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(|s| &*Box::leak(s.to_owned().into_boxed_str()))
+                            .collect();
+                        cashout.currency_aliases = Box::leak(leaked.into_boxed_slice());
+                    }
+                    cashout.prefer_payout_currency = co
+                        .get("prefer_payout_currency")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if let Some(n) = co.get("notes").and_then(Value::as_str) {
+                        notes = Box::leak(n.to_owned().into_boxed_str());
+                    }
+                }
+                let node_lifetime = svc
+                    .data()
+                    .get("payout_node_lifetime")
+                    .and_then(Value::as_f64);
+                map.insert(
+                    svc.slug().to_owned(),
+                    cashpilot_payout_api::Service {
+                        cashout,
+                        notes,
+                        node_lifetime,
+                    },
+                );
+            }
+            map
+        })
+        .clone()
+}
+
+/// Build `reading_health::Context` with real catalog display names and `collector.quiet_days`.
+fn catalog_reading_health_context() -> cashpilot_reading_health::Context {
+    let cat = live_routes::load_catalog();
+    let mut names = BTreeMap::new();
+    let mut quiet_days = BTreeMap::new();
+    for svc in cat.services() {
+        let slug = svc.slug().to_owned();
+        if let Some(name) = svc.data().get("name").and_then(Value::as_str) {
+            names.insert(slug.clone(), name.to_owned());
+        }
+        if let Some(qd) = svc
+            .data()
+            .get("collector")
+            .and_then(|c| c.get("quiet_days"))
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+        {
+            quiet_days.insert(slug, qd);
+        }
+    }
+    cashpilot_reading_health::Context { names, quiet_days }
+}
+
+/// Build the real authenticated UI router (8080) and Fleet TLS router (8443).
+pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
+    build_routers_with_setup_token(cfg, true)
+}
+
+/// Build routers with explicit control over first-run setup-token arming.
+/// `serve` arms the token in its startup step, while direct disposable/test builds arm it here.
+pub fn build_routers_with_setup_token(
+    cfg: ServerRouterConfig,
+    arm_setup_token: bool,
+) -> Result<ServerRouters, String> {
+    let auth = Arc::new(
+        AuthState::new(
+            cfg.store.clone(),
+            cfg.secret_key.clone(),
+            cfg.bearer,
+            cfg.session_epoch,
+            cfg.secure_cookie,
+            cfg.metrics_enabled,
+        )
+        .map_err(|e| e.to_string())?
+        .with_trusted_proxy(cfg.trusted_proxy),
+    );
+
+    // Arm and log the one-time first-run setup token when no users exist yet (`app/main.py:3876`).
+    // The caller explicitly disables this when the serve startup step already armed it.
+    if arm_setup_token {
+        let _ = auth.arm_setup_token_if_needed();
+    }
+
+    let prefs_conn = open_db_connection(&cfg.store)?;
+    let payout_conn = open_db_connection(&cfg.store)?;
+    let reading_health_conn = open_db_connection(&cfg.store)?;
+
+    let interval = cfg.collect_interval_minutes.max(1);
+    let fixed_now = cfg.fixed_now;
+
+    // Live ServerStore-backed earnings views (summary, breakdown, daily, history).
+    let earnings_store = cfg.store.clone();
+    let earnings_router = cashpilot_earnings_api::demo_router(
+        move || store_bridge::load_earnings_snapshot(&earnings_store),
+        move || fixed_now.map_or_else(store_bridge::now_unix_secs, |t| t.timestamp()),
+    );
+
+    // Live ServerStore + scheduler-backed health probe (3.x `app/main.py:14358-14374` parity).
+    let health_store = cfg.store.clone();
+    let health_interval = NonZeroU32::new(interval).unwrap_or(NonZeroU32::MIN);
+    let health_scheduler = cfg.scheduler.clone();
+    let cached_health_age: Arc<std::sync::Mutex<Option<(Instant, Duration)>>> = Arc::new(
+        std::sync::Mutex::new(Some((Instant::now(), Duration::ZERO))),
+    );
+    let health_router = cashpilot_health::routes(move || {
+        let store = health_store.clone();
+        let scheduler = health_scheduler.clone();
+        let cached_health_age = cached_health_age.clone();
+        async move {
+            let (scheduler_running, age) = match scheduler {
+                Some(handle) => match handle.snapshot().await {
+                    Ok(snap) => {
+                        let age = snap.health.age(snap.now);
+                        if let Ok(mut cached) = cached_health_age.lock() {
+                            *cached = Some((Instant::now(), age));
+                        }
+                        (true, age)
+                    }
+                    Err(_) => {
+                        let age = cached_health_age
+                            .lock()
+                            .ok()
+                            .and_then(|cached| cached.map(|(seen, age)| age + seen.elapsed()))
+                            .unwrap_or(Duration::ZERO);
+                        (false, age)
+                    }
+                },
+                None => (false, Duration::ZERO),
+            };
+            let readable = store.with_connection(|conn| {
+                conn.query_row("SELECT COUNT(*) FROM config", [], |r| r.get::<_, i64>(0))
+                    .is_ok()
+            });
+            Some((
+                HealthServer {
+                    scheduler_running,
+                    collection_interval_minutes: health_interval,
+                    collection_age_ms: 0,
+                    database_readable: readable,
+                },
+                age,
+            ))
+        }
+    });
+
+    let mut features = vec!["protocol_v1".to_owned()];
+    if cfg.fleet_tls_enabled {
+        features.push("fleet_tls".to_owned());
+    }
+    let version = version_routes(VersionInfo::server(env!("CARGO_PKG_VERSION"), features));
+
+    let payout_ctx = cashpilot_payout_api::Context {
+        services: catalog_payout_services(),
+        rates: Default::default(),
+    };
+    let payout_router = cashpilot_payout_api::router_with_connection(
+        payout_conn,
+        payout_ctx,
+        move || fixed_now.unwrap_or_else(utc_now),
+        BTreeMap::new(),
+    );
+    let reading_health_router = cashpilot_reading_health::router_with_connection(
+        reading_health_conn,
+        catalog_reading_health_context(),
+        move || fixed_now.unwrap_or_else(utc_now),
+    )
+    .map_err(|e| format!("reading-health router: {e}"))?;
+
+    let mut primary = Router::new()
+        .merge(auth_routes::routes(auth.clone()))
+        .merge(fleet_bridge::ui_worker_ingest_routes(auth.clone()))
+        .merge(store_bridge::config_routes(cfg.store.clone()))
+        .merge(store_bridge::worker_directory_routes(
+            cfg.store.clone(),
+            fixed_now,
+        ))
+        .merge(live_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(cashpilot_earning_accounts_api::routes(
+            cfg.store.clone(),
+            &cfg.secret_key,
+        ))
+        .merge(cashpilot_star_prompt_api::routes(cfg.store.clone()))
+        .merge(earnings_router)
+        .merge(payout_router.reset_fallback())
+        .merge(reading_health_router)
+        .merge(cashpilot_preferences_api::routes(prefs_conn))
+        .merge(health_router.reset_fallback())
+        .merge(version)
+        // Every unimplemented route (including /api/collector-alerts, /api/notifications,
+        // /api/compose, /api/services/deployed, carried mutations, Docker/collector runtime
+        // actions, net earnings, income.csv, and UI pages) returns explicit 501 after
+        // auth/CSRF/role enforcement — never fake success.
+        .fallback(not_implemented);
+    if cfg.metrics_enabled {
+        primary = primary.route("/metrics", axum::routing::get(prometheus_metrics));
+    }
+
+    // Layer order (outermost runs first):
+    // 1. base_path::apply (strips trusted proxy prefix & inserts RequestBasePath)
+    // 2. enforce_server_auth (CSRF, Bearer/Session/Worker/Metrics auth, role guards)
+    // 3. inject_verified_callers (bridges verified Principal -> crate Caller types)
+    let authenticated_ui = primary
+        .layer(middleware::from_fn(store_bridge::inject_verified_callers))
+        .layer(middleware::from_fn_with_state(
+            auth.clone(),
+            enforce_server_auth,
+        ));
+    let ui = base_path::apply(authenticated_ui, cfg.base_path_proxies, cfg.metrics_enabled);
+
+    let fleet = fleet_bridge::fleet_tls_router(auth.clone());
+
+    Ok(ServerRouters { ui, fleet, auth })
+}

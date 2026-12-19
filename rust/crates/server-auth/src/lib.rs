@@ -1,0 +1,462 @@
+//! Real authentication, signed sessions, CSRF protection, and route-level access
+//! control for CashPilot 4.0 server and worker listeners.
+#![forbid(unsafe_code)]
+
+pub mod bearer;
+pub mod csrf;
+pub mod password;
+pub mod policy;
+pub mod rate_limit;
+pub mod session;
+pub mod worker_auth;
+
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+};
+
+use axum::{
+    Json,
+    extract::{Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use base64::Engine as _;
+use cashpilot_config::secrets::Secret;
+use cashpilot_store_server::ServerStore;
+use ring::rand::{SecureRandom, SystemRandom};
+use serde_json::json;
+
+pub use bearer::{AmbiguousKeysError, BearerKeys, BearerOutcome, ct_eq_secret, parse_bearer};
+pub use csrf::{is_same_origin, is_unsafe_method, should_refuse_csrf};
+pub use password::{DUMMY_HASH, hash_password, verify_password};
+pub use policy::{AccessClass, classify_server_route};
+pub use rate_limit::LoginRateLimiter;
+pub use session::{
+    ItsDangerousSigner, SESSION_COOKIE, SESSION_COOKIE_PREFIXED, SESSION_MAX_AGE_SECS,
+    SecureCookiePolicy, SessionManager,
+};
+pub use worker_auth::{WorkerPrincipal, authenticate_worker_headers, parse_utc_timestamp};
+
+/// Authenticated user role.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Owner,
+    Writer,
+    Viewer,
+    Reader,
+    Fleet,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Writer => "writer",
+            Self::Viewer => "viewer",
+            Self::Reader => "reader",
+            Self::Fleet => "fleet",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "owner" => Some(Self::Owner),
+            "writer" => Some(Self::Writer),
+            "viewer" => Some(Self::Viewer),
+            "reader" => Some(Self::Reader),
+            "fleet" => Some(Self::Fleet),
+            _ => None,
+        }
+    }
+}
+
+/// How the principal authenticated on this request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthMethod {
+    Session,
+    Bearer,
+}
+
+/// Verified caller inserted by [`enforce_server_auth`] into request extensions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Principal {
+    pub uid: i64,
+    pub username: String,
+    pub role: Role,
+    pub method: AuthMethod,
+}
+
+/// Optional base path extracted by the outer base-path middleware.
+#[derive(Clone, Debug, Default)]
+pub struct RequestBasePath(pub String);
+
+/// Log line prefix matching `app/setup_token.py::LOG_MARKER`.
+pub const SETUP_TOKEN_LOG_MARKER: &str = "Setup token to create the owner account";
+
+/// Generate a URL-safe first-run setup token matching `secrets.token_urlsafe(24)`.
+pub fn generate_setup_token() -> String {
+    let mut bytes = [0u8; 24];
+    SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Announce the setup token to stderr in the exact 3.x log format (`app/setup_token.py:37`).
+pub fn announce_setup_token(token: &str) {
+    eprintln!(
+        "{SETUP_TOKEN_LOG_MARKER}: {token}  (first run: no account exists yet. Enter it on the welcome page or at /register. \
+         It is shown only here and never put in a URL, so it stays out of proxy logs and browser history.)"
+    );
+}
+
+/// Resolve the real client IP matching `app/deps.py:client_ip`.
+///
+/// Behind a trusted reverse proxy (`CASHPILOT_TRUSTED_PROXY=1`), uses the right-most
+/// `X-Forwarded-For` entry appended by the proxy. Otherwise ignores `X-Forwarded-For`
+/// and uses the direct TCP peer (`ConnectInfo<SocketAddr>`).
+pub fn client_ip(
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+    trusted_proxy: bool,
+) -> Option<String> {
+    if trusted_proxy
+        && let Some(raw) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
+        && let Some(last) = raw.split(',').map(str::trim).rfind(|s| !s.is_empty())
+    {
+        return Some(last.to_owned());
+    }
+    peer.map(|addr| addr.ip().to_string())
+}
+
+/// Return true if `ip` is loopback or private, matching Python `ip.is_loopback or ip.is_private`.
+pub fn is_private_or_loopback(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || matches!(v4.octets(), [192, 0, 0, _] | [198, 18..=19, _, _])
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_private_or_loopback(IpAddr::V4(mapped));
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (seg0 & 0xfe00) == 0xfc00 // fc00::/7 unique local
+                || (seg0 & 0xffc0) == 0xfe80 // fe80::/10 link-local
+        }
+    }
+}
+
+/// Shared authentication state for the server HTTP/TLS listeners.
+pub struct AuthState {
+    pub bearer: BearerKeys,
+    pub sessions: SessionManager,
+    pub rate_limiter: LoginRateLimiter,
+    pub metrics_enabled: bool,
+    pub trusted_proxy: bool,
+    pub store: Arc<ServerStore>,
+    pub secret_key: Secret,
+}
+
+impl AuthState {
+    pub fn new(
+        store: Arc<ServerStore>,
+        secret_key: Secret,
+        bearer: BearerKeys,
+        global_session_epoch: f64,
+        secure_cookie_policy: SecureCookiePolicy,
+        metrics_enabled: bool,
+    ) -> Result<Self, AmbiguousKeysError> {
+        bearer.validate()?;
+        let sessions = SessionManager::new(&secret_key, global_session_epoch, secure_cookie_policy);
+        // Keep the revocation table available for upgrades from 3.x, where logout and
+        // account removal persist this epoch separately from password changes.
+        store.with_connection(|conn| {
+            let _ = conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS session_revocations (\
+                    user_id INTEGER PRIMARY KEY,\
+                    revoked_before REAL NOT NULL\
+                )",
+            );
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT id, password_changed_at FROM users WHERE password_changed_at IS NOT NULL",
+            ) && let Ok(rows) =
+                stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)))
+            {
+                for (uid, ts) in rows.flatten() {
+                    sessions.set_user_pwd_epoch(uid, ts);
+                }
+            }
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT user_id, revoked_before FROM session_revocations WHERE user_id > 0",
+            ) && let Ok(rows) =
+                stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)))
+            {
+                for (uid, ts) in rows.flatten() {
+                    sessions.set_user_pwd_epoch(uid, ts.max(sessions.user_pwd_epoch(uid)));
+                }
+            }
+        });
+        Ok(Self {
+            bearer,
+            sessions,
+            rate_limiter: LoginRateLimiter::default(),
+            metrics_enabled,
+            trusted_proxy: false,
+            store,
+            secret_key,
+        })
+    }
+
+    pub fn with_trusted_proxy(mut self, trusted_proxy: bool) -> Self {
+        self.trusted_proxy = trusted_proxy;
+        self
+    }
+
+    /// Ensure a first-run `_setup_token` exists and is logged when no users exist yet
+    /// (`app/main.py:3876-3882`).
+    pub fn arm_setup_token_if_needed(&self) -> Option<String> {
+        let token = self.store.with_connection_mut(|conn| {
+            if conn.execute_batch("BEGIN IMMEDIATE").is_err() {
+                return None;
+            }
+            let has_users = conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap_or(1)
+                != 0;
+            if has_users {
+                let _ = conn.execute_batch("ROLLBACK");
+                return None;
+            }
+            let existing = conn
+                .query_row(
+                    "SELECT value FROM config WHERE key = '_setup_token'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .ok()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty());
+            let token = existing.unwrap_or_else(generate_setup_token);
+            let saved = conn
+                .execute(
+                    "INSERT INTO config (key, value, updated_at) VALUES ('_setup_token', ?1, datetime('now'))\
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+                    [&token],
+                )
+                .is_ok()
+                && conn.execute_batch("COMMIT").is_ok();
+            if saved { Some(token) } else { None }
+        });
+        if let Some(token) = token.as_deref() {
+            announce_setup_token(token);
+        }
+        token
+    }
+}
+
+fn unauthorized_api(detail: &str) -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"))],
+        Json(json!({"detail": detail})),
+    )
+        .into_response()
+}
+
+fn forbidden_api(detail: &str) -> Response {
+    (StatusCode::FORBIDDEN, Json(json!({"detail": detail}))).into_response()
+}
+
+fn not_found_api() -> Response {
+    (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"}))).into_response()
+}
+
+fn login_redirect(base_path: &str, path: &str, query: Option<&str>) -> Response {
+    let mut target = format!("{base_path}/login");
+    if path != "/" && !path.starts_with("/login") && !path.starts_with("/logout") {
+        let mut back = path.to_owned();
+        if let Some(q) = query
+            && !q.is_empty()
+        {
+            back.push('?');
+            back.push_str(q);
+        }
+        let encoded: String = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("next", &back)
+            .finish();
+        target.push('?');
+        target.push_str(&encoded);
+    }
+    let mut resp = StatusCode::SEE_OTHER.into_response();
+    if let Ok(val) = HeaderValue::from_str(&target) {
+        resp.headers_mut().insert(header::LOCATION, val);
+    }
+    resp
+}
+
+/// Axum middleware enforcing CSRF, Bearer/Session authentication, and route-level
+/// authorization for all 182 server routes BEFORE dispatch.
+pub async fn enforce_server_auth(
+    State(auth): State<Arc<AuthState>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    // Strip any pre-injected Principal/WorkerPrincipal so no caller can forge extensions.
+    request.extensions_mut().remove::<Principal>();
+    request.extensions_mut().remove::<WorkerPrincipal>();
+
+    let base_path = request
+        .extensions()
+        .get::<RequestBasePath>()
+        .map(|b| b.0.clone())
+        .unwrap_or_default();
+
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
+    let query = request.uri().query().map(str::to_owned);
+
+    // 1. CSRF check on unsafe cookie-carrying requests (including mixed requests).
+    if should_refuse_csrf(&method, request.headers(), &base_path) {
+        return forbidden_api("Cross-site request refused");
+    }
+
+    let class = classify_server_route(&method, &path);
+
+    // 2. Metrics route has its own enable switch and optional token gate.
+    if class == AccessClass::Metrics {
+        if !auth.metrics_enabled {
+            return not_found_api();
+        }
+        if !auth.bearer.authorize_metrics(request.headers()) {
+            return unauthorized_api("Not authenticated");
+        }
+        return next.run(request).await;
+    }
+
+    // 3. Worker ingestion routes authenticate against per-worker keys, fleet key, or enrollment tokens.
+    if class == AccessClass::WorkerAuth {
+        let Some(worker) =
+            authenticate_worker_headers(request.headers(), &auth.store, auth.bearer.fleet.as_ref())
+        else {
+            return unauthorized_api("Invalid API key");
+        };
+        request.extensions_mut().insert(worker);
+        return next.run(request).await;
+    }
+
+    // 4. Resolve Bearer (strict: explicit invalid/ambiguous Authorization fails with 401
+    //    even alongside a valid session cookie) or fall back to session cookie.
+    let principal = match auth.bearer.authenticate_headers(request.headers()) {
+        BearerOutcome::Matched(p) => Some(p),
+        BearerOutcome::Invalid => {
+            if class == AccessClass::Public {
+                None
+            } else {
+                return unauthorized_api("Not authenticated");
+            }
+        }
+        BearerOutcome::Absent => auth
+            .sessions
+            .authenticate_cookie(request.headers(), &base_path),
+    };
+
+    // 5. Enforce route access class.
+    match class {
+        AccessClass::Public => {
+            if let Some(p) = principal {
+                request.extensions_mut().insert(p);
+            }
+            next.run(request).await
+        }
+        AccessClass::Page => {
+            let Some(p) = principal else {
+                return login_redirect(&base_path, &path, query.as_deref());
+            };
+            if p.role == Role::Fleet {
+                return forbidden_api("Fleet key only enrolls workers");
+            }
+            request.extensions_mut().insert(p);
+            next.run(request).await
+        }
+        AccessClass::Reader => {
+            let Some(p) = principal else {
+                return unauthorized_api("Not authenticated");
+            };
+            if p.role == Role::Fleet {
+                return forbidden_api("Fleet key only enrolls workers");
+            }
+            request.extensions_mut().insert(p);
+            next.run(request).await
+        }
+        AccessClass::Auth => {
+            let Some(p) = principal else {
+                return unauthorized_api("Not authenticated");
+            };
+            if p.role == Role::Reader {
+                return forbidden_api("Read-only token");
+            }
+            if p.role == Role::Fleet {
+                return forbidden_api("Fleet key only enrolls workers");
+            }
+            request.extensions_mut().insert(p);
+            next.run(request).await
+        }
+        AccessClass::Writer => {
+            let Some(p) = principal else {
+                return unauthorized_api("Not authenticated");
+            };
+            if p.role == Role::Reader {
+                return forbidden_api("Read-only token");
+            }
+            if p.role == Role::Fleet {
+                return forbidden_api("Fleet key only enrolls workers");
+            }
+            if !matches!(p.role, Role::Owner | Role::Writer) {
+                return forbidden_api("Insufficient permissions");
+            }
+            request.extensions_mut().insert(p);
+            next.run(request).await
+        }
+        AccessClass::Owner => {
+            let Some(p) = principal else {
+                return unauthorized_api("Not authenticated");
+            };
+            if p.role == Role::Reader {
+                return forbidden_api("Read-only token");
+            }
+            if p.role == Role::Fleet {
+                return forbidden_api("Fleet key only enrolls workers");
+            }
+            if p.role != Role::Owner {
+                return forbidden_api("Owner access required");
+            }
+            request.extensions_mut().insert(p);
+            next.run(request).await
+        }
+        AccessClass::OwnerSession => {
+            let Some(p) = principal else {
+                return unauthorized_api("Not authenticated");
+            };
+            if p.role == Role::Reader {
+                return forbidden_api("Read-only token");
+            }
+            if p.role == Role::Fleet {
+                return forbidden_api("Fleet key only enrolls workers");
+            }
+            if p.role != Role::Owner || p.method != AuthMethod::Session {
+                return forbidden_api("Owner session required");
+            }
+            request.extensions_mut().insert(p);
+            next.run(request).await
+        }
+        AccessClass::Metrics | AccessClass::WorkerAuth => unreachable!(),
+    }
+}
