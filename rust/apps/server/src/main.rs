@@ -297,11 +297,16 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         let mut owner_task = tokio::spawn(owner);
 
         // Wait for all startup steps to complete and the scheduler loop to start.
+        // Poll `owner_task` directly alongside `handle.snapshot()` so a failed startup step
+        // or early scheduler exit is observed immediately without depending on channel drop.
         let startup_ok = tokio::select! {
             biased;
             _ = signals.wait() => {
                 handle.shutdown();
                 return check_scheduler_outcome(owner_task.await, false);
+            }
+            outcome = &mut owner_task => {
+                return check_scheduler_outcome(outcome, true);
             }
             snap = handle.snapshot() => snap.is_ok(),
         };

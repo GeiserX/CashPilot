@@ -131,7 +131,13 @@ fn serve_exits_non_zero_when_startup_step_fails() {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("cashpilot-server serve idled instead of exiting when a startup step failed");
+            let mut stderr = String::new();
+            if let Some(mut pipe) = child.stderr.take() {
+                let _ = std::io::Read::read_to_string(&mut pipe, &mut stderr);
+            }
+            panic!(
+                "cashpilot-server serve idled instead of exiting when a startup step failed\nstderr:\n{stderr}"
+            );
         }
         std::thread::sleep(Duration::from_millis(25));
     };
