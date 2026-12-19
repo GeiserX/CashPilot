@@ -268,7 +268,10 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
         let host = s.containers.docker_host.trim();
         let host_lower = host.to_ascii_lowercase();
         let is_tcp = host_lower.starts_with("tcp://") || host_lower.starts_with("http://");
-        if host_lower.starts_with("https://") {
+        if host.is_empty() {
+            // The worker runtime substitutes its Unix-socket default for an
+            // unset DOCKER_HOST.
+        } else if host_lower.starts_with("https://") {
             refuse(
                 &mut findings,
                 "DOCKER_HOST",
@@ -298,23 +301,39 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
                 "DOCKER_HOST",
                 "DOCKER_HOST: invalid bind address format: port is required for tcp:// and http:// Docker hosts",
             );
-        } else if !host_lower.starts_with("unix://") && !host.contains("://") && host.contains(':')
-        {
-            refuse(
-                &mut findings,
-                "DOCKER_HOST",
-                "DOCKER_HOST: unsupported Docker scheme (bare host:port requires tcp:// or http://)",
-            );
+        } else if host_lower.starts_with("unix://") {
+            if !host[7..].starts_with('/') {
+                refuse(
+                    &mut findings,
+                    "DOCKER_HOST",
+                    "DOCKER_HOST: unix socket path must be absolute",
+                );
+            }
+        } else {
+            let message = if !host.contains("://")
+                && host.contains(':')
+                && !host_lower.starts_with("unix:")
+            {
+                "DOCKER_HOST: unsupported Docker scheme (bare host:port requires tcp:// or http://)"
+            } else {
+                "DOCKER_HOST: unsupported Docker scheme"
+            };
+            refuse(&mut findings, "DOCKER_HOST", message);
         }
         // Match docker-py: TLS env vars apply only to tcp:// and http:// endpoints (ignored for unix://).
-        if is_tcp && s.containers.docker_tls_verify.is_some() {
+        if is_tcp
+            && (s.containers.docker_tls_verify.is_some()
+                || s.containers.docker_tls_verify_unreadable)
+        {
             refuse(
                 &mut findings,
                 "DOCKER_TLS_VERIFY",
                 "DOCKER_TLS_VERIFY: TLS Docker hosts are not supported in 4.0 yet",
             );
         }
-        if is_tcp && s.containers.docker_cert_path.is_some() {
+        if is_tcp
+            && (s.containers.docker_cert_path.is_some() || s.containers.docker_cert_path_unreadable)
+        {
             refuse(
                 &mut findings,
                 "DOCKER_CERT_PATH",

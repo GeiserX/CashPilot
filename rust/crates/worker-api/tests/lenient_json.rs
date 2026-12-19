@@ -209,11 +209,42 @@ fn section_7_item_52_accepts_nan_infinity_overflow_surrogates_and_deep_nesting()
     let deep_input = format!("{}1{}", "[".repeat(200), "]".repeat(200));
     let mut cur = parse_python_json(&deep_input).unwrap();
     for _ in 0..200 {
-        let PyJson::Array(mut items) = cur else {
-            panic!("expected array");
+        let next = match &mut cur {
+            PyJson::Array(items) => {
+                assert_eq!(items.len(), 1);
+                items.pop().unwrap()
+            }
+            _ => panic!("expected array"),
         };
-        assert_eq!(items.len(), 1);
-        cur = items.pop().unwrap();
+        cur = next;
     }
     assert_eq!(cur, PyJson::Int("1".into()));
+}
+
+#[test]
+fn deeply_nested_values_drop_without_recursing() {
+    let depth = 100_000;
+    let input = format!("{}1{}", "[".repeat(depth), "]".repeat(depth));
+    let value = parse_python_json(&input).unwrap();
+    drop(value);
+}
+
+#[test]
+fn float_canonicalization_uses_cpython_shortest_digits() {
+    let cases = [
+        ("1.2345678901234567", "1.2345678901234567"),
+        ("0.00001", "1e-05"),
+        ("0.0001", "0.0001"),
+        ("1000000000000000.0", "1000000000000000.0"),
+        ("1e16", "1e+16"),
+        ("1.23e20", "1.23e+20"),
+        ("-0.0", "-0.0"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(
+            parse_python_json(input).unwrap().to_canonical_json(),
+            expected,
+            "{input}"
+        );
+    }
 }

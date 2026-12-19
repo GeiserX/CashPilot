@@ -230,6 +230,9 @@ pub struct Key {
     /// turns the feature off. `check` shows it as off and says nothing more.
     pub empty_off: bool,
     pub meaning: Option<Meaning>,
+    /// Exact generated-table wording for keys whose bad-value behavior is
+    /// conditional on the endpoint they are used with.
+    pub bad_value: Option<&'static str>,
 }
 
 impl Key {
@@ -290,6 +293,7 @@ const fn key_(name: &'static str, label: &'static str, role: Role, ty: Type) -> 
         blank: None,
         empty_off: false,
         meaning: None,
+        bad_value: None,
     }
 }
 
@@ -1127,12 +1131,18 @@ static KEYS: &[Key] = &[
     },
     Key {
         doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve for tcp:// and http:// hosts (ignored for unix://).",
+        bad_value: Some(
+            "refuses to start with a tcp:// or http:// host; a value that is not UTF-8 warns and uses unset",
+        ),
         example: "1",
         platforms: platform::NONE,
         ..key_("DOCKER_TLS_VERIFY", "Docker TLS verify", Worker, Type::Text)
     },
     Key {
         doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve for tcp:// and http:// hosts (ignored for unix://).",
+        bad_value: Some(
+            "refuses to start with a tcp:// or http:// host; a value that is not UTF-8 warns and uses unset",
+        ),
         example: "/certs",
         platforms: platform::NONE,
         ..key_(
