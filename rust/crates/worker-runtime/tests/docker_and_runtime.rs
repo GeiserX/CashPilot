@@ -1,16 +1,13 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::Router;
 use axum::http::Uri;
 use axum::routing::{get, post};
-use axum::{Json, Router};
 use cashpilot_config::{Env, WorkerSettings};
-use cashpilot_socket_policy::{digest as expected_policy_digest, write_digest_file};
 use cashpilot_worker_runtime::{
-    DockerClient, DockerEndpoint, DockerError, PolicyVerification, STOP_TIMEOUT, WorkerRuntime,
-    WorkerRuntimeError,
+    DockerClient, DockerEndpoint, DockerError, STOP_TIMEOUT, WorkerRuntime, WorkerRuntimeError,
 };
-use serde_json::json;
 
 #[test]
 fn endpoint_parsing_refuses_https_and_defaults_tcp_to_2375() {
@@ -57,9 +54,7 @@ fn endpoint_parsing_refuses_https_and_defaults_tcp_to_2375() {
 
 #[test]
 fn worker_runtime_serve_refuses_plaintext_tcp_and_https() {
-    let dir = tempfile::tempdir().unwrap();
-    let data_dir = dir.path().join("data");
-    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", data_dir.to_str().unwrap())]);
+    let env = Env::default();
 
     for host in [
         "tcp://127.0.0.1:2375",
@@ -95,7 +90,7 @@ async fn stop_container_does_not_hit_short_default_timeout_and_passes_t() {
         .route(
             "/_ping",
             get(|| async {
-                tokio::time::sleep(Duration::from_millis(150)).await;
+                tokio::time::sleep(Duration::from_millis(300)).await;
                 "OK"
             }),
         )
@@ -107,7 +102,7 @@ async fn stop_container_does_not_hit_short_default_timeout_and_passes_t() {
                     seen.lock()
                         .unwrap()
                         .push(uri.query().map(ToOwned::to_owned));
-                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    tokio::time::sleep(Duration::from_millis(300)).await;
                     http::StatusCode::NO_CONTENT
                 }
             }),
@@ -119,15 +114,15 @@ async fn stop_container_does_not_hit_short_default_timeout_and_passes_t() {
         let _ = axum::serve(listener, app).await;
     });
 
-    // Short regular request timeout (50 ms), default 900 s stop timeout.
+    // Short regular request timeout (100 ms), default 900 s stop timeout.
     let client = DockerClient::from_host(&format!("http://{addr}"))
         .unwrap()
-        .with_timeout(Duration::from_millis(50));
+        .with_timeout(Duration::from_millis(100));
 
-    // Regular request hits the 50 ms default timeout.
+    // Regular request hits the 100 ms default timeout.
     assert!(matches!(client.ping().await, Err(DockerError::Timeout)));
 
-    // Stop requests do NOT hit the 50 ms default timeout.
+    // Stop requests do NOT hit the 100 ms default timeout.
     client.stop_container("storj", None).await.unwrap();
     client.stop_container("storj", Some(300)).await.unwrap();
 
@@ -172,6 +167,11 @@ async fn response_body_size_is_capped() {
 #[cfg(unix)]
 #[tokio::test]
 async fn startup_check_pings_inventories_and_warns_without_refusing_on_mismatch_or_unreadable() {
+    use axum::Json;
+    use cashpilot_socket_policy::{digest as expected_policy_digest, write_digest_file};
+    use cashpilot_worker_runtime::PolicyVerification;
+    use serde_json::json;
+
     let dir = tempfile::tempdir().unwrap();
     let sock_path = dir.path().join("docker.sock");
     let listener = tokio::net::UnixListener::bind(&sock_path).unwrap();

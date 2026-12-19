@@ -33,7 +33,6 @@ pub fn is_ours(labels: Option<&Map<String, Value>>) -> bool {
 /// (`/run/cashpilot-docker/policy.digest`), matching `DEFAULT_DIGEST_PATH`.
 pub fn default_digest_path_for_endpoint(endpoint: &DockerEndpoint) -> PathBuf {
     match endpoint {
-        #[cfg(unix)]
         DockerEndpoint::Unix(sock_path) => sock_path
             .parent()
             .map(|dir| dir.join("policy.digest"))

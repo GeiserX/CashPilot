@@ -3,7 +3,6 @@
 //! `https://` is explicitly refused rather than downgraded to plaintext TCP.
 
 use std::fmt;
-#[cfg(unix)]
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -28,12 +27,8 @@ pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DockerEndpoint {
-    #[cfg(unix)]
     Unix(PathBuf),
-    Tcp {
-        host: String,
-        port: u16,
-    },
+    Tcp { host: String, port: u16 },
 }
 
 impl DockerEndpoint {
@@ -261,6 +256,12 @@ impl DockerClient {
                 let bytes =
                     Self::read_limited_body(res.into_body(), self.max_response_bytes).await?;
                 (status, bytes)
+            }
+            #[cfg(not(unix))]
+            DockerEndpoint::Unix(_) => {
+                return Err(DockerError::InvalidEndpoint(
+                    "unix sockets are not supported on this platform".into(),
+                ));
             }
             DockerEndpoint::Tcp { host, port } => {
                 let stream = TcpStream::connect(format!("{host}:{port}"))
