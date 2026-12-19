@@ -4,6 +4,7 @@
 Usage:
     python3 rust/crates/worker-api/scripts/gen_lenient_json_fixtures.py
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -73,12 +74,7 @@ ERROR_CASES: list[tuple[str, str]] = [
 
 
 def main() -> None:
-    out_path = (
-        Path(__file__).resolve().parent.parent
-        / "tests"
-        / "fixtures"
-        / "lenient_json_python.json"
-    )
+    out_path = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "lenient_json_python.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     for name, raw_input in CASES:

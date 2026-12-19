@@ -44,7 +44,7 @@ fn endpoint_parsing_refuses_https_ssh_npipe_and_missing_port() {
         "expected port-required refusal for http://127.0.0.1, got {http_no_port:?}"
     );
 
-    // Explicit ports on tcp:// and http:// (including :80 and uppercase scheme) are accepted.
+    // Explicit ports on tcp:// and http:// (including :80, uppercase scheme, and empty host -> 127.0.0.1) are accepted.
     assert_eq!(
         DockerEndpoint::parse("tcp://docker.lan:2376").unwrap(),
         DockerEndpoint::Tcp {
@@ -58,6 +58,31 @@ fn endpoint_parsing_refuses_https_ssh_npipe_and_missing_port() {
             host: "127.0.0.1".into(),
             port: 80
         }
+    );
+    assert_eq!(
+        DockerEndpoint::parse("tcp://:2375").unwrap(),
+        DockerEndpoint::Tcp {
+            host: "127.0.0.1".into(),
+            port: 2375
+        }
+    );
+    assert_eq!(
+        DockerEndpoint::parse("http://:2375").unwrap(),
+        DockerEndpoint::Tcp {
+            host: "127.0.0.1".into(),
+            port: 2375
+        }
+    );
+    // Port 0 must be refused as "port is required", matching docker-py 7.2.0.
+    let port_zero_err = DockerEndpoint::parse("tcp://127.0.0.1:0").unwrap_err();
+    assert!(
+        matches!(port_zero_err, DockerError::InvalidEndpoint(ref msg) if msg.contains("port is required")),
+        "expected port-required refusal for tcp://127.0.0.1:0, got {port_zero_err:?}"
+    );
+    let empty_host_port_zero_err = DockerEndpoint::parse("tcp://:0").unwrap_err();
+    assert!(
+        matches!(empty_host_port_zero_err, DockerError::InvalidEndpoint(ref msg) if msg.contains("port is required")),
+        "expected port-required refusal for tcp://:0, got {empty_host_port_zero_err:?}"
     );
     #[cfg(unix)]
     {
@@ -81,16 +106,23 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    // Accepted hosts: unix / UNIX (on unix), tcp / http with explicit port.
+    // Accepted hosts: unix / UNIX (on unix), tcp / http with explicit port (including empty host -> 127.0.0.1).
     #[cfg(unix)]
     let accepted = [
         "tcp://127.0.0.1:2375",
         "http://127.0.0.1:2375",
+        "tcp://:2375",
+        "http://:2375",
         "unix:///var/run/docker.sock",
         "UNIX:///var/run/docker.sock",
     ];
     #[cfg(not(unix))]
-    let accepted = ["tcp://127.0.0.1:2375", "http://127.0.0.1:2375"];
+    let accepted = [
+        "tcp://127.0.0.1:2375",
+        "http://127.0.0.1:2375",
+        "tcp://:2375",
+        "http://:2375",
+    ];
 
     for (idx, host) in accepted.into_iter().enumerate() {
         let sub_data = data_dir.join(format!("ok-{idx}"));
@@ -113,13 +145,16 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
         drop(rt);
     }
 
-    // Refused hosts: https (TLS), ssh, npipe, and tcp/http without a port.
+    // Refused hosts: https (TLS), ssh, npipe, and tcp/http without a non-zero port.
     let refused_hosts = [
         ("https://127.0.0.1:2376", "not supported in 4.0 yet"),
         ("ssh://root@box", "not supported in 4.0 yet"),
         ("npipe:////./pipe/docker_engine", "not supported in 4.0 yet"),
         ("tcp://127.0.0.1", "port is required"),
         ("http://127.0.0.1", "port is required"),
+        ("tcp://127.0.0.1:0", "port is required"),
+        ("http://127.0.0.1:0", "port is required"),
+        ("tcp://:0", "port is required"),
     ];
     for (idx, (host, expected_msg)) in refused_hosts.into_iter().enumerate() {
         let sub_data = data_dir.join(format!("bad-{idx}"));
@@ -168,9 +203,14 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
 
     // Refused TLS env vars: non-empty DOCKER_TLS_VERIFY or DOCKER_CERT_PATH with an otherwise
     // valid tcp:// host must be refused by both check and serve.
-    for (idx, (var, val)) in [("DOCKER_TLS_VERIFY", "1"), ("DOCKER_CERT_PATH", "/certs")]
-        .into_iter()
-        .enumerate()
+    for (idx, (var, val)) in [
+        ("DOCKER_TLS_VERIFY", "1"),
+        ("DOCKER_TLS_VERIFY", "   "),
+        ("DOCKER_CERT_PATH", "/certs"),
+        ("DOCKER_CERT_PATH", " \t "),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let sub_data = data_dir.join(format!("tls-env-{idx}"));
         std::fs::create_dir_all(&sub_data).unwrap();
@@ -440,4 +480,127 @@ async fn startup_check_pings_inventories_and_warns_without_refusing_on_mismatch_
     assert_eq!(summary.managed_containers, 2);
     assert_eq!(summary.policy, PolicyVerification::Matched { expected });
     assert!(summary.policy.warning_message(&matched_path).is_none());
+}
+
+#[test]
+fn whitespace_tls_env_vars_are_refused_in_check_and_serve() {
+    let dir = tempfile::tempdir().unwrap();
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+
+    for (idx, (var, val)) in [("DOCKER_TLS_VERIFY", "   "), ("DOCKER_CERT_PATH", " \t ")]
+        .into_iter()
+        .enumerate()
+    {
+        let sub_data = dir.path().join(format!("ws-tls-{idx}"));
+        std::fs::create_dir_all(&sub_data).unwrap();
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", sub_data.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("DOCKER_HOST", "tcp://127.0.0.1:2375"),
+            (var, val),
+        ]);
+        let (report, settings) = check::worker(&env, "test-box");
+        assert_eq!(
+            report.exit_code(),
+            1,
+            "check must refuse whitespace-only {var}={val:?}: {:?}",
+            report.findings
+        );
+        assert!(settings.is_none());
+        let raw_settings = WorkerSettings::read(&env, "test-box")
+            .into_result()
+            .unwrap();
+        assert!(
+            WorkerRuntime::start(raw_settings, "tcp://127.0.0.1:2375").is_err(),
+            "serve must refuse whitespace-only {var}={val:?}"
+        );
+    }
+}
+
+#[test]
+fn port_zero_docker_host_is_refused_in_check_and_serve() {
+    let dir = tempfile::tempdir().unwrap();
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+
+    for (idx, host) in ["tcp://127.0.0.1:0", "http://127.0.0.1:0", "tcp://:0"]
+        .into_iter()
+        .enumerate()
+    {
+        let sub_data = dir.path().join(format!("port0-{idx}"));
+        std::fs::create_dir_all(&sub_data).unwrap();
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", sub_data.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("DOCKER_HOST", host),
+        ]);
+        let (report, settings) = check::worker(&env, "test-box");
+        assert_eq!(report.exit_code(), 1, "check must refuse {host}");
+        assert!(settings.is_none());
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.message.contains("port is required")),
+            "check refusal for {host} should say 'port is required': {:?}",
+            report.findings
+        );
+        let raw_settings = WorkerSettings::read(&env, "test-box")
+            .into_result()
+            .unwrap();
+        let err = match WorkerRuntime::start(raw_settings, host) {
+            Ok(_) => panic!("serve unexpectedly accepted {host}"),
+            Err(err) => err,
+        };
+        assert!(
+            matches!(
+                err,
+                WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(ref msg))
+                    if msg.contains("port is required")
+            ),
+            "unexpected serve error for {host}: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn empty_host_with_port_defaults_to_loopback_like_docker_py() {
+    let dir = tempfile::tempdir().unwrap();
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+
+    for (idx, host) in ["tcp://:2375", "http://:2375"].into_iter().enumerate() {
+        assert_eq!(
+            DockerEndpoint::parse(host).unwrap(),
+            DockerEndpoint::Tcp {
+                host: "127.0.0.1".into(),
+                port: 2375,
+            }
+        );
+        let sub_data = dir.path().join(format!("empty-host-{idx}"));
+        std::fs::create_dir_all(&sub_data).unwrap();
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", sub_data.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("DOCKER_HOST", host),
+        ]);
+        let (report, settings) = check::worker(&env, "test-box");
+        assert_ne!(
+            report.exit_code(),
+            1,
+            "check unexpectedly refused {host}: {:?}",
+            report.findings
+        );
+        let settings = settings.unwrap_or_else(|| panic!("check returned None for {host}"));
+        let rt = WorkerRuntime::start(settings, host)
+            .unwrap_or_else(|e| panic!("serve unexpectedly refused {host}: {e}"));
+        assert_eq!(
+            rt.docker.endpoint(),
+            &DockerEndpoint::Tcp {
+                host: "127.0.0.1".into(),
+                port: 2375,
+            }
+        );
+    }
 }

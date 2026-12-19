@@ -125,24 +125,30 @@ fn large_string_parses_in_linear_time() {
          2 MiB took {utf8_large_elapsed:?} (limit {utf8_limit:?} = {max_factor}x)"
     );
 
-    // 2. Wtf16 path after a leading lone surrogate.
+    // 2. Wtf16 path after a leading lone surrogate (best of 3 runs, like the UTF-8 path).
     let wtf_small_input = format!(r#""\uD800{}""#, "b".repeat(small_len));
-    let t2 = Instant::now();
-    let parsed_wtf_small = parse_python_json(&wtf_small_input).unwrap();
-    let wtf_small_elapsed = t2.elapsed();
-    let PyJson::String(PyString::Wtf16(units)) = parsed_wtf_small else {
-        panic!("expected wtf16 string");
-    };
-    assert_eq!(units.len(), 1 + small_len);
+    let mut wtf_small_elapsed = Duration::MAX;
+    for _ in 0..3 {
+        let t2 = Instant::now();
+        let parsed_wtf_small = parse_python_json(&wtf_small_input).unwrap();
+        wtf_small_elapsed = wtf_small_elapsed.min(t2.elapsed());
+        let PyJson::String(PyString::Wtf16(units)) = parsed_wtf_small else {
+            panic!("expected wtf16 string");
+        };
+        assert_eq!(units.len(), 1 + small_len);
+    }
 
     let wtf_large_input = format!(r#""\uD800{}""#, "b".repeat(large_len));
-    let t3 = Instant::now();
-    let parsed_wtf_large = parse_python_json(&wtf_large_input).unwrap();
-    let wtf_large_elapsed = t3.elapsed();
-    let PyJson::String(PyString::Wtf16(units)) = parsed_wtf_large else {
-        panic!("expected wtf16 string");
-    };
-    assert_eq!(units.len(), 1 + large_len);
+    let mut wtf_large_elapsed = Duration::MAX;
+    for _ in 0..3 {
+        let t3 = Instant::now();
+        let parsed_wtf_large = parse_python_json(&wtf_large_input).unwrap();
+        wtf_large_elapsed = wtf_large_elapsed.min(t3.elapsed());
+        let PyJson::String(PyString::Wtf16(units)) = parsed_wtf_large else {
+            panic!("expected wtf16 string");
+        };
+        assert_eq!(units.len(), 1 + large_len);
+    }
 
     let wtf_limit = wtf_small_elapsed.max(floor) * max_factor;
     assert!(

@@ -73,16 +73,24 @@ impl DockerEndpoint {
                 "npipe:// Docker hosts are not supported in 4.0 yet".into(),
             ));
         }
-        let (normalized, explicit_port_probe) = if lower.starts_with("tcp://") {
-            let rest = &trimmed[6..];
-            (format!("http://{rest}"), format!("tcp://{rest}"))
+        let rest = if lower.starts_with("tcp://") {
+            &trimmed[6..]
         } else if lower.starts_with("http://") {
-            let rest = &trimmed[7..];
-            (format!("http://{rest}"), format!("tcp://{rest}"))
+            &trimmed[7..]
         } else {
             return Err(DockerError::InvalidEndpoint(
                 "unsupported Docker scheme".into(),
             ));
+        };
+        // Match docker-py `docker/utils/utils.py:302-303` (`DEFAULT_HTTP_HOST = '127.0.0.1'`):
+        // an empty host with an explicit port (e.g. `tcp://:2375`) defaults to `127.0.0.1`.
+        let (normalized, explicit_port_probe) = if rest.starts_with(':') {
+            (
+                format!("http://127.0.0.1{rest}"),
+                format!("tcp://127.0.0.1{rest}"),
+            )
+        } else {
+            (format!("http://{rest}"), format!("tcp://{rest}"))
         };
         let url = Url::parse(&normalized)
             .map_err(|_| DockerError::InvalidEndpoint("invalid Docker host URL".into()))?;
@@ -90,11 +98,13 @@ impl DockerEndpoint {
             .host_str()
             .ok_or_else(|| DockerError::InvalidEndpoint("missing Docker host".into()))?
             .to_owned();
-        // Match docker-py 7.2.0: tcp:// and http:// require an explicit port.
-        // Probe with non-special tcp:// so an explicit `:80` on http:// is not stripped by `url`.
+        // Match docker-py `docker/utils/utils.py:293-297`: tcp:// and http:// require an
+        // explicit non-zero port. Probe with non-special tcp:// so an explicit `:80` on
+        // http:// is not stripped by `url`.
         let port = url
             .port()
             .or_else(|| Url::parse(&explicit_port_probe).ok().and_then(|u| u.port()))
+            .filter(|&p| p > 0)
             .ok_or_else(|| {
                 DockerError::InvalidEndpoint(
                     "invalid bind address format: port is required for tcp:// and http:// Docker hosts"

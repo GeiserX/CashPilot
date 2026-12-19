@@ -330,6 +330,9 @@ mod unix_serve_tests {
                 "not supported in 4.0 yet",
             ),
             ("tcp://127.0.0.1", None, "port is required"),
+            ("tcp://127.0.0.1:0", None, "port is required"),
+            ("http://127.0.0.1:0", None, "port is required"),
+            ("tcp://:0", None, "port is required"),
             (
                 "tcp://127.0.0.1:1",
                 Some(("DOCKER_TLS_VERIFY", "1")),
@@ -337,7 +340,17 @@ mod unix_serve_tests {
             ),
             (
                 "tcp://127.0.0.1:1",
+                Some(("DOCKER_TLS_VERIFY", "   ")),
+                "not supported in 4.0 yet",
+            ),
+            (
+                "tcp://127.0.0.1:1",
                 Some(("DOCKER_CERT_PATH", "/certs")),
+                "not supported in 4.0 yet",
+            ),
+            (
+                "tcp://127.0.0.1:1",
+                Some(("DOCKER_CERT_PATH", "  \t ")),
                 "not supported in 4.0 yet",
             ),
         ];
