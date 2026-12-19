@@ -105,12 +105,18 @@ impl Config {
             return Ok(None);
         };
         let provider = provider(kind);
+        // 3.x strips both keys (app/captcha.py), so surrounding whitespace never reaches
+        // the provider.
         match (&settings.captcha_site_key, &settings.captcha_secret_key) {
-            (Some(site), Some(secret)) if !site.trim().is_empty() => Ok(Some(Self::new(
-                provider,
-                site.trim().to_owned(),
-                secret.clone(),
-            ))),
+            (Some(site), Some(secret))
+                if !site.trim().is_empty() && !secret.expose().trim().is_empty() =>
+            {
+                Ok(Some(Self::new(
+                    provider,
+                    site.trim().to_owned(),
+                    Secret::new(secret.expose().trim().to_owned()),
+                )))
+            }
             _ => Err(format!(
                 "CASHPILOT_CAPTCHA_PROVIDER is {} but a CAPTCHA key is missing",
                 provider.name
@@ -418,9 +424,16 @@ mod tests {
 
     #[tokio::test]
     async fn unreachable_provider_is_unavailable() {
+        // A provider that accepts and closes without an answer: a transport error on every
+        // OS, with no wait on a closed port (slow to refuse on Windows).
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/siteverify", listener.local_addr().unwrap());
-        drop(listener);
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 8192];
+                let _ = std::io::Read::read(&mut stream, &mut buf);
+            }
+        });
         let cfg = config(TURNSTILE, url);
         assert_eq!(verify(&cfg, Some("tok"), None).await, Outcome::Unavailable);
     }
