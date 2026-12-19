@@ -72,7 +72,10 @@ fn bad_value(key: &Key) -> String {
             _ => format!("a value that is not UTF-8 or {file}"),
         };
     }
-    if key.name == "DOCKER_HOST" {
+    if matches!(
+        key.name,
+        "DOCKER_HOST" | "DOCKER_TLS_VERIFY" | "DOCKER_CERT_PATH"
+    ) {
         return "refuses to start".into();
     }
     match key.invalid {
