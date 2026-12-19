@@ -1,0 +1,77 @@
+[
+  {
+    "in": "http://CASHBOX.local:8080",
+    "url": "http://CASHBOX.local:8080",
+    "ok": true
+  },
+  {
+    "in": "CASHBOX.local:8080",
+    "url": "http://CASHBOX.local:8080",
+    "ok": true
+  },
+  {
+    "in": "HTTP://Box.Example.com/",
+    "url": "http://Box.Example.com",
+    "ok": true
+  },
+  {
+    "in": "https://cashpilot.example.com:443/",
+    "url": "https://cashpilot.example.com:443",
+    "ok": true
+  },
+  {
+    "in": "http://192.168.1.10:80",
+    "url": "http://192.168.1.10:80",
+    "ok": true
+  },
+  {
+    "in": "http://192.168.1.10:8080/club/",
+    "url": "http://192.168.1.10:8080/club",
+    "ok": true
+  },
+  {
+    "in": "http://[::1]:8080",
+    "url": "http://[::1]:8080",
+    "ok": true
+  },
+  {
+    "in": "http://[FE80::1]:8080",
+    "url": "http://[FE80::1]:8080",
+    "ok": true
+  },
+  {
+    "in": "https://Box.Example.com/Path//",
+    "url": "https://Box.Example.com/Path",
+    "ok": true
+  },
+  {
+    "in": "  http://box:8080  ",
+    "url": "http://box:8080",
+    "ok": true
+  },
+  {
+    "in": "ftp://box",
+    "url": "",
+    "ok": false
+  },
+  {
+    "in": "http://box/?a=1",
+    "url": "",
+    "ok": false
+  },
+  {
+    "in": "http://box/#x",
+    "url": "",
+    "ok": false
+  },
+  {
+    "in": "http://u:p@box",
+    "url": "",
+    "ok": false
+  },
+  {
+    "in": "http://:8080",
+    "url": "",
+    "ok": false
+  }
+]

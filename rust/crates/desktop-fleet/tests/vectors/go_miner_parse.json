@@ -1,0 +1,396 @@
+[
+  {
+    "Name": "axeos_primary",
+    "Input": {
+      "ASICModel": "BM1366",
+      "bestDiff": "4.29G",
+      "bestSessionDiff": "12.5M",
+      "fallbackStratumPort": 1,
+      "fallbackStratumURL": "stratum+tcp://backup.pool:3333/path",
+      "fallbackStratumUser": "fb.user",
+      "hashRate": 480.5,
+      "hashRate_1h": 495,
+      "hashRate_1m": 501.25,
+      "hostname": "bitaxe",
+      "isUsingFallbackStratum": 0,
+      "power": 14.2,
+      "stratumPort": 21496,
+      "stratumURL": "public-pool.io",
+      "stratumUser": "bc1qxyz.bitaxe",
+      "temp": 55.5,
+      "uptimeSeconds": 3600,
+      "version": "v2.4.1",
+      "vrTemp": 61
+    },
+    "Pools": null,
+    "Figures": {
+      "best_diff": 4290000000,
+      "best_session_diff": 12500000,
+      "firmware": "v2.4.1",
+      "hashrate_avg_ghs": 495,
+      "hashrate_ghs": 501.25,
+      "model": "BM1366",
+      "pool_url": "stratum+tcp://public-pool.io:21496",
+      "pool_user": "bc1qxyz.bitaxe",
+      "temp_c": 55.5,
+      "uptime_s": 3600,
+      "vr_temp_c": 61,
+      "watts": 14.2
+    },
+    "Row": {
+      "target": "axeos://192.168.1.50",
+      "protocol": "axeos",
+      "ok": true,
+      "error": null,
+      "read_at": "2026-12-17T10:00:00+00:00",
+      "hashrate_ghs": 501.25,
+      "hashrate_avg_ghs": 495,
+      "watts": 14.2,
+      "temp_c": 55.5,
+      "vr_temp_c": 61,
+      "best_diff": 4290000000,
+      "best_session_diff": 12500000,
+      "uptime_s": 3600,
+      "model": "BM1366",
+      "firmware": "v2.4.1",
+      "pool_url": "stratum+tcp://public-pool.io:21496",
+      "pool_user": "bc1qxyz.bitaxe"
+    }
+  },
+  {
+    "Name": "axeos_fallback",
+    "Input": {
+      "ASICModel": "BM1366",
+      "bestDiff": "999E",
+      "bestSessionDiff": "12.5M",
+      "fallbackStratumPort": 1,
+      "fallbackStratumURL": "stratum+tcp://backup.pool:3333/path",
+      "fallbackStratumUser": "fb.user",
+      "hashRate": 480.5,
+      "hashRate_1h": 495,
+      "hostname": "bitaxe",
+      "isUsingFallbackStratum": true,
+      "power": 14.2,
+      "stratumPort": 21496,
+      "stratumURL": "public-pool.io",
+      "stratumUser": "bc1qxyz.bitaxe",
+      "temp": 55.5,
+      "uptimeSeconds": 3600,
+      "version": "v2.4.1",
+      "vrTemp": 61
+    },
+    "Pools": null,
+    "Figures": {
+      "best_diff": 999000000000000000000,
+      "best_session_diff": 12500000,
+      "firmware": "v2.4.1",
+      "hashrate_avg_ghs": 495,
+      "hashrate_ghs": 480.5,
+      "model": "BM1366",
+      "pool_url": "stratum+tcp://backup.pool:3333",
+      "pool_user": "fb.user",
+      "temp_c": 55.5,
+      "uptime_s": 3600,
+      "vr_temp_c": 61,
+      "watts": 14.2
+    },
+    "Row": {
+      "target": "axeos://192.168.1.50",
+      "protocol": "axeos",
+      "ok": true,
+      "error": null,
+      "read_at": "2026-12-17T10:00:00+00:00",
+      "hashrate_ghs": 480.5,
+      "hashrate_avg_ghs": 495,
+      "watts": 14.2,
+      "temp_c": 55.5,
+      "vr_temp_c": 61,
+      "best_diff": 999000000000000000000,
+      "best_session_diff": 12500000,
+      "uptime_s": 3600,
+      "model": "BM1366",
+      "firmware": "v2.4.1",
+      "pool_url": "stratum+tcp://backup.pool:3333",
+      "pool_user": "fb.user"
+    }
+  },
+  {
+    "Name": "axeos_empty",
+    "Input": {
+      "hostname": "x"
+    },
+    "Pools": null,
+    "Figures": {
+      "best_diff": null,
+      "best_session_diff": null,
+      "firmware": null,
+      "hashrate_avg_ghs": null,
+      "hashrate_ghs": null,
+      "model": null,
+      "pool_url": null,
+      "pool_user": null,
+      "temp_c": null,
+      "uptime_s": null,
+      "vr_temp_c": null,
+      "watts": null
+    },
+    "Row": {
+      "target": "axeos://192.168.1.50",
+      "protocol": "axeos",
+      "ok": false,
+      "error": "no figures",
+      "read_at": "2026-12-17T10:00:00+00:00",
+      "hashrate_ghs": null,
+      "hashrate_avg_ghs": null,
+      "watts": null,
+      "temp_c": null,
+      "vr_temp_c": null,
+      "best_diff": null,
+      "best_session_diff": null,
+      "uptime_s": null,
+      "model": null,
+      "firmware": null,
+      "pool_url": null,
+      "pool_user": null
+    }
+  },
+  {
+    "Name": "cgminer_mhs_one_pool",
+    "Input": {
+      "STATUS": [
+        {
+          "Description": "cgminer 4.11.1",
+          "STATUS": "S"
+        }
+      ],
+      "SUMMARY": [
+        {
+          "Best Share": 123456789,
+          "Elapsed": 86400,
+          "MHS 1m": 13500000,
+          "MHS av": 13400000,
+          "Power": 3250,
+          "Temperature": 71.5
+        }
+      ]
+    },
+    "Pools": {
+      "POOLS": [
+        {
+          "Stratum Active": true,
+          "URL": "stratum+tcp://pool.example:3333",
+          "User": "acct.worker"
+        },
+        {
+          "Stratum Active": false,
+          "URL": "stratum+tcp://other:3333",
+          "User": "x"
+        }
+      ]
+    },
+    "Figures": {
+      "best_diff": 123456789,
+      "firmware": "cgminer 4.11.1",
+      "hashrate_avg_ghs": 13400,
+      "hashrate_ghs": 13500,
+      "pool_url": "stratum+tcp://pool.example:3333",
+      "pool_user": "acct.worker",
+      "temp_c": 71.5,
+      "uptime_s": 86400,
+      "watts": 3250
+    },
+    "Row": {
+      "target": "cgminer://192.168.1.50",
+      "protocol": "cgminer",
+      "ok": true,
+      "error": null,
+      "read_at": "2026-12-17T10:00:00+00:00",
+      "hashrate_ghs": 13500,
+      "hashrate_avg_ghs": 13400,
+      "watts": 3250,
+      "temp_c": 71.5,
+      "vr_temp_c": null,
+      "best_diff": 123456789,
+      "best_session_diff": null,
+      "uptime_s": 86400,
+      "model": null,
+      "firmware": "cgminer 4.11.1",
+      "pool_url": "stratum+tcp://pool.example:3333",
+      "pool_user": "acct.worker"
+    }
+  },
+  {
+    "Name": "cgminer_ghs_two_pools",
+    "Input": {
+      "STATUS": [
+        {
+          "Description": "bmminer 1.0"
+        }
+      ],
+      "SUMMARY": [
+        {
+          "Elapsed": 12.5,
+          "GHS 5s": "x",
+          "GHS av": 90000.5,
+          "MHS 5s": -1
+        }
+      ]
+    },
+    "Pools": {
+      "POOLS": [
+        {
+          "Stratum Active": true,
+          "URL": "stratum+tcp://a:1",
+          "User": "a"
+        },
+        {
+          "Stratum Active": true,
+          "URL": "stratum+tcp://b:2",
+          "User": "b"
+        }
+      ]
+    },
+    "Figures": {
+      "best_diff": null,
+      "firmware": "bmminer 1.0",
+      "hashrate_avg_ghs": 90000.5,
+      "hashrate_ghs": null,
+      "pool_url": null,
+      "pool_user": null,
+      "temp_c": null,
+      "uptime_s": 12.5,
+      "watts": null
+    },
+    "Row": {
+      "target": "cgminer://192.168.1.50",
+      "protocol": "cgminer",
+      "ok": true,
+      "error": null,
+      "read_at": "2026-12-17T10:00:00+00:00",
+      "hashrate_ghs": null,
+      "hashrate_avg_ghs": 90000.5,
+      "watts": null,
+      "temp_c": null,
+      "vr_temp_c": null,
+      "best_diff": null,
+      "best_session_diff": null,
+      "uptime_s": null,
+      "model": null,
+      "firmware": "bmminer 1.0",
+      "pool_url": null,
+      "pool_user": null
+    }
+  },
+  {
+    "Name": "cgminer_pool_with_user",
+    "Input": {
+      "STATUS": [
+        {
+          "Description": "cgminer 4.11.1",
+          "STATUS": "S"
+        }
+      ],
+      "SUMMARY": [
+        {
+          "Best Share": 123456789,
+          "Elapsed": 86400,
+          "MHS 1m": 13500000,
+          "MHS av": 13400000,
+          "Power": 3250,
+          "Temperature": 71.5
+        }
+      ]
+    },
+    "Pools": {
+      "POOLS": [
+        {
+          "Stratum Active": true,
+          "URL": "stratum+tcp://u:p@pool:3333",
+          "User": "acct"
+        }
+      ]
+    },
+    "Figures": {
+      "best_diff": 123456789,
+      "firmware": "cgminer 4.11.1",
+      "hashrate_avg_ghs": 13400,
+      "hashrate_ghs": 13500,
+      "pool_url": null,
+      "pool_user": "acct",
+      "temp_c": 71.5,
+      "uptime_s": 86400,
+      "watts": 3250
+    },
+    "Row": {
+      "target": "cgminer://192.168.1.50",
+      "protocol": "cgminer",
+      "ok": true,
+      "error": null,
+      "read_at": "2026-12-17T10:00:00+00:00",
+      "hashrate_ghs": 13500,
+      "hashrate_avg_ghs": 13400,
+      "watts": 3250,
+      "temp_c": 71.5,
+      "vr_temp_c": null,
+      "best_diff": 123456789,
+      "best_session_diff": null,
+      "uptime_s": 86400,
+      "model": null,
+      "firmware": "cgminer 4.11.1",
+      "pool_url": null,
+      "pool_user": "acct"
+    }
+  },
+  {
+    "Name": "cgminer_no_pools",
+    "Input": {
+      "STATUS": [
+        {
+          "Description": "cgminer 4.11.1",
+          "STATUS": "S"
+        }
+      ],
+      "SUMMARY": [
+        {
+          "Best Share": 123456789,
+          "Elapsed": 86400,
+          "MHS 1m": 13500000,
+          "MHS av": 13400000,
+          "Power": 3250,
+          "Temperature": 71.5
+        }
+      ]
+    },
+    "Pools": null,
+    "Figures": {
+      "best_diff": 123456789,
+      "firmware": "cgminer 4.11.1",
+      "hashrate_avg_ghs": 13400,
+      "hashrate_ghs": 13500,
+      "pool_url": null,
+      "pool_user": null,
+      "temp_c": 71.5,
+      "uptime_s": 86400,
+      "watts": 3250
+    },
+    "Row": {
+      "target": "cgminer://192.168.1.50",
+      "protocol": "cgminer",
+      "ok": true,
+      "error": null,
+      "read_at": "2026-12-17T10:00:00+00:00",
+      "hashrate_ghs": 13500,
+      "hashrate_avg_ghs": 13400,
+      "watts": 3250,
+      "temp_c": 71.5,
+      "vr_temp_c": null,
+      "best_diff": 123456789,
+      "best_session_diff": null,
+      "uptime_s": 86400,
+      "model": null,
+      "firmware": "cgminer 4.11.1",
+      "pool_url": null,
+      "pool_user": null
+    }
+  }
+]

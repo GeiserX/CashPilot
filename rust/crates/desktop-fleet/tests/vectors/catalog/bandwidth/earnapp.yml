@@ -1,0 +1,238 @@
+name: EarnApp
+slug: earnapp
+category: bandwidth
+status: active
+priority: 7
+website: https://earnapp.com
+description: >
+  EarnApp by Bright Data lets you sell your unused bandwidth for passive income.
+  Bright Data is the world's largest proxy network, powering data collection for
+  Fortune 500 companies. CashPilot runs it from its own image, which downloads the
+  pinned EarnApp build from Bright Data's CDN at first start, checks its sha256 and
+  runs it in lite mode with only a UUID.
+short_description: Bandwidth sharing - backed by Bright Data
+
+referral:
+  signup_url: "https://earnapp.com/i/TSMD9wSm"
+  code: "TSMD9wSm"
+  bonus:
+    referrer: "10% of their earnings for life, paid on top of theirs"
+
+docker:
+  # CashPilot's own image (images/earnapp/). It carries no Bright Data code: the
+  # pinned build is fetched at first start and checked against SHA256SUMS. The old
+  # default, fazalfarhan01/earnapp:lite, froze the 2022 client 1.294.218.
+  image: drumsergio/cashpilot-earnapp:1.665.73-r3@sha256:8b18f6814a9a49c0e1d883b008b22214b594c413f1456187eaa15cbf775476b7
+  platforms: [linux/amd64, linux/arm64, linux/arm/v7]
+  resources:
+    mem_limit: "256m"
+    oom_score_adj: 300
+  env:
+    - key: EARNAPP_UUID
+      per_device: true
+      label: "Node UUID"
+      required: true
+      secret: false
+      description: "Node ID from 'earnapp showid' (sdk-node- followed by 32 lowercase hex digits). After deploying, sign in to EarnApp and open the device-link address from the container log. If you cannot see the address, ask the CashPilot owner to link the node. Earnings reach your balance after the node is linked."
+      # The image refuses any other form at start, so check it here instead of
+      # letting a typo deploy and then exit on every restart.
+      pattern: 'sdk-node-[0-9a-f]{32}'
+  ports: []
+  volumes:
+    - "earnapp-data:/etc/earnapp"
+  command: ""
+  network_mode: ""
+  privileged: false
+  health_signals:
+    # Seen live (Nov 2026) for four days on one box: the client exited with
+    # "Error: Handshake timeout" every 100 seconds or so, the container restarted
+    # it, and Docker's health check stayed healthy throughout.
+    - pattern: "Error: Handshake timeout"
+      window_hours: 1
+      min_matches: 10
+      means: >-
+        EarnApp keeps failing to reach its servers and restarting, so it earns
+        little or nothing. Restart this copy; if it keeps happening, check this
+        box's internet connection.
+      state: failing
+
+device_link:
+  id_env: EARNAPP_UUID
+  url: "https://earnapp.com/r/${EARNAPP_UUID}"
+  id_shape: 'sdk-node-[0-9a-f]{32}'
+  id_shape_unique: true
+  steps: >-
+    Open this link while signed in to EarnApp to add the node to your account.
+    Until you do, the node earns but nothing reaches your balance.
+
+requirements:
+  residential_ip: true
+  vps_ip: false
+  container_prohibited: true
+  devices_per_account: 0
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+
+payment:
+  methods: [paypal, amazon_giftcard, wise]
+  minimum_payout: "$10"
+  currency: USD
+  frequency: "On request (auto-redeem available: PayPal $10 min, Wise $10 min, Amazon $50 min)"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 5
+  currency: USD
+  per: "device"
+  notes: "Highly location-dependent. US/EU IPs earn the most. Earnings scale with bandwidth consumed."
+
+cashout:
+  method: redirect
+  dashboard_url: "https://earnapp.com/dashboard/cashout"
+  min_amount: 10.0
+  currency: USD
+  notes: >-
+    Turn on auto-redeem once and EarnApp pays by itself whenever the balance
+    reaches the method's minimum: PayPal $10, Wise $10, Amazon $50. PayPal
+    payments arrive from Bright Data Ltd. In October 2026 a PayPal payment
+    arrived about 2% below the redeemed balance.
+
+platforms: [docker, windows, macos, linux, android]
+
+collector:
+  type: api
+  notes: "Dashboard API at /dashboard/api/money/. Auth via OAuth refresh token cookie. Returns balance in USD."
+  credential_hint: "Sign in to your EarnApp dashboard, press F12 → Application → Cookies, copy the <b>oauth-refresh-token</b> value."
+
+payout:
+  model: internal
+  notes: "Balance held by EarnApp; redeemed to Amazon/Wise/PayPal."
+
+disclosure:
+  sells: >-
+    Bandwidth. EarnApp is operated by Bright Data and resells your unused home
+    bandwidth as part of its commercial proxy and web-data network.
+  third_party_traffic: >-
+    Yes. Bright Data's commercial customers route traffic through your
+    residential IP address.
+  data_collected: >-
+    Your linked node UUID, IP address, connection availability, and account
+    details. The EarnApp client binary is closed source.
+  isp_risk: >-
+    Real on home connections. Third-party commercial proxy traffic exits under
+    your residential IP, which many consumer ISP terms forbid and can affect IP
+    reputation.
+  account_rules: >-
+    EarnApp allows unlimited devices per account. Devices on the same public IP
+    do not increase earnings. EarnApp's help centre strictly prohibits Docker
+    containers, virtual machines, hosting services,
+    and home servers, and states accounts found running that way are terminated
+    without notice with pending payments cancelled.
+
+# Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
+# published at docs/ratings.md). The grade itself is computed, never written here.
+rating:
+  reviewed_on: "2026-12-03"
+  verdicts:
+    payout_record: good
+    payout_terms: good
+    account_safety: fair
+    terms_fit: poor
+    traffic_transparency: good
+    privacy: fair
+    identity_checks: fair
+    support: fair
+    earnings_realism: fair
+    longevity: good
+  notes:
+    payout_record: Both PayPal auto-redeems arrived in about two days or less.
+    payout_terms: $10 minimum for PayPal and Wise, with auto-redeem
+    account_safety: We found no repeated pattern of accounts banned at cash-out with the balance kept.
+      Trustpilot withholds EarnApp's rating for a breach of its guidelines and says it removed fake reviews,
+      so we did not count its reviews either way.
+    terms_fit: Help centre strictly prohibits Docker, VMs and home servers
+    traffic_transparency: Bright Data names its buyers and describes verification and use restrictions.
+      The terms also disclose managed compute work.
+    privacy: Closed-source client. Bright Data describes broad collection in EarnApp’s privacy policy.
+    identity_checks: PayPal may ask for identity and address documents if it limits the account.
+    support: Our October ticket took eight days to get a first answer.
+    earnings_realism: Earnings vary by local demand and can be zero on some days.
+    longevity: Owned by Bright Data, payments from Bright Data Ltd.
+  cons:
+  - text: EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services
+      or home servers is strictly prohibited, which is how CashPilot runs it.
+    criterion: terms_fit
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers
+    checked_on: "2026-11-04"
+  - text: The same help article says an account found running that way is terminated without notice and
+      its pending payments are cancelled.
+    criterion: account_safety
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers
+    checked_on: "2026-11-04"
+  - text: EarnApp’s privacy policy covers device usage, billing information and possible identity documents.
+    criterion: privacy
+    kind: terms
+    source: https://earnapp.com/privacy
+    checked_on: "2026-12-03"
+  - text: PayPal may ask for proof of identity and address if it limits the account.
+    criterion: identity_checks
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/14472767354897-Where-is-my-PayPal-payment
+    checked_on: "2026-12-03"
+  - text: EarnApp took eight days to answer our October support ticket.
+    criterion: support
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: Earnings depend on demand in your country, and some days may earn nothing.
+    criterion: earnings_realism
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/10197693461137-EarnApp-is-installed-why-am-I-not-earning-money
+    checked_on: "2026-12-03"
+  - text: EarnApp publishes a low monthly ceiling that varies by country and requires demand for your
+      connection.
+    criterion: earnings_realism
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/38640314568721--Comprehensive-EarnApp-Earnings-Guide
+    checked_on: "2026-12-03"
+  pros:
+  - text: A $10 minimum for PayPal and Wise, with auto-redeem that pays out by itself.
+    criterion: payout_terms
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/earnapp.yml
+    checked_on: "2026-11-04"
+  - text: EarnApp belongs to Bright Data, and its PayPal payments arrive from Bright Data Ltd., a named
+      company.
+    criterion: longevity
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/earnapp.yml
+    checked_on: "2026-11-04"
+  - text: Both of our PayPal auto-redeems arrived in about two days or less.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: EarnApp names banks, universities and e-commerce platforms among buyers accessing public web
+      data.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/10088360315153-What-is-EarnApp-used-for-And-how-does-EarnApp-make-revenue-to-pay-me
+    checked_on: "2026-12-03"
+  - text: Bright Data checks buyers by video, reviews intended use and names prohibited uses.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://brightdata.com/trustcenter/kyc
+    checked_on: "2026-12-03"
+  - text: The terms explain that devices can also support managed compute work, including AI inference.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://earnapp.com/user-agreement
+    checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

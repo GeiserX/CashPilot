@@ -1,0 +1,1063 @@
+[
+  {
+    "name": "tm_aarch64_prefilled_device",
+    "slug": "traffmonetizer",
+    "typed": {
+      "TRAFFMONETIZER_DEVICE_NAME": "cashpilot-my-mac",
+      "TRAFFMONETIZER_TOKEN": "tok-123"
+    },
+    "stored": null,
+    "local_hostname": "my-mac",
+    "prefix": "cashpilot",
+    "client_id": "client-abc",
+    "worker_id": 7,
+    "worker_arch": "aarch64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "ae8ff3c172cfd459c6d05dba4186724e0a192bad60352dc7303248970352c1a3",
+    "device_name": "cashpilot-77cd8c68",
+    "spec": {
+      "image": "traffmonetizer/cli_v2:arm64v8@sha256:f0687f718bdc23bc759ee522b496eaa995d5e393d869fc6c101d6399310d2721",
+      "env": {
+        "HOME": "/var/lib/tm",
+        "TRAFFMONETIZER_DEVICE_NAME": "cashpilot-cashpilot-77cd8c68",
+        "TRAFFMONETIZER_TOKEN": "tok-123"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "traffmonetizer-data": {
+          "bind": "/var/lib/tm",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "start accept --token tok-123 --device-name cashpilot-cashpilot-77cd8c68",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "tm_armv7l",
+    "slug": "traffmonetizer",
+    "typed": {
+      "TRAFFMONETIZER_TOKEN": "tok-123"
+    },
+    "stored": null,
+    "local_hostname": "my-mac",
+    "prefix": "cashpilot",
+    "client_id": "client-abc",
+    "worker_id": 7,
+    "worker_arch": "armv7l",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "ae8ff3c172cfd459c6d05dba4186724e0a192bad60352dc7303248970352c1a3",
+    "device_name": "cashpilot-77cd8c68",
+    "spec": {
+      "image": "traffmonetizer/cli_v2:arm32v7@sha256:6f6a4a5110cd8f59b49eaae26db199e12940514b3ea43e8be03751ef0f1d745e",
+      "env": {
+        "HOME": "/var/lib/tm",
+        "TRAFFMONETIZER_DEVICE_NAME": "cashpilot-cashpilot-77cd8c68",
+        "TRAFFMONETIZER_TOKEN": "tok-123"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "traffmonetizer-data": {
+          "bind": "/var/lib/tm",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "start accept --token tok-123 --device-name cashpilot-cashpilot-77cd8c68",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "tm_unknown_arch",
+    "slug": "traffmonetizer",
+    "typed": {
+      "TRAFFMONETIZER_TOKEN": "tok-123"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "",
+    "worker_id": 3,
+    "worker_arch": "riscv64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "ae8ff3c172cfd459c6d05dba4186724e0a192bad60352dc7303248970352c1a3",
+    "device_name": "cashpilot-e22844f2",
+    "spec": {
+      "image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
+      "env": {
+        "HOME": "/var/lib/tm",
+        "TRAFFMONETIZER_DEVICE_NAME": "cashpilot-cashpilot-e22844f2",
+        "TRAFFMONETIZER_TOKEN": "tok-123"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "traffmonetizer-data": {
+          "bind": "/var/lib/tm",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "start accept --token tok-123 --device-name cashpilot-cashpilot-e22844f2",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "tm_desktop_fallback_prefill",
+    "slug": "traffmonetizer",
+    "typed": {
+      "TRAFFMONETIZER_DEVICE_NAME": "cashpilot-desktop",
+      "TRAFFMONETIZER_TOKEN": "t"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "a--b",
+    "client_id": "c1",
+    "worker_id": 1,
+    "worker_arch": "ARM64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "ae8ff3c172cfd459c6d05dba4186724e0a192bad60352dc7303248970352c1a3",
+    "device_name": "a--b-8cd29458",
+    "spec": {
+      "image": "traffmonetizer/cli_v2:arm64v8@sha256:f0687f718bdc23bc759ee522b496eaa995d5e393d869fc6c101d6399310d2721",
+      "env": {
+        "HOME": "/var/lib/tm",
+        "TRAFFMONETIZER_DEVICE_NAME": "cashpilot-a--b-8cd29458",
+        "TRAFFMONETIZER_TOKEN": "t"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "traffmonetizer-data": {
+          "bind": "/var/lib/tm",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "start accept --token t --device-name cashpilot-a--b-8cd29458",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "tm_owner_device_name_custom_prefix",
+    "slug": "traffmonetizer",
+    "typed": {
+      "TRAFFMONETIZER_DEVICE_NAME": "  my-own-name  ",
+      "TRAFFMONETIZER_TOKEN": "tok"
+    },
+    "stored": null,
+    "local_hostname": "my-mac",
+    "prefix": "My Box!!",
+    "client_id": "cid-9",
+    "worker_id": 9,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "ae8ff3c172cfd459c6d05dba4186724e0a192bad60352dc7303248970352c1a3",
+    "device_name": "my-box-1d184c7e",
+    "spec": {
+      "image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
+      "env": {
+        "HOME": "/var/lib/tm",
+        "TRAFFMONETIZER_DEVICE_NAME": "my-own-name",
+        "TRAFFMONETIZER_TOKEN": "tok"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "traffmonetizer-data": {
+          "bind": "/var/lib/tm",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "start accept --token tok --device-name my-own-name",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "tm_token_only_in_store",
+    "slug": "traffmonetizer",
+    "typed": null,
+    "stored": {
+      "TRAFFMONETIZER_TOKEN": " stored-tok "
+    },
+    "local_hostname": "my-mac",
+    "prefix": "cashpilot",
+    "client_id": "client-abc",
+    "worker_id": 7,
+    "worker_arch": "amd64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "ae8ff3c172cfd459c6d05dba4186724e0a192bad60352dc7303248970352c1a3",
+    "device_name": "cashpilot-77cd8c68",
+    "spec": {
+      "image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
+      "env": {
+        "HOME": "/var/lib/tm",
+        "TRAFFMONETIZER_DEVICE_NAME": "cashpilot-cashpilot-77cd8c68",
+        "TRAFFMONETIZER_TOKEN": "stored-tok"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "traffmonetizer-data": {
+          "bind": "/var/lib/tm",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "128m",
+        "oom_score_adj": 300
+      },
+      "command": "start accept --token stored-tok --device-name cashpilot-cashpilot-77cd8c68",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "honeygain_stored_only",
+    "slug": "honeygain",
+    "typed": null,
+    "stored": {
+      "HONEYGAIN_EMAIL": "a@b.c",
+      "HONEYGAIN_PASSWORD": "pw-stored-1"
+    },
+    "local_hostname": "host1",
+    "prefix": "cashpilot",
+    "client_id": "w1",
+    "worker_id": 2,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "de520bac31e6cec6ad33cb5d9cdb4ac4fe5db8c466d2e04957116f560a479a57",
+    "device_name": "cashpilot-c3d16750",
+    "spec": {
+      "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "env": {
+        "HONEYGAIN_DEVICE_NAME": "cashpilot-cashpilot-c3d16750",
+        "HONEYGAIN_EMAIL": "a@b.c",
+        "HONEYGAIN_PASSWORD": "pw-stored-1"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "256m",
+        "oom_score_adj": 200
+      },
+      "command": "-tou-accept -email a@b.c -pass pw-stored-1 -device cashpilot-cashpilot-c3d16750",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "honeygain_missing",
+    "slug": "honeygain",
+    "typed": null,
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w1",
+    "worker_id": 2,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "de520bac31e6cec6ad33cb5d9cdb4ac4fe5db8c466d2e04957116f560a479a57",
+    "device_name": "cashpilot-c3d16750",
+    "spec": null,
+    "error": "missing required fields: Email, Password"
+  },
+  {
+    "name": "honeygain_typed_wins_undeclared_dropped",
+    "slug": "honeygain",
+    "typed": {
+      "EXTRA_UNDECLARED": "x",
+      "HONEYGAIN_DEVICE_NAME": "   ",
+      "HONEYGAIN_EMAIL": "typed@b.c",
+      "HONEYGAIN_PASSWORD": "pw-typed-1"
+    },
+    "stored": {
+      "HONEYGAIN_EMAIL": "stored@b.c",
+      "OTHER": "y"
+    },
+    "local_hostname": "host1",
+    "prefix": "cashpilot",
+    "client_id": "w1",
+    "worker_id": 2,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "de520bac31e6cec6ad33cb5d9cdb4ac4fe5db8c466d2e04957116f560a479a57",
+    "device_name": "cashpilot-c3d16750",
+    "spec": {
+      "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
+      "env": {
+        "HONEYGAIN_DEVICE_NAME": "cashpilot-cashpilot-c3d16750",
+        "HONEYGAIN_EMAIL": "typed@b.c",
+        "HONEYGAIN_PASSWORD": "pw-typed-1"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "256m",
+        "oom_score_adj": 200
+      },
+      "command": "-tou-accept -email typed@b.c -pass pw-typed-1 -device cashpilot-cashpilot-c3d16750",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "mysterium_worker_too_old",
+    "slug": "mysterium",
+    "typed": null,
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w2",
+    "worker_id": 4,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "d5c0ff61c893f4d627020d0cba0bfb8e500e601a911e89dea69a97b1e2674edd",
+    "device_name": "cashpilot-bab7c08a",
+    "spec": null,
+    "error": "this worker is too old to run mysterium behind the LAN fence. Update the worker first; a node it runs keeps running as it is until then"
+  },
+  {
+    "name": "mysterium_fence_ok",
+    "slug": "mysterium",
+    "typed": {
+      "UI_ADDRESS": "127.0.0.1,192.168.1.5,localhost"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w2",
+    "worker_id": 4,
+    "worker_arch": "x86_64",
+    "features": [
+      "miner_read",
+      "fence_gated"
+    ],
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "d5c0ff61c893f4d627020d0cba0bfb8e500e601a911e89dea69a97b1e2674edd",
+    "device_name": "cashpilot-bab7c08a",
+    "spec": {
+      "image": "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
+      "env": {
+        "UDP_PORTS": "23000:23029",
+        "UI_ADDRESS": "127.0.0.1,192.168.1.5,localhost"
+      },
+      "hostname": null,
+      "ports": {
+        "23000/udp": 23000,
+        "23001/udp": 23001,
+        "23002/udp": 23002,
+        "23003/udp": 23003,
+        "23004/udp": 23004,
+        "23005/udp": 23005,
+        "23006/udp": 23006,
+        "23007/udp": 23007,
+        "23008/udp": 23008,
+        "23009/udp": 23009,
+        "23010/udp": 23010,
+        "23011/udp": 23011,
+        "23012/udp": 23012,
+        "23013/udp": 23013,
+        "23014/udp": 23014,
+        "23015/udp": 23015,
+        "23016/udp": 23016,
+        "23017/udp": 23017,
+        "23018/udp": 23018,
+        "23019/udp": 23019,
+        "23020/udp": 23020,
+        "23021/udp": 23021,
+        "23022/udp": 23022,
+        "23023/udp": 23023,
+        "23024/udp": 23024,
+        "23025/udp": 23025,
+        "23026/udp": 23026,
+        "23027/udp": 23027,
+        "23028/udp": 23028,
+        "23029/udp": 23029,
+        "4449/tcp": [
+          [
+            "127.0.0.1",
+            4449
+          ],
+          [
+            "192.168.1.5",
+            4449
+          ]
+        ]
+      },
+      "volumes": {
+        "mysterium-data": {
+          "bind": "/var/lib/mysterium-node",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": [
+        "NET_ADMIN",
+        "SETUID",
+        "SETGID"
+      ],
+      "devices": [
+        "/dev/net/tun"
+      ],
+      "privileged": false,
+      "resources": {
+        "mem_limit": "768m",
+        "oom_score_adj": -100
+      },
+      "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --agreed-terms-and-conditions",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "mysterium_fence_default_ui",
+    "slug": "mysterium",
+    "typed": {
+      "UDP_PORTS": "23000:23002",
+      "UI_ADDRESS": ""
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w2",
+    "worker_id": 4,
+    "worker_arch": "x86_64",
+    "features": [
+      "fence_gated"
+    ],
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "d5c0ff61c893f4d627020d0cba0bfb8e500e601a911e89dea69a97b1e2674edd",
+    "device_name": "cashpilot-bab7c08a",
+    "spec": {
+      "image": "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
+      "env": {
+        "UDP_PORTS": "23000:23002",
+        "UI_ADDRESS": "127.0.0.1"
+      },
+      "hostname": null,
+      "ports": {
+        "23000/udp": 23000,
+        "23001/udp": 23001,
+        "23002/udp": 23002,
+        "4449/tcp": [
+          "127.0.0.1",
+          4449
+        ]
+      },
+      "volumes": {
+        "mysterium-data": {
+          "bind": "/var/lib/mysterium-node",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": [
+        "NET_ADMIN",
+        "SETUID",
+        "SETGID"
+      ],
+      "devices": [
+        "/dev/net/tun"
+      ],
+      "privileged": false,
+      "resources": {
+        "mem_limit": "768m",
+        "oom_score_adj": -100
+      },
+      "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23002 service --agreed-terms-and-conditions",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "mysterium_invalid_pattern",
+    "slug": "mysterium",
+    "typed": {
+      "UDP_PORTS": "23010:23000",
+      "UI_ADDRESS": "300.1.1.1"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w2",
+    "worker_id": 4,
+    "worker_arch": "x86_64",
+    "features": [
+      "fence_gated"
+    ],
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "d5c0ff61c893f4d627020d0cba0bfb8e500e601a911e89dea69a97b1e2674edd",
+    "device_name": "cashpilot-bab7c08a",
+    "spec": null,
+    "error": "invalid value for: WebUI address, UDP port range"
+  },
+  {
+    "name": "mysterium_custom_image",
+    "slug": "mysterium",
+    "typed": null,
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w2",
+    "worker_id": 4,
+    "worker_arch": "x86_64",
+    "features": [
+      "fence_gated"
+    ],
+    "gpu_grants": null,
+    "custom_image": "me/myst:1",
+    "source_sha256": "d5c0ff61c893f4d627020d0cba0bfb8e500e601a911e89dea69a97b1e2674edd",
+    "device_name": "cashpilot-bab7c08a",
+    "spec": null,
+    "error": "MystNodes runs only the image the catalog pins, since it holds NET_ADMIN in its own namespace; clear the Image box"
+  },
+  {
+    "name": "mysterium_udp_too_wide",
+    "slug": "mysterium",
+    "typed": {
+      "UDP_PORTS": "20000:20400"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w2",
+    "worker_id": 4,
+    "worker_arch": "x86_64",
+    "features": [
+      "fence_gated"
+    ],
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "d5c0ff61c893f4d627020d0cba0bfb8e500e601a911e89dea69a97b1e2674edd",
+    "device_name": "cashpilot-bab7c08a",
+    "spec": null,
+    "error": "invalid value for mysterium: \"20000:20400\" spans 401 ports; at most 300 can be published, since every published port slows the container's start. Choose a range of 300 ports or fewer, such as 20000:20299, and forward the same range on your router. Nothing was deployed"
+  },
+  {
+    "name": "onocoy_serial",
+    "slug": "onocoy",
+    "typed": {
+      "ONOCOY_PASSWORD": "p",
+      "ONOCOY_USERNAME": "u",
+      "SERIAL_DEVICE": " /dev/ttyUSB1 "
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w3",
+    "worker_id": 5,
+    "worker_arch": "aarch64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "d295d7e65a4f170e3d3c3be0e6d6979bb08d034a0346f27d83b7b7e359b14e88",
+    "device_name": "cashpilot-100a4840",
+    "spec": {
+      "image": "simeononsecurity/docker-rtklib-onocoy-rtkdirect:latest@sha256:dd7729971ab4c3ef8e7cadc130c7e47104b8a8329887b42a9dcf6bd866c1158e",
+      "env": {
+        "BAUD_RATE": "115200",
+        "ONOCOY_PASSWORD": "p",
+        "ONOCOY_USERNAME": "u",
+        "SERIAL_DEVICE": "/dev/ttyUSB1"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": [
+        "/dev/ttyUSB1:/dev/ttyUSB1:rw"
+      ],
+      "privileged": false,
+      "resources": {
+        "mem_limit": "256m",
+        "oom_score_adj": 100
+      },
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "onocoy_bad_serial",
+    "slug": "onocoy",
+    "typed": {
+      "ONOCOY_PASSWORD": "p",
+      "ONOCOY_USERNAME": "u",
+      "SERIAL_DEVICE": "/dev/sda"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w3",
+    "worker_id": 5,
+    "worker_arch": "aarch64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "d295d7e65a4f170e3d3c3be0e6d6979bb08d034a0346f27d83b7b7e359b14e88",
+    "device_name": "cashpilot-100a4840",
+    "spec": null,
+    "error": "invalid value for: GNSS Receiver Serial Device"
+  },
+  {
+    "name": "storj_ports_moved_mounts",
+    "slug": "storj",
+    "typed": {
+      "ADDRESS": "node.example.com:28967",
+      "EMAIL": "a@b.c",
+      "IDENTITY_DIR": "/srv/id",
+      "STORAGE_DIR": "/srv/data",
+      "WALLET": "0x0000000000000000000000000000000000000001"
+    },
+    "stored": {
+      "STORAGE": "2TB"
+    },
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w4",
+    "worker_id": 6,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "0b4639f4945b82eb2a36f99c07fbae52c01904787849794d637646d427e1adaf",
+    "device_name": "cashpilot-43a2332a",
+    "spec": {
+      "image": "storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb",
+      "env": {
+        "ADDRESS": "node.example.com:28967",
+        "EMAIL": "a@b.c",
+        "IDENTITY_DIR": "/srv/id",
+        "STORAGE": "2TB",
+        "STORAGE_DIR": "/srv/data",
+        "WALLET": "0x0000000000000000000000000000000000000001"
+      },
+      "hostname": null,
+      "ports": {
+        "14002/tcp": 14002,
+        "28967/tcp": 28967,
+        "28967/udp": 28967
+      },
+      "volumes": {
+        "/srv/data": {
+          "bind": "/app/config",
+          "mode": "rw"
+        },
+        "/srv/id": {
+          "bind": "/app/identity",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "2g",
+        "oom_score_adj": -100,
+        "cpu_shares": 4096
+      },
+      "moved_mounts": [
+        "/app/config",
+        "/app/identity"
+      ]
+    },
+    "error": ""
+  },
+  {
+    "name": "swarm_bee_address_port",
+    "slug": "swarm-bee",
+    "typed": {
+      "BEE_BLOCKCHAIN_RPC_ENDPOINT": "https://rpc.example",
+      "BEE_PASSWORD": "pw"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "w5",
+    "worker_id": 8,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "8cd3a79a74d556e02593f0d0349595e783191af5b3ab0f5ef6e7ea5f76497e12",
+    "device_name": "cashpilot-1aad933b",
+    "spec": {
+      "image": "ethersphere/bee:2.8.3-slim@sha256:1fbaca478cfad7535263061fefd6e262330de97d54e0411338a41ee9ae59c0d5",
+      "env": {
+        "BEE_API_ADDR": ":1633",
+        "BEE_BLOCKCHAIN_RPC_ENDPOINT": "https://rpc.example",
+        "BEE_FULL_NODE": "true",
+        "BEE_MAINNET": "true",
+        "BEE_NAT_ADDR": "",
+        "BEE_PASSWORD": "pw",
+        "BEE_STORAGE_INCENTIVES_ENABLE": "true",
+        "BEE_SWAP_ENABLE": "true",
+        "BEE_WITHDRAWAL_ADDRESSES_WHITELIST": ""
+      },
+      "hostname": null,
+      "ports": {
+        "1633/tcp": [
+          "127.0.0.1",
+          1633
+        ],
+        "1634/tcp": 1634,
+        "1634/udp": 1634
+      },
+      "volumes": {
+        "swarm-bee-data": {
+          "bind": "/home/bee/.bee",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "4g",
+        "cpu_shares": 4096
+      },
+      "command": "start",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "gpu_grant_match",
+    "slug": "kryptex-etc",
+    "typed": {
+      "KRYPTEX_EMAIL": "a@b.co",
+      "WORKER_NAME": "rig1"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "g1",
+    "worker_id": 10,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": {
+      "kryptex-etc": {
+        "vendor": "nvidia",
+        "count": 1,
+        "rocm": false
+      }
+    },
+    "custom_image": "",
+    "source_sha256": "d346a0d23f03d1d2af4f4e6b28c85bd21e3879ca48b6cb7abac43341463c56c4",
+    "device_name": "cashpilot-a4dae9ee",
+    "spec": {
+      "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r1@sha256:a1aee5f41abc7d748827cd6e27540564c6930a74c44f954844840ece4a91c059",
+      "env": {
+        "KRYPTEX_EMAIL": "a@b.co",
+        "WORKER_NAME": "rig1"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {
+        "kryptex-etc-cache": {
+          "bind": "/var/lib/srbminer",
+          "mode": "rw"
+        }
+      },
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "cpu_shares": 128
+      },
+      "command": "--disable-cpu --algorithm etchash --pool etc.kryptex.network:8033 --tls true --wallet a@b.co/rig1 --log-file /dev/stdout",
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "gpu_grant_mismatch",
+    "slug": "kryptex-etc",
+    "typed": {
+      "KRYPTEX_EMAIL": "a@b.co",
+      "WORKER_NAME": "rig1"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "g1",
+    "worker_id": 10,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": {
+      "kryptex-etc": {
+        "vendor": "amd",
+        "count": 1,
+        "rocm": false
+      }
+    },
+    "custom_image": "",
+    "source_sha256": "d346a0d23f03d1d2af4f4e6b28c85bd21e3879ca48b6cb7abac43341463c56c4",
+    "device_name": "cashpilot-a4dae9ee",
+    "spec": null,
+    "error": "This worker reported a different GPU grant for Kryptex Pool (Ethereum Classic) than this computer's catalog. Update whichever is older, the worker or this app, and wait for the worker's next heartbeat. Nothing was deployed"
+  },
+  {
+    "name": "gpu_grant_missing",
+    "slug": "kryptex-etc",
+    "typed": {
+      "KRYPTEX_EMAIL": "a@b.co",
+      "WORKER_NAME": "rig1"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "g1",
+    "worker_id": 10,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "d346a0d23f03d1d2af4f4e6b28c85bd21e3879ca48b6cb7abac43341463c56c4",
+    "device_name": "cashpilot-a4dae9ee",
+    "spec": null,
+    "error": "This worker did not report the catalog GPU grant for Kryptex Pool (Ethereum Classic). Update the worker and wait for its next heartbeat. Nothing was deployed"
+  },
+  {
+    "name": "gpu_grant_null",
+    "slug": "kryptex-etc",
+    "typed": {
+      "KRYPTEX_EMAIL": "a@b.co",
+      "WORKER_NAME": "rig1"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "g1",
+    "worker_id": 10,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": {
+      "kryptex-etc": null
+    },
+    "custom_image": "",
+    "source_sha256": "d346a0d23f03d1d2af4f4e6b28c85bd21e3879ca48b6cb7abac43341463c56c4",
+    "device_name": "cashpilot-a4dae9ee",
+    "spec": null,
+    "error": "This worker did not report the catalog GPU grant for Kryptex Pool (Ethereum Classic). Update the worker and wait for its next heartbeat. Nothing was deployed"
+  },
+  {
+    "name": "gpu_custom_image",
+    "slug": "kryptex-etc",
+    "typed": {
+      "KRYPTEX_EMAIL": "a@b.co",
+      "WORKER_NAME": "rig1"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "g1",
+    "worker_id": 10,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "me/miner:1",
+    "source_sha256": "d346a0d23f03d1d2af4f4e6b28c85bd21e3879ca48b6cb7abac43341463c56c4",
+    "device_name": "cashpilot-a4dae9ee",
+    "spec": null,
+    "error": "Kryptex Pool (Ethereum Classic) uses a GPU and runs only the catalog image. Clear the Image box"
+  },
+  {
+    "name": "no_image_earncc",
+    "slug": "earncc",
+    "typed": null,
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "r0",
+    "worker_id": 15,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "14f6be93605b8d199cde99d4130105b3a5b93218a330e940a32a941f385244a6",
+    "device_name": "cashpilot-e8838b65",
+    "spec": null,
+    "error": "earn.cc has no Docker image, so a worker cannot run it"
+  },
+  {
+    "name": "retired_iproyal",
+    "slug": "iproyal",
+    "typed": null,
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "r1",
+    "worker_id": 11,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "a39325632d1fc0cb66e708308ccd3ce96ff59c45bd4c9469618f99b686762af6",
+    "device_name": "cashpilot-65833baa",
+    "spec": null,
+    "error": "IPRoyal Pawns is no longer available for deployment (dead)"
+  },
+  {
+    "name": "wallet_seed_sia",
+    "slug": "sia-hostd",
+    "typed": null,
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "s1",
+    "worker_id": 12,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "b5e73a751436e78aa33f528f0cbf28ec082ee22f7193213de9d71204c54dc7e7",
+    "device_name": "cashpilot-005e517e",
+    "spec": null,
+    "error": "Sia (hostd) keeps its wallet seed phrase in a file on the machine that runs it, so it runs only on this computer for now. Choose This computer in Where. Nothing was deployed"
+  },
+  {
+    "name": "proxyrack_per_device",
+    "slug": "proxyrack",
+    "typed": {
+      "UUID": "abc"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "p1",
+    "worker_id": 13,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "3ed8331fda1d25bdf2c7d2a4f1a8c38fcd18798b8b147a0c7ba0884c67e0a738",
+    "device_name": "cashpilot-e4e0c6b7",
+    "spec": {
+      "image": "proxyrack/pop:latest@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
+      "env": {
+        "API_KEY": "",
+        "DEVICE_NAME": "Device-${UUID}",
+        "UUID": "abc"
+      },
+      "hostname": null,
+      "ports": {},
+      "volumes": {},
+      "network_mode": null,
+      "cap_add": null,
+      "devices": null,
+      "privileged": false,
+      "resources": {
+        "mem_limit": "256m",
+        "oom_score_adj": 300
+      },
+      "moved_mounts": []
+    },
+    "error": ""
+  },
+  {
+    "name": "earnapp_pattern",
+    "slug": "earnapp",
+    "typed": {
+      "EARNAPP_UUID": "not-valid"
+    },
+    "stored": null,
+    "local_hostname": "",
+    "prefix": "cashpilot",
+    "client_id": "e1",
+    "worker_id": 14,
+    "worker_arch": "x86_64",
+    "features": null,
+    "gpu_grants": null,
+    "custom_image": "",
+    "source_sha256": "9ba997a914351aa311840b0bef80ec7f6fcc0fae21aebdf565b3b23d82ea8967",
+    "device_name": "cashpilot-95b84a38",
+    "spec": null,
+    "error": "invalid value for: Node UUID"
+  }
+]

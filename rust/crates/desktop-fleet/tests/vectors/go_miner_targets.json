@@ -1,0 +1,130 @@
+[
+  {
+    "Input": "",
+    "Targets": null,
+    "Errors": null
+  },
+  {
+    "Input": "   ",
+    "Targets": null,
+    "Errors": null
+  },
+  {
+    "Input": "axeos://192.168.1.50",
+    "Targets": [
+      {
+        "URL": "axeos://192.168.1.50",
+        "Protocol": "axeos",
+        "Host": "192.168.1.50",
+        "Port": 80
+      }
+    ],
+    "Errors": null
+  },
+  {
+    "Input": "axeos://192.168.1.50, cgminer://10.0.0.7:4029 ,axeos://192.168.1.50",
+    "Targets": [
+      {
+        "URL": "axeos://192.168.1.50",
+        "Protocol": "axeos",
+        "Host": "192.168.1.50",
+        "Port": 80
+      },
+      {
+        "URL": "cgminer://10.0.0.7:4029",
+        "Protocol": "cgminer",
+        "Host": "10.0.0.7",
+        "Port": 4029
+      }
+    ],
+    "Errors": null
+  },
+  {
+    "Input": "AXEOS://192.168.1.50:80",
+    "Targets": [
+      {
+        "URL": "axeos://192.168.1.50:80",
+        "Protocol": "axeos",
+        "Host": "192.168.1.50",
+        "Port": 80
+      }
+    ],
+    "Errors": null
+  },
+  {
+    "Input": "axeos://8.8.8.8",
+    "Targets": null,
+    "Errors": [
+      "axeos://8.8.8.8: address not allowed"
+    ]
+  },
+  {
+    "Input": "cgminer://[fd00::1]:4028,cgminer://[::ffff:192.168.1.9]",
+    "Targets": [
+      {
+        "URL": "cgminer://[fd00::1]:4028",
+        "Protocol": "cgminer",
+        "Host": "fd00::1",
+        "Port": 4028
+      },
+      {
+        "URL": "cgminer://192.168.1.9",
+        "Protocol": "cgminer",
+        "Host": "192.168.1.9",
+        "Port": 4028
+      }
+    ],
+    "Errors": null
+  },
+  {
+    "Input": "axeos://user:pw@192.168.1.5,axeos://miner.lan",
+    "Targets": [
+      {
+        "URL": "axeos://miner.lan",
+        "Protocol": "axeos",
+        "Host": "miner.lan",
+        "Port": 80
+      }
+    ],
+    "Errors": [
+      "Miner entry 1: expected axeos://host[:port] or cgminer://host[:port]"
+    ]
+  },
+  {
+    "Input": "axeos://192.168.1.5/path,ftp://192.168.1.5,,axeos://[fd00:ec2::254]",
+    "Targets": null,
+    "Errors": [
+      "Miner entry 1: expected axeos://host[:port] or cgminer://host[:port]",
+      "Miner entry 2: expected axeos://host[:port] or cgminer://host[:port]",
+      "Miner entry 3: expected axeos://host[:port] or cgminer://host[:port]",
+      "axeos://[fd00:ec2::254]: address not allowed"
+    ]
+  },
+  {
+    "Input": "axeos://Miner-1.LAN.,axeos://-bad.lan,axeos://192.168.1.5?x=1",
+    "Targets": [
+      {
+        "URL": "axeos://miner-1.lan.",
+        "Protocol": "axeos",
+        "Host": "miner-1.lan.",
+        "Port": 80
+      }
+    ],
+    "Errors": [
+      "Miner entry 2: expected axeos://host[:port] or cgminer://host[:port]",
+      "Miner entry 3: expected axeos://host[:port] or cgminer://host[:port]"
+    ]
+  },
+  {
+    "Input": "\u001caxeos://192.168.1.6\u001f",
+    "Targets": [
+      {
+        "URL": "axeos://192.168.1.6",
+        "Protocol": "axeos",
+        "Host": "192.168.1.6",
+        "Port": 80
+      }
+    ],
+    "Errors": null
+  }
+]

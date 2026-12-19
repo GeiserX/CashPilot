@@ -4,10 +4,13 @@
 # The values flagged in the test suite are deliberate, non-functional
 # placeholders (mock passwords/tokens for unit tests that assert behaviour such
 # as "this value must NOT appear in the response"). They are not real
-# credentials and grant access to nothing. Exclude the test tree from secret
-# scanning so these fixtures don't produce false-positive incidents.
+# credentials and grant access to nothing. Exclude the test trees from secret
+# scanning so these fixtures don't produce false-positive incidents: the Python
+# suite under tests/ and the desktop-fleet Go parity vectors (they carry
+# placeholder passwords such as the Honeygain deploy fixtures).
 version: 2
 
 secret:
   ignored-paths:
     - "tests/**"
+    - "rust/crates/desktop-fleet/tests/vectors/**"
