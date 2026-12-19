@@ -644,7 +644,7 @@ fn windows_file_id(path: &Path) -> Result<(u64, u64), String> {
 
 /// Whether the regular file at `db` provably holds no rows: every table in one consistent
 /// read-only snapshot is empty. A file that cannot be read as SQLite is not provably empty.
-fn accounts_db_holds_no_rows(db: &Path) -> Result<bool, String> {
+pub(crate) fn accounts_db_holds_no_rows(db: &Path) -> Result<bool, String> {
     let meta =
         fs::symlink_metadata(db).map_err(|e| format!("cannot stat {}: {e}", db.display()))?;
     if !meta.is_file() {

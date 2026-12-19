@@ -3743,3 +3743,40 @@ fn r20h_e_a_1x_pairing_file_without_config_is_refused() {
     assert_eq!(out.reason, "desktop_1x", "{out:?}");
     assert!(!app.join("config.json").exists());
 }
+
+/// Cross-check of round 20h: a database admitted only because it was empty is checked
+/// again before `Done`, not only under the migration's writer lock. A writer that adds a
+/// row in place after the migration gets a refusal, never `Done`.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20h_f_rows_added_after_migration_refuse_done() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let admitted_empty = |fault: TakeoverFault| {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path();
+        r20c_legacy(app);
+        fs::create_dir_all(app.join("data")).unwrap();
+        let ctx = test_ctx(app, None, &env, &kc, &helper);
+        // An earlier run created the empty database and left the marker pending.
+        let out = r20d_run(&ctx, TakeoverFault::AccountsDbCreatedStopsAfterMark);
+        assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+        (r20d_run(&ctx, fault), tmp)
+    };
+
+    let (out, _tmp) = admitted_empty(TakeoverFault::AccountsDbRowAddedBeforeDone);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(
+        out.detail
+            .contains("rows were added after Step 7 migrated it"),
+        "{out:?}"
+    );
+
+    // Control: the same retry with no writer reaches Done.
+    let (out, _tmp) = admitted_empty(TakeoverFault::None);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(out.migrated, "{out:?}");
+}

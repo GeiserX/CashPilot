@@ -408,6 +408,9 @@ pub enum TakeoverFault {
     /// The Accounts database Step 7 migrated is replaced by a copy (another file) after
     /// Step 8 and before Step 9 publishes `Done`.
     AccountsDbReplacedBeforeDone,
+    /// A writer adds a row to the Accounts database Step 7 migrated, in place, after
+    /// Step 8 and before Step 9 publishes `Done`.
+    AccountsDbRowAddedBeforeDone,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -2335,7 +2338,7 @@ fn window_lock_deadline_passed(
             .clock
             .monotonic_ms()
             .saturating_sub(wait_started_mono_ms)
-            > timeout_ms
+            >= timeout_ms
 }
 
 fn wait_for_lock_holder(
@@ -2991,6 +2994,15 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     if ctx.fault == TakeoverFault::AccountsDbReplacedBeforeDone {
         crate::upgrade::fault_replace_accounts_db(&accounts_db)?;
     }
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::AccountsDbRowAddedBeforeDone {
+        let conn = rusqlite::Connection::open(&accounts_db).map_err(|e| format!("fault: {e}"))?;
+        conn.execute(
+            "INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then')",
+            [],
+        )
+        .map_err(|e| format!("fault: {e}"))?;
+    }
     let migrated_db = opened.borrow().clone();
     if let Some(migrated_db) = migrated_db {
         match observe_accounts_db(&accounts_db) {
@@ -3008,6 +3020,23 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 );
             }
             Err(msg) => return refuse_with(ctx, "corrupt_backup", msg, stopped_pids, registration),
+        }
+    }
+    // A database admitted only because it was empty is checked again before Done, as
+    // under the writer lock in Step 7. Migrating an empty database writes schema only
+    // (the seed derives rows from existing rows), so any row is one a writer added after
+    // the migration, and the backup does not cover it.
+    if admitted_empty {
+        let err = match crate::upgrade::accounts_db_holds_no_rows(&accounts_db) {
+            Ok(true) => None,
+            Ok(false) => Some(format!(
+                "the Accounts database {} held no rows when the pre-3.0.0 backup was checked, but rows were added after Step 7 migrated it and the backup does not cover them; refusing to report the takeover done",
+                accounts_db.display()
+            )),
+            Err(e) => Some(e),
+        };
+        if let Some(err) = err {
+            return refuse_with(ctx, "corrupt_backup", err, stopped_pids, registration);
         }
     }
     let mut notes = Vec::new();
