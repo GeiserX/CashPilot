@@ -1471,6 +1471,56 @@ async fn collect_aborts_run_on_collector_account_error_like_3x() {
 }
 
 #[tokio::test]
+async fn collect_aborts_run_on_post_collection_payout_account_error_like_3x() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+    store
+        .set_config("repocket_email", "alice@example.com")
+        .unwrap();
+    store.set_config("repocket_password", "pw1").unwrap();
+    store
+        .save_deployment("repocket", "cid-rp", "running")
+        .unwrap();
+
+    let store_in_handler = store.clone();
+    let router = Router::new()
+        .route(
+            "/v1/accounts:signInWithPassword",
+            post(|| async { Json(json!({"idToken": "rp-id-3", "refreshToken": "rp-ref-3"})) }),
+        )
+        .route(
+            "/api/reports/current",
+            get(move || {
+                let s = store_in_handler.clone();
+                async move {
+                    // The payout-account re-read after collection now fails.
+                    s.with_connection(|conn| {
+                        conn.execute("ALTER TABLE config RENAME TO config_gone", [])
+                            .unwrap();
+                    });
+                    (
+                        axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({"error": "boom"})),
+                    )
+                }
+            }),
+        );
+    let base = spawn_mock(router).await;
+    let overrides = EndpointOverrides::new().with_base("repocket", &base);
+    let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+
+    let out = jobs::dispatch(&srv, Job::Collect).await;
+    assert_eq!(
+        out,
+        Outcome::Failed,
+        "3.x fails the whole run when the post-collection payout_account() raises (app/main.py:2718)"
+    );
+}
+
+#[tokio::test]
 async fn privacy_purge_honours_saved_stamp_at_startup() {
     use cashpilot_scheduler::{Action, Clock, Origin, Restored, Scheduler};
 

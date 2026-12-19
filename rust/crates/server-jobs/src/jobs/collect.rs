@@ -118,8 +118,15 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
         }
         let account = payout_accounts.get(&slug);
         if let Some(account_key) = jobs.payout_account_key(&slug) {
-            let current = jobs.store.payout_account(&account_key).ok().flatten();
-            if account.is_none() || current.as_ref() != account {
+            // 3.x short-circuits on a missing start account, and a store error from
+            // the re-read propagates to the run-wide handler (app/main.py:2716-2718).
+            let Some(start) = account else {
+                continue;
+            };
+            let Ok(current) = jobs.store.payout_account(&account_key) else {
+                return Outcome::Failed;
+            };
+            if current.as_ref() != Some(start) {
                 continue;
             }
         }
