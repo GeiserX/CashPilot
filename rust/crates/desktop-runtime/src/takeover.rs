@@ -395,6 +395,9 @@ pub enum TakeoverFault {
     /// The empty Accounts database Step 7 created is replaced by a database with a row
     /// after Step 7 opens it and before Step 7 checks it.
     AccountsDbReplacedAfterOpen,
+    /// Step 7 stops (a crash or an error) right after it marks the Accounts database it
+    /// created and before it restores the mark.
+    AccountsDbCreatedStopsAfterMark,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -2783,10 +2786,15 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     // exists, so it never stands for a database 2.x or a restore puts there later.
     let opened: std::cell::RefCell<Option<AccountsDbIdentity>> = std::cell::RefCell::new(None);
     let unchecked: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+    #[cfg(any(test, feature = "fault-injection"))]
+    let fail_after_mark = ctx.fault == TakeoverFault::AccountsDbCreatedStopsAfterMark;
+    #[cfg(not(any(test, feature = "fault-injection")))]
+    let fail_after_mark = false;
     let check_opened_db = |conn: &rusqlite::Connection| match check_opened_accounts_db(
         &accounts_db,
         accounts_db_seen.as_ref(),
         conn,
+        fail_after_mark,
     ) {
         Ok(identity) => {
             *opened.borrow_mut() = Some(identity);

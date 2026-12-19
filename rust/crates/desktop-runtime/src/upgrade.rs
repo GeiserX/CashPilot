@@ -669,10 +669,12 @@ fn connection_holds_no_rows(conn: &Connection, db: &Path) -> Result<bool, String
 ///   database with rows appeared after Step 7a and the backup never covered it.
 ///
 /// Returns the identity of the file Step 7 opened. `Err` holds the refusal text.
+/// `fail_after_mark` is a fault for tests: the proof stops right after it marks the file.
 pub(crate) fn check_opened_accounts_db(
     db: &Path,
     expected: Option<&AccountsDbIdentity>,
     conn: &Connection,
+    fail_after_mark: bool,
 ) -> Result<AccountsDbIdentity, String> {
     let live = match fs::symlink_metadata(db) {
         Ok(_) => accounts_db_identity(db)?,
@@ -690,7 +692,7 @@ pub(crate) fn check_opened_accounts_db(
             db.display()
         )),
         None => match connection_holds_no_rows(conn, db)? {
-            true => prove_created_accounts_db(db, conn),
+            true => prove_created_accounts_db(db, conn, fail_after_mark),
             false => Err(format!(
                 "the Accounts database {} Step 7 opened appeared after the pre-3.0.0 backup was checked and holds rows; refusing to migrate it",
                 db.display()
@@ -701,11 +703,21 @@ pub(crate) fn check_opened_accounts_db(
 
 /// The identity of the file at `db`, proven to be the very file `conn` opened and to hold
 /// no rows. The identity at the path is read before and after a separate read of that
-/// path, and must not change. The read must see a random `user_version` written through
-/// `conn` (so it is the file `conn` holds) and no rows. The connection's earlier
-/// `user_version` is then restored. Anything else is a refusal: an identity is never
-/// bound to the created-database marker without this proof.
-fn prove_created_accounts_db(db: &Path, conn: &Connection) -> Result<AccountsDbIdentity, String> {
+/// path, and must not change. The read must see a random schema cookie
+/// (`schema_version`) written through `conn` (so it is the file `conn` holds) and no
+/// rows. The connection's earlier cookie is then restored. Anything else is a refusal:
+/// an identity is never bound to the created-database marker without this proof.
+///
+/// The mark is the schema cookie, not `user_version` or `application_id`, because no
+/// validator reads the cookie: a run that stops before the restore leaves a database a
+/// rerun still accepts. SQLite only compares the cookie for change, and the restore puts
+/// back the value any other connection cached, so the mark never makes a stale schema
+/// look current.
+fn prove_created_accounts_db(
+    db: &Path,
+    conn: &Connection,
+    fail_after_mark: bool,
+) -> Result<AccountsDbIdentity, String> {
     use std::hash::{BuildHasher, Hasher};
     let refuse = |why: String| {
         format!(
@@ -714,25 +726,29 @@ fn prove_created_accounts_db(db: &Path, conn: &Connection) -> Result<AccountsDbI
         )
     };
     let original: i32 = conn
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(|e| refuse(format!("cannot read its user_version: {e}")))?;
+        .query_row("PRAGMA schema_version", [], |row| row.get(0))
+        .map_err(|e| refuse(format!("cannot read its schema cookie: {e}")))?;
+    // Positive and far below `i32::MAX`, so later schema changes never wrap it.
     let nonce = loop {
         let raw = std::collections::hash_map::RandomState::new()
             .build_hasher()
             .finish();
-        let n = (raw as i32) ^ ((raw >> 32) as i32);
+        let n = ((raw ^ (raw >> 32)) & 0x3fff_ffff) as i32;
         if n != 0 && n != original {
             break n;
         }
     };
-    conn.pragma_update(None, "user_version", nonce)
+    conn.pragma_update(None, "schema_version", nonce)
         .map_err(|e| refuse(format!("cannot mark the file Step 7 opened: {e}")))?;
+    if fail_after_mark {
+        return Err(refuse("fault injected after the mark".to_owned()));
+    }
     let proven = (|| {
         let before = accounts_db_identity(db).map_err(&refuse)?;
         let guard = open_db_readonly_without_sidecars(db).map_err(&refuse)?;
         let seen: i32 = guard
             .connection()
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .query_row("PRAGMA schema_version", [], |row| row.get(0))
             .map_err(|e| refuse(format!("cannot read the file at the path: {e}")))?;
         if seen != nonce {
             return Err(refuse(
@@ -752,8 +768,8 @@ fn prove_created_accounts_db(db: &Path, conn: &Connection) -> Result<AccountsDbI
         Ok(before)
     })();
     let restored = conn
-        .pragma_update(None, "user_version", original)
-        .map_err(|e| refuse(format!("cannot restore its user_version: {e}")));
+        .pragma_update(None, "schema_version", original)
+        .map_err(|e| refuse(format!("cannot restore its schema cookie: {e}")));
     match (proven, restored) {
         (Ok(identity), Ok(())) => Ok(identity),
         (Err(e), Ok(())) | (Ok(_), Err(e)) => Err(e),

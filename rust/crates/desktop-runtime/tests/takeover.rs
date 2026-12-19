@@ -3490,7 +3490,11 @@ fn r20e_a_database_replaced_right_before_step_7_opens_it_is_refused() {
 /// Step 7 checks it. The open connection still sees its own empty file, so only a proof
 /// that the file at the path is the file Step 7 opened may bind the marker. Refuse, and
 /// leave no marker that would exempt the replacement from the coverage check.
-#[cfg(feature = "fault-injection")]
+///
+/// Unix only: Windows refuses to rename a file over one SQLite holds open (SQLite opens
+/// without `FILE_SHARE_DELETE`), so the replacement cannot happen there and the fault
+/// itself fails with `Access is denied`.
+#[cfg(all(unix, feature = "fault-injection"))]
 #[test]
 fn r20f_a_created_database_replaced_before_the_check_is_refused() {
     use cashpilot_desktop_runtime::takeover::TakeoverFault;
@@ -3535,4 +3539,60 @@ fn r20f_a_created_database_replaced_before_the_check_is_refused() {
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
     assert!(check_backup_covers_live_accounts_db(app).is_ok());
+}
+
+/// Review of round 20f: with no Accounts database, Step 7 creates one and marks it to
+/// prove the file at the path is the file it opened. A crash or an error right after the
+/// mark and before the restore leaves the mark in the file. A plain rerun must still
+/// accept that empty database and reach `Done`, never stay refused until someone repairs
+/// SQLite by hand.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20g_a_stop_after_the_mark_leaves_a_database_a_rerun_accepts() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbCreatedStopsAfterMark);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert!(
+        out.detail.contains("fault injected after the mark"),
+        "{out:?}"
+    );
+    assert!(!out.migrated, "{out:?}");
+    // The mark stayed in the created file, which holds no tables and no rows.
+    let db_path = app.join("data").join(DATABASE_NAME);
+    let db = rusqlite::Connection::open(&db_path).unwrap();
+    let mark: (i32, i32) = db
+        .query_row(
+            "SELECT schema_version, user_version FROM pragma_schema_version, pragma_user_version",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_ne!(mark, (0, 0), "the fault did not leave the mark behind");
+    let objects: i64 = db
+        .query_row("SELECT COUNT(*) FROM sqlite_master", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(objects, 0);
+    drop(db);
+
+    // A plain rerun reaches Done and binds the marker to that file.
+    let report = run_preflight(&ctx);
+    assert_eq!(
+        report.exit_code, 0,
+        "--check refuses the leftover: {report:?}"
+    );
+    let out = r20d_run(&ctx, TakeoverFault::None);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(out.migrated, "{out:?}");
+    assert!(check_backup_covers_live_accounts_db(app).is_ok());
+    let db = rusqlite::Connection::open(&db_path).unwrap();
+    Store::validate_accounts_readonly_allowing_additive_columns(&db).unwrap();
 }
