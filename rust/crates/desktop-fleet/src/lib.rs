@@ -90,12 +90,14 @@ pub use mode::{
     enrol_pairing, get_mode_state, join_cashpilot, start_as_lead, switch_to_lead,
 };
 pub use pairing::{MODE_FOLLOWER, MODE_LEAD, PairingStore, PairingStoreError};
+#[cfg(any(test, feature = "fakes"))]
+pub use protocol::FakeUpstreamTransport;
 pub use protocol::{
-    COMMAND_FEATURE, FailureExplanation, FakeUpstreamTransport, HEARTBEAT_MAX_REPLY,
-    HeartbeatContainer, HeartbeatPayload, HeartbeatProxied, HeartbeatResponse, HeartbeatSystemInfo,
-    HttpUpstreamTransport, JoinTarget, TransportError, UpstreamTransport, auth_token,
-    ensure_fleet_api_key, explain_address, explain_error, go_arch, go_os, is_confirmed,
-    is_public_ipv4, mint_fleet_key, parse_fleet_exits, parse_join, server_host, takes_commands,
+    COMMAND_FEATURE, FailureExplanation, HEARTBEAT_MAX_REPLY, HeartbeatContainer, HeartbeatPayload,
+    HeartbeatProxied, HeartbeatResponse, HeartbeatSystemInfo, HttpUpstreamTransport, JoinTarget,
+    TransportError, UpstreamTransport, auth_token, ensure_fleet_api_key, explain_address,
+    explain_error, go_arch, go_os, is_confirmed, is_public_ipv4, mint_fleet_key, parse_fleet_exits,
+    parse_join, server_host, takes_commands,
 };
 pub use reach::{FleetReach, fleet_reach, fleet_url_for, is_loopback_host, is_wildcard_host};
 pub use store_fleet::{

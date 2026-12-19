@@ -5,7 +5,7 @@
 //! B17e (`fleet-tls`, `enrollment-api`, `heartbeat-api` updates) is not merged yet.
 //! Rather than vendoring B17e crates, all outbound protocol calls go through
 //! [`UpstreamTransport`], with [`HttpUpstreamTransport`] for live HTTP/HTTPS and
-//! [`FakeUpstreamTransport`] for tests. Wiring B17e's mTLS / pinned-cert client later
+//! `FakeUpstreamTransport` for tests (`feature = "fakes"`). Wiring B17e's mTLS / pinned-cert client later
 //! replaces only the transport implementation.
 
 use base64::Engine;
@@ -436,16 +436,19 @@ pub(crate) fn classify_reqwest_error(err: reqwest::Error) -> TransportError {
 }
 
 /// In-memory fake [`UpstreamTransport`] for tests.
+#[cfg(any(test, feature = "fakes"))]
 pub struct FakeUpstreamTransport {
     inner: std::sync::Mutex<FakeUpstreamState>,
 }
 
+#[cfg(any(test, feature = "fakes"))]
 struct FakeUpstreamState {
     replies: std::collections::VecDeque<Result<HeartbeatResponse, TransportError>>,
     default_reply: Result<HeartbeatResponse, TransportError>,
     sent: Vec<(String, HeartbeatPayload, bool)>, // (server_url, payload, had_token)
 }
 
+#[cfg(any(test, feature = "fakes"))]
 impl Default for FakeUpstreamTransport {
     fn default() -> Self {
         Self::ok(HeartbeatResponse {
@@ -458,6 +461,7 @@ impl Default for FakeUpstreamTransport {
     }
 }
 
+#[cfg(any(test, feature = "fakes"))]
 impl FakeUpstreamTransport {
     pub fn ok(resp: HeartbeatResponse) -> Self {
         Self {
@@ -498,6 +502,7 @@ impl FakeUpstreamTransport {
     }
 }
 
+#[cfg(any(test, feature = "fakes"))]
 impl UpstreamTransport for FakeUpstreamTransport {
     fn send_heartbeat<'a>(
         &'a self,
