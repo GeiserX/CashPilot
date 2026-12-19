@@ -1,0 +1,87 @@
+[
+  {
+    "Machine": "x86_64",
+    "Family": "amd64",
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+  },
+  {
+    "Machine": "X86-64",
+    "Family": "amd64",
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+  },
+  {
+    "Machine": "amd64",
+    "Family": "amd64",
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+  },
+  {
+    "Machine": "aarch64",
+    "Family": "arm64",
+    "Image": "traffmonetizer/cli_v2:arm64v8@sha256:f0687f718bdc23bc759ee522b496eaa995d5e393d869fc6c101d6399310d2721"
+  },
+  {
+    "Machine": "arm64",
+    "Family": "arm64",
+    "Image": "traffmonetizer/cli_v2:arm64v8@sha256:f0687f718bdc23bc759ee522b496eaa995d5e393d869fc6c101d6399310d2721"
+  },
+  {
+    "Machine": "arm64-v8a",
+    "Family": "arm64",
+    "Image": "traffmonetizer/cli_v2:arm64v8@sha256:f0687f718bdc23bc759ee522b496eaa995d5e393d869fc6c101d6399310d2721"
+  },
+  {
+    "Machine": "armv8l",
+    "Family": "arm64",
+    "Image": "traffmonetizer/cli_v2:arm64v8@sha256:f0687f718bdc23bc759ee522b496eaa995d5e393d869fc6c101d6399310d2721"
+  },
+  {
+    "Machine": "armv7l",
+    "Family": "arm",
+    "Image": "traffmonetizer/cli_v2:arm32v7@sha256:6f6a4a5110cd8f59b49eaae26db199e12940514b3ea43e8be03751ef0f1d745e"
+  },
+  {
+    "Machine": "armv6l",
+    "Family": "arm",
+    "Image": "traffmonetizer/cli_v2:arm32v7@sha256:6f6a4a5110cd8f59b49eaae26db199e12940514b3ea43e8be03751ef0f1d745e"
+  },
+  {
+    "Machine": "armv5l",
+    "Family": "arm",
+    "Image": "traffmonetizer/cli_v2:arm32v7@sha256:6f6a4a5110cd8f59b49eaae26db199e12940514b3ea43e8be03751ef0f1d745e"
+  },
+  {
+    "Machine": "armhf",
+    "Family": "arm",
+    "Image": "traffmonetizer/cli_v2:arm32v7@sha256:6f6a4a5110cd8f59b49eaae26db199e12940514b3ea43e8be03751ef0f1d745e"
+  },
+  {
+    "Machine": "armeabi-v7a",
+    "Family": "arm",
+    "Image": "traffmonetizer/cli_v2:arm32v7@sha256:6f6a4a5110cd8f59b49eaae26db199e12940514b3ea43e8be03751ef0f1d745e"
+  },
+  {
+    "Machine": "arm",
+    "Family": "arm",
+    "Image": "traffmonetizer/cli_v2:arm32v7@sha256:6f6a4a5110cd8f59b49eaae26db199e12940514b3ea43e8be03751ef0f1d745e"
+  },
+  {
+    "Machine": " AARCH64 ",
+    "Family": "arm64",
+    "Image": "traffmonetizer/cli_v2:arm64v8@sha256:f0687f718bdc23bc759ee522b496eaa995d5e393d869fc6c101d6399310d2721"
+  },
+  {
+    "Machine": "i386",
+    "Family": "",
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+  },
+  {
+    "Machine": "riscv64",
+    "Family": "",
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+  },
+  {
+    "Machine": "",
+    "Family": "",
+    "Image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4"
+  }
+]

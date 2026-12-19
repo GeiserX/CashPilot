@@ -1,0 +1,49 @@
+[package]
+name = "cashpilot-desktop-fleet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+fakes = ["cashpilot-desktop-app/fakes", "cashpilot-desktop-firewall/fakes"]
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
+base64 = "0.22"
+cashpilot-catalog = { path = "../catalog" }
+cashpilot-desktop-app = { path = "../desktop-app" }
+cashpilot-desktop-firewall = { path = "../desktop-firewall" }
+cashpilot-desktop-runtime = { path = "../desktop-runtime" }
+cashpilot-fleet = { path = "../fleet" }
+cashpilot-store-desktop = { path = "../store-desktop" }
+chrono = { version = "0.4", features = ["serde"] }
+getrandom = "0.3"
+hex = "0.4"
+hmac = "0.12"
+http-body = "1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+if-addrs = "0.16"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2.6"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-util = "0.7"
+tower-service = "0.3"
+regex = "1"
+url = "2"
+
+[dev-dependencies]
+cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
+cashpilot-desktop-firewall = { path = "../desktop-firewall", features = ["fakes"] }
+cashpilot-desktop-fleet = { path = ".", features = ["fakes"] }
+http-body-util = "0.1"
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
+tower = { version = "0.5", features = ["util"] }

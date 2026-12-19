@@ -1,0 +1,487 @@
+name: MystNodes
+slug: mysterium
+category: bandwidth
+status: active
+priority: 11
+website: https://mystnodes.com
+description: >
+  MystNodes (Mysterium Network) is a decentralized VPN and proxy network built on
+  blockchain technology. You earn MYST tokens by running a node that provides VPN,
+  proxy, and data scraping services to users. Requires NET_ADMIN, SETUID and SETGID capabilities and
+  a TUN device, which it uses inside its own network namespace on the fenced
+  earner bridge. Includes a built-in web UI for node management. Works on both
+  residential and VPS connections, but the referral bonus is paid only for nodes
+  on a residential IP.
+short_description: Decentralized VPN node - blockchain-based, works on VPS
+
+referral:
+  signup_url: "https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE"
+  code: "do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE"
+  bonus:
+    referrer: "1% to 5% of your qualified friends' monthly earnings, by level (a friend qualifies with 14 days of uptime in the month; residential IPs only)"
+    referee: "5% bonus on your earnings in your first month (residential IPs only)"
+  # The node runs before it is on an account: the user claims it on mystnodes.com
+  # later. Until the MystNodes sign-in is saved, the card keeps the referral signup.
+  account_fields: [email, password]
+
+docker:
+  # Pinned by digest: the node holds NET_ADMIN, so the catalog refuses it any
+  # image it has not named exactly (app/catalog.py). Bump tag and digest together.
+  image: "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23"
+  # gVisor cannot run this node (no iptables-nft, no kernel WireGuard), so an
+  # operator default of CASHPILOT_CONTAINER_RUNTIME=runsc must not reach it.
+  runtime: runc
+  runtime_reason: "gVisor gives it no iptables-nft and no kernel WireGuard, which it needs to carry traffic."
+  platforms: [linux/amd64, linux/arm64, linux/arm/v7]
+  resources:
+    mem_limit: "768m"
+    oom_score_adj: -100
+  env:
+    - key: UI_ADDRESS
+      label: "WebUI address"
+      required: false
+      secret: false
+      description: >-
+        The host addresses the node's WebUI (port 4449) is published on.
+        127.0.0.1 keeps it on this machine. To reach it through a reverse proxy,
+        add the address the proxy connects to, comma separated with no spaces:
+        127.0.0.1,172.18.0.1.
+      default: "127.0.0.1"
+      # Each address becomes one host binding of port 4449 (ui_port below), so
+      # anything but addresses would fail the deploy.
+      # Each octet 0 to 255, ASCII digits only ([0-9], not \d, which in Python also
+      # matches other scripts' digits): 256.0.0.1 is not an address, and the WebUI
+      # listener would fail to bind while the node kept running.
+      pattern: '(?:localhost|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})(?:,(?:localhost|(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}))*'
+    - key: UDP_PORTS
+      label: "UDP port range"
+      required: false
+      secret: false
+      description: >-
+        The UDP ports the node uses for VPN sessions, as start:end. Forward this
+        same range on your router. Each session takes about two ports, so the
+        default 30 carry about 15 sessions at once, more than a home node gets.
+        A wider range fixes nothing and costs more: every published port
+        slows the node's start and removal (300 ports take about 12 s to
+        start), CashPilot accepts at most 300, and with Docker's default
+        userland proxy each port also takes about 2.5 MB of memory. Sessions that all fail are a
+        router problem, not too few ports: see "Routers that rewrite UDP
+        source ports" in the Mysterium guide. Keep it below 32768: ports
+        32768-60999 are Linux's ephemeral range, where any program on the host
+        can hold one for a moment, and one taken port fails the node's start.
+        A node that already has a range keeps it.
+      default: "23000:23029"
+      # Without it the node picks from 10000:60000, so a forwarded range is
+      # never used and every session falls back to hole punching. 30 ports,
+      # below Linux's ephemeral range (32768-60999): Docker publishes the range
+      # 1:1 and fails the whole start on one port a host process holds, where a
+      # node on the host's network just skipped it. Through 2.1.0 the default
+      # was 56000:56029 (56000:56100 through 2.0.6); a range on record is kept.
+      # ASCII digits only, as above; port_range checks start <= end <= 65535.
+      pattern: '[0-9]{4,5}:[0-9]{4,5}'
+      port_range: true
+  # No static ports. The WebUI is published on each UI_ADDRESS address, and the
+  # VPN range 1:1 on every address, from the env (app/catalog.py).
+  ui_port:
+    env: UI_ADDRESS
+    port: 4449
+  udp_port_range:
+    env: UDP_PORTS
+    # Each published port slows the node's start: 300 start in about 12 s,
+    # 1,000 in about 51 s, past the 30 s the socket proxy waits (app/catalog.py
+    # MAX_UDP_PORTS). A node already running with a wider range keeps running;
+    # a redeploy of it is refused until the range is narrowed.
+    max_ports: 300
+  # Docker never starts this node on its own (restart policy "no"). The worker
+  # starts it only after it has confirmed the LAN fence is in place, at deploy,
+  # after a reboot and after a crash, and stops it within 30 s if the fence or
+  # the container's shape changes (app/lan_fence.py guard).
+  fence_gated: true
+  volumes:
+    - "mysterium-data:/var/lib/mysterium-node"
+  critical_volumes:
+    - target: "/var/lib/mysterium-node"
+      holds: >-
+        Node identity keystore. Destroying it creates a brand-new identity: the
+        node loses its reputation and any earnings still held against the old one.
+  # The node runs in its own network namespace on the fenced earner bridge, so
+  # 0.0.0.0 inside it reaches only that namespace: the WebUI (4449) is
+  # reachable from the host only where ui_port publishes it, loopback by
+  # default. Nothing off the machine needs it: the worker reads the node's
+  # earnings from inside the container (collector.node_read below). Reach the
+  # WebUI from another machine over an SSH tunnel (ssh -L 4449:127.0.0.1:4449
+  # <host>), or add the one address a reverse proxy connects to in UI_ADDRESS.
+  # The Tequila API stays on the node's own loopback: the WebUI proxies to it
+  # from inside the node.
+  # --firewall.protected.networks: the node blackholes these for its customers.
+  # Its default leaves out 100.64.0.0/10 (CGNAT and Tailscale) and
+  # 169.254.0.0/16 (cloud metadata). It stays as a second layer inside the
+  # node's namespace; the host's fence is the first.
+  command: "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions"
+  # The node's own firewall for its customers, read by the worker's isolation
+  # check: the ranges in this flag of `command` go to the nat chain MYST, which
+  # sends each one to the blackhole address.
+  node_firewall:
+    flag: "--firewall.protected.networks="
+    chain: MYST
+    blackhole: "240.0.0.1"
+  # SETUID and SETGID are for sudo. The node runs as root and still configures
+  # its interface and firewall through `sudo ip ...` / `sudo iptables ...`, and
+  # sudo switches uid and gid on the way (setresuid, setgroups). Every container
+  # is deployed with cap_drop ALL, so without these two that call fails with
+  # "sudo: PERM_SUDOERS: setresuid(-1, 1, -1): Operation not permitted", every
+  # session dies at setup, and the node keeps registering and looking healthy.
+  # no-new-privileges stays on: the node is already root, so it blocks nothing here.
+  # NET_ADMIN reaches only the node's own network namespace: its tun and wg
+  # interfaces, its routes and its own NAT. It cannot touch the host's
+  # firewall, routes or interfaces, and the host's fence on the bridge drops
+  # what the node sends to the LAN, the host, the tailnet and cloud metadata
+  # whatever the node does to its own tables.
+  cap_add: [NET_ADMIN, SETUID, SETGID]
+  # Wireguard/dvpn need a TUN device. Without it the node starts, registers and
+  # advertises itself to the network but carries no traffic - it looks healthy
+  # and earns nothing. See docs/guides/mysterium.md.
+  devices:
+    - "/dev/net/tun"
+  privileged: false
+  health_signals:
+    # Seen live (Sep 2026) on three nodes at once: the container was healthy,
+    # the node was listed in discovery, and no session ever completed.
+    - pattern: "sudo: PERM_SUDOERS"
+      means: >-
+        The node cannot run sudo inside its container, so it cannot configure
+        its VPN interface or firewall and every session fails at setup: it looks
+        online and earns nothing. The container was created without the SETUID
+        and SETGID capabilities. Update CashPilot and the worker running this
+        node, then redeploy Mysterium from the dashboard; the node identity
+        lives in its data volume and is kept.
+      state: failing
+    # Judged over 6 hours by the UI's sweep, not over the log tail (a minute of
+    # this node's logs). Each session logs one line per NAT traversal method
+    # tried: "manual" is the forwarded range, and when it fails the session
+    # falls back to hole punching. Seen live (Oct 2026) on three nodes: 325
+    # sessions in 24 h, none direct, because the node was not using the
+    # forwarded range. A node with no sessions logs neither line and stays quiet.
+    - pattern: "Method:manual Success:false"
+      unless: "Method:manual Success:true"
+      window_hours: 6
+      # Five failed direct attempts and not one success: a node an hour old with
+      # one unlucky session is not flagged. The three unreachable nodes logged 28
+      # to 74 in 6 h; reachable ones logged none.
+      min_matches: 5
+      means: >-
+        No VPN session in the last 6 hours reached this node directly. Every one
+        fell back to hole punching, and many buyers fail to connect that way, so
+        the node earns less. Its UDP ports are not reachable from the internet.
+        On your router, forward the UDP port range ${UDP_PORTS} (start:end, the
+        same range on both sides) to ${HOST_ADDRESS}. This clears by itself once
+        a session connects directly.
+      state: failing
+  # What the node itself says, read by the worker every 30 minutes
+  # (app/health_probe.py): Mysterium's monitoring status, then the 5 sessions
+  # it provided that completed last, of any age. The node lists sessions by
+  # start time, newest first, so a long session that started before a run of
+  # short ones but ended after them would fall off a plain page of 5: the
+  # command reads 100 and keeps the 5 with the latest end (start + duration).
+  # A session that started before all 100 is still missed; the API has no
+  # end-time order or filter, and reading the whole history grows without
+  # bound. A home node gets a few sessions a day, so that takes one session
+  # outlasting a hundred others.
+  # No date window: a broken node stops being offered, new sessions stop
+  # arriving, and a window would empty out and clear the check while the node
+  # is still broken. The two reads are independent, and each prints a marker
+  # only when it worked ("answered" below): a slow or failing monitoring status
+  # (the node asks Mysterium's quality oracle for it) never costs the sessions
+  # verdict, and a failed sessions read never costs the monitoring one; a check
+  # whose read failed keeps its last verdict. Each marker comes after its
+  # data, so a run that timeout cuts short never passes for a full read, and
+  # the sessions marker needs the whole sort to have worked (pipefail; head
+  # runs after it, so it cannot fail the sort by closing early), while an
+  # empty list is still a full read. -Y off keeps an inherited
+  # http_proxy away from the loopback reads. timeout 12 bounds the whole run
+  # inside the 15 s the worker waits. Seen live
+  # (Nov 2026) on two nodes behind routers that rewrite the UDP source port of
+  # some connections: monitoring "failed", and every session ending after 55
+  # to 62 s with 0 bytes, while the node logged "Method:manual Success:true"
+  # and "All ports reachable". A node on a working line reads "success" and
+  # its sessions carry data. /nat/type answers "prcone" on both, so it is not
+  # read. Only GETs on the node's loopback; nothing here changes the node.
+  health_probe:
+    command:
+      - timeout
+      - "12"
+      - sh
+      - -c
+      - |-
+        if m=$(wget -qO- -Y off -T 5 http://127.0.0.1:4050/node/monitoring-status); then
+          echo "monitoring read: $m"
+        fi
+        set -o pipefail
+        if s=$(wget -qO- -Y off -T 5 "http://127.0.0.1:4050/sessions?direction=Provided&status=Completed&page_size=100") &&
+          sorted=$(echo "$s" | sed 's/},{/}\n{/g' | awk '
+            match($0, /"created_at":"[^"]+"/) {
+              t = substr($0, RSTART + 14, 19); gsub(/[-T:]/, " ", t)
+              d = 0; if (match($0, /"duration":[0-9]+/)) d = substr($0, RSTART + 11, RLENGTH - 11)
+              print mktime(t) + d, $0
+            }' | sort -rn); then
+          [ -z "$sorted" ] || echo "$sorted" | head -5
+          echo "sessions read: all"
+        fi
+    checks:
+      - pattern: 'monitoring read: \{"status":"failed"\}'
+        answered: 'monitoring read: '
+        means: >-
+          Mysterium's monitoring marks the node on ${WORKER_NAME} as failed, so
+          it is left out of the node list most buyers pick from, even when its
+          own check says every port is reachable. First make sure the node has
+          /dev/net/tun and SETUID/SETGID, because without them it fails the same way:
+          https://geiserx.github.io/CashPilot/guides/mysterium/#running-but-not-earning-monitoring-failed-quality-0
+          With those in place, a common cause is the router in front of
+          ${WORKER_NAME} rewriting the UDP source port of the node's answers
+          once a packet from outside has reached that port. See the test in
+          the guide:
+          https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports
+      # Each item is one session object (they hold no nested objects); a bad
+      # one lasted 40 to 89 s and moved no byte either way. Five in a row: a
+      # working node also gets the odd empty session, but those end within a
+      # few seconds, and its next real one clears the check.
+      - items: '\{"id":[^{}]*"direction":"Provided"[^{}]*\}'
+        pattern: '"duration":[4-8][0-9],"bytes_received":0,"bytes_sent":0,'
+        min_matches: 5
+        answered: 'sessions read: all'
+        means: >-
+          The last five VPN sessions of the node on ${WORKER_NAME} each ended
+          after about a minute having moved no data, so it earns
+          nothing while it looks online. The likely cause is the router in
+          front of ${WORKER_NAME}: once a packet from outside reaches a port,
+          it rewrites the source port of the node's later answers from that
+          port, and every session starts with such a packet (the node's own
+          port check), so buyers drop the node's answers. A wider port range
+          does not help. See the test and the fixes in the guide:
+          https://geiserx.github.io/CashPilot/guides/mysterium/#routers-that-rewrite-udp-source-ports
+          This clears once a session carries data.
+
+requirements:
+  residential_ip: false
+  devices_per_account: 0
+  # MystNodes help centre: one node per public IP; the others show offline
+  # (docs/research/per-ip-device-limits.md).
+  devices_per_ip: 1
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+
+payment:
+  methods: [crypto]
+  minimum_payout: "5 MYST"
+  currency: MYST
+  frequency: "Automatic on-chain settlement each time a node holds 5 MYST unsettled"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 10
+  currency: USD
+  per: "device"
+  notes: "Earnings in MYST tokens. Residential IPs earn significantly more. Node WebUI at port 4449 for management, published on the machine it runs on only (127.0.0.1) by default; from another machine open an SSH tunnel first (ssh -L 14449:127.0.0.1:4449 followed by the address of the node's machine, then browse http://127.0.0.1:14449; local port 14449 so it cannot clash with a node on your own machine), or add an address to UI_ADDRESS (see WebUI address in the Mysterium guide). VPS accepted. Port forwarding UDP 23000-23029 (the UDP_PORTS default) strongly recommended -- without it, nodes get Strict NAT status and many VPN sessions fail, severely reducing income. Important: after first run, set your beneficiary (settlement) wallet via the node WebUI or CLI to match your MystNodes account -- this links on-chain earnings to your cloud dashboard."
+
+cashout:
+  method: auto
+  dashboard_url: "https://my.mystnodes.com/rewards"
+  min_amount: 5.0
+  currency: MYST
+  notes: >-
+    No button to press. Each node settles on Polygon by itself once it holds
+    5 MYST unsettled, and about 21% goes in fees (the 20% Hermes fee plus a
+    small transaction fee), so roughly 3.9 MYST reaches the beneficiary wallet
+    per settlement. Each node's TequilAPI lists its settlements at
+    /transactor/settle/history. The "total earnings" figure on MystNodes covers
+    the last 30 days only; it is neither a balance nor a lifetime total.
+    Bonus MYST from the MystNodes rewards program does not settle by itself:
+    claim it on the Rewards page, within 30 days of distribution according to
+    the MystNodes help center.
+
+platforms: [docker, windows, macos, linux, android, browser-extension]
+
+collector:
+  type: api
+  # Days the balance can stand still while this works normally.
+  # Earnings move when someone buys a session through the node, and on a
+  # quiet exit that can be days apart; settlements arrive in batches.
+  quiet_days: 14
+  notes: >-
+    The balance and lifetime come from each node's own TequilAPI identity,
+    read by the worker (node_read). The cloud's earningsTotal is a trailing
+    30-day sum and its per-node lifetimeEarnings is 0, so neither is used.
+  # How the worker reads one node's figures (app/node_read.py): TequilAPI's
+  # identity, on 127.0.0.1:4050 inside the node, which answers reads without a
+  # login there. earnings_tokens is the unsettled amount, the next settlement;
+  # earnings_total_tokens is everything the node ever earned, settled or not,
+  # before the Hermes fee. The first identity is the node's own. The node's
+  # settlement history follows it: each item's amount (paid to the wallet) and
+  # fees (kept by Hermes and the chain), in wei, give the share of a settlement
+  # that never reaches the wallet. A failed history read leaves the figures.
+  node_read:
+    command:
+      - sh
+      - -c
+      - >-
+        id=$(wget -qO- -T 5 http://127.0.0.1:4050/identities | grep -o '0x[0-9a-fA-F]\{40\}' | head -1)
+        && wget -qO- -T 5 "http://127.0.0.1:4050/identities/$id"
+        && { echo; wget -qO- -T 5 "http://127.0.0.1:4050/transactor/settle/history?page_size=1000" || true; }
+    node: '"id":"(0x[0-9a-fA-F]{40})"'
+    balance: '"earnings_tokens":\{[^}]*"ether":"([0-9]+(?:\.[0-9]+)?)"'
+    lifetime: '"earnings_total_tokens":\{[^}]*"ether":"([0-9]+(?:\.[0-9]+)?)"'
+    settled_net: '"amount":([0-9]+)'
+    settled_fees: '"fees":([0-9]+)'
+  # MystNodes reports earnings per registered node, not just an
+  # account total, so the UI can break the figure down by machine.
+  per_node_earnings: true
+  credential_hint: "Use your MystNodes account email and password."
+
+# What this service does with the user's machine (CashPilot-66x).
+# Written to be read by someone deciding whether to trust it.
+disclosure:
+  sells: >-
+    Bandwidth. Your connection is used as an exit node for the Mysterium
+    network, which sells VPN, proxy AND data-scraping services. Scraping
+    traffic leaving a residential IP is the use most likely to draw complaints,
+    and you cannot choose which of the three your node carries.
+  third_party_traffic: >-
+    Yes. Strangers route their traffic through your IP address — that is the
+    product.
+  data_collected: >-
+    Node identity (a blockchain address), your IP, and coarse location
+    (country/city/ISP), which the node publishes to the network so buyers can
+    select it.
+  isp_risk: >-
+    Real and worth understanding. Traffic from other people leaves your
+    connection attributed to you, so anything they do appears to originate
+    from your line. Many consumer ISP contracts prohibit this. Check yours
+    before running it.
+  account_rules: >-
+    Unlimited devices per account and per IP.
+
+payout:
+  model: external
+  chain: polygon
+  address_source: manual
+  notes: "The beneficiary wallet is set AFTER deploy, via TequilAPI or the node WebUI -- not by an env var, so it cannot be read from the container spec."
+  # How the worker reads it back (app/payout_read.py): the node's TequilAPI,
+  # which listens on 127.0.0.1:4050 inside the node and answers reads without a
+  # login there. The first identity is the node's own.
+  address_read:
+    command:
+      - sh
+      - -c
+      - >-
+        id=$(wget -qO- -T 5 http://127.0.0.1:4050/identities | grep -o '0x[0-9a-fA-F]\{40\}' | head -1)
+        && wget -qO- -T 5 "http://127.0.0.1:4050/identities/$id/beneficiary"
+    pattern: '"beneficiary":"(0x[0-9a-fA-F]{40})"'
+
+# Reminders before money is lost (services/_schema.yml obligations:, docs/reminders.md).
+obligations:
+  - id: claim-monthly-rewards-pool
+    action: claim
+    title: Claim last month's MystNodes rewards
+    loss: Rewards not claimed within 30 days of the monthly distribution are forfeited and go back
+      into the next month's pool.
+    how: Open the Rewards page and swap your points for MYST.
+    url: https://my.mystnodes.com/rewards
+    when: {every: month, "on": 1, due_days: 30}
+    warn_days: [30, 7]  # the day the window opens, and 7 days before it closes
+    source: https://help.mystnodes.com/en/articles/13925332-mystnodes-rewards-system
+    checked: "2026-11-24"
+
+# Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
+# published at docs/ratings.md). The grade itself is computed, never written here.
+rating:
+  reviewed_on: "2026-12-03"
+  verdicts:
+    payout_record: good
+    payout_terms: fair
+    account_safety: unknown
+    terms_fit: good
+    traffic_transparency: fair
+    privacy: good
+    identity_checks: good
+    support: unknown
+    earnings_realism: unknown
+    longevity: good
+  notes:
+    payout_record: One of our nodes completed eight automatic settlements between September and November
+      2026.
+    payout_terms: About 21% of each settlement goes in fees, paid in MYST
+    account_safety: The node terms let MystNodes end an account. We found no rule on what happens to unsettled
+      traffic earnings.
+    terms_fit: Own Docker image, mysteriumnetwork/myst
+    traffic_transparency: Operators can limit traffic to vetted business partners. Public traffic is open
+      to anyone if enabled.
+    privacy: Open-source node software (GPL-3.0)
+    identity_checks: Paid to your own wallet, no phone or ID needed
+    support: Trustpilot has 16 reviews and none in the last year; not enough to judge.
+    earnings_realism: The help center describes regional demand and traffic settings. We found no typical
+      home-node earnings figure to check.
+    longevity: Developed by Blockdev AG in Zug, node project running since 2017
+  cons:
+  - text: About 21% of every settlement goes in fees, the 20% Hermes fee plus a transaction fee, and earnings
+      are paid in the MYST token.
+    criterion: payout_terms
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/mysterium.yml
+    checked_on: "2026-11-04"
+  - text: Public traffic is open to anyone if an operator enables it.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://help.mystnodes.com/en/articles/8005105-can-my-node-be-used-for-illegal-activities-how-do-we-protect-node-runners
+    checked_on: "2026-12-03"
+  pros:
+  - text: The node software is open source under the GPL-3.0.
+    criterion: privacy
+    kind: terms
+    source: https://github.com/mysteriumnetwork/node
+    checked_on: "2026-11-04"
+  - text: Mysterium publishes its own Docker image, mysteriumnetwork/myst.
+    criterion: terms_fit
+    kind: terms
+    source: https://hub.docker.com/r/mysteriumnetwork/myst
+    checked_on: "2026-11-04"
+  - text: Settlement goes to a wallet you own; no phone number or ID is needed.
+    criterion: identity_checks
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/mysterium.yml
+    checked_on: "2026-11-04"
+  - text: The node project has run since 2017.
+    criterion: longevity
+    kind: terms
+    source: https://github.com/mysteriumnetwork/node
+    checked_on: "2026-11-04"
+  - text: Mysterium's site says the network is developed by Blockdev AG, Zug, Switzerland.
+    criterion: longevity
+    kind: terms
+    source: https://www.mysterium.network/
+    checked_on: "2026-11-06"
+  - text: One of our nodes completed eight automatic settlements from September through November 2026,
+      with no failures.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+
+# A reward the user must act to collect (services/_schema.yml daily_reward). The
+# obligation above warns before the window closes; this block gives the Claim button.
+daily_reward:
+  exists: true
+  what: "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page."
+  how: "Open the Rewards page and press Claim Rewards within 30 days of the monthly distribution."
+  window: month
+  claim: dashboard
+  url: https://my.mystnodes.com/rewards
+  source: https://help.mystnodes.com/en/articles/13925332-mystnodes-rewards-system
+  checked: "2026-12-09"
+  auto_claim:
+    # No rule against bots, scripts or automation in the terms (read in full on
+    # 2026-12-09, twice re-checked). They cover the Network and do not mention
+    # the Rewards page at all, so this is "nothing forbids it", not a grant.
+    verdict: allowed
+    source: https://mystnodes.com/legal/terms-and-conditions
+    checked: "2026-12-09"

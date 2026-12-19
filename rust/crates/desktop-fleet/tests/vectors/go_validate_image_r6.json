@@ -1,0 +1,34 @@
+[
+  {
+    "Image": "localhost:5000/me/app:v1@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "OK": true
+  },
+  {
+    "Image": "registry.example.com:443/team/app:1.2.3",
+    "OK": true
+  },
+  {
+    "Image": "registry.example.com:443/team/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "OK": true
+  },
+  {
+    "Image": "ghcr.io/me/app:v1@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "OK": true
+  },
+  {
+    "Image": "me/app@sha256:0123",
+    "OK": false
+  },
+  {
+    "Image": "me/app@sha256:0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef",
+    "OK": false
+  },
+  {
+    "Image": "localhost:5000:6000/app",
+    "OK": false
+  },
+  {
+    "Image": "localhost:/app",
+    "OK": false
+  }
+]

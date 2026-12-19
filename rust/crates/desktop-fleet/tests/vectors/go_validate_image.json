@@ -1,0 +1,78 @@
+[
+  {
+    "Image": "",
+    "OK": true
+  },
+  {
+    "Image": "  ",
+    "OK": true
+  },
+  {
+    "Image": "nginx",
+    "OK": true
+  },
+  {
+    "Image": "nginx:1.25",
+    "OK": true
+  },
+  {
+    "Image": "ghcr.io/me/app:v1",
+    "OK": true
+  },
+  {
+    "Image": "localhost:5000/a/b:c",
+    "OK": true
+  },
+  {
+    "Image": "me/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "OK": true
+  },
+  {
+    "Image": "Me/App",
+    "OK": false
+  },
+  {
+    "Image": "-rm",
+    "OK": false
+  },
+  {
+    "Image": "a b",
+    "OK": false
+  },
+  {
+    "Image": "me/app:",
+    "OK": false
+  },
+  {
+    "Image": "me//app",
+    "OK": false
+  },
+  {
+    "Image": "me/app:tag@sha256:short",
+    "OK": false
+  },
+  {
+    "Image": "registry.example.com:99999/x",
+    "OK": true
+  },
+  {
+    "Image": "a__b",
+    "OK": true
+  },
+  {
+    "Image": "a___b",
+    "OK": false
+  },
+  {
+    "Image": "a--b",
+    "OK": true
+  },
+  {
+    "Image": "a.-b",
+    "OK": false
+  },
+  {
+    "Image": "a/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "OK": false
+  }
+]
