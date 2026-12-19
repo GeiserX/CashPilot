@@ -1592,15 +1592,19 @@ async fn delete_worker(
 mod tests {
     use super::*;
     use axum::{body::Body, http::header};
-    use cashpilot_store_server::{FernetKey, KeySource, OpenOptions};
+    use cashpilot_store_server::{FernetKey, KeySource};
     use rusqlite::OptionalExtension;
     use tower::ServiceExt;
 
     fn make_ephemeral_store() -> (tempfile::TempDir, Arc<ServerStore>) {
         let dir = tempfile::tempdir().unwrap();
-        let (init_store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
-        let db_path = init_store.db_path().unwrap().to_path_buf();
-        drop(init_store);
+        // main.rs stays the only store opener in src/ (tests/serve_lock.rs), so migrate the file directly.
+        let db_path = dir.path().join(cashpilot_store_server::SERVER_DB_FILENAME);
+        cashpilot_store_server::migrate(
+            &db_path,
+            cashpilot_store_server::CredentialMigration::SkipForCompatibility,
+        )
+        .unwrap();
         let conn = rusqlite::Connection::open(&db_path).unwrap();
         let fernet = FernetKey::generate().unwrap();
         let store = ServerStore::from_connection(conn, fernet, KeySource::Generated, true).unwrap();
