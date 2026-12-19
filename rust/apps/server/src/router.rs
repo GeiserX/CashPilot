@@ -9,12 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{
-    Json, Router,
-    http::StatusCode,
-    middleware,
-    response::{IntoResponse, Response},
-};
+use axum::{Json, Router, http::StatusCode, middleware, response::IntoResponse};
 use cashpilot_config::secrets::Secret;
 use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server as HealthServer, version_routes};
@@ -76,14 +71,6 @@ async fn not_implemented() -> impl IntoResponse {
         StatusCode::NOT_IMPLEMENTED,
         Json(json!({ "detail": "not_implemented_in_rust_yet" })),
     )
-}
-
-async fn prometheus_metrics() -> Response {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({ "detail": "metrics_snapshot_not_available_in_rust" })),
-    )
-        .into_response()
 }
 
 /// Build `payout_api::Context` from the static `Catalog` so every real service resolves
@@ -306,7 +293,18 @@ pub fn build_routers_with_setup_token(
         // auth/CSRF/role enforcement — never fake success.
         .fallback(not_implemented);
     if cfg.metrics_enabled {
-        primary = primary.route("/metrics", axum::routing::get(prometheus_metrics));
+        // 3.x app/metrics.py:296-352: the HTTP middleware and GET /metrics exist only when enabled.
+        crate::metrics_bridge::init();
+        let metrics_store = cfg.store.clone();
+        let cache = crate::metrics_bridge::Cache::default();
+        primary = primary
+            .route(
+                "/metrics",
+                axum::routing::get(move || {
+                    crate::metrics_bridge::scrape(metrics_store.clone(), cache.clone())
+                }),
+            )
+            .layer(middleware::from_fn(crate::metrics_bridge::track));
     }
 
     // Layer order (outermost runs first):

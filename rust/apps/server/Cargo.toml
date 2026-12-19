@@ -39,6 +39,7 @@ cashpilot-server-jobs = { path = "../../crates/server-jobs" }
 cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-i18n = { path = "../../crates/i18n" }
 cashpilot-income-api = { path = "../../crates/income-api" }
+cashpilot-metrics-api = { path = "../../crates/metrics-api" }
 cashpilot-income-export = { path = "../../crates/income-export", optional = true }
 cashpilot-net-earnings = { path = "../../crates/net-earnings" }
 cashpilot-notification-api = { path = "../../crates/notification-api" }

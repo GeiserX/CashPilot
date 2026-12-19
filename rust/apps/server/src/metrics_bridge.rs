@@ -1,0 +1,225 @@
+//! Feeds `cashpilot-metrics-api` from the server store: the database half of
+//! 3.x `_refresh_gauges` (app/metrics.py:388-486) and the HTTP middleware
+//! (app/metrics.py:309-340).
+use std::{
+    sync::{Arc, Mutex, OnceLock},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    extract::Request,
+    http::header,
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use cashpilot_store_server::ServerStore;
+use rusqlite::{Connection, types::ValueRef};
+use serde_json::{Map, Value, json};
+
+use crate::live_routes;
+
+/// 3.x `_REFRESH_TTL` (app/metrics.py:41): database gauges refresh at most every 30 s.
+const REFRESH_TTL: f64 = 30.0;
+
+fn unix_now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// Process start, the `_created` of unlabelled counters (3.x registers them at import).
+fn process_start() -> f64 {
+    static START: OnceLock<f64> = OnceLock::new();
+    *START.get_or_init(unix_now)
+}
+
+/// Pin the process start before the first request is served.
+pub fn init() {
+    process_start();
+}
+
+/// One row as a JSON object, like 3.x `dict(row)`.
+fn row_object(row: &rusqlite::Row<'_>, names: &[String]) -> rusqlite::Result<Value> {
+    let mut map = Map::new();
+    for (index, name) in names.iter().enumerate() {
+        let value = match row.get_ref(index)? {
+            ValueRef::Null => Value::Null,
+            ValueRef::Integer(n) => json!(n),
+            ValueRef::Real(f) => json!(f),
+            ValueRef::Text(t) => Value::String(String::from_utf8_lossy(t).into_owned()),
+            ValueRef::Blob(_) => Value::Null,
+        };
+        map.insert(name.clone(), value);
+    }
+    Ok(Value::Object(map))
+}
+
+fn query(conn: &Connection, sql: &str) -> Vec<Value> {
+    let Ok(mut stmt) = conn.prepare(sql) else {
+        return Vec::new();
+    };
+    let names: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+    stmt.query_map([], |row| row_object(row, &names))
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+}
+
+/// 3.x `earning_accounts.readings(balances=True, current=True)` (app/earning_accounts.py:87-140).
+const CURRENT_READINGS: &str = "\
+WITH rules AS (SELECT stream,effective,canonical FROM account_rules), intervals AS ( \
+  SELECT *, LAG(canonical) OVER changes AS prior, \
+            LEAD(effective) OVER changes AS until \
+  FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective) \
+), splits AS ( \
+  SELECT prior, json_group_array(DISTINCT effective) AS split_dates \
+  FROM intervals WHERE prior IS NOT NULL GROUP BY prior \
+), registered AS ( \
+  SELECT e.*, a.id AS stream, r.canonical AS mapped, r.effective AS boundary, s.split_dates, \
+         COALESCE(r.canonical,CASE WHEN e.account_id='' THEN 'legacy' ELSE a.id END) AS series, \
+         COALESCE(r.prior,CASE WHEN e.account_id='' THEN 'legacy' ELSE a.id END) AS prior_series \
+  FROM earnings e JOIN source_accounts a USING(platform,source,account_id) \
+  LEFT JOIN intervals r ON r.stream=a.id AND r.effective<=date('now') AND (r.until IS NULL OR r.until>date('now')) \
+  LEFT JOIN splits s ON s.prior=r.canonical \
+  LEFT JOIN ( \
+    SELECT platform,source,MAX(date) AS latest_tagged \
+    FROM earnings WHERE account_id<>'' \
+    GROUP BY platform, source \
+  ) t ON t.platform=e.platform AND t.source=e.source \
+  WHERE a.retired=0 AND (e.account_id<>'' OR t.latest_tagged IS NULL OR e.date>t.latest_tagged) \
+), ranked AS ( \
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY platform, series \
+      ORDER BY date DESC, CASE WHEN series='legacy' THEN id END DESC, \
+               (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
+  FROM registered \
+) \
+SELECT * FROM ranked WHERE rn=1";
+
+/// 3.x `get_earnings_summary` (app/database.py:2467-2485).
+fn earnings_summary(conn: &Connection) -> Vec<Value> {
+    let sql = format!(
+        "SELECT platform, SUM(balance) AS balance, currency, MAX(date) AS date, \
+           SUM(CASE WHEN fx_rate_usd>0 THEN balance*fx_rate_usd END) AS priced_usd, \
+           CASE WHEN COUNT(fx_rate_usd)=COUNT(*) AND MIN(fx_rate_usd)>0 THEN \
+             COALESCE(SUM(balance*fx_rate_usd)/NULLIF(SUM(balance),0),MAX(fx_rate_usd)) END AS fx_rate_usd \
+         FROM ({CURRENT_READINGS}) GROUP BY platform, currency ORDER BY platform"
+    );
+    query(conn, &sql)
+}
+
+/// Python `round(x, 1)`: correctly rounded, ties to even on the exact value.
+fn round1(value: f64) -> f64 {
+    format!("{value:.1}").parse().unwrap_or(value)
+}
+
+/// 3.x `_compute_health_scores(7)` (app/database.py:5931-5980).
+fn health_scores(conn: &Connection) -> Vec<Value> {
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT slug, \
+           SUM(CASE WHEN event = 'restart' THEN 1 ELSE 0 END), \
+           SUM(CASE WHEN event = 'crash' THEN 1 ELSE 0 END), \
+           SUM(CASE WHEN event = 'stop' THEN 1 ELSE 0 END), \
+           SUM(CASE WHEN event = 'check_ok' THEN 1 ELSE 0 END), \
+           SUM(CASE WHEN event IN ('check_ok', 'check_down') THEN 1 ELSE 0 END) \
+         FROM health_events WHERE created_at >= datetime('now', '-7 days') \
+         GROUP BY slug ORDER BY slug",
+    ) else {
+        return Vec::new();
+    };
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, i64>(4)?,
+            r.get::<_, i64>(5)?,
+        ))
+    });
+    let Ok(rows) = rows else {
+        return Vec::new();
+    };
+    rows.flatten()
+        .map(|(slug, restarts, crashes, stops, ok, total)| {
+            let mut score =
+                100.0 - restarts as f64 * 5.0 - crashes as f64 * 20.0 - stops as f64 * 2.0;
+            if total > 0 {
+                score = score * 0.4 + (ok as f64 / total as f64) * 100.0 * 0.6;
+            }
+            let uptime = (total > 0).then(|| round1(ok as f64 / total as f64 * 100.0));
+            json!({"slug": slug, "score": round1(score.clamp(0.0, 100.0)), "uptime_pct": uptime})
+        })
+        .collect()
+}
+
+/// The database half of one scrape, as the metrics-api snapshot.
+pub fn snapshot(conn: &Connection, now: f64) -> Value {
+    let deployments = query(conn, "SELECT * FROM deployments ORDER BY slug");
+    json!({
+        "title": "CashPilotClub",
+        "version": env!("CARGO_PKG_VERSION"),
+        "now": now,
+        "workers": query(conn, "SELECT * FROM workers ORDER BY name"),
+        "earnings_summary": earnings_summary(conn),
+        "deployments": deployments,
+        "services_available_total": live_routes::load_catalog().services().len(),
+        "health_scores": health_scores(conn),
+    })
+}
+
+/// Last database snapshot and when it was taken (3.x `_last_refresh`).
+#[derive(Clone, Default)]
+pub struct Cache(Arc<Mutex<Option<(f64, Value)>>>);
+
+/// GET /metrics after `enforce_server_auth` passed the token gate (app/metrics.py:342-352).
+pub async fn scrape(store: Arc<ServerStore>, cache: Cache) -> Response {
+    let now = unix_now();
+    let cached = cache
+        .0
+        .lock()
+        .ok()
+        .and_then(|c| c.clone())
+        .filter(|(at, _)| now - at < REFRESH_TTL);
+    let mut data = match cached {
+        Some((_, data)) => data,
+        None => {
+            let fresh = tokio::task::spawn_blocking(move || {
+                store.with_connection(|conn| snapshot(conn, now))
+            })
+            .await
+            .unwrap_or_else(|_| json!({}));
+            if let Ok(mut slot) = cache.0.lock() {
+                *slot = Some((now, fresh.clone()));
+            }
+            fresh
+        }
+    };
+    let start = process_start();
+    data["created_at"] = json!(start);
+    data["uptime_seconds"] = json!(now - start);
+    (
+        [(header::CONTENT_TYPE, cashpilot_metrics_api::CONTENT_TYPE)],
+        cashpilot_metrics_api::live::exposition(&data),
+    )
+        .into_response()
+}
+
+/// 3.x `_MetricsMiddleware` (app/metrics.py:309-340). Mounted inside the auth
+/// layers, so a request auth refuses is not counted, as in 3.x where the
+/// metrics middleware is the innermost one.
+pub async fn track(request: Request, next: Next) -> Response {
+    let method = request.method().as_str().to_owned();
+    let path = request.uri().path().to_owned();
+    if !cashpilot_metrics_api::live::http_started(&method, &path) {
+        return next.run(request).await;
+    }
+    let started = Instant::now();
+    let response = next.run(request).await;
+    cashpilot_metrics_api::live::http_finished(
+        &method,
+        &path,
+        response.status().as_u16(),
+        started.elapsed().as_secs_f64(),
+        unix_now(),
+    );
+    response
+}

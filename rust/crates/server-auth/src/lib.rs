@@ -336,7 +336,13 @@ pub async fn enforce_server_auth(
             return not_found_api();
         }
         if !auth.bearer.authorize_metrics(request.headers()) {
-            return unauthorized_api("Not authenticated");
+            // 3.x app/metrics.py:345-346: plain-text "Unauthorized" naming the Bearer scheme.
+            return (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"))],
+                "Unauthorized",
+            )
+                .into_response();
         }
         return next.run(request).await;
     }
