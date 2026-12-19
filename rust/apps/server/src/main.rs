@@ -368,6 +368,12 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
             }
             owner_res = &mut owner_task => {
                 let _ = shutdown_tx.send(true);
+                // Nothing asked the scheduler to stop, so a clean return here is still a failure.
+                if matches!(&owner_res, Ok(report) if report.failed_steps.is_empty()) {
+                    eprintln!("server scheduler stopped unexpectedly while serving");
+                    let _ = http_task.await;
+                    return ExitCode::FAILURE;
+                }
                 (http_task.await, owner_res)
             }
         };
