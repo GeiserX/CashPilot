@@ -153,7 +153,7 @@ async fn fleet_tls_8443_mounts_authenticated_routes_v4_and_moves_android_client_
         fleet_tls_enabled: true,
         collect_interval_minutes: 60,
         trusted_proxy: false,
-        scheduler_running: false,
+        scheduler: None,
         fixed_now: None,
     })
     .unwrap();

@@ -3,22 +3,36 @@ use std::{
     future::Future,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
-    sync::Arc,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    task::{Context, Poll},
+    time::Duration,
 };
 
+use axum::extract::ConnectInfo;
 use cashpilot_config::{
     Env, ServerSettings,
     secrets::{PLACEHOLDERS, Secret, read_key_file},
 };
 use cashpilot_fleet_tls::listener::FleetListener;
 use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
-use cashpilot_store_server::{OpenOptions, ServerStore};
+use cashpilot_store_server::ServerStore;
+use hyper::{server::conn::http1, service::service_fn};
+use hyper_util::rt::{TokioIo, TokioTimer};
 use ring::rand::{SecureRandom, SystemRandom};
 use tokio::net::TcpListener;
+use tower::ServiceExt;
 
 use crate::router::{ServerRouterConfig, build_routers};
 
 pub const DEFAULT_UI_PORT: u16 = 8080;
+/// Timeout for receiving complete HTTP/1.1 request headers on the UI listener.
+pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Maximum time to wait for in-flight UI requests to finish during graceful shutdown.
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Read a secret from `<NAME>_FILE` (trimmed) or `<NAME>` (nonblank).
 fn read_env_secret(env: &Env, name: &str) -> Option<Secret> {
@@ -102,12 +116,48 @@ pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> BearerKeys
     }
 }
 
+struct InFlightGuard(Arc<AtomicUsize>);
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Keeps `in_flight` incremented until the full response body finishes streaming or is dropped.
+struct GuardedBody {
+    inner: axum::body::Body,
+    _guard: InFlightGuard,
+}
+
+impl hyper::body::Body for GuardedBody {
+    type Data = hyper::body::Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        Pin::new(&mut self.inner).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.inner.size_hint()
+    }
+}
+
 /// Bound HTTP UI (8080) and Fleet TLS 1.3 (8443) listeners ready to serve requests.
 pub struct PreparedServer {
     tcp: TcpListener,
     ui: axum::Router,
     fleet_listener: FleetListener,
     local_addr: SocketAddr,
+    header_read_timeout: Duration,
+    drain_timeout: Duration,
 }
 
 impl PreparedServer {
@@ -116,21 +166,103 @@ impl PreparedServer {
         self.local_addr
     }
 
-    /// Drive the UI listener until `shutdown` resolves, then stop the Fleet TLS listener.
+    /// Drive the UI listener until `shutdown` resolves: close idle/partial connections immediately,
+    /// drain in-flight requests up to `drain_timeout` (then abort), and stop the Fleet TLS listener.
     pub async fn run<F>(mut self, shutdown: F) -> Result<(), String>
     where
         F: Future<Output = ()> + Send + 'static,
     {
-        let server_res = axum::serve(
-            self.tcp,
-            self.ui.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .with_graceful_shutdown(shutdown)
-        .await
-        .map_err(|e| format!("server error: {e}"));
+        let (conn_shutdown_tx, conn_shutdown_rx) = tokio::sync::watch::channel(false);
+        let mut connections = tokio::task::JoinSet::new();
+        let mut shutdown = std::pin::pin!(shutdown);
+        let mut accept_backoff = Duration::from_millis(50);
+
+        loop {
+            while connections.try_join_next().is_some() {}
+
+            tokio::select! {
+                biased;
+                _ = &mut shutdown => {
+                    break;
+                }
+                accept = self.tcp.accept() => {
+                    let (stream, peer_addr) = match accept {
+                        Ok(pair) => {
+                            accept_backoff = Duration::from_millis(50);
+                            pair
+                        }
+                        Err(_) => {
+                            tokio::select! {
+                                _ = &mut shutdown => break,
+                                _ = tokio::time::sleep(accept_backoff) => {}
+                            }
+                            accept_backoff = (accept_backoff * 2).min(Duration::from_secs(1));
+                            continue;
+                        }
+                    };
+                    let app = self.ui.clone();
+                    let mut rx = conn_shutdown_rx.clone();
+                    let header_timeout = self.header_read_timeout;
+                    connections.spawn(async move {
+                        let io = TokioIo::new(stream);
+                        let in_flight = Arc::new(AtomicUsize::new(0));
+                        let svc_in_flight = Arc::clone(&in_flight);
+                        let svc = service_fn(
+                            move |mut req: axum::http::Request<hyper::body::Incoming>| {
+                                let app = app.clone();
+                                let in_flight = Arc::clone(&svc_in_flight);
+                                in_flight.fetch_add(1, Ordering::AcqRel);
+                                let guard = InFlightGuard(in_flight);
+                                async move {
+                                    req.extensions_mut().insert(ConnectInfo(peer_addr));
+                                    let req = req.map(axum::body::Body::new);
+                                    let resp = match app.oneshot(req).await {
+                                        Ok(resp) => resp,
+                                        Err(never) => match never {},
+                                    };
+                                    let resp = resp.map(|body| GuardedBody {
+                                        inner: body,
+                                        _guard: guard,
+                                    });
+                                    Ok::<_, std::convert::Infallible>(resp)
+                                }
+                            },
+                        );
+                        let conn = http1::Builder::new()
+                            .timer(TokioTimer::new())
+                            .header_read_timeout(header_timeout)
+                            .serve_connection(io, svc);
+                        let mut conn = std::pin::pin!(conn);
+                        let drain_conn = tokio::select! {
+                            biased;
+                            _ = &mut conn => false,
+                            _ = async {
+                                let _ = rx.wait_for(|&stopped| stopped).await;
+                            } => in_flight.load(Ordering::Acquire) > 0,
+                        };
+                        // Idle or partial-header connections have no request in flight:
+                        // drop them immediately. In-flight requests get a bounded drain.
+                        if drain_conn {
+                            conn.as_mut().graceful_shutdown();
+                            let _ = conn.await;
+                        }
+                    });
+                }
+            }
+        }
+
+        let _ = conn_shutdown_tx.send(true);
+        let drain = async { while connections.join_next().await.is_some() {} };
+        if tokio::time::timeout(self.drain_timeout, drain)
+            .await
+            .is_err()
+        {
+            connections.abort_all();
+            while connections.join_next().await.is_some() {}
+        }
 
         self.fleet_listener.stop().await;
-        server_res
+        Ok(())
     }
 }
 
@@ -142,7 +274,7 @@ pub async fn prepare_with_store(
     store: Arc<ServerStore>,
     bind_ip: IpAddr,
     ui_port: u16,
-    scheduler_running: bool,
+    scheduler: cashpilot_scheduler_runtime::Handle,
 ) -> Result<PreparedServer, String> {
     let data_dir: PathBuf = settings.common.data_dir.clone();
     let fleet_dir: PathBuf = settings.common.fleet_dir.clone();
@@ -176,7 +308,7 @@ pub async fn prepare_with_store(
         collect_interval_minutes: settings.collect_interval_minutes.clamp(1, u32::MAX as i64)
             as u32,
         trusted_proxy: settings.trusted_proxy,
-        scheduler_running,
+        scheduler: Some(scheduler),
         fixed_now: None,
     })?;
 
@@ -200,53 +332,11 @@ pub async fn prepare_with_store(
         ui: routers.ui,
         fleet_listener,
         local_addr,
+        header_read_timeout: HEADER_READ_TIMEOUT,
+        drain_timeout: DRAIN_TIMEOUT,
     })
-}
-
-/// Start the real authenticated 8080 UI listener and 8443 Fleet TLS 1.3 listener.
-pub async fn serve(
-    env: &Env,
-    settings: ServerSettings,
-    bind_ip: IpAddr,
-    ui_port: u16,
-) -> Result<(), String> {
-    let data_dir: PathBuf = settings.common.data_dir.clone();
-    std::fs::create_dir_all(&data_dir).map_err(|e| format!("create data_dir: {e}"))?;
-
-    let open_opts = OpenOptions {
-        allow_ephemeral_key: settings.allow_ephemeral_key,
-        accept_unreadable_credentials: settings.accept_unreadable_credentials,
-        ..OpenOptions::default()
-    };
-    let (store, _report) =
-        ServerStore::open(&data_dir, open_opts).map_err(|e| format!("open server store: {e}"))?;
-    let prepared =
-        prepare_with_store(env, &settings, Arc::new(store), bind_ip, ui_port, false).await?;
-    prepared.run(shutdown_signal()).await
 }
 
 pub fn default_bind_ip() -> IpAddr {
     IpAddr::V4(Ipv4Addr::UNSPECIFIED)
-}
-
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
-    #[cfg(unix)]
-    let terminate = async {
-        if let Ok(mut sig) =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        {
-            sig.recv().await;
-        } else {
-            std::future::pending::<()>().await;
-        }
-    };
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
-    }
 }

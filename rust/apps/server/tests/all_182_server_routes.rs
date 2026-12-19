@@ -85,7 +85,7 @@ fn setup_server(trusted_proxy: bool, seed_owner: bool) -> TestEnv {
         fleet_tls_enabled: true,
         collect_interval_minutes: 60,
         trusted_proxy,
-        scheduler_running: false,
+        scheduler: None,
         fixed_now: None,
     })
     .unwrap();
@@ -2098,7 +2098,7 @@ async fn r4_enrollment_token_check_order_and_exact_3x_refusal_message() {
         fleet_tls_enabled: false,
         collect_interval_minutes: 60,
         trusted_proxy: false,
-        scheduler_running: false,
+        scheduler: None,
         fixed_now: None,
     })
     .unwrap()
@@ -2163,7 +2163,7 @@ async fn r4_enrollment_token_check_order_and_exact_3x_refusal_message() {
         fleet_tls_enabled: false,
         collect_interval_minutes: 60,
         trusted_proxy: false,
-        scheduler_running: false,
+        scheduler: None,
         fixed_now: None,
     })
     .unwrap()

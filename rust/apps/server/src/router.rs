@@ -35,7 +35,7 @@ pub struct ServerRouterConfig {
     pub fleet_tls_enabled: bool,
     pub collect_interval_minutes: u32,
     pub trusted_proxy: bool,
-    pub scheduler_running: bool,
+    pub scheduler: Option<cashpilot_scheduler_runtime::Handle>,
     /// Optional frozen UTC clock for deterministic tests and parity gates.
     /// `None` uses the real system clock (`Utc::now()`).
     pub fixed_now: Option<DateTime<Utc>>,
@@ -168,7 +168,11 @@ pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
     );
 
     // Arm and log the one-time first-run setup token when no users exist yet (`app/main.py:3876`).
-    let _ = auth.arm_setup_token_if_needed();
+    // Under `serve` (when a scheduler handle is supplied), `SetupIfNoUsers` has already armed and
+    // announced the token once; only arm here for direct router builds without a scheduler.
+    if cfg.scheduler.is_none() {
+        let _ = auth.arm_setup_token_if_needed();
+    }
 
     let prefs_conn = open_db_connection(&cfg.store)?;
     let payout_conn = open_db_connection(&cfg.store)?;
@@ -184,13 +188,21 @@ pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
         move || fixed_now.map_or_else(store_bridge::now_unix_secs, |t| t.timestamp()),
     );
 
-    // Live ServerStore-backed health probe (never hard-codes scheduler_running=true).
+    // Live ServerStore + scheduler-backed health probe (3.x `app/main.py:14358-14374` parity).
     let health_store = cfg.store.clone();
     let health_interval = NonZeroU32::new(interval).unwrap_or(NonZeroU32::MIN);
-    let scheduler_running = cfg.scheduler_running;
+    let health_scheduler = cfg.scheduler.clone();
     let health_router = cashpilot_health::routes(move || {
         let store = health_store.clone();
+        let scheduler = health_scheduler.clone();
         async move {
+            let (scheduler_running, age) = match scheduler {
+                Some(handle) => match handle.snapshot().await {
+                    Ok(snap) => (true, snap.health.age(snap.now)),
+                    Err(_) => (false, Duration::ZERO),
+                },
+                None => (false, Duration::ZERO),
+            };
             let readable = store.with_connection(|conn| {
                 conn.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))
                     .is_ok()
@@ -202,7 +214,7 @@ pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
                     collection_age_ms: 0,
                     database_readable: readable,
                 },
-                Duration::ZERO,
+                age,
             ))
         }
     });

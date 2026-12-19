@@ -91,7 +91,7 @@ fn setup_companion_server_with_clock(
         fleet_tls_enabled: true,
         collect_interval_minutes: 60,
         trusted_proxy: false,
-        scheduler_running: false,
+        scheduler: None,
         fixed_now,
     })
     .unwrap();

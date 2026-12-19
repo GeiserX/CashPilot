@@ -212,11 +212,33 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         );
         return ExitCode::FAILURE;
     }
+
+    // Build the runtime and install SIGTERM/SIGINT handlers BEFORE `ServerStore::open`
+    // (which may run migrations/backups) so a signal arriving during open is caught and
+    // exits 0 with the MigrateLock released rather than dying with exit code 143.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("start the runtime");
+    let mut signals = {
+        let _guard = runtime.enter();
+        ShutdownSignals::install()
+    };
+
     let opts = OpenOptions {
         allow_ephemeral_key: settings.allow_ephemeral_key,
         accept_unreadable_credentials: settings.accept_unreadable_credentials,
         ..OpenOptions::default()
     };
+    #[cfg(debug_assertions)]
+    if let Some(delay_ms) = std::env::var("_TEST_STORE_OPEN_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&ms| ms > 0)
+    {
+        eprintln!("cashpilot-server test: opening store (delay {delay_ms}ms)");
+        std::thread::sleep(Duration::from_millis(delay_ms));
+    }
     let (store, _open_report) = match ServerStore::open(&data_dir, opts) {
         Ok(opened) => opened,
         Err(error) => {
@@ -249,18 +271,21 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         EndpointOverrides::new(),
     );
     let shared_settings = jobs.settings.clone();
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .expect("start the runtime");
 
     runtime.block_on(async move {
         // Keep `store` alive across the entire serve loop so its process-lifetime MigrateLock is held.
         let _store_guard = store.clone();
 
-        // Install SIGTERM/SIGINT handlers before startup steps, listener bind, or readiness logs
-        // so a signal arriving at any point is always handled cleanly.
-        let mut signals = ShutdownSignals::install();
+        // If SIGTERM/SIGINT arrived while `ServerStore::open` was running, exit cleanly now
+        // (dropping `_store_guard` releases the MigrateLock).
+        let signalled_during_open = tokio::select! {
+            biased;
+            _ = signals.wait() => true,
+            _ = tokio::task::yield_now() => false,
+        };
+        if signalled_during_open {
+            return ExitCode::SUCCESS;
+        }
 
         let (handle, owner) = driver_with_steps(
             sched_cfg,
@@ -292,7 +317,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
             Arc::new(store),
             bind_ip,
             ui_port,
-            true,
+            handle.clone(),
         )
         .await
         {
@@ -317,7 +342,19 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
             _ = signals.wait() => {
                 let _ = shutdown_tx.send(true);
                 handle.shutdown();
-                tokio::join!(http_task, owner_task)
+                // A second SIGTERM/SIGINT during drain forces immediate exit (still dropping
+                // `_store_guard` so the MigrateLock is released).
+                let http_abort = http_task.abort_handle();
+                let owner_abort = owner_task.abort_handle();
+                tokio::select! {
+                    biased;
+                    _ = signals.wait() => {
+                        http_abort.abort();
+                        owner_abort.abort();
+                        return ExitCode::FAILURE;
+                    }
+                    joined = async { tokio::join!(http_task, owner_task) } => joined,
+                }
             }
             http_res = &mut http_task => {
                 handle.shutdown();
