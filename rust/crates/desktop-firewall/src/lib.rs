@@ -5,9 +5,10 @@
 //! - **F10**: `RetryServerCommandsFirewallRemoval`
 //! - **F33**: `recoverServerCommandsFirewall` (startup firewall cleanup recovery)
 //!
-//! Implements [`cashpilot_desktop_app::Firewall`] via [`OsFirewall`] across Windows
-//! (NetFirewall/PowerShell), macOS (`socketfilterfw`), and Linux (`nft`), while keeping
-//! Go's parity rule that only Windows needs an inbound server-commands rule by default.
+//! Implements [`cashpilot_desktop_app::Firewall`] via [`OsFirewall`] on Windows
+//! (NetFirewall/PowerShell), matching Go's parity rule that only Windows manages an
+//! inbound server-commands firewall rule. The [`linux`] and [`macos`] modules are
+//! unused command-builder/parser helpers, not live firewall support.
 
 #![deny(unsafe_code)]
 
@@ -97,8 +98,8 @@ fn clean_path_str(raw: &str) -> String {
     }
 }
 
-/// Production [`Firewall`] engine dispatching to the current OS backend
-/// (Windows NetFirewall/PowerShell, macOS `socketfilterfw`, Linux `nft`).
+/// Production [`Firewall`] engine (Windows NetFirewall/PowerShell only, matching Go;
+/// non-Windows platforms return `rule_needed() == false` and perform no firewall calls).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct OsFirewall;
 

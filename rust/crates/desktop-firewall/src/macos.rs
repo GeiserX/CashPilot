@@ -1,10 +1,9 @@
-//! macOS host firewall helpers (`socketfilterfw` / Application Firewall).
+//! Unused macOS host firewall command-builder and parser helpers (`socketfilterfw`).
 //!
-//! On macOS, CashPilot's server-commands API does not require an OS firewall rule by
-//! default (`rule_needed()` is `false`, matching Go), because macOS's Application
-//! Firewall is opt-in and binds cleanly on private interfaces. When explicitly queried
-//! or managed via [`crate::OsFirewall`], this module inspects/updates `socketfilterfw`
-//! without ever invoking a shell.
+//! These helpers are not wired into live firewall support: [`crate::OsFirewall`] is
+//! Windows-only (matching Go, where `rule_needed()` is `false` on macOS and nothing
+//! runs `socketfilterfw` or manages macOS firewall rules). Kept as pure command/parser
+//! helpers without runtime execution.
 
 use cashpilot_desktop_app::{FirewallError, FirewallRuleSpec, FirewallRuleState};
 

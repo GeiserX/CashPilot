@@ -1,9 +1,9 @@
-//! Linux host firewall helpers (`nft` / `ufw` command builders and parsers).
+//! Unused Linux host firewall command-builder and parser helpers (`nft`).
 //!
-//! On Linux, CashPilot's server-commands API does not require an OS firewall rule by
-//! default (`rule_needed()` is `false`, matching Go). When explicitly managed through
-//! [`crate::OsFirewall`], this module builds deterministic `nft` statements tagged with
-//! a rule comment so rules can be inspected and removed cleanly.
+//! These helpers are not wired into live firewall support: [`crate::OsFirewall`] is
+//! Windows-only (matching Go, where `rule_needed()` is `false` on Linux and nothing
+//! runs `nft` or manages Linux firewall rules). Kept as pure command/parser helpers
+//! without runtime execution.
 
 use cashpilot_desktop_app::{FirewallError, FirewallRuleSpec, FirewallRuleState};
 
