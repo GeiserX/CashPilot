@@ -27,12 +27,18 @@ async fn authenticate(
             None,
         )
         .await
-        .map_err(|e| Box::new(Output::unclassified(format!("Repocket login failed: {e}"))))?;
-    if matches!(resp.status, 400 | 401 | 403) {
+        .map_err(|e| Box::new(e.into_output("Repocket login failed")))?;
+    if matches!(resp.status, 401 | 403) {
         return Err(Box::new(Output::error(ErrorKind::Auth)));
     }
-    if matches!(resp.status, 429 | 500..=599) {
+    if matches!(resp.status, 500..=599) {
         return Err(Box::new(Output::error(ErrorKind::Transient)));
+    }
+    if !(200..=299).contains(&resp.status) {
+        return Err(Box::new(Output::unclassified(format!(
+            "Repocket login returned HTTP {}",
+            resp.status
+        ))));
     }
     let body = resp.json();
     let id_token = body
@@ -53,9 +59,13 @@ async fn authenticate(
     Ok((id_token, refresh_token))
 }
 
-async fn refresh(refresh_base: &str, refresh_token: &str, client: &HttpClient) -> Option<String> {
+async fn refresh(
+    refresh_base: &str,
+    refresh_token: &str,
+    client: &HttpClient,
+) -> Result<String, Box<Output>> {
     if refresh_token.is_empty() {
-        return None;
+        return Err(Box::new(Output::error(ErrorKind::Auth)));
     }
     let url = format!("{refresh_base}/v1/token?key={FIREBASE_KEY}");
     let resp = client
@@ -69,15 +79,29 @@ async fn refresh(refresh_base: &str, refresh_token: &str, client: &HttpClient) -
             None,
         )
         .await
-        .ok()?;
+        .map_err(|e| Box::new(e.into_output("Repocket token refresh failed")))?;
+    if matches!(resp.status, 401 | 403) {
+        return Err(Box::new(Output::error(ErrorKind::Auth)));
+    }
+    if matches!(resp.status, 500..=599) {
+        return Err(Box::new(Output::error(ErrorKind::Transient)));
+    }
     if !(200..=299).contains(&resp.status) {
-        return None;
+        return Err(Box::new(Output::unclassified(format!(
+            "Repocket token refresh returned HTTP {}",
+            resp.status
+        ))));
     }
     resp.json()
         .get("id_token")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned)
+        .ok_or_else(|| {
+            Box::new(Output::unclassified(
+                "Repocket token refresh sent no id_token",
+            ))
+        })
 }
 
 pub async fn collect(
@@ -112,25 +136,33 @@ pub async fn collect(
     };
 
     let url = format!("{api_base}/api/reports/current");
-    let auth = format!("Bearer {id_token}");
     let first = match client
-        .get(&url, &[("Authorization", &auth)], None, false)
+        .get_with_retry(&url, &[("Auth-Token", &id_token)], None, false)
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("Repocket balance request failed: {e}")),
+        Err(e) => return e.into_output("Repocket balance request failed"),
     };
     let mut responses = vec![first.into_collector_response()];
-    if responses[0].status == 401
-        && let Some(fresh) = refresh(ref_base, &refresh_token, client).await
-    {
-        let auth2 = format!("Bearer {fresh}");
-        if let Ok(second) = client
-            .get(&url, &[("Authorization", &auth2)], None, false)
+    if responses[0].status == 401 {
+        let fresh = match refresh(ref_base, &refresh_token, client).await {
+            Ok(token) => token,
+            Err(out) if out.error_kind == Some(ErrorKind::Auth) => {
+                match authenticate(fb_base, email, password, client).await {
+                    Ok((token, _)) => token,
+                    Err(out) => return *out,
+                }
+            }
+            Err(out) => return *out,
+        };
+        let second = match client
+            .get_with_retry(&url, &[("Auth-Token", &fresh)], None, false)
             .await
         {
-            responses.push(second.into_collector_response());
-        }
+            Ok(response) => response,
+            Err(e) => return e.into_output("Repocket balance request failed after refresh"),
+        };
+        responses.push(second.into_collector_response());
     }
 
     let input = Input::new(json!({}), now_unix, context, responses);

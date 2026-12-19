@@ -946,7 +946,11 @@ async fn data_retention_purges_other_tables_node_earnings_clears_alert_and_resto
 /// (with `account_id`) via `python3`, opens it with `ServerStore::open` (upgrading it to v23),
 /// and runs `data_retention`, `record_alert`/`clear_alerts` dedupe, `save_earning`, and
 /// `record_node_figures` on it.
+///
+/// Ignored by default so the offline Rust tests need no Python; CI's Linux job runs it with
+/// `--ignored` after `setup-python` (`.github/workflows/rust.yml`).
 #[tokio::test]
+#[ignore = "needs python3 to build the 3.x v22 database; run with --ignored (CI does on Linux)"]
 async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("cashpilot.db");
@@ -1583,4 +1587,58 @@ async fn privacy_purge_honours_saved_stamp_at_startup() {
     stamps.save(Stamp::PrivacyPurge(now.wall)).await.unwrap();
     let restored = stamps.restore().await;
     assert_eq!(restored.last_privacy_purge_at, Some(now.wall));
+}
+
+/// Review #1467: like 3.x `_purge_once` (`asyncio.timeout(PURGE_BUDGET_S)`), data retention must
+/// stop its SQLite work when the budget expires, not only check the clock between steps. A slow
+/// delete (here a trigger that scans a large cross join) is interrupted and rolled back.
+#[tokio::test]
+async fn data_retention_interrupts_a_slow_statement_when_its_budget_expires() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let srv = ServerJobs::new(
+        store.clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    store.with_connection(|conn| {
+        conn.execute_batch(
+            "CREATE TABLE pad (n INTEGER);
+             WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 4000)
+             INSERT INTO pad SELECT x FROM c;
+             INSERT INTO health_events (slug, event, created_at)
+             VALUES ('a', 'x', '2000-01-01 00:00:00'), ('b', 'x', '2000-01-01 00:00:00'),
+                    ('c', 'x', '2000-01-01 00:00:00'), ('d', 'x', '2000-01-01 00:00:00');
+             CREATE TRIGGER slow_purge BEFORE DELETE ON health_events
+             BEGIN
+                 SELECT count(*) FROM pad a, pad b WHERE a.n + b.n < 0;
+             END;",
+        )
+        .unwrap();
+    });
+
+    let started = std::time::Instant::now();
+    let out = jobs::maintenance::run_data_retention_with_cutoff_and_budget(
+        &srv,
+        0,
+        Duration::from_millis(200),
+    )
+    .await;
+    let elapsed = started.elapsed();
+    assert_eq!(out, Outcome::Failed);
+    assert!(
+        elapsed < Duration::from_millis(1_500),
+        "retention ran {elapsed:?} past its 200 ms budget instead of being interrupted"
+    );
+    let kept: i64 = store.with_connection(|conn| {
+        conn.query_row("SELECT COUNT(*) FROM health_events", [], |r| r.get(0))
+            .unwrap()
+    });
+    assert_eq!(
+        kept, 4,
+        "an interrupted purge must roll back and delete nothing"
+    );
 }

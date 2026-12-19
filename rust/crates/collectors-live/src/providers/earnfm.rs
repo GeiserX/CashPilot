@@ -9,7 +9,7 @@ use crate::transport::{EndpointOverrides, HttpClient};
 
 pub const DEFAULT_SUPABASE_BASE: &str = "https://sb.earn.fm";
 pub const DEFAULT_API_BASE: &str = "https://api.earn.fm";
-pub const SUPABASE_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVhcm5mbSIsInJvbGUiOiJhbm9uIn0.earnfm";
+pub const SUPABASE_ANON_KEY: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogImFub24iLAogICJpc3MiOiAic3VwYWJhc2UiLAogICJpYXQiOiAxNjkyNjU1MjAwLAogICJleHAiOiAxODUwNTA4MDAwCn0.jp-Uj5ro0jj7MHnlE8HHZRsZAFOI1d_T9n_9tnE09vM";
 
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
@@ -42,7 +42,7 @@ pub async fn collect(
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("Earn.fm login failed: {e}")),
+        Err(e) => return e.into_output("Earn.fm login failed"),
     };
     if matches!(auth_resp.status, 400 | 401 | 403) {
         return Output::error(ErrorKind::Auth);
@@ -63,11 +63,11 @@ pub async fn collect(
     let api_base = overrides.resolve("earnfm", DEFAULT_API_BASE);
     let url = format!("{api_base}/v2/harvester/view_balance");
     let resp = match client
-        .get(&url, &[("X-API-Key", &token)], None, false)
+        .get_with_retry(&url, &[("X-API-Key", &token)], None, false)
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("Earn.fm balance request failed: {e}")),
+        Err(e) => return e.into_output("Earn.fm balance request failed"),
     };
     let input = Input::new(
         json!({}),

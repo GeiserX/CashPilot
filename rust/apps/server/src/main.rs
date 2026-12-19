@@ -226,9 +226,10 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
     };
 
     let opts = OpenOptions {
+        key_file_env: env.raw("CASHPILOT_ENCRYPTION_KEY_FILE"),
+        key_env: env.raw("CASHPILOT_ENCRYPTION_KEY"),
         allow_ephemeral_key: settings.allow_ephemeral_key,
         accept_unreadable_credentials: settings.accept_unreadable_credentials,
-        ..OpenOptions::default()
     };
     #[cfg(debug_assertions)]
     if let Some(delay_ms) = std::env::var("_TEST_STORE_OPEN_DELAY_MS")
@@ -259,7 +260,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         collection_timeout: settings
             .collect_timeout_seconds
             .filter(|s| s.is_finite() && *s > 0.0)
-            .map(Duration::from_secs_f64),
+            .and_then(|s| Duration::try_from_secs_f64(s).ok()),
         updates_enabled: settings.update_check,
         enabled_jobs: Some(IMPLEMENTED_JOBS),
     };

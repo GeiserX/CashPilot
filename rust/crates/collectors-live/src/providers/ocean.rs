@@ -9,6 +9,18 @@ use crate::transport::{EndpointOverrides, HttpClient};
 
 pub const DEFAULT_BASE: &str = "https://api.ocean.xyz";
 
+fn normalize_address(address: &str) -> String {
+    let address = address.trim();
+    if address
+        .get(..3)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("bc1"))
+    {
+        address.to_ascii_lowercase()
+    } else {
+        address.to_owned()
+    }
+}
+
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
     context: Context,
@@ -16,15 +28,20 @@ pub async fn collect(
     client: &HttpClient,
     overrides: &EndpointOverrides,
 ) -> Output {
-    let address = kwargs.get("address").map(|s| s.trim()).unwrap_or_default();
+    let address = normalize_address(
+        kwargs
+            .get("address")
+            .map(String::as_str)
+            .unwrap_or_default(),
+    );
     if address.is_empty() {
         return Output::error(ErrorKind::Auth);
     }
     let base = overrides.resolve("ocean", DEFAULT_BASE);
     let url = format!("{base}/v1/statsnap/{address}");
-    let resp = match client.get(&url, &[], None, false).await {
+    let resp = match client.get_with_retry(&url, &[], None, false).await {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("OCEAN request failed: {e}")),
+        Err(e) => return e.into_output("OCEAN request failed"),
     };
     let input = Input::new(
         json!({"address": address}),

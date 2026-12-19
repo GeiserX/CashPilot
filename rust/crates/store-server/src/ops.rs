@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
+use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use subtle::ConstantTimeEq;
 
@@ -16,6 +17,7 @@ use crate::fernet::is_secret_config_key;
 use crate::keys::{
     KEY_DRIFT_IGNORED, KEY_SETUP_TOKEN, PREFIX_REMOVED_DEPLOYMENT, drift_ignore_key,
 };
+use crate::store::{try_value_ref_to_owned, value_ref_to_string};
 use crate::{ServerStore, StoreError};
 
 /// Config key prefix for imported logins waiting for a deploy or Settings save
@@ -185,24 +187,13 @@ pub enum RegisterOwnerOutcome {
 impl ServerStore {
     // ── Config & Five-Key Runtime Wiring ──────────────────────────────────
 
-    /// Read all config key/value pairs, decrypting Fernet-encrypted values transparently.
+    /// Port of `app/database.py:get_config()` (no key): read all config key/value pairs.
+    /// Only secret keys are decrypted; a secret that fails to decrypt reads as `""` with an
+    /// error log, so one unreadable credential never fails the other settings (3.x
+    /// `_decrypt_checked`). Non-text cells are stringified like [`Self::get_config`] (N7).
     pub fn get_all_config(&self) -> Result<BTreeMap<String, String>, StoreError> {
-        let rows: Vec<(String, String)> = {
-            let db = self.connection_lock();
-            let mut stmt = db.prepare("SELECT key, value FROM config ORDER BY key")?;
-            let iter = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            let mut out = Vec::new();
-            for row in iter {
-                out.push(row?);
-            }
-            out
-        };
-        let mut map = BTreeMap::new();
-        for (k, v) in rows {
-            let decoded = self.fernet().decrypt_value(&v)?;
-            map.insert(k, decoded);
-        }
-        Ok(map)
+        let rows = self.list_config_prefix("")?;
+        Ok(rows.into_iter().collect())
     }
 
     /// Write a service config key, passing `scoped_email = true` whenever `key` matches
@@ -452,12 +443,14 @@ impl ServerStore {
             if removed.contains(slug) || existing.contains(slug) {
                 continue;
             }
-            tx.execute(
+            let inserted = tx.execute(
                 "INSERT OR IGNORE INTO deployments (slug, container_id, status, deployed_at)
                  VALUES (?1, '', 'external', datetime('now'))",
                 [slug],
             )?;
-            added.push(slug.to_owned());
+            if inserted > 0 {
+                added.push(slug.to_owned());
+            }
         }
         tx.commit()?;
         Ok(added)
@@ -512,18 +505,26 @@ impl ServerStore {
     ) -> Result<Option<String>, StoreError> {
         let mut db = self.connection_lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let stored: String = tx
+        // Keep the stored SQLite value (BLOB stays BLOB) for the SQL guard below, and compare
+        // a separate string form, as 3.x binds the raw `row["value"]` back unchanged.
+        let (stored, stored_text): (SqlValue, String) = tx
             .query_row(
                 "SELECT value FROM config WHERE key = ?1",
                 [setting],
-                |row| row.get(0),
+                |row| {
+                    let val = row.get_ref(0)?;
+                    Ok((
+                        try_value_ref_to_owned(val).unwrap_or(SqlValue::Null),
+                        value_ref_to_string(val),
+                    ))
+                },
             )
             .optional()?
-            .unwrap_or_default();
+            .unwrap_or_else(|| (SqlValue::Text(String::new()), String::new()));
         let plain = if is_secret_config_key(setting) {
-            self.fernet().decrypt_value(&stored)?
+            self.decrypt_lossy(&stored_text)
         } else {
-            stored.clone()
+            stored_text
         };
         if plain != expected {
             return Ok(None);
@@ -985,7 +986,7 @@ impl ServerStore {
         let mut stmt = db.prepare(
             "SELECT id, platform, balance, currency, date, fx_rate_usd, source, account_id, earned, payout_address, daily_low
              FROM earnings
-             WHERE fx_rate_usd IS NULL
+             WHERE fx_rate_usd IS NULL AND UPPER(currency) != 'USD'
              ORDER BY date DESC, id DESC
              LIMIT ?1",
         )?;

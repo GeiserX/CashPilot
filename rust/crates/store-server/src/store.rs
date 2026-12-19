@@ -664,14 +664,28 @@ impl ServerStore {
     }
 
     /// Decrypt an `enc:` value, returning `""` and logging an error if encrypted under another key
-    /// (M6, matching Python `app/database.py:518-536`). Never prints the value or key.
-    fn decrypt_lossy(&self, raw: &str, context_key: &str) -> String {
+    /// (M6, matching Python `app/database.py:_decrypt_checked`). Never prints the value or key.
+    pub(crate) fn decrypt_lossy(&self, raw: &str) -> String {
         match self.fernet.decrypt_value(raw) {
             Ok(plain) => plain,
             Err(_) => {
+                // 3.x logs at ERROR on purpose: this is unattended software, and the downstream
+                // symptom is a provider auth failure that points nowhere near the real cause.
+                // `%s` there is `_FERNET_KEY_FILE`, the data folder's `.fernet_key`.
+                let key_file = self
+                    .db_path
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .map(|dir| dir.join(crate::FERNET_KEY_FILENAME))
+                    .unwrap_or_else(|| PathBuf::from(crate::FERNET_KEY_FILENAME));
                 let _ = writeln!(
                     std::io::stderr(),
-                    "error: failed to decrypt stored value for '{context_key}': encryption key mismatch"
+                    "[ERROR] cashpilot_store_server: Failed to decrypt a stored credential: the \
+                     credential-encryption key (CASHPILOT_ENCRYPTION_KEY / {}) does not match the \
+                     key this value was encrypted with. This is NOT a bad credential and NOT \
+                     CASHPILOT_SECRET_KEY, which only signs sessions. Restore the original \
+                     encryption key to recover, or re-enter the affected credentials.",
+                    key_file.display()
                 );
                 String::new()
             }
@@ -690,7 +704,7 @@ impl ServerStore {
         })?;
         match raw {
             None => Ok(None),
-            Some(val) if is_secret_config_key(key) => Ok(Some(self.decrypt_lossy(&val, key))),
+            Some(val) if is_secret_config_key(key) => Ok(Some(self.decrypt_lossy(&val))),
             Some(val) => Ok(Some(val)),
         }
     }
@@ -813,7 +827,7 @@ impl ServerStore {
         for (key, val) in rows {
             if key.starts_with(prefix) {
                 let decoded = if is_secret_config_key(&key) {
-                    self.decrypt_lossy(&val, &key)
+                    self.decrypt_lossy(&val)
                 } else {
                     val
                 };
@@ -930,7 +944,7 @@ impl ServerStore {
         })?;
         let mut out = Vec::with_capacity(rows.len());
         for (slug, enc) in rows {
-            let plain = self.decrypt_lossy(&enc, &slug);
+            let plain = self.decrypt_lossy(&enc);
             out.push((slug, plain));
         }
         Ok(out)
@@ -1244,7 +1258,7 @@ fn try_value_ref_to_utf8_owned(val: ValueRef<'_>) -> Option<(String, SqlValue)> 
 /// non-UTF-8 `TEXT` cells (`rusqlite::types::ValueRef::to_owned` unwraps `from_utf8`).
 /// Returns `None` for malformed `TEXT` so callers never panic or overwrite original bytes with
 /// replacement characters.
-fn try_value_ref_to_owned(val: ValueRef<'_>) -> Option<SqlValue> {
+pub(crate) fn try_value_ref_to_owned(val: ValueRef<'_>) -> Option<SqlValue> {
     match val {
         ValueRef::Null => Some(SqlValue::Null),
         ValueRef::Integer(i) => Some(SqlValue::Integer(i)),
@@ -1258,7 +1272,7 @@ fn try_value_ref_to_owned(val: ValueRef<'_>) -> Option<SqlValue> {
 
 /// Stringify any SQLite column value so unexpected BLOB/INTEGER/REAL/NULL cells never abort
 /// startup or config reads (deliberately safer than Python, which passes raw values through).
-fn value_ref_to_string(val: ValueRef<'_>) -> String {
+pub(crate) fn value_ref_to_string(val: ValueRef<'_>) -> String {
     match val {
         ValueRef::Null => String::new(),
         ValueRef::Integer(i) => i.to_string(),

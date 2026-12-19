@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use cashpilot_collectors::{Context, ErrorKind, Input, Output, parse};
+use cashpilot_collectors::{Context, ErrorKind, Input, Output, grass_settled_points, parse};
 use serde_json::json;
 use tokio::time::sleep;
 
@@ -92,13 +92,20 @@ pub async fn collect(
         responses.push(resp.into_collector_response());
     }
 
+    // Match GrassCollector._get_settled_points: classify HTTP status before
+    // touching the response body, since denials may be plain text or empty.
+    if let Some(error) = cashpilot_collectors::status_error(user_status) {
+        return error;
+    }
+
     // Missing totalPoints is treated as 0 (matching `float(user.get("totalPoints", 0))`),
     // so /activeDevices is still queried when totalPoints is absent or <= 0.
-    let settled_points = user_json
-        .pointer("/result/data/totalPoints")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(0.0);
-    if (200..=299).contains(&user_status) && settled_points <= 0.0 {
+    let needs_devices = match grass_settled_points(&user_json) {
+        Ok(Some(_)) => false,
+        Ok(None) => true,
+        Err(message) => return Output::unclassified(message),
+    };
+    if (200..=299).contains(&user_status) && needs_devices {
         let dev_url = format!("{base}/activeDevices");
         match get_with_429_retry(client, &dev_url, &headers).await {
             Ok(dev_attempts) => {

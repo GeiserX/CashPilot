@@ -11,7 +11,7 @@ use cashpilot_account_history::{RetainError, retain_in_tx};
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_scheduler::Outcome;
 use chrono::{DateTime, Utc};
-use rusqlite::{Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{Value, json};
 
 use crate::ServerJobs;
@@ -157,6 +157,50 @@ pub async fn run_data_retention_with_cutoff(jobs: &ServerJobs, cutoff_day: i64) 
     .await
 }
 
+/// Run `pass` on `conn` under the retention budget: `busy_timeout` set to the budget and a
+/// progress handler that interrupts any statement once the deadline passes.
+///
+/// 3.x `app/database.py:_purge_once` cancels the purge when `asyncio.timeout` expires, not only
+/// between steps. SQLite's progress handler interrupts a running statement with
+/// SQLITE_INTERRUPT once the deadline passes, so a slow scan cannot hold the write lock past
+/// the budget. The commit stays outside the budget, as in 3.x.
+fn with_retention_budget<R>(
+    conn: &mut Connection,
+    budget: Duration,
+    pass: impl FnOnce(&mut Connection, Instant) -> R,
+) -> R {
+    let prev_busy_ms: i64 = conn
+        .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+        .unwrap_or(0);
+    let _ = conn.busy_timeout(budget);
+    let deadline = Instant::now() + budget;
+    conn.progress_handler(1_000, Some(move || Instant::now() >= deadline));
+    // Cleanup lives in `Drop`, so it runs on every path out of `pass`: success, error, early
+    // return and panic, like the `finally` in 3.x `_purge_once`.
+    let guard = RetentionBudgetGuard {
+        conn,
+        prev_busy: Duration::from_millis(prev_busy_ms.max(0) as u64),
+    };
+    pass(&mut *guard.conn, deadline)
+}
+
+/// Restores the shared store connection after a budgeted retention pass.
+struct RetentionBudgetGuard<'a> {
+    conn: &'a mut Connection,
+    prev_busy: Duration,
+}
+
+impl Drop for RetentionBudgetGuard<'_> {
+    fn drop(&mut self) {
+        // Clear the handler first, so the rollback below cannot be interrupted.
+        self.conn.progress_handler(0, None::<fn() -> bool>);
+        if !self.conn.is_autocommit() {
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+        let _ = self.conn.busy_timeout(self.prev_busy);
+    }
+}
+
 pub async fn run_data_retention_with_cutoff_and_budget(
     jobs: &ServerJobs,
     cutoff_day: i64,
@@ -164,13 +208,7 @@ pub async fn run_data_retention_with_cutoff_and_budget(
 ) -> Outcome {
     let now = Utc::now();
     let result = jobs.store.with_connection_mut(|conn| {
-        let prev_busy_ms: i64 = conn
-            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
-            .unwrap_or(0);
-        let _ = conn.busy_timeout(budget);
-        let deadline = Instant::now() + budget;
-
-        let pass = (|| -> Result<usize, RetainError> {
+        with_retention_budget(conn, budget, |conn, deadline| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let report = retain_in_tx(&tx, cutoff_day)?;
             if Instant::now() >= deadline {
@@ -191,12 +229,10 @@ pub async fn run_data_retention_with_cutoff_and_budget(
                     Some("data retention exceeded its 60 s budget".to_owned()),
                 )));
             }
+            tx.progress_handler(0, None::<fn() -> bool>);
             tx.commit()?;
             Ok(total)
-        })();
-
-        let _ = conn.busy_timeout(Duration::from_millis(prev_busy_ms.max(0) as u64));
-        pass
+        })
     });
 
     match result {
@@ -320,5 +356,57 @@ pub async fn run_db_vacuum(jobs: &ServerJobs) -> Outcome {
     match jobs.store.vacuum() {
         Ok(()) => Outcome::Success,
         Err(_) => Outcome::Failed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    /// A panic inside the budgeted pass must not leave the progress handler installed, the
+    /// budget's busy_timeout in place, or a transaction open on the shared store connection
+    /// (3.x `_purge_once` rolls back and cleans up in a `finally`).
+    #[test]
+    fn retention_budget_is_cleared_when_the_pass_panics() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.busy_timeout(Duration::from_millis(1_234)).unwrap();
+        conn.execute_batch("CREATE TABLE t(x INTEGER)").unwrap();
+
+        let panicked = catch_unwind(AssertUnwindSafe(|| {
+            with_retention_budget(&mut conn, Duration::ZERO, |conn, _deadline| {
+                conn.execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES (1);")
+                    .unwrap();
+                panic!("forced panic inside the retention pass");
+            })
+        }));
+        assert!(panicked.is_err(), "the pass must have panicked");
+
+        // A statement that needs far more than 1 000 VM steps: it fails with SQLITE_INTERRUPT
+        // if the expired-deadline progress handler is still installed.
+        let n: i64 = conn
+            .query_row(
+                "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c WHERE i < 100000) \
+                 SELECT count(*) FROM c",
+                [],
+                |row| row.get(0),
+            )
+            .expect("later statements on the same connection must run normally");
+        assert_eq!(n, 100_000);
+        assert!(
+            conn.is_autocommit(),
+            "the open transaction must be rolled back"
+        );
+        let rows: i64 = conn
+            .query_row("SELECT count(*) FROM t", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            rows, 0,
+            "the panicked pass must not leave its writes behind"
+        );
+        let busy: i64 = conn
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(busy, 1_234, "busy_timeout must be restored");
     }
 }

@@ -147,6 +147,70 @@ fn serve_exits_non_zero_when_startup_step_fails() {
     );
 }
 
+/// Review #1467: `serve` must open the store with the configured encryption key. A key kept in
+/// `CASHPILOT_ENCRYPTION_KEY_FILE` outside the data directory has to reach `ServerStore::open`,
+/// or existing ciphertexts fail startup with `MissingKeyForExistingCiphertexts`.
+#[test]
+fn serve_opens_store_with_the_external_encryption_key_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+    let key_file = dir.path().join("fernet.key");
+    std::fs::write(&key_file, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n").unwrap();
+    let key_file_str = key_file.to_str().unwrap();
+    {
+        let opts = OpenOptions {
+            key_file_env: Some(key_file_str),
+            ..OpenOptions::default()
+        };
+        let (store, _) = ServerStore::open(&data_dir, opts).unwrap();
+        store.set_config("honeygain_password", "hunter2").unwrap();
+    }
+    assert!(
+        !data_dir.join(".fernet_key").exists(),
+        "the key must stay outside the data directory for this test"
+    );
+
+    let mut child = Command::new(BIN)
+        .args(["serve", "--host", "127.0.0.1", "--port", "0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+        .env("CASHPILOT_FLEET_PORT", "off")
+        .env("CASHPILOT_ENCRYPTION_KEY_FILE", &key_file)
+        .env("CASHPILOT_UPDATE_CHECK", "false")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut reader = BufReader::new(child.stderr.take().expect("stderr piped"));
+    let mut seen = String::new();
+    let mut saw_marker = false;
+    let mut line = String::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        line.clear();
+        if reader.read_line(&mut line).unwrap_or(0) > 0 {
+            seen.push_str(&line);
+            if line.contains(SETUP_TOKEN_LOG_MARKER) {
+                saw_marker = true;
+                break;
+            }
+        } else if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        saw_marker,
+        "serve did not start with the external key file; stderr:\n{seen}"
+    );
+}
+
 /// Finding 2: SIGTERM arriving during `ServerStore::open` must be caught and exit 0 with lock released.
 #[cfg(unix)]
 #[test]
