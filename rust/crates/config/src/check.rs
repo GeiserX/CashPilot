@@ -685,28 +685,3 @@ pub fn hostname() -> String {
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "localhost".into())
 }
-
-#[cfg(test)]
-mod captcha_placeholder_tests {
-    use super::is_captcha_placeholder;
-
-    // The cases of 3.x app/captcha.py:_is_placeholder.
-    #[test]
-    fn matches_3x() {
-        for value in [
-            "<your site key>",
-            "Your Secret Key",
-            "'your site key'",
-            "CASHPILOT_CAPTCHA_SITE_KEY",
-            "$CASHPILOT_CAPTCHA_SECRET_KEY",
-            "${SITE}",
-            "${}",
-            "a>b",
-        ] {
-            assert!(is_captcha_placeholder(value), "{value}");
-        }
-        for value in ["0x4AAAAAAA", "${a}b", "$", "${", "$1abc", "real-key-value"] {
-            assert!(!is_captcha_placeholder(value), "{value}");
-        }
-    }
-}

@@ -340,6 +340,9 @@ mod tests {
     }
 
     #[test]
+    // Pins the provider constants to the 3.x values; the lint objects to
+    // comparing constants, which is the point of this test.
+    #[allow(clippy::assertions_on_constants)]
     fn providers_match_3x() {
         assert_eq!(TURNSTILE.response_field, "cf-turnstile-response");
         assert_eq!(
