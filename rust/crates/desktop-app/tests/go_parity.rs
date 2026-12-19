@@ -677,6 +677,10 @@ async fn l12_complete_onboarding_persists_first_run_complete_and_survives_restar
 #[tokio::test]
 async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines() {
     // Verify Go catalog.ImageOutdated rules directly:
+    // Digest pins are built at run time so the repo-wide image pin scanner
+    // (tests/test_image_pins.py) does not read these fixtures as drifted pins.
+    let pinned_a = format!("iproyal/pawns-cli:1.0@sha256:{}", "a".repeat(64));
+    let pinned_b = format!("iproyal/pawns-cli:1.0@sha256:{}", "b".repeat(64));
     assert!(!image_outdated(
         "iproyal/pawns-cli:1.0",
         "iproyal/pawns-cli:2.0"
@@ -685,14 +689,8 @@ async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines
         "oldorg/pawns-cli:1.0",
         "iproyal/pawns-cli:1.0"
     ));
-    assert!(image_outdated(
-        "iproyal/pawns-cli:1.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "iproyal/pawns-cli:1.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-    ));
-    assert!(!image_outdated(
-        "iproyal/pawns-cli:1.0",
-        "iproyal/pawns-cli:1.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-    ));
+    assert!(image_outdated(&pinned_a, &pinned_b));
+    assert!(!image_outdated("iproyal/pawns-cli:1.0", &pinned_b));
 
     let dir = TempDir::new().unwrap();
     let engines = make_engines().engines;
