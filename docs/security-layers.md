@@ -67,9 +67,9 @@ gives you one command to run on the host.
    and recreate the worker with that file named:
    `docker compose -f docker-compose.worker.yml up -d`,
    `docker compose -f docker-compose.fleet.yml up -d` on an existing 3.x fleet
-   main server, or `docker compose up -d` on a 4.0 main server (uncomment the
-   `8443` fleet TLS port if needed). Compose reads non-default files only when
-   you name them. Then switch every
+   main server, or `docker compose up -d` on a 3.x Quick Start or 4.0 main
+   server (on 4.0, uncomment the `8443` fleet TLS port if needed). Compose reads
+   non-default files only when you name them. Then switch every
    earner back to Standard. If **Runtime for earners you deploy here from now
    on** says gVisor, set it to Standard too. Then run the remove command. It
    restores `daemon.json`, deletes gVisor and its backup, reloads Docker and

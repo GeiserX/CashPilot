@@ -30,7 +30,12 @@ verify_server_assets() {
             test -f /app/web/dist-csr/cashpilot_web_bg.wasm
             test -f /app/web/dist-hydrate/index.html
             test -f /app/web/dist-hydrate/cashpilot_web_bg.wasm
-            ! cmp -s /app/web/dist-csr/index.html /app/web/dist-hydrate/index.html
+            cmp_rc=0
+            cmp -s /app/web/dist-csr/index.html /app/web/dist-hydrate/index.html || cmp_rc=$?
+            if [ "$cmp_rc" -ne 1 ]; then
+                echo "dist-csr and dist-hydrate index.html must differ (cmp exit $cmp_rc)" >&2
+                exit 1
+            fi
             unset CARGO_MANIFEST_DIR
             /usr/local/bin/cashpilot check --json >/dev/null
             printf "ASSETS_OK services=%s locales=%s\n" "$svc_count" "$locale_count"

@@ -50,6 +50,99 @@ fn is_ident_continue(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || ch == '_'
 }
 
+fn decode_cooked_escape(chars: &[char], i: &mut usize, line: &mut usize, out: &mut String) {
+    // Caller guarantees chars[*i] == '\\'.
+    *i += 1;
+    if *i >= chars.len() {
+        return;
+    }
+    match chars[*i] {
+        'n' => {
+            out.push('\n');
+            *i += 1;
+        }
+        'r' => {
+            out.push('\r');
+            *i += 1;
+        }
+        't' => {
+            out.push('\t');
+            *i += 1;
+        }
+        '0' => {
+            out.push('\0');
+            *i += 1;
+        }
+        '\\' => {
+            out.push('\\');
+            *i += 1;
+        }
+        '"' => {
+            out.push('"');
+            *i += 1;
+        }
+        '\'' => {
+            out.push('\'');
+            *i += 1;
+        }
+        'x' if *i + 2 < chars.len() => {
+            let hex: String = chars[*i + 1..*i + 3].iter().collect();
+            if let Ok(val) = u8::from_str_radix(&hex, 16) {
+                out.push(char::from(val));
+                *i += 3;
+            } else {
+                out.push('\\');
+                out.push('x');
+                *i += 1;
+            }
+        }
+        'u' if *i + 1 < chars.len() && chars[*i + 1] == '{' => {
+            let mut j = *i + 2;
+            let mut hex = String::new();
+            while j < chars.len() && chars[j] != '}' {
+                if chars[j] != '_' {
+                    hex.push(chars[j]);
+                }
+                j += 1;
+            }
+            if j < chars.len()
+                && chars[j] == '}'
+                && let Ok(val) = u32::from_str_radix(&hex, 16)
+                && let Some(decoded) = char::from_u32(val)
+            {
+                out.push(decoded);
+                *i = j + 1;
+            } else {
+                out.push('\\');
+                out.push('u');
+                *i += 1;
+            }
+        }
+        '\n' | '\r' => {
+            if chars[*i] == '\r' && *i + 1 < chars.len() && chars[*i + 1] == '\n' {
+                *i += 2;
+                *line += 1;
+            } else {
+                if chars[*i] == '\n' {
+                    *line += 1;
+                }
+                *i += 1;
+            }
+            while *i < chars.len() && matches!(chars[*i], ' ' | '\t' | '\n' | '\r') {
+                if chars[*i] == '\n' {
+                    *line += 1;
+                }
+                *i += 1;
+            }
+        }
+        other => {
+            out.push('\\');
+            out.push(other);
+            *i += 1;
+        }
+    }
+}
+
 fn tokenize_rust(source: &str) -> Vec<Token> {
     let chars: Vec<char> = source.chars().collect();
     let len = chars.len();
@@ -153,12 +246,7 @@ fn tokenize_rust(source: &str) -> Vec<Token> {
             let mut content = String::new();
             while i < len {
                 if chars[i] == '\\' && i + 1 < len {
-                    content.push(chars[i]);
-                    content.push(chars[i + 1]);
-                    if chars[i + 1] == '\n' {
-                        line += 1;
-                    }
-                    i += 2;
+                    decode_cooked_escape(&chars, &mut i, &mut line, &mut content);
                     continue;
                 }
                 if chars[i] == '"' {
@@ -185,12 +273,7 @@ fn tokenize_rust(source: &str) -> Vec<Token> {
             let mut content = String::new();
             while i < len {
                 if chars[i] == '\\' && i + 1 < len {
-                    content.push(chars[i]);
-                    content.push(chars[i + 1]);
-                    if chars[i + 1] == '\n' {
-                        line += 1;
-                    }
-                    i += 2;
+                    decode_cooked_escape(&chars, &mut i, &mut line, &mut content);
                     continue;
                 }
                 if chars[i] == '"' {
@@ -240,6 +323,14 @@ fn tokenize_rust(source: &str) -> Vec<Token> {
             if i + 1 < len && chars[i + 1] == '\\' {
                 let start_line = line;
                 i += 2;
+                // Consume the escaped character (including '\'' or '\\') before
+                // scanning for the closing apostrophe.
+                if i < len {
+                    if chars[i] == '\n' {
+                        line += 1;
+                    }
+                    i += 1;
+                }
                 while i < len {
                     if chars[i] == '\'' {
                         i += 1;
@@ -321,8 +412,57 @@ fn find_matching_delim(tokens: &[Token], open_idx: usize, open: char, close: cha
     tokens.len().saturating_sub(1)
 }
 
+fn split_top_level_commas(tokens: &[Token]) -> Vec<&[Token]> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (idx, tok) in tokens.iter().enumerate() {
+        match tok.kind {
+            TokenKind::Punct('(' | '[' | '{') => depth += 1,
+            TokenKind::Punct(')' | ']' | '}') => depth = depth.saturating_sub(1),
+            TokenKind::Punct(',') if depth == 0 => {
+                if start < idx {
+                    parts.push(&tokens[start..idx]);
+                }
+                start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < tokens.len() {
+        parts.push(&tokens[start..]);
+    }
+    parts
+}
+
+fn cfg_expr_requires_test(tokens: &[Token]) -> bool {
+    let tokens = match tokens.last() {
+        Some(t) if t.kind == TokenKind::Punct(',') => &tokens[..tokens.len() - 1],
+        _ => tokens,
+    };
+    if tokens.len() == 1 && tokens[0].kind == TokenKind::Ident("test".to_owned()) {
+        return true;
+    }
+    if tokens.len() >= 3
+        && tokens[1].kind == TokenKind::Punct('(')
+        && find_matching_delim(tokens, 1, '(', ')') == tokens.len() - 1
+    {
+        let args = split_top_level_commas(&tokens[2..tokens.len() - 1]);
+        match &tokens[0].kind {
+            TokenKind::Ident(name) if name == "all" => {
+                return args.iter().any(|arg| cfg_expr_requires_test(arg));
+            }
+            TokenKind::Ident(name) if name == "any" => {
+                return !args.is_empty() && args.iter().all(|arg| cfg_expr_requires_test(arg));
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn is_cfg_test_attr(tokens: &[Token], idx: usize) -> Option<usize> {
-    // Match `#[cfg(test)]` or `#[cfg(all(test, ...))]`
+    // Match `#[cfg(test)]` or any test-only `#[cfg(all(..., test, ...))]`
     if idx + 4 >= tokens.len() {
         return None;
     }
@@ -338,23 +478,21 @@ fn is_cfg_test_attr(tokens: &[Token], idx: usize) -> Option<usize> {
     {
         return None;
     }
-    let cfg_body = &inner[2..inner.len().saturating_sub(1)];
-    let is_test = (cfg_body.len() == 1 && cfg_body[0].kind == TokenKind::Ident("test".to_owned()))
-        || (cfg_body.len() >= 4
-            && cfg_body[0].kind == TokenKind::Ident("all".to_owned())
-            && cfg_body[1].kind == TokenKind::Punct('(')
-            && cfg_body[2].kind == TokenKind::Ident("test".to_owned())
-            && cfg_body[3].kind == TokenKind::Punct(','));
-    if is_test {
+    if find_matching_delim(inner, 1, '(', ')') != inner.len() - 1 {
+        return None;
+    }
+    let cfg_body = &inner[2..inner.len() - 1];
+    if cfg_expr_requires_test(cfg_body) {
         Some(close_bracket + 1)
     } else {
         None
     }
 }
 
-/// Remove `#[cfg(test)]` and `#[cfg(all(test, ...))]` items using the tokenized
-/// stream so `{`/`}` inside strings, raw strings, char literals, or comments
-/// never corrupt brace depth.
+/// Remove `#[cfg(test)]` and test-only `#[cfg(all(..., test, ...))]` constructs
+/// using the tokenized stream so `{`/`}` inside strings, raw strings, char
+/// literals, or comments never corrupt brace depth, and match arms or fields
+/// stop at their comma boundary without consuming following production code.
 fn strip_cfg_test_tokens(tokens: &[Token]) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut i = 0usize;
@@ -368,15 +506,58 @@ fn strip_cfg_test_tokens(tokens: &[Token]) -> Vec<Token> {
             {
                 i = find_matching_delim(tokens, i + 1, '[', ']') + 1;
             }
-            // Skip the item body until `;` at brace depth 0 or matching `{ ... }`.
+            // Skip the attributed construct up to its Rust syntax boundary.
+            let mut is_item = false;
+            let mut angle_depth = 0usize;
             while i < tokens.len() {
-                match tokens[i].kind {
+                match &tokens[i].kind {
+                    TokenKind::Ident(ident)
+                        if angle_depth == 0
+                            && matches!(
+                                ident.as_str(),
+                                "fn" | "struct"
+                                    | "enum"
+                                    | "trait"
+                                    | "impl"
+                                    | "type"
+                                    | "mod"
+                                    | "const"
+                                    | "static"
+                                    | "use"
+                                    | "extern"
+                                    | "macro_rules"
+                            ) =>
+                    {
+                        is_item = true;
+                        i += 1;
+                    }
+                    TokenKind::Punct('<') if is_item => {
+                        angle_depth += 1;
+                        i += 1;
+                    }
+                    TokenKind::Punct('>') if angle_depth > 0 => {
+                        angle_depth -= 1;
+                        i += 1;
+                    }
+                    TokenKind::Punct('(') => {
+                        i = find_matching_delim(tokens, i, '(', ')') + 1;
+                    }
+                    TokenKind::Punct('[') => {
+                        i = find_matching_delim(tokens, i, '[', ']') + 1;
+                    }
                     TokenKind::Punct(';') => {
+                        i += 1;
+                        break;
+                    }
+                    TokenKind::Punct(',') if !is_item && angle_depth == 0 => {
                         i += 1;
                         break;
                     }
                     TokenKind::Punct('{') => {
                         i = find_matching_delim(tokens, i, '{', '}') + 1;
+                        break;
+                    }
+                    TokenKind::Punct('}') => {
                         break;
                     }
                     _ => i += 1,
@@ -402,11 +583,35 @@ fn scan_runtime_source(source: &str) -> Vec<String> {
     let tokens = strip_cfg_test_tokens(&tokenize_rust(source));
     let mut violations = Vec::new();
 
+    // Track compile-time `include!` / `include_bytes!` / `include_str!` spans
+    // so `env!("OUT_DIR")` is only permitted for compile-time embedding, never
+    // for runtime filesystem reads.
+    let mut include_spans = Vec::new();
+    for (idx, tok) in tokens.iter().enumerate() {
+        if let TokenKind::Ident(ident) = &tok.kind
+            && matches!(ident.as_str(), "include" | "include_bytes" | "include_str")
+            && idx + 2 < tokens.len()
+            && tokens[idx + 1].kind == TokenKind::Punct('!')
+        {
+            let delim = match tokens[idx + 2].kind {
+                TokenKind::Punct('(') => Some(('(', ')')),
+                TokenKind::Punct('[') => Some(('[', ']')),
+                TokenKind::Punct('{') => Some(('{', '}')),
+                _ => None,
+            };
+            if let Some((open, close)) = delim {
+                let end = find_matching_delim(&tokens, idx + 2, open, close);
+                include_spans.push(idx + 2..=end);
+            }
+        }
+    }
+
     for (idx, tok) in tokens.iter().enumerate() {
         match &tok.kind {
             TokenKind::StringLit(content) => {
+                let normalized = content.replace('\\', "/");
                 for &needle in FORBIDDEN {
-                    if content.contains(needle) {
+                    if normalized.contains(needle) {
                         violations.push(format!("line {} contains {:?}", tok.line, needle));
                     }
                 }
@@ -441,6 +646,15 @@ fn scan_runtime_source(source: &str) -> Vec<String> {
                         if !valid_single_lit {
                             violations.push(format!(
                                 "line {} invokes {ident}! without a plain string literal argument",
+                                tok.line
+                            ));
+                        } else if let Some(TokenKind::StringLit(var_name)) =
+                            args.first().map(|t| &t.kind)
+                            && var_name == "OUT_DIR"
+                            && !include_spans.iter().any(|span| span.contains(&idx))
+                        {
+                            violations.push(format!(
+                                "line {} invokes {ident}!(\"OUT_DIR\") outside include!/include_bytes!/include_str!",
                                 tok.line
                             ));
                         }
@@ -501,9 +715,10 @@ fn static_scan_catches_env_concat_and_brace_string_in_cfg_test_dodges() {
         "expected runtime read after #[cfg(test)] containing \"{{\" / '{{' to be flagged"
     );
 
-    // Control: legitimate runtime env!("OUT_DIR") + #[cfg(test)] with CARGO_MANIFEST_DIR passes.
+    // Control: legitimate compile-time include_bytes!(concat!(env!("OUT_DIR"), ...))
+    // + #[cfg(test)] with CARGO_MANIFEST_DIR passes.
     let clean = r##"
-        pub const OUT: &str = env!("OUT_DIR");
+        const EMBEDDED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/themes.json"));
         pub const TAG: Option<&str> = option_env!("CASHPILOT_BUILD_TAG");
         #[cfg(test)]
         mod tests {
@@ -518,6 +733,102 @@ fn static_scan_catches_env_concat_and_brace_string_in_cfg_test_dodges() {
     assert!(
         v_clean.is_empty(),
         "expected clean source to pass, got: {v_clean:?}"
+    );
+
+    // Dodge 3: Windows backslash spellings of forbidden source-tree paths.
+    for win_src in [
+        r#"fn a() { let _ = std::fs::read_dir(r"..\..\..\services"); }"#,
+        r#"fn b() { let _ = std::fs::read_dir(r"..\..\..\app\i18n"); }"#,
+        r#"fn c() { let _ = std::fs::read_dir(r"..\..\..\..\server\"); }"#,
+        r#"fn d() { let _ = std::fs::read_dir("..\\..\\..\\services"); }"#,
+    ] {
+        assert!(
+            !scan_runtime_source(win_src).is_empty(),
+            "expected Windows source-tree path to be flagged: {win_src}"
+        );
+    }
+
+    // Dodge 4: cooked string escapes in env! / option_env! (while raw strings stay undecoded).
+    for esc_src in [
+        r#"fn a() -> &'static str { env!("\x43ARGO_MANIFEST_DIR") }"#,
+        r#"fn b() -> Option<&'static str> { option_env!("\u{43}ARGO_MANIFEST_DIR") }"#,
+    ] {
+        assert!(
+            !scan_runtime_source(esc_src).is_empty(),
+            "expected escaped env! lookup to be flagged: {esc_src}"
+        );
+    }
+    let raw_not_decoded = r#"fn ok() -> &'static str { r"\x43ARGO_MANIFEST_DIR" }"#;
+    assert!(
+        scan_runtime_source(raw_not_decoded).is_empty(),
+        "raw string literal must not be escape-decoded"
+    );
+
+    // Dodge 5: runtime read of OUT_DIR outside include!/include_bytes!/include_str!.
+    let runtime_out_dir = r#"fn leak() -> Vec<u8> { std::fs::read(concat!(env!("OUT_DIR"), "/themes.json")).unwrap() }"#;
+    assert!(
+        !scan_runtime_source(runtime_out_dir).is_empty(),
+        "expected runtime OUT_DIR read to be flagged"
+    );
+
+    // Dodge 6: #[cfg(test)] match arm must not swallow the following production arm.
+    let match_arm_dodge = r#"
+        fn pick(flag: bool) -> &'static str {
+            match flag {
+                #[cfg(test)]
+                true => "fixture",
+                _ => env!("CARGO_MANIFEST_DIR"),
+            }
+        }
+    "#;
+    assert!(
+        !scan_runtime_source(match_arm_dodge).is_empty(),
+        "expected production match arm after #[cfg(test)] arm to be flagged"
+    );
+
+    // Dodge 7: escaped apostrophe followed by double-quote char literal must not hide env!.
+    let escaped_apostrophe = r#"
+        fn chars() {
+            let _ = ['\'', '"'];
+            let _ = env!("CARGO_MANIFEST_DIR");
+        }
+    "#;
+    assert!(
+        !scan_runtime_source(escaped_apostrophe).is_empty(),
+        "expected env! after ['\\'', '\"'] to be flagged"
+    );
+    let regular_char = r#"
+        fn chars() {
+            let _ = ['x', '"'];
+            let _ = env!("CARGO_MANIFEST_DIR");
+        }
+    "#;
+    assert!(
+        !scan_runtime_source(regular_char).is_empty(),
+        "expected env! after ['x', '\"'] to be flagged"
+    );
+
+    // Dodge 8: #[cfg(all(unix, test))] is test-only regardless of predicate order,
+    // while #[cfg(any(unix, test))] can compile in production and stays visible.
+    let all_unix_test = r#"
+        #[cfg(all(unix, test))]
+        fn unix_fixture() -> &'static str {
+            env!("CARGO_MANIFEST_DIR")
+        }
+    "#;
+    assert!(
+        scan_runtime_source(all_unix_test).is_empty(),
+        "expected #[cfg(all(unix, test))] to be stripped"
+    );
+    let any_unix_test = r#"
+        #[cfg(any(unix, test))]
+        fn prod_or_test() -> &'static str {
+            env!("CARGO_MANIFEST_DIR")
+        }
+    "#;
+    assert!(
+        !scan_runtime_source(any_unix_test).is_empty(),
+        "expected #[cfg(any(unix, test))] to remain visible and be flagged"
     );
 }
 

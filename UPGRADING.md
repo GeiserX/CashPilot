@@ -64,7 +64,7 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 **What changes.** The 4.0 CasaOS compose file drops the one-time `cashpilot-migrate` service.
 
-**What to do.** Upgrade through a 3.x release first so `cashpilot-migrate` labels existing volumes, then re-import the 4.0 CasaOS compose file.
+**What to do.** Upgrade to the latest 3.x first. Wait until `docker logs cashpilot-migrate` shows `Migration complete` (existing volumes are now labeled), then re-import the 4.0 CasaOS compose file.
 
 ### Optional: switch existing installs to file-backed earner secrets
 

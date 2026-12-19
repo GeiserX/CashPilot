@@ -35,12 +35,43 @@ fn content(value: &Value) -> Option<Vec<u8>> {
     }
 }
 
+fn if_match_satisfied(headers: &HeaderMap, etag: &str) -> bool {
+    let mut saw_header = false;
+    for value in headers.get_all(header::IF_MATCH) {
+        saw_header = true;
+        let Ok(list) = value.to_str() else {
+            continue;
+        };
+        if list.trim() == "*" {
+            return true;
+        }
+        if !etag.starts_with("W/")
+            && list
+                .split(',')
+                .map(str::trim)
+                .any(|t| !t.starts_with("W/") && t == etag)
+        {
+            return true;
+        }
+    }
+    !saw_header
+}
+
 fn unchanged(headers: &HeaderMap, etag: &str, modified: Option<&str>) -> bool {
-    if let Some(tags) = headers.get(header::IF_NONE_MATCH) {
-        return tags.to_str().is_ok_and(|list| {
-            list.split(',')
-                .any(|t| t.trim().trim_start_matches("W/") == etag)
-        });
+    let mut saw_inm = false;
+    for tags in headers.get_all(header::IF_NONE_MATCH) {
+        saw_inm = true;
+        if tags.to_str().is_ok_and(|list| {
+            list.trim() == "*"
+                || list
+                    .split(',')
+                    .any(|t| t.trim().trim_start_matches("W/") == etag)
+        }) {
+            return true;
+        }
+    }
+    if saw_inm {
+        return false;
     }
     let Some(modified) = modified else {
         return false;
@@ -143,6 +174,9 @@ fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> 
     };
     let etag_value = HeaderValue::from_str(&etag).ok()?;
     let headers = request.headers();
+    if !if_match_satisfied(headers, &etag) {
+        return Some(StatusCode::PRECONDITION_FAILED.into_response());
+    }
     if unchanged(headers, &etag, modified.as_deref()) {
         // StaticFiles filters entity headers on 304. The version wrapper
         // only applies Cache-Control to an actual 200 FileResponse.

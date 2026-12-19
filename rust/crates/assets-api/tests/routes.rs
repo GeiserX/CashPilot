@@ -421,6 +421,7 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
 
     // ETag revalidation via If-None-Match still returns 304.
     let inm = app
+        .clone()
         .oneshot(
             Request::get("/static/favicon.svg")
                 .header("if-none-match", &etag)
@@ -431,4 +432,64 @@ async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() 
         .unwrap();
     assert_eq!(inm.status(), 304);
     assert_eq!(inm.headers()["etag"], etag.as_str());
+
+    // Wildcard If-None-Match: * matches any existing bundled asset.
+    let wildcard = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-none-match", "*")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wildcard.status(), 304);
+    assert_eq!(wildcard.headers()["etag"], etag.as_str());
+
+    // If-Match is evaluated before revalidation and range processing.
+    let stale_if_match = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-match", "\"stale\"")
+                .header("range", "bytes=0-0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stale_if_match.status(), 412);
+
+    // Weak tags fail strong If-Match comparison (RFC 9110 §13.1.1).
+    let weak_if_match = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-match", format!("W/{etag}"))
+                .header("range", "bytes=0-0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(weak_if_match.status(), 412);
+
+    // Matching If-Match (exact or *) proceeds to range handling.
+    for cond in [etag.as_str(), "*"] {
+        let matched = app
+            .clone()
+            .oneshot(
+                Request::get("/static/favicon.svg")
+                    .header("if-match", cond)
+                    .header("range", "bytes=0-0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(matched.status(), 206, "if-match={cond}");
+        let slice = to_bytes(matched.into_body(), 100).await.unwrap();
+        assert_eq!(slice.len(), 1);
+    }
 }
