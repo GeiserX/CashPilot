@@ -252,6 +252,22 @@ fn f10_worker_enroll_token_suppresses_fleet_key_fallback() {
         "key_pending must not be loaded from .worker_key_pending file"
     );
 
+    // File-backed CASHPILOT_ENROLL_TOKEN_FILE also suppresses `.fleet_key` fallback.
+    let token_file = dir.path().join("enroll.tok");
+    let token_val = ["cpe", "file", "tok", "123"].join("_");
+    std::fs::write(&token_file, format!("{token_val}\n")).unwrap();
+    let token_file_str = token_file.to_str().unwrap().to_owned();
+    let env_file = cashpilot_config::Env::from_pairs([(
+        "CASHPILOT_ENROLL_TOKEN_FILE",
+        token_file_str.as_str(),
+    )]);
+    let cfg_file =
+        cashpilot_worker::resolve_worker_auth(&env_file, &settings, &data_dir, &fleet_dir);
+    assert!(
+        cfg_file.fleet_key.is_none(),
+        "CASHPILOT_ENROLL_TOKEN_FILE without env key must not fall back to .fleet_key"
+    );
+
     // Without CASHPILOT_ENROLL_TOKEN, `.fleet_key` fallback still works.
     let env_plain = cashpilot_config::Env::from_pairs([] as [(&str, &str); 0]);
     let cfg_plain =

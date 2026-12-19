@@ -49,6 +49,20 @@ fn check_with_an_argument_that_is_not_utf8_is_a_usage_error() {
     assert!(text.contains("usage: cashpilot-worker check"), "{text}");
 }
 
+#[test]
+fn serve_with_non_unicode_argument_returns_usage_error() {
+    let (code, text) = run(&["serve".into(), bad()]);
+    assert_eq!(code, Some(64), "{text}");
+    assert!(text.contains("usage: cashpilot-worker"), "{text}");
+}
+
+#[test]
+fn serve_with_disposable_flag_returns_usage_error() {
+    let (code, text) = run(&["serve".into(), "--disposable".into()]);
+    assert_eq!(code, Some(64), "{text}");
+    assert!(text.contains("unknown argument \"--disposable\""), "{text}");
+}
+
 // The disposable parser rejects the unknown option before it reaches the
 // argument that is not UTF-8, as it did before check existed.
 #[test]

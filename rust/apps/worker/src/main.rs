@@ -27,12 +27,9 @@ fn main() -> ExitCode {
     if let Some(code) = migrate_owners_command() {
         return code;
     }
-    let args: Vec<String> = std::env::args_os()
-        .skip(1)
-        .filter_map(|a| a.into_string().ok())
-        .collect();
-    let is_disposable = args.iter().any(|a| a == "--disposable");
-    let is_serve = args.first().map(String::as_str) == Some("serve");
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let is_serve = raw_args.first().and_then(|a| a.to_str()) == Some("serve");
+    let is_disposable = !is_serve && raw_args.iter().any(|a| a == "--disposable");
 
     if !is_disposable && !is_serve {
         eprintln!(
@@ -40,6 +37,27 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(64);
     }
+
+    let serve_bind = if is_serve {
+        let args: Vec<String> = match raw_args.into_iter().map(|a| a.into_string()).collect() {
+            Ok(v) => v,
+            Err(_) => {
+                eprintln!(
+                    "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+                );
+                return ExitCode::from(64);
+            }
+        };
+        match parse_serve_args(&args) {
+            Ok(pair) => Some(pair),
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(64);
+            }
+        }
+    } else {
+        None
+    };
 
     // The start runs the same evaluation as check, so both refuse alike.
     let (report, settings) = check::worker(&env, &hostname);
@@ -64,13 +82,7 @@ fn main() -> ExitCode {
         };
     }
 
-    let (bind_ip, port) = match parse_serve_args(&args) {
-        Ok(pair) => pair,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return ExitCode::from(64);
-        }
-    };
+    let (bind_ip, port) = serve_bind.expect("serve args validated above");
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

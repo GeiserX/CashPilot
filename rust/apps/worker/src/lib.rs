@@ -202,9 +202,17 @@ pub fn resolve_worker_auth(
         .filter(|s| !s.is_empty())
         .map(Secret::new);
     let has_enroll_token = env
-        .raw("CASHPILOT_ENROLL_TOKEN")
+        .raw("CASHPILOT_ENROLL_TOKEN_FILE")
         .map(str::trim)
-        .is_some_and(|s| !s.is_empty());
+        .filter(|p| !p.is_empty())
+        .and_then(|p| read_key_file(Path::new(p)).ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .is_some()
+        || env
+            .raw("CASHPILOT_ENROLL_TOKEN")
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty());
     let env_fleet_key = env
         .raw("CASHPILOT_API_KEY_FILE")
         .map(str::trim)
