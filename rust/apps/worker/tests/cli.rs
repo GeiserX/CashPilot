@@ -144,18 +144,20 @@ fn policy_compose_patch_updates_legacy_3x_compose() {
 
 #[test]
 fn migrate_owners_exits_nonzero_with_gate_message() {
-    let out = Command::new(worker_bin())
-        .args(["migrate-owners", "--dry-run"])
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    let stderr = String::from_utf8(out.stderr).unwrap();
-    assert!(
-        stderr.contains(
-            "migrate-owners is not implemented in this build yet; your volumes were not changed"
-        ),
-        "unexpected stderr: {stderr:?}"
-    );
+    for args in [
+        &["migrate-owners", "--dry-run"][..],
+        &["migrate-owners", "--check"][..],
+    ] {
+        let out = Command::new(worker_bin()).args(args).output().unwrap();
+        assert!(!out.status.success(), "args={args:?}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            stderr.contains(
+                "migrate-owners is not implemented in this build yet; your volumes were not changed"
+            ),
+            "unexpected stderr for {args:?}: {stderr:?}"
+        );
+    }
 }
 
 /// Lead requirement: `migrate-owners` must exit non-zero with the honest unimplemented message.

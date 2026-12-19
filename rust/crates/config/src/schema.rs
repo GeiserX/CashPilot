@@ -61,7 +61,7 @@ pub enum Type {
     /// A URL with one of these schemes. Userinfo, a query and a fragment
     /// are allowed.
     Url(&'static [&'static str]),
-    /// A Docker endpoint: `unix`, `npipe`, `tcp`, `ssh`, `http` or `https`.
+    /// A Docker endpoint: `unix`, `tcp` or `http` (`https`/TLS, `ssh` and `npipe` are refused in 4.0).
     DockerHost,
     /// An IP address.
     Address,
@@ -86,7 +86,10 @@ impl Type {
             Self::ColonList => "a colon-separated list of paths".into(),
             Self::Pairs => "comma-separated name=value pairs".into(),
             Self::Url(schemes) => format!("an {} URL", one_of(schemes)),
-            Self::DockerHost => "a unix, npipe, tcp, ssh, http or https address".into(),
+            Self::DockerHost => {
+                "a unix, tcp or http address (`https`/TLS, `ssh` and `npipe` are not supported in 4.0 yet)"
+                    .into()
+            }
             Self::Address => "an IP address".into(),
             Self::Path => "a path".into(),
             Self::Image => "an image reference".into(),
@@ -1123,13 +1126,13 @@ static KEYS: &[Key] = &[
         ..key_("DOCKER_HOST", "Docker host", Worker, Type::DockerHost)
     },
     Key {
-        doc: "Any non-empty value verifies a TLS Docker endpoint, as Docker's own client does.",
+        doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve for tcp:// and http:// hosts (ignored for unix://).",
         example: "1",
         platforms: platform::NONE,
         ..key_("DOCKER_TLS_VERIFY", "Docker TLS verify", Worker, Type::Text)
     },
     Key {
-        doc: "The folder of a TLS Docker endpoint's certificates.",
+        doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve for tcp:// and http:// hosts (ignored for unix://).",
         example: "/certs",
         platforms: platform::NONE,
         ..key_(

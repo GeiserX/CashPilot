@@ -10,7 +10,9 @@ cashpilot-backup = { path = "../../crates/backup" }
 cashpilot-config = { path = "../../crates/config" }
 cashpilot-health = { path = "../../crates/health" }
 cashpilot-socket-policy = { path = "../../crates/socket-policy" }
-tokio = { version = "1", features = ["macros", "rt"] }
+cashpilot-store-worker = { path = "../../crates/store-worker" }
+cashpilot-worker-runtime = { path = "../../crates/worker-runtime" }
+tokio = { version = "1", features = ["macros", "rt", "signal"] }
 
 [dev-dependencies]
 tempfile = "3"

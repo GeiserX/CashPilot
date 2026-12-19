@@ -72,6 +72,16 @@ Fresh 4.0 installs set `CASHPILOT_EARNER_SECRETS=file` in `.env`. Existing insta
 
 To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` (or set **Earner credentials** to `file` in your worker template) and recreate `cashpilot-worker`. Newly deployed or recreated earner containers then receive their credentials via read-only `0400` files instead of container environment variables, so `docker inspect` no longer exposes them.
 
+### Docker hosts (`DOCKER_HOST` and TLS variables)
+
+**Affects you if** your worker sets `DOCKER_HOST` to an `https://`, `ssh://`, `npipe://`, bare `host:port` (without a scheme), or port-less `tcp://` / `http://` address, or sets `DOCKER_TLS_VERIFY` or `DOCKER_CERT_PATH` alongside a `tcp://` or `http://` `DOCKER_HOST`.
+
+**What changes.** In 4.0, `cashpilot-worker` supports only Unix sockets (`unix:///...`) and plaintext `tcp://host:port` or `http://host:port` endpoints with an explicit non-zero port (and no path, query, or fragment). `https://` (TLS), `ssh://`, and `npipe://` Docker hosts, as well as `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` on `tcp://` / `http://` hosts, are not supported in 4.0 yet and are refused by `cashpilot-worker check` and `cashpilot-worker serve`.
+
+**What to do.**
+1. Use a Unix socket (such as the default `unix:///run/cashpilot-docker/docker.sock`) or a plaintext `tcp://host:port` or `http://host:port` address with an explicit non-zero port.
+2. For `tcp://` or `http://` `DOCKER_HOST` values, unset `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` from your worker environment or `.env` file. (Those variables are ignored for `unix://` sockets, matching `docker-py`.)
+
 ---
 
 ## Unraid: follow `:3`, not `:latest`

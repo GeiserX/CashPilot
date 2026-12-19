@@ -175,7 +175,7 @@ proxy_sock_ok=$(docker_local run --rm --pull=never --network=none \
 }
 
 # Matrix row 9 (D8, Q2, Q4): compatibility `python` entry on worker image.
-# -m app.owner_migrate forwards exact argv, exit code, and stderr (exit-0 leg closes in b17b/part3).
+# -m app.owner_migrate forwards exact argv, exit code, and stderr (exit-0 leg closes in b17b/part3 train2b).
 mig_rc=0
 mig_err=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
     --cap-drop=ALL --security-opt=no-new-privileges \

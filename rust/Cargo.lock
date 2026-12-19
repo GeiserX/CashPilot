@@ -2341,6 +2341,8 @@ dependencies = [
  "cashpilot-config",
  "cashpilot-health",
  "cashpilot-socket-policy",
+ "cashpilot-store-worker",
+ "cashpilot-worker-runtime",
  "tempfile",
  "tokio",
 ]
@@ -2391,6 +2393,27 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "cashpilot-worker-runtime"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "cashpilot-config",
+ "cashpilot-socket-policy",
+ "cashpilot-store-worker",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]

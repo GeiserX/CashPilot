@@ -72,6 +72,12 @@ fn bad_value(key: &Key) -> String {
             _ => format!("a value that is not UTF-8 or {file}"),
         };
     }
+    if matches!(
+        key.name,
+        "DOCKER_HOST" | "DOCKER_TLS_VERIFY" | "DOCKER_CERT_PATH"
+    ) {
+        return "refuses to start".into();
+    }
     match key.invalid {
         Invalid::Refuse => "refuses to start".into(),
         Invalid::Fallback(fallback) => format!("warns and uses {fallback}"),
@@ -125,7 +131,7 @@ pub fn docs() -> String {
     out.push_str(
         "- Lists: comma-separated. Only the legacy `CASHPILOT_ALLOWED_VOLUME_ROOTS` uses colons.\n",
     );
-    out.push_str("- URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` also accepts `unix`, `npipe`, `tcp` and `ssh` addresses.\n");
+    out.push_str("- URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` accepts `unix`, `tcp` and `http` addresses (`https`/TLS, `ssh` and `npipe` are not supported in 4.0 yet).\n");
     out.push_str(&format!(
         "- An empty value means unset, so the default applies. {EMPTY_EXCEPTIONS}\n"
     ));

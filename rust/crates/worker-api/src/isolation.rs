@@ -204,7 +204,20 @@ async fn gvisor_check(Extension(Fixture(fixture)): Extension<Fixture>) -> Reply 
 #[derive(Deserialize)]
 struct Outside {
     name: String,
+    #[serde(default)]
     running: bool,
+    #[serde(default)]
+    restarting: bool,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+/// Combined operator name list: restarting earners first, then stopped earners (#1414).
+pub fn operator_outside_names(restarting: &[String], stopped: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(restarting.len() + stopped.len());
+    out.extend(restarting.iter().cloned());
+    out.extend(stopped.iter().cloned());
+    out
 }
 
 async fn enable(Extension(Fixture(fixture)): Extension<Fixture>, body: Bytes) -> Reply {
@@ -229,19 +242,40 @@ async fn enable(Extension(Fixture(fixture)): Extension<Fixture>, body: Bytes) ->
     let Ok(outside) = Vec::<Outside>::deserialize(&enable["outside"]) else {
         return unavailable();
     };
-    let (mut running, mut stopped) = (BTreeSet::new(), BTreeSet::new());
+    let (mut running, mut restarting, mut stopped) =
+        (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     for earner in outside {
-        if earner.running {
-            running.insert(earner.name);
-        } else {
-            stopped.insert(earner.name);
+        // Match `app/lan_fence.py:1732-1734`: check container `status` first,
+        // falling back to boolean flags only when `status` is absent.
+        match earner.status.as_deref().filter(|s| !s.is_empty()) {
+            Some(status) if status.eq_ignore_ascii_case("running") => {
+                running.insert(earner.name);
+            }
+            Some(status) if status.eq_ignore_ascii_case("restarting") => {
+                restarting.insert(earner.name);
+            }
+            Some(_) => {
+                // `paused` and all other non-running states count as stopped (Python never pauses earners).
+                stopped.insert(earner.name);
+            }
+            None => {
+                if earner.restarting {
+                    restarting.insert(earner.name);
+                } else if earner.running {
+                    running.insert(earner.name);
+                } else {
+                    stopped.insert(earner.name);
+                }
+            }
         }
     }
-    stopped.retain(|name| !running.contains(name));
+    restarting.retain(|name| !running.contains(name));
+    stopped.retain(|name| !running.contains(name) && !restarting.contains(name));
     (
         StatusCode::OK,
         Json(json!({
-            "mode":"on", "network":NETWORK, "earners_outside":running, "earners_outside_stopped":stopped,
+            "mode":"on", "network":NETWORK, "earners_outside":running,
+            "earners_outside_restarting":restarting, "earners_outside_stopped":stopped,
             "fence":{"state":"applied","backend":enable["backend"].as_str(),"error":"",
                      "applied_at":enable["applied_at"].as_f64()},
             "guard":{}, "unfenced":[]

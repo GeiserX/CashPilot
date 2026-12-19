@@ -254,13 +254,29 @@ async fn isolation_conflicts_precede_success_and_no_observation_is_an_outage() {
 async fn isolation_keeps_stopped_earners_separate() {
     let input = json!({"enable":{"applied":true,"outside":[
         {"name":"z","running":true},{"name":"a","running":true},{"name":"a","running":true},
-        {"name":"z","running":false},{"name":"b","running":false}
+        {"name":"z","running":false},{"name":"b","running":false},
+        {"name":"c","running":false,"status":"restarting"},
+        {"name":"d","running":false,"status":"paused"}
     ]}});
     let result = send("POST", ENABLE, input, r#"{"enable":true,"extra":1}"#, 200).await;
     assert_eq!(result["mode"], "on");
     assert_eq!(result["earners_outside"], json!(["a", "z"]));
-    assert_eq!(result["earners_outside_stopped"], json!(["b"]));
+    assert_eq!(result["earners_outside_restarting"], json!(["c"]));
+    assert_eq!(result["earners_outside_stopped"], json!(["b", "d"]));
     assert_eq!(result["fence"]["state"], "applied");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn isolation_status_restarting_wins_over_running_flag() {
+    let input = json!({"enable":{"applied":true,"outside":[
+        {"name":"r","running":true,"status":"restarting"},
+        {"name":"ok","running":true,"status":"running"},
+        {"name":"p","running":true,"status":"paused"}
+    ]}});
+    let result = send("POST", ENABLE, input, r#"{"enable":true}"#, 200).await;
+    assert_eq!(result["earners_outside"], json!(["ok"]));
+    assert_eq!(result["earners_outside_restarting"], json!(["r"]));
+    assert_eq!(result["earners_outside_stopped"], json!(["p"]));
 }
 
 #[tokio::test(flavor = "current_thread")]

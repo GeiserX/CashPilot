@@ -310,6 +310,7 @@ async fn worker_replay_ignores_submitted_observations_and_never_updates_heartbea
     assert_eq!(reports[1], json!({"status":"asked"}));
     assert_eq!(reports[2]["state"], "red");
     assert_eq!(reports[3]["earners_outside"], json!(["a"]));
+    assert_eq!(reports[3]["earners_outside_restarting"], json!([]));
     assert_eq!(reports[3]["earners_outside_stopped"], json!(["z"]));
     assert_eq!(
         send(&router, "reader", LAYERS, &f, Value::Null, 200).await["workers"]["7"]["check"]["state"],

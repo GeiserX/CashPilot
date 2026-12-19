@@ -365,11 +365,71 @@ pub(crate) fn csv(raw: &str) -> impl Iterator<Item = &str> {
 pub(crate) fn url(raw: &str, schemes: &[&str]) -> Option<url::Url> {
     let parsed = url::Url::parse(raw.trim()).ok()?;
     let scheme_ok = schemes.contains(&parsed.scheme());
-    let host_ok = parsed.has_host() || matches!(parsed.scheme(), "unix" | "npipe");
+    let host_ok = parsed.has_host() || parsed.scheme() == "unix";
     (scheme_ok && host_ok).then_some(parsed)
 }
 
-pub(crate) const DOCKER: &[&str] = &["unix", "npipe", "tcp", "ssh", "http", "https"];
+pub(crate) const DOCKER: &[&str] = &["unix", "tcp", "http"];
+
+/// Match docker-py `docker/utils/utils.py:302-303` (`DEFAULT_HTTP_HOST = '127.0.0.1'`):
+/// an empty host with an explicit port (`tcp://:2375`, `http://:2375`) defaults to `127.0.0.1`.
+pub(crate) fn normalize_docker_host(raw: &str) -> std::borrow::Cow<'_, str> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for (prefix, scheme_len, replacement) in [
+        ("tcp://:", 6, "tcp://127.0.0.1"),
+        ("http://:", 7, "http://127.0.0.1"),
+    ] {
+        if lower.starts_with(prefix) {
+            return std::borrow::Cow::Owned([replacement, &trimmed[scheme_len..]].concat());
+        }
+    }
+    std::borrow::Cow::Borrowed(trimmed)
+}
+
+/// Reports whether a `tcp://` or `http://` Docker host URL carries a non-empty path, query, or
+/// fragment (which 4.0 refuses fail-closed).
+pub(crate) fn docker_host_has_extra_url_parts(raw: &str) -> bool {
+    let normalized = normalize_docker_host(raw);
+    let lower = normalized.to_ascii_lowercase();
+    let rest = if lower.starts_with("tcp://") {
+        &normalized[6..]
+    } else if lower.starts_with("http://") {
+        &normalized[7..]
+    } else {
+        return false;
+    };
+    // A parse probe only; it never reaches a message.
+    let probe_str = ["tcp://", rest].concat();
+    let Ok(probe) = url::Url::parse(&probe_str) else {
+        return false;
+    };
+    !matches!(probe.path(), "" | "/") || probe.query().is_some() || probe.fragment().is_some()
+}
+
+/// Reports whether a `tcp://` or `http://` Docker host URL carries an explicit non-zero port
+/// (matching docker-py `docker/utils/utils.py:293-297`).
+pub(crate) fn docker_host_has_port(raw: &str) -> bool {
+    let normalized = normalize_docker_host(raw);
+    let Ok(parsed) = url::Url::parse(&normalized) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "tcp" | "http") {
+        return false;
+    }
+    if let Some(port) = parsed.port() {
+        return port > 0;
+    }
+    if parsed.scheme() == "http" {
+        let after_scheme = normalized.split_once("://").map_or("", |(_, rest)| rest);
+        let authority = after_scheme
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or_default();
+        return authority.ends_with(":80");
+    }
+    false
+}
 
 /// What an address shows as when it cannot be redacted with certainty.
 pub const HIDDEN_URL: &str = "<address hidden>";
@@ -584,8 +644,14 @@ impl Reads {
             },
             Some(raw) => {
                 let blank = raw.trim().is_empty();
-                // UPGRADE_MODE keeps its 3.x lock for spaces alone (§3.4).
-                let set = !blank || (key.name == "CASHPILOT_UPGRADE_MODE" && !raw.is_empty());
+                // UPGRADE_MODE keeps its 3.x lock for spaces alone (§3.4); DOCKER_TLS_VERIFY and
+                // DOCKER_CERT_PATH treat any non-empty value (including whitespace) as TLS enabled
+                // in docker-py (`kwargs_from_env`).
+                let set = !blank
+                    || (matches!(
+                        key.name,
+                        "CASHPILOT_UPGRADE_MODE" | "DOCKER_TLS_VERIFY" | "DOCKER_CERT_PATH"
+                    ) && !raw.is_empty());
                 Read {
                     set,
                     off: blank && key.empty_off,
@@ -877,13 +943,18 @@ impl<'e> Ctx<'e> {
 
     /// A URL in one of the schemes the key's type names.
     pub fn url(&mut self, name: &'static str) -> Option<String> {
-        let schemes = match schema::key(name).ty {
-            Type::Url(schemes) => schemes,
-            Type::DockerHost => DOCKER,
+        let (schemes, is_docker) = match schema::key(name).ty {
+            Type::Url(schemes) => (schemes, false),
+            Type::DockerHost => (DOCKER, true),
             other => unreachable!("{name} is {other:?}, not a URL"),
         };
         let raw = self.value(name)?;
-        if url(raw, schemes).is_none() {
+        let candidate = if is_docker {
+            normalize_docker_host(raw)
+        } else {
+            std::borrow::Cow::Borrowed(raw)
+        };
+        if url(&candidate, schemes).is_none() {
             self.invalid(name, raw, schema::key(name).ty);
             // A deferred value keeps failing where 3.x failed: at use. The
             // start keeps it, so check shows it as set; bytes that are not

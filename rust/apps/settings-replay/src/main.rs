@@ -258,7 +258,7 @@ mod tests {
             json!({
                 "mode":"on","network":"cashpilot-isolated","guard":{},"unfenced":[],
                 "fence":{"state":"applied","backend":"nft","error":"","applied_at":123.25},
-                "earners_outside":["alpha"],"earners_outside_stopped":["beta"]
+                "earners_outside":["alpha"],"earners_outside_restarting":[],"earners_outside_stopped":["beta"]
             }),
             json!({
                 "openapi":"3.1.0","info":{"title":"Sample","version":"1"},
