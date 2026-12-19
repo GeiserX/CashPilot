@@ -273,17 +273,46 @@ fn operational_earnings_workers_alerts_stamps_and_vacuum_work() {
     assert_eq!(stale[0].1, "w1");
     assert_eq!(store.list_workers().unwrap()[0].status, "offline");
 
-    // Alerts + collection status stamp + vacuum.
-    store
+    // Alerts cooldown dedupe + category refresh + clear_alerts on recovery.
+    let first_id = store
         .record_alert(
-            "retention",
-            "earnings",
-            "WouldChangeReport",
-            Some("shape"),
-            true,
+            "collector",
+            "grass",
+            "Cloudflare 429",
+            Some("transient"),
+            None,
         )
         .unwrap();
-    assert_eq!(store.list_alerts_by_kind("retention", 5).unwrap().len(), 1);
+    assert!(first_id.is_some());
+    // Within 24h cooldown: suppressed (returns None), refreshes message/category on existing row.
+    let deduped = store
+        .record_alert("collector", "grass", "Token expired", Some("auth"), None)
+        .unwrap();
+    assert_eq!(deduped, None);
+    let alerts = store.list_alerts_by_kind("collector", 5).unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].message, "Token expired");
+    assert_eq!(alerts[0].category.as_deref(), Some("auth"));
+
+    // Recovery clears alert so next failure notifies immediately.
+    assert_eq!(
+        store
+            .clear_alerts(Some("collector"), Some("grass"))
+            .unwrap(),
+        1
+    );
+    assert!(
+        store
+            .list_alerts_by_kind("collector", 5)
+            .unwrap()
+            .is_empty()
+    );
+    let after_recovery = store
+        .record_alert("collector", "grass", "New failure", Some("transient"), None)
+        .unwrap();
+    assert!(after_recovery.is_some());
+
+    // Collection status stamp + vacuum.
     assert_eq!(store.get_collection_succeeded().unwrap(), None);
     store.set_collection_succeeded(true).unwrap();
     assert_eq!(store.get_collection_succeeded().unwrap(), Some(true));

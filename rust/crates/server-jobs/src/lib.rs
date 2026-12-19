@@ -1,6 +1,10 @@
-//! Real CashPilot 4.0 server scheduler runtime: durable SQLite stamps, all 18 startup
-//! steps, and all 19 interval jobs wired to `ServerStore`, `cashpilot-collectors-live`,
-//! and `cashpilot-account-history`.
+//! Real CashPilot 4.0 server scheduler runtime: durable SQLite stamps,
+//! faithfully-ported startup steps, and faithfully-ported interval jobs
+//! wired to `ServerStore`, `cashpilot-collectors-live`, and `cashpilot-account-history`.
+//!
+//! Unported jobs and startup steps are intentionally excluded from
+//! [`IMPLEMENTED_JOBS`] and [`IMPLEMENTED_STARTUP_STEPS`] (tracked as CARRIED in `PLAN.md`)
+//! so they are neither registered nor stamped, and never return a fake `Success`.
 #![forbid(unsafe_code)]
 
 pub mod jobs;
@@ -12,23 +16,46 @@ use std::sync::{Arc, Mutex};
 
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_config::ServerSettings;
-use cashpilot_scheduler::{Job, Outcome, Run};
+use cashpilot_scheduler::{Job, Outcome, Run, StartupStep};
 use cashpilot_scheduler_runtime::{Failed, Gather, Jobs, Step};
 use cashpilot_store_server::ServerStore;
 
 pub use stamps::ServerStoreStamps;
 
-/// Shared live runtime health & state updated by startup steps and the 19 interval jobs.
+/// Jobs faithfully ported from 3.x and registered with the scheduler.
+/// Every other `Job` variant is CARRIED in `PLAN.md` and excluded from registration.
+pub const IMPLEMENTED_JOBS: &[Job] = &[
+    Job::Collect,
+    Job::DataRetention,
+    Job::RateBackfill,
+    Job::ActivityPurge,
+    Job::DbVacuum,
+    Job::ClaimsTick,
+];
+
+/// Startup steps faithfully ported from 3.x and executed before the scheduler starts.
+/// Every other `StartupStep` variant is CARRIED in `PLAN.md` and excluded.
+pub const IMPLEMENTED_STARTUP_STEPS: &[StartupStep] = &[
+    StartupStep::VerifyKeyPersistence,
+    StartupStep::VerifyKeyMatches,
+    StartupStep::RestoreLocale,
+    StartupStep::TrackConfiguredServices,
+    StartupStep::SetupIfNoUsers,
+];
+
+/// Shared live runtime health & state updated by startup steps and implemented jobs.
 #[derive(Debug, Default)]
 pub struct RuntimeHealth {
     /// Active background locale restored from `_background_locale` at startup.
     pub background_locale: String,
     /// Non-empty when `data_retention` hit `WouldChangeReport` or `Incomplete`.
     pub retention_warning: Option<String>,
+    /// Active first-run `_setup_token` (only populated when zero users exist at startup).
+    pub setup_token: Option<String>,
+    /// Full announcement line logged with `SETUP_TOKEN_LOG_MARKER` at startup.
+    pub setup_token_log: Option<String>,
     /// Cached latest USD exchange rates (`currency -> USD per unit`).
     pub exchange_rates_usd: BTreeMap<String, f64>,
-    /// Last release tags seen by `update_check*`.
-    pub latest_releases: BTreeMap<String, String>,
     /// Count of completed runs per job id (useful for diagnostics and tests).
     pub job_runs: BTreeMap<&'static str, u64>,
 }
@@ -68,8 +95,9 @@ impl ServerJobs {
         RuntimeHealth {
             background_locale: g.background_locale.clone(),
             retention_warning: g.retention_warning.clone(),
+            setup_token: g.setup_token.clone(),
+            setup_token_log: g.setup_token_log.clone(),
             exchange_rates_usd: g.exchange_rates_usd.clone(),
-            latest_releases: g.latest_releases.clone(),
             job_runs: g.job_runs.clone(),
         }
     }

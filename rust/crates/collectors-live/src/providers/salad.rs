@@ -23,9 +23,9 @@ pub async fn collect(
     if auth_cookie.is_empty() {
         return Output::error(ErrorKind::Auth);
     }
-    let jar = CookieJar::new();
-    jar.set("auth", auth_cookie);
     let base = overrides.resolve("salad", DEFAULT_BASE);
+    let jar = CookieJar::new();
+    jar.set_for_url(base, "auth", auth_cookie);
     let resp = match client
         .get(
             &format!("{base}/api/v1/profile/balance"),
@@ -36,7 +36,7 @@ pub async fn collect(
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("Salad balance request failed: {e}")),
+        Err(e) => return e.into_output("Salad balance request failed"),
     };
     let input = Input::new(
         json!({}),

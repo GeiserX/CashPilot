@@ -33,12 +33,12 @@ pub async fn collect(
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("IdlePay login page failed: {e}")),
+        Err(e) => return e.into_output("IdlePay login page failed"),
     };
     if matches!(login_page.status, 429 | 500..=599) {
         return Output::error(ErrorKind::Transient);
     }
-    let Some(csrf) = jar.get(CSRF_COOKIE) else {
+    let Some(csrf) = jar.get_for_url(base, CSRF_COOKIE) else {
         return Output::error(ErrorKind::Shape);
     };
 

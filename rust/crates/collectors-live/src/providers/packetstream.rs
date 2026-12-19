@@ -23,13 +23,13 @@ pub async fn collect(
     if auth_token.is_empty() {
         return Output::error(ErrorKind::Auth);
     }
-    let jar = CookieJar::new();
-    jar.set("auth", auth_token);
     let base = overrides.resolve("packetstream", DEFAULT_BASE);
+    let jar = CookieJar::new();
+    jar.set_for_url(base, "auth", auth_token);
     let url = format!("{base}/dashboard");
     let resp = match client.get(&url, &[], Some(&jar), false).await {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("PacketStream request failed: {e}")),
+        Err(e) => return e.into_output("PacketStream request failed"),
     };
     if (300..400).contains(&resp.status)
         && resp

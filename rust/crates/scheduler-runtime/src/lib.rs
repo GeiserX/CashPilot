@@ -179,6 +179,17 @@ pub fn driver(
     stamps: impl Stamps,
     clock: impl Fn() -> Clock + Send + Sync + 'static,
 ) -> (Handle, impl Future<Output = Report> + Send + 'static) {
+    driver_with_steps(config, BEFORE_START, jobs, stamps, clock)
+}
+
+/// Like [`driver`], but runs only `startup_steps` before starting the scheduler.
+pub fn driver_with_steps(
+    config: Config,
+    startup_steps: &'static [StartupStep],
+    jobs: impl Jobs,
+    stamps: impl Stamps,
+    clock: impl Fn() -> Clock + Send + Sync + 'static,
+) -> (Handle, impl Future<Output = Report> + Send + 'static) {
     let (commands, mut requests) = mpsc::channel(32);
     let (stop, mut stopping) = watch::channel(());
     let handle = Handle {
@@ -196,7 +207,7 @@ pub fn driver(
             biased;
             _ = stopping.changed() => {}
             _ = async {
-                for &step in BEFORE_START {
+                for &step in startup_steps {
                     if tasks.jobs.step(Step::Startup(step)).await.is_err() {
                         report.failed_steps.push(Step::Startup(step));
                         return;
@@ -266,10 +277,16 @@ async fn serve(
     clock: &impl Fn() -> Clock,
 ) {
     loop {
-        let wait = scheduler.next_wake_in(clock()).expect("running timers");
+        let wait = scheduler.next_wake_in(clock());
         let actions = tokio::select! {
             biased;
-            _ = async { if !wait.is_zero() { sleep(wait).await } } => {
+            _ = async {
+                match wait {
+                    Some(d) if !d.is_zero() => sleep(d).await,
+                    Some(_) => {}
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
                 tasks.apply_gather(scheduler);
                 scheduler.tick(clock())
             }

@@ -9,14 +9,19 @@ pub mod transport;
 use std::collections::BTreeMap;
 
 pub use cashpilot_collectors::{Context, ErrorKind, Output, State};
-pub use providers::mysterium::{ClaimOutcome, ClaimStatus, MysteriumClaimAdapter};
+pub use providers::mysterium::{
+    ClaimOutcome, ClaimResult, MysteriumClaimAdapter, NOT_AWARDED, STATUS_CLAIMED, UNKNOWN_STATUS,
+};
 pub use providers::proxyrack::DeviceRegisterOutcome;
 pub use registry::{
     COLLECTOR_SLUGS, CredentialLifetime, account_setting, collector_args, collector_kwargs,
     credential_lifetime, durable_alternative, fully_configured_slugs, has_credentials,
     login_fingerprint,
 };
-pub use transport::{EndpointOverrides, HttpClient, HttpError, HttpResponse};
+pub use transport::{
+    CookieJar, EndpointOverrides, HttpClient, HttpError, HttpResponse, classify_http_error,
+    retry_transient,
+};
 
 /// Collect one provider using live HTTP requests against its configured endpoints
 /// (or local overrides in tests).

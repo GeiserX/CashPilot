@@ -6,7 +6,7 @@ use axum::{
     routing::{get, post},
 };
 use cashpilot_collectors_live::{
-    Context, EndpointOverrides, HttpClient, MysteriumClaimAdapter, State, collect_one,
+    ClaimResult, Context, EndpointOverrides, HttpClient, MysteriumClaimAdapter, State, collect_one,
 };
 use serde_json::json;
 use tokio::net::TcpListener;
@@ -71,11 +71,11 @@ async fn live_node_collectors_and_mysterium_claim_match_python_parity() {
             }),
         )
         .route(
-            "/api/v2/daily-reward",
-            get(|| async { Json(json!({"status": "available", "amount": 0.15})) }),
+            "/api/v2/reward-program/reward",
+            get(|| async { Json(json!({"status": "awarded", "amount": 0.15})) }),
         )
         .route(
-            "/api/v2/daily-reward/claim",
+            "/api/v2/reward-program/reward/claim",
             post(|| async { Json(json!({"txHash": "0xdeadbeef", "amount": 0.15})) }),
         )
         // Storj
@@ -163,12 +163,13 @@ async fn live_node_collectors_and_mysterium_claim_match_python_parity() {
     assert!(!out.warning);
 
     let claimer = MysteriumClaimAdapter::new("a@b.com", "pw");
-    let status = claimer.status(&client, &overrides).await.unwrap();
-    assert!(status.due);
+    let status = claimer.status(&client, &overrides).await;
+    assert_eq!(status.result, ClaimResult::Due);
     assert_eq!(status.amount, Some(0.15));
-    let outcome = claimer.claim(&client, &overrides).await.unwrap();
-    assert!(outcome.claimed);
+    let outcome = claimer.claim(&client, &overrides).await;
+    assert_eq!(outcome.result, ClaimResult::Claimed);
     assert_eq!(outcome.amount, Some(0.15));
+    assert_eq!(outcome.posts, Some(1));
 
     // 21. storj (multi-node comma-separated URLs across two distinct nodes)
     let storj2 = spawn_mock(

@@ -98,15 +98,33 @@ pub struct DriftWarning {
     pub catalog_fingerprint: String,
 }
 
-/// A stored claim state row.
+/// Default alert cooldown window in hours (`app/database.py:ALERT_COOLDOWN_HOURS = 24`).
+pub const ALERT_COOLDOWN_HOURS: i64 = 24;
+
+/// A stored claim state row (`app/database.py`, `claim_state` table).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClaimStateRow {
     pub slug: String,
     pub auto_enabled: bool,
     pub paused: Option<String>,
     pub failures: i64,
+    pub posts: i64,
+    pub posts_window: Option<String>,
     pub next_attempt_at: Option<String>,
+    pub hold_until: Option<String>,
+    pub notify_pending: Option<String>,
     pub login_fp: Option<String>,
+}
+
+/// Update fields for `claim_state` after a `claims_tick` attempt.
+#[derive(Debug, Clone, Default)]
+pub struct ClaimStateUpdate<'a> {
+    pub posts: i64,
+    pub posts_window: &'a str,
+    pub failures: i64,
+    pub paused: Option<&'a str>,
+    pub next_attempt_at: Option<&'a str>,
+    pub notify_pending: Option<&'a str>,
 }
 
 /// A stored obligation row.
@@ -477,6 +495,216 @@ impl ServerStore {
         Ok(row_id)
     }
 
+    /// Return currencies from `currencies` that have at least one unpriced (`fx_rate_usd IS NULL`)
+    /// `earnings` or `payouts` row within the last `history_days - 1` days
+    /// (`app/database.py:currencies_missing_rates`).
+    pub fn currencies_missing_rates(
+        &self,
+        currencies: &[&str],
+        history_days: i64,
+    ) -> Result<Vec<String>, StoreError> {
+        let wanted: BTreeSet<String> = currencies
+            .iter()
+            .map(|c| c.trim().to_ascii_uppercase())
+            .filter(|c| !c.is_empty())
+            .collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let wanted_vec: Vec<String> = wanted.into_iter().collect();
+        let marks = vec!["?"; wanted_vec.len()].join(", ");
+        let window = format!("-{} days", (history_days - 1).max(0));
+        let sql = format!(
+            "SELECT UPPER(currency) FROM earnings
+             WHERE fx_rate_usd IS NULL AND UPPER(currency) IN ({marks}) AND date >= date('now', ?)
+             UNION
+             SELECT UPPER(currency) FROM payouts
+             WHERE fx_rate_usd IS NULL AND UPPER(currency) IN ({marks}) AND substr(detected_at, 1, 10) >= date('now', ?)"
+        );
+        let mut bind_vals: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(wanted_vec.len() * 2 + 2);
+        for c in &wanted_vec {
+            bind_vals.push(c);
+        }
+        bind_vals.push(&window);
+        for c in &wanted_vec {
+            bind_vals.push(c);
+        }
+        bind_vals.push(&window);
+
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(&sql)?;
+        let rows = stmt.query_map(bind_vals.as_slice(), |row| row.get::<_, String>(0))?;
+        let mut out = BTreeSet::new();
+        for row in rows {
+            out.insert(row?);
+        }
+        Ok(out.into_iter().collect())
+    }
+
+    /// Give each unpriced `currency` reading and payout the USD price of its own UTC day
+    /// (`app/database.py:fill_missing_rates`). Rows whose day is absent from `prices` remain NULL.
+    /// Zero, negative, and non-finite prices are rejected. Never overwrites a non-NULL rate.
+    pub fn fill_missing_rates(
+        &self,
+        currency: &str,
+        prices: &BTreeMap<String, f64>,
+    ) -> Result<usize, StoreError> {
+        let code = currency.trim().to_ascii_uppercase();
+        let valid: Vec<(&str, f64)> = prices
+            .iter()
+            .filter(|(_, p)| p.is_finite() && **p > 0.0)
+            .map(|(day, p)| (day.as_str(), *p))
+            .collect();
+        if valid.is_empty() {
+            return Ok(0);
+        }
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut updated = 0usize;
+        for (day, rate) in &valid {
+            updated += tx.execute(
+                "UPDATE earnings SET fx_rate_usd = ?1
+                 WHERE fx_rate_usd IS NULL AND UPPER(currency) = ?2 AND date = ?3",
+                params![rate, code, day],
+            )?;
+            updated += tx.execute(
+                "UPDATE payouts SET fx_rate_usd = ?1
+                 WHERE fx_rate_usd IS NULL AND UPPER(currency) = ?2 AND substr(detected_at, 1, 10) = ?3",
+                params![rate, code, day],
+            )?;
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    /// Most recent stored balance for `platform`, if any (`earnings` newest row).
+    pub fn latest_balance(&self, platform: &str) -> Result<Option<f64>, StoreError> {
+        let db = self.connection_lock();
+        let val: Option<f64> = db
+            .query_row(
+                "SELECT balance FROM earnings WHERE platform = ?1 ORDER BY date DESC, id DESC LIMIT 1",
+                [platform],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(val)
+    }
+
+    /// Deployed device IDs reported by workers for `slug` (used to populate `Context.device_ids`).
+    pub fn deployed_device_ids(&self, slug: &str) -> Result<BTreeSet<String>, StoreError> {
+        let workers = self.list_workers()?;
+        let mut ids = BTreeSet::new();
+        for worker in workers {
+            let Ok(serde_json::Value::Array(containers)) =
+                serde_json::from_str::<serde_json::Value>(&worker.containers_json)
+            else {
+                continue;
+            };
+            for c in containers {
+                if c.get("slug").and_then(|v| v.as_str()) != Some(slug) {
+                    continue;
+                }
+                if let Some(dev_id) = c
+                    .get("device_id")
+                    .or_else(|| c.get("uuid"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    ids.insert(dev_id.to_owned());
+                }
+            }
+        }
+        Ok(ids)
+    }
+
+    /// Read stored per-node readings from `node_earnings` for `platform`
+    /// (used to populate `Context.node_readings`, e.g. Mysterium).
+    pub fn list_node_readings(&self, platform: &str) -> Result<Vec<serde_json::Value>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT node, balance, lifetime, settled_net, settled_fees
+             FROM node_earnings WHERE platform = ?1 ORDER BY node",
+        )?;
+        let rows = stmt.query_map([platform], |row| {
+            let node: String = row.get(0)?;
+            let balance: f64 = row.get(1)?;
+            let lifetime: f64 = row.get(2)?;
+            let settled_net: Option<f64> = row.get(3)?;
+            let settled_fees: Option<f64> = row.get(4)?;
+            let mut obj = serde_json::Map::new();
+            obj.insert("node".into(), serde_json::json!(node));
+            obj.insert("balance".into(), serde_json::json!(balance));
+            obj.insert("lifetime".into(), serde_json::json!(lifetime));
+            if let Some(sn) = settled_net {
+                obj.insert("settled_net".into(), serde_json::json!(sn));
+            }
+            if let Some(sf) = settled_fees {
+                obj.insert("settled_fees".into(), serde_json::json!(sf));
+            }
+            Ok(serde_json::Value::Object(obj))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:record_node_figures`:
+    /// Store each node's latest figures in `node_earnings` and return `(total_balance, total_earned)`
+    /// across EVERY node ever recorded for `platform`.
+    pub fn record_node_figures(
+        &self,
+        platform: &str,
+        nodes: &[serde_json::Value],
+        currency: &str,
+    ) -> Result<(f64, f64), StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for entry in nodes {
+            let Some(node_id) = entry
+                .get("node")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            let balance = entry.get("balance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let lifetime = entry
+                .get("lifetime")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(balance);
+            let settled_net = entry.get("settled_net").and_then(|v| v.as_f64());
+            let settled_fees = entry.get("settled_fees").and_then(|v| v.as_f64());
+            if !balance.is_finite() || !lifetime.is_finite() {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO node_earnings
+                 (platform, node, balance, lifetime, baseline, currency, settled_net, settled_fees, first_seen, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, 0.0, ?5, ?6, ?7, datetime('now'), datetime('now'))
+                 ON CONFLICT(platform, node) DO UPDATE SET
+                   balance = excluded.balance,
+                   lifetime = MAX(node_earnings.lifetime, excluded.lifetime),
+                   currency = excluded.currency,
+                   settled_net = COALESCE(excluded.settled_net, node_earnings.settled_net),
+                   settled_fees = COALESCE(excluded.settled_fees, node_earnings.settled_fees),
+                   updated_at = datetime('now')",
+                params![platform, node_id, balance, lifetime, currency, settled_net, settled_fees],
+            )?;
+        }
+        let (total_balance, total_lifetime): (f64, f64) = tx.query_row(
+            "SELECT COALESCE(SUM(balance), 0.0), COALESCE(SUM(lifetime), 0.0)
+             FROM node_earnings WHERE platform = ?1",
+            [platform],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        tx.commit()?;
+        Ok((total_balance, total_lifetime))
+    }
+
     /// Return rows in `earnings` that have a NULL `fx_rate_usd` and non-USD currency.
     pub fn list_unpriced_earnings(&self, limit: usize) -> Result<Vec<EarningRow>, StoreError> {
         let db = self.connection_lock();
@@ -579,22 +807,84 @@ impl ServerStore {
 
     // ── Alerts, Pending Device Links, Obligations, Proxies, Claims ────────
 
-    /// Persist an alert row in `alerts`.
+    /// Port of `app/database.py:record_alert`:
+    /// Persist an alert with per-`(kind, subject)` cooldown deduplication (`ALERT_COOLDOWN_HOURS = 24`).
+    /// Returns `Ok(Some(id))` when a new alert row was inserted or an existing row still has
+    /// `push_pending = 1`, and `Ok(None)` when suppressed by cooldown.
+    ///
+    /// While in cooldown, refreshes `category` and `message` on the existing row without
+    /// inserting a duplicate, keeping the `alerts` table bounded.
     pub fn record_alert(
         &self,
         kind: &str,
         subject: &str,
         message: &str,
         category: Option<&str>,
-        push_pending: bool,
-    ) -> Result<i64, StoreError> {
-        let db = self.connection_lock();
-        db.execute(
-            "INSERT INTO alerts (kind, subject, message, category, push_pending)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![kind, subject, message, category, i32::from(push_pending)],
+        cooldown_hours: Option<i64>,
+    ) -> Result<Option<i64>, StoreError> {
+        let allowed = match kind {
+            "account_disabled" => matches!(category, Some("collector" | "log")),
+            _ => matches!(category, Some("auth" | "transient" | "shape")),
+        };
+        let clean_category = if allowed { category } else { None };
+        let hours = cooldown_hours.unwrap_or(ALERT_COOLDOWN_HOURS);
+        let window = format!("-{hours} hours");
+        let push_pending = i32::from(matches!(kind, "account_disabled" | "claim"));
+
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing: Option<(i64, i64)> = tx
+            .query_row(
+                "SELECT id, push_pending FROM alerts
+                 WHERE kind = ?1 AND subject = ?2 AND created_at > datetime('now', ?3)
+                 ORDER BY id DESC LIMIT 1",
+                params![kind, subject, window],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, pending)) = existing {
+            tx.execute(
+                "UPDATE alerts
+                 SET category = ?1, message = ?2,
+                     created_at = CASE
+                         WHEN kind = 'account_disabled' AND category IS NOT ?1 AND ?1 = 'collector'
+                         THEN strftime('%Y-%m-%d %H:%M:%f', 'now')
+                         ELSE created_at END
+                 WHERE id = ?3",
+                params![clean_category, message, id],
+            )?;
+            tx.commit()?;
+            return Ok(if pending != 0 { Some(id) } else { None });
+        }
+        tx.execute(
+            "INSERT INTO alerts (kind, subject, message, category, push_pending, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN ?1 = 'account_disabled'
+                 THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END)",
+            params![kind, subject, message, clean_category, push_pending],
         )?;
-        Ok(db.last_insert_rowid())
+        let row_id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(Some(row_id))
+    }
+
+    /// Port of `app/database.py:clear_alerts`:
+    /// Drop stored alerts (all, one `kind`, or one `subject` within a `kind`) on recovery.
+    pub fn clear_alerts(
+        &self,
+        kind: Option<&str>,
+        subject: Option<&str>,
+    ) -> Result<usize, StoreError> {
+        let db = self.connection_lock();
+        let deleted = match (kind, subject) {
+            (Some(k), Some(s)) => db.execute(
+                "DELETE FROM alerts WHERE kind = ?1 AND subject = ?2",
+                params![k, s],
+            )?,
+            (Some(k), None) => db.execute("DELETE FROM alerts WHERE kind = ?1", [k])?,
+            (None, Some(s)) => db.execute("DELETE FROM alerts WHERE subject = ?1", [s])?,
+            (None, None) => db.execute("DELETE FROM alerts", [])?,
+        };
+        Ok(deleted)
     }
 
     /// List alerts of a given `kind` (newest first).
@@ -658,14 +948,23 @@ impl ServerStore {
         Ok(out)
     }
 
-    /// Purge raw activity destination rows older than `cutoff_unix` (seconds).
-    pub fn purge_activity_dest_raw(&self, cutoff_unix: i64) -> Result<usize, StoreError> {
+    /// Port of `app/database.py:purge_activity_raw`:
+    /// Delete raw destinations older than 24h (`now_unix - 86400`), delete every activity
+    /// row belonging to removed workers, and fold the WAL back into the DB file.
+    pub fn purge_activity_raw(&self, now_unix: i64) -> Result<usize, StoreError> {
+        let cutoff = now_unix - 86_400;
         let db = self.connection_lock();
-        let deleted = db.execute(
+        let mut total = db.execute(
             "DELETE FROM activity_dest_raw WHERE window_end < ?1",
-            [cutoff_unix],
+            [cutoff],
         )?;
-        Ok(deleted)
+        for table in ["activity_dest_raw", "activity_samples", "activity_hourly"] {
+            let sql =
+                format!("DELETE FROM {table} WHERE worker_id NOT IN (SELECT id FROM workers)");
+            total += db.execute(&sql, [])?;
+        }
+        let _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        Ok(total)
     }
 
     /// List non-muted obligation rows.
@@ -714,7 +1013,8 @@ impl ServerStore {
     pub fn list_enabled_claims(&self) -> Result<Vec<ClaimStateRow>, StoreError> {
         let db = self.connection_lock();
         let mut stmt = db.prepare(
-            "SELECT slug, auto_enabled, paused, failures, next_attempt_at, login_fp
+            "SELECT slug, auto_enabled, paused, failures, posts, posts_window,
+                    next_attempt_at, hold_until, notify_pending, login_fp
              FROM claim_state WHERE auto_enabled = 1 ORDER BY slug",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -724,8 +1024,12 @@ impl ServerStore {
                 auto_enabled: auto != 0,
                 paused: row.get(2)?,
                 failures: row.get(3)?,
-                next_attempt_at: row.get(4)?,
-                login_fp: row.get(5)?,
+                posts: row.get(4)?,
+                posts_window: row.get(5)?,
+                next_attempt_at: row.get(6)?,
+                hold_until: row.get(7)?,
+                notify_pending: row.get(8)?,
+                login_fp: row.get(9)?,
             })
         })?;
         let mut out = Vec::new();
@@ -733,6 +1037,81 @@ impl ServerStore {
             out.push(row?);
         }
         Ok(out)
+    }
+
+    /// Most recent `claim_log.at` where `result IN ('claimed', 'skipped')` for `slug`
+    /// (and matching `login_fp` when present).
+    pub fn last_claim_satisfied(
+        &self,
+        slug: &str,
+        login_fp: Option<&str>,
+    ) -> Result<Option<String>, StoreError> {
+        let db = self.connection_lock();
+        let val: Option<String> = db
+            .query_row(
+                "SELECT MAX(at) FROM claim_log
+                 WHERE slug = ?1 AND result IN ('claimed', 'skipped')
+                   AND (?2 IS NULL OR login_fp = ?2)",
+                params![slug, login_fp],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(val)
+    }
+
+    /// Persist `claim_state` updates after a `claims_tick` evaluation.
+    pub fn update_claim_state(
+        &self,
+        slug: &str,
+        update: &ClaimStateUpdate<'_>,
+    ) -> Result<(), StoreError> {
+        let db = self.connection_lock();
+        db.execute(
+            "UPDATE claim_state
+             SET posts = ?1,
+                 posts_window = ?2,
+                 failures = ?3,
+                 paused = ?4,
+                 next_attempt_at = ?5,
+                 notify_pending = COALESCE(?6, notify_pending),
+                 updated_at = datetime('now')
+             WHERE slug = ?7",
+            params![
+                update.posts,
+                update.posts_window,
+                update.failures,
+                update.paused,
+                update.next_attempt_at,
+                update.notify_pending,
+                slug,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Append one row to `claim_log`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_claim_log(
+        &self,
+        slug: &str,
+        at_iso: &str,
+        trigger: &str,
+        result: &str,
+        amount: Option<f64>,
+        currency: Option<&str>,
+        detail: &str,
+        login_fp: Option<&str>,
+    ) -> Result<i64, StoreError> {
+        let db = self.connection_lock();
+        db.execute(
+            "INSERT INTO claim_log (slug, at, trigger, result, amount, currency, detail, login_fp)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                slug, at_iso, trigger, result, amount, currency, detail, login_fp
+            ],
+        )?;
+        Ok(db.last_insert_rowid())
     }
 
     // ── Durable Scheduler Stamps & Vacuum ─────────────────────────────────
@@ -761,10 +1140,25 @@ impl ServerStore {
         Ok(())
     }
 
-    /// Run `VACUUM` on the SQLite database.
+    /// Port of `app/database.py:vacuum_database`:
+    /// Uses `PRAGMA incremental_vacuum` when `auto_vacuum = INCREMENTAL (2)`, otherwise
+    /// converts once via `PRAGMA cache_size = -2000; PRAGMA auto_vacuum = INCREMENTAL; VACUUM;`,
+    /// then runs `PRAGMA wal_checkpoint(TRUNCATE)`.
     pub fn vacuum(&self) -> Result<(), StoreError> {
         let db = self.connection_lock();
-        db.execute_batch("VACUUM;")?;
+        let mode: i64 = db
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+            .unwrap_or(0);
+        if mode == 2 {
+            let mut stmt = db.prepare("PRAGMA incremental_vacuum")?;
+            let mut rows = stmt.query([])?;
+            while rows.next()?.is_some() {}
+        } else {
+            db.execute_batch(
+                "PRAGMA cache_size = -2000; PRAGMA auto_vacuum = INCREMENTAL; VACUUM;",
+            )?;
+        }
+        let _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         Ok(())
     }
 }

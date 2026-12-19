@@ -59,14 +59,23 @@ fn projection(p: Projection, notes: &str) -> Value {
     value
 }
 
-fn has_source_column(db: &Connection) -> bool {
+fn earnings_columns(db: &Connection) -> (bool, bool) {
     let Ok(mut stmt) = db.prepare("PRAGMA table_info(earnings)") else {
-        return false;
+        return (false, false);
     };
     let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(1)) else {
-        return false;
+        return (false, false);
     };
-    rows.flatten().any(|name| name == "source")
+    let mut has_source = false;
+    let mut has_account_id = false;
+    for name in rows.flatten() {
+        if name == "source" {
+            has_source = true;
+        } else if name == "account_id" {
+            has_account_id = true;
+        }
+    }
+    (has_source, has_account_id)
 }
 
 fn recent(
@@ -74,12 +83,24 @@ fn recent(
     slug: &str,
     today: NaiveDate,
 ) -> rusqlite::Result<(String, Vec<SeriesPoint>)> {
-    let sql = if has_source_column(db) {
-        "SELECT date, balance, currency, earned, COALESCE(source, '') FROM earnings
-         WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
-    } else {
-        "SELECT date, balance, currency, earned, '' FROM earnings
-         WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
+    let (has_source, has_account_id) = earnings_columns(db);
+    let sql = match (has_source, has_account_id) {
+        (true, true) => {
+            "SELECT date, balance, currency, earned, COALESCE(source, ''), account_id FROM earnings
+             WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
+        }
+        (true, false) => {
+            "SELECT date, balance, currency, earned, COALESCE(source, ''), NULL FROM earnings
+             WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
+        }
+        (false, true) => {
+            "SELECT date, balance, currency, earned, '', account_id FROM earnings
+             WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
+        }
+        (false, false) => {
+            "SELECT date, balance, currency, earned, '', NULL FROM earnings
+             WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
+        }
     };
     let mut stmt = db.prepare(sql)?;
     let mut rows = stmt.query([slug, &today.to_string()])?;
@@ -94,6 +115,7 @@ fn recent(
                 .ok()
                 .map(|date| date.signed_duration_since(today).num_days()),
             source: row.get(4)?,
+            account_id: row.get(5)?,
             currency,
             balance: row.get(1)?,
             earned: row.get(3)?,

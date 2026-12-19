@@ -188,7 +188,7 @@ pub fn login_fingerprint(slug: &str, config: &BTreeMap<String, String>) -> Optio
         }
         let val = config
             .get(&key)
-            .map(|v| v.trim().to_ascii_lowercase())
+            .map(|v| v.trim().to_lowercase())
             .unwrap_or_default();
         parts.push(format!("{arg}={val}"));
     }

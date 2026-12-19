@@ -21,13 +21,15 @@ pub struct Point {
 pub struct SeriesPoint {
     pub day: Option<Day>,
     pub source: String,
+    pub account_id: Option<String>,
     pub currency: String,
     pub balance: Option<f64>,
     pub earned: Option<f64>,
 }
 
 /// Account-aware and currency-safe daily rate (§7 #51):
-/// - computes each source's step independently so two accounts on the same day never interleave;
+/// - computes each series `(source, account_id)` step independently so two accounts
+///   under the same or different sources on the same day never interleave;
 /// - skips any step where the currency changes;
 /// - sums each `(day, currency)` bucket and divides positive gains by elapsed calendar days.
 pub fn daily_rate_series(history: &[SeriesPoint]) -> Option<f64> {
@@ -42,7 +44,7 @@ pub fn daily_rate_series(history: &[SeriesPoint]) -> Option<f64> {
         earned: Option<f64>,
     }
 
-    let mut prev_by_source: BTreeMap<&str, Prev> = BTreeMap::new();
+    let mut prev_by_series: BTreeMap<(&str, Option<&str>), Prev> = BTreeMap::new();
     let mut bucket_index: BTreeMap<(Option<Day>, &str), usize> = BTreeMap::new();
     let mut buckets: Vec<Bucket> = Vec::new();
 
@@ -50,7 +52,8 @@ pub fn daily_rate_series(history: &[SeriesPoint]) -> Option<f64> {
         let Some(balance) = point.balance else {
             continue;
         };
-        let step_gain = match prev_by_source.get(point.source.as_str()) {
+        let series_key = (point.source.as_str(), point.account_id.as_deref());
+        let step_gain = match prev_by_series.get(&series_key) {
             Some(prev) if prev.currency == point.currency => {
                 let raw = match (prev.earned, point.earned) {
                     (Some(before), Some(after)) => after - before,
@@ -60,8 +63,8 @@ pub fn daily_rate_series(history: &[SeriesPoint]) -> Option<f64> {
             }
             _ => 0.0,
         };
-        prev_by_source.insert(
-            point.source.as_str(),
+        prev_by_series.insert(
+            series_key,
             Prev {
                 currency: point.currency.clone(),
                 balance,

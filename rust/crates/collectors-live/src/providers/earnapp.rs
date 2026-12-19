@@ -8,6 +8,8 @@ use serde_json::json;
 use crate::transport::{CookieJar, EndpointOverrides, HttpClient};
 
 pub const DEFAULT_BASE: &str = "https://earnapp.com";
+pub const API_VERSION: &str = "1.627.783";
+const API_QUERY: &str = "appid=earnapp&version=1.627.783";
 
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
@@ -23,17 +25,18 @@ pub async fn collect(
     if oauth_token.is_empty() {
         return Output::error(ErrorKind::Auth);
     }
+    let base = overrides.resolve("earnapp", DEFAULT_BASE);
     let jar = CookieJar::new();
-    jar.set("auth-method", "google");
-    jar.set("oauth-refresh-token", oauth_token);
+    jar.set_for_url(base, "auth", "1");
+    jar.set_for_url(base, "auth-method", "google");
+    jar.set_for_url(base, "oauth-refresh-token", oauth_token);
     if let Some(sess) = kwargs.get("brd_sess_id").filter(|s| !s.trim().is_empty()) {
-        jar.set("brd_sess_id", sess.trim());
+        jar.set_for_url(base, "brd_sess_id", sess.trim());
     }
 
-    let base = overrides.resolve("earnapp", DEFAULT_BASE);
     let rotate = match client
         .get(
-            &format!("{base}/dashboard/api/sec/rotate_xsrf"),
+            &format!("{base}/dashboard/api/sec/rotate_xsrf?{API_QUERY}"),
             &[],
             Some(&jar),
             false,
@@ -41,24 +44,20 @@ pub async fn collect(
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("EarnApp XSRF rotation failed: {e}")),
+        Err(e) => return e.into_output("EarnApp XSRF rotation failed"),
     };
-    let xsrf = jar.get("xsrf-token").unwrap_or_default();
+    let xsrf = jar.get_for_url(base, "xsrf-token").unwrap_or_default();
     let mut headers = vec![("X-Requested-With", "XMLHttpRequest")];
     if !xsrf.is_empty() {
         headers.push(("xsrf-token", xsrf.as_str()));
     }
+    let money_url = format!("{base}/dashboard/api/money?{API_QUERY}");
     let money = match client
-        .get(
-            &format!("{base}/dashboard/api/money"),
-            &headers,
-            Some(&jar),
-            false,
-        )
+        .get_with_retry(&money_url, &headers, Some(&jar), false)
         .await
     {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("EarnApp money request failed: {e}")),
+        Err(e) => return e.into_output("EarnApp money request failed"),
     };
     let money_ok = (200..=299).contains(&money.status);
     let mut responses = vec![
@@ -70,7 +69,7 @@ pub async fn collect(
         && !context.device_ids.is_empty()
         && let Ok(devices) = client
             .get(
-                &format!("{base}/dashboard/api/devices"),
+                &format!("{base}/dashboard/api/devices?{API_QUERY}"),
                 &headers,
                 Some(&jar),
                 false,

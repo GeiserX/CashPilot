@@ -21,6 +21,7 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["net", "time", "rt", "sync"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 url = "2"
+webpki-roots = "1"
 
 [dev-dependencies]
 axum = { version = "0.8", default-features = false, features = ["json", "http1", "tokio"] }

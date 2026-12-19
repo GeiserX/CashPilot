@@ -87,3 +87,41 @@ Each train stays under 100 unique files against its base (target 70–92 unique 
 | R3-04 | Real `cashpilot-worker` runtime keeping `WorkerStore` and its process-lifetime lock (no dropped `_store`), heartbeat loop, container lifecycle/inventory, LAN fence | `app/worker_api.py`, `app/lan_fence.py` | `rust/apps/worker/`, `rust/crates/store-worker/` |
 | R3-05 | `earners_outside_restarting` split (`paused` counts as stopped; operator list has restarting names first, then stopped names) | `app/lan_fence.py:633,1736-1751,1859`, `CARRIED.md` | `rust/crates/worker-api/`, `rust/crates/worker-health-api/`, `rust/apps/settings-replay/` |
 | R3-06 | §7 #52 worker JSON parsing parity (`NaN`, `Infinity`, >f64, lone `\uD800` surrogates, nesting > 128, exact >u64 integers for probe fingerprints) | `app/worker_api.py`, `app/proxies.py`, `CONFIG-AND-4.0-PROPOSAL.md` §7 #52 | `rust/crates/worker-api/` |
+
+## Train 1 Rework (`b17b/p3-train1r`): Faithfully Ported vs CUT / CARRIED
+
+Rule: any job or startup step that does not faithfully match Python 3.x is removed from the scheduler registry (`IMPLEMENTED_JOBS` / `IMPLEMENTED_STARTUP_STEPS`) so it is neither registered nor stamped, never returns a fake `Success` / `Ok(())`, and is listed below as **CARRIED** with its 3.x reference function.
+
+### Scheduler Jobs
+
+| Job | Status | 3.x Reference Function |
+| --- | --- | --- |
+| `collect` | FIXED | `app/main.py:_collect_all`, `app/collectors/__init__.py:make_collectors`, `app/database.py:record_node_figures`, `clear_alerts` |
+| `data_retention` | FIXED | `app/database.py:purge_old_data`, `_purge_expired_earnings`, `_purge_other_expired`, `_EXPIRED_PROVIDER_ROWS`, `app/main.py:_run_data_retention` |
+| `rate_backfill` | FIXED | `app/main.py:_run_rate_backfill`, `app/database.py:currencies_missing_rates`, `fill_missing_rates`, `app/exchange_rates.py:fetch_daily_usd_prices` |
+| `activity_purge` | FIXED | `app/database.py:purge_activity_raw`, `_checkpoint` |
+| `db_vacuum` | FIXED | `app/database.py:vacuum_database` |
+| `claims_tick` | FIXED | `app/routers/claims.py:_attempt`, `app/claims.py`, `app/collectors/mysterium_claim.py`, `app/claim_adapters.py` |
+| `activity_hourly` | CUT / CARRIED | `app/main.py:_run_activity_hourly`, `_activity_spikes`, `app/ipgeo.py:download` (double-counting rollup deleted; raw purge runs in `activity_purge`) |
+| `retry_device_links` | CUT / CARRIED | `app/main.py:_retry_device_links` |
+| `health_check` | CUT / CARRIED | `app/main.py:_check_health` (must write `health_events`) |
+| `stale_workers` | CUT / CARRIED | `app/main.py:_check_stale_workers` (180 s threshold, 45 min for Android) |
+| `windowed_signals` | CUT / CARRIED | `app/main.py:_evaluate_windowed_signals` |
+| `ip_checks_hourly` | CUT / CARRIED | `app/main.py:_run_ip_checks_hourly`, `app/egress.py` |
+| `update_check` | CUT / CARRIED | `app/main.py:_check_updates`, `app/update_check.py` |
+| `update_check_android` | CUT / CARRIED | `app/main.py:_check_android_updates`, `app/update_check.py` |
+| `update_check_security` | CUT / CARRIED | `app/main.py:_check_security_advisories`, `app/update_check.py` |
+| `proxy_cap_resets` | CUT / CARRIED | `app/main.py:_reset_proxy_caps`, `app/proxies.py:reset_due` |
+| `obligations` | CUT / CARRIED | `app/main.py:_check_obligations`, `app/obligations.py` |
+| `exchange_rates` | CUT / CARRIED | `app/main.py:_refresh_exchange_rates`, `app/exchange_rates.py:refresh` (~20 coins + Frankfurter fiat) |
+| `image_updates` | CUT / CARRIED | `app/main.py:_check_image_updates` |
+| `restore_sweep` | CUT / CARRIED | `app/main.py:_restore_sweep` |
+
+### Startup Steps (`BEFORE_START`)
+
+- **Implemented (`IMPLEMENTED_STARTUP_STEPS`)**: `VerifyKeyPersistence`, `VerifyKeyMatches`, `RestoreLocale`, `TrackConfiguredServices`, `SetupIfNoUsers` (generates `secrets.token_urlsafe(24)` equivalent, persists `_setup_token`, and logs with `LOG_MARKER` when no users and no Umbrel token exist).
+- **CUT / CARRIED**: `CheckCaptcha` (`app/captcha.py`), `InitDatabase` (`app/database.py:init_db`), `ConnectShared` (`app/database.py:connect_shared`), `ReadIpConfig` (`app/egress.py`), `LoadNotificationPreferences` (`app/notify.py`), `WarmSessionEpochs` (`app/auth.py`), `WarmCollectorAlerts` (`app/main.py:_warm_collector_alerts`), `RefreshActivityBell` (`app/main.py:_refresh_activity_bell`), `CheckNotificationChannels` (`app/main.py:3883`), `LoadCatalog` (`app/catalog.py:load_services`), `RegisterReload` (`app/catalog.py:register_sighup`), `BackfillIdentities` (`app/main.py:_backfill_identities`), `RestoreSweep` (`app/main.py:_restore_sweep`).
+
+### Note on B17e `serve` Merge
+
+B17e owns the HTTP listener in `cashpilot-server serve`, while this train owns the `ServerStore` + process-lifetime lock + durable scheduler driver (handling both `SIGTERM` and `Ctrl-C`). When B17e is restacked onto this train, merge them into a single `serve` entry point: **one `ServerStore` instance, one process-lifetime `MigrateLock`, serving both the HTTP router and the scheduler driver under the same shutdown signal**.

@@ -1,7 +1,8 @@
+use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use cashpilot_store_server::{OpenOptions, ServerStore};
+use cashpilot_store_server::{OpenOptions, SETUP_TOKEN_LOG_MARKER, ServerStore};
 
 const BIN: &str = env!("CARGO_BIN_EXE_cashpilot-server");
 
@@ -26,15 +27,28 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
         .spawn()
         .unwrap();
 
-    // Wait up to 5s for `serve` to create `cashpilot.db` and acquire its lock.
-    let db_path = data_dir.join("cashpilot.db");
+    // Wait for `serve` to register its signal handler and emit the setup-token announcement line.
+    let stderr_pipe = child.stderr.take().expect("stderr piped");
+    let mut reader = BufReader::new(stderr_pipe);
+    let mut saw_marker = false;
+    let mut line = String::new();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !db_path.exists() && Instant::now() < deadline {
+    while Instant::now() < deadline {
+        line.clear();
+        if reader.read_line(&mut line).unwrap_or(0) > 0 && line.contains(SETUP_TOKEN_LOG_MARKER) {
+            saw_marker = true;
+            break;
+        }
         if let Some(status) = child.try_wait().unwrap() {
             panic!("cashpilot-server serve exited early: {status}");
         }
         std::thread::sleep(Duration::from_millis(25));
     }
+    assert!(
+        saw_marker,
+        "serve did not emit SETUP_TOKEN_LOG_MARKER before timeout"
+    );
+    let db_path = data_dir.join("cashpilot.db");
     assert!(db_path.exists(), "serve did not initialize cashpilot.db");
 
     // While `serve` is alive, a second `ServerStore::open` must fail to acquire the lock.
@@ -44,9 +58,25 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
         "second ServerStore::open succeeded while `serve` was running — lock was dropped!"
     );
 
-    // Stop the child process cleanly and verify the lock is released.
-    let _ = child.kill();
-    let _ = child.wait();
+    // Stop the child process cleanly via SIGTERM (on Unix) and verify clean exit + lock release.
+    #[cfg(unix)]
+    {
+        let status = Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(status.success(), "failed to send SIGTERM");
+        let exit = child.wait().unwrap();
+        assert!(
+            exit.success(),
+            "serve did not exit cleanly on SIGTERM: {exit:?}"
+        );
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     let reopened = ServerStore::open(&data_dir, OpenOptions::default());
     assert!(
         reopened.is_ok(),

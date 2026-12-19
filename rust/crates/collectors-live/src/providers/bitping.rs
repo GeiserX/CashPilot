@@ -24,7 +24,7 @@ async fn authenticate(
             Some(&jar),
         )
         .await
-        .map_err(|e| Box::new(Output::unclassified(format!("Bitping login failed: {e}"))))?;
+        .map_err(|e| Box::new(e.into_output("Bitping login failed")))?;
     if matches!(resp.status, 400 | 401 | 403) {
         return Err(Box::new(Output::error(ErrorKind::Auth)));
     }
@@ -32,7 +32,7 @@ async fn authenticate(
         return Err(Box::new(Output::error(ErrorKind::Transient)));
     }
     let token = jar
-        .get("token")
+        .get_for_url(base, "token")
         .or_else(|| {
             resp.json()
                 .get("token")

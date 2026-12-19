@@ -8,8 +8,10 @@ use cashpilot_config::{Env, Redacted, ServerSettings, check};
 use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server, run_disposable, version_routes};
 use cashpilot_scheduler::Config as SchedulerConfig;
-use cashpilot_scheduler_runtime::{driver, system_clock};
-use cashpilot_server_jobs::{ServerJobs, ServerStoreStamps};
+use cashpilot_scheduler_runtime::{driver_with_steps, system_clock};
+use cashpilot_server_jobs::{
+    IMPLEMENTED_JOBS, IMPLEMENTED_STARTUP_STEPS, ServerJobs, ServerStoreStamps,
+};
 use cashpilot_store_server::{
     FERNET_KEY_FILENAME, FernetKey, KEY_POLICY_FILENAME, OpenOptions, RecordedKeyPolicy,
     ServerStore, data_key_has_usable_copy, file_matches_fernet_key,
@@ -109,6 +111,7 @@ fn serve_command(env: &Env) -> Option<ExitCode> {
             .filter(|s| s.is_finite() && *s > 0.0)
             .map(Duration::from_secs_f64),
         updates_enabled: settings.update_check,
+        enabled_jobs: Some(IMPLEMENTED_JOBS),
     };
     let stamps = ServerStoreStamps::new(store.clone());
     let jobs = ServerJobs::new(
@@ -124,9 +127,33 @@ fn serve_command(env: &Env) -> Option<ExitCode> {
     let exit_code = runtime.block_on(async move {
         // Keep `store` alive across the entire serve loop so its process-lifetime MigrateLock is held.
         let _store_guard = store;
-        let (handle, owner) = driver(sched_cfg, jobs, stamps, system_clock());
+        // Register SIGTERM before startup steps emit readiness logs so a signal arriving
+        // immediately after startup is always handled cleanly.
+        #[cfg(unix)]
+        let mut sigterm =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        let (handle, owner) = driver_with_steps(
+            sched_cfg,
+            IMPLEMENTED_STARTUP_STEPS,
+            jobs,
+            stamps,
+            system_clock(),
+        );
         let owner_task = tokio::spawn(owner);
-        let _ = tokio::signal::ctrl_c().await;
+        #[cfg(unix)]
+        let terminate = async {
+            if let Some(ref mut sig) = sigterm {
+                sig.recv().await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        #[cfg(not(unix))]
+        let terminate = std::future::pending::<()>();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = terminate => {}
+        }
         handle.shutdown();
         match owner_task.await {
             Ok(report) if report.failed_steps.is_empty() => ExitCode::SUCCESS,

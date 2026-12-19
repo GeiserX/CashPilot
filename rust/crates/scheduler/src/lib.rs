@@ -113,6 +113,7 @@ impl Scheduler {
         let timers = config
             .jobs()
             .into_iter()
+            .filter(|spec| config.is_job_enabled(spec.job))
             .map(|spec| Timer {
                 next: now.wall.saturating_add(spec.first),
                 spec,
@@ -132,7 +133,9 @@ impl Scheduler {
         };
         let mut actions = Vec::new();
         for &job in BACKGROUND {
-            scheduler.dispatch(job, Origin::Startup, now, &mut actions);
+            if config.is_job_enabled(job) {
+                scheduler.dispatch(job, Origin::Startup, now, &mut actions);
+            }
         }
         actions.push(Action::StartFleetListener);
         (scheduler, actions)
@@ -214,7 +217,7 @@ impl Scheduler {
     }
 
     fn dispatch(&mut self, job: Job, origin: Origin, now: Clock, actions: &mut Vec<Action>) {
-        if !self.running {
+        if !self.running || !self.config.is_job_enabled(job) {
             return;
         }
         if job.is_update()

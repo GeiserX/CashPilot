@@ -23,22 +23,23 @@ pub async fn collect(
     if session.is_empty() {
         return Output::error(ErrorKind::Auth);
     }
+    let base = overrides.resolve("bytelixir", DEFAULT_BASE);
     let jar = CookieJar::new();
-    jar.set("bytelixir_session", session);
+    jar.set_for_url(base, "bytelixir_session", session);
     if let Some(rem) = kwargs.get("remember_web").filter(|s| !s.trim().is_empty()) {
-        jar.set(
+        jar.set_for_url(
+            base,
             "remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d",
             rem.trim(),
         );
     }
     if let Some(xsrf) = kwargs.get("xsrf_token").filter(|s| !s.trim().is_empty()) {
-        jar.set("XSRF-TOKEN", xsrf.trim());
+        jar.set_for_url(base, "XSRF-TOKEN", xsrf.trim());
     }
 
-    let base = overrides.resolve("bytelixir", DEFAULT_BASE);
     let page = match client.get(&format!("{base}/"), &[], Some(&jar), true).await {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("Bytelixir page request failed: {e}")),
+        Err(e) => return e.into_output("Bytelixir page request failed"),
     };
     let page_resp = page.into_collector_response();
     let mut responses = vec![page_resp];
@@ -77,7 +78,7 @@ pub async fn collect(
             .await
         {
             Ok(r) => r,
-            Err(e) => return Output::unclassified(format!("Bytelixir API request failed: {e}")),
+            Err(e) => return e.into_output("Bytelixir API request failed"),
         };
         responses.push(api_resp.into_collector_response());
     }

@@ -1,14 +1,17 @@
 //! Minimal async HTTP/1.1 + HTTPS transport built on `hyper` + `tokio-rustls`
-//! (zero new external dependencies), with cookie jar, redirects, timeouts, and
+//! with embedded `webpki-roots`, host-scoped cookie jar, cross-origin redirect
+//! header stripping, transient error classification, retries, timeouts, and
 //! per-provider base URL overrides for local mock-server parity tests.
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::future::Future;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
+use cashpilot_collectors::{ErrorKind, Output};
 use http::header::{COOKIE, HOST, LOCATION, SET_COOKIE, USER_AGENT};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri};
 use http_body_util::{BodyExt, Full};
@@ -19,12 +22,14 @@ use rustls::pki_types::{CertificateDer, ServerName};
 use rustls::{ClientConfig, RootCertStore};
 use serde_json::Value;
 use tokio::net::TcpStream;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsConnector;
 use url::Url;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) CashPilot/4.0";
+pub const DEFAULT_RETRY_COUNT: usize = 2;
+pub const DEFAULT_RETRY_BACKOFF: Duration = Duration::from_secs(1);
 
 /// Optional base URL overrides keyed by provider slug (or secondary key like `"repocket_firebase"`).
 #[derive(Debug, Default, Clone)]
@@ -58,6 +63,65 @@ pub enum HttpError {
     Tls(String),
     Protocol(String),
     Timeout,
+}
+
+impl HttpError {
+    /// Port of `app/collectors/base.py:classify_exception` for transport errors.
+    /// Network, TLS, protocol, and timeout failures are `Transient`; invalid URLs
+    /// remain unclassified (`None`).
+    pub fn error_kind(&self) -> Option<ErrorKind> {
+        classify_http_error(self)
+    }
+
+    pub fn is_transient(&self) -> bool {
+        self.error_kind() == Some(ErrorKind::Transient)
+    }
+
+    /// Build a collector `Output` preserving `ErrorKind::Transient` for network errors.
+    pub fn into_output(self, context: &str) -> Output {
+        let mut out = Output::unclassified(format!("{context}: {self}"));
+        out.error_kind = self.error_kind();
+        out
+    }
+}
+
+/// Port of `app/collectors/base.py:classify_exception` for HTTP transport errors.
+pub fn classify_http_error(err: &HttpError) -> Option<ErrorKind> {
+    match err {
+        HttpError::Timeout | HttpError::Connect(_) | HttpError::Tls(_) | HttpError::Protocol(_) => {
+            Some(ErrorKind::Transient)
+        }
+        HttpError::InvalidUrl(_) => None,
+    }
+}
+
+/// Port of `app/collectors/base.py:BaseCollector._retry`:
+/// retries up to `max_retries` (default 2) on transient network/timeout errors
+/// with exponential backoff `base_backoff * 2^attempt`.
+pub async fn retry_transient<F, Fut, T>(
+    max_retries: usize,
+    base_backoff: Duration,
+    mut op: F,
+) -> Result<T, HttpError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, HttpError>>,
+{
+    let mut attempt = 0usize;
+    loop {
+        match op().await {
+            Ok(val) => return Ok(val),
+            Err(err) if err.is_transient() && attempt < max_retries => {
+                let factor = 1u32.checked_shl(attempt as u32).unwrap_or(u32::MAX);
+                let wait = base_backoff.saturating_mul(factor);
+                if !wait.is_zero() {
+                    sleep(wait).await;
+                }
+                attempt += 1;
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 impl fmt::Display for HttpError {
@@ -116,9 +180,34 @@ impl HttpResponse {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CookieEntry {
+    value: String,
+    /// True when the cookie was set with an explicit `Domain=` attribute (matches subdomains).
+    domain_wide: bool,
+}
+
+/// Host-scoped cookie jar: cookies are bound to the host (or explicit `Domain=` suffix)
+/// that set them so redirecting to another host never leaks session cookies.
 #[derive(Debug, Default, Clone)]
 pub struct CookieJar {
-    cookies: Arc<Mutex<BTreeMap<String, String>>>,
+    /// Keyed by `(host_lowercase, cookie_name)`.
+    cookies: Arc<Mutex<BTreeMap<(String, String), CookieEntry>>>,
+}
+
+fn normalize_host(host: &str) -> String {
+    host.trim().trim_start_matches('.').to_ascii_lowercase()
+}
+
+fn host_matches(req_host: &str, cookie_host: &str, domain_wide: bool) -> bool {
+    if req_host == cookie_host {
+        return true;
+    }
+    if domain_wide && req_host.len() > cookie_host.len() && req_host.ends_with(cookie_host) {
+        let boundary = req_host.len() - cookie_host.len() - 1;
+        return req_host.as_bytes()[boundary] == b'.';
+    }
+    false
 }
 
 impl CookieJar {
@@ -126,60 +215,148 @@ impl CookieJar {
         Self::default()
     }
 
-    pub fn set(&self, name: impl Into<String>, value: impl Into<String>) {
+    /// Set a cookie strictly scoped to `host` (host-only, no subdomain sharing).
+    pub fn set_for_host(&self, host: &str, name: impl Into<String>, value: impl Into<String>) {
+        let host_norm = normalize_host(host);
+        if host_norm.is_empty() {
+            return;
+        }
         if let Ok(mut guard) = self.cookies.lock() {
-            guard.insert(name.into(), value.into());
+            guard.insert(
+                (host_norm, name.into()),
+                CookieEntry {
+                    value: value.into(),
+                    domain_wide: false,
+                },
+            );
         }
     }
 
-    pub fn get(&self, name: &str) -> Option<String> {
-        self.cookies.lock().ok()?.get(name).cloned()
+    /// Set a cookie strictly scoped to the host of `url`.
+    pub fn set_for_url(&self, url: &str, name: impl Into<String>, value: impl Into<String>) {
+        if let Ok(parsed) = Url::parse(url)
+            && let Some(host) = parsed.host_str()
+        {
+            self.set_for_host(host, name, value);
+        }
     }
 
-    pub fn absorb_set_cookie(&self, header_val: &str) {
-        let first = header_val.split(';').next().unwrap_or("").trim();
-        if let Some((name, value)) = first.split_once('=') {
-            let name = name.trim();
-            if !name.is_empty() {
-                self.set(name, value.trim());
+    /// Read a cookie value for `host` (matching exact host or explicit `Domain=` parent).
+    pub fn get_for_host(&self, host: &str, name: &str) -> Option<String> {
+        let req_host = normalize_host(host);
+        let guard = self.cookies.lock().ok()?;
+        if let Some(entry) = guard.get(&(req_host.clone(), name.to_owned())) {
+            return Some(entry.value.clone());
+        }
+        guard
+            .iter()
+            .find(|((c_host, c_name), entry)| {
+                c_name == name && host_matches(&req_host, c_host, entry.domain_wide)
+            })
+            .map(|(_, entry)| entry.value.clone())
+    }
+
+    /// Read a cookie value for the host of `url`.
+    pub fn get_for_url(&self, url: &str, name: &str) -> Option<String> {
+        let parsed = Url::parse(url).ok()?;
+        let host = parsed.host_str()?;
+        self.get_for_host(host, name)
+    }
+
+    /// Parse a `Set-Cookie` header received from `request_host` and store it scoped to its host
+    /// (or explicit `Domain=` if it domain-matches `request_host`).
+    pub fn absorb_set_cookie_for_host(&self, request_host: &str, header_val: &str) {
+        let mut parts = header_val.split(';');
+        let first = parts.next().unwrap_or("").trim();
+        let Some((name, value)) = first.split_once('=') else {
+            return;
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        let req_host = normalize_host(request_host);
+        if req_host.is_empty() {
+            return;
+        }
+        let mut target_host = req_host.clone();
+        let mut domain_wide = false;
+        for attr in parts {
+            let attr = attr.trim();
+            if let Some((k, v)) = attr.split_once('=')
+                && k.trim().eq_ignore_ascii_case("domain")
+            {
+                let candidate = normalize_host(v);
+                if !candidate.is_empty() && host_matches(&req_host, &candidate, true) {
+                    target_host = candidate;
+                    domain_wide = true;
+                }
             }
         }
+        if let Ok(mut guard) = self.cookies.lock() {
+            guard.insert(
+                (target_host, name.to_owned()),
+                CookieEntry {
+                    value: value.trim().to_owned(),
+                    domain_wide,
+                },
+            );
+        }
     }
 
-    pub fn header_value(&self) -> Option<String> {
+    /// Format the `Cookie` request header for `request_host`, emitting only cookies whose
+    /// scope matches `request_host`.
+    pub fn header_value_for_host(&self, request_host: &str) -> Option<String> {
+        let req_host = normalize_host(request_host);
         let guard = self.cookies.lock().ok()?;
-        if guard.is_empty() {
+        let mut matched: BTreeMap<&str, &str> = BTreeMap::new();
+        // Domain-wide cookies first so exact host-only cookies take precedence.
+        for ((c_host, c_name), entry) in guard.iter() {
+            if entry.domain_wide && host_matches(&req_host, c_host, true) {
+                matched.insert(c_name.as_str(), entry.value.as_str());
+            }
+        }
+        for ((c_host, c_name), entry) in guard.iter() {
+            if !entry.domain_wide && c_host == &req_host {
+                matched.insert(c_name.as_str(), entry.value.as_str());
+            }
+        }
+        if matched.is_empty() {
             return None;
         }
-        let pairs: Vec<String> = guard.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let pairs: Vec<String> = matched.iter().map(|(k, v)| format!("{k}={v}")).collect();
         Some(pairs.join("; "))
     }
 }
 
-fn load_system_roots() -> RootCertStore {
+fn load_roots(include_system_files: bool) -> RootCertStore {
     let mut roots = RootCertStore::empty();
-    let mut candidates = Vec::new();
-    if let Ok(file) = std::env::var("SSL_CERT_FILE")
-        && !file.trim().is_empty()
-    {
-        candidates.push(file);
-    }
-    for path in [
-        "/etc/ssl/certs/ca-certificates.crt",
-        "/etc/pki/tls/certs/ca-bundle.crt",
-        "/etc/ssl/cert.pem",
-        "/etc/ssl/ca-bundle.pem",
-    ] {
-        candidates.push(path.to_owned());
-    }
-    for path in candidates {
-        if Path::new(&path).is_file()
-            && let Ok(certs) = CertificateDer::pem_file_iter(&path)
+    // Always include Mozilla/WebPKI root CAs so HTTPS works in minimal images
+    // like `debian:bookworm-slim` without `ca-certificates`.
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+
+    if include_system_files {
+        let mut candidates = Vec::new();
+        if let Ok(file) = std::env::var("SSL_CERT_FILE")
+            && !file.trim().is_empty()
         {
-            for cert in certs.flatten() {
-                let _ = roots.add(cert);
-            }
-            if !roots.is_empty() {
+            candidates.push(file);
+        }
+        for path in [
+            "/etc/ssl/certs/ca-certificates.crt",
+            "/etc/pki/tls/certs/ca-bundle.crt",
+            "/etc/ssl/cert.pem",
+            "/etc/ssl/ca-bundle.pem",
+        ] {
+            candidates.push(path.to_owned());
+        }
+        for path in candidates {
+            if Path::new(&path).is_file()
+                && let Ok(certs) = CertificateDer::pem_file_iter(&path)
+            {
+                for cert in certs.flatten() {
+                    let _ = roots.add(cert);
+                }
                 break;
             }
         }
@@ -187,10 +364,20 @@ fn load_system_roots() -> RootCertStore {
     roots
 }
 
+fn origin_key(url: &Url) -> (String, String, Option<u16>) {
+    (
+        url.scheme().to_ascii_lowercase(),
+        url.host_str().unwrap_or("").to_ascii_lowercase(),
+        url.port_or_known_default(),
+    )
+}
+
 #[derive(Clone)]
 pub struct HttpClient {
     timeout: Duration,
     tls: Arc<ClientConfig>,
+    root_count: usize,
+    retry_backoff: Duration,
 }
 
 impl Default for HttpClient {
@@ -200,9 +387,35 @@ impl Default for HttpClient {
 }
 
 impl HttpClient {
-    #[allow(deprecated)]
     pub fn new(req_timeout: Duration) -> Self {
-        let roots = load_system_roots();
+        Self::build(req_timeout, true, DEFAULT_RETRY_BACKOFF)
+    }
+
+    /// Build an `HttpClient` using ONLY embedded `webpki-roots` (no system CA files read).
+    /// Useful for testing HTTPS root availability in minimal container images.
+    pub fn with_webpki_roots_only(req_timeout: Duration) -> Self {
+        Self::build(req_timeout, false, DEFAULT_RETRY_BACKOFF)
+    }
+
+    /// Override retry backoff (useful in tests to avoid sleeping seconds).
+    pub fn with_retry_backoff(mut self, backoff: Duration) -> Self {
+        self.retry_backoff = backoff;
+        self
+    }
+
+    pub fn retry_backoff(&self) -> Duration {
+        self.retry_backoff
+    }
+
+    /// Number of trusted root CA certificates loaded into the TLS store.
+    pub fn root_cert_count(&self) -> usize {
+        self.root_count
+    }
+
+    #[allow(deprecated)]
+    fn build(req_timeout: Duration, include_system_files: bool, retry_backoff: Duration) -> Self {
+        let roots = load_roots(include_system_files);
+        let root_count = roots.len();
         let config =
             ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
                 .with_safe_default_protocol_versions()
@@ -212,6 +425,8 @@ impl HttpClient {
         Self {
             timeout: req_timeout,
             tls: Arc::new(config),
+            root_count,
+            retry_backoff,
         }
     }
 
@@ -224,6 +439,20 @@ impl HttpClient {
     ) -> Result<HttpResponse, HttpError> {
         self.send(Method::GET, url, headers, None, cookies, follow_redirects)
             .await
+    }
+
+    /// GET with `_retry` (2 retries on transient network errors with exponential backoff).
+    pub async fn get_with_retry(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        cookies: Option<&CookieJar>,
+        follow_redirects: bool,
+    ) -> Result<HttpResponse, HttpError> {
+        retry_transient(DEFAULT_RETRY_COUNT, self.retry_backoff, || {
+            self.send(Method::GET, url, headers, None, cookies, follow_redirects)
+        })
+        .await
     }
 
     pub async fn post_json(
@@ -287,17 +516,26 @@ impl HttpClient {
         let mut current_url = Url::parse(url).map_err(|e| HttpError::InvalidUrl(e.to_string()))?;
         let mut current_method = method.clone();
         let mut current_body = body;
+        let mut current_cookies = cookies;
+        let mut current_headers: Vec<(String, String)> = headers
+            .iter()
+            .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+            .collect();
         let orig_path = current_url.path().to_owned();
 
         for _ in 0..6 {
+            let header_refs: Vec<(&str, &str)> = current_headers
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .collect();
             let resp = timeout(
                 self.timeout,
                 self.send_once(
                     current_method.clone(),
                     &current_url,
-                    headers,
+                    &header_refs,
                     current_body.clone(),
-                    cookies,
+                    current_cookies,
                 ),
             )
             .await
@@ -308,6 +546,13 @@ impl HttpClient {
                 && let Some(loc) = resp.header("location")
                 && let Ok(next) = current_url.join(loc)
             {
+                if origin_key(&next) != origin_key(&current_url) {
+                    current_headers.retain(|(k, _)| {
+                        !k.eq_ignore_ascii_case("authorization")
+                            && !k.eq_ignore_ascii_case("cookie")
+                    });
+                    current_cookies = None;
+                }
                 if matches!(resp.status, 301..=303) {
                     current_method = Method::GET;
                     current_body = None;
@@ -373,7 +618,7 @@ impl HttpClient {
             }
         }
         if let Some(jar) = cookies
-            && let Some(cookie_str) = jar.header_value()
+            && let Some(cookie_str) = jar.header_value_for_host(host)
             && !req_headers.contains_key(COOKIE)
             && let Ok(val) = HeaderValue::from_str(&cookie_str)
         {
@@ -445,7 +690,7 @@ impl HttpClient {
                 if name == SET_COOKIE
                     && let Some(jar) = cookies
                 {
-                    jar.absorb_set_cookie(text);
+                    jar.absorb_set_cookie_for_host(host, text);
                 }
                 header_map
                     .entry(name.as_str().to_ascii_lowercase())
