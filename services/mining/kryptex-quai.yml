@@ -11,8 +11,10 @@ short_description: Mine Quai on an NVIDIA GPU, paid to your Quai wallet
 
 # Kryptex lists auto-convert for Quai as "coming soon" and refuses an
 # email/worker login on quai-kawpow (checked 2026-11-29), so this entry
-# mines to a wallet. A wallet login uses no Kryptex account, so the
-# referral link earns only if the user also signs up to mine other coins.
+# mines to a wallet. A wallet login uses no Kryptex account. Kryptex support
+# confirmed on 2026-12-11 that a miner who opens the pool referral link and
+# then mines to a wallet address counts as a referral, with no account or
+# worker name, so the link earns for this entry too.
 referral:
   signup_url: "https://pool.kryptex.com/?ref=2444cca8"
   code: "2444cca8"
