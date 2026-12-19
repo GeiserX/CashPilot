@@ -9,7 +9,7 @@ use cashpilot_earnings::{Day, Ledger, Reading, Stream};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 mod retention;
-pub use retention::{RetainError, RetainReport, retain};
+pub use retention::{RetainError, RetainReport, retain, retain_in_tx};
 
 #[derive(Debug)]
 pub enum Error {

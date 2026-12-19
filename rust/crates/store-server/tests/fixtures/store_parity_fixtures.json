@@ -1,0 +1,170 @@
+{
+  "purge_activity_raw": {
+    "now_ts": 1766000000,
+    "purged_count": 4,
+    "remaining_dest_raw": [
+      {
+        "ip": "8.8.8.8",
+        "worker_id": 1
+      }
+    ],
+    "remaining_hourly": [
+      {
+        "worker_id": 1
+      }
+    ],
+    "remaining_samples": [
+      {
+        "worker_id": 1
+      }
+    ]
+  },
+  "record_node_figures": {
+    "node_earnings_rows": [
+      {
+        "balance": 2.3734567,
+        "baseline": 10.1234567,
+        "currency": "MYST",
+        "lifetime": 11.3734567,
+        "node": "0xnode1",
+        "platform": "mysterium",
+        "settled_fees": 1.0,
+        "settled_net": 8.0
+      },
+      {
+        "balance": 0.2,
+        "baseline": 2.5,
+        "currency": "MYST",
+        "lifetime": 2.5,
+        "node": "0xnode2",
+        "platform": "mysterium",
+        "settled_fees": null,
+        "settled_net": null
+      },
+      {
+        "balance": 50.0,
+        "baseline": 100.0,
+        "currency": "EUR",
+        "lifetime": 100.0,
+        "node": "0xnode_eur",
+        "platform": "mysterium",
+        "settled_fees": null,
+        "settled_net": null
+      }
+    ],
+    "node_sources_rows": [
+      {
+        "account_id": "myst-acc-1",
+        "node": "0xnode1",
+        "platform": "mysterium",
+        "worker_id": 7
+      }
+    ],
+    "totals": {
+      "t1": {
+        "balance": 1.623457,
+        "earned": 0.0,
+        "lifetime": 12.623457
+      },
+      "t2": {
+        "balance": 2.573457,
+        "earned": 1.25,
+        "lifetime": 13.873457
+      },
+      "t3_other_cur": {
+        "balance": 50.0,
+        "earned": 0.0,
+        "lifetime": 100.0
+      },
+      "t4_myst_again": {
+        "balance": 2.573457,
+        "earned": 1.25,
+        "lifetime": 13.873457
+      }
+    }
+  },
+  "schema_version": 22,
+  "upsert_earnings": {
+    "earnings_rows": [
+      {
+        "account_slot": "<acc1>",
+        "balance": 9.5,
+        "currency": "USD",
+        "daily_low": null,
+        "date": "2026-06-01",
+        "earned": null,
+        "fx_rate_usd": 1.0,
+        "payout_address": "",
+        "platform": "honeygain",
+        "source": "server"
+      },
+      {
+        "account_slot": "<acc2>",
+        "balance": 3.0,
+        "currency": "USD",
+        "daily_low": 3.0,
+        "date": "2026-06-01",
+        "earned": null,
+        "fx_rate_usd": 1.0,
+        "payout_address": null,
+        "platform": "honeygain",
+        "source": "server"
+      },
+      {
+        "account_slot": "",
+        "balance": 5.0,
+        "currency": "USD",
+        "daily_low": 5.0,
+        "date": "2026-06-04",
+        "earned": null,
+        "fx_rate_usd": 1.0,
+        "payout_address": null,
+        "platform": "repocket",
+        "source": "server"
+      },
+      {
+        "account_slot": "",
+        "balance": 2.0,
+        "currency": "RVN",
+        "daily_low": 2.0,
+        "date": "2026-06-02",
+        "earned": null,
+        "fx_rate_usd": 0.02,
+        "payout_address": "",
+        "platform": "twominers",
+        "source": "server"
+      },
+      {
+        "account_slot": "",
+        "balance": 50.0,
+        "currency": "BTC",
+        "daily_low": null,
+        "date": "2026-06-02",
+        "earned": null,
+        "fx_rate_usd": null,
+        "payout_address": "",
+        "platform": "unmineable",
+        "source": "server"
+      }
+    ],
+    "latest_balances": {
+      "honeygain_acc1_eur": null,
+      "honeygain_acc1_usd": 9.5,
+      "honeygain_acc2_usd": 3.0
+    },
+    "returns": {
+      "r1": true,
+      "r2": true,
+      "r3": true,
+      "r4": true,
+      "r5": true,
+      "r6": true,
+      "r7": true,
+      "r8": true,
+      "r_new_collector": true,
+      "r_pa_ok": true,
+      "r_pa_stale": false,
+      "r_stale_collector": false
+    }
+  }
+}

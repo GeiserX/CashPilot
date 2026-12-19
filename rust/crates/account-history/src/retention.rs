@@ -5,7 +5,7 @@ use std::fmt;
 
 use cashpilot_earnings::Day;
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use super::{Error, replay};
 
@@ -172,6 +172,17 @@ fn inputs(db: &Connection) -> rusqlite::Result<Inputs> {
 /// reports it cannot be fooled by a report figure that is NaN.
 pub fn retain(db: &mut Connection, cutoff: Day) -> Result<RetainReport, RetainError> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let report = retain_in_tx(&tx, cutoff)?;
+    if !report.removed.is_empty() {
+        tx.commit()?;
+    }
+    Ok(report)
+}
+
+/// Same as [`retain`], running inside an caller-owned `BEGIN IMMEDIATE` transaction
+/// so the caller can purge companion tables (`node_earnings`, `_purge_other_expired`)
+/// atomically in the same transaction before committing.
+pub fn retain_in_tx(tx: &Transaction<'_>, cutoff: Day) -> Result<RetainReport, RetainError> {
     let mode: String = tx.query_row("PRAGMA main.journal_mode", [], |row| row.get(0))?;
     if mode == "off" {
         return Err(RetainError::JournalingDisabled);
@@ -199,7 +210,7 @@ pub fn retain(db: &mut Connection, cutoff: Day) -> Result<RetainReport, RetainEr
         return Ok(report);
     }
 
-    let mut before = inputs(&tx)?;
+    let mut before = inputs(tx)?;
     let removed: BTreeSet<&str> = report.removed.iter().map(String::as_str).collect();
     before.retain(|(table, platform), _| *table != "earnings" || !removed.contains(&**platform));
     for platform in &report.removed {
@@ -212,7 +223,7 @@ pub fn retain(db: &mut Connection, cutoff: Day) -> Result<RetainReport, RetainEr
             });
         }
     }
-    let after = inputs(&tx)?;
+    let after = inputs(tx)?;
     let changed = before
         .keys()
         .chain(after.keys())
@@ -224,7 +235,6 @@ pub fn retain(db: &mut Connection, cutoff: Day) -> Result<RetainReport, RetainEr
     if let Some((table, platform)) = changed {
         return Err(RetainError::WouldChangeReport { table, platform });
     }
-    replay(&tx).map_err(RetainError::History)?;
-    tx.commit()?;
+    replay(tx).map_err(RetainError::History)?;
     Ok(report)
 }

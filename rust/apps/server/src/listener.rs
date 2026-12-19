@@ -1,5 +1,6 @@
 //! Real production HTTP (8080) and Fleet TLS 1.3 (8443) listeners for `cashpilot-server`.
 use std::{
+    future::Future,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
     sync::Arc,
@@ -101,25 +102,51 @@ pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> BearerKeys
     }
 }
 
-/// Start the real authenticated 8080 UI listener and 8443 Fleet TLS 1.3 listener.
-pub async fn serve(
+/// Bound HTTP UI (8080) and Fleet TLS 1.3 (8443) listeners ready to serve requests.
+pub struct PreparedServer {
+    tcp: TcpListener,
+    ui: axum::Router,
+    fleet_listener: FleetListener,
+    local_addr: SocketAddr,
+}
+
+impl PreparedServer {
+    /// The actual local socket address bound by the UI TCP listener.
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    /// Drive the UI listener until `shutdown` resolves, then stop the Fleet TLS listener.
+    pub async fn run<F>(mut self, shutdown: F) -> Result<(), String>
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let server_res = axum::serve(
+            self.tcp,
+            self.ui.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(shutdown)
+        .await
+        .map_err(|e| format!("server error: {e}"));
+
+        self.fleet_listener.stop().await;
+        server_res
+    }
+}
+
+/// Build routers on an already-opened shared `ServerStore`, start the 8443 Fleet TLS 1.3
+/// listener, and bind the UI TCP socket without starting the accept loop yet.
+pub async fn prepare_with_store(
     env: &Env,
-    settings: ServerSettings,
+    settings: &ServerSettings,
+    store: Arc<ServerStore>,
     bind_ip: IpAddr,
     ui_port: u16,
-) -> Result<(), String> {
+    scheduler_running: bool,
+) -> Result<PreparedServer, String> {
     let data_dir: PathBuf = settings.common.data_dir.clone();
     let fleet_dir: PathBuf = settings.common.fleet_dir.clone();
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("create data_dir: {e}"))?;
-
-    let open_opts = OpenOptions {
-        allow_ephemeral_key: settings.allow_ephemeral_key,
-        accept_unreadable_credentials: settings.accept_unreadable_credentials,
-        ..OpenOptions::default()
-    };
-    let (store, _report) =
-        ServerStore::open(&data_dir, open_opts).map_err(|e| format!("open server store: {e}"))?;
-    let store = Arc::new(store);
 
     let secret_key = resolve_or_create_secret_key(env, &data_dir);
     let bearer = resolve_bearer_keys(env, &fleet_dir);
@@ -143,13 +170,13 @@ pub async fn serve(
         bearer,
         session_epoch: settings.session_epoch,
         secure_cookie,
-        base_path_proxies: settings.base_path_proxies,
+        base_path_proxies: settings.base_path_proxies.clone(),
         metrics_enabled: settings.metrics_enabled,
         fleet_tls_enabled: fleet_port.is_some(),
         collect_interval_minutes: settings.collect_interval_minutes.clamp(1, u32::MAX as i64)
             as u32,
         trusted_proxy: settings.trusted_proxy,
-        scheduler_running: false,
+        scheduler_running,
         fixed_now: None,
     })?;
 
@@ -159,22 +186,43 @@ pub async fn serve(
         FleetListener::start(&data_dir, bind_ip, fleet_port, Some(ui_port), routers.fleet).await;
 
     let addr = SocketAddr::new(bind_ip, ui_port);
-    let tcp = TcpListener::bind(addr)
-        .await
-        .map_err(|e| format!("bind {addr}: {e}"))?;
+    let tcp = match TcpListener::bind(addr).await {
+        Ok(tcp) => tcp,
+        Err(e) => {
+            fleet_listener.stop().await;
+            return Err(format!("bind {addr}: {e}"));
+        }
+    };
+    let local_addr = tcp.local_addr().unwrap_or(addr);
 
-    let server_res = axum::serve(
+    Ok(PreparedServer {
         tcp,
-        routers
-            .ui
-            .into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    .map_err(|e| format!("server error: {e}"));
+        ui: routers.ui,
+        fleet_listener,
+        local_addr,
+    })
+}
 
-    fleet_listener.stop().await;
-    server_res
+/// Start the real authenticated 8080 UI listener and 8443 Fleet TLS 1.3 listener.
+pub async fn serve(
+    env: &Env,
+    settings: ServerSettings,
+    bind_ip: IpAddr,
+    ui_port: u16,
+) -> Result<(), String> {
+    let data_dir: PathBuf = settings.common.data_dir.clone();
+    std::fs::create_dir_all(&data_dir).map_err(|e| format!("create data_dir: {e}"))?;
+
+    let open_opts = OpenOptions {
+        allow_ephemeral_key: settings.allow_ephemeral_key,
+        accept_unreadable_credentials: settings.accept_unreadable_credentials,
+        ..OpenOptions::default()
+    };
+    let (store, _report) =
+        ServerStore::open(&data_dir, open_opts).map_err(|e| format!("open server store: {e}"))?;
+    let prepared =
+        prepare_with_store(env, &settings, Arc::new(store), bind_ip, ui_port, false).await?;
+    prepared.run(shutdown_signal()).await
 }
 
 pub fn default_bind_ip() -> IpAddr {

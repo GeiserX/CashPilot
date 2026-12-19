@@ -8,12 +8,21 @@ use std::time::Duration;
 use tokio::sync::oneshot;
 
 const VACUUM_KEY: &str = "_last_vacuum_at";
+const PRIVACY_PURGE_KEY: &str = "_last_privacy_purge_at";
 
 pub(super) fn restore(db: &mut Connection, masks: &DeviceMasks) -> Restored {
     let last_vacuum_at = db
         .query_row(
             "SELECT value FROM config WHERE key=?1",
             [VACUUM_KEY],
+            |row| row.get::<_, String>(0),
+        )
+        .ok()
+        .and_then(|raw| parse_time(&raw));
+    let last_privacy_purge_at = db
+        .query_row(
+            "SELECT value FROM config WHERE key=?1",
+            [PRIVACY_PURGE_KEY],
             |row| row.get::<_, String>(0),
         )
         .ok()
@@ -33,6 +42,7 @@ pub(super) fn restore(db: &mut Connection, masks: &DeviceMasks) -> Restored {
         last_collection_attempt,
         has_alerts_or_earnings,
         last_vacuum_at,
+        last_privacy_purge_at,
     }
 }
 
@@ -105,6 +115,15 @@ fn write(db: &mut Connection, masks: &DeviceMasks, stamp: Stamp) -> Result<(), F
                 "INSERT INTO config (key,value,updated_at) VALUES (?1,?2,datetime('now'))
                  ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
                 [VACUUM_KEY, &value],
+            ).map_err(|_| Failed)?;
+            Ok(())
+        }
+        Stamp::PrivacyPurge(at) => {
+            let value = format_time(at)?;
+            db.execute(
+                "INSERT INTO config (key,value,updated_at) VALUES (?1,?2,datetime('now'))
+                 ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                [PRIVACY_PURGE_KEY, &value],
             ).map_err(|_| Failed)?;
             Ok(())
         }

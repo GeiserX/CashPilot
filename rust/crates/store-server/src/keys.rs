@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use base64::Engine as _;
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use subtle::ConstantTimeEq;
 
@@ -18,6 +19,24 @@ pub const KEY_DRIFT_IGNORED: &str = "drift_ignored";
 pub const KEY_SETUP_TOKEN: &str = "_setup_token";
 pub const KEY_BACKGROUND_LOCALE: &str = "_background_locale";
 pub const PREFIX_REMOVED_DEPLOYMENT: &str = "_removed_deployment:";
+
+/// Exact log marker from `app/setup_token.py:LOG_MARKER`.
+pub const SETUP_TOKEN_LOG_MARKER: &str = "Setup token to create the owner account";
+
+/// Generate the exact equivalent of Python `secrets.token_urlsafe(24)`
+/// (24 cryptographically random bytes encoded as base64url without padding = 32 chars).
+pub fn generate_setup_token() -> String {
+    let mut bytes = [0u8; 24];
+    getrandom::fill(&mut bytes).expect("OS CSPRNG for setup token");
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+/// Format the announcement line matching `app/setup_token.py:announce`.
+pub fn format_setup_token_announcement(token: &str) -> String {
+    format!(
+        "{SETUP_TOKEN_LOG_MARKER}: {token}  (first run: no account exists yet. Enter it on the welcome page or at /register. It is shown only here and never put in a URL, so it stays out of proxy logs and browser history.)"
+    )
+}
 
 /// Format the 3.x `drift_ignored` map key: `"<slug>|<worker_id>"` (`app/main.py:4575`).
 pub fn drift_ignore_key(slug: &str, worker_id: i64) -> String {
@@ -120,16 +139,16 @@ impl ServerStore {
 
     /// Seed `_setup_token` from `CASHPILOT_UMBREL_SETUP_TOKEN` ONLY while no user exists
     /// (matching Umbrel's 3.x heredoc contract, §1.2 & §3.5).
-    /// Runs the user-count check and encrypted upsert in one `BEGIN IMMEDIATE` transaction.
+    /// Does not trim the token where 3.x does not; runs the user-count check and encrypted
+    /// upsert in one `BEGIN IMMEDIATE` transaction.
     pub fn seed_setup_token_if_no_users(&self, token: &str) -> Result<bool, StoreError> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() {
+        if token.is_empty() {
             return Ok(false);
         }
         if self.is_ephemeral_key() {
             return Err(StoreError::EphemeralKeyRefused);
         }
-        let encrypted = self.fernet().encrypt_value(trimmed)?;
+        let encrypted = self.fernet().encrypt_value(token)?;
         let mut db = self.connection_lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let user_count: i64 = tx.query_row("SELECT count(*) FROM users", [], |row| row.get(0))?;
@@ -146,6 +165,92 @@ impl ServerStore {
         }
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Seed `_setup_token` from resolved `ServerSettings` (honouring `CASHPILOT_UMBREL_SETUP_TOKEN_FILE`).
+    pub fn seed_setup_token_from_settings(
+        &self,
+        settings: &cashpilot_config::ServerSettings,
+    ) -> Result<bool, StoreError> {
+        let Some(secret) = settings.umbrel_setup_token.as_ref() else {
+            return Ok(false);
+        };
+        self.seed_setup_token_if_no_users(secret.expose())
+    }
+
+    /// Port of `app/main.py:3876-3882` + Umbrel seed:
+    /// While no users exist:
+    /// - if `settings.umbrel_setup_token` is set (and non-empty), persist it (no trim) and return it;
+    /// - else if `_setup_token` is already persisted and non-empty, return it;
+    /// - else generate `generate_setup_token()` (`secrets.token_urlsafe(24)`), persist it, and return it.
+    ///
+    /// When at least one user exists, returns `Ok(None)`.
+    pub fn ensure_setup_token_if_no_users(
+        &self,
+        settings: &cashpilot_config::ServerSettings,
+    ) -> Result<Option<String>, StoreError> {
+        let umbrel = settings
+            .umbrel_setup_token
+            .as_ref()
+            .map(|s| s.expose())
+            .filter(|s| !s.is_empty());
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let user_count: i64 = tx.query_row("SELECT count(*) FROM users", [], |row| row.get(0))?;
+        if user_count > 0 {
+            return Ok(None);
+        }
+        if let Some(raw_umbrel) = umbrel {
+            if self.is_ephemeral_key() {
+                return Err(StoreError::EphemeralKeyRefused);
+            }
+            let encrypted = self.fernet().encrypt_value(raw_umbrel)?;
+            tx.execute(
+                "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![KEY_SETUP_TOKEN, encrypted],
+            )?;
+            tx.commit()?;
+            return Ok(Some(raw_umbrel.to_owned()));
+        }
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [KEY_SETUP_TOKEN],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(raw) = existing
+            && let Ok(decrypted) = self.fernet().decrypt_value(&raw)
+            && !decrypted.is_empty()
+        {
+            return Ok(Some(decrypted));
+        }
+        if self.is_ephemeral_key() {
+            return Err(StoreError::EphemeralKeyRefused);
+        }
+        let generated = generate_setup_token();
+        let encrypted = self.fernet().encrypt_value(&generated)?;
+        tx.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![KEY_SETUP_TOKEN, encrypted],
+        )?;
+        tx.commit()?;
+        Ok(Some(generated))
+    }
+
+    /// Resolve `CASHPILOT_UMBREL_SETUP_TOKEN` through the config schema (including `_FILE`)
+    /// and seed `_setup_token` only while no user exists.
+    pub fn seed_setup_token_from_env(
+        &self,
+        env: &cashpilot_config::Env,
+    ) -> Result<bool, StoreError> {
+        let loaded = cashpilot_config::ServerSettings::read(env);
+        let Some(settings) = loaded.settings else {
+            return Ok(false);
+        };
+        self.seed_setup_token_from_settings(&settings)
     }
 
     /// Whether a pending `_setup_token` is stored.

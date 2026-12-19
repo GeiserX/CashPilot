@@ -116,6 +116,7 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_FLEET_DIR` | `/fleet` | a path | warns and uses unset | Folder of the shared fleet key file. |
 | `CASHPILOT_DATA_DIR` | `/data` | a path | warns and uses unset | The server's database and key files, or the worker's state files. |
 | `CASHPILOT_DRIFT_WARNINGS` | `true` | true or false | warns and uses on | Warn when the containers drift from the catalog. On a worker it is the box owner's lock: `false` stops this box reporting drift. |
+| `CASHPILOT_LOG` | `info` | text | warns and uses info | Log verbosity and format (`error`, `warn`, `info`, `debug` or `trace`, optionally followed by `,json`). |
 | `TZ` | `UTC` | text | warns and uses UTC | The time zone, as an IANA name such as `Europe/Madrid`. The owner's saved time zone wins over it. |
 | `HTTP_PROXY` | unset | an http, https, socks5 or socks5h URL | warns; outbound calls fail | Honoured by every outbound call. Credentials in it are hidden in logs and in `check`. |
 | `HTTPS_PROXY` | unset | an http, https, socks5 or socks5h URL | warns; outbound calls fail | Honoured by every outbound call. Credentials in it are hidden in logs and in `check`. |

@@ -1077,6 +1077,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-collectors-live"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "cashpilot-collectors",
+ "cashpilot-store-server",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-rustls",
+ "url",
+ "webpki-roots",
+]
+
+[[package]]
 name = "cashpilot-compat"
 version = "0.1.0"
 dependencies = [
@@ -1979,6 +2002,7 @@ dependencies = [
  "axum",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
+ "cashpilot-collectors-live",
  "cashpilot-config",
  "cashpilot-contracts",
  "cashpilot-dashboard",
@@ -2001,7 +2025,10 @@ dependencies = [
  "cashpilot-preferences-api",
  "cashpilot-pricing",
  "cashpilot-reading-health",
+ "cashpilot-scheduler",
+ "cashpilot-scheduler-runtime",
  "cashpilot-server-auth",
+ "cashpilot-server-jobs",
  "cashpilot-socket-policy",
  "cashpilot-star-prompt-api",
  "cashpilot-store-server",
@@ -2099,6 +2126,28 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "cashpilot-server-jobs"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-account-history",
+ "cashpilot-bundled-assets",
+ "cashpilot-catalog",
+ "cashpilot-collectors-live",
+ "cashpilot-config",
+ "cashpilot-earnings",
+ "cashpilot-i18n",
+ "cashpilot-scheduler",
+ "cashpilot-scheduler-runtime",
+ "cashpilot-store-server",
+ "chrono",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -2245,10 +2294,15 @@ name = "cashpilot-supporter-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
+ "cashpilot-config",
+ "cashpilot-store-server",
  "chrono",
  "regex",
+ "ring",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tower",
 ]
@@ -7641,6 +7695,15 @@ dependencies = [
  "pkg-config",
  "soup3-sys",
  "system-deps 9.0.1",
+]
+
+[[package]]
+name = "webpki-roots"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
+dependencies = [
+ "rustls-pki-types",
 ]
 
 [[package]]

@@ -166,6 +166,96 @@ fn rate_uses_positive_counter_steps_and_elapsed_days() {
 }
 
 #[test]
+fn daily_rate_series_skips_currency_changes_and_separates_accounts() {
+    use cashpilot_payouts::{SeriesPoint, daily_rate_series};
+
+    // §7 #51: 1 USD, then 10 EUR and 11 EUR over 2 days must skip USD->EUR
+    // and report 1.0 / 2.0 = 0.5/day, never (9 + 1) / 2 = 5.0/day.
+    let mixed = [
+        SeriesPoint {
+            day: Some(1),
+            source: "server".into(),
+            account_id: None,
+            currency: "USD".into(),
+            balance: Some(1.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(2),
+            source: "server".into(),
+            account_id: None,
+            currency: "EUR".into(),
+            balance: Some(10.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(3),
+            source: "server".into(),
+            account_id: None,
+            currency: "EUR".into(),
+            balance: Some(11.0),
+            earned: None,
+        },
+    ];
+    assert_eq!(daily_rate_series(&mixed), Some(0.5));
+
+    // Two accounts sharing source="server" with distinct account_ids on the same days
+    // never interleave: account A holds 10 -> 11 -> 12 (+1/day) and account B holds
+    // 100 -> 102 -> 104 (+2/day) => combined 3.0/day (never 100 - 10 = 90/day).
+    let multi = [
+        SeriesPoint {
+            day: Some(1),
+            source: "server".into(),
+            account_id: Some("acct-a".into()),
+            currency: "USD".into(),
+            balance: Some(10.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(1),
+            source: "server".into(),
+            account_id: Some("acct-b".into()),
+            currency: "USD".into(),
+            balance: Some(100.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(2),
+            source: "server".into(),
+            account_id: Some("acct-a".into()),
+            currency: "USD".into(),
+            balance: Some(11.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(2),
+            source: "server".into(),
+            account_id: Some("acct-b".into()),
+            currency: "USD".into(),
+            balance: Some(102.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(3),
+            source: "server".into(),
+            account_id: Some("acct-a".into()),
+            currency: "USD".into(),
+            balance: Some(12.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: Some(3),
+            source: "server".into(),
+            account_id: Some("acct-b".into()),
+            currency: "USD".into(),
+            balance: Some(104.0),
+            earned: None,
+        },
+    ];
+    assert_eq!(daily_rate_series(&multi), Some(3.0));
+}
+
+#[test]
 fn projections_use_raw_rates_for_cutoffs_and_summary_rounding() {
     let estimate = |min| {
         project(
@@ -254,5 +344,43 @@ fn confirmed_native_and_priced_totals_have_different_units() {
     assert_eq!(
         lifetime_earned(Some(10.0), "P2P", alias, &legacy, Some(18.0)).earned,
         Some(18.0)
+    );
+}
+
+#[test]
+fn daily_rate_series_returns_none_when_calendar_span_is_zero() {
+    use cashpilot_payouts::{SeriesPoint, daily_rate_series};
+
+    let same_day = Some(20_605);
+    let pts = [
+        SeriesPoint {
+            day: same_day,
+            source: "server".into(),
+            account_id: None,
+            currency: "USD".into(),
+            balance: Some(1.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: same_day,
+            source: "server".into(),
+            account_id: None,
+            currency: "BTC".into(),
+            balance: Some(2.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: same_day,
+            source: "server".into(),
+            account_id: None,
+            currency: "EUR".into(),
+            balance: Some(3.0),
+            earned: None,
+        },
+    ];
+    assert_eq!(
+        daily_rate_series(&pts),
+        None,
+        "zero calendar span must return None"
     );
 }

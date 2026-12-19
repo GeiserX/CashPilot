@@ -366,6 +366,14 @@ def main():
             expected = body("ASGI", case, left)
             if case.path == "/api/services" and case.status == 200 and not expected:
                 raise ValueError("empty reference catalog")
+            # B17b (D1 / CARRIED.md q2): 4.0 /api/env-info adds `source` and marks
+            # environment-backed entries `read_only: true` so the UI shows their origin.
+            if case.path == "/api/env-info" and case.status == 200 and isinstance(expected, list):
+                for item in expected:
+                    if isinstance(item, dict):
+                        set_via_env = bool(item.get("set_via_env"))
+                        item["source"] = "env" if set_via_env else "default"
+                        item["read_only"] = bool(item.get("read_only")) or set_via_env
             compare(expected, body("Tower", case, right))
         except (TypeError, ValueError) as error:
             failures.add(index)

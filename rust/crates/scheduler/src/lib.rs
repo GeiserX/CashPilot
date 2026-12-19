@@ -60,6 +60,9 @@ pub enum Action {
     /// Persist the UTC finish time, then report the result with
     /// `vacuum_saved`. Only a saved stamp moves the weekly cooldown.
     SaveVacuumStamp(Duration),
+    /// Persist the UTC finish time of `PrivacyPurge`, then report the result
+    /// with `privacy_purge_saved`.
+    SavePrivacyPurgeStamp(Duration),
     /// Cancel the task, then acknowledge with finish. Shutdown needs no ack.
     Cancel(Run),
     Missed {
@@ -99,6 +102,8 @@ pub struct Scheduler {
     last_vacuum: Option<Duration>,
     /// The newest stamp handed to the host and not yet reported.
     pending_vacuum: Option<Duration>,
+    last_privacy_purge: Option<Duration>,
+    pending_privacy_purge: Option<Duration>,
 }
 
 impl Scheduler {
@@ -110,14 +115,39 @@ impl Scheduler {
         now: Clock,
         restored: Restored,
     ) -> (Self, Vec<Action>) {
-        let timers = config
+        let mut timers: Vec<Timer> = config
             .jobs()
             .into_iter()
+            .filter(|spec| config.is_job_enabled(spec.job))
             .map(|spec| Timer {
                 next: now.wall.saturating_add(spec.first),
                 spec,
             })
             .collect();
+        let privacy_purge_enabled = config
+            .enabled_jobs
+            .is_some_and(|list| list.contains(&Job::PrivacyPurge));
+        let privacy_purge_due_at_start = privacy_purge_enabled
+            && restored
+                .last_privacy_purge_at
+                .is_none_or(|last| now.wall.saturating_sub(last) >= schedule::HOUR);
+        if privacy_purge_enabled {
+            let first = match restored.last_privacy_purge_at {
+                Some(last) if now.wall.saturating_sub(last) < schedule::HOUR => {
+                    schedule::HOUR - now.wall.saturating_sub(last)
+                }
+                _ => schedule::HOUR,
+            };
+            let spec = Schedule {
+                job: Job::PrivacyPurge,
+                interval: schedule::HOUR,
+                first,
+            };
+            timers.push(Timer {
+                next: now.wall.saturating_add(spec.first),
+                spec,
+            });
+        }
         let mut scheduler = Self {
             config,
             running: true,
@@ -129,10 +159,17 @@ impl Scheduler {
             updates: BTreeMap::new(),
             last_vacuum: restored.last_vacuum_at,
             pending_vacuum: None,
+            last_privacy_purge: restored.last_privacy_purge_at,
+            pending_privacy_purge: None,
         };
         let mut actions = Vec::new();
         for &job in BACKGROUND {
-            scheduler.dispatch(job, Origin::Startup, now, &mut actions);
+            if config.is_job_enabled(job) {
+                scheduler.dispatch(job, Origin::Startup, now, &mut actions);
+            }
+        }
+        if privacy_purge_due_at_start {
+            scheduler.dispatch(Job::PrivacyPurge, Origin::Startup, now, &mut actions);
         }
         actions.push(Action::StartFleetListener);
         (scheduler, actions)
@@ -153,6 +190,11 @@ impl Scheduler {
     /// The durable vacuum stamp the cooldown gate uses: restored or saved.
     pub fn last_vacuum_at(&self) -> Option<Duration> {
         self.last_vacuum
+    }
+
+    /// The durable privacy-purge stamp: restored or saved.
+    pub fn last_privacy_purge_at(&self) -> Option<Duration> {
+        self.last_privacy_purge
     }
 
     pub fn next_at(&self, job: Job) -> Option<Duration> {
@@ -214,7 +256,7 @@ impl Scheduler {
     }
 
     fn dispatch(&mut self, job: Job, origin: Origin, now: Clock, actions: &mut Vec<Action>) {
-        if !self.running {
+        if !self.running || !self.config.is_job_enabled(job) {
             return;
         }
         if job.is_update()
@@ -340,6 +382,9 @@ impl Scheduler {
             // the next weekly tick eligible. Wait for `vacuum_saved`.
             self.pending_vacuum = Some(now.wall);
             actions.push(Action::SaveVacuumStamp(now.wall));
+        } else if run.job == Job::PrivacyPurge && outcome == Outcome::Success {
+            self.pending_privacy_purge = Some(now.wall);
+            actions.push(Action::SavePrivacyPurgeStamp(now.wall));
         }
         // A normal release lookup failure is quiet. Other errors and missed
         // ticks are surfaced to the host's scheduler listener.
@@ -366,6 +411,17 @@ impl Scheduler {
         self.pending_vacuum = None;
         if saved && self.last_vacuum.is_none_or(|last| last < at) {
             self.last_vacuum = Some(at);
+        }
+    }
+
+    /// Report the write result for `SavePrivacyPurgeStamp(at)`.
+    pub fn privacy_purge_saved(&mut self, at: Duration, saved: bool) {
+        if self.pending_privacy_purge != Some(at) {
+            return;
+        }
+        self.pending_privacy_purge = None;
+        if saved && self.last_privacy_purge.is_none_or(|last| last < at) {
+            self.last_privacy_purge = Some(at);
         }
     }
 

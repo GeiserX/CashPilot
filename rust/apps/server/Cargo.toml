@@ -20,6 +20,7 @@ demo = [
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
+cashpilot-collectors-live = { path = "../../crates/collectors-live" }
 cashpilot-config = { path = "../../crates/config" }
 cashpilot-contracts = { workspace = true }
 cashpilot-dashboard = { path = "../../crates/dashboard", optional = true }
@@ -32,6 +33,9 @@ cashpilot-fleet = { path = "../../crates/fleet" }
 cashpilot-fleet-tls = { path = "../../crates/fleet-tls" }
 cashpilot-health = { path = "../../crates/health" }
 cashpilot-heartbeat-api = { path = "../../crates/heartbeat-api" }
+cashpilot-scheduler = { path = "../../crates/scheduler" }
+cashpilot-scheduler-runtime = { path = "../../crates/scheduler-runtime" }
+cashpilot-server-jobs = { path = "../../crates/server-jobs" }
 cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-i18n = { path = "../../crates/i18n" }
 cashpilot-income-api = { path = "../../crates/income-api" }

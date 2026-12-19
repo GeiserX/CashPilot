@@ -58,7 +58,7 @@ impl Observation {
     }
 }
 
-fn tidy_name(name: &str) -> Option<String> {
+pub(crate) fn tidy_name(name: &str) -> Option<String> {
     static FORMAT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Cf}").unwrap());
     let mut result = String::new();
     let mut space = false;

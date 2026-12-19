@@ -1,0 +1,66 @@
+//! Dispatch table for all 21 live server collectors.
+
+pub mod anyone;
+pub mod bitping;
+pub mod bytelixir;
+pub mod earnapp;
+pub mod earnfm;
+pub mod grass;
+pub mod herominers;
+pub mod honeygain;
+pub mod idlepay;
+pub mod iproyal;
+pub mod mysterium;
+pub mod ocean;
+pub mod packetstream;
+pub mod proxyrack;
+pub mod repocket;
+pub mod salad;
+pub mod storj;
+pub mod supportxmr;
+pub mod traffmonetizer;
+pub mod twominers;
+pub mod unmineable;
+
+use std::collections::BTreeMap;
+
+use cashpilot_collectors::{Context, Output};
+
+use crate::transport::{EndpointOverrides, HttpClient};
+
+/// Execute one live provider collector by slug.
+pub async fn collect(
+    slug: &str,
+    kwargs: &BTreeMap<String, String>,
+    context: Context,
+    now_unix: Option<i64>,
+    client: &HttpClient,
+    overrides: &EndpointOverrides,
+) -> Output {
+    match slug {
+        "anyone-protocol" => anyone::collect(kwargs, context, now_unix, client, overrides).await,
+        "bitping" => bitping::collect(kwargs, context, now_unix, client, overrides).await,
+        "bytelixir" => bytelixir::collect(kwargs, context, now_unix, client, overrides).await,
+        "earnapp" => earnapp::collect(kwargs, context, now_unix, client, overrides).await,
+        "earnfm" => earnfm::collect(kwargs, context, now_unix, client, overrides).await,
+        "grass" => grass::collect(kwargs, context, now_unix, client, overrides).await,
+        "herominers-kas" => herominers::collect(kwargs, context, now_unix, client, overrides).await,
+        "honeygain" => honeygain::collect(kwargs, context, now_unix, client, overrides).await,
+        "idlepay" => idlepay::collect(kwargs, context, now_unix, client, overrides).await,
+        "iproyal" => iproyal::collect(kwargs, context, now_unix, client, overrides).await,
+        "mysterium" => mysterium::collect(kwargs, context, now_unix, client, overrides).await,
+        "ocean" => ocean::collect(kwargs, context, now_unix, client, overrides).await,
+        "packetstream" => packetstream::collect(kwargs, context, now_unix, client, overrides).await,
+        "proxyrack" => proxyrack::collect(kwargs, context, now_unix, client, overrides).await,
+        "repocket" => repocket::collect(kwargs, context, now_unix, client, overrides).await,
+        "salad" => salad::collect(kwargs, context, now_unix, client, overrides).await,
+        "storj" => storj::collect(kwargs, context, now_unix, client, overrides).await,
+        "supportxmr" => supportxmr::collect(kwargs, context, now_unix, client, overrides).await,
+        "traffmonetizer" => {
+            traffmonetizer::collect(kwargs, context, now_unix, client, overrides).await
+        }
+        "2miners-etc" => twominers::collect(kwargs, context, now_unix, client, overrides).await,
+        "unmineable" => unmineable::collect(kwargs, context, now_unix, client, overrides).await,
+        other => Output::unclassified(format!("unknown live collector {other}")),
+    }
+}

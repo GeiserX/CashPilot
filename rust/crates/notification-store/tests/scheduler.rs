@@ -54,6 +54,7 @@ impl Stamps for Database {
             Stamp::Attempt(_) => false,
             Stamp::Success => true,
             Stamp::Vacuum(_) => panic!("vacuum stamp is current"),
+            Stamp::PrivacyPurge(_) => panic!("privacy purge is not scheduled"),
         };
         with_store(&self.path, |s| s.record_collection_attempt(success)).map_err(|_| Failed)?;
         self.saved.send(success).unwrap();
