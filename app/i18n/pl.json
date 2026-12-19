@@ -5551,6 +5551,10 @@
     "text": "Polityka proxy gniazda jest starsza, niż wymaga ten worker ({release}), więc niektóre wywołania Dockera mogą zostać odrzucone. Uruchom każdy blok osobno w terminalu Unraid. Jeśli pierwsze polecenie się nie powiedzie, przerwij. Przejrzyj diff z drugiego polecenia, zanim uruchomisz trzecie. Gdy trzecie polecenie się powiedzie, wpisz odcisk z pierwszego polecenia w polu Proxy policy fingerprint workera i zastosuj zmiany.",
     "source": "a394441e9a0e"
   },
+  "app.update.proxy_policy_unraid_legacy": {
+    "text": "Polityka proxy gniazda jest starsza, niż wymaga ten worker ({release}), więc niektóre wywołania Dockera mogą zostać odrzucone. Uruchom każdy blok osobno w terminalu Unraid. Jeśli pierwsze polecenie się nie powiedzie, przerwij. Przejrzyj diff z drugiego polecenia, zanim uruchomisz trzecie. Gdy trzecie polecenie się powiedzie, wpisz odcisk z pierwszego polecenia w polu Proxy policy fingerprint workera i zastosuj zmiany.",
+    "source": "a394441e9a0e"
+  },
   "app.update.pull_patches": {
     "text": "Pobierz najnowsze poprawki",
     "source": "d8cc9bcb776a"

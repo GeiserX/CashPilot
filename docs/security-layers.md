@@ -65,10 +65,11 @@ gives you one command to run on the host.
    `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES`) pins gVisor, the page locks the
    choice, so start there: remove the variable from the worker's compose file
    and recreate the worker with that file named:
-   `docker compose -f docker-compose.worker.yml up -d`, or
-   `docker compose up -d` on the main server (uncomment the `8443` fleet TLS port if needed).
-   Compose reads those files only when you name them. A Quick Start install
-   that has only `docker-compose.yml` uses `docker compose up -d`. Then switch every
+   `docker compose -f docker-compose.worker.yml up -d`,
+   `docker compose -f docker-compose.fleet.yml up -d` on an existing 3.x fleet
+   main server, or `docker compose up -d` on a 4.0 main server (uncomment the
+   `8443` fleet TLS port if needed). Compose reads non-default files only when
+   you name them. Then switch every
    earner back to Standard. If **Runtime for earners you deploy here from now
    on** says gVisor, set it to Standard too. Then run the remove command. It
    restores `daemon.json`, deletes gVisor and its backup, reloads Docker and

@@ -275,3 +275,10 @@ docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
     echo "socket-proxy did not record 'custom policy' on SOCKGUARD_* override (got: $custom_marker)" >&2
     exit 1
 }
+
+# B18-pre packaging gate: server image carries catalog, themes, locales, static assets,
+# and separate per-mode web dists, and runs check from / with no CARGO_MANIFEST_DIR.
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=verify-server-assets.sh
+source "$script_dir/verify-server-assets.sh"
+verify_server_assets cashpilot-rust-server:disposable

@@ -17,4 +17,5 @@ sha2 = "0.10"
 url = "2"
 
 [dev-dependencies]
+cashpilot-bundled-assets = { path = "../bundled-assets" }
 tempfile = "3"

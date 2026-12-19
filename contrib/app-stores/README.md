@@ -45,6 +45,5 @@ holds the Runtipi file to the same proxy rules as the shipped compose files.
    block at the end of the file.
 3. Runtipi: update `version` and `updated_at` (milliseconds since the epoch) in
    `config.json`, and add 1 to `tipi_version`, so existing installs see the update.
-4. Run `uv run python scripts/socket_proxy_policy.py --check`, then
-   `uv run pytest tests/test_app_store_templates.py tests/test_socket_proxy.py`.
+4. Run `uv run pytest tests/test_app_store_templates.py tests/test_b17d_packaging.py tests/test_socket_proxy.py` and `cargo test --manifest-path rust/Cargo.toml -p cashpilot-socket-policy`.
 5. Copy the folder into your fork of the store and open the pull request there.

@@ -8874,7 +8874,15 @@ const CP = (() => {
     // The proxy's policy is baked into drumsergio/cashpilot-socket-proxy; when
     // the proxy image is behind the worker, the worker says which release to pull.
     const fix = info.proxy_policy_fix;
-    if (fix && fix.kind === 'unraid') {
+    if (fix && fix.kind === 'unraid' && fix.promote) {
+      // Legacy 3.x Unraid worker: its policy is a file the template's command writes.
+      html += `
+      <p class="form-hint text-warn">${escapeHtml(t('app.update.proxy_policy_unraid_legacy', { release: fix.release }))}</p>
+      <pre class="mono">${escapeHtml(fix.command)}</pre>
+      ${fix.recreate ? `<pre class="mono">${escapeHtml(fix.recreate)}</pre>` : ''}
+      <pre class="mono">${escapeHtml(fix.promote)}</pre>
+      <p class="form-hint">${proxyPolicyLink(fix.url)}</p>`;
+    } else if (fix && fix.kind === 'unraid') {
       html += `
       <p class="form-hint text-warn">${escapeHtml(t('app.update.proxy_policy_unraid', { release: fix.release }))}</p>
       <pre class="mono">${escapeHtml(fix.command)}</pre>

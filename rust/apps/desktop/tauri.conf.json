@@ -4,7 +4,7 @@
   "identifier": "com.wails.cashpilot-desktop",
   "build": {
     "features": ["gui"],
-    "frontendDist": "../web/dist"
+    "frontendDist": "../web/dist-desktop"
   },
   "app": {
     "withGlobalTauri": true,

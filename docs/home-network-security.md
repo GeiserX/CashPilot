@@ -435,10 +435,11 @@ not get it, so the page gives you one command to run on the host:
 4. **Undo.** If a worker variable below pins gVisor, the page shows the choice
    locked, so start there: remove the variable from the worker's compose file
    and recreate the worker with that file named:
-   `docker compose -f docker-compose.worker.yml up -d`, or
-   `docker compose up -d` on the main server (uncomment the `8443` fleet TLS port if needed).
-   Compose reads those files only when you name them. A Quick Start install
-   that has only `docker-compose.yml` uses `docker compose up -d`. Then switch every
+   `docker compose -f docker-compose.worker.yml up -d`,
+   `docker compose -f docker-compose.fleet.yml up -d` on an existing 3.x fleet
+   main server, or `docker compose up -d` on a 4.0 main server (uncomment the
+   `8443` fleet TLS port if needed). Compose reads non-default files only when
+   you name them. Then switch every
    earner back to Standard, and set the runtime for earners you deploy from now
    on to Standard if it says gVisor. Then run the remove command from the same
    row. It refuses while any container, running or stopped, still uses a gVisor

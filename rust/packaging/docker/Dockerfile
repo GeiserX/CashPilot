@@ -6,6 +6,12 @@ COPY probe.sh /app/probe.sh
 COPY entrypoint.sh /app/entrypoint.sh
 COPY cashpilot-cli.sh /usr/local/bin/cashpilot
 COPY cashpilot-server /app/cashpilot-server
+COPY services /app/services
+COPY app/i18n /app/app/i18n
+COPY app/themes.json /app/app/themes.json
+COPY app/static /app/app/static
+COPY web/dist-csr /app/web/dist-csr
+COPY web/dist-hydrate /app/web/dist-hydrate
 RUN chmod 0755 /app/entrypoint.sh /usr/local/bin/cashpilot /app/cashpilot-server
 VOLUME ["/data"]
 EXPOSE 8080 8443

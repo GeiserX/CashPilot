@@ -5551,6 +5551,10 @@
     "text": "Mas luma ang policy ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang tawag sa Docker. Patakbuhin nang hiwalay ang bawat block sa Unraid terminal. Kung pumalya ang unang command, huminto. Suriin ang diff mula sa ikalawang command bago patakbuhin ang ikatlo. Kapag nagtagumpay ang ikatlong command, ilagay ang fingerprint mula sa unang command sa field na Proxy policy fingerprint ng worker at i-apply.",
     "source": "a394441e9a0e"
   },
+  "app.update.proxy_policy_unraid_legacy": {
+    "text": "Mas luma ang policy ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang tawag sa Docker. Patakbuhin nang hiwalay ang bawat block sa Unraid terminal. Kung pumalya ang unang command, huminto. Suriin ang diff mula sa ikalawang command bago patakbuhin ang ikatlo. Kapag nagtagumpay ang ikatlong command, ilagay ang fingerprint mula sa unang command sa field na Proxy policy fingerprint ng worker at i-apply.",
+    "source": "a394441e9a0e"
+  },
   "app.update.pull_patches": {
     "text": "Kunin ang pinakabagong mga patch",
     "source": "d8cc9bcb776a"

@@ -6,29 +6,19 @@ use axum::{
 };
 use cashpilot_i18n::{Catalog, LANGUAGES, SOURCE, direction, supported};
 use serde_json::{Map, Value, json};
-use std::{fs, path::Path as FsPath, sync::LazyLock};
+use std::sync::LazyLock;
 
-// The same two checkout layouts as catalog-api. All filenames come from the
-// shared language registry, never a request, a fixture, or an environment path.
+// Compile-time bundled locales. All filenames come from the shared language
+// registry, never a request, a fixture, or an environment path.
 static SHIPPED: LazyLock<Value> = LazyLock::new(|| {
-    let root = FsPath::new(env!("CARGO_MANIFEST_DIR"));
     let mut catalogs = Map::new();
-    for dir in ["../../../app/i18n", "../../../../server/app/i18n"] {
-        let dir = root.join(dir);
-        if !dir.join("en.json").is_file() {
-            continue;
+    for (code, _) in LANGUAGES {
+        if let Some(raw) = cashpilot_bundled_assets::locale_json(code) {
+            catalogs.insert(
+                code.into(),
+                serde_json::from_slice(raw).expect("parse bundled locale"),
+            );
         }
-        for (code, _) in LANGUAGES {
-            let file = dir.join(format!("{code}.json"));
-            if file.is_file() {
-                let raw = fs::read(file).expect("read shipped locale");
-                catalogs.insert(
-                    code.into(),
-                    serde_json::from_slice(&raw).expect("parse shipped locale"),
-                );
-            }
-        }
-        break;
     }
     Value::Object(catalogs)
 });

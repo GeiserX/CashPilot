@@ -59,7 +59,7 @@
     {
       "type": "text",
       "label": "Container network",
-      "hint": "Optional. Leave empty: on a new install CashPilotClub fences the earning containers off your LAN and this server on a network of its own. Set it only to use a Docker bridge network you created and firewall yourself.",
+      "hint": "Optional. Leave empty: on a new install CashPilotClub fences the earning containers off your LAN and this server on a network of its own. Set it only to use a Docker bridge network you created and firewall yourself. Create it with --label cashpilot.deployed-by=worker, or the worker cannot use it.",
       "required": false,
       "env_variable": "CASHPILOT_CONTAINER_NETWORK"
     }

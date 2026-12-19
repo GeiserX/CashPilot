@@ -228,7 +228,7 @@ variable or extra CLI arguments, and writes the 16-hex policy digest to
 reads that digest file and compares it against the policy its catalog expects;
 when they differ, its log, status page, and the dashboard's update card instruct
 you to update `cashpilot-socket-proxy` to the matching release tag and recreate
-both containers (`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`).
+both containers (`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`, or with `-f docker-compose.worker.yml` on a worker-only host).
 `cashpilot-worker policy render` generates the policy from the catalog, and
 `rust/crates/socket-policy` tests fail whenever the catalog and policy drift,
 a catalog change adds a reader the policy lacks, or anyone loosens the policy.

@@ -5551,6 +5551,10 @@
     "text": "소켓 프록시의 정책이 이 워커({release})가 필요로 하는 것보다 오래되어 일부 Docker 호출이 거부될 수 있습니다. Unraid 터미널에서 각 블록을 따로 실행하세요. 첫 번째 명령이 실패하면 멈추세요. 세 번째 명령을 실행하기 전에 두 번째 명령이 보여 주는 diff를 검토하세요. 세 번째 명령이 성공하면 첫 번째 명령이 출력한 지문을 워커의 Proxy policy fingerprint 필드에 입력하고 적용하세요.",
     "source": "a394441e9a0e"
   },
+  "app.update.proxy_policy_unraid_legacy": {
+    "text": "소켓 프록시의 정책이 이 워커({release})가 필요로 하는 것보다 오래되어 일부 Docker 호출이 거부될 수 있습니다. Unraid 터미널에서 각 블록을 따로 실행하세요. 첫 번째 명령이 실패하면 멈추세요. 세 번째 명령을 실행하기 전에 두 번째 명령이 보여 주는 diff를 검토하세요. 세 번째 명령이 성공하면 첫 번째 명령이 출력한 지문을 워커의 Proxy policy fingerprint 필드에 입력하고 적용하세요.",
+    "source": "a394441e9a0e"
+  },
   "app.update.pull_patches": {
     "text": "최신 패치 가져오기",
     "source": "d8cc9bcb776a"
