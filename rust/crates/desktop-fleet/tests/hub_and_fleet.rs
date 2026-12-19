@@ -367,6 +367,40 @@ fn f31_ensure_fleet_api_key_refuses_locked_keychain_and_reuses() {
     assert_eq!(reused.expose(), minted.expose());
 }
 
+/// F31: an optional keychain that cannot be read right now may still hold another data
+/// folder's fleet key. The new key then goes to this folder's fallback file only, and
+/// the shared entry is never replaced (the desktop app's policy, `app.rs`).
+#[test]
+fn f31_inconclusive_read_never_replaces_the_shared_fleet_key() {
+    use cashpilot_desktop_app::Keychain;
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(false);
+    let shared = format!("shared-{}", "fleet-value");
+    kc.set(
+        cashpilot_desktop_runtime::keychain::KEYRING_SERVICE,
+        cashpilot_desktop_runtime::keychain::ACCOUNT_FLEET_KEY,
+        &Secret::new(shared.clone()),
+    )
+    .unwrap();
+    kc.set_get_error(Some(KeychainError::Unavailable("dbus timeout".to_owned())));
+    let minted = ensure_fleet_api_key(dir.path(), &kc).unwrap();
+    assert_ne!(minted.expose(), shared);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(FALLBACK_FLEET_KEY))
+            .unwrap()
+            .trim(),
+        minted.expose()
+    );
+    kc.set_get_error(None);
+    let kept = kc
+        .get(
+            cashpilot_desktop_runtime::keychain::KEYRING_SERVICE,
+            cashpilot_desktop_runtime::keychain::ACCOUNT_FLEET_KEY,
+        )
+        .unwrap();
+    assert_eq!(kept.expose(), shared, "the shared entry was replaced");
+}
+
 /// The real catalog from the repo root (never Go's embedded copy).
 fn catalog_service(slug: &str) -> LeadServiceMeta {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");

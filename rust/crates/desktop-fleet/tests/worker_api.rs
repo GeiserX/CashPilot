@@ -748,13 +748,14 @@ mod listener_sync {
 
     /// A private LAN address of this machine (the health probe only answers private
     /// sources, so loopback cannot stand in for it).
-    fn lan_ip() -> IpAddr {
+    /// `None` on a host without one (an IPv6-only or loopback-only CI runner): the socket
+    /// tests then skip with that reason.
+    fn lan_ip() -> Option<IpAddr> {
         if_addrs::get_if_addrs()
             .unwrap()
             .into_iter()
             .map(|i| i.ip())
             .find(|ip| ip.is_ipv4() && !ip.is_loopback() && miner_addr_allowed(*ip))
-            .expect("this test needs a private IPv4 address on some interface")
     }
 
     /// A port reserved on `ip` until the listener binds it: the socket stays open, and
@@ -950,7 +951,12 @@ mod listener_sync {
     /// listening, advertised, and no problem.
     #[tokio::test(flavor = "multi_thread")]
     async fn mb_port_the_other_process_serves_is_elsewhere() {
-        let ip = lan_ip();
+        let Some(ip) = lan_ip() else {
+            eprintln!(
+                "this host has no private IPv4 address on any interface (IPv6-only or loopback-only); skipped"
+            );
+            return;
+        };
         let (port, bind) = reserved_port(ip);
         let dir = TempDir::new().unwrap();
         let kc = FakeKeychain::new(true);
@@ -981,7 +987,12 @@ mod listener_sync {
     /// reports nothing served, here or elsewhere, as a sync with the switch off does.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_switch_turned_off_during_the_probe_publishes_nothing() {
-        let ip = lan_ip();
+        let Some(ip) = lan_ip() else {
+            eprintln!(
+                "this host has no private IPv4 address on any interface (IPv6-only or loopback-only); skipped"
+            );
+            return;
+        };
         let (port, bind) = reserved_port(ip);
         let dir = TempDir::new().unwrap();
         let kc = FakeKeychain::new(true);
@@ -1051,7 +1062,12 @@ mod listener_sync {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_probe_answer_for_a_replaced_pairing_is_dropped() {
         use std::io::{Read, Write};
-        let ip = lan_ip();
+        let Some(ip) = lan_ip() else {
+            eprintln!(
+                "this host has no private IPv4 address on any interface (IPv6-only or loopback-only); skipped"
+            );
+            return;
+        };
         let dir = TempDir::new().unwrap();
         let kc = FakeKeychain::new(true);
         let store = PairingStore::new(dir.path(), &kc);
@@ -1102,7 +1118,12 @@ mod listener_sync {
     /// with Go's listen error; the server's commands never go there.
     #[tokio::test(flavor = "multi_thread")]
     async fn mb_port_another_program_holds_is_a_failure() {
-        let ip = lan_ip();
+        let Some(ip) = lan_ip() else {
+            eprintln!(
+                "this host has no private IPv4 address on any interface (IPv6-only or loopback-only); skipped"
+            );
+            return;
+        };
         let other = std::net::TcpListener::bind((ip, 0)).unwrap();
         let port = other.local_addr().unwrap().port();
         let dir = TempDir::new().unwrap();
@@ -1163,7 +1184,12 @@ mod listener_sync {
         assert_eq!(WORKER_API_TIMEOUTS.read, Duration::from_secs(30));
         assert_eq!(WORKER_API_TIMEOUTS.write, None);
         assert_eq!(WORKER_API_TIMEOUTS.idle, Duration::from_secs(60));
-        let ip = lan_ip();
+        let Some(ip) = lan_ip() else {
+            eprintln!(
+                "this host has no private IPv4 address on any interface (IPv6-only or loopback-only); skipped"
+            );
+            return;
+        };
         let (port, bind) = reserved_port(ip);
         let dir = TempDir::new().unwrap();
         let kc = FakeKeychain::new(true);

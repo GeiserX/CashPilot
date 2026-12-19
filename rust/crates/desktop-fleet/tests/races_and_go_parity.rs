@@ -1813,6 +1813,34 @@ async fn a_loop_stopped_by_a_config_change_is_started_again() {
     mgr.stop_upstream().await;
 }
 
+/// A stop leaves no address behind either: with `upstreamUrl` unchanged, the next
+/// config sync starts the loop that the stop ended.
+#[tokio::test]
+async fn a_stopped_loop_is_started_again_by_the_next_sync() {
+    let dir = TempDir::new().unwrap();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let cfg = serde_json::json!({ "upstreamUrl": SERVER });
+    std::fs::write(dir.path().join(CONFIG_FILE), cfg.to_string()).unwrap();
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let mgr = Arc::new(DesktopUpstreamManager::new(
+        dir.path(),
+        "my-pc",
+        kc,
+        transport,
+    ));
+    let tick = Some(Duration::from_secs(3600));
+    assert!(mgr.sync_config_once(tick).await);
+    assert!(!mgr.sync_config_once(tick).await);
+    mgr.stop_upstream().await;
+    assert!(mgr.snapshot().link_url.is_empty());
+    assert!(
+        mgr.sync_config_once(tick).await,
+        "the config sync took the stopped loop for a running one"
+    );
+    assert_eq!(mgr.snapshot().link_url, SERVER);
+    mgr.stop_upstream().await;
+}
+
 /// A refused revision whose suspension failed also lost this folder's key. The next
 /// turn still saves the suspension: it does not wait for a key that is gone.
 #[cfg(unix)]

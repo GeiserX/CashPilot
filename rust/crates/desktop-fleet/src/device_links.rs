@@ -11,8 +11,9 @@
 //!   is stopped, and its stop waits for the pass in flight.
 
 use crate::store_fleet::{
-    PendingDeviceLinkRow, delete_pending_device_link, has_deployment, list_pending_device_links,
-    record_runtime_event, update_pending_device_link,
+    PendingDeviceLinkRow, delete_pending_device_link, delete_pending_device_link_attempt,
+    has_deployment, list_pending_device_links, record_runtime_event,
+    update_pending_device_link_attempt,
 };
 use cashpilot_desktop_app::{BoxFuture, Notification};
 use rusqlite::Connection;
@@ -123,9 +124,18 @@ pub async fn retry_device_links_once(
         .await
         .unwrap_or(RegisterOutcome::RetryLater);
         call.cancel();
+        // A stop during the call is no answer from the provider: the attempt is not
+        // counted, and the next pass asks again.
+        if cancel.is_cancelled() {
+            break;
+        }
         let c = lock_conn(conn);
+        // The provider result belongs to the attempt that started the call: a redeploy
+        // that reset this row meanwhile keeps its own row and schedule.
         if outcome == RegisterOutcome::Added {
-            delete_pending_device_link(&c, &row.slug, &row.device_id)?;
+            if !delete_pending_device_link_attempt(&c, &row)? {
+                continue;
+            }
             record_runtime_event(
                 &c,
                 &row.slug,
@@ -138,12 +148,12 @@ pub async fn retry_device_links_once(
 
         let attempts = row.attempts + 1;
         if now_unix.saturating_sub(row.first_at) >= DEVICE_LINK_GIVE_UP.as_secs() as i64 {
-            update_pending_device_link(&c, &row.slug, &row.device_id, attempts, row.next_at, true)?;
+            update_pending_device_link_attempt(&c, &row, attempts, row.next_at, true)?;
             continue;
         }
         let wait = next_retry_wait(attempts);
         let next_at = now_unix.saturating_add(wait.as_secs() as i64);
-        update_pending_device_link(&c, &row.slug, &row.device_id, attempts, next_at, false)?;
+        update_pending_device_link_attempt(&c, &row, attempts, next_at, false)?;
     }
 
     Ok(linked)

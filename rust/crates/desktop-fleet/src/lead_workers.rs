@@ -1482,8 +1482,18 @@ impl HttpWorkerCommandTransport {
             }
             return Err(failure);
         }
-        if call.is_deploy && !(200..300).contains(&status) {
-            return Err(unknown_deploy_reply(status));
+        if !(200..300).contains(&status) {
+            if call.is_deploy {
+                return Err(unknown_deploy_reply(status));
+            }
+            // Redirects are not followed, so a 3xx means the worker did not run the
+            // request here. Go returns success for it (`client.go:319-333`), which
+            // records a stop or remove that never happened.
+            return Err(WorkerClientError {
+                status,
+                message: failure_text(status),
+                ..WorkerClientError::default()
+            });
         }
         Ok(raw)
     }

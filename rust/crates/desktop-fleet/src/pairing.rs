@@ -357,16 +357,24 @@ impl<'a> PairingStore<'a> {
         }
     }
 
-    fn retire_firewall_prompt(&self) -> Result<bool, PairingStoreError> {
+    fn firewall_prompt_lock_path(&self) -> PathBuf {
+        self.app_dir.join(format!("{FIREWALL_PROMPT_FILE}.lock"))
+    }
+
+    /// `held` is the prompt lock an async caller already took on the async timer
+    /// ([`Self::publish_pairing_async`]); without it the lock is waited for here.
+    fn retire_firewall_prompt(&self, held: Option<fs::File>) -> Result<bool, PairingStoreError> {
         let path = self.app_dir.join(FIREWALL_PROMPT_FILE);
         if !path.exists() {
             return Ok(false);
         }
-        let lock_file = file_lock::acquire_blocking(
-            &self.app_dir.join(format!("{FIREWALL_PROMPT_FILE}.lock")),
-            file_lock::LOCK_WAIT,
-        )
-        .map_err(|e| PairingStoreError::Io(format!("lock firewall prompt: {e}")))?;
+        let lock_file = match held {
+            Some(file) => file,
+            None => {
+                file_lock::acquire_blocking(&self.firewall_prompt_lock_path(), file_lock::LOCK_WAIT)
+                    .map_err(|e| PairingStoreError::Io(format!("lock firewall prompt: {e}")))?
+            }
+        };
         let res = write_private_atomic(&path, b"{}")
             .map(|()| true)
             .map_err(|e| PairingStoreError::Io(format!("retire firewall prompt: {e}")));
@@ -384,8 +392,14 @@ impl<'a> PairingStore<'a> {
         cred: PairingCredential,
     ) -> Result<Pairing, PairingStoreError> {
         let locks = self.lock_both()?;
-        let (next, previous) =
-            self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)?;
+        let (next, previous) = self.publish_locked(
+            &locks,
+            previous_revision,
+            server_url,
+            remove_firewall,
+            cred,
+            None,
+        )?;
         if let Ok(account) = self.lock_account() {
             self.retire_owned_shared(&previous, &account);
         }
@@ -402,8 +416,32 @@ impl<'a> PairingStore<'a> {
         cancel: &CancellationToken,
     ) -> Result<Pairing, PairingStoreError> {
         let locks = self.lock_both_async(cancel).await?;
-        let (next, previous) =
-            self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)?;
+        // A first publication retires the legacy prompt record under its lock. Take that
+        // lock here on the async timer, in the same order (both folder locks first), so a
+        // holder on this executor can release it and `cancel` ends the wait. With no
+        // record there is nothing to retire and no lock to take.
+        let prompt_lock =
+            if previous_revision.is_empty() && self.app_dir.join(FIREWALL_PROMPT_FILE).exists() {
+                Some(
+                    file_lock::acquire(
+                        &self.firewall_prompt_lock_path(),
+                        file_lock::LOCK_WAIT,
+                        cancel,
+                    )
+                    .await
+                    .map_err(|e| PairingStoreError::Io(format!("lock firewall prompt: {e}")))?,
+                )
+            } else {
+                None
+            };
+        let (next, previous) = self.publish_locked(
+            &locks,
+            previous_revision,
+            server_url,
+            remove_firewall,
+            cred,
+            prompt_lock,
+        )?;
         if let Ok(account) = self.lock_account_async(cancel).await {
             self.retire_owned_shared(&previous, &account);
         }
@@ -444,6 +482,7 @@ impl<'a> PairingStore<'a> {
         server_url: &str,
         remove_firewall: bool,
         mut cred: PairingCredential,
+        prompt_lock: Option<fs::File>,
     ) -> Result<(Pairing, Pairing), PairingStoreError> {
         (|| {
             let current = self.read_pairing()?.unwrap_or_default();
@@ -465,7 +504,7 @@ impl<'a> PairingStore<'a> {
                 // marker below; check it first, so it also leaves the legacy prompt
                 // record as it is.
                 load_or_default_config(&self.config_path())?;
-                let retired = self.retire_firewall_prompt()?;
+                let retired = self.retire_firewall_prompt(prompt_lock)?;
                 next.remove_firewall = next.remove_firewall || retired;
             }
             cred.revision = next.revision.clone();

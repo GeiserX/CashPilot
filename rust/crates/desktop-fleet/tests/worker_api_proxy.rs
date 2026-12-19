@@ -100,13 +100,14 @@ impl WorkerApiBackend for KeyOnly {
 
 /// A private LAN address of this machine (the health route answers private sources
 /// only, so loopback cannot stand in for it).
-fn lan_ip() -> IpAddr {
+/// `None` on a host without one (an IPv6-only or loopback-only CI runner): the socket
+/// tests then skip with that reason.
+fn lan_ip() -> Option<IpAddr> {
     if_addrs::get_if_addrs()
         .unwrap()
         .into_iter()
         .map(|i| i.ip())
         .find(|ip| ip.is_ipv4() && !ip.is_loopback() && miner_addr_allowed(*ip))
-        .expect("this test needs a private IPv4 address on some interface")
 }
 
 /// A port reserved on `ip` until the listener binds it: the socket stays open, and
@@ -196,7 +197,10 @@ fn n1_elsewhere_holds_with_http_proxy_set() {
         .build()
         .unwrap();
     rt.block_on(async {
-        let ip = lan_ip();
+        let Some(ip) = lan_ip() else {
+            eprintln!("this host has no private IPv4 address on any interface (IPv6-only or loopback-only); skipped");
+            return;
+        };
         let (port, bind) = reserved_port(ip);
 
         // Control: a client that reads the environment does go through the proxy, so

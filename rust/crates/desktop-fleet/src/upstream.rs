@@ -28,9 +28,10 @@ use cashpilot_desktop_runtime::client_id::{ClientIdentity, HeartbeatIdentity};
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig};
 use chrono::Utc;
 use serde_json::Value;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -449,14 +450,7 @@ impl DesktopUpstreamManager {
             let _ = join.await;
         }
         *run = None;
-        let mut st = self.state.lock().unwrap();
-        st.fleet_earnings = None;
-        st.fleet_earnings_at.clear();
-        st.fleet_exits.clear();
-        st.fleet_exits_known = false;
-        st.stalls_judged = false;
-        st.takes_commands = false;
-        st.commands_known = false;
+        clear_server_state(&mut self.state.lock().unwrap());
     }
 
     /// Start (or restart) the upstream heartbeat loop for the current `config.json` (F24).
@@ -493,12 +487,10 @@ impl DesktopUpstreamManager {
                     _ = child_token.cancelled() => return,
                     _ = ticker.tick() => {
                         if read_config(&mgr.app_dir).upstream_url.trim() != url_owned {
-                            let mut st = mgr.state.lock().unwrap();
                             // No loop runs for any address now: the next config sync
                             // starts one, even when the address came back meanwhile.
-                            st.link_url.clear();
-                            st.fleet_exits.clear();
-                            st.fleet_exits_known = false;
+                            // What the old server said goes too, as on a stop.
+                            clear_server_state(&mut mgr.state.lock().unwrap());
                             return;
                         }
                         let _ = mgr.send_turn(&url_owned, child_token.clone()).await;
@@ -570,6 +562,20 @@ impl UpstreamProvider for DesktopUpstreamManager {
     }
 }
 
+/// Go `stopUpstreamLocked`'s reset (`upstream_client.go:281-298`), and the address the
+/// loop ran for: no loop runs now, for any address, so the next config sync starts one
+/// even when `upstreamUrl` is unchanged. A start sets the address it runs for.
+fn clear_server_state(st: &mut UpstreamSharedState) {
+    st.link_url.clear();
+    st.fleet_earnings = None;
+    st.fleet_earnings_at.clear();
+    st.fleet_exits.clear();
+    st.fleet_exits_known = false;
+    st.stalls_judged = false;
+    st.takes_commands = false;
+    st.commands_known = false;
+}
+
 /// Whether `revision` is still this folder's live pairing: `pairing.json` names it, it
 /// is not suspended, and `config.json`'s marker has not moved on to a publication in
 /// progress.
@@ -583,8 +589,8 @@ fn still_current(store: &PairingStore<'_>, revision: &str) -> bool {
 /// This folder's client identity for a heartbeat, `None` when it cannot be had.
 ///
 /// A missing `data/.client_id` is created, and one this process has not synced yet is
-/// synced, under `data/.client_id.lock`, and that lock wait observes nothing. It runs off the executor here, and the heartbeat stops waiting
-/// for it on `cancel` or after [`file_lock::LOCK_WAIT`], so a stop of the loop is never
+/// synced, under `data/.client_id.lock`, and that lock wait observes nothing. It runs
+/// off the executor here ([`bounded_client_id_job`]), so a stop of the loop is never
 /// held by another process's lock. The heartbeat then reports under the worker name, as
 /// it does for an unreadable identity.
 async fn load_client_identity(
@@ -592,31 +598,75 @@ async fn load_client_identity(
     cancel: &CancellationToken,
 ) -> Option<ClientIdentity> {
     let dir = app_dir.to_path_buf();
-    let load = tokio::task::spawn_blocking(move || ClientIdentity::load_or_init(&dir, None).ok());
-    tokio::select! {
-        _ = cancel.cancelled() => None,
-        _ = tokio::time::sleep(file_lock::LOCK_WAIT) => None,
-        got = load => got.ok().flatten(),
-    }
+    bounded_client_id_job(app_dir, cancel, move || {
+        ClientIdentity::load_or_init(&dir, None).ok()
+    })
+    .await
 }
 
 /// Save the server's confirmation of this folder's client ID merge. The save holds
-/// `data/.client_id.lock`, and that wait observes nothing either, so it runs off the
-/// executor with the same bounds as [`load_client_identity`]. A save that did not
-/// finish is retried: the next heartbeat sends the merge again until it is saved.
+/// `data/.client_id.lock`, and that wait observes nothing either, so it runs with the
+/// same bounds as [`load_client_identity`]. A save that did not run or did not finish
+/// is retried: the next heartbeat sends the merge again until it is saved.
 async fn confirm_client_merge(
     app_dir: &Path,
     mut identity: ClientIdentity,
     cancel: &CancellationToken,
 ) {
     let dir = app_dir.to_path_buf();
-    let confirm = tokio::task::spawn_blocking(move || {
+    let _ = bounded_client_id_job(app_dir, cancel, move || {
         let _ = identity.confirm_merge(&dir);
+        Some(())
+    })
+    .await;
+}
+
+/// Folders with a client-ID job still running off the executor.
+fn client_id_jobs() -> &'static Mutex<HashSet<PathBuf>> {
+    static JOBS: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+    JOBS.get_or_init(Default::default)
+}
+
+/// A folder's claim on its one client-ID job; released when the job itself ends.
+struct ClientIdJobSlot(PathBuf);
+
+impl Drop for ClientIdJobSlot {
+    fn drop(&mut self) {
+        if let Ok(mut jobs) = client_id_jobs().lock() {
+            jobs.remove(&self.0);
+        }
+    }
+}
+
+/// Run one blocking `data/.client_id.lock` job for `app_dir` off the executor. The
+/// caller stops waiting on `cancel` or after [`file_lock::LOCK_WAIT`], but the job keeps
+/// waiting for the lock, so at most one job per folder is outstanding: while one is,
+/// another caller gets `None` at once instead of queuing a second wait behind the
+/// same lock holder.
+async fn bounded_client_id_job<T, F>(
+    app_dir: &Path,
+    cancel: &CancellationToken,
+    job: F,
+) -> Option<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Option<T> + Send + 'static,
+{
+    let slot = {
+        let mut jobs = client_id_jobs().lock().ok()?;
+        if !jobs.insert(app_dir.to_path_buf()) {
+            return None;
+        }
+        ClientIdJobSlot(app_dir.to_path_buf())
+    };
+    let run = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        job()
     });
     tokio::select! {
-        _ = cancel.cancelled() => {}
-        _ = tokio::time::sleep(file_lock::LOCK_WAIT) => {}
-        _ = confirm => {}
+        _ = cancel.cancelled() => None,
+        _ = tokio::time::sleep(file_lock::LOCK_WAIT) => None,
+        got = run => got.ok().flatten(),
     }
 }
 
@@ -626,4 +676,49 @@ fn read_config(app_dir: &Path) -> DesktopConfig {
         Err(_) => return DesktopConfig::default(),
     };
     serde_json::from_str(&raw).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
+
+    /// A client-ID job whose lock is held elsewhere keeps running after its caller
+    /// gives up. Later turns then get no second job for the same folder; once the job
+    /// ends, the next turn runs one again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn one_outstanding_client_id_job_per_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = Arc::new(AtomicUsize::new(0));
+        let (release, wait) = mpsc::channel::<()>();
+        let wait = Arc::new(Mutex::new(wait));
+        let gave_up = CancellationToken::new();
+        gave_up.cancel();
+        for _ in 0..3 {
+            let started = Arc::clone(&started);
+            let wait = Arc::clone(&wait);
+            let got = bounded_client_id_job(dir.path(), &gave_up, move || {
+                started.fetch_add(1, Ordering::SeqCst);
+                let _ = wait.lock().unwrap().recv();
+                Some(())
+            })
+            .await;
+            assert!(got.is_none());
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(started.load(Ordering::SeqCst), 1, "jobs piled up");
+
+        drop(release);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let got =
+                bounded_client_id_job(dir.path(), &CancellationToken::new(), || Some(7)).await;
+            if got == Some(7) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "the slot never freed");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
 }

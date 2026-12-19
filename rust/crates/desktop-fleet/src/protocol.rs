@@ -11,7 +11,8 @@
 use base64::Engine;
 use cashpilot_desktop_app::{BoxFuture, Keychain, KeychainBackendAdapter, validate_server_url};
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, Secret, read_secret, write_secret,
+    ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, KEYRING_SERVICE, KeychainBackend, KeychainError, Secret,
+    read_secret, write_secret,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -828,10 +829,27 @@ pub fn ensure_fleet_api_key(app_dir: &Path, keychain: &dyn Keychain) -> Result<S
     res
 }
 
+/// The desktop app's policy (`desktop-app/src/app.rs`, `ensure_fleet_api_key`): only a
+/// confirmed missing shared entry may receive a new key. A read error on an optional
+/// keychain may hide another folder's key, so the new key then goes to this folder's
+/// fallback file only; any other read error refuses.
 fn ensure_fleet_api_key_locked(app_dir: &Path, keychain: &dyn Keychain) -> Result<Secret, String> {
     let adapter = KeychainBackendAdapter(keychain);
-    if let Some(secret) = read_secret(&adapter, app_dir, ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY)
-        .map_err(|e| e.to_string())?
+    let shared_absent = match adapter.get(KEYRING_SERVICE, ACCOUNT_FLEET_KEY) {
+        Ok(secret) if !secret.expose().trim().is_empty() => {
+            return Ok(Secret::new(secret.expose().trim().to_owned()));
+        }
+        Ok(_) | Err(KeychainError::NotFound) => true,
+        Err(KeychainError::Unavailable(_)) if !adapter.is_always_present() => false,
+        Err(err) => return Err(err.to_string()),
+    };
+    if let Some(secret) = read_secret(
+        &FallbackOnly,
+        app_dir,
+        ACCOUNT_FLEET_KEY,
+        FALLBACK_FLEET_KEY,
+    )
+    .map_err(|e| e.to_string())?
     {
         let val = secret.expose().trim().to_owned();
         if !val.is_empty() {
@@ -840,14 +858,44 @@ fn ensure_fleet_api_key_locked(app_dir: &Path, keychain: &dyn Keychain) -> Resul
     }
     let key = mint_fleet_key()?;
     let secret = Secret::new(key);
+    let target: &dyn KeychainBackend = if shared_absent {
+        &adapter
+    } else {
+        &FallbackOnly
+    };
     write_secret(
-        &adapter,
+        target,
         app_dir,
         ACCOUNT_FLEET_KEY,
         FALLBACK_FLEET_KEY,
         &secret,
     )?;
     Ok(secret)
+}
+
+/// A keychain with no shared entry: [`read_secret`] and [`write_secret`] then use this
+/// folder's fallback file only (the desktop app's `FallbackOnly`).
+struct FallbackOnly;
+
+impl KeychainBackend for FallbackOnly {
+    fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+        Err(KeychainError::Unavailable(
+            "the shared keychain entry is not used".to_owned(),
+        ))
+    }
+    fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+        Err(KeychainError::Unavailable(
+            "the shared keychain entry is not used".to_owned(),
+        ))
+    }
+    fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+        Err(KeychainError::Unavailable(
+            "the shared keychain entry is not used".to_owned(),
+        ))
+    }
+    fn is_always_present(&self) -> bool {
+        false
+    }
 }
 
 /// Generate a fresh 32-byte URL-safe base64 fleet key (matches Go `newFleetKey`).

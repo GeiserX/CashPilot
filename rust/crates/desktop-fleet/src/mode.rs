@@ -448,13 +448,20 @@ pub async fn enrol_pairing(
         out.hub_was_on = hub_was_on;
     }
 
-    let final_cfg = load_config(app_dir)?;
+    // The pairing is committed: from here nothing may discard the receipt. Go reads the
+    // switch from its in-memory config (`mode.go:287`), which cannot fail; a config.json
+    // that cannot be read now keeps the switch as read before the publication, which a
+    // publication does not change.
+    let server_commands_off = match load_config(app_dir) {
+        Ok(final_cfg) => final_cfg.server_commands_off,
+        Err(_) => cfg.server_commands_off,
+    };
     out.ok = true;
     // The commit receipt: the revision this publication minted. The caller accepts the
     // enrolment only while pairing.json still carries exactly this revision.
     out.revision = published.revision;
     out.worker_id = resp.worker_id;
-    out.server_commands_on = !final_cfg.server_commands_off;
+    out.server_commands_on = !server_commands_off;
     Ok(out)
 }
 

@@ -1364,3 +1364,210 @@ async fn join_payload_and_fleet_view_use_go_os_and_arch() {
     assert_ne!(local.arch, "x86_64");
     assert_ne!(local.arch, "aarch64");
 }
+
+fn hold_lock(path: &std::path::Path) -> fs::File {
+    let held = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path)
+        .unwrap();
+    held.lock().unwrap();
+    held
+}
+
+/// A join whose pairing is committed keeps its receipt even when config.json cannot be
+/// read afterwards: Go reads the switch from memory there (`mode.go:287`) and returns
+/// the join. The account lock holds the publication just after its commit, while the
+/// test breaks config.json.
+#[tokio::test]
+async fn join_keeps_its_receipt_when_config_breaks_after_the_commit() {
+    let (dir, conn) = open_test_db();
+    let account = TempDir::new().unwrap();
+    let lock_path = account.path().join("keychain.lock");
+    let kc = Arc::new(FakeKeychain::new(true));
+    kc.set_account_lock_path(Some(lock_path.clone()));
+    let held = hold_lock(&lock_path);
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let key = format!("enrol-{}", "receipt");
+    let req = JoinRequest::new("http://192.168.1.10:8080", &key);
+    let app_dir = dir.path().to_path_buf();
+    let breaker = async {
+        let pairing = app_dir.join("pairing.json");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !pairing.exists() {
+            assert!(std::time::Instant::now() < deadline, "no publication");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        fs::write(app_dir.join(CONFIG_FILE), "{not json").unwrap();
+        drop(held);
+    };
+    let (res, ()) = tokio::join!(
+        join_cashpilot(
+            dir.path(),
+            Some(&conn),
+            kc.as_ref(),
+            transport.as_ref(),
+            &req,
+            "my-pc",
+            "cid-receipt",
+            CancellationToken::new(),
+        ),
+        breaker
+    );
+    let res = res.expect("a committed join must not be reported as failed");
+    assert!(res.ok);
+    let p: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join("pairing.json")).unwrap())
+            .unwrap();
+    assert!(!res.revision.is_empty());
+    assert_eq!(p["revision"], res.revision.as_str());
+}
+
+/// The async publication waits for the legacy prompt record's lock on the async timer:
+/// a holder on the same single-threaded executor can still run, and `cancel` ends the
+/// wait at once instead of after Go's 10 s lock wait.
+#[tokio::test]
+async fn first_async_publication_waits_for_the_prompt_lock_cancellably() {
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(true);
+    fs::write(dir.path().join("server-commands-firewall.json"), "{}").unwrap();
+    let held = hold_lock(&dir.path().join("server-commands-firewall.json.lock"));
+    let store = PairingStore::new(dir.path(), &kc);
+    let cancel = CancellationToken::new();
+    let canceller = {
+        let cancel = cancel.clone();
+        async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            cancel.cancel();
+        }
+    };
+    let started = std::time::Instant::now();
+    let (res, ()) = tokio::join!(
+        store.publish_pairing_async(
+            "",
+            "https://hub1.example",
+            false,
+            PairingCredential {
+                revision: String::new(),
+                worker: String::new(),
+                enrolment: format!("enr-{}", 1),
+            },
+            &cancel,
+        ),
+        canceller
+    );
+    assert!(res.is_err(), "a cancelled wait publishes nothing");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "cancel must end the prompt-lock wait, took {:?}",
+        started.elapsed()
+    );
+    assert!(store.read_pairing().unwrap().is_none());
+    drop(held);
+
+    // Free lock: the publication goes through and retires the record.
+    let p = store
+        .publish_pairing_async(
+            "",
+            "https://hub1.example",
+            false,
+            PairingCredential {
+                revision: String::new(),
+                worker: String::new(),
+                enrolment: format!("enr-{}", 2),
+            },
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(p.remove_firewall);
+    assert!(!dir.path().join("server-commands-firewall.json").exists());
+}
+
+/// Resets the row to a new attempt while the provider call runs, as a redeploy does,
+/// then answers `outcome`.
+struct ResettingRegistrar<'c> {
+    conn: &'c std::sync::Mutex<Connection>,
+    reset_at: i64,
+    outcome: RegisterOutcome,
+}
+
+impl DeviceLinkRegistrar for ResettingRegistrar<'_> {
+    fn register_device<'a>(
+        &'a self,
+        slug: &'a str,
+        _creds: &'a BTreeMap<String, String>,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, RegisterOutcome> {
+        Box::pin(async move {
+            let c = self.conn.lock().unwrap();
+            upsert_pending_device_link(&c, &new_pending_device_link(slug, "dev-1", self.reset_at))
+                .unwrap();
+            self.outcome
+        })
+    }
+    fn unlinked_devices(&self, _slug: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// A provider result applies only to the attempt that started the call. A redeploy that
+/// reset the same row during the call keeps its row and its own retry schedule.
+#[tokio::test]
+async fn f28_a_provider_result_never_lands_on_a_reset_attempt() {
+    for outcome in [RegisterOutcome::Added, RegisterOutcome::RetryLater] {
+        let (_dir, conn) = open_test_db();
+        conn.execute(
+            "INSERT INTO deployments(slug,container_id,name,image,status,runtime,created_at,updated_at) \
+             VALUES('earnapp','c1','ea','img','running','docker',datetime('now'),datetime('now'))",
+            [],
+        )
+        .unwrap();
+        let t0 = 1_700_000_000i64;
+        upsert_pending_device_link(&conn, &new_pending_device_link("earnapp", "dev-1", t0))
+            .unwrap();
+        let specs = BTreeMap::from([(
+            "earnapp".to_owned(),
+            DeviceLinkSpec {
+                slug: "earnapp".to_owned(),
+                service_name: "EarnApp".to_owned(),
+                id_env: "EARNAPP_UUID".to_owned(),
+                url_template: "https://earnapp.com/r/${EARNAPP_UUID}".to_owned(),
+                steps: "Open link".to_owned(),
+            },
+        )]);
+        let creds = BTreeMap::from([(
+            "earnapp".to_owned(),
+            BTreeMap::from([("EARNAPP_UUID".to_owned(), "dev-1".to_owned())]),
+        )]);
+        let conn = std::sync::Mutex::new(conn);
+        let now = t0 + DEVICE_LINK_FIRST_RETRY.as_secs() as i64;
+        let reg = ResettingRegistrar {
+            conn: &conn,
+            reset_at: now,
+            outcome,
+        };
+        let linked =
+            retry_device_links_once(&conn, &specs, &creds, &reg, now, CancellationToken::new())
+                .await
+                .unwrap();
+        assert!(linked.is_empty(), "{outcome:?}: the old attempt was linked");
+        let rows = list_pending_device_links(&conn.lock().unwrap()).unwrap();
+        assert_eq!(
+            rows,
+            vec![new_pending_device_link("earnapp", "dev-1", now)],
+            "{outcome:?}: the reset attempt was changed"
+        );
+        let events: i64 = conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM runtime_events WHERE event = 'device_linked'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(events, 0, "{outcome:?}");
+    }
+}

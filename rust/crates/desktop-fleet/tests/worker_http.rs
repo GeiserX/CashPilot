@@ -16,14 +16,30 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 /// A private LAN address of this machine: the worker client refuses loopback, and the
-/// miner reader reads only private addresses.
-fn lan_ip() -> IpAddr {
+/// miner reader reads only private addresses. `None` on a host without one (an
+/// IPv6-only or loopback-only CI runner).
+fn private_ipv4() -> Option<IpAddr> {
     if_addrs::get_if_addrs()
         .unwrap()
         .into_iter()
         .map(|i| i.ip())
         .find(|ip| ip.is_ipv4() && !ip.is_loopback() && miner_addr_allowed(*ip))
-        .expect("this test needs a private IPv4 address on some interface")
+}
+
+/// [`private_ipv4`] for the socket helpers; every test that reaches one starts with
+/// [`need_lan!`].
+fn lan_ip() -> IpAddr {
+    private_ipv4().expect("need_lan! guards every socket test")
+}
+
+/// Skip a socket test, with the reason, on a host without a private IPv4 address.
+macro_rules! need_lan {
+    () => {
+        if private_ipv4().is_none() {
+            eprintln!("this host has no private IPv4 address on any interface (IPv6-only or loopback-only); skipped");
+            return;
+        }
+    };
 }
 
 /// Read one HTTP request (headers and a Content-Length body).
@@ -75,6 +91,7 @@ fn deployed() -> Vec<u8> {
 /// `DeployTimeout(0)` = 210 s, not a client-wide 30 s.
 #[tokio::test]
 async fn md_deploy_gets_go_deploy_timeout() {
+    need_lan!();
     let addr = serve_once("200 OK", deployed(), Duration::from_secs(31)).await;
     let t = HttpWorkerCommandTransport::new().unwrap();
     let r = t
@@ -95,6 +112,7 @@ async fn md_deploy_gets_go_deploy_timeout() {
 /// reach" (Go `transportError` + `Deploy`'s prefix).
 #[tokio::test]
 async fn md_deploy_timeout_is_outcome_unknown() {
+    need_lan!();
     let addr = serve_once("200 OK", deployed(), Duration::from_secs(5)).await;
     let t = HttpWorkerCommandTransport::new().unwrap();
     let err = t
@@ -121,6 +139,7 @@ async fn md_deploy_timeout_is_outcome_unknown() {
 /// 1 MiB + 1 byte, then `unknownDeployReply`).
 #[tokio::test]
 async fn mc_oversized_deploy_reply_is_outcome_unknown() {
+    need_lan!();
     let mut body = b"{\"status\":\"deployed\",\"container_id\":\"abc\",\"pad\":\"".to_vec();
     body.extend(std::iter::repeat_n(b'x', 2 << 20));
     body.extend_from_slice(b"\"}");
@@ -150,6 +169,7 @@ async fn mc_oversized_deploy_reply_is_outcome_unknown() {
 /// the call's timeout.
 #[tokio::test]
 async fn mc_endless_reply_stops_at_the_cap() {
+    need_lan!();
     let listener = TcpListener::bind((lan_ip(), 0)).await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -187,6 +207,7 @@ async fn mc_endless_reply_stops_at_the_cap() {
 /// now (Go `refusal`, `client.go:409-445`); FastAPI's own 404 means an old worker.
 #[tokio::test]
 async fn mh_refusal_and_missing_endpoint_follow_go() {
+    need_lan!();
     let current = "a".repeat(64);
     let body = format!(
         r#"{{"detail":{{"error":"deploy_target_changed","message":"the container changed","current_container":"{current}"}}}}"#
@@ -226,6 +247,29 @@ async fn mh_refusal_and_missing_endpoint_follow_go() {
         .await
         .unwrap();
     assert!(!state.checked, "an old worker cannot check: {state:?}");
+}
+
+/// A command answered with a redirect did not run: redirects are not followed, so the
+/// worker never handled the remove, and the call must not report it done.
+#[tokio::test]
+async fn a_redirected_command_is_not_a_success() {
+    need_lan!();
+    let addr = serve_once("307 Temporary Redirect", Vec::new(), Duration::ZERO).await;
+    let t = HttpWorkerCommandTransport::new().unwrap();
+    let err = t
+        .command(
+            &format!("http://{addr}"),
+            "k",
+            "svc",
+            "remove",
+            1,
+            Duration::from_secs(10),
+            CancellationToken::new(),
+        )
+        .await
+        .expect_err("a 307 reply was recorded as a removed copy");
+    assert_eq!(err.status, 307);
+    assert!(!err.unknown);
 }
 
 /// Serve one cgminer API exchange per connection after `delay`, ending with a NUL.
@@ -268,6 +312,7 @@ async fn cgminer_server(delay: Duration) -> u16 {
 /// target): three miners that each take 2 x 1 s finish in about 2 s, not 6 s.
 #[tokio::test]
 async fn md_miners_are_read_at_once() {
+    need_lan!();
     let ip = lan_ip();
     let mut targets = Vec::new();
     for _ in 0..3 {
@@ -319,6 +364,7 @@ fn go_r4_limits() -> serde_json::Value {
 /// that names the key identity and then never ends still answers at once.
 #[tokio::test]
 async fn n1_probe_reads_an_endless_health_reply_only_to_its_cap() {
+    need_lan!();
     let id = worker_api_identity("wk-1");
     let addr = serve_endless("200 OK", format!(r#"{{"id":"{id}"}}"#).into_bytes()).await;
     let started = Instant::now();
@@ -335,6 +381,7 @@ async fn n1_probe_reads_an_endless_health_reply_only_to_its_cap() {
 /// probe's 2 s limit.
 #[tokio::test]
 async fn n1_probe_answers_once_the_value_is_complete_without_eof() {
+    need_lan!();
     let id = worker_api_identity("wk-1");
     let listener = TcpListener::bind((lan_ip(), 0)).await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -364,6 +411,7 @@ async fn n1_probe_answers_once_the_value_is_complete_without_eof() {
 /// `id_first_4097`), and Go decodes the reply whatever its status (worker_api.go:305-316).
 #[tokio::test]
 async fn n1_probe_keeps_go_cap_and_ignores_the_status() {
+    need_lan!();
     let id = worker_api_identity("wk-1");
     let fixed = format!(r#"{{"id":"{id}","pad":""}}"#);
     for (size, status, expected) in [
@@ -410,6 +458,7 @@ fn status_line(code: u64) -> &'static str {
 /// exactly 1 MiB of the body.
 #[tokio::test]
 async fn n3_heartbeat_reply_limits_match_go() {
+    need_lan!();
     assert_eq!(HEARTBEAT_MAX_REPLY, 1 << 20);
     let v = go_r4_limits();
     let t = HttpUpstreamTransport::new();
@@ -457,6 +506,7 @@ async fn n3_heartbeat_reply_limits_match_go() {
 /// not read until the 30 s client timeout.
 #[tokio::test]
 async fn n3_endless_heartbeat_reply_stops_at_the_cap() {
+    need_lan!();
     let addr = serve_endless("200 OK", br#"{"status":"ok","pad":""#.to_vec()).await;
     let started = Instant::now();
     let got = HttpUpstreamTransport::new()

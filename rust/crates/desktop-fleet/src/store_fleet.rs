@@ -656,6 +656,60 @@ pub fn delete_pending_device_link(
     Ok(())
 }
 
+/// Delete `row` only while it is still the attempt that was read: a redeploy may have
+/// reset the same `(slug, device_id)` meanwhile ([`upsert_pending_device_link`]).
+/// `Ok(false)` when the row changed or is gone.
+pub fn delete_pending_device_link_attempt(
+    conn: &Connection,
+    row: &PendingDeviceLinkRow,
+) -> Result<bool, String> {
+    let n = conn
+        .execute(
+            "DELETE FROM pending_device_links WHERE slug = ?1 AND device_id = ?2 \
+             AND attempts = ?3 AND first_at = ?4 AND next_at = ?5 AND gave_up = ?6",
+            params![
+                row.slug,
+                row.device_id,
+                row.attempts,
+                row.first_at,
+                row.next_at,
+                i64::from(row.gave_up),
+            ],
+        )
+        .map_err(|e| format!("delete pending_device_link: {e}"))?;
+    Ok(n > 0)
+}
+
+/// [`update_pending_device_link`], applied only while `row` is still the attempt that
+/// was read. `Ok(false)` when the row changed or is gone.
+pub fn update_pending_device_link_attempt(
+    conn: &Connection,
+    row: &PendingDeviceLinkRow,
+    attempts: i64,
+    next_at: i64,
+    gave_up: bool,
+) -> Result<bool, String> {
+    let n = conn
+        .execute(
+            "UPDATE pending_device_links SET attempts = ?1, next_at = ?2, gave_up = ?3 \
+             WHERE slug = ?4 AND device_id = ?5 \
+             AND attempts = ?6 AND first_at = ?7 AND next_at = ?8 AND gave_up = ?9",
+            params![
+                attempts,
+                next_at,
+                i64::from(gave_up),
+                row.slug,
+                row.device_id,
+                row.attempts,
+                row.first_at,
+                row.next_at,
+                i64::from(row.gave_up),
+            ],
+        )
+        .map_err(|e| format!("update pending_device_link: {e}"))?;
+    Ok(n > 0)
+}
+
 pub fn record_runtime_event(
     conn: &Connection,
     slug: &str,
