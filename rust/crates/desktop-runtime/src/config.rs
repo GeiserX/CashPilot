@@ -2,7 +2,7 @@
 //! dead settings removal (§7 #28), plain Settings labels (§7 #27), and Desktop 1.x
 //! refusal (D5, matrix row 27).
 
-use crate::crypto::write_private_atomic;
+use crate::crypto::{write_private_atomic, write_private_atomic_report_published};
 use crate::keychain::{
     FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KeychainBackend, Secret, read_secret,
 };
@@ -86,6 +86,16 @@ pub const ENV_TUNNEL_IMAGE: &str = "CASHPILOT_TUNNEL_IMAGE";
 pub const ENV_EARNFM_KEY: &str = "CASHPILOT_EARNFM_SUPABASE_ANON_KEY";
 pub const ENV_REPOCKET_KEY: &str = "CASHPILOT_REPOCKET_FIREBASE_KEY";
 
+/// The variables [`carry_over_env_into_config`] reads.
+pub const CARRIED_OVER_ENV: [&str; 6] = [
+    ENV_PROXIED_ONLY,
+    ENV_EARNER_SECRETS,
+    ENV_PIDS_LIMIT,
+    ENV_TUNNEL_IMAGE,
+    ENV_EARNFM_KEY,
+    ENV_REPOCKET_KEY,
+];
+
 /// Collector keys carried over into `config.json` (`collectorKeys`).
 /// Never derives `Debug` so keys are never logged.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,11 +130,23 @@ impl fmt::Debug for CollectorKeys {
         f.debug_struct("CollectorKeys")
             .field(
                 "earnfm_supabase_anon_key",
-                &self.earnfm_supabase_anon_key.as_ref().map(|_| "<hidden>"),
+                &self.earnfm_supabase_anon_key.as_deref().map(|s| {
+                    if s.is_empty() {
+                        "<cleared>"
+                    } else {
+                        "<hidden>"
+                    }
+                }),
             )
             .field(
                 "repocket_firebase_key",
-                &self.repocket_firebase_key.as_ref().map(|_| "<hidden>"),
+                &self.repocket_firebase_key.as_deref().map(|s| {
+                    if s.is_empty() {
+                        "<cleared>"
+                    } else {
+                        "<hidden>"
+                    }
+                }),
             )
             .finish()
     }
@@ -385,7 +407,7 @@ pub fn read_pairing(
             // folder's fallback, as Go's ReadPairingCredential does, and keep the
             // redacted error only when the fallback has no matching credential.
             Err(_) => Some(
-                matching_fallback_credential(app_dir, fallback, &pairing.revision)
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)?
                     .ok_or_else(|| "invalid pairing credential JSON".to_owned())?,
             ),
             Ok(_) => {
@@ -393,7 +415,8 @@ pub fn read_pairing(
                 // another data folder's). The publisher may have committed this
                 // revision to this folder's fallback file while the keychain was down,
                 // so the credential is the one whose revision matches, in either store.
-                matching_fallback_credential(app_dir, fallback, &pairing.revision)
+                // An unreadable or malformed fallback is an error, never absence.
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)?
             }
         },
         None => None,
@@ -402,14 +425,35 @@ pub fn read_pairing(
 }
 
 /// This folder's fallback pairing credential, when it reads and carries `revision`.
+/// Distinguishes a genuinely missing fallback (`Ok(None)`) from an unreadable or
+/// malformed fallback (`Err`).
 fn matching_fallback_credential(
     app_dir: &Path,
     fallback: &str,
     revision: &str,
-) -> Option<PairingCredential> {
-    let raw = cashpilot_config::secrets::read_key_file(&app_dir.join(fallback)).ok()?;
-    let parsed: PairingCredential = serde_json::from_str(raw.trim()).ok()?;
-    (parsed.revision == revision).then_some(parsed)
+) -> Result<Option<PairingCredential>, String> {
+    let raw = match cashpilot_config::secrets::read_key_file(&app_dir.join(fallback)) {
+        Ok(raw) => raw,
+        Err(cashpilot_config::secrets::FileError::Io(std::io::ErrorKind::NotFound)) => {
+            return Ok(None);
+        }
+        Err(cashpilot_config::secrets::FileError::NotRegular) => {
+            return Err(format!("failed to read {fallback}: not a regular file"));
+        }
+        Err(cashpilot_config::secrets::FileError::TooLarge) => {
+            return Err(format!("failed to read {fallback}: exceeds 64 KiB limit"));
+        }
+        Err(cashpilot_config::secrets::FileError::Io(kind)) => {
+            return Err(format!("failed to read {fallback}: {kind}"));
+        }
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let parsed: PairingCredential = serde_json::from_str(trimmed)
+        .map_err(|_| format!("invalid pairing credential JSON in {fallback}"))?;
+    Ok((parsed.revision == revision).then_some(parsed))
 }
 
 /// Detect whether `app_dir` looks like a Desktop 1.x install (D5, matrix row 27).
@@ -582,6 +626,27 @@ pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
     Ok((cfg, true))
 }
 
+/// Like [`write_config_unlocked`], but on error returns `(published, err)` where
+/// `published == true` means `config.json` was already renamed into place on disk
+/// before a post-rename durability step (such as parent directory fsync) failed.
+/// Caller must already hold `config.json.lock`.
+pub fn write_config_unlocked_report_published(
+    app_dir: &Path,
+    cfg: &DesktopConfig,
+) -> Result<(), (bool, String)> {
+    let path = app_dir.join(CONFIG_FILE);
+    let bytes = serde_json::to_vec_pretty(cfg)
+        .map_err(|e| (false, format!("failed to serialize config.json: {e}")))?;
+    write_private_atomic_report_published(&path, &bytes)
+        .map_err(|(published, e)| (published, format!("failed to write config.json: {e}")))
+}
+
+/// Write `config.json` atomically with owner-only permissions (0600 on Unix, protected
+/// owner-only DACL on Windows). Caller must already hold `config.json.lock`.
+pub fn write_config_unlocked(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
+    write_config_unlocked_report_published(app_dir, cfg).map_err(|(_, e)| e)
+}
+
 /// Save `config.json` atomically while holding `config.json.lock` (matching Go `config.go:496`).
 pub fn save_config(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
     fs::create_dir_all(app_dir).map_err(|e| format!("failed to create app dir: {e}"))?;
@@ -592,11 +657,7 @@ pub fn save_config(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
         .lock()
         .map_err(|e| format!("failed to lock config.json.lock: {e}"))?;
 
-    let path = app_dir.join(CONFIG_FILE);
-    let bytes = serde_json::to_vec_pretty(cfg)
-        .map_err(|e| format!("failed to serialize config.json: {e}"))?;
-    let res = write_private_atomic(&path, &bytes)
-        .map_err(|e| format!("failed to write config.json: {e}"));
+    let res = write_config_unlocked(app_dir, cfg);
     let _ = lock_file.unlock();
     res
 }
