@@ -1,0 +1,290 @@
+//! Startup repair of a publication that stopped between its `config.json` marker and
+//! its `pairing.json` write (Go `internal/config/pairing.go:102-112`, which has none).
+
+use cashpilot_desktop_app::{FakeKeychain, Keychain, KeychainError};
+use cashpilot_desktop_fleet::{PairingStore, PairingStoreError, PublicationRepair};
+use cashpilot_desktop_runtime::client_id::ClientIdentity;
+use cashpilot_desktop_runtime::config::{CONFIG_FILE, PAIRING_FILE, PairingCredential};
+use cashpilot_desktop_runtime::keychain::{
+    ACCOUNT_PAIRING, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE, Secret,
+};
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use tempfile::TempDir;
+
+const OLD: &str = "http://192.168.1.10:8080";
+const NEW: &str = "http://192.168.1.20:8080";
+
+fn cred(worker: &str) -> PairingCredential {
+    PairingCredential {
+        revision: String::new(),
+        worker: worker.to_owned(),
+        enrolment: format!("enr-{worker}"),
+    }
+}
+
+fn config(dir: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(dir.join(CONFIG_FILE)).unwrap()).unwrap()
+}
+
+fn marker(dir: &Path) -> String {
+    config(dir)["pairingRevision"]
+        .as_str()
+        .unwrap_or("")
+        .to_owned()
+}
+
+/// A folder with its client identity, paired to `OLD` (revision in the alternate slot),
+/// whose next join to `NEW` stopped right after it marked `config.json`.
+fn stopped_join(kc: &FakeKeychain, dir: &Path) -> (String, String) {
+    ClientIdentity::load_or_init(dir, Some("pc")).unwrap();
+    let store = PairingStore::new(dir, kc);
+    let old = store.publish_pairing("", OLD, false, cred("wk-1")).unwrap();
+    assert!(old.alternate, "a first publication uses the alternate slot");
+    store.set_stop_after_marker(true);
+    assert!(
+        store
+            .publish_pairing(&old.revision, NEW, false, cred("wk-2"))
+            .is_err()
+    );
+    let staged = marker(dir);
+    assert_ne!(staged, old.revision, "the marker names the new revision");
+    assert_eq!(config(dir)["upstreamUrl"], NEW);
+    (old.revision, staged)
+}
+
+/// The stranded state Go leaves, then the repair at the next start: the staged
+/// credential proves the join, so it is adopted with Go's pairing.json bytes.
+#[test]
+fn a_join_stopped_between_its_two_writes_is_adopted_at_the_next_start() {
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(true);
+    let (old_rev, new_rev) = stopped_join(&kc, dir.path());
+
+    // Before the repair: the old revision is superseded, the new one is not live.
+    let store = PairingStore::new(dir.path(), &kc);
+    assert!(matches!(
+        store.read_pairing_credential(false),
+        Err(PairingStoreError::Superseded(p)) if p.revision == old_rev
+    ));
+
+    let repaired = store.repair_interrupted_publication().unwrap();
+    let PublicationRepair::Adopted(p) = repaired else {
+        panic!("the proven join was not adopted: {repaired:?}");
+    };
+    assert_eq!(p.revision, new_rev);
+    // The revision Go's PublishPairing builds (pairing.go:83-88), in the bytes this
+    // store's own publication writes.
+    assert_eq!(
+        fs::read_to_string(dir.path().join(PAIRING_FILE)).unwrap(),
+        format!(
+            r#"{{"revision":"{new_rev}","serverUrl":"{NEW}","suspended":false,"alternate":false,"firewallProgram":"","removeFirewall":false}}"#
+        )
+    );
+    let (live, key) = store.read_pairing_credential(false).unwrap();
+    assert_eq!(
+        (live.revision.as_str(), live.server_url.as_str()),
+        (new_rev.as_str(), NEW)
+    );
+    assert_eq!(
+        (key.worker.as_str(), key.enrolment.as_str()),
+        ("wk-2", "enr-wk-2")
+    );
+    assert!(
+        !dir.path().join(FALLBACK_PAIRING_ALT).exists(),
+        "the old revision's slot is cleared, as after a whole publication"
+    );
+    assert_eq!(
+        store.repair_interrupted_publication().unwrap(),
+        PublicationRepair::Nothing,
+        "a second start finds nothing to repair"
+    );
+}
+
+/// A first publication (no pairing.json yet) that stopped after its marker is adopted
+/// into the alternate slot, as Go's `Alternate: !current.Alternate` writes it.
+#[test]
+fn a_first_join_stopped_after_its_marker_is_adopted() {
+    let dir = TempDir::new().unwrap();
+    ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+    let kc = FakeKeychain::new(true);
+    let store = PairingStore::new(dir.path(), &kc);
+    store.set_stop_after_marker(true);
+    assert!(store.publish_pairing("", NEW, false, cred("wk-1")).is_err());
+    assert!(!dir.path().join(PAIRING_FILE).exists());
+    let rev = marker(dir.path());
+
+    let store = PairingStore::new(dir.path(), &kc);
+    assert!(matches!(
+        store.repair_interrupted_publication().unwrap(),
+        PublicationRepair::Adopted(ref p) if p.revision == rev
+    ));
+    assert_eq!(
+        fs::read_to_string(dir.path().join(PAIRING_FILE)).unwrap(),
+        format!(
+            r#"{{"revision":"{rev}","serverUrl":"{NEW}","suspended":false,"alternate":true,"firewallProgram":"","removeFirewall":false}}"#
+        )
+    );
+    assert_eq!(
+        store.read_pairing_credential(false).unwrap().1.worker,
+        "wk-1"
+    );
+}
+
+/// The reverse case: the marker names a revision no staged credential proves (the
+/// key was lost, or the publication was a Leave, which stages none). The marker is
+/// cleared; the old revision is not made live again, and nothing is deleted.
+#[test]
+fn a_marker_with_no_proving_credential_is_rolled_back() {
+    // A join whose staged key is gone.
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(true);
+    let (old_rev, _) = stopped_join(&kc, dir.path());
+    fs::remove_file(dir.path().join(FALLBACK_PAIRING)).unwrap();
+    let pairing_before = fs::read(dir.path().join(PAIRING_FILE)).unwrap();
+    let store = PairingStore::new(dir.path(), &kc);
+    assert_eq!(
+        store.repair_interrupted_publication().unwrap(),
+        PublicationRepair::RolledBack
+    );
+    assert_eq!(marker(dir.path()), "");
+    assert_eq!(
+        config(dir.path())["upstreamUrl"],
+        NEW,
+        "the 1.x-style choice stays"
+    );
+    assert_eq!(
+        fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
+        pairing_before
+    );
+    assert!(
+        dir.path().join(FALLBACK_PAIRING_ALT).exists(),
+        "the old key is kept"
+    );
+    assert!(matches!(
+        store.read_pairing_credential(false),
+        Err(PairingStoreError::Superseded(p)) if p.revision == old_rev
+    ));
+
+    // A Leave that stopped after its marker: no credential, so no adoption, and the
+    // pairing it left is not brought back.
+    let dir = TempDir::new().unwrap();
+    ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+    let store = PairingStore::new(dir.path(), &kc);
+    let old = store.publish_pairing("", OLD, false, cred("wk-1")).unwrap();
+    store.set_stop_after_marker(true);
+    let empty = PairingCredential {
+        revision: String::new(),
+        worker: String::new(),
+        enrolment: String::new(),
+    };
+    assert!(
+        store
+            .publish_pairing(&old.revision, "", false, empty)
+            .is_err()
+    );
+    let store = PairingStore::new(dir.path(), &kc);
+    assert_eq!(
+        store.repair_interrupted_publication().unwrap(),
+        PublicationRepair::RolledBack
+    );
+    assert_eq!(marker(dir.path()), "");
+    assert_eq!(config(dir.path())["mode"], "lead");
+    assert!(matches!(
+        store.read_pairing_credential(false),
+        Err(PairingStoreError::Superseded(_))
+    ));
+}
+
+/// A staged credential for the marker's revision but tagged for another folder (or
+/// with this folder's owner unknown) proves nothing: rolled back, never adopted.
+#[test]
+fn a_staged_credential_of_another_owner_is_never_adopted() {
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(true);
+    let (_, new_rev) = stopped_join(&kc, dir.path());
+    let staged = dir.path().join(FALLBACK_PAIRING);
+    let mut c: Value = serde_json::from_str(&fs::read_to_string(&staged).unwrap()).unwrap();
+    assert_eq!(c["revision"], new_rev.as_str());
+    assert!(
+        c["owner"].as_str().unwrap().contains('@'),
+        "publication tags its key"
+    );
+    c["owner"] = Value::from("another-id@/another/folder");
+    fs::write(&staged, c.to_string()).unwrap();
+
+    let store = PairingStore::new(dir.path(), &kc);
+    assert_eq!(
+        store.repair_interrupted_publication().unwrap(),
+        PublicationRepair::RolledBack
+    );
+    assert_eq!(marker(dir.path()), "");
+    assert!(staged.exists(), "another folder's key is left alone");
+
+    // This folder's own tag, but its client identity is gone: the owner is unknown.
+    let dir = TempDir::new().unwrap();
+    let (_, _) = stopped_join(&kc, dir.path());
+    fs::remove_dir_all(dir.path().join("data")).unwrap();
+    assert_eq!(
+        PairingStore::new(dir.path(), &kc)
+            .repair_interrupted_publication()
+            .unwrap(),
+        PublicationRepair::RolledBack
+    );
+}
+
+/// The desktop app stages a tagged credential in the shared entry. It proves the join
+/// when it is this folder's; a keychain that cannot be read changes nothing.
+#[test]
+fn a_tagged_shared_entry_proves_the_join_and_a_locked_keychain_changes_nothing() {
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(true);
+    let (_, new_rev) = stopped_join(&kc, dir.path());
+    let staged = dir.path().join(FALLBACK_PAIRING);
+    let raw = fs::read_to_string(&staged).unwrap();
+    fs::remove_file(&staged).unwrap();
+    kc.set(KEYRING_SERVICE, ACCOUNT_PAIRING, &Secret::new(raw))
+        .unwrap();
+    let config_before = fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+
+    kc.set_get_error(Some(KeychainError::LockedOrDenied("locked".to_owned())));
+    let store = PairingStore::new(dir.path(), &kc);
+    assert!(store.repair_interrupted_publication().is_err());
+    assert_eq!(
+        fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
+        config_before
+    );
+
+    kc.set_get_error(None);
+    assert!(matches!(
+        store.repair_interrupted_publication().unwrap(),
+        PublicationRepair::Adopted(ref p) if p.revision == new_rev
+    ));
+}
+
+/// A consistent folder, and a 1.x save (empty marker), are left byte for byte.
+#[test]
+fn nothing_is_repaired_when_the_marker_agrees_or_is_empty() {
+    let dir = TempDir::new().unwrap();
+    ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+    let kc = FakeKeychain::new(true);
+    let store = PairingStore::new(dir.path(), &kc);
+    store.publish_pairing("", OLD, false, cred("wk-1")).unwrap();
+    let before = fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+    assert_eq!(
+        store.repair_interrupted_publication().unwrap(),
+        PublicationRepair::Nothing
+    );
+    assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+
+    let mut c = config(dir.path());
+    c["pairingRevision"] = Value::from("");
+    fs::write(dir.path().join(CONFIG_FILE), c.to_string()).unwrap();
+    let before = fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+    assert_eq!(
+        store.repair_interrupted_publication().unwrap(),
+        PublicationRepair::Nothing
+    );
+    assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+}

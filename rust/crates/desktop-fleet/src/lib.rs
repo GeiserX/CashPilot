@@ -89,7 +89,7 @@ pub use mode::{
     DesktopPairingEnroller, LeaveResult, ModeState, PairingStatus, UpstreamHealthSnapshot,
     enrol_pairing, get_mode_state, join_cashpilot, start_as_lead, switch_to_lead,
 };
-pub use pairing::{MODE_FOLLOWER, MODE_LEAD, PairingStore, PairingStoreError};
+pub use pairing::{MODE_FOLLOWER, MODE_LEAD, PairingStore, PairingStoreError, PublicationRepair};
 #[cfg(any(test, feature = "fakes"))]
 pub use protocol::FakeUpstreamTransport;
 pub use protocol::{
