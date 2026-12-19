@@ -20,7 +20,7 @@ struct Policy {
 
 /// The proxies come from the one settings parser (cashpilot-config), which
 /// also accepts netmask spellings such as 10.0.0.0/255.0.0.0.
-pub(super) fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Router {
+pub fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Router {
     let policy = Policy {
         proxies,
         paths: server_paths(metrics),
@@ -34,7 +34,13 @@ pub(super) fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Route
 // Both mounts own their entire subtree. All other parameters in this baseline
 // occupy one whole segment.
 fn server_paths(metrics: bool) -> Vec<String> {
-    let mut paths = vec!["/api/version".to_owned()];
+    let mut paths = vec![
+        "/api/version".to_owned(),
+        "/api/earnings/accounts".to_owned(),
+        "/api/earnings/accounts/preview".to_owned(),
+        "/api/earnings/accounts/apply".to_owned(),
+        "/api/star-prompt".to_owned(),
+    ];
     #[cfg(feature = "demo")]
     paths.extend(crate::demo::paths().map(str::to_owned));
     for line in include_str!("../../../compat/http/routes.jsonl").lines() {
@@ -110,7 +116,13 @@ pub(super) fn prefix_location(response: &mut Response, prefix: &str) {
             .ok()
             .filter(|value| value.starts_with('/'));
         if let Some(path) = path {
-            *location = HeaderValue::from_str(&format!("{prefix}{path}")).unwrap();
+            let already_prefixed = path == prefix
+                || path
+                    .strip_prefix(prefix)
+                    .is_some_and(|rest| rest.starts_with('/'));
+            if !already_prefixed {
+                *location = HeaderValue::from_str(&format!("{prefix}{path}")).unwrap();
+            }
         }
     }
 }
@@ -118,6 +130,9 @@ pub(super) fn prefix_location(response: &mut Response, prefix: &str) {
 async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: Next) -> Response {
     let prefix = policy.prefix(&request).map(str::to_owned);
     if let Some(prefix) = &prefix {
+        request
+            .extensions_mut()
+            .insert(cashpilot_server_auth::RequestBasePath(prefix.clone()));
         let uri = request.uri();
         if let Some(rest) = uri
             .path()
@@ -160,7 +175,7 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{body::Body, http::StatusCode};
+    use axum::{body::Body, http::StatusCode, response::IntoResponse};
     use cashpilot_health::{Server, routes};
     use tower::ServiceExt;
 
@@ -313,5 +328,16 @@ mod tests {
         }
         assert!(server_paths(true).iter().any(|p| p == "/metrics"));
         assert!(!server_paths(false).iter().any(|p| p == "/metrics"));
+    }
+
+    #[test]
+    fn does_not_duplicate_prefix_in_redirects() {
+        let mut response = StatusCode::SEE_OTHER.into_response();
+        response.headers_mut().insert(
+            header::LOCATION,
+            HeaderValue::from_static("/cashpilot/login"),
+        );
+        prefix_location(&mut response, "/cashpilot");
+        assert_eq!(response.headers()[header::LOCATION], "/cashpilot/login");
     }
 }

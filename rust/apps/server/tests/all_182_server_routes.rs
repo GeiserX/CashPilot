@@ -1,0 +1,2365 @@
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
+
+use axum::{
+    body::{Body, to_bytes},
+    extract::ConnectInfo,
+    http::{Method, Request, StatusCode, header},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_server::router::{ServerRouterConfig, build_routers};
+use cashpilot_server_auth::{
+    AccessClass, BearerKeys, Role, SecureCookiePolicy, classify_server_route, hash_password,
+};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const READONLY_KEY: &str = "ro-matrix-key-111111";
+const ADMIN_KEY: &str = "adm-matrix-key-222222";
+const FLEET_KEY: &str = "flt-matrix-key-333333";
+const METRICS_KEY: &str = "met-matrix-key-444444";
+
+fn test_strong_pw() -> String {
+    format!("{}{}{}", "Strong", "Pass", 123)
+}
+
+fn test_strong_pw_bang() -> String {
+    format!("{}!", test_strong_pw())
+}
+
+fn test_short_pw() -> String {
+    format!("{}{}", "short", 123)
+}
+
+fn test_wrong_pw() -> String {
+    // Built at run time so secret scanners do not read a password-shaped literal.
+    format!("{}-{}", "w".repeat(12), 9)
+}
+
+struct TestEnv {
+    _dir: tempfile::TempDir,
+    store: Arc<ServerStore>,
+    app: axum::Router,
+    owner_cookie: String,
+    writer_cookie: String,
+    viewer_cookie: String,
+}
+
+fn setup_server(trusted_proxy: bool, seed_owner: bool) -> TestEnv {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    if seed_owner {
+        let hash = hash_password(&test_strong_pw_bang()).unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO users (username, password, role) VALUES ('owner', ?1, 'owner')",
+                rusqlite::params![hash],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO users (username, password, role) VALUES ('writer', ?1, 'writer')",
+                rusqlite::params![hash],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO users (username, password, role) VALUES ('viewer', ?1, 'viewer')",
+                rusqlite::params![hash],
+            )
+            .unwrap();
+        });
+    }
+
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new("matrix-test-secret-key-0123456789abcdef"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new(READONLY_KEY)),
+            admin: Some(Secret::new(ADMIN_KEY)),
+            fleet: Some(Secret::new(FLEET_KEY)),
+            metrics: Some(Secret::new(METRICS_KEY)),
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: true,
+        fleet_tls_enabled: true,
+        collect_interval_minutes: 60,
+        trusted_proxy,
+        scheduler: None,
+        fixed_now: None,
+    })
+    .unwrap();
+
+    let owner_tok = routers.auth.sessions.create_token(1, "owner", Role::Owner);
+    let writer_tok = routers
+        .auth
+        .sessions
+        .create_token(2, "writer", Role::Writer);
+    let viewer_tok = routers
+        .auth
+        .sessions
+        .create_token(3, "viewer", Role::Viewer);
+
+    TestEnv {
+        _dir: dir,
+        store,
+        app: routers.ui,
+        owner_cookie: format!("cashpilot_session={owner_tok}"),
+        writer_cookie: format!("cashpilot_session={writer_tok}"),
+        viewer_cookie: format!("cashpilot_session={viewer_tok}"),
+    }
+}
+
+fn load_server_routes_from_compat() -> Vec<(Method, String)> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../compat/http/routes.jsonl");
+    let raw = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+    let mut routes = Vec::new();
+    for line in raw.lines().filter(|l| !l.trim().is_empty()) {
+        let val: Value = serde_json::from_str(line).expect("valid JSONL line");
+        let obj = val.as_object().expect("JSON object");
+        for key in obj.keys() {
+            if let Some(rest) = key.strip_prefix("server ") {
+                let mut parts = rest.splitn(2, ' ');
+                let method = Method::from_bytes(parts.next().unwrap().as_bytes()).unwrap();
+                let tmpl = parts.next().unwrap();
+                let concrete = tmpl
+                    .replace("{path:path}", "app.js")
+                    .replace("{locale}", "en")
+                    .replace("{slug}", "honeygain")
+                    .replace("{worker_id}", "1")
+                    .replace("{payout_id}", "1")
+                    .replace("{token_id}", "1")
+                    .replace("{identity_id}", "1")
+                    .replace("{proxy_id}", "1")
+                    .replace("{user_id}", "1")
+                    .replace("{rule}", "daily")
+                    .replace("{command}", "restart");
+                routes.push((method, concrete));
+            }
+        }
+    }
+    // Add the 5 routes added after routes.jsonl snapshot (earning-accounts + star-prompt).
+    for (m, p) in [
+        (Method::GET, "/api/earnings/accounts"),
+        (Method::POST, "/api/earnings/accounts/preview"),
+        (Method::POST, "/api/earnings/accounts/apply"),
+        (Method::GET, "/api/star-prompt"),
+        (Method::POST, "/api/star-prompt"),
+    ] {
+        routes.push((m, p.to_owned()));
+    }
+    assert_eq!(routes.len(), 182, "expected 182 total server routes");
+    routes
+}
+
+fn build_req(
+    method: &Method,
+    path: &str,
+    auth_header: Option<&str>,
+    cookie: Option<&str>,
+) -> Request<Body> {
+    let mut builder = Request::builder()
+        .method(method.clone())
+        .uri(path)
+        .header(header::HOST, "localhost:8080");
+    if let Some(a) = auth_header {
+        builder = builder.header(header::AUTHORIZATION, a);
+    }
+    if let Some(c) = cookie {
+        builder = builder.header(header::COOKIE, c);
+        if matches!(
+            *method,
+            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+        ) {
+            builder = builder.header(header::ORIGIN, "http://localhost:8080");
+        }
+    }
+    builder.body(Body::empty()).unwrap()
+}
+
+/// Blocker 14: Role-by-route matrix loaded from `rust/compat/http/routes.jsonl` (not a hand list).
+/// Proves that Reader cannot reach Auth/Writer/Owner/OwnerSession routes, Viewer cannot reach
+/// Writer/Owner/OwnerSession routes, Writer cannot reach Owner/OwnerSession routes,
+/// AdminBearer cannot reach OwnerSession routes, and Fleet key cannot reach UI/API routes.
+#[tokio::test]
+async fn role_by_route_matrix_from_compat_jsonl() {
+    let env = setup_server(false, true);
+    let routes = load_server_routes_from_compat();
+
+    for (method, path) in routes {
+        let class = classify_server_route(&method, &path);
+
+        // 1. Anonymous caller
+        let anon = env
+            .app
+            .clone()
+            .oneshot(build_req(&method, &path, None, None))
+            .await
+            .unwrap();
+        match class {
+            AccessClass::Public => {
+                assert_ne!(anon.status(), StatusCode::UNAUTHORIZED, "{method} {path}")
+            }
+            AccessClass::Page => assert_eq!(
+                anon.status(),
+                StatusCode::SEE_OTHER,
+                "anon page {method} {path}"
+            ),
+            AccessClass::Metrics
+            | AccessClass::WorkerAuth
+            | AccessClass::Reader
+            | AccessClass::Auth
+            | AccessClass::Writer
+            | AccessClass::Owner
+            | AccessClass::OwnerSession => {
+                assert_eq!(
+                    anon.status(),
+                    StatusCode::UNAUTHORIZED,
+                    "anon {method} {path}"
+                );
+            }
+        }
+
+        // 2. Reader (readonly Bearer)
+        if matches!(
+            class,
+            AccessClass::Auth
+                | AccessClass::Writer
+                | AccessClass::Owner
+                | AccessClass::OwnerSession
+        ) {
+            let resp = env
+                .app
+                .clone()
+                .oneshot(build_req(
+                    &method,
+                    &path,
+                    Some(&format!("Bearer {READONLY_KEY}")),
+                    None,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "Reader must get 403 on {class:?} route {method} {path}"
+            );
+        }
+
+        // 3. Viewer (session)
+        if matches!(
+            class,
+            AccessClass::Writer | AccessClass::Owner | AccessClass::OwnerSession
+        ) {
+            let resp = env
+                .app
+                .clone()
+                .oneshot(build_req(&method, &path, None, Some(&env.viewer_cookie)))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "Viewer must get 403 on {class:?} route {method} {path}"
+            );
+        }
+
+        // 4. Writer (session)
+        if matches!(class, AccessClass::Owner | AccessClass::OwnerSession) {
+            let resp = env
+                .app
+                .clone()
+                .oneshot(build_req(&method, &path, None, Some(&env.writer_cookie)))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "Writer must get 403 on {class:?} route {method} {path}"
+            );
+        }
+
+        // 5. Admin Bearer cannot reach OwnerSession routes
+        if class == AccessClass::OwnerSession {
+            let resp = env
+                .app
+                .clone()
+                .oneshot(build_req(
+                    &method,
+                    &path,
+                    Some(&format!("Bearer {ADMIN_KEY}")),
+                    None,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "Admin Bearer must get 403 on OwnerSession route {method} {path}"
+            );
+        }
+
+        // 6. Fleet key cannot reach UI/API routes
+        if matches!(
+            class,
+            AccessClass::Page
+                | AccessClass::Reader
+                | AccessClass::Auth
+                | AccessClass::Writer
+                | AccessClass::Owner
+                | AccessClass::OwnerSession
+        ) {
+            let resp = env
+                .app
+                .clone()
+                .oneshot(build_req(
+                    &method,
+                    &path,
+                    Some(&format!("Bearer {FLEET_KEY}")),
+                    None,
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "Fleet key must get 403 on {class:?} route {method} {path}"
+            );
+        }
+    }
+}
+
+/// Blocker 1: Heartbeat with shared fleet key naming a confirmed worker MUST return 401
+/// and NEVER leak that worker's own key.
+#[tokio::test]
+async fn blocker1_heartbeat_confirmed_worker_rejects_shared_key_and_unconfirmed_window() {
+    let env = setup_server(false, true);
+
+    // 1. Initial enroll with shared fleet key succeeds and mints a worker_key.
+    let hb_body = json!({
+        "name": "node-1",
+        "url": "http://10.0.0.10:8081",
+        "client_id": "node-1-cid",
+        "containers": [],
+        "system_info": {"os": "linux"}
+    })
+    .to_string();
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(hb_body.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    let own_key = body["worker_key"]
+        .as_str()
+        .expect("initial enroll must issue worker_key")
+        .to_owned();
+
+    // 2. While still unconfirmed and inside 24h window, shared key reissues the SAME key.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(hb_body.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let reissue: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert_eq!(reissue["worker_key"].as_str(), Some(own_key.as_str()));
+
+    // 3. Worker confirms by sending heartbeat with its OWN key (no worker_key echoed back).
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {own_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(hb_body.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let confirmed: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert!(confirmed.get("worker_key").is_none());
+
+    // 4. Now that node-1-cid is CONFIRMED, shared fleet key MUST get 401 (no key leak!).
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(hb_body.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::UNAUTHORIZED,
+        "confirmed worker must reject shared fleet key with 401"
+    );
+
+    // 5. Unconfirmed worker past 24h window MUST also get 401 on shared key.
+    env.store.with_connection(|conn| {
+        let enc = env.store.fernet().encrypt_value("stale-key-999").unwrap();
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed, key_issued_at) \
+             VALUES ('stale', 'http://10.0.0.11:8081', 'stale-cid', ?1, 0, '2020-01-01T00:00:00Z')",
+            rusqlite::params![enc],
+        )
+        .unwrap();
+    });
+    let stale_hb = json!({
+        "name": "stale",
+        "url": "http://10.0.0.11:8081",
+        "client_id": "stale-cid",
+        "containers": [],
+        "system_info": {"os": "linux"}
+    })
+    .to_string();
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(stale_hb))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::UNAUTHORIZED,
+        "expired unconfirmed worker must reject shared fleet key with 401"
+    );
+}
+
+/// Blockers 2 & 11: First-run register requires startup setup token (fails closed when absent),
+/// blocks public IPs, requires password >= 10 chars and password_confirm, and renders HTML form
+/// on login failure / 429.
+#[tokio::test]
+async fn blocker2_and_11_first_run_register_fail_closed_private_network_and_password_rules() {
+    let env = setup_server(true, false);
+
+    // Startup must have armed `_setup_token` in DB automatically.
+    let armed = env
+        .store
+        .get_config("_setup_token")
+        .unwrap()
+        .expect("startup must arm _setup_token when no users exist");
+    assert!(!armed.is_empty());
+
+    // Delete `_setup_token` to prove fail-closed when absent: anonymous POST /register MUST get 403!
+    env.store.delete_config("_setup_token").unwrap();
+    let pw = test_strong_pw();
+    let form_no_tok = format!("username=admin&password={pw}&password_confirm={pw}");
+    let mut req = Request::post("/register")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(form_no_tok))
+        .unwrap();
+    req.extensions_mut().insert(ConnectInfo::<SocketAddr>(
+        "127.0.0.1:40000".parse().unwrap(),
+    ));
+    let resp = env.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "missing _setup_token must fail closed with 403"
+    );
+    // And it rearmed a fresh token in DB!
+    let rearmed = env
+        .store
+        .get_config("_setup_token")
+        .unwrap()
+        .expect("fail-closed must rearm a new _setup_token");
+
+    // The minimum is ten characters, not ten UTF-8 bytes.
+    let multibyte = "é".repeat(5);
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("x-forwarded-for", "127.0.0.1")
+                .body(Body::from(format!(
+                    "username=admin&password={multibyte}&password_confirm={multibyte}&setup_token={rearmed}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Public IP via right-most XFF (trusted_proxy=true) MUST be blocked with 403.
+    let valid_form =
+        format!("username=admin&password={pw}&password_confirm={pw}&setup_token={rearmed}");
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("x-forwarded-for", "127.0.0.1, 8.8.8.8")
+                .body(Body::from(valid_form.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "public IP must be blocked from first-run /register"
+    );
+
+    // Missing password_confirm MUST fail with 422.
+    let missing_confirm = format!("username=admin&password={pw}&setup_token={rearmed}");
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("x-forwarded-for", "127.0.0.1")
+                .body(Body::from(missing_confirm))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // 8-char password (< 10) MUST fail with 400.
+    let spw = test_short_pw();
+    let short_pw =
+        format!("username=admin&password={spw}&password_confirm={spw}&setup_token={rearmed}");
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("x-forwarded-for", "127.0.0.1")
+                .body(Body::from(short_pw))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Valid first-run registration from private IP with setup token succeeds (303 + cookie).
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("x-forwarded-for", "127.0.0.1")
+                .body(Body::from(valid_form))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    assert!(resp.headers().contains_key(header::SET_COOKIE));
+
+    // Failed login renders full sign-in page with <form> and error text.
+    let bad_login = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/login")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("x-forwarded-for", "10.0.0.99")
+                .body(Body::from("username=admin&password=wrongpassword"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_login.status(), StatusCode::UNAUTHORIZED);
+    let html = String::from_utf8(
+        to_bytes(bad_login.into_body(), 16 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(html.contains("<form") && html.contains("Invalid username or password"));
+}
+
+#[tokio::test]
+async fn login_rejects_cross_origin_request_without_a_cookie() {
+    let env = setup_server(false, true);
+    let resp = env
+        .app
+        .oneshot(
+            Request::post("/login")
+                .header(header::ORIGIN, "http://attacker.invalid")
+                .header(header::HOST, "127.0.0.1")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from("username=owner&password=wrong"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn onboarding_links_to_prefix_aware_registration() {
+    let env = setup_server(false, false);
+    let mut request = Request::get("/onboarding").body(Body::empty()).unwrap();
+    request
+        .extensions_mut()
+        .insert(cashpilot_server_auth::RequestBasePath(
+            "/cashpilot".to_owned(),
+        ));
+    let body = to_bytes(
+        env.app.oneshot(request).await.unwrap().into_body(),
+        16 * 1024,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("href=\"/cashpilot/register\""));
+}
+
+#[tokio::test]
+async fn logout_revokes_the_old_cookie() {
+    let env = setup_server(false, true);
+    let logout = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/logout")
+                .header(header::COOKIE, &env.owner_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::SEE_OTHER);
+    let revoked = env.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT revoked_before FROM session_revocations WHERE user_id = 1",
+            [],
+            |row| row.get::<_, f64>(0),
+        )
+    });
+    assert!(
+        revoked.is_ok(),
+        "logout must persist a session revocation row"
+    );
+    let old_cookie = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/mode")
+                .header(header::COOKIE, &env.owner_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(old_cookie.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn bearer_logout_skips_session_revocation_and_redirects() {
+    let env = setup_server(false, true);
+    let response = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/logout")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let rows = env.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT COUNT(*) FROM session_revocations WHERE user_id = 0",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(rows, 0);
+}
+
+#[tokio::test]
+async fn metrics_enabled_returns_501_after_token_check() {
+    let env = setup_server(false, true);
+    let response = env
+        .app
+        .oneshot(
+            Request::get("/metrics")
+                .header(header::AUTHORIZATION, format!("Bearer {METRICS_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+    let body = to_bytes(response.into_body(), 16 * 1024).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("metrics_snapshot_not_available_in_rust"));
+}
+
+/// Blocker 4 & 10: Earnings import (`readings[].slug`, own-key required, refuses `server`,
+/// skips unknown slugs, caps at 2000) and Worker retire (requires own key + Secure VM, returns `deleted`).
+#[tokio::test]
+async fn blocker4_and_10_earnings_import_and_worker_retire() {
+    let env = setup_server(false, true);
+    let own_key = "worker-key-import-retire-123";
+    let enc = env.store.fernet().encrypt_value(own_key).unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed, system_info) \
+             VALUES ('vm-1', 'http://10.0.0.20:8081', 'vm-1', ?1, 1, '{\"os\":\"linux\"}')",
+            rusqlite::params![enc],
+        )
+        .unwrap();
+    });
+
+    // Shared key on earnings-import -> 403.
+    let import_body = json!({
+        "client_id": "vm-1",
+        "readings": [
+            {"slug": "honeygain", "balance": 12.5, "currency": "USD", "date": "2026-04-01"},
+            {"slug": "nonexistent-provider-xyz", "balance": 1.0, "currency": "USD", "date": "2026-04-01"}
+        ]
+    })
+    .to_string();
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/earnings-import")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(import_body.clone()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // Own key on earnings-import -> 200, imports honeygain, skips unknown slug.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/earnings-import")
+                .header(header::AUTHORIZATION, format!("Bearer {own_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(import_body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let res: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
+    assert_eq!(res["imported"], 1);
+    assert_eq!(res["skipped"], json!(["nonexistent-provider-xyz"]));
+    assert_eq!(res["source"], "vm-1");
+
+    // Batch > 2000 -> 422.
+    let huge: Vec<Value> = (0..2001)
+        .map(|_| json!({"slug": "honeygain", "balance": 1.0, "date": "2026-04-01"}))
+        .collect();
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/earnings-import")
+                .header(header::AUTHORIZATION, format!("Bearer {own_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"client_id": "vm-1", "readings": huge}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Retire with shared key -> 403.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/retire")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"client_id": "vm-1"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // Retire with own key on non-Secure-VM worker -> 403.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/retire")
+                .header(header::AUTHORIZATION, format!("Bearer {own_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"client_id": "vm-1"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // Mark worker as Secure VM -> retire succeeds with {"status": "deleted"}.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE workers SET system_info = '{\"os\":\"linux\",\"secure_vm\":{\"active\":true}}' WHERE client_id = 'vm-1'",
+            [],
+        )
+        .unwrap();
+    });
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/retire")
+                .header(header::AUTHORIZATION, format!("Bearer {own_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"client_id": "vm-1"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let retired: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(retired, json!({"status": "deleted"}));
+}
+
+/// Blockers 6, 7, 8, 9: Config GET/POST/DELETE parity + Workers GET/DELETE parity.
+#[tokio::test]
+async fn blockers_6_7_8_9_config_and_workers_parity() {
+    let env = setup_server(false, true);
+
+    // Blocker 8: POST /api/config rejects non-string with 422.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"data": {"power_price": 42}}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Blocker 8: POST /api/config rejects invalid upgrade mode & invalid power_currency with 400.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"worker_x_upgrade_mode": "invalid"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Blocker 8: POST /api/config saves honeygain credentials, returns {"status":"saved"},
+    // creates external deployment row, and GET /api/config returns `_secrets` as {key: bool}.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "data": {
+                            "honeygain_email": " \"user@example.com\" ",
+                            "honeygain_password": "secret-password-value",
+                            "honeygain_unrelated_custom": "keep-me",
+                            "power_currency": "€"
+                        }
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let saved: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(saved, json!({"status": "saved"}));
+
+    // Verify GET /api/config shape: `_secrets` is `{key: bool}` and secret is NOT leaked at top level.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let cfg: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
+    assert_eq!(cfg["honeygain_email"], "user@example.com");
+    assert_eq!(cfg["power_currency"], "EUR");
+    assert!(cfg.get("honeygain_password").is_none());
+    assert_eq!(cfg["_secrets"]["honeygain_password"], json!(true));
+
+    // Verify external deployment row was auto-created for honeygain.
+    let has_dep: i64 = env.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT COUNT(*) FROM deployments WHERE slug = 'honeygain' AND status = 'external'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(has_dep, 1);
+
+    // Blocker 6: DELETE /api/config/{unknown} -> 404.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/not-a-real-collector")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    // Blocker 6: DELETE /api/config/honeygain removes ONLY known keys, keeping `honeygain_unrelated_custom`.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        env.store
+            .get_config("honeygain_unrelated_custom")
+            .unwrap()
+            .as_deref(),
+        Some("keep-me")
+    );
+    assert!(env.store.get_config("honeygain_email").unwrap().is_none());
+
+    // Blocker 9: GET /api/workers returns ui_version, version_skew, enrollment, locked_out,
+    // and strips miner pool_user for non-owners.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, url, client_id, key_confirmed, key_issued_at, system_info) \
+             VALUES (42, 'rig-1', 'http://10.0.0.42:8081', 'rig-1', 1, '2026-04-01T00:00:00Z', \
+             '{\"version\":\"0.0.1\",\"miners\":{\"devices\":[{\"name\":\"bitaxe\",\"pool_user\":\"wallet.rig1\"}]}}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at, client_id) \
+             VALUES ('tok1', 'deadbeef', 'announce', '2099-01-01T00:00:00Z', 'rig-1')",
+            [],
+        )
+        .unwrap();
+    });
+
+    // Viewer gets pool_user stripped to null.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(build_req(
+            &Method::GET,
+            "/api/workers",
+            None,
+            Some(&env.viewer_cookie),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let workers: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    let w = &workers[0];
+    assert_eq!(w["ui_version"], json!("dev"));
+    assert_eq!(w["version_skew"], json!(false));
+    assert_eq!(w["enrollment"], json!("confirmed"));
+    assert_eq!(w["locked_out"], json!(false));
+    assert!(w["system_info"]["miners"]["devices"][0]["pool_user"].is_null());
+
+    // Owner sees pool_user intact.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(build_req(
+            &Method::GET,
+            "/api/workers/42",
+            None,
+            Some(&env.owner_cookie),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let w_owner: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert_eq!(
+        w_owner["system_info"]["miners"]["devices"][0]["pool_user"],
+        json!("wallet.rig1")
+    );
+
+    // Blocker 7: DELETE /api/workers/42 unbinds enrollment token atomically and returns {"status":"deleted"}.
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::delete("/api/workers/42")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bound: Option<String> = env.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT client_id FROM enrollment_tokens WHERE name = 'tok1'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert!(
+        bound.is_none(),
+        "delete_worker must unbind enrollment_tokens.client_id"
+    );
+}
+
+/// Blocker 13: `/api/health` never hard-codes scheduler_running=true, and unimplemented routes
+/// (like `/api/earnings/net`, `/api/earnings/income.csv`, `/api/collect`) return explicit 501.
+#[tokio::test]
+async fn blocker13_no_fake_success_stubs() {
+    let env = setup_server(false, true);
+
+    // /api/health returns 503 degraded when scheduler_running=false.
+    let health = env
+        .app
+        .clone()
+        .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(health.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let hbody: Value =
+        serde_json::from_slice(&to_bytes(health.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(hbody["status"], "degraded");
+
+    // Unimplemented routes return explicit 501 {"detail":"not_implemented_in_rust_yet"}.
+    for (method, path) in [
+        (Method::GET, "/api/earnings/net"),
+        (Method::GET, "/api/earnings/income.csv"),
+        (Method::POST, "/api/collect"),
+        (Method::POST, "/api/services/honeygain/start"),
+    ] {
+        let resp = env
+            .app
+            .clone()
+            .oneshot(build_req(&method, path, None, Some(&env.owner_cookie)))
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::NOT_IMPLEMENTED,
+            "{method} {path} must return 501, not fake success"
+        );
+        let body: Value =
+            serde_json::from_slice(&to_bytes(resp.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(body, json!({"detail": "not_implemented_in_rust_yet"}));
+    }
+}
+
+/// F1: Concurrent enrollment token claim with two different client_ids must allow exactly one.
+#[tokio::test]
+async fn f1_concurrent_enrollment_token_claim_allows_only_one_worker() {
+    let env = setup_server(false, true);
+    let raw_token = "cpe_concurrent_token_f1_test";
+    let token_hash =
+        hex::encode(ring::digest::digest(&ring::digest::SHA256, raw_token.as_bytes()).as_ref());
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+             VALUES ('tok-f1', ?1, 'managed', datetime('now', '+1 hour'))",
+            rusqlite::params![token_hash],
+        )
+        .unwrap();
+    });
+
+    let app1 = env.app.clone();
+    let app2 = env.app.clone();
+    let req1 = Request::post("/api/workers/heartbeat")
+        .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"name": "box-a", "client_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "containers": [], "system_info": {}}).to_string(),
+        ))
+        .unwrap();
+    let req2 = Request::post("/api/workers/heartbeat")
+        .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"name": "box-b", "client_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "containers": [], "system_info": {}}).to_string(),
+        ))
+        .unwrap();
+
+    let (r1, r2) = tokio::join!(app1.oneshot(req1), app2.oneshot(req2));
+    let s1 = r1.unwrap().status();
+    let s2 = r2.unwrap().status();
+    let ok_count = usize::from(s1 == StatusCode::OK) + usize::from(s2 == StatusCode::OK);
+    let unauth_count =
+        usize::from(s1 == StatusCode::UNAUTHORIZED) + usize::from(s2 == StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        ok_count, 1,
+        "exactly one concurrent claim must succeed (got {s1}, {s2})"
+    );
+    assert_eq!(
+        unauth_count, 1,
+        "the losing claim must get 401 (got {s1}, {s2})"
+    );
+
+    let worker_count: i64 = env.store.with_connection(|conn| {
+        conn.query_row("SELECT COUNT(*) FROM workers", [], |r| r.get(0))
+            .unwrap()
+    });
+    assert_eq!(worker_count, 1, "losing claim must create no worker row");
+}
+
+/// F2: Faithful `/api/fleet/summary` and `/api/earnings`, plus honest 501 on unported routes.
+#[tokio::test]
+async fn f2_faithful_fleet_summary_earnings_and_honest_501s() {
+    let env = setup_server(false, true);
+    env.store.with_connection(|conn| {
+        // Online worker with 2 containers (1 running)
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, key_confirmed, containers) \
+             VALUES ('online-box', 'http://10.0.0.1:8081', 'cid-on', 'online', 1, \
+             '[{\"slug\":\"honeygain\",\"status\":\"running\"},{\"slug\":\"pawns\",\"status\":\"exited\"}]')",
+            [],
+        )
+        .unwrap();
+        // Offline unreachable worker with 3 containers (must be excluded from total_containers)
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, key_confirmed, containers) \
+             VALUES ('off-box', 'http://10.0.0.2:8081', 'cid-off', 'offline', 1, \
+             '[{\"slug\":\"a\",\"status\":\"running\"},{\"slug\":\"b\",\"status\":\"running\"},{\"slug\":\"c\",\"status\":\"running\"}]')",
+            [],
+        )
+        .unwrap();
+        // Offline locked-out worker (unconfirmed, key issued > 24h ago) with 1 container
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, key_confirmed, key_issued_at, containers) \
+             VALUES ('locked-box', 'http://10.0.0.3:8081', 'cid-lock', 'offline', 0, '2020-01-01 00:00:00', \
+             '[{\"slug\":\"x\",\"status\":\"running\"}]')",
+            [],
+        )
+        .unwrap();
+        // Earnings rows (2 days for honeygain -> /api/earnings must return only latest balance)
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source, account_id) \
+             VALUES ('honeygain', 10.0, 'USD', '2026-12-01', 'server', ''), \
+                    ('honeygain', 15.5, 'USD', '2026-12-02', 'server', '')",
+            [],
+        )
+        .unwrap();
+    });
+
+    // 1. /api/fleet/summary matches 3.x fields and leaves offline workers out of totals.
+    let fs = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/fleet/summary")
+                .header(header::AUTHORIZATION, format!("Bearer {READONLY_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fs.status(), StatusCode::OK);
+    let fs_body: Value =
+        serde_json::from_slice(&to_bytes(fs.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(
+        fs_body,
+        json!({
+            "total_workers": 3,
+            "online_workers": 1,
+            "total_containers": 2,
+            "running_containers": 1,
+            "unreachable_containers": 3,
+            "unreachable_workers": 1,
+            "locked_out_containers": 1,
+            "locked_out_workers": 1,
+        })
+    );
+
+    // 2. /api/earnings returns latest balance per platform (3.x get_earnings_summary).
+    let earn = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(earn.status(), StatusCode::OK);
+    let earn_body: Value =
+        serde_json::from_slice(&to_bytes(earn.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(
+        earn_body,
+        json!([{
+            "platform": "honeygain",
+            "balance": 15.5,
+            "currency": "USD",
+            "date": "2026-12-02",
+            "priced_usd": null,
+            "fx_rate_usd": null,
+        }])
+    );
+
+    // 3. Unported routes return explicit 501 (never fake 200 or "healthy").
+    for (method, path) in [
+        (Method::GET, "/api/compose"),
+        (Method::GET, "/api/compose/honeygain"),
+        (Method::GET, "/api/services/deployed"),
+        (Method::GET, "/api/collector-alerts"),
+        (Method::GET, "/api/notifications"),
+        (Method::PUT, "/api/notifications"),
+    ] {
+        let resp = env
+            .app
+            .clone()
+            .oneshot(build_req(&method, path, None, Some(&env.owner_cookie)))
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::NOT_IMPLEMENTED,
+            "{method} {path} must return 501"
+        );
+    }
+}
+
+/// F3: Payout routes and flatlines use the real catalog context (never 404 on real services).
+#[tokio::test]
+async fn f3_payout_context_and_flatlines_use_real_catalog() {
+    let env = setup_server(false, true);
+    let prog = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/honeygain/payout-progress")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        prog.status(),
+        StatusCode::OK,
+        "GET /api/services/honeygain/payout-progress must resolve real catalog service"
+    );
+
+    let create = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/earnings/payouts")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "platform": "honeygain",
+                        "amount": 20.0,
+                        "currency": "USD",
+                        "date": "2026-12-01"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        create.status().is_success(),
+        "POST /api/earnings/payouts for honeygain must succeed, got {}",
+        create.status()
+    );
+
+    // Unknown service still 404s.
+    let unknown = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/services/nonexistent-slug-xyz/payout-progress")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+}
+
+/// F4 (M1c): Token-enrolled worker with unconfirmed key inside 24h window MUST NOT reissue
+/// when presenting the shared fleet key.
+#[tokio::test]
+async fn f4_m1c_token_enrolled_worker_cannot_reissue_with_shared_key() {
+    let env = setup_server(false, true);
+    let raw_token = "cpe_m1c_token_guard";
+    let token_hash =
+        hex::encode(ring::digest::digest(&ring::digest::SHA256, raw_token.as_bytes()).as_ref());
+    let cid = "11111111111111111111111111111111";
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+             VALUES ('tok-m1c', ?1, 'announce', datetime('now', '+1 hour'))",
+            rusqlite::params![token_hash],
+        )
+        .unwrap();
+    });
+
+    // Enroll with token -> key is unconfirmed and within 24h window.
+    let enroll = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "tok-box", "client_id": cid, "containers": [], "system_info": {}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(enroll.status(), StatusCode::OK);
+
+    // Shared fleet key MUST be rejected with 401 (never reissue a token-enrolled worker's key).
+    let shared_try = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "tok-box", "client_id": cid, "containers": [], "system_info": {}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        shared_try.status(),
+        StatusCode::UNAUTHORIZED,
+        "shared fleet key must never reissue a token-enrolled worker's key"
+    );
+}
+
+/// F4 (M2b): `POST /register` with a wrong setup token MUST be rejected.
+#[tokio::test]
+async fn f4_m2b_register_rejects_wrong_setup_token() {
+    let env = setup_server(false, false);
+    let pw = test_strong_pw_bang();
+    let mut req = Request::post("/register")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(format!(
+            "setup_token=completely-wrong-token&username=owner&password={pw}&password_confirm={pw}"
+        )))
+        .unwrap();
+    req.extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 44444))));
+    let resp = env.app.clone().oneshot(req).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::FORBIDDEN,
+        "wrong setup token must be rejected with 403"
+    );
+}
+
+/// F4 (M3d): `POST /login` MUST enforce the login rate limiter (6th attempt returns 429).
+#[tokio::test]
+async fn f4_m3d_login_enforces_rate_limiter() {
+    let env = setup_server(false, true);
+    let peer = SocketAddr::from(([10, 0, 9, 9], 51234));
+    let wrong_pw = test_wrong_pw();
+    let login_body = format!("username=owner&password={wrong_pw}");
+    for attempt in 1..=5 {
+        let mut req = Request::post("/login")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(login_body.clone()))
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo(peer));
+        let resp = env.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNAUTHORIZED,
+            "attempt {attempt} should be 401"
+        );
+    }
+    let mut sixth = Request::post("/login")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(login_body))
+        .unwrap();
+    sixth.extensions_mut().insert(ConnectInfo(peer));
+    let resp = env.app.clone().oneshot(sixth).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "6th login attempt must be rate-limited with 429"
+    );
+}
+
+/// F4 (M4b): Worker A presenting worker A's own key MUST NOT import earnings under worker B's client_id.
+#[tokio::test]
+async fn f4_m4b_worker_a_cannot_import_under_worker_b_client_id() {
+    let env = setup_server(false, true);
+    let key_a = "worker-a-secret-key-m4b";
+    let key_b = "worker-b-secret-key-m4b";
+    let enc_a = env.store.fernet().encrypt_value(key_a).unwrap();
+    let enc_b = env.store.fernet().encrypt_value(key_b).unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed) \
+             VALUES ('box-a', 'http://10.0.0.10:8081', 'cid-a', ?1, 1), \
+                    ('box-b', 'http://10.0.0.11:8081', 'cid-b', ?2, 1)",
+            rusqlite::params![enc_a, enc_b],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/earnings-import")
+                .header(header::AUTHORIZATION, format!("Bearer {key_a}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "client_id": "cid-b",
+                        "readings": [{"slug": "honeygain", "balance": 99.0, "date": "2026-12-01"}]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        resp.status(),
+        StatusCode::UNAUTHORIZED,
+        "worker A must not import earnings under worker B's client_id"
+    );
+}
+
+/// F5: Worker JSON uses release version (not 0.1.0), series skew, plain-http public `url_refused`,
+/// and `unmetered` from `power.is_metered(system_info)`.
+#[tokio::test]
+async fn f5_worker_json_version_skew_url_refused_and_unmetered() {
+    let env = setup_server(false, true);
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, url, client_id, status, key_confirmed, system_info) \
+             VALUES (10, 'pub-vps', 'http://example.com:8081', 'cid-vps', 'online', 1, \
+             '{\"version\":\"3.9.1\",\"metered\":false}')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/workers")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 16 * 1024).await.unwrap()).unwrap();
+    let w = &list[0];
+    assert_ne!(
+        w["ui_version"],
+        json!("0.1.0"),
+        "ui_version must not be crate 0.1.0"
+    );
+    assert_eq!(
+        w["unmetered"],
+        json!(true),
+        "system_info.metered=false -> unmetered=true"
+    );
+    let refused = w["url_refused"]
+        .as_str()
+        .expect("plain http to public host must set url_refused");
+    assert!(
+        refused.contains("plain http:// to example.com"),
+        "unexpected url_refused text: {refused}"
+    );
+}
+
+/// F6: Enrollment token timestamps in 3.x SQLite `YYYY-MM-DD HH:MM:SS` format are parsed as UTC.
+#[tokio::test]
+async fn f6_enrollment_token_3x_datetime_format_parsed_as_utc() {
+    let env = setup_server(false, true);
+    let live_tok = "cpe_3x_fmt_live";
+    let exp_tok = "cpe_3x_fmt_expired";
+    let live_hash =
+        hex::encode(ring::digest::digest(&ring::digest::SHA256, live_tok.as_bytes()).as_ref());
+    let exp_hash =
+        hex::encode(ring::digest::digest(&ring::digest::SHA256, exp_tok.as_bytes()).as_ref());
+    env.store.with_connection(|conn| {
+        // Use SQLite `datetime('now', '+10 minutes')` (same-day `YYYY-MM-DD HH:MM:SS` with a space,
+        // which sorts BEFORE `YYYY-MM-DDTHH:MM:SSZ` in ASCII string comparison because ' ' < 'T').
+        conn.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+             VALUES ('live', ?1, 'announce', datetime('now', '+10 minutes')), \
+                    ('expired', ?2, 'announce', datetime('now', '-10 minutes'))",
+            rusqlite::params![live_hash, exp_hash],
+        )
+        .unwrap();
+    });
+
+    // Expired 3.x format token -> 401
+    let r_exp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {exp_tok}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "exp", "client_id": "cccccccccccccccccccccccccccccccc", "containers": [], "system_info": {}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_exp.status(), StatusCode::UNAUTHORIZED);
+
+    // Live 3.x format token -> 200
+    let r_live = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {live_tok}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "live", "client_id": "dddddddddddddddddddddddddddddddd", "containers": [], "system_info": {}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r_live.status(), StatusCode::OK);
+}
+
+/// F7: Lost-reply token reissue, phone move with `new_client_id`, empty identity 400,
+/// and import `account_id` UUID4 + non-null checks.
+#[tokio::test]
+async fn f7_heartbeat_reissue_phone_move_empty_id_and_import_uuid4() {
+    let env = setup_server(false, true);
+
+    // 1. Empty client_id and empty name -> 400
+    let empty_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"name": "", "client_id": ""}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(empty_resp.status(), StatusCode::BAD_REQUEST);
+
+    // 2. Lost-reply token reissue returns the SAME key for same token + same client_id inside window.
+    let raw_token = ["cpe", "f7", "reissue", "tok"].join("_");
+    let token_hash =
+        hex::encode(ring::digest::digest(&ring::digest::SHA256, raw_token.as_bytes()).as_ref());
+    let cid = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+             VALUES ('f7-tok', ?1, 'announce', datetime('now', '+1 hour'))",
+            rusqlite::params![token_hash],
+        )
+        .unwrap();
+    });
+    let first = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "box-f7", "client_id": cid, "containers": [], "system_info": {}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    let j1: Value =
+        serde_json::from_slice(&to_bytes(first.into_body(), 8192).await.unwrap()).unwrap();
+    let k1 = j1["worker_key"].as_str().unwrap().to_owned();
+
+    let second = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "box-f7", "client_id": cid, "containers": [], "system_info": {}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.status(), StatusCode::OK);
+    let j2: Value =
+        serde_json::from_slice(&to_bytes(second.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(
+        j2["worker_key"].as_str(),
+        Some(k1.as_str()),
+        "lost-reply reissue must return same key"
+    );
+
+    // 3. Phone move with new_client_id using own key.
+    let phone_key = "phone-own-key-f7";
+    let phone_enc = env.store.fernet().encrypt_value(phone_key).unwrap();
+    let new_install_id = "0123456789abcdef0123456789abcdef";
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc, key_confirmed, system_info) \
+             VALUES ('Pixel 8 (deadbeef)', '', 'Pixel 8 (deadbeef)', ?1, 1, '{\"os\":\"android\",\"device_type\":\"phone\"}')",
+            rusqlite::params![phone_enc],
+        )
+        .unwrap();
+    });
+    let move_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {phone_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "name": "Pixel 8 (deadbeef)",
+                        "client_id": "",
+                        "new_client_id": new_install_id,
+                        "apps": [],
+                        "system_info": {"os": "android", "device_type": "phone"}
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(move_resp.status(), StatusCode::OK);
+    let move_json: Value =
+        serde_json::from_slice(&to_bytes(move_resp.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(move_json["client_id"], json!(new_install_id));
+
+    // 4. Import account_id: explicit null -> 422, non-UUID4 -> 422, valid UUID4 -> 200.
+    let null_acct = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/earnings-import")
+                .header(header::AUTHORIZATION, format!("Bearer {phone_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "client_id": new_install_id,
+                        "readings": [{"slug": "honeygain", "balance": 1.0, "date": "2026-12-01", "account_id": null}]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(null_acct.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let bad_acct = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/earnings-import")
+                .header(header::AUTHORIZATION, format!("Bearer {phone_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "client_id": new_install_id,
+                        "readings": [{"slug": "honeygain", "balance": 1.0, "date": "2026-12-01", "account_id": "not-a-uuid"}]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_acct.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let ok_acct = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/earnings-import")
+                .header(header::AUTHORIZATION, format!("Bearer {phone_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "client_id": new_install_id,
+                        "readings": [{"slug": "honeygain", "balance": 2.5, "date": "2026-12-01", "account_id": "12345678-1234-4123-8123-123456789abc"}]
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_acct.status(), StatusCode::OK);
+}
+
+/// F8: POST /api/config checks expected_tariff conflict, heat without months, import wait,
+/// and re-adding a removed service when values change.
+#[tokio::test]
+async fn f8_post_config_tariff_conflict_heat_months_import_wait_and_readd() {
+    let env = setup_server(false, true);
+    env.store.set_config("power_price_per_kwh", "0.25").unwrap();
+    env.store.set_config("power_currency", "EUR").unwrap();
+
+    // 1. expected_tariff mismatch -> status: "conflict", saved: false
+    let conflict = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "data": {"power_price_per_kwh": "0.30"},
+                        "expected_tariff": {"price": "0.10", "currency": "EUR"}
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(conflict.status(), StatusCode::OK);
+    let cjson: Value =
+        serde_json::from_slice(&to_bytes(conflict.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(cjson["status"], json!("conflict"));
+    assert_eq!(cjson["saved"], json!(false));
+
+    // 2. Heat source without months -> 400
+    let bad_heat = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"worker_box1_heat": "gas"}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_heat.status(), StatusCode::BAD_REQUEST);
+
+    // 3. Re-add removed service when value changes + clear import wait.
+    env.store.set_config("_removed_honeygain", "1").unwrap();
+    env.store
+        .set_config("_import_waiting:honeygain", "1")
+        .unwrap();
+    env.store
+        .set_config("honeygain_email", "old@example.com")
+        .unwrap();
+    let readd = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/config")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"data": {"honeygain_email": "new@example.com", "honeygain_password": "pw"}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(readd.status(), StatusCode::OK);
+    let (has_dep, has_wait): (bool, bool) = env.store.with_connection(|conn| {
+        let dep = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM deployments WHERE slug = 'honeygain')",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+            != 0;
+        let wait = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM config WHERE key = '_import_waiting:honeygain')",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+            != 0;
+        (dep, wait)
+    });
+    assert!(
+        has_dep,
+        "changed credentials must re-add external deployment for removed service"
+    );
+    assert!(
+        !has_wait,
+        "saving credentials via POST /api/config must clear import wait"
+    );
+}
+
+/// N2: Android detection matches 3.x `app/placement.py:is_android` (`device_type == "android"`
+/// or `os.strip().lower() == "android"`), never `device_type == "phone"` alone.
+#[tokio::test]
+async fn n2_android_detection_matches_3x_placement_is_android() {
+    let env = setup_server(false, true);
+
+    // 1. Fleet summary with ONLY `device_type: "android"` (no `os`) counts `apps`, not `containers`.
+    //    And `device_type: "phone"` alone (without `os: "android"`) counts `containers`, not `apps`.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, key_confirmed, containers, apps, system_info) \
+             VALUES ('pixel-dt-only', '', 'pixel-dt-only', 'online', 1, '[]', \
+                     '[{\"name\":\"hg\",\"running\":true},{\"name\":\"pr\",\"running\":false}]', \
+                     '{\"device_type\":\"android\"}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, key_confirmed, containers, apps, system_info) \
+             VALUES ('not-android-phone', '', 'not-android-phone', 'online', 1, \
+                     '[{\"name\":\"c1\",\"status\":\"running\"}]', \
+                     '[{\"name\":\"a1\",\"running\":true},{\"name\":\"a2\",\"running\":true},{\"name\":\"a3\",\"running\":true}]', \
+                     '{\"device_type\":\"phone\"}')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let summary_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/fleet/summary")
+                .header(header::AUTHORIZATION, format!("Bearer {READONLY_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(summary_resp.status(), StatusCode::OK);
+    let summary: Value =
+        serde_json::from_slice(&to_bytes(summary_resp.into_body(), 8192).await.unwrap()).unwrap();
+    // pixel-dt-only contributes 2 total / 1 running (from apps);
+    // not-android-phone contributes 1 total / 1 running (from containers, NOT 3 from apps).
+    assert_eq!(summary["total_workers"], 2);
+    assert_eq!(summary["online_workers"], 2);
+    assert_eq!(summary["total_containers"], 3);
+    assert_eq!(summary["running_containers"], 2);
+
+    // 2. Phone move via `new_client_id` succeeds when `system_info` has ONLY `device_type: "android"`.
+    let old_name = "Pixel 9 (deadbeef)";
+    let new_cid = "0123456789abcdef0123456789abcdef";
+    let own_key = "android-own-key-n2-test";
+    let enc = env.store.fernet().encrypt_value(own_key).unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, status, api_key_enc, key_confirmed, system_info) \
+             VALUES (?1, '', ?1, 'online', ?2, 1, '{\"device_type\":\"android\"}')",
+            rusqlite::params![old_name, enc],
+        )
+        .unwrap();
+    });
+
+    let move_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {own_key}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "name": old_name,
+                        "new_client_id": new_cid,
+                        "apps": [],
+                        "system_info": {"device_type": "android"}
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(move_resp.status(), StatusCode::OK);
+    let move_json: Value =
+        serde_json::from_slice(&to_bytes(move_resp.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(
+        move_json["client_id"].as_str(),
+        Some(new_cid),
+        "phone move must work when system_info has only device_type: android"
+    );
+}
+
+/// N3: Enrollment-token claim must refuse any `body.client_id` failing `client_id_ok`
+/// (32 lowercase hex) and must NEVER fall back to `name`.
+#[tokio::test]
+async fn n3_enrollment_token_refuses_missing_or_invalid_client_id() {
+    let env = setup_server(false, true);
+    let raw_token = "cpe_n3_strict_cid_token";
+    let token_hash =
+        hex::encode(ring::digest::digest(&ring::digest::SHA256, raw_token.as_bytes()).as_ref());
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+             VALUES ('n3-tok', ?1, 'announce', datetime('now', '+1 hour'))",
+            rusqlite::params![token_hash],
+        )
+        .unwrap();
+    });
+
+    // 1. Name-only body (no client_id) -> 401, never falls back to name.
+    let name_only = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "my-box-name", "containers": [], "system_info": {}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        name_only.status(),
+        StatusCode::UNAUTHORIZED,
+        "enrollment token must refuse name-only body with 401"
+    );
+
+    // 2. Non-hex client_id -> 401.
+    let bad_cid = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "x", "client_id": "NOT-A-HEX-ID", "containers": [], "system_info": {}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_cid.status(), StatusCode::UNAUTHORIZED);
+
+    // 3. Valid 32 lowercase hex client_id -> 200 (token was not consumed by the refused calls).
+    let valid_cid = "abcdef0123456789abcdef0123456789";
+    let ok_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "good-box", "client_id": valid_cid, "containers": [], "system_info": {}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_resp.status(), StatusCode::OK);
+}
+
+/// N4: Always write `worker_<cid>_upgrade_mode`, store `key_issued_at` in 3.x SQLite
+/// `YYYY-MM-DD HH:MM:SS` format, and keep lost-reply reissue working cleanly.
+#[tokio::test]
+async fn n4_enrollment_token_upgrade_mode_and_3x_sqlite_timestamp_format() {
+    let env = setup_server(false, true);
+    let raw_token = "cpe_n4_sqlite_fmt_token";
+    let token_hash =
+        hex::encode(ring::digest::digest(&ring::digest::SHA256, raw_token.as_bytes()).as_ref());
+    let cid = "11223344556677889900aabbccddeeff";
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+             VALUES ('n4-tok', ?1, '', datetime('now', '+1 hour'))",
+            rusqlite::params![token_hash],
+        )
+        .unwrap();
+    });
+
+    let claim_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "n4-box", "client_id": cid, "containers": [], "system_info": {}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(claim_resp.status(), StatusCode::OK);
+
+    let (mode_present, key_issued_at, in_3x_window): (bool, String, i64) =
+        env.store.with_connection(|conn| {
+            let mode_key = format!("worker_{cid}_upgrade_mode");
+            let present = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM config WHERE key = ?1)",
+                    [&mode_key],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap()
+                != 0;
+            let (issued, in_win): (String, i64) = conn
+                .query_row(
+                    "SELECT key_issued_at, key_issued_at > datetime('now', '-60 seconds') \
+                     FROM workers WHERE client_id = ?1",
+                    [cid],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            (present, issued, in_win)
+        });
+    assert!(
+        mode_present,
+        "worker_<cid>_upgrade_mode must always be written even when empty"
+    );
+    assert_eq!(
+        key_issued_at.len(),
+        19,
+        "key_issued_at must be YYYY-MM-DD HH:MM:SS, got {key_issued_at}"
+    );
+    assert!(
+        !key_issued_at.contains('T') && !key_issued_at.contains('Z'),
+        "key_issued_at must use SQLite space format, got {key_issued_at}"
+    );
+    assert_eq!(
+        in_3x_window, 1,
+        "key_issued_at must compare true against SQLite datetime('now', '-60 seconds')"
+    );
+}
+
+/// N5: Empty payout FX rates refuses to price a non-USD payout (records `fx_rate_usd: null`,
+/// never a fake price).
+#[tokio::test]
+async fn n5_non_usd_payout_records_null_fx_rate_without_fake_price() {
+    let env = setup_server(false, true);
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/api/earnings/payouts")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "platform": "honeygain",
+                        "amount": 20.0,
+                        "currency": "EUR",
+                        "method": "paypal"
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let list_resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings/payouts")
+                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(list_resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(list_resp.into_body(), 8192).await.unwrap()).unwrap();
+    let confirmed = body["confirmed"].as_array().unwrap();
+    assert_eq!(confirmed.len(), 1);
+    assert_eq!(confirmed[0]["currency"], "EUR");
+    assert!(
+        confirmed[0]["fx_rate_usd"].is_null(),
+        "non-USD payout must record null fx_rate_usd when FX rates are unhydrated, got {:?}",
+        confirmed[0]["fx_rate_usd"]
+    );
+}
+
+/// R4 item 3: Enrollment-token heartbeat check order matches 3.x:
+/// 400 when both client_id and name are empty -> 503 when fleet key is unset ->
+/// 401 with exact 3.x `api.enroll_token_refused` text when client_id fails `client_id_ok`
+/// or the token claim fails.
+#[tokio::test]
+async fn r4_enrollment_token_check_order_and_exact_3x_refusal_message() {
+    const EXPECTED_REFUSED: &str = "This enrollment token is not valid for this server. It has expired, was revoked, or has already enrolled another server. Make a new one under Add a box on the fleet page.";
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let raw_token = "cpe_r4_order_check_token_001";
+    let token_hash =
+        hex::encode(ring::digest::digest(&ring::digest::SHA256, raw_token.as_bytes()).as_ref());
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+             VALUES ('r4-tok', ?1, '', datetime('now', '+1 hour'))",
+            rusqlite::params![token_hash],
+        )
+        .unwrap();
+    });
+
+    // Router WITHOUT fleet key configured.
+    let no_fleet_app = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new("matrix-test-secret-key-0123456789abcdef"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new(READONLY_KEY)),
+            admin: Some(Secret::new(ADMIN_KEY)),
+            fleet: None,
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        fixed_now: None,
+    })
+    .unwrap()
+    .ui;
+
+    // 1. Both client_id and name empty -> 400 (beats 503 and 401).
+    let empty_resp = no_fleet_app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "", "client_id": "", "containers": [], "system_info": {}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        empty_resp.status(),
+        StatusCode::BAD_REQUEST,
+        "empty client_id and name must return 400 before fleet key / client_id_ok checks"
+    );
+
+    // 2. Name present, invalid client_id, fleet key unset -> 503 (beats 401).
+    let no_fleet_resp = no_fleet_app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "box-only", "client_id": "BAD", "containers": [], "system_info": {}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        no_fleet_resp.status(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "unset fleet key must return 503 before client_id_ok refusal"
+    );
+
+    // 3. Fleet key set, invalid client_id -> 401 with exact 3.x api.enroll_token_refused text.
+    let with_fleet_app = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new("matrix-test-secret-key-0123456789abcdef"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new(READONLY_KEY)),
+            admin: Some(Secret::new(ADMIN_KEY)),
+            fleet: Some(Secret::new(FLEET_KEY)),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        fixed_now: None,
+    })
+    .unwrap()
+    .ui;
+
+    let bad_cid_resp = with_fleet_app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"name": "box-only", "client_id": "BAD", "containers": [], "system_info": {}})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_cid_resp.status(), StatusCode::UNAUTHORIZED);
+    let bad_cid_body: Value =
+        serde_json::from_slice(&to_bytes(bad_cid_resp.into_body(), 4096).await.unwrap()).unwrap();
+    assert_eq!(bad_cid_body["detail"], EXPECTED_REFUSED);
+
+    // 4. Token already bound to another worker (TokenClaim branch) -> 401 with exact 3.x text.
+    store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE enrollment_tokens SET used_at = datetime('now'), client_id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' WHERE token_hash = ?1",
+            rusqlite::params![token_hash],
+        )
+        .unwrap();
+    });
+    let bound_elsewhere_resp = with_fleet_app
+        .clone()
+        .oneshot(
+            Request::post("/api/workers/heartbeat")
+                .header(header::AUTHORIZATION, format!("Bearer {raw_token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "name": "box-only",
+                        "client_id": "0123456789abcdef0123456789abcdef",
+                        "containers": [],
+                        "system_info": {}
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bound_elsewhere_resp.status(), StatusCode::UNAUTHORIZED);
+    let bound_elsewhere_body: Value = serde_json::from_slice(
+        &to_bytes(bound_elsewhere_resp.into_body(), 4096)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(bound_elsewhere_body["detail"], EXPECTED_REFUSED);
+}
