@@ -403,7 +403,7 @@ pub(crate) fn docker_host_has_extra_url_parts(raw: &str) -> bool {
     let Ok(probe) = url::Url::parse(&probe_str) else {
         return false;
     };
-    !probe.path().is_empty() || probe.query().is_some() || probe.fragment().is_some()
+    !matches!(probe.path(), "" | "/") || probe.query().is_some() || probe.fragment().is_some()
 }
 
 /// Reports whether a `tcp://` or `http://` Docker host URL carries an explicit non-zero port

@@ -723,9 +723,9 @@ fn tcp_and_http_refuse_path_query_fragment_and_bare_host_port() {
 
     for (idx, host) in [
         "tcp://127.0.0.1:2375/pre",
-        "tcp://127.0.0.1:2375/",
         "http://127.0.0.1:2375?q=1",
         "tcp://127.0.0.1:2375#frag",
+        "127.0.0.1:2375",
     ]
     .into_iter()
     .enumerate()
@@ -754,11 +754,33 @@ fn tcp_and_http_refuse_path_query_fragment_and_bare_host_port() {
         );
     }
 
-    // Bare host:port without a scheme is also refused.
-    assert!(matches!(
-        DockerEndpoint::parse("127.0.0.1:2375"),
-        Err(DockerError::InvalidEndpoint(_))
-    ));
+    // Trailing slash on tcp:// / http:// is accepted (docker-py strips it).
+    let trailing_slash = "tcp://127.0.0.1:2375/";
+    assert_eq!(
+        DockerEndpoint::parse(trailing_slash).unwrap(),
+        DockerEndpoint::Tcp {
+            host: "127.0.0.1".into(),
+            port: 2375,
+        }
+    );
+    let ok_data = dir.path().join("trailing-slash-ok");
+    std::fs::create_dir_all(&ok_data).unwrap();
+    let env = Env::from_pairs([
+        ("CASHPILOT_DATA_DIR", ok_data.to_str().unwrap()),
+        ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+        ("DOCKER_HOST", trailing_slash),
+    ]);
+    let (report, settings) = check::worker(&env, "test-box");
+    assert_ne!(
+        report.exit_code(),
+        1,
+        "check must accept {trailing_slash}: {:?}",
+        report.findings
+    );
+    let settings = settings.expect("check must return settings for trailing-slash tcp://");
+    let rt = WorkerRuntime::start(settings, trailing_slash)
+        .expect("serve must accept trailing-slash tcp://");
+    drop(rt);
 }
 
 #[test]

@@ -114,7 +114,7 @@ impl DockerEndpoint {
             .map_err(|_| DockerError::InvalidEndpoint("invalid Docker host URL".into()))?;
         let probe = Url::parse(&explicit_port_probe)
             .map_err(|_| DockerError::InvalidEndpoint("invalid Docker host URL".into()))?;
-        if !probe.path().is_empty()
+        if !matches!(probe.path(), "" | "/")
             || probe.query().is_some()
             || probe.fragment().is_some()
             || url.query().is_some()

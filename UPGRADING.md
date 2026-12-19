@@ -74,7 +74,7 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 
 ### Docker hosts (`DOCKER_HOST` and TLS variables)
 
-**Affects you if** your worker sets `DOCKER_HOST` to an `https://`, `ssh://`, `npipe://`, or port-less `tcp://` / `http://` address, or sets `DOCKER_TLS_VERIFY` or `DOCKER_CERT_PATH` alongside a `tcp://` or `http://` `DOCKER_HOST`.
+**Affects you if** your worker sets `DOCKER_HOST` to an `https://`, `ssh://`, `npipe://`, bare `host:port` (without a scheme), or port-less `tcp://` / `http://` address, or sets `DOCKER_TLS_VERIFY` or `DOCKER_CERT_PATH` alongside a `tcp://` or `http://` `DOCKER_HOST`.
 
 **What changes.** In 4.0, `cashpilot-worker` supports only Unix sockets (`unix:///...`) and plaintext `tcp://host:port` or `http://host:port` endpoints with an explicit non-zero port (and no path, query, or fragment). `https://` (TLS), `ssh://`, and `npipe://` Docker hosts, as well as `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` on `tcp://` / `http://` hosts, are not supported in 4.0 yet and are refused by `cashpilot-worker check` and `cashpilot-worker serve`.
 
