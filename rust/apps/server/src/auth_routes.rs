@@ -343,12 +343,24 @@ async fn post_logout(
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
     if let Some(Extension(Principal { uid, .. })) = principal {
         let revoked_at = cashpilot_server_auth::session::now_unix_f64();
-        let revoked = auth.store.with_connection(|conn| {
-            conn.execute(
-                "UPDATE users SET password_changed_at = CASE WHEN COALESCE(password_changed_at, 0) > ?1 THEN password_changed_at ELSE ?1 END WHERE id = ?2",
-                rusqlite::params![revoked_at, uid],
-            )
-        }).is_ok();
+        let revoked = uid > 0
+            && auth
+                .store
+                .with_connection(|conn| {
+                    conn.execute(
+                        "INSERT INTO session_revocations (user_id, revoked_before) VALUES (?1, ?2)\
+                         ON CONFLICT(user_id) DO UPDATE SET revoked_before = excluded.revoked_before\
+                         WHERE excluded.revoked_before > session_revocations.revoked_before",
+                        rusqlite::params![uid, revoked_at],
+                    )
+                    .and_then(|_| {
+                        conn.execute(
+                            "DELETE FROM session_revocations WHERE revoked_before < ?1",
+                            [revoked_at - cashpilot_server_auth::SESSION_MAX_AGE_SECS as f64],
+                        )
+                    })
+                })
+                .is_ok();
         if !revoked {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }

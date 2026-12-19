@@ -174,8 +174,15 @@ impl AuthState {
     ) -> Result<Self, AmbiguousKeysError> {
         bearer.validate()?;
         let sessions = SessionManager::new(&secret_key, global_session_epoch, secure_cookie_policy);
-        // Warm per-user password-change epochs from the database if the column exists.
+        // Keep the revocation table available for upgrades from 3.x, where logout and
+        // account removal persist this epoch separately from password changes.
         store.with_connection(|conn| {
+            let _ = conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS session_revocations (\
+                    user_id INTEGER PRIMARY KEY,\
+                    revoked_before REAL NOT NULL\
+                )",
+            );
             if let Ok(mut stmt) = conn.prepare(
                 "SELECT id, password_changed_at FROM users WHERE password_changed_at IS NOT NULL",
             ) && let Ok(rows) =
@@ -183,6 +190,15 @@ impl AuthState {
             {
                 for (uid, ts) in rows.flatten() {
                     sessions.set_user_pwd_epoch(uid, ts);
+                }
+            }
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT user_id, revoked_before FROM session_revocations WHERE user_id > 0",
+            ) && let Ok(rows) =
+                stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)))
+            {
+                for (uid, ts) in rows.flatten() {
+                    sessions.set_user_pwd_epoch(uid, ts.max(sessions.user_pwd_epoch(uid)));
                 }
             }
         });

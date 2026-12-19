@@ -127,6 +127,48 @@ fn session_cookie_roundtrip_expiry_and_epochs() {
 }
 
 #[test]
+fn session_revocations_warm_and_survive_auth_state_rebuild() {
+    let (_dir, store) = test_store();
+    let secret = Secret::new("revocation-test-signing-key");
+    let state = AuthState::new(
+        store.clone(),
+        secret.clone(),
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    )
+    .unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO users (id, username, password, role) VALUES (7, 'alice', 'hash', 'owner')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO session_revocations (user_id, revoked_before) VALUES (7, 2050.0)",
+            [],
+        )
+        .unwrap();
+    });
+    let old = state
+        .sessions
+        .create_token_at(7, "alice", Role::Owner, 2_000.0);
+    assert!(state.sessions.decode_token_at(&old, 2_100.0).is_none());
+
+    let rebuilt = AuthState::new(
+        store,
+        secret,
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    )
+    .unwrap();
+    assert!(rebuilt.sessions.decode_token_at(&old, 2_100.0).is_none());
+}
+
+#[test]
 fn password_bcrypt_roundtrip_and_72_byte_truncation() {
     let long_pw = "a".repeat(72) + "extra-suffix-ignored-by-bcrypt";
     let hashed = hash_password(&long_pw).unwrap();
@@ -611,14 +653,28 @@ fn f9_login_rate_limiter_sweeps_empty_buckets_and_caps_keys() {
 }
 
 #[test]
-fn rate_limiter_never_inserts_past_cap_when_both_buckets_are_new() {
-    let limiter = cashpilot_server_auth::LoginRateLimiter::with_cap(
+fn rate_limiter_cap_refuses_locked_buckets_and_evicts_unlocked_buckets() {
+    let locked = cashpilot_server_auth::LoginRateLimiter::with_cap(
+        std::time::Duration::from_secs(60),
+        1,
+        1,
+        2,
+    );
+    assert!(locked.reserve_attempt("10.9.0.1", "first").is_ok());
+    assert!(locked.reserve_attempt("10.9.0.1", "first").is_err());
+    assert_eq!(locked.tracked_keys(), 2, "locked buckets remain unchanged");
+
+    let unlocked = cashpilot_server_auth::LoginRateLimiter::with_cap(
         std::time::Duration::from_secs(60),
         5,
         30,
         2,
     );
-    assert!(limiter.reserve_attempt("10.9.0.1", "first").is_ok());
-    assert!(limiter.reserve_attempt("10.9.0.2", "second").is_err());
-    assert_eq!(limiter.tracked_keys(), 2);
+    assert!(unlocked.reserve_attempt("10.9.0.1", "first").is_ok());
+    assert!(unlocked.reserve_attempt("10.9.0.2", "second").is_ok());
+    assert_eq!(
+        unlocked.tracked_keys(),
+        2,
+        "old unlocked buckets are evicted"
+    );
 }

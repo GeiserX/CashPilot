@@ -9,7 +9,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{Json, Router, http::StatusCode, middleware, response::IntoResponse};
+use axum::{
+    Json, Router,
+    http::{StatusCode, header},
+    middleware,
+    response::{IntoResponse, Response},
+};
 use cashpilot_config::secrets::Secret;
 use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server as HealthServer, version_routes};
@@ -71,6 +76,24 @@ async fn not_implemented() -> impl IntoResponse {
         StatusCode::NOT_IMPLEMENTED,
         Json(json!({ "detail": "not_implemented_in_rust_yet" })),
     )
+}
+
+fn prometheus_metrics() -> Response {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let uptime = START.get_or_init(Instant::now).elapsed().as_secs_f64();
+    let body = format!(
+        "# HELP cashpilot_build_info CashPilot build information\n# TYPE cashpilot_build_info gauge\ncashpilot_build_info{{version=\"{}\"}} 1\n# HELP cashpilot_uptime_seconds Seconds since the server process started\n# TYPE cashpilot_uptime_seconds gauge\ncashpilot_uptime_seconds {uptime}\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    (
+        StatusCode::OK,
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        body,
+    )
+        .into_response()
 }
 
 /// Build `payout_api::Context` from the static `Catalog` so every real service resolves
@@ -293,7 +316,7 @@ pub fn build_routers_with_setup_token(
         // auth/CSRF/role enforcement — never fake success.
         .fallback(not_implemented);
     if cfg.metrics_enabled {
-        primary = primary.route("/metrics", axum::routing::get(not_implemented));
+        primary = primary.route("/metrics", axum::routing::get(prometheus_metrics));
     }
 
     // Layer order (outermost runs first):

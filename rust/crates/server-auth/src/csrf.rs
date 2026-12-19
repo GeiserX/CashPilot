@@ -19,11 +19,14 @@ fn authority(scheme: &str, raw: &str) -> Option<(String, u16)> {
     }
     let parsed = Url::parse(&format!("{scheme}://{raw}")).ok()?;
     let host = parsed.host_str()?.to_ascii_lowercase();
-    let port = parsed.port().or_else(|| match scheme.as_str() {
-        "http" => Some(80),
-        "https" => Some(443),
-        _ => None,
-    })?;
+    let port = match parsed.port() {
+        Some(port) => port,
+        None => match scheme.as_str() {
+            "http" => 80,
+            "https" => 443,
+            _ => return None,
+        },
+    };
     Some((host, port))
 }
 
@@ -59,13 +62,13 @@ pub fn is_same_origin(headers: &HeaderMap) -> bool {
         .and_then(|v| v.split(',').next_back())
         .map(str::trim)
         .filter(|v| matches!(*v, "http" | "https"))
-        .unwrap_or("http");
+        .unwrap_or(parsed.scheme());
 
     let mut allowed = Vec::new();
-    if let Some(host_hdr) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) {
-        if let Some(value) = authority(request_scheme, host_hdr) {
-            allowed.push(value);
-        }
+    if let Some(host_hdr) = headers.get(header::HOST).and_then(|v| v.to_str().ok())
+        && let Some(value) = authority(request_scheme, host_hdr)
+    {
+        allowed.push(value);
     }
     if let Some(xfh) = headers
         .get("x-forwarded-host")

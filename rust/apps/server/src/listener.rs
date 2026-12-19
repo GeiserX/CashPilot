@@ -1,6 +1,8 @@
 //! Real production HTTP (8080) and Fleet TLS 1.3 (8443) listeners for `cashpilot-server`.
 use std::{
+    fs::OpenOptions,
     future::Future,
+    io::Write,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
     pin::Pin,
@@ -55,6 +57,21 @@ fn read_env_secret(env: &Env, name: &str) -> Option<Secret> {
 }
 
 /// Resolve or generate the session signing key (`_FILE` > env > `<data_dir>/.secret_key` > generate).
+fn persist_new_key(path: &std::path::Path, value: &str) -> Result<(), String> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|e| format!("create key file {}: {e}", path.display()))?;
+    file.write_all(value.as_bytes())
+        .map_err(|e| format!("write key file {}: {e}", path.display()))
+}
+
 fn resolve_or_create_secret_key(env: &Env, data_dir: &std::path::Path) -> Result<Secret, String> {
     if let Some(secret) = read_env_secret(env, "CASHPILOT_SECRET_KEY")
         && !PLACEHOLDERS.contains(&secret.expose())
@@ -72,53 +89,41 @@ fn resolve_or_create_secret_key(env: &Env, data_dir: &std::path::Path) -> Result
     SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
     let generated = hex::encode(bytes);
     std::fs::create_dir_all(data_dir).map_err(|e| format!("create secret-key directory: {e}"))?;
-    std::fs::write(&key_path, &generated).map_err(|e| format!("persist secret key: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("protect secret key: {e}"))?;
-    }
+    persist_new_key(&key_path, &generated)?;
     Ok(Secret::new(generated))
 }
 
 /// Resolve or generate the shared fleet key (`_FILE` > env > `<fleet_dir>/.fleet_key` > generate).
-fn resolve_or_create_fleet_key(env: &Env, fleet_dir: &std::path::Path) -> Option<Secret> {
+fn resolve_or_create_fleet_key(
+    env: &Env,
+    fleet_dir: &std::path::Path,
+) -> Result<Option<Secret>, String> {
     if let Some(secret) = read_env_secret(env, "CASHPILOT_API_KEY") {
-        return Some(secret);
+        return Ok(Some(secret));
     }
     let key_path = fleet_dir.join(".fleet_key");
     if let Ok(content) = read_key_file(&key_path) {
         let v = content.trim();
         if !v.is_empty() {
-            return Some(Secret::new(v.to_owned()));
+            return Ok(Some(Secret::new(v.to_owned())));
         }
     }
     let mut bytes = [0u8; 32];
     SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
     let generated = hex::encode(bytes);
-    if std::fs::create_dir_all(fleet_dir).is_err() || std::fs::write(&key_path, &generated).is_err()
-    {
-        return None;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).is_err() {
-            return None;
-        }
-    }
-    Some(Secret::new(generated))
+    std::fs::create_dir_all(fleet_dir).map_err(|e| format!("create fleet-key directory: {e}"))?;
+    persist_new_key(&key_path, &generated)?;
+    Ok(Some(Secret::new(generated)))
 }
 
 /// Resolve all server Bearer keys from environment/secret files.
-pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> BearerKeys {
-    BearerKeys {
+pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> Result<BearerKeys, String> {
+    Ok(BearerKeys {
         readonly: read_env_secret(env, "CASHPILOT_READONLY_API_KEY"),
         admin: read_env_secret(env, "CASHPILOT_ADMIN_API_KEY"),
-        fleet: resolve_or_create_fleet_key(env, fleet_dir),
+        fleet: resolve_or_create_fleet_key(env, fleet_dir)?,
         metrics: read_env_secret(env, "CASHPILOT_METRICS_TOKEN"),
-    }
+    })
 }
 
 struct InFlightGuard(Arc<AtomicUsize>);
@@ -287,7 +292,7 @@ pub async fn prepare_with_store(
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("create data_dir: {e}"))?;
 
     let secret_key = resolve_or_create_secret_key(env, &data_dir)?;
-    let bearer = resolve_bearer_keys(env, &fleet_dir);
+    let bearer = resolve_bearer_keys(env, &fleet_dir)?;
     let fleet_port = settings.fleet_port.clone().ok().flatten();
 
     let secure_cookie = match settings.secure_cookie {
@@ -348,4 +353,26 @@ pub async fn prepare_with_store(
 
 pub fn default_bind_ip() -> IpAddr {
     IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::persist_new_key;
+
+    #[test]
+    fn new_key_file_is_owner_only_and_create_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("key");
+        persist_new_key(&path, "test-key").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "test-key");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        assert!(persist_new_key(&path, "replacement").is_err());
+    }
 }

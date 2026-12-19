@@ -631,17 +631,70 @@ async fn login_rejects_cross_origin_request_without_a_cookie() {
 #[tokio::test]
 async fn onboarding_links_to_prefix_aware_registration() {
     let env = setup_server(false, false);
+    let mut request = Request::get("/onboarding").body(Body::empty()).unwrap();
+    request
+        .extensions_mut()
+        .insert(cashpilot_server_auth::RequestBasePath(
+            "/cashpilot".to_owned(),
+        ));
     let body = to_bytes(
-        env.app
-            .oneshot(Request::get("/onboarding").body(Body::empty()).unwrap())
-            .await
-            .unwrap()
-            .into_body(),
+        env.app.oneshot(request).await.unwrap().into_body(),
         16 * 1024,
     )
     .await
     .unwrap();
-    assert!(String::from_utf8_lossy(&body).contains("href=\"/register\""));
+    assert!(String::from_utf8_lossy(&body).contains("href=\"/cashpilot/register\""));
+}
+
+#[tokio::test]
+async fn logout_revokes_the_old_cookie() {
+    let env = setup_server(false, true);
+    let logout = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/logout")
+                .header(header::COOKIE, &env.owner_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(logout.status(), StatusCode::SEE_OTHER);
+    let old_cookie = env
+        .app
+        .clone()
+        .oneshot(
+            Request::get("/api/mode")
+                .header(header::COOKIE, &env.owner_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(old_cookie.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn metrics_enabled_returns_prometheus_exposition_after_token_check() {
+    let env = setup_server(false, true);
+    let response = env
+        .app
+        .oneshot(
+            Request::get("/metrics")
+                .header(header::AUTHORIZATION, format!("Bearer {METRICS_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/plain; version=0.0.4; charset=utf-8"
+    );
+    let body = to_bytes(response.into_body(), 16 * 1024).await.unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("cashpilot_uptime_seconds"));
 }
 
 /// Blocker 4 & 10: Earnings import (`readings[].slug`, own-key required, refuses `server`,

@@ -63,7 +63,7 @@ fn main() -> ExitCode {
     let Some(settings) = settings else {
         return ExitCode::FAILURE;
     };
-    if settings.captcha_provider.is_some() {
+    if captcha_is_configured(&env, &settings) {
         eprintln!("server startup refused: configured CAPTCHA verification is not supported yet");
         return ExitCode::FAILURE;
     }
@@ -88,6 +88,13 @@ fn main() -> ExitCode {
 
     let (bind_ip, ui_port) = serve_bind.expect("serve arguments parsed");
     run_serve(env, settings, bind_ip, ui_port)
+}
+
+fn captcha_is_configured(env: &Env, settings: &ServerSettings) -> bool {
+    settings.captcha_provider.is_some()
+        || env
+            .raw("CASHPILOT_CAPTCHA_PROVIDER")
+            .is_some_and(|value| !value.trim().is_empty())
 }
 
 fn parse_serve_args(raw_args: &[OsString]) -> Result<(IpAddr, u16), String> {
@@ -361,8 +368,8 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
             _ = signals.wait() => {
                 let _ = shutdown_tx.send(true);
                 handle.shutdown();
-                // A second SIGTERM/SIGINT during drain forces immediate exit (still dropping
-                // `_store_guard` so the MigrateLock is released).
+                // A second SIGTERM/SIGINT during drain forces immediate exit. The OS releases
+                // the process-held flock as the process terminates.
                 let http_abort = http_task.abort_handle();
                 let owner_abort = owner_task.abort_handle();
                 tokio::select! {
@@ -732,8 +739,17 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         .collect::<Result<Vec<_>, _>>()
     {
         Ok(args) => {
-            let (output, code) = check::run(check::Role::Server, &args, env, hostname);
+            let (output, mut code) = check::run(check::Role::Server, &args, env, hostname);
             print!("{output}");
+            if env
+                .raw("CASHPILOT_CAPTCHA_PROVIDER")
+                .is_some_and(|value| !value.trim().is_empty())
+            {
+                eprintln!(
+                    "server check refused: configured CAPTCHA verification is not supported yet"
+                );
+                code = code.max(1);
+            }
             code
         }
         Err(_) => {

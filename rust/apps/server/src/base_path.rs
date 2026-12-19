@@ -329,4 +329,15 @@ mod tests {
         assert!(server_paths(true).iter().any(|p| p == "/metrics"));
         assert!(!server_paths(false).iter().any(|p| p == "/metrics"));
     }
+
+    #[test]
+    fn does_not_duplicate_prefix_in_redirects() {
+        let mut response = StatusCode::SEE_OTHER.into_response();
+        response.headers_mut().insert(
+            header::LOCATION,
+            HeaderValue::from_static("/cashpilot/login"),
+        );
+        prefix_location(&mut response, "/cashpilot");
+        assert_eq!(response.headers()[header::LOCATION], "/cashpilot/login");
+    }
 }

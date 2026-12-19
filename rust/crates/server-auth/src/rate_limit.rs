@@ -65,12 +65,12 @@ impl LoginRateLimiter {
 
     /// Drop stale/empty buckets once per window, and evict oldest unlocked buckets
     /// past `max_tracked_keys` down to 90% of the cap (`app/login_rate_limit.py:_sweep`).
-    fn sweep(&self, guard: &mut Buckets, now: Instant) {
+    fn sweep(&self, guard: &mut Buckets, now: Instant, needed_room: usize) {
         let total = guard.per_account.len() + guard.per_ip.len();
         let due = guard
             .last_sweep
             .is_none_or(|prev| now.saturating_duration_since(prev) >= self.window);
-        if total < self.max_tracked_keys && !due {
+        if total.saturating_add(needed_room) <= self.max_tracked_keys && !due {
             return;
         }
         guard.last_sweep = Some(now);
@@ -84,8 +84,11 @@ impl LoginRateLimiter {
         });
 
         let total = guard.per_account.len() + guard.per_ip.len();
-        if total >= self.max_tracked_keys {
-            let mut to_drop = (total - self.max_tracked_keys) + (self.max_tracked_keys / 10).max(1);
+        let overflow = total
+            .saturating_add(needed_room)
+            .saturating_sub(self.max_tracked_keys);
+        if overflow > 0 {
+            let mut to_drop = overflow + (self.max_tracked_keys / 10).max(1);
             enum BucketRef {
                 Account((String, String)),
                 Ip(String),
@@ -133,7 +136,6 @@ impl LoginRateLimiter {
     pub fn reserve_attempt(&self, ip: &str, username: &str) -> Result<(), u64> {
         let mut guard = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
-        self.sweep(&mut guard, now);
         let uname: String = username.chars().take(MAX_USERNAME_IN_KEY).collect();
         let key = (ip.to_owned(), uname);
 
@@ -170,15 +172,16 @@ impl LoginRateLimiter {
             return Err(wait.max(1));
         }
 
-        // Enforce the key cap while holding the same lock used for all bucket checks. A burst of
-        // new IP/account pairs must never observe capacity concurrently and insert past the cap.
+        // Make room while holding the same lock used for all bucket checks. Unlocked buckets are
+        // evicted oldest-first, while locked buckets can force a refusal without mutation.
         let adds = usize::from(!guard.per_ip.contains_key(ip))
             + usize::from(!guard.per_account.contains_key(&key));
-        if guard.per_ip.len() + guard.per_account.len() + adds > self.max_tracked_keys {
-            self.sweep(&mut guard, now);
-            if guard.per_ip.len() + guard.per_account.len() + adds > self.max_tracked_keys {
-                return Err(self.window.as_secs().max(1));
-            }
+        self.sweep(&mut guard, now, adds);
+        let total = guard.per_ip.len() + guard.per_account.len();
+        let adds = usize::from(!guard.per_ip.contains_key(ip))
+            + usize::from(!guard.per_account.contains_key(&key));
+        if total + adds > self.max_tracked_keys {
+            return Err(self.window.as_secs().max(1));
         }
 
         guard
