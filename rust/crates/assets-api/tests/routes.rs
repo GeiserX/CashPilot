@@ -350,3 +350,146 @@ async fn compression_starts_at_1024_and_keeps_the_uncompressed_tag() {
     let (_, h, _) = send("GET", SCRIPT, f, &[("accept-encoding", "gzip")]).await;
     assert!(!h.contains_key("content-encoding"));
 }
+
+#[tokio::test]
+async fn bundled_static_assets_serve_without_a_fixture_or_source_tree() {
+    let app = cashpilot_assets_api::routes_bundled();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers()["content-type"], "image/svg+xml");
+    let body = to_bytes(response.into_body(), 2_000_000).await.unwrap();
+    assert!(!body.is_empty());
+
+    let missing = app
+        .clone()
+        .oneshot(
+            Request::get("/static/does-not-exist.txt")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+}
+
+#[tokio::test]
+async fn bundled_static_assets_do_not_send_epoch_last_modified_or_304_forever() {
+    let app = cashpilot_assets_api::routes_bundled();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(
+        !response.headers().contains_key("last-modified"),
+        "bundled static files must not emit a bogus 1970 Last-Modified header; got {:?}",
+        response.headers().get("last-modified")
+    );
+    let etag = response.headers()["etag"].to_str().unwrap().to_owned();
+
+    // An If-Modified-Since client must NOT get 304 forever for bundled files.
+    let ims = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-modified-since", "Wed, 21 Oct 2015 07:28:00 GMT")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ims.status(),
+        200,
+        "If-Modified-Since must not return 304 for bundled static files"
+    );
+    let body = to_bytes(ims.into_body(), 2_000_000).await.unwrap();
+    assert!(!body.is_empty());
+
+    // ETag revalidation via If-None-Match still returns 304.
+    let inm = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-none-match", &etag)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(inm.status(), 304);
+    assert_eq!(inm.headers()["etag"], etag.as_str());
+
+    // Wildcard If-None-Match: * matches any existing bundled asset.
+    let wildcard = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-none-match", "*")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(wildcard.status(), 304);
+    assert_eq!(wildcard.headers()["etag"], etag.as_str());
+
+    // If-Match is evaluated before revalidation and range processing.
+    let stale_if_match = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-match", "\"stale\"")
+                .header("range", "bytes=0-0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(stale_if_match.status(), 412);
+
+    // Weak tags fail strong If-Match comparison (RFC 9110 §13.1.1).
+    let weak_if_match = app
+        .clone()
+        .oneshot(
+            Request::get("/static/favicon.svg")
+                .header("if-match", format!("W/{etag}"))
+                .header("range", "bytes=0-0")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(weak_if_match.status(), 412);
+
+    // Matching If-Match (exact or *) proceeds to range handling.
+    for cond in [etag.as_str(), "*"] {
+        let matched = app
+            .clone()
+            .oneshot(
+                Request::get("/static/favicon.svg")
+                    .header("if-match", cond)
+                    .header("range", "bytes=0-0")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(matched.status(), 206, "if-match={cond}");
+        let slice = to_bytes(matched.into_body(), 100).await.unwrap();
+        assert_eq!(slice.len(), 1);
+    }
+}

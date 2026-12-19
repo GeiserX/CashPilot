@@ -29,11 +29,12 @@ UI_SETTINGS = (
     "CASHPILOT_METRICS_TOKEN",
 )
 
-ROOT_COMPOSE = ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.build.yml")
+ROOT_COMPOSE = ("docker-compose.yml", "docker-compose.build.yml")
 
 
 def _ui_environment(path: Path, service: str) -> dict[str, str]:
-    env = yaml.safe_load(path.read_text(encoding="utf-8"))["services"][service]["environment"]
+    svc = yaml.safe_load(path.read_text(encoding="utf-8"))["services"][service]
+    env = svc.get("environment") or []
     if isinstance(env, dict):
         return {k: str(v) for k, v in env.items()}
     return dict(item.split("=", 1) for item in env)
@@ -42,10 +43,15 @@ def _ui_environment(path: Path, service: str) -> dict[str, str]:
 @pytest.mark.parametrize("name", ROOT_COMPOSE)
 @pytest.mark.parametrize("var", UI_SETTINGS + ("CASHPILOT_ADMIN_API_KEY",))
 def test_the_root_compose_files_pass_the_setting_from_env(name, var):
-    env = _ui_environment(ROOT / name, "cashpilot-ui")
-    assert var in env, f"{name}: a {var} set in .env never reaches the UI"
-    assert re.fullmatch(r"\$\{" + var + r"(:-[^}]*)?\}", env[var]), (
-        f"{name}: {var} must come from .env as ${{{var}:-...}}, not a fixed value: {env[var]!r}"
+    """D2: root compose files load .env via env_file (required: false) on cashpilot-ui,
+    so every UI setting placed in .env reaches the UI container without an exhaustive list."""
+    doc = yaml.safe_load((ROOT / name).read_text(encoding="utf-8"))
+    ui = doc["services"]["cashpilot-ui"]
+    assert ui.get("env_file") == [{"path": ".env", "required": False}], (
+        f"{name}: cashpilot-ui must load .env via env_file so {var} reaches the UI"
+    )
+    assert var not in _ui_environment(ROOT / name, "cashpilot-worker"), (
+        f"{name}: UI setting {var} must not be passed to cashpilot-worker"
     )
 
 
@@ -53,7 +59,8 @@ def test_the_root_compose_files_pass_the_setting_from_env(name, var):
 def test_ntfy_from_onboarding_is_opt_in_and_reaches_only_the_ui(name):
     var = "CASHPILOT_NTFY_URL"
     path = ROOT / name
-    assert _ui_environment(path, "cashpilot-ui")[var] == "${CASHPILOT_NTFY_URL:-}"
+    ui = yaml.safe_load(path.read_text(encoding="utf-8"))["services"]["cashpilot-ui"]
+    assert ui.get("env_file") == [{"path": ".env", "required": False}]
     assert var not in _ui_environment(path, "cashpilot-worker")
 
 
@@ -69,7 +76,7 @@ def test_the_casaos_package_offers_the_setting(var):
 @pytest.mark.parametrize("var", UI_SETTINGS)
 def test_the_runtipi_package_offers_the_setting(var):
     folder = ROOT / "contrib/app-stores/runtipi/cashpilot"
-    value = _ui_environment(folder / "docker-compose.yml", "cashpilot").get(var, "")
+    value = _ui_environment(folder / "docker-compose.yml", "cashpilot-ui").get(var, "")
     assert re.fullmatch(r"\$\{" + var + r"(:-[^}]*)?\}", value), f"Runtipi does not pass {var}: {value!r}"
     fields = json.loads((folder / "config.json").read_text(encoding="utf-8"))["form_fields"]
     assert any(f.get("env_variable") == var and f.get("required") is False for f in fields), (

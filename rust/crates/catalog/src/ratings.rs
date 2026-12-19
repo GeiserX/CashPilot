@@ -67,7 +67,11 @@ impl Rules {
                 "expected a regular _ratings.yml file",
             ));
         }
-        let rules: Self = serde_norway::from_slice(&fs::read(path)?)
+        Self::from_bytes(&fs::read(path)?)
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
+        let rules: Self = serde_norway::from_slice(bytes)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid _ratings.yml"))?;
         let mut keys = HashSet::new();
         if rules

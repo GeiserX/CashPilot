@@ -175,11 +175,11 @@ the Docker socket. Whoever holds it is root on the host: one
 `POST /containers/create` with `"Privileged": true` and a bind of `/` takes the
 machine. In the shipped compose files that holder is a proxy, not the worker.
 
-The shipped compose files (`docker-compose.yml`, `docker-compose.fleet.yml`,
+The shipped compose files (`docker-compose.yml`,
 `docker-compose.worker.yml`, `docker-compose.build.yml`) run
-[sockguard](https://github.com/CodesWhat/sockguard) 3.0.0 as
-`cashpilot-socket-proxy`, pinned by digest
-(`codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a`).
+`drumsergio/cashpilot-socket-proxy` as `cashpilot-socket-proxy`, built on
+[sockguard](https://github.com/CodesWhat/sockguard) 3.0.0 pinned by digest
+(`rust/packaging/docker/Dockerfile.socket-proxy`).
 It holds the socket, runs as root with every capability dropped and no network,
 and serves a filtered socket in the `cashpilot-docker-api-owned` volume. Its
 filtering is the control. The socket is mounted `:ro`, but a read-only bind of a
@@ -219,25 +219,19 @@ dangerous containers, not only dangerous URLs:
   sidecar's proxy settings), with no setuid files, device nodes or escaping
   links.
 
-The policy is the `configs` block at the end of each compose file, never part
-of an image: the worker image is what the policy restricts, so an image update
-must not be able to widen it. An image update does not rewrite that file either,
-so the worker gets the policy's fingerprint (`CASHPILOT_PROXY_POLICY`) and
-compares it with the policy its own catalog needs. When they differ, its log,
-its status page and the dashboard's update card name the release and give the
-command that brings your own compose file to that release's policy, changing
-nothing else:
-
-    docker run --rm -i --network none drumsergio/cashpilot-worker:<version> \
-        python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml
-
-The image gets no access to the file and no network; read the diff before you
-use the new file. The proxy carries the same fingerprint in its environment,
-because Compose does not recreate a container when only a config's content
-changes: without it, `docker compose up -d` would leave the proxy on the old
-policy. `scripts/socket_proxy_policy.py`
-writes it from the catalog, and `tests/test_socket_proxy.py` fails when a
-catalog change adds a reader the policy lacks, or when anyone loosens it.
+In 4.0, the policy is baked into the dedicated `drumsergio/cashpilot-socket-proxy`
+image (separate from the worker image so the worker cannot widen its own policy).
+At startup, the proxy verifies that `/etc/sockguard/sockguard.yaml` is byte-equal
+to its baked policy, refuses any policy-overriding `SOCKGUARD_*` environment
+variable or extra CLI arguments, and writes the 16-hex policy digest to
+`/run/cashpilot-docker/policy.digest` in the shared socket volume. The worker
+reads that digest file and compares it against the policy its catalog expects;
+when they differ, its log, status page, and the dashboard's update card instruct
+you to update `cashpilot-socket-proxy` to the matching release tag and recreate
+both containers (`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`, or with `-f docker-compose.worker.yml` on a worker-only host).
+`cashpilot-worker policy render` generates the policy from the catalog, and
+`rust/crates/socket-policy` tests fail whenever the catalog and policy drift,
+a catalog change adds a reader the policy lacks, or anyone loosens the policy.
 `scripts/socket_proxy_live_test.sh` runs the real proxy against a real daemon:
 every call the worker makes passes, every refusal above is refused, and the
 same refused requests sent to the raw socket succeed, which proves each refusal
@@ -387,18 +381,17 @@ exported, is invisible to the worker, so the dashboard no longer shows it as an
 external service.
 
 **Moving an existing install.** Docker cannot add a label to an existing
-volume or network, so the compose files run a one-shot `cashpilot-migrate`
-service before the proxy starts. It holds the raw socket only while it runs.
-For each earner the worker started it copies every unlabelled volume to a
-backup (`<volume>-pre-isolation`) and checks the copy, recreates the volume
-with the label, copies the data back and checks it against the backup, then
-recreates the earner as it was. It rebuilds `cashpilot-isolated` with the label
-and puts its members back. Its record of each finished step is a root-only
-folder, `cashpilot-migrate-state`, next to the compose file, so a run killed
-at any step is finished by the next one. It never deletes a backup. A volume
-another container also uses, or one with a driver or driver options, is left
-as it was with a warning. The worker still controls the earner, but refuses
-to redeploy it on that volume until you move the data yourself.
+volume or network. 4.0 compose files no longer run the one-shot
+`cashpilot-migrate` service: installs that upgraded through 3.x already use the
+labelled `cashpilot_worker_data_owned` and `cashpilot_fleet_owned` volumes, and
+the 4.0 worker cannot relabel them yet: its `cashpilot-worker migrate-owners`
+subcommand is a placeholder that changes nothing and exits with an error. An
+older pre-isolation install therefore upgrades to the latest 3.x release first,
+whose compose file runs the one-shot `cashpilot-migrate` service (on Unraid, the
+`app.owner_migrate` command in [App stores](app-stores.md)), and moves to 4.0
+only after that migration reports *Migration complete*. A volume another container also uses, or one with a driver or driver
+options, is left as it was with a warning; the worker still controls the earner
+but refuses to redeploy it on that volume until you move the data yourself.
 
 Two upstream gaps are not exploitable on current Docker: sockguard does not
 decode `HostConfig.Capabilities` (Docker 29 drops that field), and a lowercase

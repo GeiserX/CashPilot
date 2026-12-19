@@ -35,13 +35,47 @@ fn content(value: &Value) -> Option<Vec<u8>> {
     }
 }
 
-fn unchanged(headers: &HeaderMap, etag: &str, modified: &str) -> bool {
-    if let Some(tags) = headers.get(header::IF_NONE_MATCH) {
-        return tags.to_str().is_ok_and(|list| {
-            list.split(',')
-                .any(|t| t.trim().trim_start_matches("W/") == etag)
-        });
+fn if_match_satisfied(headers: &HeaderMap, etag: &str) -> bool {
+    let mut saw_header = false;
+    for value in headers.get_all(header::IF_MATCH) {
+        saw_header = true;
+        let Ok(list) = value.to_str() else {
+            continue;
+        };
+        if list.trim() == "*" {
+            return true;
+        }
+        if !etag.starts_with("W/")
+            && list
+                .split(',')
+                .map(str::trim)
+                .any(|t| !t.starts_with("W/") && t == etag)
+        {
+            return true;
+        }
     }
+    !saw_header
+}
+
+fn unchanged(headers: &HeaderMap, etag: &str, modified: Option<&str>) -> bool {
+    let mut saw_inm = false;
+    for tags in headers.get_all(header::IF_NONE_MATCH) {
+        saw_inm = true;
+        if tags.to_str().is_ok_and(|list| {
+            list.trim() == "*"
+                || list
+                    .split(',')
+                    .any(|t| t.trim().trim_start_matches("W/") == etag)
+        }) {
+            return true;
+        }
+    }
+    if saw_inm {
+        return false;
+    }
+    let Some(modified) = modified else {
+        return false;
+    };
     let Some(since) = headers
         .get(header::IF_MODIFIED_SINCE)
         .and_then(|v| v.to_str().ok())
@@ -86,32 +120,64 @@ pub(super) async fn serve(path: Result<Path<String>, PathRejection>, request: Re
     let Ok(Path(path)) = path else {
         return not_found().await;
     };
-    if let Some(response) = file(&request, &path) {
+    if let Some(response) = file(&request, &path, false) {
         return response;
     }
     not_found().await
 }
 
-fn file(request: &Request, path: &str) -> Option<Response> {
+pub(super) async fn serve_bundled(
+    path: Result<Path<String>, PathRejection>,
+    request: Request,
+) -> Response {
+    let Ok(Path(path)) = path else {
+        return not_found().await;
+    };
+    if let Some(response) = file(&request, &path, true) {
+        return response;
+    }
+    not_found().await
+}
+
+fn file(request: &Request, path: &str, allow_bundled: bool) -> Option<Response> {
     // Only relative keys in the host's immutable snapshot can name an asset.
     if path.contains(['\\', '\0']) || path.split('/').any(|s| matches!(s, "" | "." | "..")) {
         return None;
     }
-    let entry = fixture(request).get("assets")?.as_object()?.get(path)?;
-    let bytes = content(entry.get("body").unwrap_or(entry))?;
-    let media = entry["content_type"]
-        .as_str()
-        .unwrap_or_else(|| media_type(path));
-    let modified = entry["last_modified"]
-        .as_str()
-        .unwrap_or("Thu, 01 Jan 1970 00:00:00 GMT");
-    let etag = entry["etag"]
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| tag(&bytes));
+    let (bytes, media, modified, etag) = match fixture(request).get("assets") {
+        Some(assets) => {
+            let entry = assets.as_object()?.get(path)?;
+            let bytes = content(entry.get("body").unwrap_or(entry))?;
+            let media = entry["content_type"]
+                .as_str()
+                .unwrap_or_else(|| media_type(path))
+                .to_owned();
+            let modified = Some(
+                entry["last_modified"]
+                    .as_str()
+                    .unwrap_or("Thu, 01 Jan 1970 00:00:00 GMT")
+                    .to_owned(),
+            );
+            let etag = entry["etag"]
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| tag(&bytes));
+            (bytes, media, modified, etag)
+        }
+        None if allow_bundled => {
+            let bytes = cashpilot_bundled_assets::static_file(path)?.to_vec();
+            let media = media_type(path).to_owned();
+            let etag = tag(&bytes);
+            (bytes, media, None, etag)
+        }
+        None => return None,
+    };
     let etag_value = HeaderValue::from_str(&etag).ok()?;
     let headers = request.headers();
-    if unchanged(headers, &etag, modified) {
+    if !if_match_satisfied(headers, &etag) {
+        return Some(StatusCode::PRECONDITION_FAILED.into_response());
+    }
+    if unchanged(headers, &etag, modified.as_deref()) {
         // StaticFiles filters entity headers on 304. The version wrapper
         // only applies Cache-Control to an actual 200 FileResponse.
         let mut response = StatusCode::NOT_MODIFIED.into_response();
@@ -123,10 +189,10 @@ fn file(request: &Request, path: &str) -> Option<Response> {
         .filter(|_| {
             headers
                 .get(header::IF_RANGE)
-                .is_none_or(|v| v == etag_value || v == modified)
+                .is_none_or(|v| v == etag_value || modified.as_deref().is_some_and(|m| v == m))
         })
         .and_then(|v| v.to_str().ok());
-    let media = HeaderValue::from_str(media).ok()?;
+    let media = HeaderValue::from_str(&media).ok()?;
     let mut response = if let Some(raw) = range {
         let len = bytes.len();
         let range = match byte_range(raw, len) {
@@ -165,7 +231,9 @@ fn file(request: &Request, path: &str) -> Option<Response> {
     };
     let headers = response.headers_mut();
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    headers.insert(header::LAST_MODIFIED, modified.parse().ok()?);
+    if let Some(modified) = modified {
+        headers.insert(header::LAST_MODIFIED, modified.parse().ok()?);
+    }
     headers.insert(header::ETAG, etag_value);
     Some(response)
 }

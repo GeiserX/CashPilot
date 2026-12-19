@@ -123,7 +123,7 @@ def _is_worker(service: dict) -> bool:
 
 
 def _is_proxy(service: dict) -> bool:
-    return str(service.get("image", "")).startswith("codeswhat/sockguard:")
+    return str(service.get("image", "")).startswith("drumsergio/cashpilot-socket-proxy:")
 
 
 def _proxy_name(services: dict) -> str:
@@ -311,24 +311,14 @@ def _casaos_install(doc: dict) -> dict:
 CASAOS = STORES / "casaos" / "CashPilot" / "docker-compose.yml"
 
 
-def test_casaos_install_gives_the_proxy_the_generated_policy():
-    import sys
-
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import socket_proxy_policy as spp
-
+def test_casaos_install_uses_baked_proxy_image_without_inline_configs_or_sockguard_env():
+    """4.0 retires inline CasaOS configs:/SOCKGUARD_* in favor of drumsergio/cashpilot-socket-proxy."""
     installed = _casaos_install(_load(CASAOS))
-    policy = yaml.safe_load(installed["configs"]["cashpilot_socket_policy"]["content"])
-    assert policy == yaml.safe_load(spp.policy()), "the policy CasaOS hands the proxy is not the generated one"
-
-
-def test_casaos_install_never_leaves_an_empty_bind_entry():
-    """sockguard reads an empty entry as the prefix of every path, so an unset
-    variable turned into "" would let containers bind any host folder."""
-    installed = _casaos_install(_load(CASAOS))
-    env = _env(installed["services"]["cashpilot-socket-proxy"])
-    binds = env["SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS"].split(",")
-    assert binds and all(b.strip() for b in binds), f"empty bind entry after a CasaOS install: {binds}"
+    assert "configs" not in installed
+    proxy = installed["services"]["cashpilot-socket-proxy"]
+    assert proxy["image"].startswith("drumsergio/cashpilot-socket-proxy:")
+    env = _env(proxy)
+    assert not any(k.startswith("SOCKGUARD_") for k in env), f"unexpected SOCKGUARD_* in CasaOS proxy: {env}"
 
 
 def test_the_casaos_simulation_can_fail():
@@ -339,12 +329,24 @@ def test_the_casaos_simulation_can_fail():
 
 @pytest.mark.parametrize("compose", WORKER_COMPOSE, ids=_ids(WORKER_COMPOSE))
 def test_the_store_proxy_pin_matches_the_root_compose(compose):
-    """Dependabot bumps the sockguard pin in every compose file in one grouped
-    PR. A store package left on the old pin would ship a proxy the policy and
-    the docs were not checked against."""
+    """Store packages pin UI, worker, and socket-proxy to the exact same release tag."""
     root = _load(ROOT / "docker-compose.yml")["services"]["cashpilot-socket-proxy"]["image"]
-    pins = {svc["image"] for svc in _services(compose).values() if _is_proxy(svc)}
-    assert pins == {root}, f"{compose}: proxy pinned to {sorted(pins)}, docker-compose.yml has {root}"
+    root_series = _tag(root)
+    doc = _load(compose)
+    ui_tag = _cashpilot_tag(compose)
+    worker_tags = {_tag(i) for i in _images(doc) if i.startswith("drumsergio/cashpilot-worker:")}
+    proxy_images = {svc["image"] for svc in _services(compose).values() if _is_proxy(svc)}
+    assert proxy_images == {f"drumsergio/cashpilot-socket-proxy:{ui_tag}"}, (
+        f"{compose}: proxy {sorted(proxy_images)} must match UI tag {ui_tag}"
+    )
+    assert worker_tags == {ui_tag}, f"{compose}: worker {sorted(worker_tags)} must match UI tag {ui_tag}"
+    # The tag commit pins only the Compose files and Unraid (release_pins.TAG_FILES/UNRAID); the store
+    # templates follow on main afterwards (release.yml "Bump Unraid and store templates"). So on a tag that
+    # moves the series the store may still be one series behind, but it must never be ahead of the root.
+    store_series = tuple(int(n) for n in ui_tag.split(".")[:2])
+    assert store_series <= tuple(int(n) for n in root_series.split(".")), (
+        f"{compose}: tag {ui_tag} is ahead of root series {root_series}"
+    )
 
 
 def _run_migration_entrypoint(tmp_path, migrate="true"):

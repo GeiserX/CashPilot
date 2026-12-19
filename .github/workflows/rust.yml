@@ -4,12 +4,19 @@ on:
   pull_request:
     paths:
       - "rust/**"
-      # The Rust build embeds the web translations and the service catalog.
+      # The Rust build embeds the web translations, themes, static assets and service catalog.
       - "app/i18n/**"
+      - "app/themes.json"
+      - "app/static/**"
       - "services/**"
+      - "app/database.py"
+      - "docker-compose*.yml"
+      - "unraid/**"
+      - "scripts/cashpilot-vm"
       - ".github/workflows/rust.yml"
+      - ".github/workflows/**"
   push:
-    branches: ["rust/**"]
+    branches: ["rust/ci-**"]
 
 concurrency:
   group: rust-${{ github.workflow }}-${{ github.ref }}
@@ -39,6 +46,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: check-${{ matrix.os }}
 
       - name: Prepare isolated comparison output
         if: runner.os == 'Linux'
@@ -382,6 +395,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: web-linux
       - name: Compile the shared web client in separate rendering modes
         run: |
           rustup target add wasm32-unknown-unknown
@@ -400,6 +418,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: desktop-macos
       - name: Build the offline client with a matching wasm-bindgen CLI
         run: |
           rustup target add wasm32-unknown-unknown
@@ -421,6 +444,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: upgrades-linux
 
       - name: Check out the released server v3.7.0
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -521,13 +550,26 @@ jobs:
 
   images:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: images-linux
       - name: Compile disposable default server, worker, and socket-proxy binaries
         run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker -p cashpilot-socket-proxy
+      - name: Build per-mode web assets for the server image
+        run: |
+          rustup target add wasm32-unknown-unknown
+          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "=$version" --locked
+          cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
+          sh apps/web/build.sh csr
+          sh apps/web/build.sh hydrate
       - name: Probe isolated images without publishing
         timeout-minutes: 5
         run: |
@@ -546,6 +588,15 @@ jobs:
             install -m 0644 packaging/docker/probe.sh "$stage/$role/"
             install -m 0755 packaging/docker/entrypoint.sh "$stage/$role/"
             install -m 0755 packaging/docker/cashpilot-cli.sh "$stage/$role/"
+            if [ "$role" = server ]; then
+              cp -R ../services "$stage/$role/services"
+              mkdir -p "$stage/$role/app/i18n" "$stage/$role/web"
+              cp ../app/i18n/*.json "$stage/$role/app/i18n/"
+              install -m 0644 ../app/themes.json "$stage/$role/app/themes.json"
+              cp -R ../app/static "$stage/$role/app/static"
+              cp -R apps/web/dist-csr "$stage/$role/web/dist-csr"
+              cp -R apps/web/dist-hydrate "$stage/$role/web/dist-hydrate"
+            fi
             if [ "$role" = worker ]; then
               install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
             fi
@@ -558,6 +609,7 @@ jobs:
           target/release/cashpilot-worker policy render --out "$stage/socket-proxy"
           docker build --pull=false --network=none --load -t "cashpilot-rust-socket-proxy:disposable" "$stage/socket-proxy"
           timeout --kill-after=30s 130s bash packaging/docker/smoke.sh
+          timeout --kill-after=30s 130s bash packaging/docker/e2e-provider-proof.sh
       - name: Check that a default compose install of both images is ready
         timeout-minutes: 3
         run: |

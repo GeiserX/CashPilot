@@ -60,10 +60,23 @@ async fn missing_worker_has_empty_facts_and_manual_refusal() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn facts_describe_the_running_install_and_ui_visibility() {
+    let expected = cashpilot_socket_policy::digest().unwrap();
+    let base_dir = std::env::temp_dir().join(format!(
+        "cp-worker-api-facts-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&base_dir).unwrap();
+    let digest_path = base_dir.join("policy.digest");
+    std::fs::write(&digest_path, format!(" {expected} \n")).unwrap();
+
     let mut f = project();
     f["upgrade_mode"] = json!("announce");
     f["updater_status"] = json!("running");
-    f["proxy"] = json!({"policy":" same ","expected_policy":"same","raw_socket_usable":true});
+    f["proxy"] = json!({"digest_path": digest_path.to_str().unwrap(), "raw_socket_usable": true});
     assert_eq!(
         call("GET", INFO, f.clone(), "").await,
         (
@@ -86,12 +99,13 @@ async fn facts_describe_the_running_install_and_ui_visibility() {
         assert_eq!(facts["ui_image"], "");
         assert_eq!(facts.get("ui_by_hand").map(|v| v.as_bool().unwrap()), flag);
     }
+    let _ = std::fs::remove_dir_all(&base_dir);
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn outdated_policy_uses_install_type_and_release_for_guidance() {
     let mut f = project();
-    f["proxy"] = json!({"policy":"old","expected_policy":"new"});
+    f["proxy"] = json!({"digest_path": "/nonexistent/cashpilot/policy.digest"});
     f["version"] = json!("3.5.1");
     let (_, facts) = call("GET", INFO, f.clone(), "").await;
     assert_eq!(facts["docker_access"], "proxy");
@@ -99,22 +113,97 @@ async fn outdated_policy_uses_install_type_and_release_for_guidance() {
     let guidance = &facts["proxy_policy_fix"];
     assert_eq!(guidance["kind"], "compose");
     assert_eq!(guidance["release"], "v3.5.1");
+    assert_eq!(
+        guidance["command"],
+        "docker compose pull cashpilot-socket-proxy cashpilot-worker"
+    );
+    assert_eq!(
+        guidance["recreate"],
+        "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker"
+    );
     assert!(
         guidance["url"]
             .as_str()
             .unwrap()
-            .ends_with("/v3.5.1/docker-compose.worker.yml")
+            .ends_with("/v3.5.1/docker-compose.yml")
     );
     f["worker"] = json!({});
+    f["version"] = json!("4.0.0");
+    let (_, facts) = call("GET", INFO, f.clone(), "").await;
+    let unraid = &facts["proxy_policy_fix"];
+    assert_eq!(unraid["kind"], "unraid");
+    assert_eq!(unraid["release"], "v4.0.0");
+    assert_eq!(unraid["command"], "drumsergio/cashpilot-socket-proxy:4.0.0");
+    assert!(unraid.get("recreate").is_none());
+    assert!(unraid.get("promote").is_none());
     f["version"] = json!("dev");
     let (_, facts) = call("GET", INFO, f, "").await;
     assert_eq!(facts["proxy_policy_fix"]["kind"], "unraid");
+    assert_eq!(
+        facts["proxy_policy_fix"]["command"],
+        "drumsergio/cashpilot-socket-proxy:latest"
+    );
+    assert!(facts["proxy_policy_fix"].get("recreate").is_none());
     assert!(
         facts["proxy_policy_fix"]["url"]
             .as_str()
             .unwrap()
             .contains("/main/")
     );
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn p1_4_update_info_reads_proxy_digest_file_current_mismatched_missing_and_custom() {
+    let expected = cashpilot_socket_policy::digest().unwrap();
+    let base_dir = std::env::temp_dir().join(format!(
+        "cp-worker-api-p1-4-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&base_dir).unwrap();
+    let digest_path = base_dir.join("policy.digest");
+
+    let mut f = project();
+    f["version"] = json!("4.0.0");
+    // Deliberately include stale fixture fields to prove they are ignored in favor of
+    // cashpilot_socket_policy::digest() and the live digest_path file (M4).
+    f["proxy"] = json!({
+        "digest_path": digest_path.to_str().unwrap(),
+        "policy": "bogus-fixture-policy",
+        "expected_policy": "bogus-fixture-expected",
+    });
+
+    // 1. Missing digest file -> not current, fix guidance present.
+    let (status, facts) = call("GET", INFO, f.clone(), "").await;
+    assert_eq!(status, 200);
+    assert_eq!(facts["proxy_policy_current"], false);
+    assert!(facts["proxy_policy_fix"].is_object());
+
+    // 2. Current digest -> current, no fix guidance.
+    std::fs::write(&digest_path, format!("{expected}\n")).unwrap();
+    let (status, facts) = call("GET", INFO, f.clone(), "").await;
+    assert_eq!(status, 200);
+    assert_eq!(facts["proxy_policy_current"], true);
+    assert!(facts["proxy_policy_fix"].is_null());
+
+    // 3. Mismatched digest -> not current, fix guidance present.
+    std::fs::write(&digest_path, "0000000000000000\n").unwrap();
+    let (status, facts) = call("GET", INFO, f.clone(), "").await;
+    assert_eq!(status, 200);
+    assert_eq!(facts["proxy_policy_current"], false);
+    assert!(facts["proxy_policy_fix"].is_object());
+
+    // 4. Custom policy marker -> not current, fix guidance present.
+    std::fs::write(&digest_path, "custom policy\n").unwrap();
+    let (status, facts) = call("GET", INFO, f, "").await;
+    assert_eq!(status, 200);
+    assert_eq!(facts["proxy_policy_current"], false);
+    assert!(facts["proxy_policy_fix"].is_object());
+
+    let _ = std::fs::remove_dir_all(&base_dir);
 }
 
 #[tokio::test(flavor = "current_thread")]

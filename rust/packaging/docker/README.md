@@ -15,9 +15,16 @@ network settings alone cannot prevent a builder from resolving a missing base.
 The digests pin the tested bases. Record their local image IDs when comparing runs.
 
 Start in `rust/` with trusted, native Linux executables already available in
-`target/release/`. Use the default features and an architecture, loader,
-glibc and shared libraries compatible with that base. No compiler, package
-download or application source is needed in the build context.
+`target/release/` and both generated web distributions (`apps/web/dist-csr` and
+`apps/web/dist-hydrate`) already built or transferred before disconnecting.
+Building the web distributions requires the `wasm32-unknown-unknown` target, a
+`wasm-bindgen` CLI matching the exact crate version in `rust/Cargo.lock`, and
+cached Cargo dependencies (`sh apps/web/build.sh csr` and
+`sh apps/web/build.sh hydrate`); see
+[rust/apps/web/README.md](../../apps/web/README.md#wasm-builds). Use the default
+features and an architecture, loader, glibc and shared libraries compatible with
+that base. No compiler, package download or application source is needed in the
+build context.
 
 ```bash
 (
@@ -36,6 +43,15 @@ download or application source is needed in the build context.
     install -m 0644 packaging/docker/probe.sh "$stage/$role/"
     install -m 0755 packaging/docker/entrypoint.sh "$stage/$role/"
     install -m 0755 packaging/docker/cashpilot-cli.sh "$stage/$role/"
+    if [ "$role" = server ]; then
+      cp -R ../services "$stage/$role/services"
+      mkdir -p "$stage/$role/app/i18n" "$stage/$role/web"
+      cp ../app/i18n/*.json "$stage/$role/app/i18n/"
+      install -m 0644 ../app/themes.json "$stage/$role/app/themes.json"
+      cp -R ../app/static "$stage/$role/app/static"
+      cp -R apps/web/dist-csr "$stage/$role/web/dist-csr"
+      cp -R apps/web/dist-hydrate "$stage/$role/web/dist-hydrate"
+    fi
     if [ "$role" = worker ]; then
       install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
     fi

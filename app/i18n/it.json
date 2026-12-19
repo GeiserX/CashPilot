@@ -5548,6 +5548,10 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
+    "text": "L'immagine del proxy del socket è più vecchia di quella richiesta da questo worker ({release}), quindi alcune chiamate Docker potrebbero essere rifiutate. In Unraid, modifica il container del proxy del socket CashPilotClub, imposta Repository sul valore qui sotto, rimuovi eventuali Post Arguments 3.x e fai clic su Apply:",
+    "source": "7c280eced5d7"
+  },
+  "app.update.proxy_policy_unraid_legacy": {
     "text": "La policy del proxy del socket è più vecchia di quella richiesta da questo worker ({release}), quindi alcune chiamate Docker potrebbero essere rifiutate. Esegui ogni blocco separatamente nel terminale di Unraid. Se il primo comando fallisce, fermati. Controlla il diff del secondo comando prima di eseguire il terzo. Quando il terzo comando riesce, inserisci l'impronta del primo comando nel campo Proxy policy fingerprint del worker e applica.",
     "source": "a394441e9a0e"
   },

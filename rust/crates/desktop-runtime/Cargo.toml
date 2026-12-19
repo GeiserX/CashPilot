@@ -1,0 +1,37 @@
+[package]
+name = "cashpilot-desktop-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+fault-injection = []
+
+[dependencies]
+aes-gcm = "0.10"
+base64 = "0.22"
+cashpilot-backup = { path = "../backup" }
+cashpilot-config = { path = "../config" }
+cashpilot-store-desktop = { path = "../store-desktop" }
+getrandom = "0.3"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "4", features = ["rt-tokio-crypto-rust"] }
+tokio = { version = "1", features = ["rt"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+cashpilot-desktop-runtime = { path = ".", features = ["fault-injection"] }
+tempfile = "3"

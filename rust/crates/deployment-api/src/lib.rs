@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs, io,
-    path::Path as FsPath,
+    path::{Path as FsPath, PathBuf},
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -77,7 +77,46 @@ struct Snapshot {
     catalog: Catalog,
     messages: HashMap<&'static str, Value>,
 }
+fn filter_deploy_messages(mut table: Value) -> Value {
+    if let Some(map) = table.as_object_mut() {
+        map.retain(|k, _| {
+            [
+                "api.",
+                "disclosure.",
+                "preflight.",
+                "lan_isolation.",
+                "i18n.list_",
+            ]
+            .iter()
+            .any(|&p| k.starts_with(p))
+        });
+    }
+    table
+}
 impl Snapshot {
+    fn bundled() -> io::Result<Self> {
+        let catalog = Catalog::load_entries(
+            cashpilot_bundled_assets::service_entries().map(|(p, b)| (PathBuf::from(p), b)),
+            cashpilot_bundled_assets::ratings_yml(),
+        )?;
+        let mut messages = HashMap::new();
+        for &locale in LOCALES {
+            let Some(raw) = cashpilot_bundled_assets::locale_json(locale) else {
+                if locale == "en" {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "missing bundled English messages",
+                    ));
+                }
+                continue;
+            };
+            let table: Value = serde_json::from_slice(raw)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            messages.insert(locale, filter_deploy_messages(table));
+        }
+        Ok(Self { catalog, messages })
+    }
+
     fn load(root: &FsPath) -> io::Result<Self> {
         let mut messages = HashMap::new();
         for &locale in LOCALES {
@@ -85,22 +124,9 @@ impl Snapshot {
             if locale != "en" && !path.is_file() {
                 continue;
             }
-            let mut table: Value = serde_json::from_slice(&fs::read(path)?)
+            let table: Value = serde_json::from_slice(&fs::read(path)?)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            if let Some(map) = table.as_object_mut() {
-                map.retain(|k, _| {
-                    [
-                        "api.",
-                        "disclosure.",
-                        "preflight.",
-                        "lan_isolation.",
-                        "i18n.list_",
-                    ]
-                    .iter()
-                    .any(|&p| k.starts_with(p))
-                });
-            }
-            messages.insert(locale, table);
+            messages.insert(locale, filter_deploy_messages(table));
         }
         Ok(Self {
             catalog: Catalog::load(root)?,
@@ -148,21 +174,10 @@ pub fn use_catalog(root: impl AsRef<FsPath>) -> io::Result<()> {
 }
 
 /// A new simulation with an independent write history. Clones share that history.
-/// Without [`use_catalog`], tests and development builds read the checkout's
-/// own services tree.
+/// Without [`use_catalog`], reads the compile-time bundled services and messages.
 pub fn routes() -> Router {
     let snapshot = CATALOG.get_or_init(|| {
-        let base = FsPath::new(env!("CARGO_MANIFEST_DIR"));
-        let root = [
-            "../../../services",
-            "../../../server/services",
-            "../../../../server/services",
-        ]
-        .into_iter()
-        .map(|p| base.join(p))
-        .find(|p| p.is_dir())
-        .expect("CashPilot services directory");
-        Arc::new(Snapshot::load(&root).expect("CashPilot catalog and messages"))
+        Arc::new(Snapshot::bundled().expect("bundled CashPilot catalog and messages"))
     });
     router(Arc::clone(snapshot))
 }

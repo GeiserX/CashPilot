@@ -194,8 +194,9 @@ async fn compose_policy_instructions_use_the_release_and_follow_the_mixed_access
         "proxied": true, "raw_socket_usable": true, "proxy_policy_current": false, "version": " 1.2.3 "
     })).await;
     assert!(html.contains("remove that path from the worker. And its policy is not the one this worker image (v1.2.3) expects"));
-    assert!(html.contains("cashpilot-worker:1.2.3 python -m app.socket_policy &lt; docker-compose.yml &gt; docker-compose.new.yml"));
+    assert!(html.contains("drumsergio/cashpilot-socket-proxy:1.2.3"));
     assert!(html.contains("/blob/v1.2.3/docker-compose.worker.yml"));
+    assert!(!html.contains("CASHPILOT_PROXY_POLICY"));
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -208,8 +209,7 @@ async fn unraid_custom_build_uses_main_and_puts_the_mount_note_last() {
     assert!(html.contains(
         "socket proxy: its policy is not the one this worker image (v1.2.3-rc1) expects"
     ));
-    assert!(html.contains("/mnt/user/appdata/cashpilot-socket-proxy"));
-    assert!(html.contains("cashpilot-worker:latest"));
-    assert!(html.contains("&amp;&amp; mv -f &quot;$tmp&quot;"));
+    assert!(html.contains("drumsergio/cashpilot-socket-proxy:latest"));
+    assert!(!html.contains("sockguard.yaml.new"));
     assert!(html.contains("/blob/main/docs/app-stores.md#unraid-community-applications. Also, /var/run/docker.sock is in this container"));
 }

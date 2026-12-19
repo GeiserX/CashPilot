@@ -46,13 +46,13 @@ script uses cached dependencies and selects one rendering mode per build.
 
 | Command from the Rust workspace | Output | Data source |
 | --- | --- | --- |
-| `sh apps/web/build.sh csr` | `apps/web/dist` | Fixed example, mounted in an empty body |
+| `sh apps/web/build.sh csr` | `apps/web/dist-csr` | Fixed example, mounted in an empty body |
 | `sh apps/web/build.sh hydrate` | `apps/web/dist-hydrate` | Same example paired with the CLI's `--hydrate` output |
-| `sh apps/web/build.sh desktop` | `apps/web/dist` | Local Tauri dashboard, tray and bundled demo screens |
+| `sh apps/web/build.sh desktop` | `apps/web/dist-desktop` | Local Tauri dashboard, tray and bundled demo screens |
 
-The default mode is `csr`. The two CSR modes overwrite the same output,
-so build `desktop` last before packaging the GUI. Tauri's `frontendDist`
-points to `../web/dist`. For browser use, serve the whole selected
+The default mode is `csr`. Each mode writes to its own `dist-<mode>` folder so
+builds never clobber one another. Tauri's `frontendDist` points to
+`../web/dist-desktop`. For browser use, serve the whole selected
 directory with Wasm as `application/wasm`. Module loading can fail over
 `file://`.
 

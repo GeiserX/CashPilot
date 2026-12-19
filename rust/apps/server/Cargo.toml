@@ -31,6 +31,7 @@ cashpilot-health = { path = "../../crates/health" }
 cashpilot-scheduler = { path = "../../crates/scheduler" }
 cashpilot-scheduler-runtime = { path = "../../crates/scheduler-runtime" }
 cashpilot-server-jobs = { path = "../../crates/server-jobs" }
+cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-store-server = { path = "../../crates/store-server" }
 cashpilot-i18n = { path = "../../crates/i18n", optional = true }
 cashpilot-income-api = { path = "../../crates/income-api", optional = true }

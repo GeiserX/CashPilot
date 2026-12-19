@@ -5548,6 +5548,10 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
+    "text": "Image proxy soket lebih lama daripada yang dibutuhkan worker ini ({release}), jadi beberapa panggilan Docker mungkin ditolak. Di Unraid, edit kontainer proxy soket CashPilotClub, atur Repository ke nilai di bawah, hapus semua Post Arguments 3.x, lalu klik Apply:",
+    "source": "7c280eced5d7"
+  },
+  "app.update.proxy_policy_unraid_legacy": {
     "text": "Kebijakan proxy soket lebih lama daripada yang dibutuhkan worker ini ({release}), jadi beberapa panggilan Docker mungkin ditolak. Jalankan setiap blok secara terpisah di terminal Unraid. Jika perintah pertama gagal, berhenti. Periksa diff dari perintah kedua sebelum menjalankan perintah ketiga. Setelah perintah ketiga berhasil, masukkan sidik jari dari perintah pertama ke kolom Proxy policy fingerprint milik worker lalu terapkan.",
     "source": "a394441e9a0e"
   },

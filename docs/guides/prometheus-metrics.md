@@ -34,7 +34,7 @@ starts with every setting.
     curl -fsSL -o docker-compose.upstream.yml https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.yml
     ```
 
-    If you run `docker-compose.fleet.yml`, put that name in the URL. Merge
+    Use `docker-compose.yml` on your main server and merge
     its settings into your own compose file, and keep the image tags of the
     series you run. The
     [upgrade note](../upgrading.md#after-301-the-read-only-key-and-metrics-work-from-env)
@@ -45,8 +45,8 @@ starts with every setting.
     ```bash
     # With docker-compose.yml:
     docker compose -f docker-compose.yml up -d
-    # With docker-compose.fleet.yml:
-    docker compose -f docker-compose.fleet.yml up -d
+    # Apply the updated compose file:
+    docker compose up -d
     ```
 
     If your file has another name, put that name after `-f`.

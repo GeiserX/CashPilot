@@ -47,6 +47,9 @@ jobs:
         Dockerfile.worker
         Dockerfile.tunnel
         tunnel/**
+        rust/packaging/docker/**
+        rust/apps/socket-proxy/**
+        rust/crates/socket-policy/**
         pyproject.toml
         uv.lock
         app/**
@@ -57,6 +60,10 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+      - name: Hold releases until 4.0.0 is approved
+        run: |
+          echo "::error::Release is held: main carries the 4.0 packaging, but the UI and worker images switch to Rust only in B18, and 4.0.0 needs explicit approval."
+          exit 1
       - name: Compare main with the last release
         id: diff
         env:
@@ -358,7 +365,7 @@ jobs:
           # Re-running all jobs can leave an unannounced partial version in
           # the registry. Skip it and rebuild at the next free patch.
           while true; do
-            for repo in cashpilot-tunnel cashpilot-worker cashpilot; do
+            for repo in cashpilot-tunnel cashpilot-socket-proxy cashpilot-worker cashpilot; do
               tag="drumsergio/$repo:${NEW_TAG#v}"
               digest=$(.github/trivy/read-tag.sh "$tag" '{{.Manifest.Digest}}' digest)
               if [ -n "$digest" ]; then
@@ -500,7 +507,7 @@ jobs:
         id: recovery-images
         if: needs.build.result == 'skipped'
         run: |
-          for image in cashpilot cashpilot-worker cashpilot-tunnel; do
+          for image in cashpilot cashpilot-worker cashpilot-tunnel cashpilot-socket-proxy; do
             ref="drumsergio/$image:${TAG#v}"
             if ! digest=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}') ||
                 [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
@@ -509,26 +516,11 @@ jobs:
             fi
           done
 
-      # The tag's own install files pin this release (G20). Before this, the
-      # pins moved on main only after the tag, so every tag's docker-compose.yml
-      # installed the previous series: v3.6.0's pinned 3.5. Two commits on the
-      # checkout: the tag commit pins docker-compose.yml, docker-compose.fleet.yml
-      # and the Unraid templates; the commit for main also moves
-      # docker-compose.worker.yml and its hash in scripts/cashpilot-vm. Those two
-      # stay as built in the tag: the UI image bakes scripts/cashpilot-vm and
-      # checks the tag's copy against it (app/layer_scripts.py).
-      #
-      # Main still never pins a series that has no tag (CashPilot-9fg): the next
-      # step pushes the tag and main in ONE atomic push, and when that push is
-      # refused (main moved, no deploy key) the tag goes on the checkout as
-      # before and the pins follow after it. Any failure here only warns.
+      # Reproduce build.yml's pin commit so the tag ships the same VM script
+      # and worker compose hash baked into the UI. A failure must stop release.
       - name: Pin the install files in the tagged commit
         id: pins
-        run: |
-          if ! python3 .github/scripts/release_pins.py tag-commit "$TAG"; then
-            echo "::warning::could not pin the install files before tagging $TAG; the tag goes on the build commit"
-            git reset -q --hard "$GITHUB_SHA"
-          fi
+        run: python3 .github/scripts/release_pins.py tag-commit "$TAG"
 
       # The tag goes out with the deploy key, not GITHUB_TOKEN. GitHub refuses
       # a ref that GITHUB_TOKEN creates on a commit whose .github/workflows/
@@ -547,26 +539,12 @@ jobs:
           MAIN: ${{ steps.pins.outputs.main }}
         run: |
           set -euo pipefail
-          # The commit the remote tag ends on: the pin commit after the atomic
-          # push, the build commit otherwise. The ship step checks the tag
-          # against it, while GITHUB_SHA stays the build the assets attest.
+          # Only accept an existing tag if it names the same pinned checkout.
           tagged() { echo "commit=$1" >> "$GITHUB_OUTPUT"; }
           checkout=$(git rev-parse HEAD)
           build=${BUILD:-$checkout}
           main=${MAIN:-$checkout}
-          # Without the deploy key main cannot take the pin commits, so the tag
-          # goes on the commit the images were built from.
-          if [ -z "$DEPLOY_KEY" ] && [ "$checkout" != "$build" ]; then
-            git checkout -q --detach "$build"
-            checkout=$build
-          fi
           if remote_commit=$(.github/scripts/release-assets.sh remote-tag "$TAG"); then
-            # An earlier attempt may have tagged the build commit (its push to
-            # main was refused); that tag stands.
-            if [ "$remote_commit" = "$build" ] && [ "$checkout" != "$build" ]; then
-              git checkout -q --detach "$build"
-              checkout=$build
-            fi
             if [ "$remote_commit" != "$checkout" ]; then
               echo "::error::Remote tag $TAG points to $remote_commit, expected $checkout"
               exit 1
@@ -601,22 +579,13 @@ jobs:
           (umask 077; printf '%s\n' "$DEPLOY_KEY" > "$key")
           curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/meta | jq -er '.ssh_keys[] | "github.com " + .' > "$hosts"
           export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes"
-          # The tag and the pins land together or not at all, so main never
-          # pins a series whose tag is missing. Refused when main moved while
-          # the images built: then the tag goes on the build commit, as before.
-          if [ "$main" != "$build" ]; then
-            if git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" "$main:refs/heads/main" "refs/tags/$TAG"; then
-              echo "Pushed $TAG on $checkout and its pins to main ($main)."
-              tagged "$checkout"
-              exit 0
-            fi
-            echo "::warning::main moved while $TAG was built, so $TAG goes on the build commit and its pins follow after the release"
-            git checkout -q --detach "$build"
-            checkout=$build
-            git tag -f -a "$TAG" -m "Release $TAG" "$build"
-          fi
+          # Publish the pinned tag first. A concurrent change on main can
+          # refuse the fast-forward without changing the released files.
           git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
           tagged "$checkout"
+          if [ "$main" != "$build" ] && ! git push "git@github.com:${GITHUB_REPOSITORY}.git" "$main:refs/heads/main"; then
+            echo "::warning::Could not fast-forward main to $main. The post-release step will retry the pins for $TAG."
+          fi
 
       - name: Check whether a release already exists
         id: release-state
@@ -776,8 +745,8 @@ jobs:
           # turn a successful release into a red one over a cosmetic edit. That
           # is the exact failure this step's retry/warning logic exists to avoid,
           # reappearing three lines earlier.
-          CURRENT=$(grep -ohE 'drumsergio/cashpilot(-worker)?:[0-9]+\.[0-9]+' \
-                      docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml \
+          CURRENT=$(grep -ohE 'drumsergio/cashpilot(-worker|-socket-proxy)?:[0-9]+\.[0-9]+' \
+                      docker-compose.yml docker-compose.worker.yml \
                     | cut -d: -f2 | sort -u | tr '\n' ' ' || true)
           CURRENT=$(echo "$CURRENT" | xargs || true)   # trim
 
@@ -798,8 +767,8 @@ jobs:
           fi
           echo "Bumping the example pins [$CURRENT] -> $SERIES"
 
-          sed -i -E "s|(drumsergio/cashpilot(-worker)?):[0-9]+\.[0-9]+|\1:$SERIES|g" \
-            docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml
+          sed -i -E "s#(drumsergio/cashpilot(-worker|-socket-proxy)?):[0-9]+\.[0-9]+#\1:$SERIES#g" \
+            docker-compose.yml docker-compose.worker.yml
 
           # Prove the edit did what it claims before committing it. A silently
           # unmatched sed would otherwise commit nothing and report success,
@@ -809,8 +778,8 @@ jobs:
           # REFUSES -E and -P together ("conflicting matchers specified"). The
           # first version of this used both and appeared to work locally only
           # because that shell's `grep` is a ugrep shim, which accepts it.
-          STRAY=$(grep -ohE 'drumsergio/cashpilot(-worker)?:[0-9]+\.[0-9]+' \
-                    docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml \
+          STRAY=$(grep -ohE 'drumsergio/cashpilot(-worker|-socket-proxy)?:[0-9]+\.[0-9]+' \
+                    docker-compose.yml docker-compose.worker.yml \
                   | cut -d: -f2 | sort -u | grep -vx "$SERIES" || true)
           if [ -n "$STRAY" ]; then
             echo "::error::a pin did not move to $SERIES (still on: $STRAY)"; exit 1
@@ -827,18 +796,23 @@ jobs:
           fi
 
           # Staged only. The last step commits it together with the changelog.
-          git add docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml scripts/cashpilot-vm
+          git add docker-compose.yml docker-compose.worker.yml scripts/cashpilot-vm
           echo "Pins moved [$CURRENT] -> $SERIES"
 
       # These pins point at exact versions, so patch releases update them too.
       # The Community Applications repository is synced separately (unraid/README.md).
-      - name: Bump Unraid templates to this release
+      - name: Bump Unraid and store templates to this release
         if: steps.main.outputs.deliver == 'true'
         run: |
           if python3 .github/scripts/pin-unraid.py "$TAG"; then
             git add unraid/cashpilot.xml unraid/cashpilot-worker.xml unraid/cashpilot-socket-proxy.xml
           else
             echo "::warning::could not update the Unraid templates for $TAG"
+          fi
+          if python3 .github/scripts/pin-stores.py "$TAG"; then
+            git add contrib/app-stores/
+          else
+            echo "::warning::could not update the contrib store templates for $TAG"
           fi
 
       # STRAIGHT TO MAIN, with a deploy key on the "Protect main" ruleset's

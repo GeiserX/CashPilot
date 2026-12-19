@@ -5548,6 +5548,10 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
+    "text": "De image van de socketproxy is ouder dan deze worker ({release}) nodig heeft, dus sommige Docker-aanroepen kunnen worden geweigerd. Bewerk in Unraid de CashPilotClub-socketproxycontainer, stel Repository in op de waarde hieronder, verwijder eventuele 3.x Post Arguments en klik op Apply:",
+    "source": "7c280eced5d7"
+  },
+  "app.update.proxy_policy_unraid_legacy": {
     "text": "Het beleid van de socketproxy is ouder dan deze worker ({release}) nodig heeft, dus sommige Docker-aanroepen kunnen worden geweigerd. Voer elk blok apart uit in de Unraid-terminal. Als de eerste opdracht mislukt, stop dan. Bekijk de diff van de tweede opdracht voordat je de derde uitvoert. Als de derde opdracht is gelukt, zet je de vingerafdruk van de eerste opdracht in het veld Proxy policy fingerprint van de worker en pas je de wijziging toe.",
     "source": "a394441e9a0e"
   },

@@ -14,7 +14,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
-SUBJECTS = ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml", "SHA256SUMS")
+SUBJECTS = ("docker-compose.yml", "docker-compose.worker.yml", "SHA256SUMS")
 BUNDLE = "attestation.sigstore.json"
 
 FAKE_GH = """#!/usr/bin/env python3
@@ -343,6 +343,7 @@ def test_publish_requires_a_successful_build_or_registry_evidence(
         pytest.param("cashpilot", False, id="missing-ui"),
         pytest.param("cashpilot-worker", False, id="missing-worker"),
         pytest.param("cashpilot-tunnel", False, id="missing-tunnel"),
+        pytest.param("cashpilot-socket-proxy", False, id="missing-socket-proxy"),
         pytest.param("", True, id="malformed-digest"),
     ],
 )
@@ -361,7 +362,7 @@ def test_full_rerun_checks_every_exact_image_tag(release, missing, malformed):
     proc = _run(release, _step("publish", id="recovery-images")["run"], TAG="v99.1.0", MISSING=missing, DIGEST=digest)
     assert (proc.returncode == 0) is (not missing and not malformed), proc.stdout + proc.stderr
     probed = (remote / "images").read_text().splitlines()
-    images = ["cashpilot", "cashpilot-worker", "cashpilot-tunnel"]
+    images = ["cashpilot", "cashpilot-worker", "cashpilot-tunnel", "cashpilot-socket-proxy"]
     if missing:
         images = images[: images.index(missing) + 1]
     if malformed:
@@ -605,7 +606,7 @@ def test_a_draft_marked_as_a_prerelease_is_published_without_latest(tagged_relea
     assert patches and "make_latest=false" in patches[-1]
 
 
-@pytest.mark.parametrize("dropped", ["docker-compose.fleet.yml", "docker-compose.worker.yml"])
+@pytest.mark.parametrize("dropped", ["docker-compose.yml", "docker-compose.worker.yml"])
 def test_a_manifest_that_skips_a_compose_file_is_refused(tmp_path, dropped):
     assets = tmp_path / "assets"
     subprocess.run(

@@ -191,6 +191,14 @@ fn account_opt_in_rejects_unknown_or_incompatible_schema_before_wal() {
         "ALTER TABLE earnings ADD COLUMN account_id TEXT NOT NULL DEFAULT '';
          ALTER TABLE earnings ADD COLUMN future TEXT",
         "CREATE TABLE unknown(x)",
+        // r17 (CodeRabbit #1434 schema.rs:161): the account migrator compares the raw
+        // text, so a comment it refuses is refused before WAL, not stripped first.
+        "CREATE TABLE earnings_imports (
+            target TEXT NOT NULL,
+            client TEXT NOT NULL, -- a note
+            through_id INTEGER NOT NULL,
+            PRIMARY KEY(target, client)
+        )",
     ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(DATABASE_NAME);
@@ -500,4 +508,369 @@ fn deployment_checks_are_rejected_before_wal_even_with_comments() {
         let db = Connection::open(&path).unwrap();
         assert_eq!(scalar::<String>(&db, "PRAGMA journal_mode"), "delete");
     }
+}
+
+#[test]
+fn go_240_fixture_validates_migrates_and_preserves_obligation_clocks_and_late_sweeps() {
+    let fixture = include_bytes!("../../../compat/fixtures/desktop-240/cashpilot-desktop.db");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(DATABASE_NAME);
+    std::fs::write(&path, fixture).unwrap();
+
+    // Read-only preflight validation accepts the real Go 2.4.0 fixture without modifying it.
+    let ro = Connection::open_with_flags(
+        &path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .unwrap();
+    Store::validate_accounts_readonly(&ro).unwrap();
+    drop(ro);
+    assert_eq!(std::fs::read(&path).unwrap(), fixture);
+
+    // Migrate under Layout::Accounts and verify both obligation clocks and late sweep survive.
+    let store = Store::open_with_accounts(dir.path()).unwrap();
+    assert!(store.has_accounts());
+    let anchors = rows(
+        store.connection(),
+        "SELECT slug, rule, account_id, anchor_at, anchor_censored
+         FROM obligation_anchors ORDER BY account_id",
+    );
+    assert_eq!(
+        anchors,
+        vec![
+            vec![
+                Value::Text("alpha-service".into()),
+                Value::Text("monthly-checkin".into()),
+                Value::Text("acct-alpha".into()),
+                Value::Text("2026-01-10".into()),
+                Value::Integer(0),
+            ],
+            vec![
+                Value::Text("alpha-service".into()),
+                Value::Text("monthly-checkin".into()),
+                Value::Text("acct-beta".into()),
+                Value::Text("2026-02-14".into()),
+                Value::Integer(1),
+            ],
+        ]
+    );
+    let sweeps = rows(
+        store.connection(),
+        "SELECT install_id, done, late FROM securevm_sweeps ORDER BY install_id",
+    );
+    assert_eq!(
+        sweeps,
+        vec![vec![
+            Value::Text("install-240-fixture".into()),
+            Value::Integer(1),
+            Value::Text(r#"["late-earner"]"#.into()),
+        ]]
+    );
+    let before = metadata(store.connection());
+    store.close().unwrap();
+
+    // Reopen is idempotent and preserves schema metadata and rows.
+    let reopened = Store::open_with_accounts(dir.path()).unwrap();
+    assert_eq!(metadata(reopened.connection()), before);
+    assert_eq!(
+        rows(
+            reopened.connection(),
+            "SELECT slug, rule, account_id, anchor_at, anchor_censored
+             FROM obligation_anchors ORDER BY account_id",
+        ),
+        anchors
+    );
+    assert_eq!(
+        rows(
+            reopened.connection(),
+            "SELECT install_id, done, late FROM securevm_sweeps ORDER BY install_id",
+        ),
+        sweeps
+    );
+    reopened.close().unwrap();
+}
+
+#[test]
+fn go_240_mutated_obligation_anchors_and_late_sweep_are_refused() {
+    let fixture = include_bytes!("../../../compat/fixtures/desktop-240/cashpilot-desktop.db");
+
+    // L2: Unmutated control so reverting the 2.4.0 schema fix makes this test go red
+    // instead of passing vacuously when everything is refused.
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_NAME);
+        std::fs::write(&path, fixture).unwrap();
+        let ro = Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        Store::validate_accounts_readonly(&ro)
+            .expect("unmutated Go 2.4.0 fixture control must pass readonly validation");
+        drop(ro);
+        Store::open_with_accounts(dir.path())
+            .expect("unmutated Go 2.4.0 fixture control must pass open_with_accounts")
+            .close()
+            .unwrap();
+    }
+
+    let mutations = [
+        (
+            "extra_column",
+            "ALTER TABLE obligation_anchors ADD COLUMN extra TEXT",
+        ),
+        (
+            "wrong_type",
+            "DROP TABLE obligation_anchors;
+             CREATE TABLE obligation_anchors (
+                 slug TEXT NOT NULL,
+                 rule TEXT NOT NULL,
+                 account_id TEXT NOT NULL,
+                 anchor_at TEXT,
+                 anchor_censored TEXT NOT NULL DEFAULT '0',
+                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                 PRIMARY KEY (slug, rule, account_id)
+             );",
+        ),
+        (
+            "missing_pk",
+            "DROP TABLE obligation_anchors;
+             CREATE TABLE obligation_anchors (
+                 slug TEXT NOT NULL,
+                 rule TEXT NOT NULL,
+                 account_id TEXT NOT NULL,
+                 anchor_at TEXT,
+                 anchor_censored INTEGER NOT NULL DEFAULT 0,
+                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+             );",
+        ),
+        (
+            "extra_index",
+            "CREATE INDEX idx_obligation_anchors_extra ON obligation_anchors(slug);",
+        ),
+        (
+            "late_wrong_type",
+            "ALTER TABLE securevm_sweeps DROP COLUMN late;
+             ALTER TABLE securevm_sweeps ADD COLUMN late INTEGER NOT NULL DEFAULT 0;",
+        ),
+        (
+            "late_wrong_default",
+            "ALTER TABLE securevm_sweeps DROP COLUMN late;
+             ALTER TABLE securevm_sweeps ADD COLUMN late TEXT NOT NULL DEFAULT '';",
+        ),
+    ];
+
+    for (label, sql) in mutations {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_NAME);
+        std::fs::write(&path, fixture).unwrap();
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            scalar::<String>(&db, "PRAGMA journal_mode=DELETE"),
+            "delete"
+        );
+        db.execute_batch(sql).unwrap();
+        drop(db);
+
+        let before = std::fs::read(&path).unwrap();
+        let ro = Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .unwrap();
+        assert!(
+            matches!(
+                Store::validate_accounts_readonly(&ro),
+                Err(Error::Unsupported(_))
+            ),
+            "readonly validation must refuse mutation {label}"
+        );
+        drop(ro);
+        assert!(
+            matches!(
+                Store::open_with_accounts(dir.path()),
+                Err(Error::Unsupported(_))
+            ),
+            "open_with_accounts must refuse mutation {label}"
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            before,
+            "refused mutation {label} must not modify database bytes"
+        );
+    }
+}
+
+/// The migrated-install check (`..._allowing_additive_columns`) accepts only plain
+/// columns appended by `ALTER TABLE ... ADD COLUMN`. A redefined table (columns,
+/// types, constraints, `CHECK`, `REFERENCES`, `STRICT`), a constrained appended column,
+/// a missing table and an empty schema are all refused.
+#[test]
+fn r10d_migrated_check_accepts_only_plain_appended_columns() {
+    // Returns (strict ok, lax ok) for a full Desktop database after `mutation`.
+    let check = |mutation: &str| -> (bool, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Store::open_with_accounts(dir.path()).unwrap());
+        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+        db.execute_batch(mutation).unwrap();
+        (
+            Store::validate_accounts_readonly(&db).is_ok(),
+            Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok(),
+        )
+    };
+
+    assert_eq!(check(""), (true, true), "untouched database");
+    assert_eq!(
+        check("ALTER TABLE credentials ADD COLUMN future_note TEXT DEFAULT '';"),
+        (false, true),
+        "a plain appended column is the one change the migrated check accepts"
+    );
+    assert_eq!(
+        check(
+            "ALTER TABLE credentials ADD COLUMN a INTEGER; ALTER TABLE credentials ADD COLUMN b TEXT NOT NULL DEFAULT 'x';"
+        ),
+        (false, true),
+        "several plain appended columns"
+    );
+    for (label, mutation) in [
+        (
+            "appended REFERENCES",
+            "ALTER TABLE credentials ADD COLUMN e INTEGER REFERENCES earnings ON DELETE CASCADE;",
+        ),
+        (
+            "appended CHECK",
+            "ALTER TABLE credentials ADD COLUMN c INTEGER CHECK (c > 0);",
+        ),
+        (
+            "appended COLLATE",
+            "ALTER TABLE credentials ADD COLUMN n TEXT COLLATE NOCASE;",
+        ),
+        (
+            "appended generated column",
+            "ALTER TABLE credentials ADD COLUMN g INTEGER AS (1) VIRTUAL;",
+        ),
+        (
+            "redefined with one column",
+            "DROP TABLE credentials; CREATE TABLE credentials (x TEXT);",
+        ),
+        (
+            "redefined with REFERENCES",
+            "DROP TABLE credentials; CREATE TABLE credentials (x TEXT REFERENCES earnings ON DELETE CASCADE);",
+        ),
+        (
+            "redefined with CHECK and STRICT",
+            "DROP TABLE credentials; CREATE TABLE credentials (x TEXT CHECK (0)) STRICT;",
+        ),
+        ("missing table", "DROP TABLE credentials;"),
+    ] {
+        let (strict, lax) = check(mutation);
+        assert!(!lax, "{label}: the migrated check must refuse it");
+        if label == "missing table" {
+            assert!(
+                strict,
+                "{label}: the fresh-install check accepts a missing table"
+            );
+        }
+    }
+
+    // An empty schema passes the fresh-install check but not the migrated one.
+    let dir = tempfile::tempdir().unwrap();
+    let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+    db.execute_batch("PRAGMA user_version = 0;").unwrap();
+    assert!(Store::validate_accounts_readonly(&db).is_ok());
+    assert!(Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err());
+}
+
+/// The migrated-install check needs every column the migration added (a missing
+/// `securevm_sweeps.late` is not that install's file), reads the appended SQL
+/// structurally (a quoted `'CHECK'` default or a quoted `"unique"` name is not a
+/// constraint), and accepts a column SQLite placed before the table constraints while
+/// refusing a changed primary key.
+#[test]
+fn r11_migrated_check_needs_every_column_and_reads_sql_structurally() {
+    let check = |mutation: &str| -> (bool, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Store::open_with_accounts(dir.path()).unwrap());
+        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+        db.execute_batch(mutation).unwrap();
+        (
+            Store::validate_accounts_readonly(&db).is_ok(),
+            Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok(),
+        )
+    };
+
+    assert_eq!(
+        check("ALTER TABLE securevm_sweeps DROP COLUMN late;"),
+        (true, false),
+        "a migrated install lacking a column the migration adds is refused"
+    );
+    for (label, mutation) in [
+        (
+            "quoted CHECK default",
+            "ALTER TABLE credentials ADD COLUMN future_note TEXT DEFAULT 'CHECK';",
+        ),
+        (
+            "quoted AS default",
+            "ALTER TABLE credentials ADD COLUMN future_kind TEXT NOT NULL DEFAULT 'AS';",
+        ),
+        (
+            "quoted identifier",
+            r#"ALTER TABLE credentials ADD COLUMN "unique" TEXT;"#,
+        ),
+        (
+            "column before the table PRIMARY KEY",
+            "ALTER TABLE obligation_anchors ADD COLUMN future_note TEXT;",
+        ),
+        (
+            "two columns before the table PRIMARY KEY",
+            "ALTER TABLE obligation_anchors ADD COLUMN a TEXT; ALTER TABLE obligation_anchors ADD COLUMN b INTEGER NOT NULL DEFAULT 0;",
+        ),
+    ] {
+        assert_eq!(check(mutation), (false, true), "{label} must be accepted");
+    }
+    for (label, mutation) in [
+        (
+            "real CHECK after a quoted default",
+            "ALTER TABLE credentials ADD COLUMN c INTEGER DEFAULT 'x' CHECK (c > 0);",
+        ),
+        (
+            "changed primary key with an extra column",
+            "DROP TABLE obligation_anchors;
+             CREATE TABLE obligation_anchors (
+                 slug TEXT NOT NULL, rule TEXT NOT NULL, account_id TEXT NOT NULL,
+                 anchor_at TEXT, anchor_censored INTEGER NOT NULL DEFAULT 0,
+                 updated_at TEXT NOT NULL DEFAULT (datetime('now')), future_note TEXT,
+                 PRIMARY KEY (slug, rule)
+             );",
+        ),
+    ] {
+        assert!(!check(mutation).1, "{label} must be refused");
+    }
+}
+
+/// CodeRabbit #1434 schema.rs:436: SQLite keeps the line break after a `--` comment
+/// in an appended column's text. The validator must still see a `CHECK` on the next
+/// line (created here through SQLite itself), while a comment before a plain `DEFAULT`
+/// stays accepted.
+#[test]
+fn r16_a_check_after_a_line_comment_is_still_a_constraint() {
+    let lax = |mutation: &str| -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Store::open_with_accounts(dir.path()).unwrap());
+        let db = Connection::open(dir.path().join(DATABASE_NAME)).unwrap();
+        db.execute_batch(mutation).unwrap();
+        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_ok()
+    };
+    assert!(
+        !lax("ALTER TABLE credentials ADD COLUMN c INTEGER -- a note\n CHECK (c > 0);"),
+        "a CHECK after a line comment must be refused"
+    );
+    assert!(
+        !lax("ALTER TABLE credentials ADD COLUMN u TEXT -- it's\n COLLATE NOCASE;"),
+        "a quote in the comment must not hide the COLLATE after it"
+    );
+    assert!(
+        lax("ALTER TABLE credentials ADD COLUMN d INTEGER -- a note\n DEFAULT 0;"),
+        "a plain column with a comment is still accepted"
+    );
 }

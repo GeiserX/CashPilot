@@ -12,6 +12,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod fix_owner;
+
 include!(concat!(env!("OUT_DIR"), "/embedded_catalog.rs"));
 
 /// Default path where `cashpilot-socket-proxy` writes its policy digest.

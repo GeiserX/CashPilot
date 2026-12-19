@@ -25,27 +25,8 @@ source_hash: 66d4fbfd102f
 ابحث عن **CashPilot** في تبويب Apps وثبّت ثلاثة قوالب:
 `cashpilot` (لوحة التحكم) و`cashpilot-socket-proxy` و`cashpilot-worker`.
 
-أبقِ مجلد **Policy** الخاص بالوكيل على قيمته الافتراضية،
-`/mnt/user/appdata/cashpilot-socket-proxy`. تستخدم الأوامر أدناه والنظرة العامة
-للقالب وخطوات تحديث العامل كلها ذلك المجلد. وفي مجلد آخر
-لا يجد الوكيل أي سياسة ولا يقدّم أي مقبس.
-
-1. اكتب سياسة الوكيل من طرفية Unraid. الأمر موجود في النظرة العامة لقالب
-   `cashpilot-socket-proxy`. وهو يكتب
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` من صورة حاوية
-   العامل ويطبع بصمة السياسة. إذا فشل الأمر،
-   فتوقف هنا. بعد أن ينجح، انقل الملف إلى مكانه.
-
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
-2. ثبّت `cashpilot-socket-proxy`. إنها الحاوية الوحيدة التي تركّب
-   `/var/run/docker.sock`، للقراءة فقط، وليس لها أي شبكة.
-3. ثبّت `cashpilot`، ثم `cashpilot-worker`. اضبط القيمة نفسها لـ
-   `CASHPILOT_API_KEY` على كليهما، وضع البصمة في الحقل
-   **Proxy policy fingerprint** الخاص بالعامل. يتشارك العامل والوكيل مجلد المضيف
-   `/var/run/cashpilot-docker`، حيث يقدّم الوكيل المقبس
-   المُرشَّح.
+1. ثبّت `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). هي الحاوية الوحيدة التي تركّب `/var/run/docker.sock`، للقراءة فقط، وليس لها شبكة، وتأتي سياسة sockguard وبصمتها مدمجتين في الصورة.
+2. ثبّت `cashpilot` ثم `cashpilot-worker`. اضبط نفس `CASHPILOT_API_KEY` على الاثنين. يتشارك الـ worker والوكيل مجلد المضيف `/var/run/cashpilot-docker`، حيث يقدّم الوكيل المقبس المُرشَّح ويكتب `policy.digest`.
 
 يضع العامل افتراضيًا حاجزًا يفصل تطبيقات الربح التابعة له عن شبكتك المحلية (**LAN isolation** هو
 `auto`). اضبط **Settings**، **Docker**، **Preserve user defined networks** على
@@ -59,14 +40,14 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
 2. ضع وسومًا على ما أنشأه العامل القديم، كي يظل العامل قادرًا على إدارته من خلف
    الوكيل. يعمل هذا مرة واحدة بالمقبس الخام ثم يخرج:
 
-   استبدل `X.Y.Z` بالإصدار الظاهر في قالب العامل الحالي.
+   تشغّل هذه الخطوة أداة الترحيل من الإصدار 3.x، لذا تستخدم وسم العامل `3` (أحدث إصدار 3.x). صور العامل 4.x لا تتضمنها.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    يحتفظ بنسخة من كل وحدة تخزين (volume) ينقلها باسم `<volume>-pre-isolation`.
@@ -85,32 +66,14 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
    *Migration complete*. أي شيء تتركه على حاله يظل يعمل، لكن
    العامل لا يستطيع إدارته من خلف الوكيل.
 3. ثبّت `cashpilot-socket-proxy` كما في الأعلى.
-4. عدّل `cashpilot-worker`: أزل المسار **Docker Socket**، وأضف
-   المسار **Filtered socket** و`DOCKER_HOST` والبصمة والمعامل الإضافي
-   `--label cashpilot.deployed-by=worker` من القالب
-   الحالي. أو أزل الحاوية وثبّت القالب مرة أخرى بالمجلد
-   **Data** نفسه.
-   اضبط **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) على إصدار `X.Y.Z` نفسه المستخدم للسياسة.
-   اضبط **Repository** للوحة التحكم على `drumsergio/cashpilot:X.Y.Z`.
+4. عدّل `cashpilot-worker`: احذف المسار **Docker Socket**، وأضف من القالب الحالي المسار **Filtered socket** و`DOCKER_HOST` والمعامل الإضافي `--label cashpilot.deployed-by=worker`. أو احذف الحاوية وثبّت القالب من جديد بنفس المجلد **Data**. اضبط **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) على نفس الإصدار `X.Y.Z` الذي يستخدمه الوكيل. اضبط **Repository** للوحة التحكم على `drumsergio/cashpilot:X.Y.Z`.
 
-تثبّت القوالب في https://github.com/GeiserX/CashPilot/tree/main/unraid لوحة التحكم والعامل على إصدار محدد. تحتفظ الحاويات المثبّتة بوسوم صورها. للترقية، أوقف العامل أولًا وخذ أمر السياسة لإصداره المستهدف من قالب الوكيل الحالي.
+القوالب في https://github.com/GeiserX/CashPilot/tree/main/unraid تثبّت لوحة التحكم ووكيل المقبس والـ worker على إصدار محدد. تحتفظ الحاويات المثبتة بوسوم صورها المحفوظة. للترقية:
 
-1. شغّل أمر السياسة مرة أخرى. فهو يزيل أي ملف مرشّح من تشغيل سابق
-   قبل أن يكتب ملفًا جديدًا. إذا فشل الأمر، فتوقف هنا.
-2. قارن الملفين واقرأ ما يتغيّر:
-
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
-
-3. بعد مراجعة الفروق (diff)، شغّل هذا الأمر بشكل منفصل لنقل الملف الجديد
-   إلى مكانه.
-
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
-
-   بعد تفعيل السياسة، أعد تشغيل `cashpilot-socket-proxy`. عدّل العامل مرة واحدة لضبط **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) على الإصدار المستهدف و**Proxy policy fingerprint** على البصمة الجديدة. اضبط **Repository** (`drumsergio/cashpilot:X.Y.Z`) للوحة التحكم على الإصدار نفسه.
+1. أوقف `cashpilot-worker`.
+2. عدّل `cashpilot-socket-proxy`، واضبط **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) على الإصدار المطلوب، ثم انقر **Apply**. إذا كنت تترقّى من 3.x، فأفرغ أيضًا **Post Arguments** (`serve --config /config/sockguard.yaml`) واحذف المسار `/config` **Policy** الذي لم يعد مستخدمًا. الخطوات في UPGRADING.md: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. عدّل `cashpilot-worker`، واضبط **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) على نفس الإصدار، ثم انقر **Apply**.
+4. اضبط **Repository** للوحة التحكم (`drumsergio/cashpilot:X.Y.Z`) على نفس الإصدار وانقر **Apply**.
 
 ### TrueNAS SCALE { #truenas-scale }
 

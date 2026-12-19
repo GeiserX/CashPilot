@@ -2023,7 +2023,7 @@ def test_the_desktop_seed_runs_the_worker_without_a_ui_on_one_pinned_image(tmp_p
     }
     override = yaml.safe_load(files["/opt/cashpilot/docker-compose.override.yml"])["services"]
     image = _pin("WORKER_IMAGE").strip('"')
-    for name in ("cashpilot-migrate", "cashpilot-worker"):
+    for name in ("cashpilot-worker",):
         assert override[name]["image"] == image
         assert override[name]["pull_policy"] == "missing"
     # Empty, not missing: the base file turns a missing or empty value into

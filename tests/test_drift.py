@@ -364,7 +364,10 @@ class TestTheSwitch:
 
     def test_it_is_documented_and_in_the_compose_example(self):
         assert "CASHPILOT_DRIFT_WARNINGS" in (ROOT / "docs" / "configuration.md").read_text()
-        assert (ROOT / "docker-compose.yml").read_text().count("CASHPILOT_DRIFT_WARNINGS=") == 2
+        compose = (ROOT / "docker-compose.yml").read_text()
+        # Worker pins CASHPILOT_DRIFT_WARNINGS in environment:; UI reads it from .env via env_file:.
+        assert compose.count("CASHPILOT_DRIFT_WARNINGS=") == 1
+        assert "env_file:" in compose
 
 
 class TestIgnore:

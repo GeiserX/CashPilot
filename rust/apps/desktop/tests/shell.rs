@@ -40,7 +40,7 @@ fn package_uses_the_shared_static_client_and_one_local_capability() {
     assert_eq!(mac["productName"], "cashpilot-desktop");
     assert_eq!(config["bundle"]["createUpdaterArtifacts"], false);
     assert_eq!(config["bundle"]["active"], false);
-    assert_eq!(config["build"]["frontendDist"], "../web/dist");
+    assert_eq!(config["build"]["frontendDist"], "../web/dist-desktop");
     assert!(config["build"].get("devUrl").is_none());
     assert_eq!(config["app"]["withGlobalTauri"], true);
     let windows = config["app"]["windows"].as_array().unwrap();
@@ -92,6 +92,173 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "refresh_dashboard",
             "set_tray_locale",
             "take_setup_resume",
+            "takeover_status",
         ]
     );
+}
+
+#[test]
+fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let spaced = tmp.path().join("My CashPilot Data");
+    std::fs::create_dir_all(&spaced).unwrap();
+
+    // Clean folder -> --check --json exits 0
+    let ok = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--check", "--upgrade", "--json", "--data-dir"])
+        .arg(&spaced)
+        .output()
+        .unwrap();
+    assert_eq!(ok.status.code(), Some(0));
+    let parsed: Value = serde_json::from_slice(&ok.stdout).unwrap();
+    assert_eq!(parsed["exitCode"], 0);
+    assert_eq!(parsed["appDir"], spaced.display().to_string());
+
+    // Desktop 1.x config.json -> --check exits 1
+    let legacy_cfg = serde_json::json!({
+        "firstRunComplete": true,
+        "fleetApiKey": format!("fixture-{}-{}", "1x", 120),
+        "mode": "lead",
+    });
+    std::fs::write(
+        spaced.join("config.json"),
+        serde_json::to_vec(&legacy_cfg).unwrap(),
+    )
+    .unwrap();
+    let refused = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--check", "--upgrade", "--json", "--data-dir"])
+        .arg(&spaced)
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    let parsed_refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(parsed_refused["exitCode"], 1);
+}
+
+#[test]
+fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
+    let macvm = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--macvm", "daemon"])
+        .output()
+        .unwrap();
+    assert_eq!(macvm.status.code(), Some(2));
+    assert!(macvm.stdout.is_empty());
+    let stderr = String::from_utf8(macvm.stderr).unwrap();
+    assert!(
+        stderr.contains("root") || stderr.contains("not implemented"),
+        "{stderr}"
+    );
+
+    // Single-dash `-data-dir` must register the process in that custom directory,
+    // using the exact same CLI parser as command dispatch.
+    let single_dash_dir = tempfile::tempdir().unwrap();
+    let check_single = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--check", "--json", "-data-dir"])
+        .arg(single_dash_dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(check_single.status.code(), Some(0));
+    assert!(
+        single_dash_dir
+            .path()
+            .join(".takeover.run")
+            .join("3x-processes.json")
+            .exists(),
+        "-data-dir must register 3x-processes.json in the custom directory"
+    );
+
+    let guard = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"])
+        .output()
+        .unwrap();
+    assert_eq!(guard.status.code(), Some(2));
+    assert!(guard.stdout.is_empty());
+    let gerr = String::from_utf8(guard.stderr).unwrap();
+    assert!(
+        gerr.contains("only supported on Windows") || gerr.contains("not implemented"),
+        "{gerr}"
+    );
+
+    // Invalid boolean value on --delete-data exits 2 (Minor 7)
+    let bad_bool = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+        .args(["--uninstall-cleanup", "--delete-data=bogus"])
+        .output()
+        .unwrap();
+    assert_eq!(bad_bool.status.code(), Some(2));
+}
+
+/// CodeRabbit #1434 main.rs:289: the `--macvm` and `--vm-guard` stubs never use a
+/// Desktop folder, so they record nothing in one, even when it exists.
+#[test]
+fn r16_vm_role_stubs_write_nothing_in_the_desktop_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["--macvm", "daemon"],
+        vec!["--vm-guard", r"C:\ProgramData\CashPilot", "--once", "boot"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+            .args(&args)
+            .env("CASHPILOT_DESKTOP_DATA_DIR", folder.path())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(
+            !folder.path().join(".takeover.run").exists(),
+            "{args:?} wrote Desktop state"
+        );
+    }
+}
+
+/// CodeRabbit #1434 main.rs:45: with `--json`, a `--check` that cannot resolve its
+/// folder or read its environment still prints a refusal report and exits 1. Text
+/// mode keeps the message on stderr.
+#[cfg(unix)]
+#[test]
+fn r16_check_json_reports_setup_errors() {
+    use std::os::unix::ffi::OsStrExt;
+    let bad = std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9");
+    let folder = tempfile::tempdir().unwrap();
+    let cases: [(&str, Vec<std::ffi::OsString>, &str); 2] = [
+        (
+            "CASHPILOT_DESKTOP_DATA_DIR",
+            vec!["--check".into(), "--json".into()],
+            "invalid_data_dir",
+        ),
+        (
+            "CASHPILOT_R16_PROBE",
+            vec![
+                "--check".into(),
+                "--json".into(),
+                "--data-dir".into(),
+                folder.path().into(),
+            ],
+            "invalid_environment",
+        ),
+    ];
+    for (var, args, code) in cases {
+        let out = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+            .args(&args)
+            .env(var, bad)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "{code}");
+        let report: Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{code}: no JSON report ({e}): {out:?}"));
+        assert_eq!(report["exitCode"], 1, "{report}");
+        assert_eq!(report["findings"][0]["level"], "refuse", "{report}");
+        assert_eq!(report["findings"][0]["code"], code, "{report}");
+
+        let text_args: Vec<_> = args.iter().filter(|a| *a != "--json").collect();
+        let text = Command::new(env!("CARGO_BIN_EXE_cashpilot-desktop"))
+            .args(&text_args)
+            .env(var, bad)
+            .output()
+            .unwrap();
+        assert_eq!(text.status.code(), Some(1), "{code}");
+        assert!(text.stdout.is_empty(), "{code}");
+        assert!(
+            String::from_utf8_lossy(&text.stderr).contains("not valid Unicode"),
+            "{code}"
+        );
+    }
 }

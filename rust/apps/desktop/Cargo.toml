@@ -30,8 +30,10 @@ cashpilot-account-ui = { path = "../../crates/account-ui", default-features = fa
 cashpilot-contracts = { path = "../../crates/contracts", optional = true }
 cashpilot-dashboard = { path = "../../crates/dashboard", optional = true }
 cashpilot-desktop-core = { path = "../../crates/desktop-core", optional = true }
+cashpilot-desktop-runtime = { path = "../../crates/desktop-runtime" }
 cashpilot-i18n = { path = "../../crates/i18n", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
+serde_json = "1"
 sys-locale = { version = "0.3", optional = true }
 tauri = { version = "2", features = ["tray-icon", "image-png"], optional = true }
 tauri-plugin-single-instance = { version = "2.4", optional = true }
@@ -42,4 +44,4 @@ tauri-build = { version = "2", optional = true }
 
 [dev-dependencies]
 cashpilot-i18n = { path = "../../crates/i18n" }
-serde_json = "1"
+tempfile = "3"

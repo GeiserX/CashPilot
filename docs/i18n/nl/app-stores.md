@@ -25,27 +25,8 @@ Unraid heeft een licentie nodig. Heb je er nog geen, dan kun je die kopen via on
 Zoek naar **CashPilot** in het tabblad Apps en installeer drie templates:
 `cashpilot` (het dashboard), `cashpilot-socket-proxy` en `cashpilot-worker`.
 
-Laat de map **Policy** van de proxy op de standaardwaarde staan,
-`/mnt/user/appdata/cashpilot-socket-proxy`. De opdrachten hieronder, het overzicht
-van het template en de updatestappen van de worker gebruiken allemaal die map. In een andere map
-vindt de proxy geen beleid en biedt hij geen socket aan.
-
-1. Schrijf het beleid van de proxy vanuit de Unraid-terminal. De opdracht staat in het
-   overzicht van het template `cashpilot-socket-proxy`. Ze schrijft
-   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` uit de
-   worker-image en toont de vingerafdruk van het beleid. Mislukt de opdracht,
-   stop dan hier. Zet het bestand op zijn plaats nadat ze is geslaagd.
-
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
-2. Installeer `cashpilot-socket-proxy`. Het is de enige container die
-   `/var/run/docker.sock` mount, alleen-lezen, en hij heeft geen netwerk.
-3. Installeer `cashpilot`, daarna `cashpilot-worker`. Stel op beide dezelfde
-   `CASHPILOT_API_KEY` in, en zet de vingerafdruk in **Proxy policy fingerprint**
-   van de worker. De worker en de proxy delen de hostmap
-   `/var/run/cashpilot-docker`, waar de proxy de gefilterde
-   socket aanbiedt.
+1. Installeer `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Dit is de enige container die `/var/run/docker.sock` koppelt, alleen-lezen, heeft geen netwerk en heeft het sockguard-beleid met zijn digest in de image ingebouwd.
+2. Installeer `cashpilot` en daarna `cashpilot-worker`. Zet op beide dezelfde `CASHPILOT_API_KEY`. De worker en de proxy delen de hostmap `/var/run/cashpilot-docker`, waar de proxy de gefilterde socket aanbiedt en `policy.digest` schrijft.
 
 De worker schermt zijn verdien-apps standaard af van je LAN (**LAN isolation** is
 `auto`). Zet **Settings**, **Docker**, **Preserve user defined networks** op
@@ -59,14 +40,14 @@ Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je he
 2. Label wat de oude worker heeft aangemaakt, zodat de worker het achter de proxy
    nog kan beheren. Dit draait één keer met de kale socket en stopt dan:
 
-   Vervang `X.Y.Z` door de versie uit de huidige worker-template.
+   Deze stap draait de migratietool van 3.x en gebruikt daarom de worker-tag `3` (de nieuwste 3.x-release). Worker-images vanaf 4.x bevatten hem niet.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:3 -m app.owner_migrate
    ```
 
    Van elk volume dat de opdracht verplaatst, bewaart ze een kopie als `<volume>-pre-isolation`.
@@ -85,32 +66,14 @@ Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je he
    *Migration complete* zegt. Iets wat je laat zoals het was blijft werken, maar
    de worker kan het niet achter de proxy beheren.
 3. Installeer `cashpilot-socket-proxy` zoals hierboven.
-4. Bewerk `cashpilot-worker`: verwijder het pad **Docker Socket**, en voeg het
-   pad **Filtered socket**, `DOCKER_HOST`, de vingerafdruk en de extra parameter
-   `--label cashpilot.deployed-by=worker` uit het huidige
-   template toe. Of verwijder de container en installeer het template opnieuw met
-   dezelfde map **Data**.
-   Zet **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op dezelfde versie `X.Y.Z` als die voor het beleid.
-   Zet **Repository** van het dashboard op `drumsergio/cashpilot:X.Y.Z`.
+4. Bewerk `cashpilot-worker`: verwijder het pad **Docker Socket** en voeg uit de huidige template het pad **Filtered socket**, `DOCKER_HOST` en de extra parameter `--label cashpilot.deployed-by=worker` toe. Of verwijder de container en installeer de template opnieuw met dezelfde map **Data**. Zet **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op dezelfde versie `X.Y.Z` als de proxy. Zet de **Repository** van het dashboard op `drumsergio/cashpilot:X.Y.Z`.
 
-De sjablonen op https://github.com/GeiserX/CashPilot/tree/main/unraid zetten het dashboard en de worker vast op een specifieke release. Geïnstalleerde containers behouden hun image-tag. Stop voor een upgrade eerst de worker en haal het beleidscommando voor de doelversie uit het huidige proxysjabloon.
+De templates op https://github.com/GeiserX/CashPilot/tree/main/unraid zetten het dashboard, de socketproxy en de worker vast op een exacte release. Geïnstalleerde containers houden hun opgeslagen image-tags. Zo upgrade je:
 
-1. Voer de beleidsopdracht opnieuw uit. Ze verwijdert elke kandidaat van een eerdere uitvoering
-   voordat ze een nieuwe schrijft. Mislukt de opdracht, stop dan hier.
-2. Vergelijk de twee bestanden en lees wat er verandert:
-
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
-   ```
-
-3. Voer na het bekijken van de diff deze opdracht apart uit om het nieuwe bestand
-   op zijn plaats te zetten.
-
-   ```sh
-   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
-   ```
-
-   Start na het activeren van het beleid `cashpilot-socket-proxy` opnieuw. Zet bij de worker **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op de doelversie en **Proxy policy fingerprint** op de nieuwe vingerafdruk. Pas beide wijzigingen samen toe. Zet **Repository** (`drumsergio/cashpilot:X.Y.Z`) van het dashboard op dezelfde versie.
+1. Stop `cashpilot-worker`.
+2. Bewerk `cashpilot-socket-proxy`, zet **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) op de doelversie en klik op **Apply**. Kom je van 3.x, maak dan ook **Post Arguments** (`serve --config /config/sockguard.yaml`) leeg en verwijder het ongebruikte pad `/config` **Policy**. De stappen staan in UPGRADING.md: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
+3. Bewerk `cashpilot-worker`, zet **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op dezelfde versie en klik op **Apply**.
+4. Zet de **Repository** van het dashboard (`drumsergio/cashpilot:X.Y.Z`) op dezelfde versie en klik op **Apply**.
 
 ### TrueNAS SCALE { #truenas-scale }
 

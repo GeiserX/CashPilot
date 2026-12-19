@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
@@ -84,6 +86,7 @@ fn show_window(app: &AppHandle) {
     }
 }
 
+#[allow(deprecated)]
 fn install_tray(app: &AppHandle) -> tauri::Result<()> {
     let (show, quit) =
         tray::labels(&desktop_locale()).expect("every supported locale has tray labels");
@@ -119,22 +122,106 @@ fn is_local_navigation(url: &tauri::Url) -> bool {
         && url.password().is_none()
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TakeoverUiStatus {
+    state: String,
+    reason: String,
+    detail: String,
+}
+
+impl Default for TakeoverUiStatus {
+    fn default() -> Self {
+        Self {
+            state: "pending".to_owned(),
+            reason: "starting".to_owned(),
+            detail: "Checking CashPilot Desktop upgrade state...".to_owned(),
+        }
+    }
+}
+
+struct TakeoverStateStore(Mutex<TakeoverUiStatus>);
+
+#[tauri::command]
+fn takeover_status(store: State<'_, TakeoverStateStore>) -> TakeoverUiStatus {
+    store.0.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// What a second launch does to the running window.
+#[derive(Debug, PartialEq, Eq)]
+enum SecondLaunch {
+    Activate {
+        resume_setup: bool,
+    },
+    /// The launch named a data folder this window may not serve: report it, skip
+    /// `setup:resume`, and only bring the window forward.
+    Conflict {
+        requested: PathBuf,
+    },
+}
+
+/// Only the first instance runs takeover for its folder, so a second launch whose
+/// `--data-dir` is not provably the active folder must not act as if it were. The
+/// callback has no working directory or environment of the second process, so a
+/// relative path, or an active folder that failed to resolve, is a conflict.
+fn second_launch_action(active: Option<&Path>, launch: &cli::Launch) -> SecondLaunch {
+    let Some(requested) = launch.data_dir.as_deref() else {
+        return SecondLaunch::Activate {
+            resume_setup: launch.resume_setup,
+        };
+    };
+    let same = requested.is_absolute()
+        && active.is_some_and(|active| {
+            active == requested
+                || matches!(
+                    (std::fs::canonicalize(active), std::fs::canonicalize(requested)),
+                    (Ok(a), Ok(b)) if a == b
+                )
+        });
+    if same {
+        SecondLaunch::Activate {
+            resume_setup: launch.resume_setup,
+        }
+    } else {
+        SecondLaunch::Conflict {
+            requested: requested.to_path_buf(),
+        }
+    }
+}
+
 pub fn run(launch: cli::Launch) -> tauri::Result<()> {
+    let cli_data_dir = launch.data_dir.clone();
+    let active_dir =
+        cashpilot_desktop_runtime::paths::resolve_app_dir_and_override(cli_data_dir.as_deref())
+            .ok()
+            .map(|(dir, _)| dir);
     tauri::Builder::default()
         .manage(AtomicBool::new(launch.resume_setup))
         .manage(Accounts::default())
+        .manage(TakeoverStateStore(Mutex::new(TakeoverUiStatus::default())))
         .plugin(
             tauri_plugin_single_instance::Builder::new()
                 .dbus_id(INSTANCE_ID)
-                .callback(|app, argv, _| {
+                .callback(move |app, argv, _| {
                     // Ignore the working directory, executable and all payloads.
                     // Never dispatch service modes from an instance notification.
                     let Ok(launch) = cli::route(argv.into_iter().skip(1)) else {
                         return;
                     };
-                    if launch.resume_setup {
-                        app.state::<AtomicBool>().store(true, Ordering::Release);
-                        let _ = app.emit_to(WINDOW, "setup:resume", ());
+                    match second_launch_action(active_dir.as_deref(), &launch) {
+                        SecondLaunch::Activate { resume_setup } => {
+                            if resume_setup {
+                                app.state::<AtomicBool>().store(true, Ordering::Release);
+                                let _ = app.emit_to(WINDOW, "setup:resume", ());
+                            }
+                        }
+                        SecondLaunch::Conflict { requested } => eprintln!(
+                            "CashPilotClub Desktop: a second launch asked for data folder {}, but this window serves {}. Quit it to open that folder.",
+                            requested.display(),
+                            active_dir
+                                .as_deref()
+                                .map_or_else(|| "another folder".into(), |d| d.display().to_string())
+                        ),
                     }
                     show_window(app);
                 })
@@ -147,9 +234,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             desktop_locale,
             desktop_info,
             take_setup_resume,
-            set_tray_locale
+            set_tray_locale,
+            takeover_status
         ])
-        .setup(|app| {
+        .setup(move |app| {
             install_tray(app.handle())?;
             let config = &app.config().app.windows[0];
             WebviewWindowBuilder::from_config(app, config)?
@@ -158,14 +246,153 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false)
                 .build()?;
+
+            // C1B-SPEC + Finding 14: run takeover::run AFTER the single-instance check,
+            // OFF the main UI thread so the window stays responsive while waiting up to 120s,
+            // emitting progress and final result (including refused / lock_timeout).
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                let progress = TakeoverUiStatus {
+                    state: "pending".to_owned(),
+                    reason: "in_progress".to_owned(),
+                    detail: "Checking and migrating CashPilot Desktop data...".to_owned(),
+                };
+                if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
+                    *guard = progress.clone();
+                }
+                let _ = handle.emit_to(WINDOW, "takeover:progress", &progress);
+
+                let final_status = run_window_takeover(cli_data_dir.as_deref());
+                if final_status.state != "done" {
+                    eprintln!(
+                        "CashPilotClub Desktop takeover {}: {} ({})",
+                        final_status.state, final_status.reason, final_status.detail
+                    );
+                }
+                if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
+                    *guard = final_status.clone();
+                }
+                let _ = handle.emit_to(WINDOW, "takeover:result", &final_status);
+            });
             Ok(())
         })
         .run(tauri::generate_context!())
 }
 
+fn run_window_takeover(data_dir: Option<&std::path::Path>) -> TakeoverUiStatus {
+    use cashpilot_desktop_runtime::{
+        keychain::OsKeychain,
+        paths::{TargetOs, resolve_app_dir_and_override},
+        takeover::{
+            self, CallerRole, OsHelperRegistrar, OsProcessTable, SystemClock, TakeoverContext,
+            TakeoverState,
+        },
+    };
+    let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
+        Ok(v) => v,
+        Err(err) => {
+            return TakeoverUiStatus {
+                state: "refused".to_owned(),
+                reason: "invalid_data_dir".to_owned(),
+                detail: err,
+            };
+        }
+    };
+    let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
+        Ok(env) => env,
+        Err(err) => {
+            return TakeoverUiStatus {
+                state: "refused".to_owned(),
+                reason: "invalid_environment".to_owned(),
+                detail: err,
+            };
+        }
+    };
+    let exe = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    let procs = OsProcessTable::new();
+    let own_start_time_ms = match procs.current_start_time_ms() {
+        Ok(ms) => ms,
+        Err(err) => {
+            return TakeoverUiStatus {
+                state: "refused".to_owned(),
+                reason: "old_helper_alive".to_owned(),
+                detail: err,
+            };
+        }
+    };
+    let registrar = OsHelperRegistrar::new(&app_dir);
+    let clock = SystemClock;
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::current(),
+        &app_dir,
+        custom_data_dir.as_deref(),
+        &env,
+        std::process::id(),
+        OsProcessTable::current_parent_pid(),
+        &exe,
+        own_start_time_ms,
+        &procs,
+        &registrar,
+        &OsKeychain,
+        &clock,
+    );
+    match takeover::run(&ctx) {
+        Ok(out) if out.state == TakeoverState::Done => TakeoverUiStatus {
+            state: "done".to_owned(),
+            reason: out.reason,
+            detail: out.detail,
+        },
+        Ok(out) => TakeoverUiStatus {
+            state: "refused".to_owned(),
+            reason: out.reason,
+            detail: out.detail,
+        },
+        Err(err) => TakeoverUiStatus {
+            state: "refused".to_owned(),
+            reason: "takeover_error".to_owned(),
+            detail: err,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn r15_second_launch_for_another_folder_is_a_conflict() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let active = tmp.path().join("A");
+        let other = tmp.path().join("B");
+        std::fs::create_dir_all(&active).unwrap();
+        let launch = |dir: Option<PathBuf>| cli::Launch {
+            data_dir: dir,
+            resume_setup: true,
+        };
+        let activate = SecondLaunch::Activate { resume_setup: true };
+        assert_eq!(second_launch_action(Some(&active), &launch(None)), activate);
+        assert_eq!(
+            second_launch_action(Some(&active), &launch(Some(active.clone()))),
+            activate
+        );
+        assert_eq!(
+            second_launch_action(Some(&active), &launch(Some(active.join(".")))),
+            activate
+        );
+        for requested in [other, PathBuf::from("A")] {
+            assert_eq!(
+                second_launch_action(Some(&active), &launch(Some(requested.clone()))),
+                SecondLaunch::Conflict { requested }
+            );
+        }
+        assert_eq!(
+            second_launch_action(None, &launch(Some(active.clone()))),
+            SecondLaunch::Conflict { requested: active }
+        );
+    }
 
     #[test]
     fn only_the_bundled_origin_can_navigate() {

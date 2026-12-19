@@ -34,7 +34,7 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_READONLY_API_KEY` | unset | Bearer token for **reporting only**. Accepted on a small allowlist of GET endpoints (earnings summary and breakdown, fleet summary, health scores, deployed services) and refused everywhere else, including on endpoints added in the future. Use this for a dashboard tile, a Grafana panel or Home Assistant sensors rather than handing them a key that controls containers. | - |
 | `CASHPILOT_DATA_DIR` | `/data` | Where the database and keys live. | - |
 | `CASHPILOT_FLEET_DIR` | `/fleet` | Where the shared enrolment key lives. | - |
-| `CASHPILOT_FLEET_PORT` | `8443` | The port the UI opens for its TLS [fleet port](fleet.md#the-fleet-port), which serves the two box routes. `off` keeps it closed. Set `off` as a container variable (`docker run -e`, Unraid) or outside Docker, never in the `.env` of a compose install, where it would become the port mapping `off:off` and `docker compose up` would fail; in a compose install, remove the fleet port line under `ports:` to keep it unpublished. The compose files also read it (see below). | - |
+| `CASHPILOT_FLEET_PORT` | `8443` | The port the UI opens for its TLS [fleet port](fleet.md#the-fleet-port), which serves the two box routes. `off` keeps it closed. In a compose install the fleet port line under `ports:` is commented out, so the port stays unpublished until you uncomment it. `off` in `.env` is safe only while that line stays commented: once it is uncommented, `off` becomes the port mapping `off:off` and `docker compose up` fails. Outside compose, set `off` as a container variable (`docker run -e`, Unraid) or in the environment. The compose files also read it (see below). | - |
 | `CASHPILOT_BASE_URL` | unset | The URL you open CashPilotClub at. When it starts with `https`, session cookies get the `Secure` flag (unless `CASHPILOT_SECURE_COOKIE` says otherwise). | - |
 | `CASHPILOT_SECURE_COOKIE` | auto | `true` forces the `Secure` cookie flag on, `false` forces it off. Unset, it is on when `CASHPILOT_BASE_URL` is `https` or a trusted proxy reports HTTPS. | - |
 | `CASHPILOT_SESSION_EPOCH` | `0` | A Unix timestamp: sessions issued before it are rejected. Set it to the current time to sign everyone out. | - |
@@ -124,7 +124,9 @@ does not pass that setting through from `.env` alone. Open
 `https://pilot.example.com/` and sign in.
 
 If the proxy runs in another container on the UI's Docker network, use
-`cashpilot-ui:8080` as the upstream. Its own loopback reaches only the proxy.
+`cashpilot-ui:8080` as the upstream. That network is named `cashpilot-owned`
+(fixed since 4.0; 3.x prefixed it with the Compose project name). Attach the
+proxy with `docker network connect cashpilot-owned <proxy-container>`. Its own loopback reaches only the proxy.
 
 #### A dashboard under a path prefix
 
@@ -225,7 +227,7 @@ A script reads it from a file only its user can read, or from a secret store, ne
 | `CASHPILOT_MINERS` | empty | Comma-separated AxeOS and cgminer addresses on the worker's network. See [LAN miner readings](mining-devices.md). | - |
 | `CASHPILOT_HELPER_IMAGE` | the worker's own image | The image the LAN fence's helper and the isolation, gVisor and activity probes run from when the worker cannot see its own container. The Home Assistant add-on sets it to the worker image pinned by digest, because it hides its own container from the worker on purpose. Without it, the fence helper uses `drumsergio/cashpilot-worker:<worker version>` and the probes report that they have no image. | - |
 | `CASHPILOT_FENCE_BACKEND` | `auto` | For testing only: `legacy` makes the fence use `iptables-legacy` on a host that has nf_tables, `nft` forces nf_tables. `auto` picks nf_tables when the kernel has it. | - |
-| `CASHPILOT_CONTAINER_NETWORK` | unset | A bridge network you created, which containers that would land on Docker's default bridge join instead, so your own host firewall rules can confine them. Setting it turns off CashPilotClub's own fence on that worker, including its drops of your public IPs. Host-networked services are unaffected. The worker never creates it; a deploy is refused while it is missing. See [Protecting your home network](home-network-security.md). | - |
+| `CASHPILOT_CONTAINER_NETWORK` | unset | A bridge network you created, which containers that would land on Docker's default bridge join instead, so your own host firewall rules can confine them. Setting it turns off CashPilotClub's own fence on that worker, including its drops of your public IPs. Host-networked services are unaffected. The worker never creates it; create it with `--label cashpilot.deployed-by=worker`, or the socket proxy refuses the worker access to it and a deploy is refused. See [Protecting your home network](home-network-security.md). | - |
 | `CASHPILOT_CONTAINER_DNS` | `1.1.1.1,9.9.9.9` | DNS servers, IP addresses separated by commas, for containers on CashPilotClub's isolated network or on `CASHPILOT_CONTAINER_NETWORK`. Other containers and the host keep the Docker daemon's list. Set it empty to give the isolated containers the daemon's list too. Applies when a container is next deployed. See [name lookups](home-network-security.md#name-lookups-need-a-resolver-the-rules-allow). | - |
 | `CASHPILOT_CONTAINER_RUNTIME` | unset | A Docker runtime, such as a gVisor runtime you registered in `daemon.json`, for containers on bridge networking. Host-networked services are unaffected by it. A deploy is refused while the daemon does not provide it. Wins over the runtime chosen on the Fleet page, which then shows the choice locked. See [gVisor](home-network-security.md#7-gvisor-optional). | - |
 | `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` | unset | Per-service exceptions, `slug=runtime` separated by commas, e.g. `bitping=runsc-hostnet-raw`. `slug=runc` runs that service under `runc`, the runtime Docker ships with, whatever the daemon's default is. Bridge networking only, like `CASHPILOT_CONTAINER_RUNTIME`, and it wins over the Fleet page too. | - |
@@ -289,12 +291,12 @@ These are read by the compose files, not by CashPilotClub itself.
 |---|---|---|
 | `CASHPILOT_BIND_ADDR` | `127.0.0.1` | Which host interface publishes the **UI** port and the fleet port. |
 | `CASHPILOT_UI_PORT` | `8080` | Which host port publishes the **UI**. Set it when 8080 is already taken on the host. |
-| `CASHPILOT_FLEET_PORT` | `8443` | The UI's TLS [fleet port](fleet.md#the-fleet-port), which serves the two box routes. The compose files publish it and pass it into the container too, so the port is the same number on the host and inside, and the Fleet page names the right one. Set a number here, never `off`: see the UI table. |
+| `CASHPILOT_FLEET_PORT` | `8443` | The UI's TLS [fleet port](fleet.md#the-fleet-port), which serves the two box routes. The compose files pass it into the container, and publish it on the same host port only when you uncomment the fleet port line under `ports:`, so the Fleet page names the right one. With that line uncommented, set a number here, never `off`: see the UI table. |
 | `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | Which host interface publishes the **worker** port, in the fleet and worker-only compose files. The worker's API can create containers on the host, so publish it only on an interface the UI needs, never `0.0.0.0`. |
 | `CASHPILOT_COMPOSE_DIR` | unset | Your compose folder, as an exact absolute path with no trailing slash (the path `pwd` prints there). The [socket proxy](security-defaults.md#docker-socket-proxy) lets containers bind it, which the in-app update needs. Unset, the **Update** button refuses and prints the line to add. |
 | `CASHPILOT_PROXY_BIND_MOUNTS` | unset | Other host paths the socket proxy lets containers bind, comma-separated with no spaces: each folder a service you deploy with a host path binds, such as Storj's two (`/mnt/user/storj/identity,/mnt/user/storj/data`). Write each entry as an exact absolute path, with no trailing slash, `//`, `.` or `..`: the proxy refuses to start on any other spelling. The proxy and the worker bind only a path listed here exactly, never a folder under one, and the worker binds neither of two entries where one is inside the other. Each entry also counts as a `CASHPILOT_ALLOWED_VOLUME_ROOTS` entry, so this one setting opens the path for both the worker and the proxy. Any other bind is refused before anything is touched, with a message that names the exact path to add. |
-| `CASHPILOT_PROXY_POLICY` | set by the compose file | The fingerprint of the socket proxy policy in the same compose file, written by `scripts/socket_proxy_policy.py`; the worker and the proxy both carry it. Do not edit it. The worker compares it with the policy its own catalog needs and, when they differ, its log, its status page and the update card give the command that updates the policy in your compose file ([how](security-defaults.md#docker-socket-proxy)). |
-| `CASHPILOT_MIGRATE_COMPOSE_VOLUMES` | set by the compose file | Read by the one-shot `cashpilot-migrate` service: pairs `old=new` of compose volumes whose data it copies, once, into the renamed volume that carries the worker's owner label. The old volume is kept. Do not edit it. See [UPGRADING.md](upgrading.md). |
+| `policy.digest` (file in `/run/cashpilot-docker`) | written by `cashpilot-socket-proxy` | In 4.0, `drumsergio/cashpilot-socket-proxy` bakes the sockguard policy into the image and writes its 16-hex digest to `/run/cashpilot-docker/policy.digest` at startup (replacing the 3.x inline policy environment variable). The worker compares this file against the digest its catalog expects and warns if the proxy image is out of date ([how](security-defaults.md#docker-socket-proxy)). |
+| `CASHPILOT_MIGRATE_COMPOSE_VOLUMES` | unset (3.x migration only) | Used by the 3.x `owner_migrate` helper to map legacy compose volume names to owner-labelled volumes; unused by 4.0 compose files. |
 
 The UI's web port inside the container is fixed at `8080` (set via the container's `CMD`). `CASHPILOT_UI_PORT` and `CASHPILOT_BIND_ADDR` choose only the host side: which port and which interface it is published on.
 
@@ -311,10 +313,11 @@ CASHPILOT_BIND_ADDR=192.168.1.20
 ```
 
 Run `docker compose up -d`, then open `http://192.168.1.20:8080` from
-another device. Use your chosen host port if you changed it. This moves
-**both** the dashboard and the fleet port (8443 by default) off loopback.
-Restrict both ports to trusted devices. Anyone who controls the dashboard
-can control the host. For access over an untrusted network, use a VPN or
+another device. Use your chosen host port if you changed it. This moves the
+dashboard off loopback, and also the opt-in fleet port (8443) if you
+uncommented it in `docker-compose.yml`. Restrict every published port to
+trusted devices. Anyone who controls the dashboard can control the host. For
+access over an untrusted network, use a VPN or
 [HTTPS through a reverse proxy](#dashboard-https-with-caddy-or-nginx).
 
 ## Memory

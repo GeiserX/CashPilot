@@ -142,22 +142,21 @@ fn policy_fix(f: &Value) -> Value {
         version.to_owned()
     };
     if f["worker"].is_object() && string(&f["worker"]["project"]).is_empty() {
-        let live = "/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml";
         return json!({
             "kind": "unraid", "release": release,
-            "command": format!(r#"(rm -f '{live}.new' && tmp=$(mktemp '{live}.tmp.XXXXXX') && trap 'rm -f "$tmp"' EXIT && docker run --rm --pull always --network none --entrypoint python drumsergio/cashpilot-worker:{tag} -c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)" > "$tmp" && [ -s "$tmp" ] && mv -f "$tmp" '{live}.new')"#),
-            "recreate": format!("diff '{live}' '{live}.new'"),
-            "promote": format!("[ -f '{live}.new' ] && [ -s '{live}.new' ] && mv -f '{live}.new' '{live}' && docker restart cashpilot-socket-proxy"),
+            "command": format!("drumsergio/cashpilot-socket-proxy:{tag}"),
             "url": format!("{base}/docs/app-stores.md#unraid-community-applications"),
         });
     }
     json!({
         "kind": "compose", "release": release,
-        "command": format!("docker run --rm -i --network none drumsergio/cashpilot-worker:{tag} python -m app.socket_policy < docker-compose.yml > docker-compose.new.yml"),
-        "url": format!("{base}/docker-compose.worker.yml"),
+        "command": "docker compose pull cashpilot-socket-proxy cashpilot-worker",
+        "url": format!("{base}/docker-compose.yml"),
         "recreate": "docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker",
     })
 }
+
+const DEFAULT_PROXY_DIGEST_PATH: &str = "/run/cashpilot-docker/policy.digest";
 
 async fn info(Extension(Fixture(fixture)): Extension<Fixture>) -> Result<Json<Value>, Failure> {
     let f = &fixture["updates"];
@@ -173,9 +172,24 @@ async fn info(Extension(Fixture(fixture)): Extension<Fixture>) -> Result<Json<Va
         "proxy"
     };
     let current = proxy.is_object().then(|| {
-        proxy["expected_policy"]
+        let Ok(expected) = cashpilot_socket_policy::digest() else {
+            return false;
+        };
+        let path = proxy["digest_path"]
             .as_str()
-            .is_some_and(|expected| string(&proxy["policy"]).trim() == expected)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .or_else(|| {
+                std::env::var("CP_PROXY_DIGEST_PATH")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_else(|| DEFAULT_PROXY_DIGEST_PATH.to_owned());
+        let actual = std::fs::read_to_string(path)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default();
+        !actual.is_empty() && actual == expected
     });
     let mut body = json!({
         "compose_managed": !dir.is_empty(),

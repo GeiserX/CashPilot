@@ -4,17 +4,19 @@ set -eu
 cd "$(dirname "$0")/../.."
 mode=${1:-csr}
 case "$mode" in
-    csr|desktop) out=apps/web/dist ;;
+    csr) out=apps/web/dist-csr ;;
     hydrate) out=apps/web/dist-hydrate ;;
+    desktop) out=apps/web/dist-desktop ;;
     *) echo "usage: sh apps/web/build.sh [csr|hydrate|desktop]" >&2; exit 2 ;;
 esac
 
-cargo build --locked --offline --release --target-dir target \
+target_dir=${CARGO_TARGET_DIR:-target}
+cargo build --locked --offline --release --target-dir "$target_dir" \
     --target wasm32-unknown-unknown -p cashpilot-web --lib \
     --no-default-features --features "$mode"
 mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --out-dir "$out" \
-    target/wasm32-unknown-unknown/release/cashpilot_web.wasm
+    "$target_dir/wasm32-unknown-unknown/release/cashpilot_web.wasm"
 cp apps/web/bootstrap.js "$out/"
 if [ "$mode" = hydrate ]; then
     cargo run --quiet --locked --offline -p cashpilot-web --bin cashpilot-web \

@@ -1122,4 +1122,8 @@ umbrel:
   pre-start: ['#!/usr/bin/env bash', set -euo pipefail, 'app_data_dir="$(readlink -f "$(dirname "${BASH_SOURCE[0]}")/..")"',
     'data_root="${APP_DATA_ROOT:-${app_data_dir}/data}"', 'if [[ ! -d "${data_root}/worker" ]]; then', '  mkdir -p "${data_root}/worker"',
     '  chown 1000:1000 "${data_root}/worker"', fi]
-ha: []
+ha:
+- cashpilotclub/Dockerfile
+- cashpilotclub/config.yaml
+- cashpilotclub_dashboard/config.yaml
+- repository.yaml

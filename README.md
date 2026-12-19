@@ -63,7 +63,7 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 - **No Unraid licence yet?** Buy one through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub earns 10% of a licence, at no extra cost to you.
 - **Android:** install the [APK](https://github.com/GeiserX/CashPilot-android/releases/latest) to watch the earning apps on your phone. The phone does not run earners.
 
-**Docker on any Linux, macOS or Windows host (amd64 or arm64).** One Bash command downloads the release's Compose file, checks its published SHA-256 before Docker reads it, and starts CashPilotClub in a `cashpilot` folder. You need Docker with the Compose v2 plugin, version 2.23.1 or newer, and a folder that supports hard links, such as your home folder (on Windows, your WSL home folder). Run one CashPilotClub per Docker host.
+**Docker on any Linux, macOS or Windows host (amd64 or arm64).** One Bash command downloads the release's Compose file, checks its published SHA-256 before Docker reads it, and starts CashPilotClub in a `cashpilot` folder. You need Docker with the Compose v2 plugin, version 2.24.0 or newer, and a folder that supports hard links, such as your home folder (on Windows, your WSL home folder). Run one CashPilotClub per Docker host.
 
 <details>
 <summary>Show the install command</summary>
@@ -83,20 +83,46 @@ check_compose() {
     fi
 }
 
+# Require Docker Compose v2.24.0 or newer (for env_file required: false).
+dc_ver=$(docker compose version --short 2>/dev/null | sed 's/^v//')
+dc_min=$(printf '%s\n%s\n' "2.24.0" "${dc_ver:-0.0.0}" | sort -V | head -n1)
+if [[ "$dc_min" != "2.24.0" ]]; then
+    echo "Docker Compose 2.24.0 or newer is required (found ${dc_ver:-none})." >&2
+    exit 1
+fi
+
 mkdir -p cashpilot
 cd cashpilot
+fresh=0
+if [[ ! -e docker-compose.yml && ! -L docker-compose.yml && ! -e .env && ! -L .env ]]; then
+    if existing_vols=$(docker volume ls -q --filter label=com.docker.compose.project=cashpilot 2>/dev/null) && [[ -z "$existing_vols" ]]; then
+        fresh=1
+    fi
+fi
 if [[ ! -e docker-compose.yml && ! -L docker-compose.yml ]]; then
     tmp=$(mktemp -d .install.XXXXXX)
     trap 'rm -rf "$tmp"' EXIT
     curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
         --location --retry 3 "$url" --output "$tmp/docker-compose.yml"
     check_compose "$tmp/docker-compose.yml"
-    ln "$tmp/docker-compose.yml" . || [[ -f docker-compose.yml ]]
+    ln "$tmp/docker-compose.yml" . || [[ -e docker-compose.yml || -L docker-compose.yml ]] || mv -n "$tmp/docker-compose.yml" docker-compose.yml
 fi
-if [[ ! -f docker-compose.yml || -L docker-compose.yml ]] || ! check_compose docker-compose.yml; then
-    echo "Existing docker-compose.yml differs from the release asset. Use your existing install directory to manage updates." >&2
+if [[ ! -f docker-compose.yml || -L docker-compose.yml ]] || ! check_compose docker-compose.yml >/dev/null 2>&1; then
+    backup_dir="backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)"
+    echo "Existing docker-compose.yml differs from the release asset." >&2
+    echo "Back it up to a new folder (e.g. $backup_dir) and upgrade manually per UPGRADING.md." >&2
     exit 1
 fi
+
+if [[ "$fresh" -eq 1 ]]; then
+    touch .env
+    if ! grep -q '^CASHPILOT_EARNER_SECRETS=' .env; then
+        [[ ! -s .env ]] || [[ -z "$(tail -c 1 .env)" ]] || printf '\n' >> .env
+        printf 'CASHPILOT_EARNER_SECRETS=file\n' >> .env
+    fi
+fi
+
+docker compose -f docker-compose.yml pull --quiet
 docker compose -f docker-compose.yml up -d --pull missing
 CASHPILOT_INSTALL
 ```

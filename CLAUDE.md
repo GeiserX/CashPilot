@@ -209,7 +209,7 @@ filtered on `service` silently matched nothing in production. Use
 ## Key Rules
 - Never hardcode credentials; all secrets via environment variables
 - Docker images: `drumsergio/cashpilot` with semver tags, never `:latest`
-- In the shipped compose files the worker reaches Docker only through the socket proxy (`DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock`) and never mounts `/var/run/docker.sock` (the proxy does, and so does the one-shot `cashpilot-migrate`)
+- In the shipped compose files the worker reaches Docker only through the socket proxy (`DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock`) and never mounts `/var/run/docker.sock` (only the proxy does)
 - Always use bind mounts (not named volumes) on Unraid
 - License: GPL-3.0
 

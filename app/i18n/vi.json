@@ -5548,6 +5548,10 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
+    "text": "Image của proxy socket cũ hơn mức worker này ({release}) cần, nên một số lệnh gọi Docker có thể bị từ chối. Trong Unraid, chỉnh sửa container proxy socket CashPilotClub, đặt Repository thành giá trị bên dưới, xóa mọi Post Arguments của 3.x rồi nhấp Apply:",
+    "source": "7c280eced5d7"
+  },
+  "app.update.proxy_policy_unraid_legacy": {
     "text": "Chính sách của proxy socket cũ hơn mức worker này ({release}) cần, nên một số lệnh gọi Docker có thể bị từ chối. Chạy từng khối riêng trong terminal Unraid. Nếu lệnh đầu tiên thất bại, hãy dừng lại. Xem kỹ diff từ lệnh thứ hai trước khi chạy lệnh thứ ba. Sau khi lệnh thứ ba thành công, nhập dấu vân tay từ lệnh đầu tiên vào ô Proxy policy fingerprint của worker rồi áp dụng.",
     "source": "a394441e9a0e"
   },

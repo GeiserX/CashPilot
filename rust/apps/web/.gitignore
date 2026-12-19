@@ -1,2 +1,4 @@
 /dist/
+/dist-csr/
 /dist-hydrate/
+/dist-desktop/

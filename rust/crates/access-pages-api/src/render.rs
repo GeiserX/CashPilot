@@ -1,11 +1,9 @@
 use crate::Page;
-use cashpilot_catalog_api::shipped_services;
 use cashpilot_i18n::{Catalog, LANGUAGES, SOURCE, direction, resolve_available};
 use leptos::prelude::*;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    fs,
     sync::{LazyLock, OnceLock},
 };
 
@@ -18,13 +16,8 @@ static TABLES: LazyLock<HashMap<&'static str, OnceLock<Value>>> = LazyLock::new(
 
 fn table(code: &str) -> &'static Value {
     TABLES[code].get_or_init(|| {
-        let file = shipped_services()
-            .parent()
-            .unwrap()
-            .join(format!("app/i18n/{code}.json"));
-        let mut data: Value = fs::read(file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        let mut data: Value = cashpilot_bundled_assets::locale_json(code)
+            .and_then(|bytes| serde_json::from_slice(bytes).ok())
             .unwrap_or_default();
         if let Some(map) = data.as_object_mut() {
             map.retain(|key, _| {

@@ -8871,16 +8871,21 @@ const CP = (() => {
     html += `<div class="about-grid">${cell(t('app.update.running'), current)}${cell(t('app.update.latest'), fetched || t('app.update.latest_unknown'))}${
       info.worker_image ? cell(t('app.update.worker_image'), info.worker_image) : ''}${
       info.ui_image ? cell(t('app.update.ui_image'), info.ui_image) : ''}</div>`;
-    // The proxy's policy lives in the compose file, which no image update
-    // changes; the worker says which release's policy it needs and how to take it.
+    // The proxy's policy is baked into drumsergio/cashpilot-socket-proxy; when
+    // the proxy image is behind the worker, the worker says which release to pull.
     const fix = info.proxy_policy_fix;
-    if (fix && fix.kind === 'unraid') {
-      // An Unraid worker has no compose file: its policy is a file the template's command writes.
+    if (fix && fix.kind === 'unraid' && fix.promote) {
+      // Legacy 3.x Unraid worker: its policy is a file the template's command writes.
+      html += `
+      <p class="form-hint text-warn">${escapeHtml(t('app.update.proxy_policy_unraid_legacy', { release: fix.release }))}</p>
+      <pre class="mono">${escapeHtml(fix.command)}</pre>
+      ${fix.recreate ? `<pre class="mono">${escapeHtml(fix.recreate)}</pre>` : ''}
+      <pre class="mono">${escapeHtml(fix.promote)}</pre>
+      <p class="form-hint">${proxyPolicyLink(fix.url)}</p>`;
+    } else if (fix && fix.kind === 'unraid') {
       html += `
       <p class="form-hint text-warn">${escapeHtml(t('app.update.proxy_policy_unraid', { release: fix.release }))}</p>
       <pre class="mono">${escapeHtml(fix.command)}</pre>
-      <pre class="mono">${escapeHtml(fix.recreate)}</pre>
-      <pre class="mono">${escapeHtml(fix.promote)}</pre>
       <p class="form-hint">${proxyPolicyLink(fix.url)}</p>`;
     } else if (fix) {
       html += `

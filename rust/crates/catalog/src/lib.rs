@@ -95,14 +95,46 @@ impl Catalog {
         }
         let mut paths = Vec::new();
         discover(root, Path::new(""), &mut paths)?;
+        let mut entries = Vec::with_capacity(paths.len());
+        for path in paths {
+            let source = fs::read(root.join(&path))?;
+            entries.push((path, source));
+        }
+        Self::build(entries, || Rules::load(root))
+    }
+
+    /// Load a catalog directly from in-memory `(relative_path, yaml_bytes)` pairs
+    /// and optional `_ratings.yml` bytes, with no filesystem access.
+    pub fn load_entries<'a>(
+        entries: impl IntoIterator<Item = (PathBuf, &'a [u8])>,
+        ratings_yml: Option<&[u8]>,
+    ) -> io::Result<Self> {
+        let owned: Vec<(PathBuf, Vec<u8>)> = entries
+            .into_iter()
+            .map(|(path, bytes)| (path, bytes.to_vec()))
+            .collect();
+        Self::build(owned, || match ratings_yml {
+            Some(bytes) => Rules::from_bytes(bytes),
+            None => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "missing bundled _ratings.yml",
+            )),
+        })
+    }
+
+    fn build(
+        mut entries: Vec<(PathBuf, Vec<u8>)>,
+        load_rules: impl Fn() -> io::Result<Rules>,
+    ) -> io::Result<Self> {
         // Python walks .yml and .yaml separately before a stable priority sort.
-        paths.sort_by(|a, b| {
-            (a.extension().unwrap() == "yaml", a).cmp(&(b.extension().unwrap() == "yaml", b))
+        entries.sort_by(|(a, _), (b, _)| {
+            let a_yaml = a.extension().and_then(|e| e.to_str()) == Some("yaml");
+            let b_yaml = b.extension().and_then(|e| e.to_str()) == Some("yaml");
+            (a_yaml, a).cmp(&(b_yaml, b))
         });
         let mut catalog = Self::default();
         let mut rules = None;
-        for path in paths {
-            let source = fs::read(root.join(&path))?;
+        for (path, source) in entries {
             let mut warn = |reason| {
                 catalog.diagnostics.push(Diagnostic {
                     path: path.clone(),
@@ -121,7 +153,7 @@ impl Catalog {
             if let Some(block) = data.get("rating") {
                 // Invalid optional blocks must not force a shared rules read.
                 if block.is_object() && rules.is_none() {
-                    rules = Some(Rules::load(root)?);
+                    rules = Some(load_rules()?);
                 }
                 if let Some(rules) = rules
                     .as_ref()

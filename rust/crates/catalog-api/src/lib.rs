@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs, io,
-    path::Path as FsPath,
+    path::{Path as FsPath, PathBuf},
     sync::{Arc, LazyLock},
 };
 
@@ -50,44 +50,76 @@ fn present(value: &Value) -> bool {
     }
 }
 
-/// The server checkout normally contains rust/. A detached Rust workspace
-/// can also be staged alongside a separate server checkout.
-pub fn shipped_services() -> &'static FsPath {
-    let nested = FsPath::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../services"));
-    if nested.is_dir() {
-        nested
-    } else {
-        FsPath::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../../server/services"
-        ))
-    }
-}
-
 struct Snapshot {
     catalog: Catalog,
     overlays: HashMap<&'static str, Overlay>,
     messages: HashMap<&'static str, Value>,
 }
 
+fn filter_api_messages(mut table: Value) -> Value {
+    if let Some(map) = table.as_object_mut() {
+        map.retain(|key, _| key.starts_with("api."));
+    }
+    table
+}
+
 impl Snapshot {
+    fn bundled() -> io::Result<Self> {
+        let catalog = Catalog::load_entries(
+            cashpilot_bundled_assets::service_entries().map(|(p, b)| (PathBuf::from(p), b)),
+            cashpilot_bundled_assets::ratings_yml(),
+        )?;
+        let mut overlays = HashMap::new();
+        let mut messages = HashMap::new();
+        for &locale in LOCALES {
+            overlays.insert(
+                locale,
+                Overlay::from_bytes(
+                    locale,
+                    cashpilot_bundled_assets::catalog_overlay_yml(locale),
+                ),
+            );
+            if let Some(raw) = cashpilot_bundled_assets::locale_json(locale) {
+                let table: Value = serde_json::from_slice(raw)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                messages.insert(locale, filter_api_messages(table));
+            } else if locale == "en" {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "missing bundled English messages",
+                ));
+            }
+        }
+        Ok(Self {
+            catalog,
+            overlays,
+            messages,
+        })
+    }
+
     fn load(root: &FsPath) -> io::Result<Self> {
         let mut overlays = HashMap::new();
         let mut messages = HashMap::new();
-        let mut ui = root.join("../app/i18n");
-        if !ui.join("en.json").is_file() {
-            ui = shipped_services().join("../app/i18n");
-        }
+        let ui = root.join("../app/i18n");
+        let use_disk_ui = ui.join("en.json").is_file();
         for &locale in LOCALES {
             overlays.insert(locale, Overlay::load(root, locale)?);
-            let path = ui.join(format!("{locale}.json"));
-            if locale == "en" || path.is_file() {
-                let mut table: Value = serde_json::from_slice(&fs::read(path)?)
-                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-                if let Some(map) = table.as_object_mut() {
-                    map.retain(|key, _| key.starts_with("api."));
+            if use_disk_ui {
+                let path = ui.join(format!("{locale}.json"));
+                if locale == "en" || path.is_file() {
+                    let table: Value = serde_json::from_slice(&fs::read(path)?)
+                        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                    messages.insert(locale, filter_api_messages(table));
                 }
-                messages.insert(locale, table);
+            } else if let Some(raw) = cashpilot_bundled_assets::locale_json(locale) {
+                let table: Value = serde_json::from_slice(raw)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                messages.insert(locale, filter_api_messages(table));
+            } else if locale == "en" {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "missing English messages",
+                ));
             }
         }
         Ok(Self {
@@ -98,10 +130,10 @@ impl Snapshot {
     }
 }
 
-/// Load the shipped services once, in the repository's rust/crates layout.
+/// Load the compile-time bundled services and messages once.
 pub fn routes() -> Router {
     static DEFAULT: LazyLock<Arc<Snapshot>> = LazyLock::new(|| {
-        Arc::new(Snapshot::load(shipped_services()).expect("load CashPilot catalog and messages"))
+        Arc::new(Snapshot::bundled().expect("load bundled CashPilot catalog and messages"))
     });
     router(Arc::clone(&DEFAULT))
 }

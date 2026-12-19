@@ -5548,6 +5548,10 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
+    "text": "套接字代理镜像比此 worker({release})所需的旧，因此部分 Docker 调用可能会被拒绝。在 Unraid 中编辑 CashPilotClub 套接字代理容器，将 Repository 设为下方的值，删除所有 3.x 的 Post Arguments，然后点击 Apply：",
+    "source": "7c280eced5d7"
+  },
+  "app.update.proxy_policy_unraid_legacy": {
     "text": "套接字代理的策略比此 worker({release})所需的旧，因此部分 Docker 调用可能会被拒绝。请在 Unraid 终端中分别运行每个代码块。如果第一条命令失败，请停止。运行第三条命令之前，先检查第二条命令显示的 diff。第三条命令成功后，将第一条命令输出的指纹填入 worker 的 Proxy policy fingerprint 字段并应用。",
     "source": "a394441e9a0e"
   },

@@ -287,7 +287,7 @@ A stolen bearer is useless without the box's private key. A stolen private key i
 
 | Setting | Where | Meaning |
 |---|---|---|
-| `CASHPILOT_FLEET_PORT` | UI | The port boxes connect to, default `8443`. The compose files publish it next to `8080` |
+| `CASHPILOT_FLEET_PORT` | UI | The port boxes connect to, default `8443`. The compose files publish it next to `8080` once you uncomment its line under `ports:` (opt-in in 4.0) |
 | `CASHPILOT_UI_URL` | Docker worker | Now `https://<ui host>:8443` |
 | `CASHPILOT_UI_KEY` | Docker worker | The UI's endpoint id, 64 hex characters. Required: without it the worker sends nothing and logs why |
 | `CASHPILOT_WORKER_URL` | Docker worker | Now `https://<worker host>:8081` |

@@ -9,6 +9,7 @@ publish.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json", "query"] }
 base64 = "0.22"
 cashpilot-health = { path = "../health" }
+cashpilot-socket-policy = { path = "../socket-policy" }
 http-body-util = "0.1"
 regex = "1"
 serde = { version = "1", features = ["derive"] }

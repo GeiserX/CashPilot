@@ -35,7 +35,7 @@ def _container_table() -> str:
 def test_the_table_lists_every_container_the_compose_file_starts():
     services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
     names = {s.get("container_name", key) for key, s in services.items()}
-    assert len(names) >= 4
+    assert len(names) >= 3
     table = _container_table()
     missing = sorted(n for n in names if f"**{n}**" not in table)
     assert not missing, f"docs/getting-started.md does not list {missing}"
@@ -55,7 +55,7 @@ def test_the_page_says_one_cashpilot_per_docker_host():
 
 
 def test_every_compose_file_says_one_cashpilot_per_docker_host():
-    for name in ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml"):
+    for name in ("docker-compose.yml", "docker-compose.worker.yml"):
         assert "ONE CashPilot per Docker host" in (ROOT / name).read_text(encoding="utf-8"), name
 
 

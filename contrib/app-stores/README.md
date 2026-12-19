@@ -25,16 +25,11 @@ store, https://github.com/GeiserX/umbrel-app-store.
   versions is a support problem.
 - `cashpilot-socket-proxy` mounts `/var/run/docker.sock` read-only. The worker
   reaches Docker through the proxy's filtered socket (`DOCKER_HOST`).
-  `cashpilot-migrate` mounts the host socket read-write to move volumes and
-  recreate containers before the proxy starts. In CasaOS, it then exits. In
-  Runtipi, it sleeps with the socket still mounted because Runtipi treats an
-  exited service as a stopped app. It runs with no network or added
-  capabilities. `scripts/socket_proxy_policy.py` writes the proxy's policy
-  into these files along with the shipped compose files.
+  The proxy's policy is baked into `drumsergio/cashpilot-socket-proxy`; these
+  files carry no policy.
 - CasaOS interpolates its file twice (on import, then again when Compose loads
-  what it saved). So the CasaOS file writes each `$` in the policy as `$$$$`,
-  and uses no `${VAR:-default}`: CasaOS turns an unset variable into an empty
-  string, never the default.
+  what it saved). So the CasaOS file uses no `${VAR:-default}`: CasaOS turns
+  an unset variable into an empty string, never the default.
 - The worker's `/data` stays
   apart from the UI's `/data`, which holds the credential store and its key.
   `/fleet` is shared, because it holds only the enrolment key both sides need.
@@ -50,6 +45,5 @@ holds the Runtipi file to the same proxy rules as the shipped compose files.
    block at the end of the file.
 3. Runtipi: update `version` and `updated_at` (milliseconds since the epoch) in
    `config.json`, and add 1 to `tipi_version`, so existing installs see the update.
-4. Run `uv run python scripts/socket_proxy_policy.py --check`, then
-   `uv run pytest tests/test_app_store_templates.py tests/test_socket_proxy.py`.
+4. Run `uv run pytest tests/test_app_store_templates.py tests/test_b17d_packaging.py tests/test_socket_proxy.py` and `cargo test --manifest-path rust/Cargo.toml -p cashpilot-socket-policy`.
 5. Copy the folder into your fork of the store and open the pull request there.
