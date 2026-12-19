@@ -1,0 +1,9 @@
+name: Install the images' uv
+description: >-
+  Install uv from the image Dockerfile pins by digest, so CI runs the same
+  uv binary the images build with and never a version resolved at run time
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: .github/scripts/install-uv.sh "$RUNNER_TEMP/uv-bin"
