@@ -26,7 +26,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
-use crate::router::{ServerRouterConfig, build_routers};
+use crate::router::{ServerRouterConfig, build_routers_with_setup_token};
 
 pub const DEFAULT_UI_PORT: u16 = 8080;
 /// Timeout for receiving complete HTTP/1.1 request headers on the UI listener.
@@ -302,21 +302,24 @@ pub async fn prepare_with_store(
         },
     };
 
-    let routers = build_routers(ServerRouterConfig {
-        store,
-        secret_key,
-        bearer,
-        session_epoch: settings.session_epoch,
-        secure_cookie,
-        base_path_proxies: settings.base_path_proxies.clone(),
-        metrics_enabled: settings.metrics_enabled,
-        fleet_tls_enabled: fleet_port.is_some(),
-        collect_interval_minutes: settings.collect_interval_minutes.clamp(1, u32::MAX as i64)
-            as u32,
-        trusted_proxy: settings.trusted_proxy,
-        scheduler: Some(scheduler),
-        fixed_now: None,
-    })?;
+    let routers = build_routers_with_setup_token(
+        ServerRouterConfig {
+            store,
+            secret_key,
+            bearer,
+            session_epoch: settings.session_epoch,
+            secure_cookie,
+            base_path_proxies: settings.base_path_proxies.clone(),
+            metrics_enabled: settings.metrics_enabled,
+            fleet_tls_enabled: fleet_port.is_some(),
+            collect_interval_minutes: settings.collect_interval_minutes.clamp(1, u32::MAX as i64)
+                as u32,
+            trusted_proxy: settings.trusted_proxy,
+            scheduler: Some(scheduler),
+            fixed_now: None,
+        },
+        false,
+    )?;
 
     // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
     // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).

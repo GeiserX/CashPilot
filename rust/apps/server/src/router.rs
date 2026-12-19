@@ -154,6 +154,15 @@ fn catalog_reading_health_context() -> cashpilot_reading_health::Context {
 
 /// Build the real authenticated UI router (8080) and Fleet TLS router (8443).
 pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
+    build_routers_with_setup_token(cfg, true)
+}
+
+/// Build routers with explicit control over first-run setup-token arming.
+/// `serve` arms the token in its startup step, while direct disposable/test builds arm it here.
+pub fn build_routers_with_setup_token(
+    cfg: ServerRouterConfig,
+    arm_setup_token: bool,
+) -> Result<ServerRouters, String> {
     let auth = Arc::new(
         AuthState::new(
             cfg.store.clone(),
@@ -168,9 +177,8 @@ pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
     );
 
     // Arm and log the one-time first-run setup token when no users exist yet (`app/main.py:3876`).
-    // Under `serve` (when a scheduler handle is supplied), `SetupIfNoUsers` has already armed and
-    // announced the token once; only arm here for direct router builds without a scheduler.
-    if cfg.scheduler.is_none() {
+    // The caller explicitly disables this when the serve startup step already armed it.
+    if arm_setup_token {
         let _ = auth.arm_setup_token_if_needed();
     }
 
