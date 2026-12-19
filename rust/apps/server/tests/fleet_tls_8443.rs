@@ -346,6 +346,9 @@ async fn fleet_tls_8443_mounts_authenticated_routes_v4_and_moves_android_client_
         assert_eq!(retry["client_id"], "550e8400e29b41d4a716446655440000");
 
         // 7. POST /api/workers/earnings-import over TLS 1.3 writes real rows visible on UI 8080!
+        let reading_date = (chrono::Utc::now().date_naive() - chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
         let (status, imp) = tls_post(
             addr,
             Method::POST,
@@ -354,7 +357,7 @@ async fn fleet_tls_8443_mounts_authenticated_routes_v4_and_moves_android_client_
             json!({
                 "client_id": "550e8400e29b41d4a716446655440000",
                 "readings": [
-                    {"slug": "honeygain", "date": "2026-12-18", "balance": 7.25, "currency": "USD"}
+                    {"slug": "honeygain", "date": reading_date, "balance": 7.25, "currency": "USD"}
                 ]
             })
             .to_string(),
@@ -381,4 +384,288 @@ async fn fleet_tls_8443_mounts_authenticated_routes_v4_and_moves_android_client_
 
         listener.stop().await;
     }
+}
+
+async fn post_fleet_json(
+    router: &axum::Router,
+    path: &str,
+    bearer: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post(path)
+                .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = to_bytes(resp.into_body(), 65536).await.unwrap();
+    let val = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, val)
+}
+
+#[tokio::test]
+async fn desktop_client_id_move_persists_and_retries_idempotently() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let fleet_key = ["lane", "c", "desk", "fleet", "key"].join("-");
+    let admin_key = ["lane", "c", "desk", "admin", "key"].join("-");
+    let signing_key = ["lane", "c", "desk", "sign", "key"].join("-");
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new(signing_key),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: Some(Secret::new(admin_key)),
+            fleet: Some(Secret::new(fleet_key.clone())),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        fixed_now: None,
+    })
+    .unwrap();
+
+    // 1. Enroll legacy Desktop worker with nonempty legacy client_id.
+    let (status, init) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &fleet_key,
+        json!({
+            "name": "my-desktop",
+            "client_id": "legacy-desk-host",
+            "url": "",
+            "containers": [],
+            "system_info": {"device_type": "desktop", "os": "macos"}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "init: {init}");
+    let worker_id = init["worker_id"].as_i64().unwrap();
+    let own_key = init["worker_key"].as_str().unwrap().to_owned();
+
+    // 2. Desktop 3.0 upgrade sends nonempty legacy client_id + new_client_id with OwnKey.
+    let target_cid = "660e8400e29b41d4a716446655440001";
+    let move_body = json!({
+        "name": "my-desktop",
+        "client_id": "legacy-desk-host",
+        "new_client_id": target_cid,
+        "url": "",
+        "containers": [],
+        "system_info": {"device_type": "desktop", "os": "macos"}
+    });
+    let (status, moved) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &own_key,
+        move_body.clone(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "desktop move: {moved}");
+    assert_eq!(moved["worker_id"], worker_id);
+    assert_eq!(
+        moved["client_id"], target_cid,
+        "desktop move must acknowledge new_client_id"
+    );
+
+    // Verify durable persistence in SQLite.
+    let stored_cid: String = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT client_id FROM workers WHERE id = ?1",
+            [worker_id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(
+        stored_cid, target_cid,
+        "workers.client_id must be durably updated for Desktop move"
+    );
+
+    // 3. Lost-reply retry with the same legacy client_id + new_client_id is idempotent.
+    let (status, retry) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &own_key,
+        move_body,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "desktop retry: {retry}");
+    assert_eq!(retry["worker_id"], worker_id);
+    assert_eq!(retry["client_id"], target_cid);
+
+    // 4. Collision: when target client_id already exists, keep legacy id and acknowledge it.
+    let (status, other_init) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &fleet_key,
+        json!({
+            "name": "second-desktop",
+            "client_id": "legacy-desk-2",
+            "url": "",
+            "containers": [],
+            "system_info": {"device_type": "desktop", "os": "windows"}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let other_key = other_init["worker_key"].as_str().unwrap().to_owned();
+    let (status, collided) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &other_key,
+        json!({
+            "name": "second-desktop",
+            "client_id": "legacy-desk-2",
+            "new_client_id": target_cid,
+            "url": "",
+            "containers": [],
+            "system_info": {"device_type": "desktop", "os": "windows"}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "collision: {collided}");
+    assert_eq!(
+        collided["client_id"], "legacy-desk-2",
+        "colliding desktop move must keep and acknowledge legacy client_id"
+    );
+}
+
+#[tokio::test]
+async fn heartbeat_fleet_exits_lists_other_boxes_public_ipv4_and_excludes_phones() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let fleet_key = ["lane", "c", "exits", "fleet", "key"].join("-");
+    let admin_key = ["lane", "c", "exits", "admin", "key"].join("-");
+    let signing_key = ["lane", "c", "exits", "sign", "key"].join("-");
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new(signing_key),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: Some(Secret::new(admin_key)),
+            fleet: Some(Secret::new(fleet_key.clone())),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        fixed_now: None,
+    })
+    .unwrap();
+
+    // Box A reports a public IPv4 egress.
+    let (status, a_rep) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &fleet_key,
+        json!({
+            "name": "box-a",
+            "client_id": "box-a",
+            "containers": [],
+            "system_info": {"device_type": "docker", "egress_ip": "81.61.1.9"}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "box-a: {a_rep}");
+    let a_key = a_rep["worker_key"].as_str().unwrap().to_owned();
+    assert_eq!(a_rep["fleet_exits"], json!(["81.61.1.9"]));
+
+    // Box B reports an IPv6-mapped public IPv4 egress; should be unwrapped and sorted.
+    let (status, b_rep) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &fleet_key,
+        json!({
+            "name": "box-b",
+            "client_id": "box-b",
+            "containers": [],
+            "system_info": {"device_type": "docker", "egress_ip": "::ffff:82.62.2.10"}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "box-b: {b_rep}");
+    let b_id = b_rep["worker_id"].as_i64().unwrap();
+    let b_key = b_rep["worker_key"].as_str().unwrap().to_owned();
+    assert_eq!(b_rep["fleet_exits"], json!(["81.61.1.9", "82.62.2.10"]));
+
+    // Android phone reports a carrier IP: omitted from fleet_exits, and phone reply omits key.
+    let (status, phone_rep) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &fleet_key,
+        json!({
+            "name": "phone-1",
+            "containers": [],
+            "system_info": {"device_type": "android", "os": "android", "egress_ip": "83.63.3.11"}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "phone: {phone_rep}");
+    assert!(
+        phone_rep.get("fleet_exits").is_none(),
+        "phone heartbeat must omit fleet_exits"
+    );
+
+    // Box B transiently loses egress_ip (lookup failure): last-known exit stays in fleet_exits.
+    let (status, b_miss) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &b_key,
+        json!({
+            "name": "box-b",
+            "client_id": "box-b",
+            "containers": [],
+            "system_info": {"device_type": "docker", "egress_ip": "100.64.0.5"}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        b_miss["fleet_exits"],
+        json!(["81.61.1.9", "82.62.2.10"]),
+        "transient lookup miss must retain box-b's last known public exit and exclude phone/CGNAT"
+    );
+
+    // Removing Box B prunes its exit on the next heartbeat.
+    store.with_connection_mut(|conn| {
+        conn.execute("DELETE FROM workers WHERE id = ?1", [b_id])
+            .unwrap();
+    });
+    let (status, a_after) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &a_key,
+        json!({
+            "name": "box-a",
+            "client_id": "box-a",
+            "containers": [],
+            "system_info": {"device_type": "docker", "egress_ip": "81.61.1.9"}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        a_after["fleet_exits"],
+        json!(["81.61.1.9"]),
+        "removed box's exit must be pruned from fleet_exits"
+    );
 }

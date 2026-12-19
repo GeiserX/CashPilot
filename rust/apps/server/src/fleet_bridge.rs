@@ -1,8 +1,9 @@
 //! Authenticated fleet/worker ingestion bridge mounting `heartbeat_api::routes_v4`
 //! (`receive_v4`) behind real fleet/per-worker key authentication on both 8080 and 8443 TLS.
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::{Arc, OnceLock},
+    collections::{BTreeMap, BTreeSet, HashMap},
+    net::{IpAddr, Ipv4Addr},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use axum::{
@@ -70,6 +71,119 @@ pub(crate) fn is_phone_system_info(si: Option<&Value>) -> bool {
             .get("os")
             .and_then(Value::as_str)
             .is_some_and(|s| s.trim().eq_ignore_ascii_case("android"))
+}
+
+/// Match 3.x `app/placement.py:is_desktop` (with `is_android` precedence).
+pub(crate) fn is_desktop_system_info(si: Option<&Value>) -> bool {
+    let Some(si) = si else {
+        return false;
+    };
+    !is_phone_system_info(Some(si))
+        && si.get("device_type").and_then(Value::as_str) == Some("desktop")
+}
+
+/// Match 3.x `app/egress.py:public_ip` + `app/main.py:_fleet_exits` IPv4-only filter.
+/// Unwraps IPv6-mapped (`::ffff:a.b.c.d`) and deprecated IPv4-compatible (`::a.b.c.d`)
+/// forms, and rejects non-global / private / loopback / CGNAT / multicast / reserved ranges.
+fn public_ipv4(value: Option<&Value>) -> Option<String> {
+    let text = value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let addr: IpAddr = text.parse().ok()?;
+    let v4 = match addr {
+        IpAddr::V4(v4) => v4,
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                mapped
+            } else {
+                let bits = u128::from(v6);
+                if bits >> 32 == 0 && bits > 1 {
+                    Ipv4Addr::from((bits & 0xFFFF_FFFF) as u32)
+                } else {
+                    return None;
+                }
+            }
+        }
+    };
+    if !is_global_public_ipv4(v4) {
+        return None;
+    }
+    Some(v4.to_string())
+}
+
+fn is_global_public_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
+    !(a == 0 // 0.0.0.0/8 unspecified
+        || a == 10 // 10.0.0.0/8 private
+        || (a == 100 && (b & 0b1100_0000) == 64) // 100.64.0.0/10 CGNAT / tailnet
+        || a == 127 // 127.0.0.0/8 loopback
+        || (a == 169 && b == 254) // 169.254.0.0/16 link-local
+        || (a == 172 && (16..=31).contains(&b)) // 172.16.0.0/12 private
+        || (a == 192 && b == 0 && c == 0) // 192.0.0.0/24 IETF protocol assignments
+        || (a == 192 && b == 0 && c == 2) // 192.0.2.0/24 TEST-NET-1
+        || (a == 192 && b == 168) // 192.168.0.0/16 private
+        || (a == 198 && (b == 18 || b == 19)) // 198.18.0.0/15 benchmarking
+        || (a == 198 && b == 51 && c == 100) // 198.51.100.0/24 TEST-NET-2
+        || (a == 203 && b == 0 && c == 113) // 203.0.113.0/24 TEST-NET-3
+        || a >= 224) // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
+}
+
+/// Port of `app/main.py:_fleet_exits`: collect sorted public IPv4 exits across all
+/// non-phone workers, remembering each box's last known public IPv4 across transient
+/// lookup misses and pruning removed boxes. Returns `None` when the fleet table
+/// cannot be read so the caller emits JSON `null` (never `[]`).
+fn compute_fleet_exits_from_conn(
+    conn: &rusqlite::Connection,
+    last_exits: &mut HashMap<i64, String>,
+) -> Option<Vec<String>> {
+    let mut stmt = conn
+        .prepare("SELECT id, COALESCE(system_info, '{}') FROM workers")
+        .ok()?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        .ok()?;
+    let mut workers = Vec::new();
+    for row in rows {
+        workers.push(row.ok()?);
+    }
+
+    let mut found = BTreeSet::new();
+    let mut present = BTreeSet::new();
+    for (wid, sys_info_raw) in workers {
+        let Ok(info) = serde_json::from_str::<Value>(&sys_info_raw) else {
+            continue;
+        };
+        if !info.is_object() || is_phone_system_info(Some(&info)) {
+            continue;
+        }
+        present.insert(wid);
+        if let Some(ip) = public_ipv4(info.get("egress_ip")) {
+            last_exits.insert(wid, ip.clone());
+            found.insert(ip);
+        } else if let Some(prev) = last_exits.get(&wid) {
+            found.insert(prev.clone());
+        }
+    }
+    last_exits.retain(|wid, _| present.contains(wid));
+    Some(found.into_iter().collect())
+}
+
+fn compute_fleet_exits(store: &ServerStore) -> Option<Vec<String>> {
+    static LAST_FLEET_EXITS: OnceLock<Mutex<HashMap<String, HashMap<i64, String>>>> =
+        OnceLock::new();
+    let caches = LAST_FLEET_EXITS.get_or_init(|| Mutex::new(HashMap::new()));
+    let store_ptr = std::ptr::from_ref(store) as usize;
+    store.with_connection(|conn| {
+        let key = conn
+            .path()
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("mem:{store_ptr}"));
+        let mut guard = caches.lock().unwrap_or_else(|e| e.into_inner());
+        let last_exits = guard.entry(key).or_default();
+        compute_fleet_exits_from_conn(conn, last_exits)
+    })
 }
 
 /// Strict lowercase UUID4 matching `app/earning_accounts.py:UUID4_PATTERN`.
@@ -150,6 +264,206 @@ fn random_worker_key() -> String {
     let mut bytes = [0u8; 32];
     SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
     hex::encode(bytes)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PersistErr {
+    Unauthorized(&'static str),
+    Internal,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn persist_enroll_tx(
+    store: &ServerStore,
+    conn: &rusqlite::Connection,
+    existing_row_id: Option<i64>,
+    effective_cid: &str,
+    display_name: &str,
+    url: &str,
+    now: DateTime<Utc>,
+    now_sqlite: &str,
+    containers_json: &str,
+    apps_json: &str,
+    system_info_json: &str,
+) -> Result<(i64, Option<String>), PersistErr> {
+    // Atomic bootstrap enrollment under BEGIN IMMEDIATE: re-check current row state
+    // so concurrent bootstrap heartbeats never overwrite an already-issued key and
+    // instead receive the same pending key while the confirm window is open.
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|_| PersistErr::Internal)?;
+    let tx_res = (|| -> Result<(i64, Option<String>), PersistErr> {
+        let token_bound = conn
+            .query_row(
+                "SELECT 1 FROM enrollment_tokens WHERE client_id = ?1 LIMIT 1",
+                [effective_cid],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if token_bound {
+            return Err(PersistErr::Unauthorized(
+                "Invalid or missing per-worker API key",
+            ));
+        }
+
+        let current_row: Option<(i64, Option<String>, i64, Option<String>)> =
+            if let Some(row_id) = existing_row_id {
+                conn.query_row(
+                    "SELECT id, api_key_enc, COALESCE(key_confirmed, 0), key_issued_at \
+                     FROM workers WHERE id = ?1 AND client_id = ?2",
+                    rusqlite::params![row_id, effective_cid],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .ok()
+            } else {
+                conn.query_row(
+                    "SELECT id, api_key_enc, COALESCE(key_confirmed, 0), key_issued_at \
+                     FROM workers WHERE client_id = ?1",
+                    [effective_cid],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .ok()
+            };
+
+        match (existing_row_id, current_row) {
+            (Some(_), None) => Err(PersistErr::Unauthorized(
+                "Invalid or missing per-worker API key",
+            )),
+            (_, Some((row_id, key_enc, confirmed_int, key_issued_at))) => {
+                let existing_plain = key_enc
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .and_then(|enc| store.fernet().decrypt_value(enc).ok());
+                if let Some(existing_key) = existing_plain {
+                    if confirmed_int != 0 {
+                        return Err(PersistErr::Unauthorized(
+                            "Invalid or missing per-worker API key",
+                        ));
+                    }
+                    if enrollment_state(key_issued_at.as_deref(), false, now) != "pending" {
+                        return Err(PersistErr::Unauthorized(
+                            "Enrollment never completed; worker shared key is no longer accepted",
+                        ));
+                    }
+                    let changed = conn
+                        .execute(
+                            "UPDATE workers SET name = ?1, url = ?2, last_heartbeat = ?3, \
+                             containers = ?4, apps = ?5, system_info = ?6, status = 'online' \
+                             WHERE id = ?7",
+                            rusqlite::params![
+                                display_name,
+                                url,
+                                now_sqlite,
+                                containers_json,
+                                apps_json,
+                                system_info_json,
+                                row_id,
+                            ],
+                        )
+                        .map_err(|_| PersistErr::Internal)?;
+                    if changed == 0 {
+                        return Err(PersistErr::Unauthorized(
+                            "Invalid or missing per-worker API key",
+                        ));
+                    }
+                    Ok((row_id, Some(existing_key)))
+                } else {
+                    let plain = random_worker_key();
+                    let enc = store
+                        .fernet()
+                        .encrypt_value(&plain)
+                        .map_err(|_| PersistErr::Internal)?;
+                    let changed = conn
+                        .execute(
+                            "UPDATE workers SET name = ?1, url = ?2, last_heartbeat = ?3, \
+                             containers = ?4, apps = ?5, system_info = ?6, status = 'online', \
+                             api_key_enc = ?7, key_issued_at = ?8, key_confirmed = 0 \
+                             WHERE id = ?9",
+                            rusqlite::params![
+                                display_name,
+                                url,
+                                now_sqlite,
+                                containers_json,
+                                apps_json,
+                                system_info_json,
+                                &enc,
+                                now_sqlite,
+                                row_id,
+                            ],
+                        )
+                        .map_err(|_| PersistErr::Internal)?;
+                    if changed == 0 {
+                        return Err(PersistErr::Unauthorized(
+                            "Invalid or missing per-worker API key",
+                        ));
+                    }
+                    Ok((row_id, Some(plain)))
+                }
+            }
+            (None, None) => {
+                let plain = random_worker_key();
+                let enc = store
+                    .fernet()
+                    .encrypt_value(&plain)
+                    .map_err(|_| PersistErr::Internal)?;
+                match conn.execute(
+                    "INSERT INTO workers (name, url, client_id, last_heartbeat, containers, apps, \
+                     system_info, status, api_key_enc, key_issued_at, key_confirmed) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'online', ?8, ?9, 0)",
+                    rusqlite::params![
+                        display_name,
+                        url,
+                        effective_cid,
+                        now_sqlite,
+                        containers_json,
+                        apps_json,
+                        system_info_json,
+                        &enc,
+                        now_sqlite,
+                    ],
+                ) {
+                    Ok(_) => Ok((conn.last_insert_rowid(), Some(plain))),
+                    Err(rusqlite::Error::SqliteFailure(e, _))
+                        if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+                    {
+                        Err(PersistErr::Unauthorized(
+                            "Invalid or missing per-worker API key",
+                        ))
+                    }
+                    Err(_) => Err(PersistErr::Internal),
+                }
+            }
+        }
+    })();
+    match tx_res {
+        Ok(pair) => {
+            if conn.execute_batch("COMMIT").is_err() {
+                let _ = conn.execute_batch("ROLLBACK");
+                return Err(PersistErr::Internal);
+            }
+            Ok(pair)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+fn apply_fleet_exits_to_reply(
+    map: &mut serde_json::Map<String, Value>,
+    fleet_exits: Option<Option<Vec<String>>>,
+) {
+    match fleet_exits {
+        None => {
+            map.remove("fleet_exits");
+        }
+        Some(Some(exits)) => {
+            map.insert("fleet_exits".to_owned(), json!(exits));
+        }
+        Some(None) => {
+            map.insert("fleet_exits".to_owned(), Value::Null);
+        }
+    }
 }
 
 fn load_registry_from_store(store: &ServerStore) -> (Registry, Account) {
@@ -355,16 +669,22 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         .trim();
     let url = obj.get("url").and_then(Value::as_str).unwrap_or("").trim();
 
-    // Phone move target (`app/main.py:_phone_move_target` + `_phone_move_start`).
-    let candidate_move = if raw_cid.is_empty()
+    // Phone (`app/main.py:_phone_move_target`) and Desktop 3.0 (`fleet/src/worker.rs:receive_v4`)
+    // client_id move targets.
+    let (candidate_move, move_device_type) = if base_identity != "server"
         && !new_cid.is_empty()
-        && new_cid != name
+        && new_cid != base_identity
         && client_id_ok(new_cid)
-        && is_phone_system_info(obj.get("system_info"))
     {
-        new_cid
+        if raw_cid.is_empty() && is_phone_system_info(obj.get("system_info")) {
+            (new_cid, Some("android"))
+        } else if !raw_cid.is_empty() && is_desktop_system_info(obj.get("system_info")) {
+            (new_cid, Some("desktop"))
+        } else {
+            ("", None)
+        }
     } else {
-        ""
+        ("", None)
     };
     let (identity, move_to) = if !candidate_move.is_empty() {
         let old_exists = auth.store.with_connection(|conn| {
@@ -432,14 +752,15 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     // 3.x SQLite `datetime('now')` format (`YYYY-MM-DD HH:MM:SS`) so rollback to 3.x
     // keeps `key_issued_at > datetime('now', '-N seconds')` comparisons accurate.
     let now_sqlite = now.format("%Y-%m-%d %H:%M:%S").to_string();
-    // Port of `app/main.py:_move_phone`: move only when authenticated with OwnKey;
-    // if the move cannot happen, stay under the old id rather than failing.
+    // Port of `app/main.py:_move_phone` + Desktop 3.0 move: move only when authenticated
+    // with OwnKey; if the move cannot happen, stay under the old id rather than failing.
     let effective_cid = if !move_to.is_empty()
+        && let Some(expected_dt) = move_device_type
         && let HeartbeatAuthDecision::Ok { row_id } = decision
     {
         match auth
             .store
-            .move_worker_client_id(row_id, identity, move_to, "android")
+            .move_worker_client_id(row_id, identity, move_to, expected_dt)
         {
             Ok(MoveWorkerOutcome::Moved) => move_to,
             _ => identity,
@@ -461,11 +782,6 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         .map(Value::to_string)
         .unwrap_or_else(|| "{}".to_owned());
     let display_name = if name.is_empty() { effective_cid } else { name };
-
-    enum PersistErr {
-        Unauthorized(&'static str),
-        Internal,
-    }
 
     let persist_res: Result<(i64, Option<String>), PersistErr> =
         auth.store.with_connection_mut(|conn| match decision {
@@ -515,67 +831,19 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                 }
                 Ok((row_id, Some(key)))
             }
-            HeartbeatAuthDecision::Enroll { existing_row_id } => {
-                let plain = random_worker_key();
-                let enc = auth
-                    .store
-                    .fernet()
-                    .encrypt_value(&plain)
-                    .map_err(|_| PersistErr::Internal)?;
-                if let Some(row_id) = existing_row_id {
-                    let changed = conn
-                        .execute(
-                            "UPDATE workers SET name = ?1, url = ?2, last_heartbeat = ?3, containers = ?4, \
-                             apps = ?5, system_info = ?6, status = 'online', api_key_enc = ?7, \
-                             key_issued_at = ?8, key_confirmed = 0 WHERE id = ?9",
-                            rusqlite::params![
-                                display_name,
-                                url,
-                                &now_sqlite,
-                                &containers_json,
-                                &apps_json,
-                                &system_info_json,
-                                &enc,
-                                &now_sqlite,
-                                row_id,
-                            ],
-                        )
-                        .map_err(|_| PersistErr::Internal)?;
-                    if changed == 0 {
-                        return Err(PersistErr::Unauthorized(
-                            "Invalid or missing per-worker API key",
-                        ));
-                    }
-                    Ok((row_id, Some(plain)))
-                } else {
-                    match conn.execute(
-                        "INSERT INTO workers (name, url, client_id, last_heartbeat, containers, apps, \
-                         system_info, status, api_key_enc, key_issued_at, key_confirmed) \
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'online', ?8, ?9, 0)",
-                        rusqlite::params![
-                            display_name,
-                            url,
-                            effective_cid,
-                            &now_sqlite,
-                            &containers_json,
-                            &apps_json,
-                            &system_info_json,
-                            &enc,
-                            &now_sqlite,
-                        ],
-                    ) {
-                        Ok(_) => Ok((conn.last_insert_rowid(), Some(plain))),
-                        Err(rusqlite::Error::SqliteFailure(e, _))
-                            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
-                        {
-                            Err(PersistErr::Unauthorized(
-                                "Invalid or missing per-worker API key",
-                            ))
-                        }
-                        Err(_) => Err(PersistErr::Internal),
-                    }
-                }
-            }
+            HeartbeatAuthDecision::Enroll { existing_row_id } => persist_enroll_tx(
+                &auth.store,
+                conn,
+                existing_row_id,
+                effective_cid,
+                display_name,
+                url,
+                now,
+                &now_sqlite,
+                &containers_json,
+                &apps_json,
+                &system_info_json,
+            ),
             HeartbeatAuthDecision::TokenClaim { token_hash } => {
                 // Atomic port of `app/database.py:claim_enrollment_token`.
                 conn.execute_batch("BEGIN IMMEDIATE")
@@ -754,6 +1022,13 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         Err(PersistErr::Internal) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
+    let is_phone = is_phone_system_info(obj.get("system_info"));
+    let fleet_exits = if is_phone {
+        None
+    } else {
+        Some(compute_fleet_exits(&auth.store))
+    };
+
     if let Some(map) = reply_json.as_object_mut() {
         map.insert("worker_id".to_owned(), json!(persisted.0));
         map.insert("client_id".to_owned(), json!(effective_cid));
@@ -761,6 +1036,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         if let Some(key) = persisted.1 {
             map.insert("worker_key".to_owned(), json!(key));
         }
+        apply_fleet_exits_to_reply(map, fleet_exits);
     }
 
     (StatusCode::OK, Json(reply_json)).into_response()
@@ -1101,5 +1377,219 @@ async fn handle_worker_retire(
         )
             .into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_bootstrap_enroll_issues_single_key_for_existing_and_new_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        let now = Utc::now();
+        let now_sql = now.format("%Y-%m-%d %H:%M:%S").to_string();
+
+        // 1. Existing legacy worker row with no key: two overlapping Enroll decisions must
+        //    mint ONE key and return the exact same key to both callers without overwriting.
+        let legacy_row_id: i64 = store.with_connection_mut(|conn| {
+            conn.execute(
+                "INSERT INTO workers (name, url, client_id, last_heartbeat, containers, apps, \
+                 system_info, status) VALUES ('legacy-box', '', 'legacy-box', ?1, '[]', '[]', '{}', 'online')",
+                [&now_sql],
+            )
+            .unwrap();
+            conn.last_insert_rowid()
+        });
+
+        let (id1, key1) = store
+            .with_connection_mut(|conn| {
+                persist_enroll_tx(
+                    &store,
+                    conn,
+                    Some(legacy_row_id),
+                    "legacy-box",
+                    "legacy-box",
+                    "",
+                    now,
+                    &now_sql,
+                    "[]",
+                    "[]",
+                    "{}",
+                )
+            })
+            .expect("first bootstrap enroll must succeed");
+        let (id2, key2) = store
+            .with_connection_mut(|conn| {
+                persist_enroll_tx(
+                    &store,
+                    conn,
+                    Some(legacy_row_id),
+                    "legacy-box",
+                    "legacy-box",
+                    "",
+                    now,
+                    &now_sql,
+                    "[]",
+                    "[]",
+                    "{}",
+                )
+            })
+            .expect("concurrent second bootstrap enroll must reuse pending key");
+        assert_eq!(id1, legacy_row_id);
+        assert_eq!(id2, legacy_row_id);
+        assert!(key1.is_some());
+        assert_eq!(
+            key1, key2,
+            "concurrent bootstrap heartbeats on an existing keyless row must receive the same key"
+        );
+
+        // Stored key in DB must still decrypt to key1.
+        let stored_enc: String = store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT api_key_enc FROM workers WHERE id = ?1",
+                [legacy_row_id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        });
+        assert_eq!(
+            store.fernet().decrypt_value(&stored_enc).unwrap(),
+            key1.unwrap()
+        );
+
+        // Once confirmed, a stale concurrent Enroll decision MUST be rejected with Unauthorized.
+        store.with_connection_mut(|conn| {
+            conn.execute(
+                "UPDATE workers SET key_confirmed = 1 WHERE id = ?1",
+                [legacy_row_id],
+            )
+            .unwrap();
+        });
+        let after_confirm = store.with_connection_mut(|conn| {
+            persist_enroll_tx(
+                &store,
+                conn,
+                Some(legacy_row_id),
+                "legacy-box",
+                "legacy-box",
+                "",
+                now,
+                &now_sql,
+                "[]",
+                "[]",
+                "{}",
+            )
+        });
+        assert!(matches!(after_confirm, Err(PersistErr::Unauthorized(_))));
+
+        // 2. Brand-new worker (existing_row_id = None): two overlapping Enroll decisions
+        //    must also produce a single row and return the exact same key to both callers.
+        let (nid1, nkey1) = store
+            .with_connection_mut(|conn| {
+                persist_enroll_tx(
+                    &store,
+                    conn,
+                    None,
+                    "fresh-box",
+                    "fresh-box",
+                    "",
+                    now,
+                    &now_sql,
+                    "[]",
+                    "[]",
+                    "{}",
+                )
+            })
+            .expect("first fresh enroll must succeed");
+        let (nid2, nkey2) = store
+            .with_connection_mut(|conn| {
+                persist_enroll_tx(
+                    &store,
+                    conn,
+                    None,
+                    "fresh-box",
+                    "fresh-box",
+                    "",
+                    now,
+                    &now_sql,
+                    "[]",
+                    "[]",
+                    "{}",
+                )
+            })
+            .expect("concurrent second fresh enroll must reuse pending key");
+        assert_eq!(nid1, nid2);
+        assert!(nkey1.is_some());
+        assert_eq!(nkey1, nkey2);
+    }
+
+    #[test]
+    fn fleet_exits_unavailable_returns_null_never_empty_array() {
+        // Missing `workers` table simulates a DB read failure; must return None -> JSON null.
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        let mut cache = HashMap::new();
+        let exits = compute_fleet_exits_from_conn(&conn, &mut cache);
+        assert_eq!(
+            exits, None,
+            "unavailable fleet table must return None, never Some(vec![])"
+        );
+
+        let mut reply = serde_json::Map::new();
+        reply.insert("fleet_exits".to_owned(), json!([]));
+        apply_fleet_exits_to_reply(&mut reply, Some(exits));
+        assert_eq!(
+            reply.get("fleet_exits"),
+            Some(&Value::Null),
+            "unavailable fleet exits must serialize as JSON null, never []"
+        );
+
+        // Phone heartbeat omits fleet_exits altogether (3.x `if not _is_phone`).
+        apply_fleet_exits_to_reply(&mut reply, None);
+        assert!(
+            !reply.contains_key("fleet_exits"),
+            "phone heartbeat must omit fleet_exits"
+        );
+    }
+
+    #[test]
+    fn public_ipv4_unwraps_mapped_and_rejects_non_global() {
+        assert_eq!(
+            public_ipv4(Some(&json!("81.61.1.9"))),
+            Some("81.61.1.9".to_owned())
+        );
+        assert_eq!(
+            public_ipv4(Some(&json!("::ffff:82.62.2.10"))),
+            Some("82.62.2.10".to_owned())
+        );
+        assert_eq!(
+            public_ipv4(Some(&json!("::83.63.3.11"))),
+            Some("83.63.3.11".to_owned())
+        );
+        for bad in [
+            "192.168.1.5",
+            "10.0.0.1",
+            "172.16.0.1",
+            "100.64.0.5",
+            "127.0.0.1",
+            "169.254.1.1",
+            "198.51.100.1",
+            "203.0.113.5",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::ffff:192.168.1.5",
+            "::192.168.1.5",
+            "2606:4700:4700::1111",
+            "",
+            "not-an-ip",
+        ] {
+            assert_eq!(
+                public_ipv4(Some(&json!(bad))),
+                None,
+                "expected {bad:?} to be rejected"
+            );
+        }
     }
 }
