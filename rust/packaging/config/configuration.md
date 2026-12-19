@@ -101,9 +101,9 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` | unset | comma-separated name=value pairs | warns; deployments fail | Per-service runtimes as `service=runtime`, comma-separated. The dashboard also edits it. |
 | `CASHPILOT_HELPER_IMAGE` | the worker's own image | an image reference | warns and uses the worker's own image | The image of short-lived helper containers. |
 | `CASHPILOT_TUNNEL_IMAGE` | `drumsergio/cashpilot-tunnel:<version>` | an image reference | warns; proxied copies fail to start | The image of the proxy tunnel sidecar. It needs a fixed tag or a digest. |
-| `DOCKER_HOST` | `unix:///var/run/docker.sock` | a unix, tcp or http address (`https`/TLS and `ssh` are not supported in 4.0 yet) | warns; Docker calls fail | How the worker reaches Docker. Compose and the stores set the socket proxy, `unix:///run/cashpilot-docker/docker.sock`; leave that line as it is. |
-| `DOCKER_TLS_VERIFY` | unset | text | warns and uses unset | Any non-empty value verifies a TLS Docker endpoint, as Docker's own client does. |
-| `DOCKER_CERT_PATH` | unset | a path | warns and uses unset | The folder of a TLS Docker endpoint's certificates. |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock` | a unix, tcp or http address (`https`/TLS, `ssh` and `npipe` are not supported in 4.0 yet) | warns; Docker calls fail | How the worker reaches Docker. Compose and the stores set the socket proxy, `unix:///run/cashpilot-docker/docker.sock`; leave that line as it is. |
+| `DOCKER_TLS_VERIFY` | unset | text | warns and uses unset | TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve. |
+| `DOCKER_CERT_PATH` | unset | a path | warns and uses unset | TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve. |
 | `DOCKER_CONFIG` | unset | a path | warns and uses unset | The Docker client's configuration folder. |
 | `CASHPILOT_MIGRATE_COMPOSE_VOLUMES` | unset | comma-separated name=value pairs | warns and skips the bad entries | Read only by the one-time owner migration: old and new volume names as `old=new` pairs. |
 | `CASHPILOT_UI_KEY` | unset | text | warns and uses unset | The dashboard's fleet identity, printed on the Fleet page. Android pins it. The Docker worker does not read it. |

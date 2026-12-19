@@ -148,10 +148,20 @@ pub struct WorkerRuntime {
 impl WorkerRuntime {
     /// Open `WorkerStore` (holding its lifetime lock for the duration of `WorkerRuntime`),
     /// compute the expected socket-policy digest, and bind the `DockerClient`.
-    /// Accepts `unix://` and plaintext `tcp://` / `http://` (matching 3.x `docker.from_env()`
-    /// and `docs/gpu.md:79-81`); `https://` (TLS) and `ssh://` are refused by `DockerEndpoint::parse`
-    /// as not supported in 4.0 yet.
+    /// Accepts `unix://` and plaintext `tcp://` / `http://` with an explicit port (matching 3.x
+    /// `docker.from_env()` and `docs/gpu.md:79-81`); `https://` (TLS), `DOCKER_TLS_VERIFY`,
+    /// `DOCKER_CERT_PATH`, `ssh://`, and `npipe://` are refused as not supported in 4.0 yet.
     pub fn start(settings: WorkerSettings, docker_host: &str) -> Result<Self, WorkerRuntimeError> {
+        if settings.containers.docker_tls_verify.is_some() {
+            return Err(WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(
+                "DOCKER_TLS_VERIFY (TLS) is not supported in 4.0 yet".into(),
+            )));
+        }
+        if settings.containers.docker_cert_path.is_some() {
+            return Err(WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(
+                "DOCKER_CERT_PATH (TLS) is not supported in 4.0 yet".into(),
+            )));
+        }
         let endpoint = DockerEndpoint::parse(docker_host)?;
         let in_container = Path::new("/.dockerenv").exists();
         let (store, _report) =

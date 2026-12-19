@@ -1,6 +1,7 @@
 //! Minimal async Docker Engine HTTP/1.1 client supporting Unix domain sockets
-//! (`unix:///var/run/docker.sock`) and plaintext TCP (`tcp://` / `http://`, port 2375 by default).
-//! `https://` (TLS) and `ssh://` are explicitly refused as not supported in 4.0 yet.
+//! (`unix:///var/run/docker.sock`) and plaintext TCP (`tcp://` / `http://`, explicit port required
+//! matching docker-py 7.2.0). `https://` (TLS), `ssh://`, and `npipe://` are explicitly refused as
+//! not supported in 4.0 yet.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -37,7 +38,9 @@ pub enum DockerEndpoint {
 impl DockerEndpoint {
     pub fn parse(raw: &str) -> Result<Self, DockerError> {
         let trimmed = raw.trim();
-        if let Some(rest) = trimmed.strip_prefix("unix://") {
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("unix://") {
+            let rest = &trimmed[7..];
             #[cfg(unix)]
             {
                 if rest.is_empty() || !rest.starts_with('/') {
@@ -55,7 +58,6 @@ impl DockerEndpoint {
                 ));
             }
         }
-        let lower = trimmed.to_ascii_lowercase();
         if lower.starts_with("https://") {
             return Err(DockerError::InvalidEndpoint(
                 "https:// (TLS) Docker hosts are not supported in 4.0 yet".into(),
@@ -66,24 +68,39 @@ impl DockerEndpoint {
                 "ssh:// Docker hosts are not supported in 4.0 yet".into(),
             ));
         }
-        let normalized = if lower.starts_with("tcp://") {
-            format!("http://{}", &trimmed[6..])
+        if lower.starts_with("npipe://") {
+            return Err(DockerError::InvalidEndpoint(
+                "npipe:// Docker hosts are not supported in 4.0 yet".into(),
+            ));
+        }
+        let (normalized, explicit_port_probe) = if lower.starts_with("tcp://") {
+            let rest = &trimmed[6..];
+            (format!("http://{rest}"), format!("tcp://{rest}"))
+        } else if lower.starts_with("http://") {
+            let rest = &trimmed[7..];
+            (format!("http://{rest}"), format!("tcp://{rest}"))
         } else {
-            trimmed.to_owned()
-        };
-        let url = Url::parse(&normalized)
-            .map_err(|_| DockerError::InvalidEndpoint("invalid Docker host URL".into()))?;
-        if url.scheme() != "http" {
             return Err(DockerError::InvalidEndpoint(
                 "unsupported Docker scheme".into(),
             ));
-        }
+        };
+        let url = Url::parse(&normalized)
+            .map_err(|_| DockerError::InvalidEndpoint("invalid Docker host URL".into()))?;
         let host = url
             .host_str()
             .ok_or_else(|| DockerError::InvalidEndpoint("missing Docker host".into()))?
             .to_owned();
-        // Match docker-py: both `tcp://` and `http://` default to port 2375 when omitted.
-        let port = url.port().unwrap_or(2375);
+        // Match docker-py 7.2.0: tcp:// and http:// require an explicit port.
+        // Probe with non-special tcp:// so an explicit `:80` on http:// is not stripped by `url`.
+        let port = url
+            .port()
+            .or_else(|| Url::parse(&explicit_port_probe).ok().and_then(|u| u.port()))
+            .ok_or_else(|| {
+                DockerError::InvalidEndpoint(
+                    "invalid bind address format: port is required for tcp:// and http:// Docker hosts"
+                        .into(),
+                )
+            })?;
         Ok(Self::Tcp { host, port })
     }
 }

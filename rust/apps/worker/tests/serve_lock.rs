@@ -7,6 +7,7 @@ mod unix_serve_tests {
     use std::sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
+        mpsc::{self, RecvTimeoutError},
     };
     use std::time::{Duration, Instant};
 
@@ -15,25 +16,77 @@ mod unix_serve_tests {
 
     const BIN: &str = env!("CARGO_BIN_EXE_cashpilot-worker");
 
+    /// Ensures a spawned `serve` child is always killed and reaped on panic or early return.
+    struct ChildGuard(Child);
+
+    impl std::ops::Deref for ChildGuard {
+        type Target = Child;
+
+        fn deref(&self) -> &Self::Target {
+            &self.0
+        }
+    }
+
+    impl std::ops::DerefMut for ChildGuard {
+        fn deref_mut(&mut self) -> &mut Self::Target {
+            &mut self.0
+        }
+    }
+
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if self.0.try_wait().ok().flatten().is_none() {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+    }
+
     fn wait_for_ready_stderr(child: &mut Child) -> String {
         let stderr = child.stderr.take().expect("piped stderr");
-        let mut reader = BufReader::new(stderr);
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stderr);
+            loop {
+                let mut line = String::new();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if tx.send(line).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+
         let mut collected = String::new();
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let mut line = String::new();
-            let n = reader.read_line(&mut line).expect("read stderr line");
-            if n == 0 {
-                panic!("serve exited before ready; stderr={collected}");
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("timed out waiting for serve ready; stderr={collected}");
             }
-            collected.push_str(&line);
-            if line.contains("cashpilot-worker ready") {
-                return collected;
+            match rx.recv_timeout(remaining) {
+                Ok(line) => {
+                    collected.push_str(&line);
+                    if line.contains("cashpilot-worker ready") {
+                        return collected;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("timed out waiting for serve ready; stderr={collected}");
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("serve exited before ready; stderr={collected}");
+                }
             }
-            assert!(
-                Instant::now() < deadline,
-                "timed out waiting for serve ready; stderr={collected}"
-            );
         }
     }
 
@@ -136,17 +189,19 @@ mod unix_serve_tests {
         // Even with a mismatched policy.digest beside a non-proxied socket, Python stays silent.
         write_digest_file(&dir.path().join("policy.digest"), "0000000000000000").unwrap();
 
-        let mut child = Command::new(BIN)
-            .arg("serve")
-            .env_clear()
-            .env("CASHPILOT_DATA_DIR", &data_dir)
-            .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-            .env("CASHPILOT_WORKER_NAME", "test-box")
-            .env("DOCKER_HOST", format!("unix://{}", sock_path.display()))
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = ChildGuard(
+            Command::new(BIN)
+                .arg("serve")
+                .env_clear()
+                .env("CASHPILOT_DATA_DIR", &data_dir)
+                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                .env("CASHPILOT_WORKER_NAME", "test-box")
+                .env("DOCKER_HOST", format!("unix://{}", sock_path.display()))
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
 
         let stderr = wait_for_ready_stderr(&mut child);
         let id_path = data_dir.join(WORKER_ID_FILENAME);
@@ -228,17 +283,19 @@ mod unix_serve_tests {
             }
         });
 
-        let mut child = Command::new(BIN)
-            .arg("serve")
-            .env_clear()
-            .env("CASHPILOT_DATA_DIR", &data_dir)
-            .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-            .env("CASHPILOT_WORKER_NAME", "test-box")
-            .env("DOCKER_HOST", format!("tcp://{addr}"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = ChildGuard(
+            Command::new(BIN)
+                .arg("serve")
+                .env_clear()
+                .env("CASHPILOT_DATA_DIR", &data_dir)
+                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                .env("CASHPILOT_WORKER_NAME", "test-box")
+                .env("DOCKER_HOST", format!("tcp://{addr}"))
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
 
         let stderr = wait_for_ready_stderr(&mut child);
         send_sigterm(child.id());
@@ -257,50 +314,80 @@ mod unix_serve_tests {
     }
 
     #[test]
-    fn check_and_serve_refuse_https_and_ssh_docker_hosts() {
+    fn check_and_serve_refuse_unsupported_docker_hosts_and_tls_env_vars() {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().join("data");
         let fleet_dir = dir.path().join("fleet");
         std::fs::create_dir_all(&data_dir).unwrap();
         std::fs::create_dir_all(&fleet_dir).unwrap();
 
-        for host in ["https://127.0.0.1:2376", "ssh://root@box"] {
-            let check_out = Command::new(BIN)
+        let cases = [
+            ("https://127.0.0.1:2376", None, "not supported in 4.0 yet"),
+            ("ssh://root@box", None, "not supported in 4.0 yet"),
+            (
+                "npipe:////./pipe/docker_engine",
+                None,
+                "not supported in 4.0 yet",
+            ),
+            ("tcp://127.0.0.1", None, "port is required"),
+            (
+                "tcp://127.0.0.1:1",
+                Some(("DOCKER_TLS_VERIFY", "1")),
+                "not supported in 4.0 yet",
+            ),
+            (
+                "tcp://127.0.0.1:1",
+                Some(("DOCKER_CERT_PATH", "/certs")),
+                "not supported in 4.0 yet",
+            ),
+        ];
+
+        for (host, extra_env, expected) in cases {
+            let mut check_cmd = Command::new(BIN);
+            check_cmd
                 .arg("check")
                 .env_clear()
                 .env("CASHPILOT_DATA_DIR", &data_dir)
                 .env("CASHPILOT_FLEET_DIR", &fleet_dir)
                 .env("CASHPILOT_WORKER_NAME", "test-box")
-                .env("DOCKER_HOST", host)
-                .output()
-                .unwrap();
+                .env("DOCKER_HOST", host);
+            if let Some((k, v)) = extra_env {
+                check_cmd.env(k, v);
+            }
+            let check_out = check_cmd.output().unwrap();
             assert_eq!(
                 check_out.status.code(),
                 Some(1),
-                "check should refuse {host}: stdout={} stderr={}",
+                "check should refuse {host} ({extra_env:?}): stdout={} stderr={}",
                 String::from_utf8_lossy(&check_out.stdout),
                 String::from_utf8_lossy(&check_out.stderr)
             );
             let check_stdout = String::from_utf8_lossy(&check_out.stdout);
             assert!(
-                check_stdout.contains("not supported in 4.0 yet"),
-                "unexpected check stdout for {host}: {check_stdout}"
+                check_stdout.contains(expected),
+                "unexpected check stdout for {host} ({extra_env:?}): {check_stdout}"
             );
 
-            let serve_out = Command::new(BIN)
+            let mut serve_cmd = Command::new(BIN);
+            serve_cmd
                 .arg("serve")
                 .env_clear()
                 .env("CASHPILOT_DATA_DIR", &data_dir)
                 .env("CASHPILOT_FLEET_DIR", &fleet_dir)
                 .env("CASHPILOT_WORKER_NAME", "test-box")
-                .env("DOCKER_HOST", host)
-                .output()
-                .unwrap();
-            assert!(!serve_out.status.success(), "serve should refuse {host}");
+                .env("DOCKER_HOST", host);
+            if let Some((k, v)) = extra_env {
+                serve_cmd.env(k, v);
+            }
+            let serve_out = serve_cmd.output().unwrap();
+            assert!(
+                !serve_out.status.success(),
+                "serve should refuse {host} ({extra_env:?})"
+            );
             let serve_stderr = String::from_utf8_lossy(&serve_out.stderr);
             assert!(
-                serve_stderr.contains("not supported in 4.0 yet"),
-                "unexpected serve stderr for {host}: {serve_stderr}"
+                serve_stderr.contains(expected),
+                "unexpected serve stderr for {host} ({extra_env:?}): {serve_stderr}"
             );
         }
     }

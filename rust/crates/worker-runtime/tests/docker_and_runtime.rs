@@ -11,8 +11,8 @@ use cashpilot_worker_runtime::{
 };
 
 #[test]
-fn endpoint_parsing_refuses_https_and_ssh_and_defaults_tcp_and_http_to_2375() {
-    // https:// (TLS) and ssh:// must be refused as not supported in 4.0 yet.
+fn endpoint_parsing_refuses_https_ssh_npipe_and_missing_port() {
+    // https:// (TLS), ssh://, and npipe:// must be refused as not supported in 4.0 yet.
     let err = DockerEndpoint::parse("https://docker.lan:2376").unwrap_err();
     assert!(
         matches!(err, DockerError::InvalidEndpoint(ref msg) if msg.contains("not supported in 4.0 yet")),
@@ -26,14 +26,25 @@ fn endpoint_parsing_refuses_https_and_ssh_and_defaults_tcp_and_http_to_2375() {
         "expected not-supported-in-4.0 refusal for ssh://, got {ssh_err:?}"
     );
 
-    // tcp:// and http:// with no port default to 2375 (matching docker-py), NOT 80.
-    assert_eq!(
-        DockerEndpoint::parse("tcp://docker.lan").unwrap(),
-        DockerEndpoint::Tcp {
-            host: "docker.lan".into(),
-            port: 2375
-        }
+    let npipe_err = DockerEndpoint::parse("npipe:////./pipe/docker_engine").unwrap_err();
+    assert!(
+        matches!(npipe_err, DockerError::InvalidEndpoint(ref msg) if msg.contains("not supported in 4.0 yet")),
+        "expected not-supported-in-4.0 refusal for npipe://, got {npipe_err:?}"
     );
+
+    // tcp:// and http:// with no port must be refused (matching docker-py 7.2.0).
+    let tcp_no_port = DockerEndpoint::parse("tcp://docker.lan").unwrap_err();
+    assert!(
+        matches!(tcp_no_port, DockerError::InvalidEndpoint(ref msg) if msg.contains("port is required")),
+        "expected port-required refusal for tcp://docker.lan, got {tcp_no_port:?}"
+    );
+    let http_no_port = DockerEndpoint::parse("http://127.0.0.1").unwrap_err();
+    assert!(
+        matches!(http_no_port, DockerError::InvalidEndpoint(ref msg) if msg.contains("port is required")),
+        "expected port-required refusal for http://127.0.0.1, got {http_no_port:?}"
+    );
+
+    // Explicit ports on tcp:// and http:// (including :80 and uppercase scheme) are accepted.
     assert_eq!(
         DockerEndpoint::parse("tcp://docker.lan:2376").unwrap(),
         DockerEndpoint::Tcp {
@@ -42,16 +53,20 @@ fn endpoint_parsing_refuses_https_and_ssh_and_defaults_tcp_and_http_to_2375() {
         }
     );
     assert_eq!(
-        DockerEndpoint::parse("http://127.0.0.1").unwrap(),
+        DockerEndpoint::parse("HTTP://127.0.0.1:80").unwrap(),
         DockerEndpoint::Tcp {
             host: "127.0.0.1".into(),
-            port: 2375
+            port: 80
         }
     );
     #[cfg(unix)]
     {
         assert_eq!(
             DockerEndpoint::parse("unix:///var/run/docker.sock").unwrap(),
+            DockerEndpoint::Unix("/var/run/docker.sock".into())
+        );
+        assert_eq!(
+            DockerEndpoint::parse("UNIX:///var/run/docker.sock").unwrap(),
             DockerEndpoint::Unix("/var/run/docker.sock".into())
         );
         assert!(DockerEndpoint::parse("unix://relative.sock").is_err());
@@ -66,15 +81,16 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    // Accepted hosts: unix (on unix), tcp with port, tcp with no port.
+    // Accepted hosts: unix / UNIX (on unix), tcp / http with explicit port.
     #[cfg(unix)]
     let accepted = [
         "tcp://127.0.0.1:2375",
-        "tcp://127.0.0.1",
+        "http://127.0.0.1:2375",
         "unix:///var/run/docker.sock",
+        "UNIX:///var/run/docker.sock",
     ];
     #[cfg(not(unix))]
-    let accepted = ["tcp://127.0.0.1:2375", "tcp://127.0.0.1"];
+    let accepted = ["tcp://127.0.0.1:2375", "http://127.0.0.1:2375"];
 
     for (idx, host) in accepted.into_iter().enumerate() {
         let sub_data = data_dir.join(format!("ok-{idx}"));
@@ -97,11 +113,15 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
         drop(rt);
     }
 
-    // Refused hosts: https (TLS) and ssh.
-    for (idx, host) in ["https://127.0.0.1:2376", "ssh://root@box"]
-        .into_iter()
-        .enumerate()
-    {
+    // Refused hosts: https (TLS), ssh, npipe, and tcp/http without a port.
+    let refused_hosts = [
+        ("https://127.0.0.1:2376", "not supported in 4.0 yet"),
+        ("ssh://root@box", "not supported in 4.0 yet"),
+        ("npipe:////./pipe/docker_engine", "not supported in 4.0 yet"),
+        ("tcp://127.0.0.1", "port is required"),
+        ("http://127.0.0.1", "port is required"),
+    ];
+    for (idx, (host, expected_msg)) in refused_hosts.into_iter().enumerate() {
         let sub_data = data_dir.join(format!("bad-{idx}"));
         std::fs::create_dir_all(&sub_data).unwrap();
         let env = Env::from_pairs([
@@ -124,8 +144,8 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
             report
                 .findings
                 .iter()
-                .any(|f| f.message.contains("not supported in 4.0 yet")),
-            "check refusal for {host} should say not supported in 4.0 yet: {:?}",
+                .any(|f| f.message.contains(expected_msg)),
+            "check refusal for {host} should contain {expected_msg:?}: {:?}",
             report.findings
         );
 
@@ -140,9 +160,61 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
             matches!(
                 err,
                 WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(ref msg))
-                    if msg.contains("not supported in 4.0 yet")
+                    if msg.contains(expected_msg)
             ),
             "unexpected serve error for {host}: {err:?}"
+        );
+    }
+
+    // Refused TLS env vars: non-empty DOCKER_TLS_VERIFY or DOCKER_CERT_PATH with an otherwise
+    // valid tcp:// host must be refused by both check and serve.
+    for (idx, (var, val)) in [("DOCKER_TLS_VERIFY", "1"), ("DOCKER_CERT_PATH", "/certs")]
+        .into_iter()
+        .enumerate()
+    {
+        let sub_data = data_dir.join(format!("tls-env-{idx}"));
+        std::fs::create_dir_all(&sub_data).unwrap();
+        let host = "tcp://127.0.0.1:2375";
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", sub_data.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("DOCKER_HOST", host),
+            (var, val),
+        ]);
+        let (report, settings) = check::worker(&env, "test-box");
+        assert_eq!(
+            report.exit_code(),
+            1,
+            "check should refuse {var}={val}: {:?}",
+            report.findings
+        );
+        assert!(
+            settings.is_none(),
+            "check should return None settings for {var}={val}"
+        );
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.message.contains("not supported in 4.0 yet")),
+            "check refusal for {var}={val} should say not supported in 4.0 yet: {:?}",
+            report.findings
+        );
+
+        let raw_settings = WorkerSettings::read(&env, "test-box")
+            .into_result()
+            .unwrap();
+        let err = match WorkerRuntime::start(raw_settings, host) {
+            Ok(_) => panic!("serve unexpectedly accepted {var}={val}"),
+            Err(err) => err,
+        };
+        assert!(
+            matches!(
+                err,
+                WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(ref msg))
+                    if msg.contains("not supported in 4.0 yet")
+            ),
+            "unexpected serve error for {var}={val}: {err:?}"
         );
     }
 }

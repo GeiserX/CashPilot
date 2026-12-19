@@ -78,50 +78,77 @@ fn cpython_fixtures_match_canonical_json_and_16_char_fingerprint() {
 
 #[test]
 fn large_string_parses_in_linear_time() {
-    // 256 KB check first so any quadratic regression fails quickly instead of stalling.
+    // Warm up allocator and parser caches before timing.
+    let _ = parse_python_json(&format!(r#""\uD800{}""#, "w".repeat(16 * 1024))).unwrap();
+
+    // Compare 256 KiB against 2 MiB (8x size ratio). Linear parsing scales ~8x;
+    // quadratic per-character tail checks scale ~64x. Allow up to 3x the size ratio (24x)
+    // to absorb CI scheduling jitter while reliably catching O(N^2) regressions.
     let small_len = 256 * 1024;
-    let small_input = format!("\"{}\"", "a".repeat(small_len));
-    let t0 = Instant::now();
-    let parsed_small = parse_python_json(&small_input).unwrap();
-    let small_elapsed = t0.elapsed();
-    assert_eq!(
-        parsed_small,
-        PyJson::String(PyString::Utf8("a".repeat(small_len)))
-    );
+    let large_len = 2 * 1024 * 1024;
+    let size_ratio = (large_len / small_len) as u32;
+    let max_factor = size_ratio * 3;
+    // Floor absorbs a single OS scheduling quantum (e.g. 15.6 ms on Windows runners)
+    // when the 256 KiB baseline finishes in sub-millisecond time, while still catching
+    // O(N^2) regressions (~64x scaling).
+    let floor = Duration::from_millis(5);
+
+    // 1. Pure UTF-8 path (take best of 3 runs to filter out single-run VM preemption).
+    let utf8_small_input = format!("\"{}\"", "a".repeat(small_len));
+    let mut utf8_small_elapsed = Duration::MAX;
+    for _ in 0..3 {
+        let t0 = Instant::now();
+        let parsed_small = parse_python_json(&utf8_small_input).unwrap();
+        utf8_small_elapsed = utf8_small_elapsed.min(t0.elapsed());
+        let PyJson::String(PyString::Utf8(s)) = parsed_small else {
+            panic!("expected utf8 string");
+        };
+        assert_eq!(s.len(), small_len);
+    }
+
+    let utf8_large_input = format!("\"{}\"", "a".repeat(large_len));
+    let mut utf8_large_elapsed = Duration::MAX;
+    for _ in 0..3 {
+        let t1 = Instant::now();
+        let parsed_large = parse_python_json(&utf8_large_input).unwrap();
+        utf8_large_elapsed = utf8_large_elapsed.min(t1.elapsed());
+        let PyJson::String(PyString::Utf8(s)) = parsed_large else {
+            panic!("expected utf8 string");
+        };
+        assert_eq!(s.len(), large_len);
+    }
+
+    let utf8_limit = utf8_small_elapsed.max(floor) * max_factor;
     assert!(
-        small_elapsed < Duration::from_millis(500),
-        "256 KB string took {small_elapsed:?} (looks quadratic)"
+        utf8_large_elapsed <= utf8_limit,
+        "UTF-8 string scaling looks super-linear: 256 KiB took {utf8_small_elapsed:?}, \
+         2 MiB took {utf8_large_elapsed:?} (limit {utf8_limit:?} = {max_factor}x)"
     );
 
-    // 4 MB string (both pure UTF-8 and Wtf16-promoted after a leading lone surrogate)
-    // must parse in well under 1 s.
-    let big_len = 4 * 1024 * 1024;
-    let big_input = format!("\"{}\"", "a".repeat(big_len));
-    let t1 = Instant::now();
-    let parsed_big = parse_python_json(&big_input).unwrap();
-    let big_elapsed = t1.elapsed();
-    let PyJson::String(PyString::Utf8(s)) = parsed_big else {
-        panic!("expected utf8 string");
-    };
-    assert_eq!(s.len(), big_len);
-    assert!(
-        big_elapsed < Duration::from_secs(1),
-        "4 MB UTF-8 string took {big_elapsed:?}"
-    );
-
-    // Wtf16 path after a lone surrogate must also stay linear (not quadratic).
-    let wtf_len = 256 * 1024;
-    let wtf_input = format!(r#""\uD800{}""#, "b".repeat(wtf_len));
+    // 2. Wtf16 path after a leading lone surrogate.
+    let wtf_small_input = format!(r#""\uD800{}""#, "b".repeat(small_len));
     let t2 = Instant::now();
-    let parsed_wtf = parse_python_json(&wtf_input).unwrap();
-    let wtf_elapsed = t2.elapsed();
-    let PyJson::String(PyString::Wtf16(units)) = parsed_wtf else {
+    let parsed_wtf_small = parse_python_json(&wtf_small_input).unwrap();
+    let wtf_small_elapsed = t2.elapsed();
+    let PyJson::String(PyString::Wtf16(units)) = parsed_wtf_small else {
         panic!("expected wtf16 string");
     };
-    assert_eq!(units.len(), 1 + wtf_len);
+    assert_eq!(units.len(), 1 + small_len);
+
+    let wtf_large_input = format!(r#""\uD800{}""#, "b".repeat(large_len));
+    let t3 = Instant::now();
+    let parsed_wtf_large = parse_python_json(&wtf_large_input).unwrap();
+    let wtf_large_elapsed = t3.elapsed();
+    let PyJson::String(PyString::Wtf16(units)) = parsed_wtf_large else {
+        panic!("expected wtf16 string");
+    };
+    assert_eq!(units.len(), 1 + large_len);
+
+    let wtf_limit = wtf_small_elapsed.max(floor) * max_factor;
     assert!(
-        wtf_elapsed < Duration::from_millis(500),
-        "256 KB Wtf16 string took {wtf_elapsed:?} (looks quadratic)"
+        wtf_large_elapsed <= wtf_limit,
+        "Wtf16 string scaling looks super-linear: 256 KiB took {wtf_small_elapsed:?}, \
+         2 MiB took {wtf_large_elapsed:?} (limit {wtf_limit:?} = {max_factor}x)"
     );
 }
 

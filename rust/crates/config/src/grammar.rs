@@ -365,11 +365,34 @@ pub(crate) fn csv(raw: &str) -> impl Iterator<Item = &str> {
 pub(crate) fn url(raw: &str, schemes: &[&str]) -> Option<url::Url> {
     let parsed = url::Url::parse(raw.trim()).ok()?;
     let scheme_ok = schemes.contains(&parsed.scheme());
-    let host_ok = parsed.has_host() || matches!(parsed.scheme(), "unix" | "npipe");
+    let host_ok = parsed.has_host() || parsed.scheme() == "unix";
     (scheme_ok && host_ok).then_some(parsed)
 }
 
-pub(crate) const DOCKER: &[&str] = &["unix", "npipe", "tcp", "ssh", "http", "https"];
+pub(crate) const DOCKER: &[&str] = &["unix", "tcp", "http"];
+
+/// Reports whether a `tcp://` or `http://` Docker host URL carries an explicit port.
+pub(crate) fn docker_host_has_port(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let Ok(parsed) = url::Url::parse(trimmed) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "tcp" | "http") {
+        return false;
+    }
+    if parsed.port().is_some() {
+        return true;
+    }
+    if parsed.scheme() == "http" {
+        let after_scheme = trimmed.split_once("://").map_or("", |(_, rest)| rest);
+        let authority = after_scheme
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or_default();
+        return authority.ends_with(":80");
+    }
+    false
+}
 
 /// What an address shows as when it cannot be redacted with certainty.
 pub const HIDDEN_URL: &str = "<address hidden>";

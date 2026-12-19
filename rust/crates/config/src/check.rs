@@ -265,7 +265,8 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
     let loaded = WorkerSettings::read(env, hostname);
     let mut findings = loaded.findings;
     if let Some(s) = &loaded.settings {
-        let host_lower = s.containers.docker_host.to_ascii_lowercase();
+        let host = s.containers.docker_host.trim();
+        let host_lower = host.to_ascii_lowercase();
         if host_lower.starts_with("https://") {
             refuse(
                 &mut findings,
@@ -277,6 +278,34 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
                 &mut findings,
                 "DOCKER_HOST",
                 "DOCKER_HOST: ssh:// Docker hosts are not supported in 4.0 yet",
+            );
+        } else if host_lower.starts_with("npipe://") {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: npipe:// Docker hosts are not supported in 4.0 yet",
+            );
+        } else if (host_lower.starts_with("tcp://") || host_lower.starts_with("http://"))
+            && !grammar::docker_host_has_port(host)
+        {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: invalid bind address format: port is required for tcp:// and http:// Docker hosts",
+            );
+        }
+        if s.containers.docker_tls_verify.is_some() {
+            refuse(
+                &mut findings,
+                "DOCKER_TLS_VERIFY",
+                "DOCKER_TLS_VERIFY: TLS Docker hosts are not supported in 4.0 yet",
+            );
+        }
+        if s.containers.docker_cert_path.is_some() {
+            refuse(
+                &mut findings,
+                "DOCKER_CERT_PATH",
+                "DOCKER_CERT_PATH: TLS Docker hosts are not supported in 4.0 yet",
             );
         }
     }
