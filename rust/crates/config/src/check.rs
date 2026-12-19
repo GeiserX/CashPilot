@@ -264,6 +264,64 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
 pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
     let loaded = WorkerSettings::read(env, hostname);
     let mut findings = loaded.findings;
+    if let Some(s) = &loaded.settings {
+        let host = s.containers.docker_host.trim();
+        let host_lower = host.to_ascii_lowercase();
+        let is_tcp = host_lower.starts_with("tcp://") || host_lower.starts_with("http://");
+        if host_lower.starts_with("https://") {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: https:// (TLS) Docker hosts are not supported in 4.0 yet",
+            );
+        } else if host_lower.starts_with("ssh://") {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: ssh:// Docker hosts are not supported in 4.0 yet",
+            );
+        } else if host_lower.starts_with("npipe://") {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: npipe:// Docker hosts are not supported in 4.0 yet",
+            );
+        } else if is_tcp && grammar::docker_host_has_extra_url_parts(host) {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: invalid Docker host URL: path, query, and fragment are not allowed for tcp:// or http:// Docker hosts",
+            );
+        } else if is_tcp && !grammar::docker_host_has_port(host) {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: invalid bind address format: port is required for tcp:// and http:// Docker hosts",
+            );
+        } else if !host_lower.starts_with("unix://") && !host.contains("://") && host.contains(':')
+        {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: unsupported Docker scheme (bare host:port requires tcp:// or http://)",
+            );
+        }
+        // Match docker-py: TLS env vars apply only to tcp:// and http:// endpoints (ignored for unix://).
+        if is_tcp && s.containers.docker_tls_verify.is_some() {
+            refuse(
+                &mut findings,
+                "DOCKER_TLS_VERIFY",
+                "DOCKER_TLS_VERIFY: TLS Docker hosts are not supported in 4.0 yet",
+            );
+        }
+        if is_tcp && s.containers.docker_cert_path.is_some() {
+            refuse(
+                &mut findings,
+                "DOCKER_CERT_PATH",
+                "DOCKER_CERT_PATH: TLS Docker hosts are not supported in 4.0 yet",
+            );
+        }
+    }
     let mut secrets = Reader::new(env);
     let (data_dir, fleet_dir) = (loaded.data_dir.clone(), loaded.fleet_dir.clone());
     folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, Folder::Data);

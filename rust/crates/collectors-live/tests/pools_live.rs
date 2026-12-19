@@ -56,8 +56,11 @@ async fn read_http_request(stream: &tokio::net::TcpStream) -> bool {
 async fn write_http_response(stream: tokio::net::TcpStream, response: &[u8]) {
     let mut remaining = response;
     while !remaining.is_empty() {
-        stream.writable().await.unwrap();
+        if stream.writable().await.is_err() {
+            return;
+        }
         match stream.try_write(remaining) {
+            Ok(0) => return,
             Ok(written) => remaining = &remaining[written..],
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
             Err(_) => return,

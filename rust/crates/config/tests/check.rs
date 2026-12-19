@@ -392,6 +392,10 @@ fn row_5_a_customised_install_keeps_every_value() {
             if key.name.ends_with("_DIR") && key.name.starts_with("CASHPILOT_") {
                 continue;
             }
+            // TLS Docker env vars are explicitly refused in 4.0 (not supported yet).
+            if matches!(key.name, "DOCKER_TLS_VERIFY" | "DOCKER_CERT_PATH") {
+                continue;
+            }
             if key.secret {
                 let file = host.write(&format!("secret-{}", key.name), key.example);
                 let value = if key.name == "CASHPILOT_ENCRYPTION_KEY" {

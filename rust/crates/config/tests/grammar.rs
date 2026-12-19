@@ -290,7 +290,7 @@ fn urls_take_credentials_queries_and_docker_addresses() {
                 "CASHPILOT_UI_URL",
                 "https://user:hunter2@ui.lan:8443/base?x=1#top",
             ),
-            ("DOCKER_HOST", "ssh://admin@nas.lan"),
+            ("DOCKER_HOST", "tcp://admin@nas.lan:2375"),
         ]),
         "node",
     );
@@ -300,7 +300,7 @@ fn urls_take_credentials_queries_and_docker_addresses() {
         w.ui_url.as_deref(),
         Some("https://user:hunter2@ui.lan:8443/base?x=1#top")
     );
-    assert_eq!(w.containers.docker_host, "ssh://admin@nas.lan");
+    assert_eq!(w.containers.docker_host, "tcp://admin@nas.lan:2375");
     let shown = report
         .entry("CASHPILOT_UI_URL")
         .unwrap()
@@ -314,6 +314,18 @@ fn urls_take_credentials_queries_and_docker_addresses() {
         !text.contains("hunter2") && !text.contains("admin@"),
         "{text}"
     );
+    // ssh:// and https:// are refused in 4.0 while still hiding credentials.
+    for (unsupported, secret) in [
+        ("ssh://admin@nas.lan", "admin@"),
+        ("https://user:hunter2@nas.lan:2376", "hunter2"),
+    ] {
+        let (rep, w_opt) = check::worker(&host.env(&[("DOCKER_HOST", unsupported)]), "node");
+        assert_eq!(rep.exit_code(), 1, "{unsupported}: {:?}", rep.findings);
+        assert!(w_opt.is_none());
+        let combined = format!("{}{}", rep.text(), rep.json());
+        assert!(combined.contains("not supported in 4.0 yet"), "{combined}");
+        assert!(!combined.contains(secret), "{combined}");
+    }
     // A value that does not parse shows only as the placeholder.
     for (bad, shown) in [
         ("ui.lan:8080", "ui.lan:8080"),

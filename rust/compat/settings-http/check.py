@@ -59,7 +59,18 @@ def main():
     failed = Counter()
     for index, ((group, step), left, right) in enumerate(zip(cases, reference, candidate, strict=True)):
         try:
-            SERVER["compare"](SERVER["body"]("ASGI", step, left), SERVER["body"]("Tower", step, right))
+            expected = SERVER["body"]("ASGI", step, left)
+            # B17b (#1414 / CARRIED.md): 4.0 POST /api/workers/{id}/isolation adds
+            # `earners_outside_restarting` beside `earners_outside_stopped`.
+            if (
+                step.path.endswith("/isolation")
+                and step.status == 200
+                and isinstance(expected, dict)
+                and "earners_outside_stopped" in expected
+                and "earners_outside_restarting" not in expected
+            ):
+                expected["earners_outside_restarting"] = []
+            SERVER["compare"](expected, SERVER["body"]("Tower", step, right))
         except (ValueError, TypeError) as error:
             failures.add(index)
             failed[group] += 1

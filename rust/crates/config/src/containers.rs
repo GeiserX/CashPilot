@@ -12,6 +12,8 @@ use std::{
 
 pub struct Containers {
     pub docker_host: String,
+    pub docker_tls_verify: Option<String>,
+    pub docker_cert_path: Option<String>,
     pub pids_limit: u64,
     pub network: String,
     pub runtime: String,
@@ -61,9 +63,9 @@ impl Containers {
                 }),
         };
         let docker_host = ctx.url("DOCKER_HOST").unwrap_or_default();
-        for name in ["DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_CONFIG"] {
-            ctx.consult(name);
-        }
+        let docker_tls_verify = ctx.text("DOCKER_TLS_VERIFY");
+        let docker_cert_path = ctx.text("DOCKER_CERT_PATH");
+        ctx.consult("DOCKER_CONFIG");
         let pids_limit = match ctx.value("CASHPILOT_PIDS_LIMIT") {
             None => 512,
             Some(raw) => match grammar::number::<u64>(raw).filter(|&n| n > 0) {
@@ -100,6 +102,8 @@ impl Containers {
         };
         Self {
             docker_host,
+            docker_tls_verify,
+            docker_cert_path,
             pids_limit,
             network,
             runtime,
