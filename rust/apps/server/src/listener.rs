@@ -1,0 +1,470 @@
+//! Real production HTTP (8080) and Fleet TLS 1.3 (8443) listeners for `cashpilot-server`.
+use std::{
+    fs::OpenOptions,
+    future::Future,
+    io::Write,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    path::PathBuf,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    task::{Context, Poll},
+    time::Duration,
+};
+
+use axum::extract::ConnectInfo;
+use cashpilot_config::{
+    Env, ServerSettings,
+    secrets::{PLACEHOLDERS, Secret, read_key_file},
+};
+use cashpilot_fleet_tls::listener::FleetListener;
+use cashpilot_server_auth::{BearerKeys, SecureCookiePolicy};
+use cashpilot_store_server::ServerStore;
+use hyper::{server::conn::http1, service::service_fn};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use ring::rand::{SecureRandom, SystemRandom};
+use tokio::net::TcpListener;
+use tower::ServiceExt;
+
+use crate::router::{ServerRouterConfig, build_routers_with_setup_token};
+
+pub const DEFAULT_UI_PORT: u16 = 8080;
+/// Timeout for receiving complete HTTP/1.1 request headers on the UI listener.
+pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Maximum time to wait for in-flight UI requests to finish during graceful shutdown.
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Read a secret from `<NAME>_FILE` (trimmed) or `<NAME>` (nonblank).
+fn read_env_secret(env: &Env, name: &str) -> Option<Secret> {
+    let file_key = format!("{name}_FILE");
+    if let Some(path_str) = env.raw(&file_key) {
+        let trimmed_path = path_str.trim();
+        if !trimmed_path.is_empty()
+            && let Ok(content) = read_key_file(std::path::Path::new(trimmed_path))
+        {
+            let v = content.trim();
+            if !v.is_empty() {
+                return Some(Secret::new(v.to_owned()));
+            }
+        }
+    }
+    env.raw(name)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(|v| Secret::new(v.to_owned()))
+}
+
+fn open_new_key(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+fn persist_new_key_io(path: &std::path::Path, value: &str) -> std::io::Result<()> {
+    let mut file = open_new_key(path)?;
+    file.write_all(value.as_bytes())
+}
+
+/// Persist a generated key, refusing to replace an existing file.
+#[cfg(test)]
+fn persist_new_key(path: &std::path::Path, value: &str) -> Result<(), String> {
+    persist_new_key_io(path, value)
+        .map_err(|e| format!("create or write key file {}: {e}", path.display()))
+}
+
+/// Replace an empty or placeholder session key, matching app/auth.py.
+fn overwrite_key(path: &std::path::Path, value: &str) -> Result<(), String> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(path)
+        .map_err(|e| format!("create or write key file {}: {e}", path.display()))?;
+    // `mode` applies only on create; a placeholder file may already be 0644. Tighten it
+    // before the real key is written, as 3.x chmods it to 0600.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("set key file permissions {}: {e}", path.display()))?;
+    }
+    file.write_all(value.as_bytes())
+        .map_err(|e| format!("write key file {}: {e}", path.display()))
+}
+
+fn resolve_or_create_secret_key(env: &Env, data_dir: &std::path::Path) -> Result<Secret, String> {
+    if let Some(secret) = read_env_secret(env, "CASHPILOT_SECRET_KEY")
+        && !PLACEHOLDERS.contains(&secret.expose())
+    {
+        return Ok(secret);
+    }
+    let key_path = data_dir.join(".secret_key");
+    if let Ok(content) = read_key_file(&key_path) {
+        let v = content.trim();
+        if !v.is_empty() && !PLACEHOLDERS.contains(&v) {
+            return Ok(Secret::new(v.to_owned()));
+        }
+    }
+    let mut bytes = [0u8; 48];
+    SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
+    let generated = hex::encode(bytes);
+    std::fs::create_dir_all(data_dir).map_err(|e| format!("create secret-key directory: {e}"))?;
+    overwrite_key(&key_path, &generated)?;
+    Ok(Secret::new(generated))
+}
+
+/// Resolve or generate the shared fleet key (`_FILE` > env > `<fleet_dir>/.fleet_key` > generate).
+fn resolve_or_create_fleet_key(
+    env: &Env,
+    fleet_dir: &std::path::Path,
+) -> Result<Option<Secret>, String> {
+    if let Some(secret) = read_env_secret(env, "CASHPILOT_API_KEY") {
+        return Ok(Some(secret));
+    }
+    let key_path = fleet_dir.join(".fleet_key");
+    if let Ok(content) = read_key_file(&key_path) {
+        let v = content.trim();
+        if !v.is_empty() {
+            return Ok(Some(Secret::new(v.to_owned())));
+        }
+    }
+    let mut bytes = [0u8; 32];
+    SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
+    let generated = hex::encode(bytes);
+    std::fs::create_dir_all(fleet_dir).map_err(|e| format!("create fleet-key directory: {e}"))?;
+    match persist_new_key_io(&key_path, &generated) {
+        Ok(()) => Ok(Some(Secret::new(generated))),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            // Another container won the create race. Poll exactly as app/fleet_key.py does,
+            // because the winner may have created the file before writing its contents.
+            for _ in 0..20 {
+                if let Ok(content) = read_key_file(&key_path) {
+                    let value = content.trim();
+                    if !value.is_empty() {
+                        return Ok(Some(Secret::new(value.to_owned())));
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(format!("create key file {}: {error}", key_path.display()))
+        }
+        Err(error) => Err(format!("create key file {}: {error}", key_path.display())),
+    }
+}
+
+/// Resolve all server Bearer keys from environment/secret files.
+pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> Result<BearerKeys, String> {
+    Ok(BearerKeys {
+        readonly: read_env_secret(env, "CASHPILOT_READONLY_API_KEY"),
+        admin: read_env_secret(env, "CASHPILOT_ADMIN_API_KEY"),
+        fleet: resolve_or_create_fleet_key(env, fleet_dir)?,
+        metrics: read_env_secret(env, "CASHPILOT_METRICS_TOKEN"),
+    })
+}
+
+struct InFlightGuard(Arc<AtomicUsize>);
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Keeps `in_flight` incremented until the full response body finishes streaming or is dropped.
+struct GuardedBody {
+    inner: axum::body::Body,
+    _guard: InFlightGuard,
+}
+
+impl hyper::body::Body for GuardedBody {
+    type Data = hyper::body::Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+        Pin::new(&mut self.inner).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+
+    fn size_hint(&self) -> hyper::body::SizeHint {
+        self.inner.size_hint()
+    }
+}
+
+/// Bound HTTP UI (8080) and Fleet TLS 1.3 (8443) listeners ready to serve requests.
+pub struct PreparedServer {
+    tcp: TcpListener,
+    ui: axum::Router,
+    fleet_listener: FleetListener,
+    local_addr: SocketAddr,
+    header_read_timeout: Duration,
+    drain_timeout: Duration,
+}
+
+impl PreparedServer {
+    /// The actual local socket address bound by the UI TCP listener.
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    /// Drive the UI listener until `shutdown` resolves: close idle/partial connections immediately,
+    /// drain in-flight requests up to `drain_timeout` (then abort), and stop the Fleet TLS listener.
+    pub async fn run<F>(mut self, shutdown: F) -> Result<(), String>
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let (conn_shutdown_tx, conn_shutdown_rx) = tokio::sync::watch::channel(false);
+        let mut connections = tokio::task::JoinSet::new();
+        let mut shutdown = std::pin::pin!(shutdown);
+        let mut accept_backoff = Duration::from_millis(50);
+
+        loop {
+            while connections.try_join_next().is_some() {}
+
+            tokio::select! {
+                biased;
+                _ = &mut shutdown => {
+                    break;
+                }
+                accept = self.tcp.accept() => {
+                    let (stream, peer_addr) = match accept {
+                        Ok(pair) => {
+                            accept_backoff = Duration::from_millis(50);
+                            pair
+                        }
+                        Err(_) => {
+                            tokio::select! {
+                                _ = &mut shutdown => break,
+                                _ = tokio::time::sleep(accept_backoff) => {}
+                            }
+                            accept_backoff = (accept_backoff * 2).min(Duration::from_secs(1));
+                            continue;
+                        }
+                    };
+                    let app = self.ui.clone();
+                    let mut rx = conn_shutdown_rx.clone();
+                    let header_timeout = self.header_read_timeout;
+                    connections.spawn(async move {
+                        let io = TokioIo::new(stream);
+                        let in_flight = Arc::new(AtomicUsize::new(0));
+                        let svc_in_flight = Arc::clone(&in_flight);
+                        let svc = service_fn(
+                            move |mut req: axum::http::Request<hyper::body::Incoming>| {
+                                let app = app.clone();
+                                let in_flight = Arc::clone(&svc_in_flight);
+                                in_flight.fetch_add(1, Ordering::AcqRel);
+                                let guard = InFlightGuard(in_flight);
+                                async move {
+                                    req.extensions_mut().insert(ConnectInfo(peer_addr));
+                                    let req = req.map(axum::body::Body::new);
+                                    let resp = match app.oneshot(req).await {
+                                        Ok(resp) => resp,
+                                        Err(never) => match never {},
+                                    };
+                                    let resp = resp.map(|body| GuardedBody {
+                                        inner: body,
+                                        _guard: guard,
+                                    });
+                                    Ok::<_, std::convert::Infallible>(resp)
+                                }
+                            },
+                        );
+                        let conn = http1::Builder::new()
+                            .timer(TokioTimer::new())
+                            .header_read_timeout(header_timeout)
+                            .serve_connection(io, svc);
+                        let mut conn = std::pin::pin!(conn);
+                        let drain_conn = tokio::select! {
+                            biased;
+                            _ = &mut conn => false,
+                            _ = async {
+                                let _ = rx.wait_for(|&stopped| stopped).await;
+                            } => in_flight.load(Ordering::Acquire) > 0,
+                        };
+                        // Idle or partial-header connections have no request in flight:
+                        // drop them immediately. In-flight requests get a bounded drain.
+                        if drain_conn {
+                            conn.as_mut().graceful_shutdown();
+                            let _ = conn.await;
+                        }
+                    });
+                }
+            }
+        }
+
+        let _ = conn_shutdown_tx.send(true);
+        eprintln!("shutdown: draining");
+        self.fleet_listener.stop().await;
+        let drain = async { while connections.join_next().await.is_some() {} };
+        if tokio::time::timeout(self.drain_timeout, drain)
+            .await
+            .is_err()
+        {
+            connections.abort_all();
+            while connections.join_next().await.is_some() {}
+        }
+
+        Ok(())
+    }
+}
+
+/// Build routers on an already-opened shared `ServerStore`, start the 8443 Fleet TLS 1.3
+/// listener, and bind the UI TCP socket without starting the accept loop yet.
+pub async fn prepare_with_store(
+    env: &Env,
+    settings: &ServerSettings,
+    store: Arc<ServerStore>,
+    bind_ip: IpAddr,
+    ui_port: u16,
+    scheduler: cashpilot_scheduler_runtime::Handle,
+) -> Result<PreparedServer, String> {
+    let data_dir: PathBuf = settings.common.data_dir.clone();
+    let fleet_dir: PathBuf = settings.common.fleet_dir.clone();
+    std::fs::create_dir_all(&data_dir).map_err(|e| format!("create data_dir: {e}"))?;
+
+    let secret_key = resolve_or_create_secret_key(env, &data_dir)?;
+    let bearer = resolve_bearer_keys(env, &fleet_dir)?;
+    let fleet_port = settings.fleet_port.clone().ok().flatten();
+
+    let secure_cookie = match settings.secure_cookie {
+        Some(true) => SecureCookiePolicy::Always,
+        Some(false) => SecureCookiePolicy::Never,
+        None => SecureCookiePolicy::Auto {
+            base_url_https: settings
+                .base_url
+                .as_deref()
+                .is_some_and(|u| u.starts_with("https")),
+            trusted_proxy: settings.trusted_proxy,
+        },
+    };
+
+    let routers = build_routers_with_setup_token(
+        ServerRouterConfig {
+            store,
+            secret_key,
+            bearer,
+            session_epoch: settings.session_epoch,
+            secure_cookie,
+            base_path_proxies: settings.base_path_proxies.clone(),
+            metrics_enabled: settings.metrics_enabled,
+            fleet_tls_enabled: fleet_port.is_some(),
+            collect_interval_minutes: settings.collect_interval_minutes.clamp(1, u32::MAX as i64)
+                as u32,
+            trusted_proxy: settings.trusted_proxy,
+            scheduler: Some(scheduler),
+            fixed_now: None,
+        },
+        false,
+    )?;
+
+    // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
+    // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).
+    let mut fleet_listener =
+        FleetListener::start(&data_dir, bind_ip, fleet_port, Some(ui_port), routers.fleet).await;
+
+    let addr = SocketAddr::new(bind_ip, ui_port);
+    let tcp = match TcpListener::bind(addr).await {
+        Ok(tcp) => tcp,
+        Err(e) => {
+            fleet_listener.stop().await;
+            return Err(format!("bind {addr}: {e}"));
+        }
+    };
+    let local_addr = tcp.local_addr().unwrap_or(addr);
+
+    Ok(PreparedServer {
+        tcp,
+        ui: routers.ui,
+        fleet_listener,
+        local_addr,
+        header_read_timeout: HEADER_READ_TIMEOUT,
+        drain_timeout: DRAIN_TIMEOUT,
+    })
+}
+
+pub fn default_bind_ip() -> IpAddr {
+    IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{persist_new_key, resolve_or_create_fleet_key};
+    use cashpilot_config::Env;
+
+    #[test]
+    fn new_key_file_is_owner_only_and_create_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("key");
+        persist_new_key(&path, "test-key").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "test-key");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        assert!(persist_new_key(&path, "replacement").is_err());
+    }
+
+    #[test]
+    fn fleet_key_empty_file_is_loaded_after_writer_finishes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fleet-file");
+        std::fs::write(&path, b"").unwrap();
+        let value = format!("runtime-{}", std::process::id());
+        let writer_path = path.clone();
+        let writer_value = value.clone();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            std::fs::write(writer_path, writer_value).unwrap();
+        });
+
+        let resolved = resolve_or_create_fleet_key(&Env::default(), dir.path())
+            .unwrap()
+            .unwrap();
+        writer.join().unwrap();
+        assert_eq!(resolved.expose(), value);
+    }
+
+    #[test]
+    fn empty_or_placeholder_secret_key_is_replaced() {
+        for initial in ["", cashpilot_config::secrets::PLACEHOLDERS[1]] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::write(dir.path().join(".secret_key"), initial).unwrap();
+            let resolved =
+                super::resolve_or_create_secret_key(&Env::default(), dir.path()).unwrap();
+            assert!(!resolved.expose().is_empty());
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join(".secret_key")).unwrap(),
+                resolved.expose()
+            );
+        }
+    }
+
+    #[test]
+    fn fleet_key_write_failure_aborts_key_resolution() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("fleet-file");
+        std::fs::write(&blocked, b"not a directory").unwrap();
+        let error = resolve_or_create_fleet_key(&Env::default(), &blocked).unwrap_err();
+        assert!(error.contains("fleet-key directory"), "{error}");
+    }
+}

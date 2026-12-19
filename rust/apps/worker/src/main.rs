@@ -30,35 +30,124 @@ fn main() -> ExitCode {
     if let Some(code) = migrate_owners_command() {
         return code;
     }
-    if let Some(code) = serve_command(&env, &hostname) {
-        return code;
-    }
-    // Bare start without a subcommand stays gated so data_dir stays untouched until B18 default switch.
-    if !std::env::args_os().skip(1).any(|a| a == "--disposable") {
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let is_serve = raw_args.first().and_then(|a| a.to_str()) == Some("serve");
+    let is_disposable = !is_serve && raw_args.iter().any(|a| a == "--disposable");
+
+    if !is_disposable && !is_serve {
         eprintln!(
-            "usage: cashpilot-worker <check|restore-backup|migrate-owners|serve|--disposable>"
+            "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
         );
         return ExitCode::from(64);
     }
+
+    let serve_bind = if is_serve {
+        let args: Vec<String> = match raw_args.into_iter().map(|a| a.into_string()).collect() {
+            Ok(v) => v,
+            Err(_) => {
+                eprintln!(
+                    "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+                );
+                return ExitCode::from(64);
+            }
+        };
+        match parse_serve_args(&args) {
+            Ok(pair) => Some(pair),
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(64);
+            }
+        }
+    } else {
+        None
+    };
+
     // The start runs the same evaluation as check, so both refuse alike.
     let (report, settings) = check::worker(&env, &hostname);
     for finding in report.startup_lines() {
         eprintln!("{finding}");
     }
-    if settings.is_none() {
+    let Some(settings) = settings else {
         return ExitCode::FAILURE;
+    };
+
+    if is_disposable {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("start the runtime");
+        return match runtime.block_on(run_disposable::<Worker>(std::convert::identity)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
     }
-    let runtime = tokio::runtime::Builder::new_current_thread()
+
+    let (bind_ip, port) = serve_bind.expect("serve args validated above");
+    // The HTTP listener needs its own settings value; the same environment gives the same result.
+    let Some(http_settings) = check::worker(&env, &hostname).1 else {
+        return ExitCode::FAILURE;
+    };
+    let data_dir = settings.common.data_dir.clone();
+    let docker_host = env
+        .raw("DOCKER_HOST")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_DOCKER_HOST)
+        .to_owned();
+    let proxy_digest_override = env
+        .raw("CP_PROXY_DIGEST_PATH")
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .expect("start the runtime");
-    match runtime.block_on(run_disposable::<Worker>(std::convert::identity)) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::FAILURE
+    runtime.block_on(run_serve(
+        move || WorkerRuntime::start(settings, &docker_host),
+        &data_dir,
+        proxy_digest_override.as_deref(),
+        cashpilot_worker::serve(&env, http_settings, bind_ip, port),
+    ))
+}
+
+fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> {
+    let mut bind_ip = cashpilot_worker::default_bind_ip();
+    let mut port = cashpilot_worker::DEFAULT_WORKER_PORT;
+    let mut i = 0;
+    if args.first().map(String::as_str) == Some("serve") {
+        i = 1;
+    }
+    while i < args.len() {
+        match args[i].as_str() {
+            "--host" => {
+                let raw = args.get(i + 1).ok_or_else(|| {
+                    "usage: cashpilot-worker [serve] [--host IP] [--port PORT]".to_owned()
+                })?;
+                bind_ip = raw
+                    .parse()
+                    .map_err(|_| format!("invalid --host IP address: {raw}"))?;
+                i += 2;
+            }
+            "--port" => {
+                let raw = args.get(i + 1).ok_or_else(|| {
+                    "usage: cashpilot-worker [serve] [--host IP] [--port PORT]".to_owned()
+                })?;
+                port = raw
+                    .parse()
+                    .map_err(|_| format!("invalid --port value: {raw}"))?;
+                i += 2;
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument {other:?}; usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+                ));
+            }
         }
     }
+    Ok((bind_ip, port))
 }
 
 /// `restore-backup <name>` (e.g. `restore-backup pre-4.0.0`).
@@ -304,48 +393,15 @@ fn migrate_owners_command() -> Option<ExitCode> {
 /// `serve`: open the real `WorkerStore` (keeping the store and its process-lifetime lock alive
 /// for the entire serve loop — never dropped), ping Docker, verify `policy.digest` when proxied
 /// (warn only, never refuse), run initial container inventory, and exit cleanly on SIGTERM or Ctrl-C.
-fn serve_command(env: &Env, hostname: &str) -> Option<ExitCode> {
-    let mut args = std::env::args_os().skip(1);
-    if args.next()? != "serve" {
-        return None;
-    }
-    if args.next().is_some() {
-        eprintln!("usage: cashpilot-worker serve");
-        return Some(ExitCode::from(64));
-    }
-    let (report, settings) = check::worker(env, hostname);
-    for finding in report.startup_lines() {
-        eprintln!("{finding}");
-    }
-    let Some(settings) = settings else {
-        return Some(ExitCode::FAILURE);
-    };
-    let data_dir = settings.common.data_dir.clone();
-    let docker_host = env
-        .raw("DOCKER_HOST")
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_DOCKER_HOST)
-        .to_owned();
-    let proxy_digest_override = env
-        .raw("CP_PROXY_DIGEST_PATH")
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("start the runtime");
-    let code = runtime.block_on(run_serve(
-        move || WorkerRuntime::start(settings, &docker_host),
-        &data_dir,
-        proxy_digest_override.as_deref(),
-    ));
-    Some(code)
-}
-
-async fn run_serve<F>(start_rt: F, data_dir: &Path, proxy_digest_override: Option<&str>) -> ExitCode
+async fn run_serve<F, H>(
+    start_rt: F,
+    data_dir: &Path,
+    proxy_digest_override: Option<&str>,
+    http: H,
+) -> ExitCode
 where
     F: FnOnce() -> Result<WorkerRuntime, WorkerRuntimeError>,
+    H: std::future::Future<Output = Result<(), String>>,
 {
     // Install the SIGTERM handler before `WorkerRuntime::start` so `docker stop` is caught
     // cleanly even if it arrives during store open or startup checks.
@@ -380,7 +436,17 @@ where
     let summary_res = worker_rt.startup_check(digest_path.as_deref()).await;
 
     let summary = match summary_res {
-        Ok(summary) => summary,
+        Ok(summary) => Some(summary),
+        // 3.x keeps serving the worker API in monitor-only mode when Docker is unreachable
+        // (app/worker_api.py lifespan); only store and policy errors stop startup.
+        Err(WorkerRuntimeError::Docker(err)) => {
+            let msg = err.to_string();
+            eprintln!(
+                "Docker: monitor-only ({})",
+                cashpilot_config::redact_message_naming_dir(&msg, data_dir)
+            );
+            None
+        }
         Err(err) => {
             let msg = err.to_string();
             eprintln!(
@@ -390,28 +456,44 @@ where
             return ExitCode::FAILURE;
         }
     };
-    if let Some(path) = digest_path.as_deref()
-        && let Some(warning) = summary.policy.warning_message(path)
-    {
-        eprintln!("{warning}");
+    match summary {
+        Some(summary) => {
+            if let Some(path) = digest_path.as_deref()
+                && let Some(warning) = summary.policy.warning_message(path)
+            {
+                eprintln!("{warning}");
+            }
+            eprintln!(
+                "cashpilot-worker ready (managed containers: {})",
+                summary.managed_containers
+            );
+        }
+        None => eprintln!("cashpilot-worker ready (Docker: monitor-only)"),
     }
-    eprintln!(
-        "cashpilot-worker ready (managed containers: {})",
-        summary.managed_containers
-    );
+    // Serve the worker HTTP API while the runtime (and its store lock) stays alive. The server
+    // drains on SIGTERM or Ctrl-C through its own handler; the SIGTERM stream above is a
+    // fallback for a signal that lands before that handler is registered.
+    tokio::pin!(http);
     #[cfg(unix)]
-    {
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = sigterm.recv() => {}
+    let served = tokio::select! {
+        res = &mut http => res,
+        _ = sigterm.recv() => {
+            match tokio::time::timeout(std::time::Duration::from_secs(15), &mut http).await {
+                Ok(res) => res,
+                Err(_) => Ok(()),
+            }
+        }
+    };
+    #[cfg(not(unix))]
+    let served = http.await;
+    drop(worker_rt);
+    match served {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
         }
     }
-    #[cfg(not(unix))]
-    {
-        let _ = tokio::signal::ctrl_c().await;
-    }
-    drop(worker_rt);
-    ExitCode::SUCCESS
 }
 
 /// `check [--upgrade] [--json]`. Reads the arguments as OS strings, so one
@@ -475,6 +557,7 @@ mod tests {
             },
             &data_dir,
             None,
+            async { Ok::<(), String>(()) },
         ));
         assert_eq!(code, ExitCode::SUCCESS);
     }

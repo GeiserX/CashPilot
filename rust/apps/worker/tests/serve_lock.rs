@@ -193,7 +193,7 @@ mod unix_serve_tests {
 
         let mut child = ChildGuard(
             Command::new(BIN)
-                .arg("serve")
+                .args(["serve", "--host", "127.0.0.1", "--port", "0"])
                 .env_clear()
                 .env("CASHPILOT_DATA_DIR", &data_dir)
                 .env("CASHPILOT_FLEET_DIR", &fleet_dir)
@@ -287,7 +287,7 @@ mod unix_serve_tests {
 
         let mut child = ChildGuard(
             Command::new(BIN)
-                .arg("serve")
+                .args(["serve", "--host", "127.0.0.1", "--port", "0"])
                 .env_clear()
                 .env("CASHPILOT_DATA_DIR", &data_dir)
                 .env("CASHPILOT_FLEET_DIR", &fleet_dir)
@@ -312,6 +312,49 @@ mod unix_serve_tests {
         assert!(
             stderr.contains("cashpilot-worker ready (managed containers: 0)"),
             "expected ready line in stderr: {stderr}"
+        );
+    }
+
+    /// Proves that `serve` keeps serving in monitor-only mode when Docker is unreachable,
+    /// matching 3.x (`app/worker_api.py` lifespan), and still stops cleanly on SIGTERM.
+    #[test]
+    fn serve_runs_monitor_only_when_docker_is_unreachable() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let fleet_dir = dir.path().join("fleet");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&fleet_dir).unwrap();
+        let missing_sock = dir.path().join("no-docker.sock");
+
+        let mut child = ChildGuard(
+            Command::new(BIN)
+                .args(["serve", "--host", "127.0.0.1", "--port", "0"])
+                .env_clear()
+                .env("CASHPILOT_DATA_DIR", &data_dir)
+                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                .env("CASHPILOT_WORKER_NAME", "test-box")
+                .env("DOCKER_HOST", format!("unix://{}", missing_sock.display()))
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+
+        let stderr = wait_for_ready_stderr(&mut child);
+        send_sigterm(child.id());
+        let status = wait_with_deadline(&mut child, Duration::from_secs(15));
+
+        assert!(
+            status.success(),
+            "monitor-only serve did not exit 0 on SIGTERM: {status:?}; stderr={stderr}"
+        );
+        assert!(
+            stderr.contains("Docker: monitor-only"),
+            "expected monitor-only notice in stderr: {stderr}"
+        );
+        assert!(
+            stderr.contains("cashpilot-worker ready (Docker: monitor-only)"),
+            "expected monitor-only ready line in stderr: {stderr}"
         );
     }
 
@@ -385,7 +428,7 @@ mod unix_serve_tests {
 
             let mut serve_cmd = Command::new(BIN);
             serve_cmd
-                .arg("serve")
+                .args(["serve", "--host", "127.0.0.1", "--port", "0"])
                 .env_clear()
                 .env("CASHPILOT_DATA_DIR", &data_dir)
                 .env("CASHPILOT_FLEET_DIR", &fleet_dir)
