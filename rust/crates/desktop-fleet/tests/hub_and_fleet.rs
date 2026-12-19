@@ -401,6 +401,31 @@ fn f31_inconclusive_read_never_replaces_the_shared_fleet_key() {
     assert_eq!(kept.expose(), shared, "the shared entry was replaced");
 }
 
+/// F31: a keychain that is locked or denies the read still hands back this folder's
+/// saved fallback key (Go `FleetKey`, `config.go:684-694`), on an optional and an
+/// always-present keychain alike. Nothing is minted and the shared entry is not
+/// written.
+#[test]
+fn f31_locked_keychain_keeps_the_folder_fallback_key() {
+    for always_present in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let kc = FakeKeychain::new(always_present);
+        let saved = format!("saved-{}", "fallback-value");
+        std::fs::write(dir.path().join(FALLBACK_FLEET_KEY), &saved).unwrap();
+        kc.set_get_error(Some(KeychainError::LockedOrDenied(
+            "keychain locked".to_owned(),
+        )));
+        let got = ensure_fleet_api_key(dir.path(), &kc)
+            .unwrap_or_else(|e| panic!("always_present={always_present}: {e}"));
+        assert_eq!(got.expose(), saved, "always_present={always_present}");
+        assert!(kc.is_empty(), "the shared entry was written");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(FALLBACK_FLEET_KEY)).unwrap(),
+            saved
+        );
+    }
+}
+
 /// The real catalog from the repo root (never Go's embedded copy).
 fn catalog_service(slug: &str) -> LeadServiceMeta {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");

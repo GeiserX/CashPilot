@@ -829,19 +829,20 @@ pub fn ensure_fleet_api_key(app_dir: &Path, keychain: &dyn Keychain) -> Result<S
     res
 }
 
-/// The desktop app's policy (`desktop-app/src/app.rs`, `ensure_fleet_api_key`): only a
-/// confirmed missing shared entry may receive a new key. A read error on an optional
-/// keychain may hide another folder's key, so the new key then goes to this folder's
-/// fallback file only; any other read error refuses.
+/// Go `FleetKey` (`internal/config/config.go:684-702`): the shared entry first, then
+/// this folder's fallback file, whatever the shared read said; only then may a key be
+/// minted. The mint follows the desktop app's policy (`desktop-app/src/app.rs`,
+/// `ensure_fleet_api_key`): only a confirmed missing shared entry may receive the new
+/// key. A read error on an optional keychain may hide another folder's key, so the new
+/// key then goes to this folder's fallback file only; any other read error refuses.
 fn ensure_fleet_api_key_locked(app_dir: &Path, keychain: &dyn Keychain) -> Result<Secret, String> {
     let adapter = KeychainBackendAdapter(keychain);
-    let shared_absent = match adapter.get(KEYRING_SERVICE, ACCOUNT_FLEET_KEY) {
+    let read_err = match adapter.get(KEYRING_SERVICE, ACCOUNT_FLEET_KEY) {
         Ok(secret) if !secret.expose().trim().is_empty() => {
             return Ok(Secret::new(secret.expose().trim().to_owned()));
         }
-        Ok(_) | Err(KeychainError::NotFound) => true,
-        Err(KeychainError::Unavailable(_)) if !adapter.is_always_present() => false,
-        Err(err) => return Err(err.to_string()),
+        Ok(_) | Err(KeychainError::NotFound) => None,
+        Err(err) => Some(err),
     };
     if let Some(secret) = read_secret(
         &FallbackOnly,
@@ -856,6 +857,11 @@ fn ensure_fleet_api_key_locked(app_dir: &Path, keychain: &dyn Keychain) -> Resul
             return Ok(Secret::new(val));
         }
     }
+    let shared_absent = match read_err {
+        None => true,
+        Some(KeychainError::Unavailable(_)) if !adapter.is_always_present() => false,
+        Some(err) => return Err(err.to_string()),
+    };
     let key = mint_fleet_key()?;
     let secret = Secret::new(key);
     let target: &dyn KeychainBackend = if shared_absent {
