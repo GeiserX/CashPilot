@@ -20,8 +20,9 @@ use crate::ServerJobs;
 pub const ALERT_RETENTION_KEY: &str = "alert.retention";
 
 static EN_MESSAGES: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../../app/i18n/en.json"))
-        .expect("valid app/i18n/en.json")
+    cashpilot_bundled_assets::locale_json("en")
+        .and_then(|raw| serde_json::from_slice(raw).ok())
+        .unwrap_or(Value::Null)
 });
 
 fn format_retention_alert(locale: &str, platform: &str, figure: &str, day: Option<&str>) -> String {

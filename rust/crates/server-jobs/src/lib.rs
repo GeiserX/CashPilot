@@ -13,7 +13,7 @@ pub mod stamps;
 pub mod startup;
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use cashpilot_catalog::Catalog;
@@ -74,21 +74,14 @@ pub struct ServerJobs {
     pub health: Arc<Mutex<RuntimeHealth>>,
 }
 
+/// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
+/// never read from the source tree at run time.
 fn load_default_catalog() -> Catalog {
-    for candidate in [
-        Path::new("services"),
-        Path::new("../services"),
-        Path::new("../../services"),
-        Path::new("../../../services"),
-    ] {
-        if candidate.is_dir()
-            && let Ok(cat) = Catalog::load(candidate)
-            && !cat.services().is_empty()
-        {
-            return cat;
-        }
-    }
-    Catalog::default()
+    Catalog::load_entries(
+        cashpilot_bundled_assets::service_entries().map(|(p, b)| (PathBuf::from(p), b)),
+        cashpilot_bundled_assets::ratings_yml(),
+    )
+    .unwrap_or_default()
 }
 
 impl ServerJobs {
