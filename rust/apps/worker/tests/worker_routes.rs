@@ -1,0 +1,279 @@
+use std::path::PathBuf;
+
+use axum::{
+    body::{Body, to_bytes},
+    http::{Method, Request, StatusCode, header},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_worker::{WorkerAuthConfig, build_worker_router};
+use serde_json::Value;
+use tower::ServiceExt;
+
+fn load_worker_routes_from_compat() -> Vec<(Method, String)> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../compat/http/routes.jsonl");
+    let raw = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
+    let mut routes = Vec::new();
+    for line in raw.lines().filter(|l| !l.trim().is_empty()) {
+        let val: Value = serde_json::from_str(line).expect("valid JSONL line");
+        let obj = val.as_object().expect("JSON object");
+        for key in obj.keys() {
+            if let Some(rest) = key.strip_prefix("worker ") {
+                let mut parts = rest.splitn(2, ' ');
+                let method = Method::from_bytes(parts.next().unwrap().as_bytes()).unwrap();
+                let tmpl = parts.next().unwrap();
+                let concrete = tmpl
+                    .replace("{slug}", "honeygain")
+                    .replace("{instance}", "1")
+                    .replace("{proxy_id}", "1");
+                routes.push((method, concrete));
+            }
+        }
+    }
+    assert_eq!(
+        routes.len(),
+        45,
+        "expected 45 worker routes in routes.jsonl"
+    );
+    routes
+}
+
+fn is_public(method: &Method, path: &str) -> bool {
+    (*method == Method::GET && path == "/api/health")
+        || (matches!(*method, Method::GET | Method::HEAD)
+            && matches!(
+                path,
+                "/docs" | "/docs/oauth2-redirect" | "/openapi.json" | "/redoc"
+            ))
+}
+
+#[tokio::test]
+async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_503_when_unconfigured()
+ {
+    // 1. No key configured -> 503 Service Unavailable (Blocker 5).
+    let unconfigured = build_worker_router(WorkerAuthConfig {
+        worker_key: None,
+        fleet_key: None,
+        key_pending: false,
+        worker_name: "box-unconfigured".to_owned(),
+        worker_url: "http://127.0.0.1:8081".to_owned(),
+    });
+    let resp = unconfigured
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/containers")
+                .header(header::AUTHORIZATION, "Bearer anything")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // 2. Enrolled & confirmed (worker_key set, key_pending = false): fleet key MUST be 401!
+    let confirmed = build_worker_router(WorkerAuthConfig {
+        worker_key: Some(Secret::new("worker-own-key-8081")),
+        fleet_key: Some(Secret::new("shared-fleet-key-8081")),
+        key_pending: false,
+        worker_name: "box-confirmed".to_owned(),
+        worker_url: "http://127.0.0.1:8081".to_owned(),
+    });
+    let fleet_resp = confirmed
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/containers")
+                .header(header::AUTHORIZATION, "Bearer shared-fleet-key-8081")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        fleet_resp.status(),
+        StatusCode::UNAUTHORIZED,
+        "confirmed worker must reject shared fleet key"
+    );
+
+    // Own key succeeds past auth (returns explicit 501, not 401).
+    let own_resp = confirmed
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/containers")
+                .header(header::AUTHORIZATION, "Bearer worker-own-key-8081")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(own_resp.status(), StatusCode::NOT_IMPLEMENTED);
+
+    // 3. Enrolled & pending (key_pending = true): fleet key IS accepted during cutover window.
+    let pending = build_worker_router(WorkerAuthConfig {
+        worker_key: Some(Secret::new("worker-own-key-8081")),
+        fleet_key: Some(Secret::new("shared-fleet-key-8081")),
+        key_pending: true,
+        worker_name: "box-pending".to_owned(),
+        worker_url: "http://127.0.0.1:8081".to_owned(),
+    });
+    let pending_resp = pending
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/containers")
+                .header(header::AUTHORIZATION, "Bearer shared-fleet-key-8081")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pending_resp.status(), StatusCode::NOT_IMPLEMENTED);
+
+    // 4. Pre-enrollment (worker_key = None, fleet_key = Some): fleet key IS accepted.
+    let pre_enroll = build_worker_router(WorkerAuthConfig {
+        worker_key: None,
+        fleet_key: Some(Secret::new("shared-fleet-key-8081")),
+        key_pending: false,
+        worker_name: "box-pre".to_owned(),
+        worker_url: "http://127.0.0.1:8081".to_owned(),
+    });
+    let pre_resp = pre_enroll
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/containers")
+                .header(header::AUTHORIZATION, "Bearer shared-fleet-key-8081")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pre_resp.status(), StatusCode::NOT_IMPLEMENTED);
+}
+
+#[tokio::test]
+async fn all_45_worker_routes_from_compat_enforce_auth_and_never_return_fake_success() {
+    let routes = load_worker_routes_from_compat();
+    let app = build_worker_router(WorkerAuthConfig {
+        worker_key: Some(Secret::new("worker-own-key-8081")),
+        fleet_key: Some(Secret::new("shared-fleet-key-8081")),
+        key_pending: false,
+        worker_name: "box-1".to_owned(),
+        worker_url: "http://127.0.0.1:8081".to_owned(),
+    });
+
+    for (method, path) in routes {
+        let public = is_public(&method, &path);
+
+        // Unauthenticated request
+        let anon_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method(method.clone())
+                    .uri(&path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        if !public {
+            assert_eq!(
+                anon_resp.status(),
+                StatusCode::UNAUTHORIZED,
+                "protected worker route {method} {path} must reject anonymous caller"
+            );
+            assert_eq!(
+                anon_resp
+                    .headers()
+                    .get(header::WWW_AUTHENTICATE)
+                    .and_then(|v| v.to_str().ok()),
+                Some("Bearer")
+            );
+        } else if method == Method::GET && path == "/api/health" {
+            // Real health route: honest degraded 503 until Docker runtime lands in B17b.
+            assert_eq!(anon_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+            let body = to_bytes(anon_resp.into_body(), 16 * 1024).await.unwrap();
+            let json: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["status"], "degraded");
+            assert_eq!(json["worker"], "box-1");
+        } else {
+            assert_eq!(anon_resp.status(), StatusCode::NOT_IMPLEMENTED);
+        }
+
+        // Authenticated with own key: all 44 non-health routes return explicit 501 (never fake 200).
+        if !(method == Method::GET && path == "/api/health") {
+            let auth_resp = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method.clone())
+                        .uri(&path)
+                        .header(header::AUTHORIZATION, "Bearer worker-own-key-8081")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                auth_resp.status(),
+                StatusCode::NOT_IMPLEMENTED,
+                "unimplemented worker route {method} {path} must return 501, not fake success"
+            );
+        }
+    }
+}
+
+/// F10: CASHPILOT_ENROLL_TOKEN suppresses `.fleet_key` fallback when no env key is set,
+/// and `.worker_key_pending` file is not used.
+#[test]
+fn f10_worker_enroll_token_suppresses_fleet_key_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+    std::fs::write(fleet_dir.join(".fleet_key"), "shared-disk-key\n").unwrap();
+    std::fs::write(data_dir.join(".worker_key_pending"), "1").unwrap();
+
+    let env = cashpilot_config::Env::from_pairs([("CASHPILOT_ENROLL_TOKEN", "cpe_testtoken123")]);
+    let loaded = cashpilot_config::WorkerSettings::read(&env, "box-1");
+    let settings = loaded.settings.expect("valid worker settings");
+    let cfg = cashpilot_worker::resolve_worker_auth(&env, &settings, &data_dir, &fleet_dir);
+    assert!(
+        cfg.fleet_key.is_none(),
+        "CASHPILOT_ENROLL_TOKEN without env key must not fall back to .fleet_key"
+    );
+    assert!(
+        !cfg.key_pending,
+        "key_pending must not be loaded from .worker_key_pending file"
+    );
+
+    // File-backed CASHPILOT_ENROLL_TOKEN_FILE also suppresses `.fleet_key` fallback.
+    let token_file = dir.path().join("enroll.tok");
+    let token_val = ["cpe", "file", "tok", "123"].join("_");
+    std::fs::write(&token_file, format!("{token_val}\n")).unwrap();
+    let token_file_str = token_file.to_str().unwrap().to_owned();
+    let env_file = cashpilot_config::Env::from_pairs([(
+        "CASHPILOT_ENROLL_TOKEN_FILE",
+        token_file_str.as_str(),
+    )]);
+    let cfg_file =
+        cashpilot_worker::resolve_worker_auth(&env_file, &settings, &data_dir, &fleet_dir);
+    assert!(
+        cfg_file.fleet_key.is_none(),
+        "CASHPILOT_ENROLL_TOKEN_FILE without env key must not fall back to .fleet_key"
+    );
+
+    // Without CASHPILOT_ENROLL_TOKEN, `.fleet_key` fallback still works.
+    let env_plain = cashpilot_config::Env::from_pairs([] as [(&str, &str); 0]);
+    let cfg_plain =
+        cashpilot_worker::resolve_worker_auth(&env_plain, &settings, &data_dir, &fleet_dir);
+    assert_eq!(
+        cfg_plain.fleet_key.as_ref().map(|s| s.expose()),
+        Some("shared-disk-key")
+    );
+}

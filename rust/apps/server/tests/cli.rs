@@ -21,6 +21,28 @@ fn run(args: &[OsString]) -> (Option<i32>, String) {
     (out.status.code(), text)
 }
 
+fn run_with_captcha(args: &[OsString]) -> (Option<i32>, String) {
+    let dir = std::env::temp_dir().join(format!("cashpilot-captcha-cli-{}", std::process::id()));
+    let site_key = ["site", "-", "runtime", "-", "key"].concat();
+    let secret_key = ["secret", "-", "runtime", "-", "key"].concat();
+    let out = Command::new(BIN)
+        .args(args)
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", dir.join("data"))
+        .env("CASHPILOT_FLEET_DIR", dir.join("fleet"))
+        .env("CASHPILOT_CAPTCHA_PROVIDER", "turnstile")
+        .env("CASHPILOT_CAPTCHA_SITE_KEY", site_key)
+        .env("CASHPILOT_CAPTCHA_SECRET_KEY", secret_key)
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code(), text)
+}
+
 /// "x" and one unit that is not text: a 0xFF byte on Unix, and an unpaired
 /// surrogate on Windows, whose command line is UTF-16.
 fn bad() -> OsString {
@@ -41,6 +63,31 @@ fn check_with_an_argument_that_is_not_utf8_is_a_usage_error() {
     let (code, text) = run(&["check".into(), bad()]);
     assert_eq!(code, Some(64), "{text}");
     assert!(text.contains("usage: cashpilot-server check"), "{text}");
+}
+
+#[test]
+fn check_refuses_configured_captcha() {
+    let (code, text) = run_with_captcha(&["check".into()]);
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("configured CAPTCHA verification is not supported yet"),
+        "{text}"
+    );
+}
+
+#[test]
+fn start_refuses_configured_captcha() {
+    let args = [
+        OsString::from("serve"),
+        OsString::from("--port"),
+        OsString::from("0"),
+    ];
+    let (code, text) = run_with_captcha(&args);
+    assert_ne!(code, Some(0), "{text}");
+    assert!(
+        text.contains("configured CAPTCHA verification is not supported yet"),
+        "{text}"
+    );
 }
 
 // The disposable parser rejects the unknown option before it reaches the
