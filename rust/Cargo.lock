@@ -1288,6 +1288,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-earnings"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-collectors-live",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-earnings",
+ "cashpilot-desktop-obligations",
+ "cashpilot-desktop-periods",
+ "cashpilot-desktop-pools",
+ "cashpilot-desktop-runtime",
+ "cashpilot-earnings",
+ "cashpilot-pricing",
+ "cashpilot-readings",
+ "cashpilot-store-desktop",
+ "chrono",
+ "hmac 0.12.1",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "cashpilot-desktop-firewall"
 version = "0.1.0"
 dependencies = [
@@ -1340,6 +1368,19 @@ dependencies = [
  "tokio-util",
  "tower",
  "tower-service",
+ "url",
+]
+
+[[package]]
+name = "cashpilot-desktop-obligations"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
  "url",
 ]
 

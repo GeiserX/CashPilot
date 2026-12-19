@@ -1,0 +1,150 @@
+//! B19d, earnings: the Desktop earnings bindings and jobs, ported line by line
+//! from CashPilot-Desktop `9aeb83bc`.
+//!
+//! Rows: K01–K03 ([`credentials`]), E02 + E15 + E16 ([`summary`]), E03 + E09 +
+//! E10 ([`collect`]), E04–E06 ([`payouts`]), E07–E08 ([`reminders`]),
+//! E11 ([`exchange`]). The bindings
+//! run on B19a's [`DesktopApp`]: its readiness gate, its store and K06 for the
+//! saved credentials.
+
+#![deny(unsafe_code)]
+
+pub mod catalog;
+pub mod collect;
+pub mod credentials;
+pub mod exchange;
+pub mod fields;
+pub mod payouts;
+pub mod reminders;
+pub mod store;
+pub mod summary;
+
+use cashpilot_desktop_app::DesktopApp;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+pub use catalog::{
+    Cashout, EarningsCatalog, EmptyEarningsCatalog, EnvField, FakeEarningsCatalog, NodeReadSpec,
+    ServiceMeta, is_custom_slug,
+};
+pub use collect::{
+    CollectError, Collected, CollectorRegistry, EarningsEvents, NoopEarningsEvents, PostCycle,
+    ProviderError, SchedulerState, account_selector, redact_url_secrets,
+};
+#[cfg(any(test, feature = "fakes"))]
+pub use collect::{FakeCollectorRegistry, RecordingEarningsEvents};
+#[cfg(any(test, feature = "fakes"))]
+pub use credentials::FakeCredentialChecker;
+pub use credentials::{CheckResult, CredentialChecker, CredentialView};
+pub use exchange::{Exchange, HttpRateSource, RateSource, RatesSnapshot};
+pub use reminders::RemindersView;
+pub use store::{Payout, StoredEarnings};
+pub use summary::{
+    AccountBalance, CashoutProgress, DailyPoint, EarningsSummary, PointsBalance, ServiceEarning,
+};
+
+/// Wall clock, swappable in tests (Go swaps `credentialCheckNow` and passes
+/// `now` into `computeEarningsSummaryAt` and `recordPayout`).
+pub trait Clock: Send + Sync {
+    /// Unix milliseconds, UTC.
+    fn now_ms(&self) -> i64;
+
+    fn now_unix(&self) -> i64 {
+        self.now_ms().div_euclid(1000)
+    }
+}
+
+/// The system clock.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_ms(&self) -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0)
+    }
+}
+
+/// A clock tests set by hand.
+#[derive(Debug, Default)]
+pub struct ManualClock(std::sync::atomic::AtomicI64);
+
+impl ManualClock {
+    pub fn new(ms: i64) -> Self {
+        Self(std::sync::atomic::AtomicI64::new(ms))
+    }
+
+    pub fn set_ms(&self, ms: i64) {
+        self.0.store(ms, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn advance_ms(&self, ms: i64) {
+        self.0.fetch_add(ms, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Clock for ManualClock {
+    fn now_ms(&self) -> i64 {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// What the earnings bindings are built from.
+pub struct EarningsDeps {
+    pub catalog: Arc<dyn EarningsCatalog>,
+    pub exchange: Arc<Exchange>,
+    pub collectors: Arc<dyn CollectorRegistry>,
+    /// Go's optional `credentialChecker`; `None` answers every test `unsupported`.
+    pub checker: Option<Arc<dyn CredentialChecker>>,
+    pub clock: Arc<dyn Clock>,
+}
+
+/// The earnings half of Go's `App`.
+pub struct EarningsApp {
+    pub(crate) app: Arc<DesktopApp>,
+    pub(crate) catalog: Arc<dyn EarningsCatalog>,
+    pub(crate) exchange: Arc<Exchange>,
+    pub(crate) collectors: Arc<dyn CollectorRegistry>,
+    pub(crate) checker: Option<Arc<dyn CredentialChecker>>,
+    pub(crate) clock: Arc<dyn Clock>,
+    /// Go `credentialsMu` with each slug's `explicitSaves`.
+    pub(crate) credentials_mu: Mutex<BTreeMap<String, u64>>,
+    /// Go `credentialChecks.last`, Unix ms.
+    pub(crate) credential_checks: Mutex<BTreeMap<String, i64>>,
+    pub(crate) sched: collect::SchedulerState,
+}
+
+impl EarningsApp {
+    pub fn new(app: Arc<DesktopApp>, deps: EarningsDeps) -> Arc<Self> {
+        Arc::new(Self {
+            app,
+            catalog: deps.catalog,
+            exchange: deps.exchange,
+            collectors: deps.collectors,
+            checker: deps.checker,
+            clock: deps.clock,
+            credentials_mu: Mutex::new(BTreeMap::new()),
+            credential_checks: Mutex::new(BTreeMap::new()),
+            sched: collect::SchedulerState::default(),
+        })
+    }
+
+    pub fn app(&self) -> &Arc<DesktopApp> {
+        &self.app
+    }
+
+    pub fn exchange(&self) -> &Arc<Exchange> {
+        &self.exchange
+    }
+
+    /// The window's language, `en` before one is chosen.
+    pub(crate) fn locale(&self) -> String {
+        self.app.active_locale().unwrap_or_else(|| "en".to_owned())
+    }
+
+    pub(crate) fn t(&self, key: &str, args: &[(&str, &str)]) -> String {
+        cashpilot_desktop_app::i18n::t(&self.locale(), key, args)
+    }
+}

@@ -1,0 +1,724 @@
+//! E03 `CollectService`, E09 the collection scheduler and E10 the post-deploy
+//! collect (Go `app.go:2134-2486`), with the saving half of Go's
+//! `collectors.Registry.CollectSaved` (`internal/collectors/collectors.go:178-238`).
+//!
+//! The provider HTTP calls sit behind [`CollectorRegistry`]; everything Go does
+//! with their answer (the error row, its kind, the redaction, the USD rate, the
+//! account id and the "saved account changed" check) happens here.
+
+use crate::{EarningsApp, fields, payouts, store};
+use cashpilot_desktop_app::BoxFuture;
+use regex::Regex;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+/// Go `collectConcurrency`.
+pub const COLLECT_CONCURRENCY: usize = 6;
+/// Go `collectInterval` default: 60 minutes.
+pub const DEFAULT_COLLECT_MINUTES: i32 = 60;
+/// Go `retentionDays` default: 400 days.
+pub const DEFAULT_RETENTION_DAYS: i32 = 400;
+/// Go `config.ModeFollower`.
+pub const MODE_FOLLOWER: &str = "follower";
+/// Go `errJoinedNoCollect` (`mode.go:30`), English in Go too.
+pub const ERR_JOINED_NO_COLLECT: &str = "this computer is joined to your CashPilotClub, which reads the earnings; this computer does not log in to the provider accounts while joined";
+/// Go `collectors.ErrBalanceAccountChanged` (`collectors.go:100`).
+pub const ERR_BALANCE_ACCOUNT_CHANGED: &str =
+    "The saved account settings changed during the balance check. Check the balance again.";
+/// Go `collectors.KindUnread`.
+pub const KIND_UNREAD: &str = "unread";
+/// The event the window refreshes earnings on.
+pub const EVENT_EARNINGS_CHANGED: &str = "earnings:changed";
+
+/// A provider's answer (Go `collectors.Result`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Collected {
+    pub platform: String,
+    pub balance: f64,
+    pub currency: String,
+    pub pool_address_hash: String,
+}
+
+/// A provider failure: the message and Go's error kind (`""`, `unread`,
+/// `auth`, `transient`, ...).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProviderError {
+    pub message: String,
+    pub kind: String,
+}
+
+/// The provider half of Go's `collectorRegistry` (`app.go:207-213`).
+pub trait CollectorRegistry: Send + Sync {
+    /// Go `Registry.Supports`.
+    fn supports(&self, slug: &str) -> bool;
+    /// One provider read with the saved settings. Nothing is written.
+    fn collect<'a>(
+        &'a self,
+        slug: &'a str,
+        creds: &'a BTreeMap<String, String>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Collected, ProviderError>>;
+}
+
+/// The window's events other than `app:error` and `app:notice`, which B19a's
+/// closed `AppEvent` does not carry yet.
+pub trait EarningsEvents: Send + Sync {
+    fn emit(&self, name: &str, payload: Value);
+}
+
+/// Drops every event (headless helper).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoopEarningsEvents;
+
+impl EarningsEvents for NoopEarningsEvents {
+    fn emit(&self, _name: &str, _payload: Value) {}
+}
+
+/// Work Go's `collectAll` runs after the batch and that other lanes own:
+/// `sampleHealth` (B19i), `PurgeOldData` and `SweepStaleFleetDevices` (B19e).
+pub trait PostCycle: Send + Sync {
+    fn after_collect<'a>(&'a self, cancel: CancellationToken) -> BoxFuture<'a, ()>;
+}
+
+/// Why a saved collect returned no record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CollectError {
+    /// Go `ErrBalanceAccountChanged`: never surfaced as `app:error`.
+    AccountChanged,
+    Other(String),
+}
+
+impl std::fmt::Display for CollectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AccountChanged => f.write_str(ERR_BALANCE_ACCOUNT_CHANGED),
+            Self::Other(e) => f.write_str(e),
+        }
+    }
+}
+
+/// Scheduler, single-flight and post-deploy state (Go `collecting`,
+/// `schedMu/schedCancel/schedDone`, `postDeploy*`).
+#[derive(Default)]
+pub struct SchedulerState {
+    collecting: AtomicBool,
+    loop_handle: Mutex<Option<(CancellationToken, JoinHandle<()>)>>,
+    post_deploy: Mutex<PostDeploy>,
+    events: Mutex<Option<Arc<dyn EarningsEvents>>>,
+    post_cycle: Mutex<Option<Arc<dyn PostCycle>>>,
+}
+
+#[derive(Default)]
+struct PostDeploy {
+    stopped: bool,
+    cancel: Option<CancellationToken>,
+    tasks: Vec<JoinHandle<()>>,
+}
+
+fn url_secret_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"(?i)([?&](?:access_token|api_key|password|token|key)=)[^&\s"'<>]+"#)
+            .expect("valid regex")
+    })
+}
+
+/// Go `redactURLSecrets` (`collectors.go:1243-1252`).
+pub fn redact_url_secrets(msg: &str) -> String {
+    url_secret_re()
+        .replace_all(msg, "${1}REDACTED")
+        .into_owned()
+}
+
+fn split_csv(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Go `accountFields` (`internal/collectors/account.go:40-56`).
+fn account_fields(slug: &str) -> &'static [&'static str] {
+    match slug {
+        "bitping" => &["BITPING_EMAIL", "email"],
+        "bytelixir" => &["BYTELIXIR_SESSION", "bytelixir_session", "session_cookie"],
+        "earnapp" => &["EARNAPP_OAUTH_TOKEN", "oauth_token"],
+        "honeygain" => &["HONEYGAIN_EMAIL"],
+        "idlepay" => &["IDLEPAY_EMAIL", "email"],
+        "earnfm" => &["EARNFM_EMAIL"],
+        "grass" => &["GRASS_ACCESS_TOKEN", "access_token"],
+        "iproyal" => &["IPROYALPAWNS_EMAIL", "IPROYAL_EMAIL", "email"],
+        "mysterium" => &["MYSTNODES_EMAIL", "email"],
+        "packetstream" => &["PACKETSTREAM_AUTH_TOKEN", "auth_token"],
+        "proxyrack" => &["API_KEY", "PROXYRACK_API_KEY", "api_key"],
+        "repocket" => &["REPOCKET_EMAIL", "email"],
+        "salad" => &["SALAD_AUTH_COOKIE", "auth_cookie"],
+        "traffmonetizer" => &["TRAFFMONETIZER_TOKEN", "token"],
+        "vast-ai" => &["VAST_API_KEY", "vast_api_key", "api_key"],
+        _ => &[],
+    }
+}
+
+/// Go `accountSelector` (`internal/collectors/account.go:12-38`).
+pub fn account_selector(slug: &str, creds: &BTreeMap<String, String>) -> String {
+    let (hash, pool) = fields::pool_address_hash(slug, Some(creds));
+    if pool {
+        return hash;
+    }
+    match slug {
+        "anyone-protocol" => {
+            let mut items = split_csv(&fields::first_credential(
+                creds,
+                &["ANYONE_FINGERPRINTS", "fingerprints"],
+            ));
+            items.sort();
+            items.join(",")
+        }
+        "storj" => {
+            let mut items: Vec<String> = split_csv(&fields::first_credential(
+                creds,
+                &["STORJ_API_URL", "api_url"],
+            ))
+            .into_iter()
+            .map(|i| i.trim_end_matches('/').to_owned())
+            .filter(|i| !i.is_empty())
+            .collect();
+            if items.is_empty() {
+                items.push("http://localhost:14002".to_owned());
+            }
+            items.sort();
+            items.dedup();
+            items.join(",")
+        }
+        _ => fields::first_credential(creds, account_fields(slug)),
+    }
+}
+
+impl EarningsApp {
+    /// Where `earnings:changed` goes.
+    pub fn set_events(&self, events: Arc<dyn EarningsEvents>) {
+        if let Ok(mut e) = self.sched.events.lock() {
+            *e = Some(events);
+        }
+    }
+
+    /// The other lanes' post-batch steps.
+    pub fn set_post_cycle(&self, hook: Arc<dyn PostCycle>) {
+        if let Ok(mut h) = self.sched.post_cycle.lock() {
+            *h = Some(hook);
+        }
+    }
+
+    fn emit_event(&self, name: &str, payload: Value) {
+        let sink = self.sched.events.lock().ok().and_then(|e| e.clone());
+        if let Some(sink) = sink {
+            sink.emit(name, payload);
+        }
+    }
+
+    fn joined(&self) -> bool {
+        self.app
+            .get_settings_state()
+            .map(|s| s.config.mode == MODE_FOLLOWER)
+            .unwrap_or(false)
+    }
+
+    /// Go `collectRecord` (`collectors.go:201-238`).
+    async fn collect_record(
+        &self,
+        slug: &str,
+        creds: &BTreeMap<String, String>,
+        cancel: CancellationToken,
+    ) -> store::StoredEarnings {
+        let answer = if self.collectors.supports(slug) {
+            self.collectors.collect(slug, creds, cancel).await
+        } else {
+            Err(ProviderError {
+                message: self.t("go.collectors.notPorted", &[("slug", slug)]),
+                kind: String::new(),
+            })
+        };
+        let (result, error, kind) = match answer {
+            Ok(r) => (r, String::new(), String::new()),
+            Err(e) => (
+                Collected {
+                    platform: slug.to_owned(),
+                    balance: 0.0,
+                    currency: "USD".to_owned(),
+                    pool_address_hash: String::new(),
+                },
+                e.message,
+                e.kind,
+            ),
+        };
+        let mut fx = None;
+        if error.is_empty() {
+            let cur = result.currency.trim().to_uppercase();
+            if cur == "USD" {
+                fx = Some(1.0);
+            } else if let Some(rate) = self.exchange.fresh_usd_rate(&cur)
+                && rate.is_finite()
+                && rate > 0.0
+            {
+                fx = Some(rate);
+            }
+        }
+        store::StoredEarnings {
+            account_id: String::new(),
+            platform: result.platform,
+            balance: result.balance,
+            currency: result.currency,
+            error: redact_url_secrets(&error),
+            error_kind: kind,
+            pool_address_hash: result.pool_address_hash,
+            fx_rate_usd: fx,
+            created_at: String::new(),
+        }
+    }
+
+    /// Go `Registry.CollectSaved` + `Store.SaveEarningsIfCredentialsMatch`
+    /// (`collectors.go:186-199`, `store.go:675-707`).
+    pub async fn collect_saved(
+        &self,
+        slug: &str,
+        creds: &BTreeMap<String, String>,
+        cancel: CancellationToken,
+    ) -> Result<store::StoredEarnings, CollectError> {
+        let (hash, pool) = fields::pool_address_hash(slug, Some(creds));
+        let mut record = self.collect_record(slug, creds, cancel).await;
+        record.created_at = payouts::rfc3339_nano(self.clock.now_ms());
+        let selector = account_selector(slug, creds);
+        let creds = creds.clone();
+        let outcome = self
+            .app
+            .with_store_and_key_mut(|s, key| {
+                s.write(|tx| {
+                    let blob: Option<String> =
+                        rusqlite::OptionalExtension::optional(tx.query_row(
+                            "SELECT value FROM credentials WHERE slug = ?1",
+                            [slug],
+                            |r| r.get(0),
+                        ))?;
+                    let current = match blob {
+                        None => BTreeMap::new(),
+                        Some(b) => cashpilot_desktop_app::decode_credentials_blob(key, &b)
+                            .map_err(|e| {
+                                cashpilot_store_desktop::Error::Unsupported(e.to_string())
+                            })?,
+                    };
+                    let matches = if pool {
+                        fields::pool_address_hash(slug, Some(&current)).0 == hash
+                    } else {
+                        current == creds
+                    };
+                    if !matches {
+                        return Ok(None);
+                    }
+                    let mut rec = record.clone();
+                    if rec.error.is_empty() {
+                        if selector.is_empty() {
+                            return Err(cashpilot_store_desktop::Error::Unsupported(
+                                "missing account selector for successful balance".to_owned(),
+                            ));
+                        }
+                        rec.account_id = store::account_id(tx, key, &rec.platform, &selector)?;
+                    }
+                    store::insert_earnings(tx, &mut rec)?;
+                    Ok(Some(rec))
+                })
+            })
+            .map_err(CollectError::Other)?;
+        match outcome {
+            Ok(Some(rec)) => Ok(rec),
+            Ok(None) => Err(CollectError::AccountChanged),
+            Err(e) => Err(CollectError::Other(e.to_string())),
+        }
+    }
+
+    /// E03: Go `CollectService` (`app.go:2134-2154`).
+    pub async fn collect_service(
+        &self,
+        slug: &str,
+    ) -> Result<cashpilot_desktop_app::EarningsRecord, String> {
+        self.app.ready()?;
+        if self.joined() {
+            return Err(ERR_JOINED_NO_COLLECT.to_owned());
+        }
+        let creds = self.app.get_credentials(slug).map_err(|e| e.to_string())?;
+        match self
+            .collect_saved(slug, &creds, self.app.cancellation_token())
+            .await
+        {
+            Ok(rec) => {
+                let record = rec.to_record();
+                self.emit_event(
+                    EVENT_EARNINGS_CHANGED,
+                    serde_json::to_value(&record).unwrap_or(Value::Null),
+                );
+                Ok(record)
+            }
+            Err(err) => {
+                if err != CollectError::AccountChanged {
+                    self.app.emit_error("collector", &err.to_string());
+                }
+                Err(err.to_string())
+            }
+        }
+    }
+
+    /// Go `collectOne` (`app.go:2200-2218`).
+    async fn collect_one(&self, slug: &str, cancel: CancellationToken) {
+        if self.joined() {
+            return;
+        }
+        let creds = match self.app.get_credentials(slug) {
+            Ok(c) => c,
+            Err(e) => {
+                self.app.emit_error("collector", &e.to_string());
+                return;
+            }
+        };
+        match self.collect_saved(slug, &creds, cancel).await {
+            Ok(rec) => self.emit_event(
+                EVENT_EARNINGS_CHANGED,
+                serde_json::to_value(rec.to_record()).unwrap_or(Value::Null),
+            ),
+            Err(CollectError::AccountChanged) => {}
+            Err(err) => self.app.emit_error("collector", &err.to_string()),
+        }
+    }
+
+    /// E10: Go `startPostDeployCollect` (`app.go:2160-2180`).
+    pub fn start_post_deploy_collect(self: &Arc<Self>, slug: &str) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let mut pd = self
+            .sched
+            .post_deploy
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if pd.stopped {
+            return;
+        }
+        let cancel = pd
+            .cancel
+            .get_or_insert_with(|| self.app.cancellation_token().child_token())
+            .clone();
+        let this = Arc::clone(self);
+        let slug = slug.to_owned();
+        pd.tasks.retain(|t| !t.is_finished());
+        pd.tasks
+            .push(handle.spawn(async move { this.collect_one(&slug, cancel).await }));
+    }
+
+    /// Go `stopPostDeploy` (`app.go:2185-2196`): cancel and drain. Idempotent.
+    pub async fn stop_post_deploy(&self) {
+        let (cancel, tasks) = {
+            let mut pd = self
+                .sched
+                .post_deploy
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            pd.stopped = true;
+            (pd.cancel.clone(), std::mem::take(&mut pd.tasks))
+        };
+        if let Some(c) = cancel {
+            c.cancel();
+        }
+        for t in tasks {
+            let _ = t.await;
+        }
+    }
+
+    fn deployment_slugs(&self) -> Vec<String> {
+        self.app
+            .with_store(|s| -> rusqlite::Result<Vec<String>> {
+                let mut stmt = s
+                    .connection()
+                    .prepare("SELECT slug FROM deployments ORDER BY slug")?;
+                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                rows.collect()
+            })
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    }
+
+    fn credential_slugs(&self) -> Vec<String> {
+        self.app
+            .with_store(cashpilot_desktop_app::list_credential_slugs)
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    }
+
+    /// E09: Go `collectAll` (`app.go:2238-2353`): one single-flight cycle over
+    /// every supported service that is deployed or has saved settings.
+    pub async fn collect_all(self: &Arc<Self>, cancel: CancellationToken) {
+        if self
+            .sched
+            .collecting
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        struct Reset<'a>(&'a AtomicBool);
+        impl Drop for Reset<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Release);
+            }
+        }
+        let _reset = Reset(&self.sched.collecting);
+
+        let mut slugs = Vec::new();
+        let mut seen = BTreeSet::new();
+        if !self.joined() {
+            for slug in self
+                .deployment_slugs()
+                .into_iter()
+                .chain(self.credential_slugs())
+            {
+                if seen.contains(&slug) || !self.collectors.supports(&slug) {
+                    continue;
+                }
+                seen.insert(slug.clone());
+                slugs.push(slug);
+            }
+        }
+
+        let sem = Arc::new(tokio::sync::Semaphore::new(COLLECT_CONCURRENCY));
+        let mut set = tokio::task::JoinSet::new();
+        let collected = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let mut aborted = false;
+        for slug in slugs {
+            if cancel.is_cancelled() {
+                aborted = true;
+                break;
+            }
+            let Ok(permit) = Arc::clone(&sem).acquire_owned().await else {
+                break;
+            };
+            let this = Arc::clone(self);
+            let cancel = cancel.clone();
+            let collected = Arc::clone(&collected);
+            set.spawn(async move {
+                let _permit = permit;
+                let creds = match this.app.get_credentials(&slug) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        this.app.emit_error("collector", &e.to_string());
+                        return;
+                    }
+                };
+                match this.collect_saved(&slug, &creds, cancel).await {
+                    Ok(_) => {
+                        collected.fetch_add(1, Ordering::AcqRel);
+                    }
+                    Err(CollectError::AccountChanged) => {}
+                    Err(err) => this.app.emit_error("collector", &err.to_string()),
+                }
+            });
+        }
+        while set.join_next().await.is_some() {}
+        if aborted {
+            return;
+        }
+        let n = collected.load(Ordering::Acquire);
+        if n > 0 {
+            self.emit_event(EVENT_EARNINGS_CHANGED, json!(n));
+        }
+        let hook = self.sched.post_cycle.lock().ok().and_then(|h| h.clone());
+        if let Some(hook) = hook {
+            hook.after_collect(cancel).await;
+        }
+    }
+
+    /// Go `collectInterval` (`app.go:2412-2421`).
+    pub fn collect_interval(&self) -> Duration {
+        let minutes = self
+            .app
+            .get_settings_state()
+            .map(|s| s.config.collect_interval_minutes)
+            .unwrap_or(0);
+        let minutes = if minutes > 0 {
+            minutes
+        } else {
+            DEFAULT_COLLECT_MINUTES
+        };
+        Duration::from_secs(minutes as u64 * 60)
+    }
+
+    /// Go `retentionDays` (`app.go:2400-2408`), for the purge step's owner.
+    pub fn retention_days(&self) -> i32 {
+        let days = self
+            .app
+            .get_settings_state()
+            .map(|s| s.config.retention_days)
+            .unwrap_or(0);
+        if days > 0 {
+            days
+        } else {
+            DEFAULT_RETENTION_DAYS
+        }
+    }
+
+    /// E09: Go `startScheduler`.
+    pub fn start_scheduler(self: &Arc<Self>) {
+        let interval = self.collect_interval();
+        self.run_scheduler(interval);
+    }
+
+    /// E09: Go `runScheduler` (`app.go:2434-2468`): replace any running loop,
+    /// collect once now, then every `interval`.
+    pub fn run_scheduler(self: &Arc<Self>, interval: Duration) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let interval = if interval.is_zero() {
+            Duration::from_secs(DEFAULT_COLLECT_MINUTES as u64 * 60)
+        } else {
+            interval
+        };
+        let cancel = self.app.cancellation_token().child_token();
+        let this = Arc::clone(self);
+        let loop_cancel = cancel.clone();
+        let task = handle.spawn(async move {
+            this.collect_all(loop_cancel.clone()).await;
+            let mut ticker =
+                tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+            loop {
+                tokio::select! {
+                    _ = loop_cancel.cancelled() => return,
+                    _ = ticker.tick() => this.collect_all(loop_cancel.clone()).await,
+                }
+            }
+        });
+        let mut slot = self
+            .sched
+            .loop_handle
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if let Some((prev, _)) = slot.replace((cancel, task)) {
+            prev.cancel();
+        }
+    }
+
+    /// E09: Go `stopScheduler` (`app.go:2474-2486`): cancel and join. Idempotent.
+    pub async fn stop_scheduler(&self) {
+        let prev = self
+            .sched
+            .loop_handle
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some((cancel, task)) = prev {
+            cancel.cancel();
+            let _ = task.await;
+        }
+    }
+
+    /// True while a scheduler loop is installed.
+    pub fn scheduler_running(&self) -> bool {
+        self.sched
+            .loop_handle
+            .lock()
+            .map(|s| s.as_ref().is_some_and(|(_, t)| !t.is_finished()))
+            .unwrap_or(false)
+    }
+}
+
+#[cfg(any(test, feature = "fakes"))]
+mod fake {
+    use super::*;
+
+    /// Answers each slug from a table and records the calls.
+    #[derive(Default)]
+    pub struct FakeCollectorRegistry {
+        pub answers: Mutex<BTreeMap<String, Result<Collected, ProviderError>>>,
+        pub calls: Mutex<Vec<(String, BTreeMap<String, String>)>>,
+        /// Run before answering, e.g. to change saved settings mid-read.
+        #[allow(clippy::type_complexity)]
+        pub during: Mutex<Option<Box<dyn Fn(&str) + Send + Sync>>>,
+    }
+
+    impl FakeCollectorRegistry {
+        pub fn answer(&self, slug: &str, result: Result<Collected, ProviderError>) {
+            if let Ok(mut a) = self.answers.lock() {
+                a.insert(slug.to_owned(), result);
+            }
+        }
+
+        pub fn calls(&self) -> Vec<(String, BTreeMap<String, String>)> {
+            self.calls.lock().map(|c| c.clone()).unwrap_or_default()
+        }
+    }
+
+    impl CollectorRegistry for FakeCollectorRegistry {
+        fn supports(&self, slug: &str) -> bool {
+            self.answers
+                .lock()
+                .map(|a| a.contains_key(slug))
+                .unwrap_or(false)
+        }
+
+        fn collect<'a>(
+            &'a self,
+            slug: &'a str,
+            creds: &'a BTreeMap<String, String>,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<Collected, ProviderError>> {
+            Box::pin(async move {
+                if let Ok(mut c) = self.calls.lock() {
+                    c.push((slug.to_owned(), creds.clone()));
+                }
+                if let Ok(during) = self.during.lock()
+                    && let Some(f) = during.as_ref()
+                {
+                    f(slug);
+                }
+                self.answers
+                    .lock()
+                    .ok()
+                    .and_then(|a| a.get(slug).cloned())
+                    .unwrap_or_else(|| {
+                        Err(ProviderError {
+                            message: "no answer".to_owned(),
+                            kind: String::new(),
+                        })
+                    })
+            })
+        }
+    }
+
+    /// Records every event.
+    #[derive(Default)]
+    pub struct RecordingEarningsEvents {
+        pub events: Mutex<Vec<(String, Value)>>,
+    }
+
+    impl RecordingEarningsEvents {
+        pub fn events(&self) -> Vec<(String, Value)> {
+            self.events.lock().map(|e| e.clone()).unwrap_or_default()
+        }
+    }
+
+    impl EarningsEvents for RecordingEarningsEvents {
+        fn emit(&self, name: &str, payload: Value) {
+            if let Ok(mut e) = self.events.lock() {
+                e.push((name.to_owned(), payload));
+            }
+        }
+    }
+}
+
+#[cfg(any(test, feature = "fakes"))]
+pub use fake::{FakeCollectorRegistry, RecordingEarningsEvents};
