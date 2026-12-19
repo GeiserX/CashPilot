@@ -1311,7 +1311,7 @@ async fn join_payload_and_fleet_view_use_go_os_and_arch() {
     let (dir, conn) = open_test_db();
     let kc = Arc::new(FakeKeychain::new(true));
     let transport = Arc::new(FakeUpstreamTransport::default());
-    let req = JoinRequest::from_fields("http://192.168.1.10:8080", "enrol-secret-go-os");
+    let req = JoinRequest::new("http://192.168.1.10:8080", "enrol-secret-go-os");
     let res = join_cashpilot(
         dir.path(),
         Some(&conn),
