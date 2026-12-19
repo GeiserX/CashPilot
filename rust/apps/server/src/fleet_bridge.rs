@@ -23,6 +23,7 @@ use cashpilot_server_auth::{
 use cashpilot_store_server::{MoveWorkerOutcome, ServerStore};
 use chrono::{DateTime, NaiveDate, Utc};
 use ring::rand::{SecureRandom, SystemRandom};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -636,7 +637,12 @@ fn authenticate_heartbeat_for_cid(
             worker_row_id,
             client_id,
         } => {
-            if client_id == cid {
+            // A concurrent move can rename the authenticated row to `cid` after the key
+            // was checked under its old client_id; 3.x looks the key up by the body's
+            // client_id (app/main.py _authenticate_worker_heartbeat), so it accepts that
+            // request. A `cid` held by another row stays refused.
+            let row_now_holds_cid = row.as_ref().is_some_and(|r| r.0 == *worker_row_id);
+            if client_id == cid || row_now_holds_cid {
                 Ok(HeartbeatAuthDecision::Ok {
                     row_id: *worker_row_id,
                 })
@@ -1148,6 +1154,91 @@ struct EarningsImportInput {
 
 /// Authenticated `POST /api/workers/earnings-import` (mounted on both 8080 and 8443 TLS).
 /// Port of `app/main.py:15886-15970`.
+struct ImportRow {
+    platform: String,
+    balance: f64,
+    currency: String,
+    date: String,
+    fx_rate_usd: Option<f64>,
+    source: String,
+    account_id: String,
+}
+
+/// Write one earnings-import batch in a single `BEGIN IMMEDIATE` transaction.
+/// `Ok(false)`: the authenticated worker row no longer holds `cid` (a concurrent
+/// move), so nothing is written. Any failure, `COMMIT` included, rolls back so
+/// the shared connection never stays inside an open transaction.
+fn write_import_rows(
+    conn: &mut rusqlite::Connection,
+    auth_row_id: i64,
+    cid: &str,
+    rows: &[ImportRow],
+) -> rusqlite::Result<bool> {
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let exec_res = (|| -> rusqlite::Result<bool> {
+        let current: Option<String> = conn
+            .query_row(
+                "SELECT client_id FROM workers WHERE id = ?1",
+                [auth_row_id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+        if current.as_deref() != Some(cid) {
+            return Ok(false);
+        }
+        let mut stmt = conn.prepare(
+                "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source, account_id) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                 ON CONFLICT(platform, source, account_id, date) DO UPDATE SET \
+                     balance = excluded.balance, \
+                     currency = excluded.currency, \
+                     fx_rate_usd = CASE \
+                         WHEN earnings.currency IS excluded.currency \
+                         THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd) \
+                         ELSE excluded.fx_rate_usd END, \
+                     payout_address = CASE WHEN earnings.payout_address IS NULL THEN NULL ELSE '' END, \
+                     daily_low = NULL, \
+                     created_at = datetime('now') \
+                 WHERE earnings.balance != excluded.balance \
+                    OR earnings.fx_rate_usd IS NULL \
+                    OR earnings.currency IS NOT excluded.currency",
+            )?;
+        for row in rows {
+            stmt.execute(rusqlite::params![
+                &row.platform,
+                row.balance,
+                &row.currency,
+                &row.date,
+                row.fx_rate_usd,
+                &row.source,
+                &row.account_id,
+            ])?;
+        }
+        Ok(true)
+    })();
+    match exec_res {
+        Ok(true) => match conn.execute_batch("COMMIT") {
+            Ok(()) => Ok(true),
+            Err(e) => {
+                // A failed COMMIT can leave the transaction open on the shared
+                // connection; roll it back so the next BEGIN IMMEDIATE works
+                // (3.x app/database.py rolls back on commit failure too).
+                let _ = conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        },
+        Ok(false) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Ok(false)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
 async fn handle_earnings_import(
     State(auth): State<Arc<AuthState>>,
     worker: Option<axum::Extension<WorkerPrincipal>>,
@@ -1253,15 +1344,6 @@ async fn handle_earnings_import(
         }
     }
 
-    struct ImportRow {
-        platform: String,
-        balance: f64,
-        currency: String,
-        date: String,
-        fx_rate_usd: Option<f64>,
-        source: String,
-        account_id: String,
-    }
     let known = known_catalog_slugs();
     let mut skipped: BTreeSet<String> = BTreeSet::new();
     let mut rows: Vec<ImportRow> = Vec::new();
@@ -1297,51 +1379,22 @@ async fn handle_earnings_import(
         });
     }
 
+    // The row this key authenticated; the import re-reads its client_id inside the
+    // write transaction, so a concurrent move to a new client_id cannot leave
+    // readings under the old source after a 200.
+    let auth_row_id = match &principal {
+        WorkerPrincipal::OwnKey { worker_row_id, .. } => *worker_row_id,
+        _ => return unauthorized("Invalid or missing per-worker API key"),
+    };
     let written = rows.len();
     if written > 0 {
-        let res = auth.store.with_connection_mut(|conn| -> rusqlite::Result<()> {
-            conn.execute_batch("BEGIN IMMEDIATE")?;
-            let exec_res = (|| -> rusqlite::Result<()> {
-                let mut stmt = conn.prepare(
-                    "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source, account_id) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-                     ON CONFLICT(platform, source, account_id, date) DO UPDATE SET \
-                         balance = excluded.balance, \
-                         currency = excluded.currency, \
-                         fx_rate_usd = CASE \
-                             WHEN earnings.currency IS excluded.currency \
-                             THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd) \
-                             ELSE excluded.fx_rate_usd END, \
-                         payout_address = CASE WHEN earnings.payout_address IS NULL THEN NULL ELSE '' END, \
-                         daily_low = NULL, \
-                         created_at = datetime('now') \
-                     WHERE earnings.balance != excluded.balance \
-                        OR earnings.fx_rate_usd IS NULL \
-                        OR earnings.currency IS NOT excluded.currency",
-                )?;
-                for row in &rows {
-                    stmt.execute(rusqlite::params![
-                        &row.platform,
-                        row.balance,
-                        &row.currency,
-                        &row.date,
-                        row.fx_rate_usd,
-                        &row.source,
-                        &row.account_id,
-                    ])?;
-                }
-                Ok(())
-            })();
-            match exec_res {
-                Ok(()) => conn.execute_batch("COMMIT"),
-                Err(e) => {
-                    let _ = conn.execute_batch("ROLLBACK");
-                    Err(e)
-                }
-            }
-        });
-        if res.is_err() {
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        let res = auth
+            .store
+            .with_connection_mut(|conn| write_import_rows(conn, auth_row_id, cid, &rows));
+        match res {
+            Ok(true) => {}
+            Ok(false) => return unauthorized("Invalid or missing per-worker API key"),
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         }
     }
 
@@ -1683,5 +1736,70 @@ mod tests {
                 "expected {bad:?} to be rejected"
             );
         }
+    }
+
+    fn import_test_conn(deferred_fk: bool) -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        conn.execute_batch(
+            "CREATE TABLE workers (id INTEGER PRIMARY KEY, client_id TEXT); \
+             CREATE TABLE platforms (slug TEXT PRIMARY KEY); \
+             INSERT INTO workers (id, client_id) VALUES (7, 'vm-new');",
+        )
+        .unwrap();
+        let fk = if deferred_fk {
+            " REFERENCES platforms(slug) DEFERRABLE INITIALLY DEFERRED"
+        } else {
+            ""
+        };
+        conn.execute_batch(&format!(
+            "CREATE TABLE earnings (platform TEXT{fk}, balance REAL, currency TEXT, \
+             date TEXT, fx_rate_usd REAL, source TEXT, account_id TEXT DEFAULT '', \
+             payout_address TEXT, daily_low REAL, created_at TEXT, \
+             UNIQUE(platform, source, account_id, date));"
+        ))
+        .unwrap();
+        conn
+    }
+
+    fn import_row(source: &str) -> ImportRow {
+        ImportRow {
+            platform: "honeygain".to_owned(),
+            balance: 1.5,
+            currency: "USD".to_owned(),
+            date: "2026-04-01".to_owned(),
+            fx_rate_usd: None,
+            source: source.to_owned(),
+            account_id: String::new(),
+        }
+    }
+
+    #[test]
+    fn import_refuses_a_client_id_the_authenticated_row_no_longer_holds() {
+        let mut conn = import_test_conn(false);
+        // Row 7 moved from vm-old to vm-new after the key was checked.
+        let res = write_import_rows(&mut conn, 7, "vm-old", &[import_row("vm-old")]);
+        assert!(matches!(res, Ok(false)), "{res:?}");
+        assert!(conn.is_autocommit());
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+        // The current id still imports.
+        let res = write_import_rows(&mut conn, 7, "vm-new", &[import_row("vm-new")]);
+        assert!(matches!(res, Ok(true)), "{res:?}");
+    }
+
+    #[test]
+    fn import_rolls_back_a_failed_commit() {
+        let mut conn = import_test_conn(true);
+        // The deferred foreign key fails only at COMMIT.
+        let res = write_import_rows(&mut conn, 7, "vm-new", &[import_row("vm-new")]);
+        assert!(res.is_err());
+        assert!(
+            conn.is_autocommit(),
+            "transaction left open after COMMIT failed"
+        );
+        conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").unwrap();
     }
 }

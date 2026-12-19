@@ -364,8 +364,11 @@ pub async fn prepare_with_store(
             base_path_proxies: settings.base_path_proxies.clone(),
             metrics_enabled: settings.metrics_enabled,
             fleet_tls_enabled: fleet_port.is_some(),
-            collect_interval_minutes: settings.collect_interval_minutes.clamp(1, u32::MAX as i64)
-                as u32,
+            // Same normalisation as the scheduler in main.rs: an unusable value means 60.
+            collect_interval_minutes: u32::try_from(settings.collect_interval_minutes)
+                .ok()
+                .filter(|m| *m > 0)
+                .unwrap_or(60),
             trusted_proxy: settings.trusted_proxy,
             scheduler: Some(scheduler),
             fixed_now: None,

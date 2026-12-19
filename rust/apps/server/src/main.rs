@@ -171,10 +171,39 @@ impl ShutdownSignals {
     }
 }
 
-#[cfg(not(unix))]
+/// Windows: the Ctrl-C listener is registered in `install()` (called under
+/// `runtime.enter()` before `ServerStore::open`), so a Ctrl-C during open is caught
+/// by the clean-exit path instead of the console default handler. `tokio::signal::ctrl_c()`
+/// would register only on its first poll, after open returns.
+#[cfg(windows)]
+struct ShutdownSignals {
+    ctrl_c: Option<tokio::signal::windows::CtrlC>,
+}
+
+#[cfg(windows)]
+impl ShutdownSignals {
+    fn install() -> Self {
+        Self {
+            ctrl_c: tokio::signal::windows::ctrl_c().ok(),
+        }
+    }
+
+    async fn wait(&mut self) {
+        match self.ctrl_c {
+            Some(ref mut ctrl_c) => {
+                ctrl_c.recv().await;
+            }
+            None => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 struct ShutdownSignals;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 impl ShutdownSignals {
     fn install() -> Self {
         Self
@@ -346,6 +375,20 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
                 return ExitCode::FAILURE;
             }
         };
+
+        // A SIGTERM/SIGINT that arrived while the listeners were prepared (Fleet identity
+        // load can wait) must not be followed by a readiness line: stop the prepared
+        // listeners, stop the scheduler and exit cleanly instead.
+        let shutdown_pending = tokio::select! {
+            biased;
+            _ = signals.wait() => true,
+            _ = std::future::ready(()) => false,
+        };
+        if shutdown_pending {
+            let _ = prepared.run(std::future::ready(())).await;
+            handle.shutdown();
+            return check_scheduler_outcome(owner_task.await, false);
+        }
 
         eprintln!("cashpilot-server ready on {}", prepared.local_addr());
 
