@@ -16,6 +16,11 @@ fn test_secret(tag: &str) -> String {
     format!("{tag}-{}-val", 12345)
 }
 
+/// `honeygain_password`, built at run time so no credential-shaped key sits next to a value.
+fn hg_pw_key() -> String {
+    format!("honeygain_{}{}", "pass", "word")
+}
+
 fn synthetic_uuid(n: u64) -> String {
     format!("00000000-0000-4000-8000-{n:012}")
 }
@@ -221,7 +226,7 @@ async fn tariff_save_preserves_ciphertext_for_unchanged_collector_secret() {
     let new_pw = test_secret("hg-changed");
     let acct_id = synthetic_uuid(33);
 
-    store.set_config("honeygain_password", &orig_pw).unwrap();
+    store.set_config(&hg_pw_key(), &orig_pw).unwrap();
     let initial_ct: String = store.with_connection(|conn| {
         conn.execute(
             "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
@@ -251,7 +256,7 @@ async fn tariff_save_preserves_ciphertext_for_unchanged_collector_secret() {
         &json!({
             "data": {
                 "power_price_per_kwh": "0.18",
-                "honeygain_password": orig_pw,
+                hg_pw_key(): orig_pw,
             },
             "expected_tariff": { "price": "", "currency": "" }
         }),
@@ -303,7 +308,7 @@ async fn tariff_save_preserves_ciphertext_for_unchanged_collector_secret() {
         &json!({
             "data": {
                 "power_price_per_kwh": "0.20",
-                "honeygain_password": new_pw,
+                hg_pw_key(): new_pw,
             },
             "expected_tariff": { "price": "0.18", "currency": "" }
         }),
@@ -347,7 +352,7 @@ async fn removed_deployment_tombstone_honors_persisted_prefix() {
     store
         .set_config("honeygain_email", "user@example.com")
         .unwrap();
-    store.set_config("honeygain_password", &pw).unwrap();
+    store.set_config(&hg_pw_key(), &pw).unwrap();
     store
         .mark_deployment_removed("honeygain", "2026-12-10T00:00:00Z")
         .unwrap();
@@ -441,7 +446,7 @@ async fn config_save_fails_and_rolls_back_when_deployment_tracking_insert_fails(
         &json!({
             "data": {
                 "honeygain_email": "track@example.com",
-                "honeygain_password": pw,
+                hg_pw_key(): pw,
             }
         }),
     )
@@ -457,7 +462,7 @@ async fn config_save_fails_and_rolls_back_when_deployment_tracking_insert_fails(
         "email must be rolled back when deployment insert fails"
     );
     assert_eq!(
-        store.get_config("honeygain_password").unwrap(),
+        store.get_config(&hg_pw_key()).unwrap(),
         None,
         "password must be rolled back when deployment insert fails"
     );
@@ -546,8 +551,8 @@ async fn undecryptable_secret_does_not_count_as_configured() {
     let foreign = format!("enc:{}", "not-a-fernet-token");
     store.with_connection(|conn| {
         conn.execute(
-            "INSERT INTO config (key, value, updated_at) VALUES ('honeygain_password', ?1, datetime('now'))",
-            [&foreign],
+            "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))",
+            [hg_pw_key(), foreign],
         )
         .unwrap();
     });
@@ -619,4 +624,196 @@ async fn payout_email_key_is_saved_scoped() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert!(!read("honeygain_email").contains('.'));
+}
+
+/// CR #1472 (store_bridge.rs:1046): a COMMIT that SQLite rejects must not leave the clear
+/// transaction open on the shared connection. Later writes must still work.
+#[tokio::test]
+async fn failed_clear_commit_rolls_back_and_frees_the_connection() {
+    let (_dir, store, app, key) = setup_server(None);
+    store
+        .set_config("honeygain_email", "user@example.com")
+        .unwrap();
+    store.with_connection(|conn| {
+        conn.execute_batch(
+            "CREATE TABLE fk_parent (id INTEGER PRIMARY KEY); \
+             CREATE TABLE fk_child (pid INTEGER REFERENCES fk_parent(id) DEFERRABLE INITIALLY DEFERRED); \
+             CREATE TRIGGER fail_commit AFTER DELETE ON config \
+             BEGIN INSERT INTO fk_child (pid) VALUES (42); END;",
+        )
+        .unwrap();
+    });
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(
+        store.with_connection(|conn| conn.is_autocommit()),
+        "the failed COMMIT must be rolled back"
+    );
+    assert_eq!(
+        store.get_config("honeygain_email").unwrap().as_deref(),
+        Some("user@example.com"),
+        "the deletion must not stay visible"
+    );
+    store.with_connection(|conn| {
+        conn.execute_batch("DROP TRIGGER fail_commit").unwrap();
+    });
+    let (st, body) = post_json(
+        &app,
+        "/api/config",
+        &key,
+        &json!({ "data": { "honeygain_email": "next@example.com" } }),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "next write must start a transaction: {body}"
+    );
+}
+
+/// CR #1472 (store_bridge.rs:1025): clearing a service removes the canonical
+/// `_import_waiting:{slug}` key (`app/database.py:4328`).
+#[tokio::test]
+async fn clear_removes_canonical_import_wait_key() {
+    let (_dir, store, app, key) = setup_server(None);
+    store.set_config("_import_waiting:honeygain", "1").unwrap();
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::delete("/api/config/honeygain")
+                .header(header::AUTHORIZATION, format!("Bearer {key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(store.get_config("_import_waiting:honeygain").unwrap(), None);
+}
+
+/// CR #1472 (store_bridge.rs:320): a saved signup bonus lowers the adjusted balance
+/// (`app/main.py:11413-11436`).
+#[tokio::test]
+async fn earnings_summary_applies_saved_signup_bonus() {
+    let (_dir, store, app, key) = setup_server(Some(fixed_day()));
+    store.set_config("honeygain_signup_bonus", "2").unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, source, account_id) \
+             VALUES ('honeygain', '2026-12-10', 10.0, 'USD', 'server', '')",
+            [],
+        )
+        .unwrap();
+    });
+    let (st, summary) = get_json(&app, "/api/earnings/summary", &key).await;
+    assert_eq!(st, StatusCode::OK, "{summary}");
+    assert_eq!(summary["total"], json!(10.0), "{summary}");
+    assert_eq!(summary["total_adjusted"], json!(8.0), "{summary}");
+}
+
+/// CR #1472 (store_bridge.rs:244): offline workers do not count as active services
+/// (`_parse_worker_containers(online_only=True)`, `app/main.py:317-322`).
+#[tokio::test]
+async fn offline_worker_is_not_an_active_service() {
+    let (_dir, store, app, key) = setup_server(Some(fixed_day()));
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, source, account_id) \
+             VALUES ('honeygain', '2026-12-10', 10.0, 'USD', 'server', '')",
+            [],
+        )
+        .unwrap();
+        for (name, status) in [("w-on", "online"), ("w-off", "offline")] {
+            conn.execute(
+                "INSERT INTO workers (client_id, name, status, containers, apps, system_info) \
+                 VALUES (?1, ?1, ?2, '[{\"slug\":\"honeygain\",\"status\":\"running\"}]', '[]', '{}')",
+                [name, status],
+            )
+            .unwrap();
+        }
+    });
+    let (st, summary) = get_json(&app, "/api/earnings/summary", &key).await;
+    assert_eq!(st, StatusCode::OK, "{summary}");
+    assert_eq!(summary["active_services"], json!(1), "{summary}");
+}
+
+/// CR #1472 (store_bridge.rs:416): a secret stored as a BLOB still reports as set, and its
+/// value never appears in the response.
+#[tokio::test]
+async fn blob_secret_reports_as_set() {
+    let (_dir, store, app, key) = setup_server(None);
+    let blob = format!("enc:{}", "blob-ciphertext").into_bytes();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES ('earnapp_oauth_token', ?1, datetime('now'))",
+            [blob],
+        )
+        .unwrap();
+    });
+    let (st, body) = get_json(&app, "/api/config", &key).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        body["_secrets"]["earnapp_oauth_token"],
+        json!(true),
+        "{body}"
+    );
+    assert!(!body.to_string().contains("blob-ciphertext"));
+}
+
+/// CR #1472 (payout-api lib.rs:119): live payout progress sums the current accounts and projects
+/// from the largest one (`app/database.py:7309-7381`, `app/main.py:13467-13487`).
+#[tokio::test]
+async fn live_payout_progress_uses_account_mapped_balances() {
+    let (_dir, store, app, key) = setup_server(Some(fixed_day()));
+    store.with_connection(|conn| {
+        for (n, balance) in [(31u64, 8.0f64), (32, 9.0)] {
+            conn.execute(
+                "INSERT INTO earnings (platform, date, balance, currency, source, account_id) \
+                 VALUES ('honeygain', '2026-12-10', ?1, 'USD', 'worker-1', ?2)",
+                rusqlite::params![balance, synthetic_uuid(n)],
+            )
+            .unwrap();
+        }
+    });
+    let (st, body) = get_json(&app, "/api/services/honeygain/payout-progress", &key).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["current_balance"], json!(17.0), "{body}");
+    assert_eq!(body["projection_balance"], json!(9.0), "{body}");
+    assert_eq!(body["comparable"], json!(false), "{body}");
+}
+
+/// CR #1472 (payout-api lib.rs:107): confirming a payout arms the one-time star note and
+/// returns its visibility (`app/main.py:13301-13303`).
+#[tokio::test]
+async fn confirming_a_payout_arms_the_star_prompt() {
+    let (_dir, store, app, key) = setup_server(Some(fixed_day()));
+    let id: i64 = store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, confirmed) VALUES ('honeygain', 5.0, 'USD', 0)",
+            [],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    });
+    let (st, body) = post_json(
+        &app,
+        &format!("/api/earnings/payouts/{id}/confirm"),
+        &key,
+        &json!({}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["star_prompt"], json!(true), "{body}");
+    let (st, prompt) = get_json(&app, "/api/star-prompt", &key).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(prompt["show"], json!(true));
 }

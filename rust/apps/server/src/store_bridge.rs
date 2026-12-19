@@ -20,7 +20,6 @@ use cashpilot_pricing::Rates;
 use cashpilot_server_auth::{AuthMethod, Principal, Role};
 use cashpilot_store_server::{PREFIX_REMOVED_DEPLOYMENT, ServerStore, is_secret_config_key};
 use chrono::{DateTime, Utc};
-use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -119,7 +118,7 @@ pub(crate) fn load_earnings_snapshot_at(
     now: i64,
 ) -> Option<Arc<EarningsSnapshot>> {
     let through: Day = now.div_euclid(86_400);
-    let (ledger, platforms, active_services, rates, payout_rows) = store.with_connection(|conn| {
+    let (ledger, platforms, active_services, rates, payout_rows, bonuses) = store.with_connection(|conn| {
         // One read snapshot for the history and its platform list. `load` reuses this
         // transaction because the connection is no longer in autocommit mode.
         let snapshot =
@@ -136,11 +135,12 @@ pub(crate) fn load_earnings_snapshot_at(
                 .ok()?
         };
 
-        // Count active (running) services from worker heartbeats (`app/main.py:11486-11490`).
+        // Count active (running) services from online workers' heartbeats only
+        // (`app/main.py:11486-11490`, `_parse_worker_containers(online_only=True)` at `app/main.py:317-322`).
         let mut active: usize = 0;
         if let Ok(mut wstmt) = conn.prepare(
             "SELECT COALESCE(containers, '[]'), COALESCE(apps, '[]'), COALESCE(system_info, '{}') \
-             FROM workers",
+             FROM workers WHERE status = 'online'",
         ) && let Ok(wrows) = wstmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -191,6 +191,27 @@ pub(crate) fn load_earnings_snapshot_at(
             payout_rows.extend(prows.flatten());
         }
 
+        // Signup bonus offsets from the same snapshot (`app/main.py:11413-11436`).
+        let bonuses: BTreeMap<String, String> = {
+            let mut stmt = snapshot
+                .prepare(
+                    "SELECT key, value FROM config \
+                     WHERE key LIKE '%\\_signup\\_bonus' ESCAPE '\\'",
+                )
+                .ok()?;
+            stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .ok()?
+                .filter_map(|row| {
+                    row.map(|(k, v)| {
+                        k.strip_suffix("_signup_bonus")
+                            .map(|slug| (slug.to_owned(), v))
+                    })
+                    .transpose()
+                })
+                .collect::<rusqlite::Result<_>>()
+                .ok()?
+        };
+
         snapshot.commit().ok()?;
         Some((
             ledger,
@@ -201,6 +222,7 @@ pub(crate) fn load_earnings_snapshot_at(
                 crypto_usd: rate_map,
             },
             payout_rows,
+            bonuses,
         ))
     })?;
 
@@ -216,8 +238,20 @@ pub(crate) fn load_earnings_snapshot_at(
         )
         .collect();
 
+    let services = bonuses
+        .iter()
+        .map(|(slug, bonus)| {
+            (
+                slug.clone(),
+                cashpilot_earnings_api::Service {
+                    signup_bonus: Some(bonus.as_str()),
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
     let ctx = EarningsContext {
-        services: BTreeMap::new(),
+        services,
         rates,
         active_services: Some(active_services),
         payouts: Some(&payouts),
@@ -313,14 +347,29 @@ pub(crate) fn config_routes(store: Arc<ServerStore>) -> Router {
 async fn get_config(State(store): State<Arc<ServerStore>>) -> Response {
     let res = store.with_connection(|conn| -> rusqlite::Result<Value> {
         let mut stmt = conn.prepare("SELECT key, value FROM config ORDER BY key")?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        // Read the storage class first: a mapped secret can stay a BLOB and must still report
+        // as set (3.x `bool(r["value"])`, `app/database.py:2999-3000`), without its value ever
+        // entering the response. Non-secret values keep the TEXT-only read.
+        let rows = stmt.query_map([], |r| {
+            let key: String = r.get(0)?;
+            let (text, present) = match r.get_ref(1)? {
+                rusqlite::types::ValueRef::Text(b) => {
+                    (Some(String::from_utf8_lossy(b).into_owned()), !b.is_empty())
+                }
+                rusqlite::types::ValueRef::Blob(b) => (None, !b.is_empty()),
+                rusqlite::types::ValueRef::Integer(i) => (None, i != 0),
+                rusqlite::types::ValueRef::Real(f) => (None, f != 0.0),
+                rusqlite::types::ValueRef::Null => (None, false),
+            };
+            Ok((key, text, present))
+        })?;
         let mut out = Map::new();
         let mut secrets_set = Map::new();
         for row in rows.flatten() {
-            let (key, val) = row;
+            let (key, text, present) = row;
             if is_secret_config_key(&key) {
-                secrets_set.insert(key, Value::Bool(!val.is_empty()));
-            } else {
+                secrets_set.insert(key, Value::Bool(present));
+            } else if let Some(val) = text {
                 out.insert(key, Value::String(val));
             }
         }
@@ -874,7 +923,7 @@ async fn delete_config_slug(
         .map(|a| format!("{slug}_{}", a.trim_start_matches('?')))
         .collect();
     config_keys.push(format!("{slug}_signup_bonus"));
-    config_keys.push(format!("_import_waiting_{slug}"));
+    config_keys.push(import_waiting_key(&slug));
 
     let res = store.with_connection_mut(|conn| -> rusqlite::Result<()> {
         conn.execute_batch("BEGIN IMMEDIATE")?;
@@ -894,10 +943,13 @@ async fn delete_config_slug(
             }
             Ok(())
         })();
-        match tx {
-            Ok(()) => conn.execute_batch("COMMIT"),
+        // A COMMIT that fails can leave the transaction open on the shared connection.
+        match tx.and_then(|()| conn.execute_batch("COMMIT")) {
+            Ok(()) => Ok(()),
             Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK");
+                if !conn.is_autocommit() {
+                    let _ = conn.execute_batch("ROLLBACK");
+                }
                 Err(e)
             }
         }
@@ -1368,6 +1420,23 @@ async fn get_worker(
 /// clear per-worker upgrade_mode, delete worker, delete proxied_copies, and delete activity rows.
 pub(crate) fn delete_worker_tx(store: &ServerStore, worker_id: i64) -> rusqlite::Result<bool> {
     store.with_connection_mut(|conn| -> rusqlite::Result<bool> {
+        // The Activity rows hold destination addresses: delete them with `secure_delete` and fold
+        // the WAL back afterwards, as 3.x `delete_activity` does (`app/database.py:6301-6315`).
+        let prev_secure: i64 = conn
+            .query_row("PRAGMA secure_delete", [], |row| row.get(0))
+            .unwrap_or(0);
+        conn.execute_batch("PRAGMA secure_delete = ON;")?;
+        let outcome = delete_worker_rows(conn, worker_id);
+        if outcome.is_ok() {
+            let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        }
+        let _ = conn.execute_batch(&format!("PRAGMA secure_delete = {prev_secure};"));
+        outcome
+    })
+}
+
+fn delete_worker_rows(conn: &rusqlite::Connection, worker_id: i64) -> rusqlite::Result<bool> {
+    {
         conn.execute_batch("BEGIN IMMEDIATE")?;
         let tx = (|| -> rusqlite::Result<bool> {
             // Retire active device identities owned by this worker.
@@ -1389,7 +1458,10 @@ pub(crate) fn delete_worker_tx(store: &ServerStore, worker_id: i64) -> rusqlite:
             )?;
             let deleted = conn.execute("DELETE FROM workers WHERE id = ?1", [worker_id])?;
             // Delete proxied_copies belonging to this worker.
-            conn.execute("DELETE FROM proxied_copies WHERE worker_id = ?1", [worker_id])?;
+            conn.execute(
+                "DELETE FROM proxied_copies WHERE worker_id = ?1",
+                [worker_id],
+            )?;
             // Delete Activity rows if those tables exist in this database.
             for table in ["activity_dest_raw", "activity_samples", "activity_hourly"] {
                 let exists: i64 = conn
@@ -1408,17 +1480,17 @@ pub(crate) fn delete_worker_tx(store: &ServerStore, worker_id: i64) -> rusqlite:
             }
             Ok(deleted > 0)
         })();
-        match tx {
-            Ok(deleted) => {
-                conn.execute_batch("COMMIT")?;
-                Ok(deleted)
-            }
+        // A COMMIT that fails can leave the transaction open on the shared connection.
+        match tx.and_then(|deleted| conn.execute_batch("COMMIT").map(|()| deleted)) {
+            Ok(deleted) => Ok(deleted),
             Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK");
+                if !conn.is_autocommit() {
+                    let _ = conn.execute_batch("ROLLBACK");
+                }
                 Err(e)
             }
         }
-    })
+    }
 }
 
 async fn delete_worker(
