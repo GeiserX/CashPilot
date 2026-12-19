@@ -3,7 +3,7 @@ use cashpilot_config::{Env, Redacted, ServerSettings, check};
 use cashpilot_health::{Server, run_disposable};
 use cashpilot_scheduler::Config as SchedulerConfig;
 use cashpilot_scheduler_runtime::{Report as SchedulerReport, driver_with_steps, system_clock};
-use cashpilot_server::{configure, listener};
+use cashpilot_server::{captcha, configure, listener};
 use cashpilot_server_jobs::{
     IMPLEMENTED_JOBS, IMPLEMENTED_STARTUP_STEPS, ServerJobs, ServerStoreStamps,
 };
@@ -63,9 +63,15 @@ fn main() -> ExitCode {
     let Some(settings) = settings else {
         return ExitCode::FAILURE;
     };
-    if captcha_is_configured(&env, &settings) {
-        eprintln!("server startup refused: configured CAPTCHA verification is not supported yet");
-        return ExitCode::FAILURE;
+    // 3.x `captcha.check_startup()` (app/main.py:3847-3849): `check` already
+    // refused a provider without both keys; a setting that still cannot build
+    // a working check refuses here, never starts without it.
+    match captcha::Config::from_settings(&settings) {
+        Ok(config) => captcha::install(config),
+        Err(error) => {
+            eprintln!("server startup refused: {error}");
+            return ExitCode::FAILURE;
+        }
     }
 
     if is_disposable {
@@ -88,13 +94,6 @@ fn main() -> ExitCode {
 
     let (bind_ip, ui_port) = serve_bind.expect("serve arguments parsed");
     run_serve(env, settings, bind_ip, ui_port)
-}
-
-fn captcha_is_configured(env: &Env, settings: &ServerSettings) -> bool {
-    settings.captcha_provider.is_some()
-        || env
-            .raw("CASHPILOT_CAPTCHA_PROVIDER")
-            .is_some_and(|value| !value.trim().is_empty())
 }
 
 fn parse_serve_args(raw_args: &[OsString]) -> Result<(IpAddr, u16), String> {
@@ -739,18 +738,8 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         .collect::<Result<Vec<_>, _>>()
     {
         Ok(args) => {
-            let (output, mut code) = check::run(check::Role::Server, &args, env, hostname);
+            let (output, code) = check::run(check::Role::Server, &args, env, hostname);
             print!("{output}");
-            let captcha_configured = check::server(env)
-                .1
-                .as_ref()
-                .is_some_and(|settings| captcha_is_configured(env, settings));
-            if captcha_configured {
-                eprintln!(
-                    "server check refused: configured CAPTCHA verification is not supported yet"
-                );
-                code = code.max(1);
-            }
             code
         }
         Err(_) => {

@@ -194,7 +194,7 @@ impl Report {
 }
 
 pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
-    let loaded = ServerSettings::read(env);
+    let mut loaded = ServerSettings::read(env);
     let mut findings = loaded.findings;
     let parsed_secrets = loaded.resolved;
     let rejected = loaded.rejected;
@@ -221,7 +221,7 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
         );
     }
     resolved.extend(parsed_secrets);
-    if let Some(s) = &loaded.settings
+    if let Some(s) = &mut loaded.settings
         && s.captcha_provider.is_some()
     {
         if s.captcha_site_key.is_none() {
@@ -239,6 +239,30 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
             // Its own refusal, on the variable or on its _FILE name.
             .any(|f| f.key.starts_with(CAPTCHA_SECRET) && f.level == Level::Refuse);
         let missing = captcha.secret.is_none();
+        // 3.x `load_config` (app/captcha.py:166-181): an example key cannot
+        // work, so it is a startup error, naming the variable, never the value.
+        if s.captcha_site_key
+            .as_deref()
+            .is_some_and(is_captcha_placeholder)
+        {
+            refuse(
+                &mut findings,
+                "CASHPILOT_CAPTCHA_SITE_KEY",
+                "CASHPILOT_CAPTCHA_SITE_KEY: still an example value; set the provider's real site key",
+            );
+        }
+        if captcha
+            .secret
+            .as_ref()
+            .is_some_and(|k| is_captcha_placeholder(k.expose()))
+        {
+            refuse(
+                &mut findings,
+                "CASHPILOT_CAPTCHA_SECRET_KEY",
+                "CASHPILOT_CAPTCHA_SECRET_KEY: still an example value; set the provider's real secret key",
+            );
+        }
+        s.captcha_secret_key = captcha.secret.clone();
         // Read once, so a refusal of its own is not reported twice.
         resolved.push((CAPTCHA_SECRET, captcha));
         if missing && !refused {
@@ -366,6 +390,37 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
     }
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
+}
+
+/// 3.x `app/captcha.py:_is_placeholder`: a value with `<` or `>`, the example
+/// keys of docs/security-defaults.md, the variables' own names, or a whole
+/// unexpanded `$NAME` / `${...}` reference.
+pub fn is_captcha_placeholder(value: &str) -> bool {
+    if value.contains(['<', '>']) {
+        return true;
+    }
+    let bare = value.trim().trim_matches(['"', '\'']).trim().to_lowercase();
+    if matches!(
+        bare.as_str(),
+        "your site key"
+            | "your secret key"
+            | "cashpilot_captcha_site_key"
+            | "cashpilot_captcha_secret_key"
+    ) {
+        return true;
+    }
+    let Some(rest) = bare.strip_prefix('$') else {
+        return false;
+    };
+    if let Some(inner) = rest.strip_prefix('{') {
+        // `\{[^}]*\}` as the whole rest.
+        return inner.find('}').is_some_and(|i| i + 1 == inner.len());
+    }
+    let mut chars = rest.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 fn refuse(findings: &mut Vec<Finding>, key: &'static str, message: &'static str) {
@@ -629,4 +684,29 @@ pub fn hostname() -> String {
         .map(|name| name.trim().to_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "localhost".into())
+}
+
+#[cfg(test)]
+mod captcha_placeholder_tests {
+    use super::is_captcha_placeholder;
+
+    // The cases of 3.x app/captcha.py:_is_placeholder.
+    #[test]
+    fn matches_3x() {
+        for value in [
+            "<your site key>",
+            "Your Secret Key",
+            "'your site key'",
+            "CASHPILOT_CAPTCHA_SITE_KEY",
+            "$CASHPILOT_CAPTCHA_SECRET_KEY",
+            "${SITE}",
+            "${}",
+            "a>b",
+        ] {
+            assert!(is_captcha_placeholder(value), "{value}");
+        }
+        for value in ["0x4AAAAAAA", "${a}b", "$", "${", "$1abc", "real-key-value"] {
+            assert!(!is_captcha_placeholder(value), "{value}");
+        }
+    }
 }

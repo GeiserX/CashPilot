@@ -4,6 +4,7 @@
 
 pub mod auth_routes;
 pub mod base_path;
+pub mod captcha;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod fleet_bridge;

@@ -18,6 +18,8 @@ use cashpilot_server_auth::{
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::captcha;
+
 #[derive(Deserialize)]
 struct LoginQuery {
     next: Option<String>,
@@ -29,6 +31,26 @@ struct LoginForm {
     password: String,
     #[serde(default)]
     next: String,
+    // The CAPTCHA widgets' token fields (app/captcha.py `response_field`).
+    #[serde(default, rename = "cf-turnstile-response")]
+    turnstile_response: Option<String>,
+    #[serde(default, rename = "h-captcha-response")]
+    hcaptcha_response: Option<String>,
+    #[serde(default, rename = "g-recaptcha-response")]
+    recaptcha_response: Option<String>,
+}
+
+impl LoginForm {
+    /// The token in the configured provider's own field, as 3.x
+    /// `form.get(cfg.provider.response_field)`.
+    fn captcha_token(&self, provider: &captcha::Provider) -> Option<&str> {
+        match provider.response_field {
+            "cf-turnstile-response" => self.turnstile_response.as_deref(),
+            "h-captcha-response" => self.hcaptcha_response.as_deref(),
+            "g-recaptcha-response" => self.recaptcha_response.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -133,8 +155,24 @@ fn render_login_page(
             escape_html(error)
         )
     };
+    // The sign-in CAPTCHA widget and its script (3.x templates/auth.html:94-123).
+    // Off, this renders nothing at all.
+    let (widget, widget_script) = match captcha::installed() {
+        Some(cfg) => (
+            format!(
+                r#"<div id="cp-captcha" class="{}" data-sitekey="{}" data-theme="dark"></div>"#,
+                escape_html(cfg.provider.widget_class),
+                escape_html(&cfg.site_key)
+            ),
+            format!(
+                r#"<script src="{}" async defer></script>"#,
+                escape_html(cfg.provider.script_url)
+            ),
+        ),
+        None => (String::new(), String::new()),
+    };
     let html = format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in — CashPilot</title></head><body><main><h1>Sign in</h1>{error_block}<form method="post" action="{safe_action}"><input type="hidden" name="next" value="{safe_next_val}"><label>Username <input name="username" value="{safe_user}" autocomplete="username" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label><button type="submit">Sign in</button></form></main></body></html>"#
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in — CashPilot</title></head><body><main><h1>Sign in</h1>{error_block}<form method="post" action="{safe_action}"><input type="hidden" name="next" value="{safe_next_val}"><label>Username <input name="username" value="{safe_user}" autocomplete="username" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label>{widget}<button type="submit">Sign in</button></form></main>{widget_script}</body></html>"#
     );
     (status, Html(html)).into_response()
 }
@@ -277,6 +315,26 @@ async fn post_login(
             resp.headers_mut().insert(header::RETRY_AFTER, val);
         }
         return resp;
+    }
+
+    // The CAPTCHA after the rate limit, so a flood cannot make this server call
+    // the provider without limit, and before the password, so a bot that did
+    // not solve it never costs a bcrypt run. A failure stays counted as an
+    // attempt: the bucket is cleared only by a successful sign-in
+    // (app/routers/auth.py:161-175).
+    if let Some(cfg) = captcha::installed() {
+        let token = form.captcha_token(&cfg.provider);
+        let remote_ip = client_ip(&headers, peer, auth.trusted_proxy);
+        let outcome = captcha::verify(&cfg, token, remote_ip.as_deref()).await;
+        if outcome != captcha::Outcome::Ok {
+            return render_login_page(
+                &prefix,
+                StatusCode::BAD_REQUEST,
+                outcome.message(),
+                &form.username,
+                next_safe.as_deref(),
+            );
+        }
     }
 
     let user_row = auth.store.with_connection(|conn| {
