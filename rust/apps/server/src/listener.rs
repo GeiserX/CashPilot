@@ -173,12 +173,21 @@ pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> Result<Bea
     })
 }
 
-/// `CASHPILOT_METRICS_TOKEN` exactly as 3.x reads it (`app/metrics.py:35`): any non-empty
-/// value is the token, whitespace kept, and there is no `_FILE` form. Trimming here turned a
-/// whitespace-only value into "no token", which served `/metrics` unauthenticated; 3.x
-/// requires that value as the token (`app/metrics.py:345`, `app/bearer.py` `matches`).
+/// `CASHPILOT_METRICS_TOKEN` as 3.x reads it (`app/metrics.py:35`): any non-empty value is
+/// the token, whitespace kept. Trimming turned a whitespace-only value into "no token", which
+/// served `/metrics` unauthenticated; 3.x requires that value as the token
+/// (`app/metrics.py:345`, `app/bearer.py` `matches`). The documented Rust-only
+/// `CASHPILOT_METRICS_TOKEN_FILE` form keeps its file rules and is read first.
 fn read_metrics_token(env: &Env) -> Option<Secret> {
-    env.raw("CASHPILOT_METRICS_TOKEN")
+    let name = "CASHPILOT_METRICS_TOKEN";
+    if env
+        .raw(&format!("{name}_FILE"))
+        .is_some_and(|p| !p.trim().is_empty())
+        && let Some(secret) = read_env_secret(env, name)
+    {
+        return Some(secret);
+    }
+    env.raw(name)
         .filter(|v| !v.is_empty())
         .map(|v| Secret::new(v.to_owned()))
 }
