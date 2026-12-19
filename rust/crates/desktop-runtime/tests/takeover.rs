@@ -2494,8 +2494,8 @@ fn c1a_add_linux_secret_service_op_error_mapping() {
 }
 
 /// CodeRabbit #1434 upgrade.rs:504: a folder that holds only a 2.x `native/state.json`
-/// is a legacy install for `--check` as it is for takeover, so a missing backup
-/// refuses. An empty folder still passes.
+/// is a legacy install for `--check` as it is for takeover, so a missing backup is
+/// planned. An empty folder needs none.
 #[test]
 fn r16_check_counts_a_native_only_install_as_legacy() {
     let kc = FakeKeychain::default();
@@ -2519,12 +2519,17 @@ fn r16_check_counts_a_native_only_install_as_legacy() {
     .unwrap();
     let ctx = test_ctx(native.path(), None, &env, &kc, &helper);
     let report = run_preflight(&ctx);
-    assert_eq!(report.exit_code, 1, "{report:?}");
+    // c2: the takeover writes the missing snapshot, so `--check` plans it.
     assert!(report.backup_needed, "{report:?}");
     assert!(
-        report.findings.iter().any(|f| f.code == "backup_missing"),
+        report
+            .planned_steps
+            .iter()
+            .any(|s| s.contains("backups/pre-3.0.0/")),
         "{report:?}"
     );
+    let empty_ctx = test_ctx(empty.path(), None, &env, &kc, &helper);
+    assert!(!run_preflight(&empty_ctx).backup_needed);
 }
 
 /// CodeRabbit #1434 upgrade.rs:502 (r17): on a completed fresh install with no backup,
