@@ -1,0 +1,964 @@
+//! Pairing credential storage with revisions, alternate slots, and the superseded marker (**K07**).
+//!
+//! Matches Go `internal/config/pairing.go`:
+//! - `PublishPairing` stages the credential in the unused alternate slot (`upstream-pairing`
+//!   vs `upstream-pairing-alt`) BEFORE updating `config.json` and `pairing.json`.
+//! - Marks `config.json` (`pairingRevision`, `upstreamUrl`, `mode`) BEFORE writing
+//!   `pairing.json`; if writing `pairing.json` fails, rolls back `config.json` (best effort)
+//!   so a superseded revision stays superseded.
+//! - `ReadPairingCredential(promote)` checks `config.json`'s `pairingRevision` marker and
+//!   returns [`PairingStoreError::Superseded`] when it does not match `pairing.json`'s revision.
+//! - `UpdatePairing(revision, f)` rejects stale revisions with [`PairingStoreError::Changed`]
+//!   and revokes the credential if persisting a suspension fails: the revision is
+//!   recorded as revoked, so no source hands its credential out again, and this
+//!   folder's copy is removed.
+//! - Retires `server-commands-firewall.json` (writing `{}` before deletion) on first publish.
+//!
+//! Two rules go beyond Go, to fail closed:
+//! - The OS keychain entries are shared by every data folder of one OS account. So this
+//!   store never replaces or deletes a shared keychain entry. A credential it publishes
+//!   goes to this folder's own fallback file, tagged with this folder's owner ID
+//!   (`<client ID>@<folder path>`, the desktop app's format), and cleanup removes only
+//!   this folder's files.
+//! - A credential is used only when it is this pairing's revision and is proven to be
+//!   this folder's: its owner tag is this folder's, or names this folder at a path it
+//!   has left. An explicitly foreign tag is never used. An untagged credential (Go
+//!   writes none) is taken once, by a migration that rewrites it into this folder's own
+//!   file with the tag; after that the folder no longer depends on the shared entry.
+//!   When the untagged credential is the shared entry, the migration runs under the
+//!   account-wide keychain lock (after the folder locks, the desktop app's order) and
+//!   re-reads the entry under it. It only copies: the untagged entry is never tagged,
+//!   replaced or deleted, so a copied data folder with the same revision cannot take
+//!   or remove another folder's credential.
+//! - Every transaction holds `pairing.json.lock` and then this folder's
+//!   `config.json.lock` (Go's order). The desktop app publishes while it holds the
+//!   config lock, so holding it here too keeps the two writers from both accepting the
+//!   same predecessor. Async callers take both locks on the async timer.
+
+use base64::Engine;
+use cashpilot_desktop_app::{BoxFuture, Keychain};
+use cashpilot_desktop_firewall::file_lock;
+use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
+use cashpilot_desktop_runtime::config::{
+    CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+};
+use cashpilot_desktop_runtime::keychain::{
+    ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
+};
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tokio_util::sync::CancellationToken;
+
+pub const MODE_LEAD: &str = "lead";
+pub const MODE_FOLLOWER: &str = "follower";
+const FIREWALL_PROMPT_FILE: &str = "server-commands-firewall.json";
+/// The revision whose credential this folder revoked because its suspension could not
+/// be saved. No credential is handed out for that revision from any source.
+const REVOKED_FILE: &str = ".pairing-revoked";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PairingStoreError {
+    /// Another writer published a newer revision concurrently.
+    Changed,
+    /// `config.json`'s `pairingRevision` marker does not match `pairing.json`'s revision.
+    Superseded(Pairing),
+    /// Keychain / fallback credential for the active revision is unavailable.
+    CredentialUnavailable,
+    /// Underlying I/O or serialization error.
+    Io(String),
+}
+
+impl fmt::Display for PairingStoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Changed => f.write_str("the pairing changed"),
+            Self::Superseded(_) => f.write_str("an older version changed the pairing"),
+            Self::CredentialUnavailable => {
+                f.write_str("the key for the current pairing is unavailable")
+            }
+            Self::Io(msg) => f.write_str(msg),
+        }
+    }
+}
+
+impl std::error::Error for PairingStoreError {}
+
+/// Durable pairing and credential manager backed by `pairing.json`, `config.json`, and
+/// B19a's [`Keychain`] trait (K07).
+pub struct PairingStore<'a> {
+    app_dir: PathBuf,
+    keychain: &'a dyn Keychain,
+    superseded_seen: Mutex<String>,
+    fail_pairing_writes: Mutex<Option<String>>,
+}
+
+impl<'a> PairingStore<'a> {
+    pub fn new(app_dir: impl Into<PathBuf>, keychain: &'a dyn Keychain) -> Self {
+        Self {
+            app_dir: app_dir.into(),
+            keychain,
+            superseded_seen: Mutex::new(String::new()),
+            fail_pairing_writes: Mutex::new(None),
+        }
+    }
+
+    pub fn app_dir(&self) -> &Path {
+        &self.app_dir
+    }
+
+    pub fn pairing_path(&self) -> PathBuf {
+        self.app_dir.join(PAIRING_FILE)
+    }
+
+    pub fn config_path(&self) -> PathBuf {
+        self.app_dir.join(CONFIG_FILE)
+    }
+
+    /// Test hook: inject a failure on `pairing.json` writes to prove marker rollback.
+    pub fn set_fail_pairing_writes(&self, err: Option<String>) {
+        if let Ok(mut g) = self.fail_pairing_writes.lock() {
+            *g = err;
+        }
+    }
+
+    /// Read `pairing.json`. Returns `Ok(None)` when absent.
+    pub fn read_pairing(&self) -> Result<Option<Pairing>, PairingStoreError> {
+        let path = self.pairing_path();
+        let raw = match fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(PairingStoreError::Io(format!("read pairing.json: {e}"))),
+        };
+        let p: Pairing = serde_json::from_str(&raw)
+            .map_err(|e| PairingStoreError::Io(format!("invalid pairing.json: {e}")))?;
+        if p.revision.is_empty() {
+            return Err(PairingStoreError::Io("invalid pairing revision".to_owned()));
+        }
+        Ok(Some(p))
+    }
+
+    /// Check whether `config.json` lacks `p.revision`'s marker (`pairingRevision`).
+    pub fn is_superseded(&self, p: &Pairing) -> bool {
+        let mut seen = self
+            .superseded_seen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        match self.marker_on_disk() {
+            Some(marker) => {
+                if marker != p.revision {
+                    *seen = p.revision.clone();
+                    true
+                } else {
+                    if *seen == p.revision {
+                        seen.clear();
+                    }
+                    false
+                }
+            }
+            None => *seen == p.revision,
+        }
+    }
+
+    fn marker_on_disk(&self) -> Option<String> {
+        let raw = fs::read_to_string(self.config_path()).ok()?;
+        let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+        Some(
+            val.get("pairingRevision")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_owned(),
+        )
+    }
+
+    fn credential_slot(&self, p: &Pairing) -> (&'static str, &'static str, PathBuf) {
+        if p.alternate {
+            (
+                ACCOUNT_PAIRING_ALT,
+                FALLBACK_PAIRING_ALT,
+                self.app_dir.join(FALLBACK_PAIRING_ALT),
+            )
+        } else {
+            (
+                ACCOUNT_PAIRING,
+                FALLBACK_PAIRING,
+                self.app_dir.join(FALLBACK_PAIRING),
+            )
+        }
+    }
+
+    /// Stage `cred` in `p`'s slot: this folder's own fallback file only. The shared
+    /// keychain entry may hold another data folder's credential, so it is never written
+    /// here (see the module notes).
+    fn save_credential(
+        &self,
+        p: &Pairing,
+        cred: &PairingCredential,
+    ) -> Result<(), PairingStoreError> {
+        let (_account, _fallback_name, fallback) = self.credential_slot(p);
+        let owner = self.owner_id();
+        let raw = serde_json::to_string(&StoredCredential {
+            revision: cred.revision.clone(),
+            worker: cred.worker.clone(),
+            enrolment: cred.enrolment.clone(),
+            owner,
+        })
+        .map_err(|e| PairingStoreError::Io(format!("encode pairing credential: {e}")))?;
+        write_private_atomic(&fallback, raw.as_bytes())
+            .map_err(|e| PairingStoreError::Io(format!("write pairing credential: {e}")))
+    }
+
+    /// This folder's owner ID for credential tags, `<client ID>@<folder path>`, the
+    /// string `cashpilot_desktop_app::pairing_slot_owner_id` makes for an existing
+    /// client ID. Empty when it cannot be proven: no `data/.client_id` yet, an
+    /// unreadable one, or a folder path that is not UTF-8.
+    ///
+    /// Read-only, like the desktop app's own credential readers: it never creates the
+    /// client ID and never takes `data/.client_id.lock`. The desktop app's lookup
+    /// waits on that lock, with no bound, to sync an identity this process has not
+    /// synced yet, and the callers here hold the pairing locks and may run on the async
+    /// executor, where such a wait would outlast any cancel.
+    fn owner_id(&self) -> String {
+        let id = match cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(
+            &self.app_dir,
+        ) {
+            Ok(Some(identity)) => identity.id,
+            _ => return String::new(),
+        };
+        // The desktop app's folder path: canonical, or absolute when it cannot be
+        // resolved, and never a lossy conversion (two folders must not share a tag).
+        let folder = fs::canonicalize(&self.app_dir)
+            .or_else(|_| std::path::absolute(&self.app_dir))
+            .ok()
+            .and_then(|path| path.to_str().map(str::to_owned));
+        match folder {
+            Some(folder) if !id.is_empty() => format!("{id}@{folder}"),
+            _ => String::new(),
+        }
+    }
+
+    /// Remove `p`'s credential from this folder's own fallback file. The shared keychain
+    /// entry is left alone: it may be another data folder's.
+    fn clear_credential(&self, p: &Pairing) -> Result<(), PairingStoreError> {
+        let (_account, _fallback_name, fallback) = self.credential_slot(p);
+        match fs::remove_file(&fallback) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(PairingStoreError::Io(format!(
+                "could not remove the pairing key: {e}"
+            ))),
+        }
+    }
+
+    /// Record that `revision`'s credential is revoked (see [`REVOKED_FILE`]).
+    fn record_revoked(&self, revision: &str) -> Result<(), PairingStoreError> {
+        write_private_atomic(&self.app_dir.join(REVOKED_FILE), revision.as_bytes())
+            .map_err(|e| PairingStoreError::Io(format!("could not revoke the pairing key: {e}")))
+    }
+
+    /// Whether `revision`'s credential was revoked. A record that cannot be read hands
+    /// out nothing: the next read tries again.
+    fn is_revoked(&self, revision: &str) -> Result<bool, PairingStoreError> {
+        match fs::read_to_string(self.app_dir.join(REVOKED_FILE)) {
+            Ok(raw) => Ok(raw.trim() == revision),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(PairingStoreError::Io(format!(
+                "could not read the pairing key's revocation: {e}"
+            ))),
+        }
+    }
+
+    fn lock_paths(&self) -> Result<(PathBuf, PathBuf), PairingStoreError> {
+        fs::create_dir_all(&self.app_dir)
+            .map_err(|e| PairingStoreError::Io(format!("create app_dir: {e}")))?;
+        Ok((
+            self.app_dir.join(format!("{PAIRING_FILE}.lock")),
+            self.app_dir.join(CONFIG_LOCK_FILE),
+        ))
+    }
+
+    /// Go `lockPairing` (`pairing.go:43-50`) and then the config lock: wait up to 10 s
+    /// for each, polling, and fail rather than wait forever. For synchronous callers.
+    fn lock_both(&self) -> Result<Locks, PairingStoreError> {
+        let (pairing, config) = self.lock_paths()?;
+        let pairing = file_lock::acquire_blocking(&pairing, file_lock::LOCK_WAIT)
+            .map_err(|e| PairingStoreError::Io(format!("could not lock the pairing: {e}")))?;
+        let config = file_lock::acquire_blocking(&config, file_lock::LOCK_WAIT)
+            .map_err(|e| PairingStoreError::Io(format!("lock config: {e}")))?;
+        Ok(Locks { pairing, config })
+    }
+
+    /// [`Self::lock_both`] on the async timer, for callers on a Tokio runtime: a wait
+    /// never blocks the thread another lock holder needs, and it stops on `cancel`.
+    async fn lock_both_async(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<Locks, PairingStoreError> {
+        let (pairing, config) = self.lock_paths()?;
+        let pairing = file_lock::acquire(&pairing, file_lock::LOCK_WAIT, cancel)
+            .await
+            .map_err(|e| PairingStoreError::Io(format!("could not lock the pairing: {e}")))?;
+        let config = file_lock::acquire(&config, file_lock::LOCK_WAIT, cancel)
+            .await
+            .map_err(|e| PairingStoreError::Io(format!("lock config: {e}")))?;
+        Ok(Locks { pairing, config })
+    }
+
+    fn write_pairing_atomic(&self, p: &Pairing) -> Result<(), PairingStoreError> {
+        if let Ok(g) = self.fail_pairing_writes.lock()
+            && let Some(ref msg) = *g
+        {
+            return Err(PairingStoreError::Io(msg.clone()));
+        }
+        let raw = serde_json::to_vec(p)
+            .map_err(|e| PairingStoreError::Io(format!("encode pairing.json: {e}")))?;
+        write_private_atomic(&self.pairing_path(), &raw)
+            .map_err(|e| PairingStoreError::Io(format!("write pairing.json: {e}")))
+    }
+
+    /// The caller holds both locks ([`Locks`]).
+    fn mark_config(
+        &self,
+        _locks: &Locks,
+        p: &Pairing,
+    ) -> Result<(String, String, String), PairingStoreError> {
+        (|| {
+            let mut cfg = load_or_default_config(&self.config_path())?;
+            let prev = (
+                cfg.pairing_revision.clone(),
+                cfg.upstream_url.clone(),
+                cfg.mode.clone(),
+            );
+            cfg.pairing_revision = p.revision.clone();
+            cfg.upstream_url = p.server_url.clone();
+            cfg.mode = if p.server_url.is_empty() {
+                MODE_LEAD.to_owned()
+            } else {
+                MODE_FOLLOWER.to_owned()
+            };
+            save_config(&self.config_path(), &cfg)?;
+            if let Ok(mut seen) = self.superseded_seen.lock()
+                && *seen == p.revision
+            {
+                seen.clear();
+            }
+            Ok(prev)
+        })()
+    }
+
+    /// The caller holds both locks ([`Locks`]).
+    fn rollback_config_marker(&self, _locks: &Locks, prev: (String, String, String)) {
+        if let Ok(mut cfg) = load_or_default_config(&self.config_path()) {
+            cfg.pairing_revision = prev.0;
+            cfg.upstream_url = prev.1;
+            cfg.mode = prev.2;
+            let _ = save_config(&self.config_path(), &cfg);
+        }
+    }
+
+    fn retire_firewall_prompt(&self) -> Result<bool, PairingStoreError> {
+        let path = self.app_dir.join(FIREWALL_PROMPT_FILE);
+        if !path.exists() {
+            return Ok(false);
+        }
+        let lock_file = file_lock::acquire_blocking(
+            &self.app_dir.join(format!("{FIREWALL_PROMPT_FILE}.lock")),
+            file_lock::LOCK_WAIT,
+        )
+        .map_err(|e| PairingStoreError::Io(format!("lock firewall prompt: {e}")))?;
+        let res = write_private_atomic(&path, b"{}")
+            .map(|()| true)
+            .map_err(|e| PairingStoreError::Io(format!("retire firewall prompt: {e}")));
+        let _ = lock_file.unlock();
+        res
+    }
+
+    /// Stage the new credential in the unused alternate slot, mark `config.json`, write
+    /// `pairing.json`, and clear the previous slot (K07).
+    pub fn publish_pairing(
+        &self,
+        previous_revision: &str,
+        server_url: &str,
+        remove_firewall: bool,
+        cred: PairingCredential,
+    ) -> Result<Pairing, PairingStoreError> {
+        let locks = self.lock_both()?;
+        let (next, previous) =
+            self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)?;
+        if let Ok(account) = self.lock_account() {
+            self.retire_owned_shared(&previous, &account);
+        }
+        Ok(next)
+    }
+
+    /// [`Self::publish_pairing`] with the lock waits on the async timer.
+    pub async fn publish_pairing_async(
+        &self,
+        previous_revision: &str,
+        server_url: &str,
+        remove_firewall: bool,
+        cred: PairingCredential,
+        cancel: &CancellationToken,
+    ) -> Result<Pairing, PairingStoreError> {
+        let locks = self.lock_both_async(cancel).await?;
+        let (next, previous) =
+            self.publish_locked(&locks, previous_revision, server_url, remove_firewall, cred)?;
+        if let Ok(account) = self.lock_account_async(cancel).await {
+            self.retire_owned_shared(&previous, &account);
+        }
+        Ok(next)
+    }
+
+    /// After a publication, remove the replaced revision's shared keychain entry when it
+    /// is positively this folder's: its owner tag is exactly this folder's, and it holds
+    /// that revision. The desktop app wrote it; its own publication retires it the same
+    /// way. An untagged (Go) entry, another folder's, or one for another revision stays.
+    /// Best effort: the publication already stands, and a revision that was replaced is
+    /// never handed out again anyway. The caller holds the folder locks and `_account`.
+    fn retire_owned_shared(&self, previous: &Pairing, _account: &AccountLock) {
+        if previous.revision.is_empty() {
+            return;
+        }
+        let owner = self.owner_id();
+        if owner.is_empty() {
+            return;
+        }
+        let (account, _, _) = self.credential_slot(previous);
+        let ours = self
+            .keychain
+            .get(KEYRING_SERVICE, account)
+            .ok()
+            .and_then(|secret| serde_json::from_str::<StoredCredential>(secret.expose()).ok())
+            .is_some_and(|c| c.revision == previous.revision && c.owner == owner);
+        if ours {
+            let _ = self.keychain.delete(KEYRING_SERVICE, account);
+        }
+    }
+
+    /// Returns the published pairing and the one it replaced.
+    fn publish_locked(
+        &self,
+        locks: &Locks,
+        previous_revision: &str,
+        server_url: &str,
+        remove_firewall: bool,
+        mut cred: PairingCredential,
+    ) -> Result<(Pairing, Pairing), PairingStoreError> {
+        (|| {
+            let current = self.read_pairing()?.unwrap_or_default();
+            if current.revision != previous_revision {
+                return Err(PairingStoreError::Changed);
+            }
+            let mut next = Pairing {
+                revision: random_revision()?,
+                server_url: server_url.to_owned(),
+                suspended: false,
+                alternate: !current.alternate,
+                firewall_program: String::new(),
+                remove_firewall: remove_firewall
+                    || current.remove_firewall
+                    || !current.firewall_program.is_empty(),
+            };
+            if previous_revision.is_empty() {
+                // A config.json that cannot be read stops the publication at the
+                // marker below; check it first, so it also leaves the legacy prompt
+                // record as it is.
+                load_or_default_config(&self.config_path())?;
+                let retired = self.retire_firewall_prompt()?;
+                next.remove_firewall = next.remove_firewall || retired;
+            }
+            cred.revision = next.revision.clone();
+            if !next.server_url.is_empty() || !cred.enrolment.is_empty() {
+                self.save_credential(&next, &cred)?;
+            }
+            let prev_marker = self.mark_config(locks, &next)?;
+            if let Err(err) = self.write_pairing_atomic(&next) {
+                self.rollback_config_marker(locks, prev_marker);
+                return Err(err);
+            }
+            // Go `pairing.go:114-127`: the previous slot is cleared every time (an empty
+            // pairing's slot too), then the pre-revision credentials are retired. Only
+            // this folder's own files: the shared keychain entries, the legacy accounts
+            // included, carry no proof of which folder wrote them, so they stay.
+            let _ = self.clear_credential(&current);
+            if next.server_url.is_empty() && cred.enrolment.is_empty() {
+                let _ = self.clear_credential(&next);
+            }
+            for name in [
+                ".upstream_worker_key",
+                ".upstream_worker_key.generation",
+                ".upstream_enrolment_key",
+            ] {
+                let _ = fs::remove_file(self.app_dir.join(name));
+            }
+            if previous_revision.is_empty() {
+                let _ = fs::remove_file(self.app_dir.join(FIREWALL_PROMPT_FILE));
+            }
+            // A revocation names a revision that can no longer be the current one.
+            let _ = fs::remove_file(self.app_dir.join(REVOKED_FILE));
+            Ok((next, current))
+        })()
+    }
+
+    /// Read the active pairing and its matching credential.
+    ///
+    /// The credential must carry this pairing's revision and be this folder's by its
+    /// owner tag (module notes). `promote` is kept for Go's signature only: this store
+    /// never writes a shared keychain entry. Go's untagged shared entry is copied once
+    /// into this folder's file under the account lock (folder locks first).
+    pub fn read_pairing_credential(
+        &self,
+        promote: bool,
+    ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        let _ = promote;
+        let locks = self.lock_both()?;
+        match self.read_credential_locked(&locks, None)? {
+            CredentialRead::Ready(p, cred) => Ok((p, cred)),
+            CredentialRead::NeedsAccountLock => {
+                let account_lock = self.lock_account()?;
+                self.read_credential_locked(&locks, Some(&account_lock))?
+                    .ready()
+            }
+        }
+    }
+
+    /// [`Self::read_pairing_credential`] with the lock waits on the async timer.
+    pub async fn read_pairing_credential_async(
+        &self,
+        promote: bool,
+        cancel: &CancellationToken,
+    ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        let _ = promote;
+        let locks = self.lock_both_async(cancel).await?;
+        self.read_credential_locked_async(&locks, cancel).await
+    }
+
+    /// [`Self::read_credential_locked`], taking the account lock on the async timer
+    /// when a Go migration needs it. The caller holds both folder locks.
+    async fn read_credential_locked_async(
+        &self,
+        locks: &Locks,
+        cancel: &CancellationToken,
+    ) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        match self.read_credential_locked(locks, None)? {
+            CredentialRead::Ready(p, cred) => Ok((p, cred)),
+            CredentialRead::NeedsAccountLock => {
+                let account_lock = self.lock_account_async(cancel).await?;
+                self.read_credential_locked(locks, Some(&account_lock))?
+                    .ready()
+            }
+        }
+    }
+
+    /// The account-wide keychain lock the desktop app takes for the shared entries
+    /// ([`Keychain::account_lock_path`]). Taken only after both folder locks.
+    /// `Ok(None)` from the keychain is a keychain private to this process; `Err`
+    /// means the lock cannot be located, and nothing shared is then changed.
+    fn account_lock_path(&self) -> Result<Option<PathBuf>, PairingStoreError> {
+        self.keychain.account_lock_path().map_err(|e| {
+            PairingStoreError::Io(format!(
+                "cannot lock the keychain entries shared by every data folder: {e}"
+            ))
+        })
+    }
+
+    fn lock_account(&self) -> Result<AccountLock, PairingStoreError> {
+        let Some(path) = self.account_lock_path()? else {
+            return Ok(AccountLock(None));
+        };
+        file_lock::acquire_blocking(&path, file_lock::LOCK_WAIT)
+            .map(|f| AccountLock(Some(f)))
+            .map_err(|e| {
+                PairingStoreError::Io(format!("could not lock the shared keychain entries: {e}"))
+            })
+    }
+
+    async fn lock_account_async(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<AccountLock, PairingStoreError> {
+        let Some(path) = self.account_lock_path()? else {
+            return Ok(AccountLock(None));
+        };
+        file_lock::acquire(&path, file_lock::LOCK_WAIT, cancel)
+            .await
+            .map(|f| AccountLock(Some(f)))
+            .map_err(|e| {
+                PairingStoreError::Io(format!("could not lock the shared keychain entries: {e}"))
+            })
+    }
+
+    /// Choose this pairing's credential. The caller holds both folder locks. With
+    /// `account_lock` `None`, a choice that must migrate Go's untagged shared entry
+    /// returns [`CredentialRead::NeedsAccountLock`]; the caller then takes the account
+    /// lock and calls again, so the whole read is redone under it.
+    fn read_credential_locked(
+        &self,
+        _locks: &Locks,
+        account_lock: Option<&AccountLock>,
+    ) -> Result<CredentialRead, PairingStoreError> {
+        (|| {
+            let Some(p) = self.read_pairing()? else {
+                return Ok(CredentialRead::Ready(
+                    Pairing::default(),
+                    PairingCredential {
+                        revision: String::new(),
+                        worker: String::new(),
+                        enrolment: String::new(),
+                    },
+                ));
+            };
+            if self.is_superseded(&p) {
+                return Err(PairingStoreError::Superseded(p));
+            }
+            // Go keeps the marker it last read in its long-lived Manager and checks
+            // that copy when config.json cannot be read (`pairing.go:215-235`). This
+            // store keeps no such copy, so an unreadable marker proves nothing: the
+            // credential is not handed out, and the next read retries.
+            if self.marker_on_disk().is_none() {
+                return Err(PairingStoreError::Io(
+                    "config.json cannot be read, so the pairing's marker cannot be checked"
+                        .to_owned(),
+                ));
+            }
+            // Revoked before any source is chosen: neither this folder's file nor a
+            // shared entry (Go's, which would otherwise be copied again) is used.
+            if self.is_revoked(&p.revision)? {
+                return Err(PairingStoreError::CredentialUnavailable);
+            }
+            let (account, _fallback_name, fallback) = self.credential_slot(&p);
+            let owner = self.owner_id();
+            let own_read = fs::read_to_string(&fallback);
+            let own_missing =
+                matches!(&own_read, Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+            // This folder's own file: this revision, and not tagged for another folder.
+            let own = own_read
+                .ok()
+                .and_then(|raw| serde_json::from_str::<StoredCredential>(&raw).ok())
+                .filter(|c| c.revision == p.revision)
+                .and_then(|c| match credential_owner(&c.owner, &owner) {
+                    CredentialOwner::Ours { retag } => Some((c, retag)),
+                    CredentialOwner::Untagged => Some((c, !owner.is_empty())),
+                    CredentialOwner::Foreign => None,
+                });
+            // The shared entry: only with a known owner, this revision, and a tag that
+            // is this folder's or none (Go's).
+            let shared = if owner.is_empty() {
+                None
+            } else {
+                self.keychain
+                    .get(KEYRING_SERVICE, account)
+                    .ok()
+                    .and_then(|secret| {
+                        serde_json::from_str::<StoredCredential>(secret.expose()).ok()
+                    })
+                    .filter(|c| c.revision == p.revision)
+                    .and_then(|c| match credential_owner(&c.owner, &owner) {
+                        CredentialOwner::Ours { .. } => Some((c, false)),
+                        CredentialOwner::Untagged => Some((c, true)),
+                        CredentialOwner::Foreign => None,
+                    })
+            };
+            let has_worker = |c: &StoredCredential| !c.worker.trim().is_empty();
+            // This folder's file wins when it holds a worker key (a key issued after
+            // the join is saved only there). A tagged shared entry of this folder's
+            // (the desktop app writes them) is used next. An untagged shared entry is
+            // used only when this folder has no file for the revision, and only by
+            // migrating it into that file.
+            let (chosen, migrate) = match (own, shared) {
+                (Some((o, retag)), _) if has_worker(&o) => (o, retag),
+                (Some(_), Some((sh, false))) if has_worker(&sh) => (sh, false),
+                (Some((o, retag)), _) => (o, retag),
+                (None, Some((sh, false))) => (sh, false),
+                (None, Some((sh, true))) => {
+                    // Go's untagged shared entry: copied only under the account lock,
+                    // read again under it. The entry itself is left exactly as it is.
+                    if account_lock.is_none() {
+                        return Ok(CredentialRead::NeedsAccountLock);
+                    }
+                    (sh, true)
+                }
+                (None, None) if own_missing && p.server_url.is_empty() => {
+                    return Ok(CredentialRead::Ready(
+                        p,
+                        PairingCredential {
+                            revision: String::new(),
+                            worker: String::new(),
+                            enrolment: String::new(),
+                        },
+                    ));
+                }
+                (None, None) => return Err(PairingStoreError::CredentialUnavailable),
+            };
+            let cred = PairingCredential {
+                revision: chosen.revision,
+                worker: chosen.worker,
+                enrolment: chosen.enrolment,
+            };
+            if migrate {
+                // The one-time migration: this folder's own file, with its tag. A
+                // failed write hands out nothing, and the next read tries again.
+                self.save_credential(&p, &cred)?;
+            }
+            Ok(CredentialRead::Ready(p, cred))
+        })()
+    }
+
+    /// Update only the named revision. If persisting a newly suspended state fails, the
+    /// revision is revoked, so no credential source hands it out again, and this
+    /// folder's copy of the credential is removed; a failed revocation is reported with
+    /// the write error.
+    pub fn update_pairing(
+        &self,
+        revision: &str,
+        change: impl FnOnce(&mut Pairing) -> Result<(), String>,
+    ) -> Result<Pairing, PairingStoreError> {
+        let locks = self.lock_both()?;
+        self.update_locked(&locks, revision, change)
+    }
+
+    /// Save the worker key a heartbeat reply issued for `revision`, when the pairing
+    /// joined without one. Go stores the key only from the join reply (`mode.go:270-274`);
+    /// the server re-sends it on every heartbeat until the worker uses it
+    /// (`internal/upstream/upstream.go:157-165`), so a key it issues after the join is
+    /// kept here instead of being dropped.
+    ///
+    /// Under both locks: nothing is written unless `pairing.json` still carries
+    /// `revision`, the pairing is not suspended, its credential has no worker key yet,
+    /// and `key` is not the enrolment key. An existing worker key is never replaced.
+    /// Returns whether the key was saved. The key goes only to this folder's own
+    /// fallback file, as every credential write here does.
+    pub async fn save_issued_worker_key_async(
+        &self,
+        revision: &str,
+        key: &str,
+        cancel: &CancellationToken,
+    ) -> Result<bool, PairingStoreError> {
+        let key = key.trim();
+        if key.is_empty() || revision.is_empty() {
+            return Ok(false);
+        }
+        let locks = self.lock_both_async(cancel).await?;
+        let (p, mut cred) = self.read_credential_locked_async(&locks, cancel).await?;
+        if p.revision != revision
+            || p.suspended
+            || p.server_url.is_empty()
+            || cred.revision != revision
+            || !cred.worker.trim().is_empty()
+            || key == cred.enrolment.trim()
+        {
+            return Ok(false);
+        }
+        cred.worker = key.to_owned();
+        self.save_credential(&p, &cred)?;
+        Ok(true)
+    }
+
+    /// [`Self::update_pairing`] with the lock waits on the async timer.
+    pub async fn update_pairing_async(
+        &self,
+        revision: &str,
+        cancel: &CancellationToken,
+        change: impl FnOnce(&mut Pairing) -> Result<(), String>,
+    ) -> Result<Pairing, PairingStoreError> {
+        let locks = self.lock_both_async(cancel).await?;
+        self.update_locked(&locks, revision, change)
+    }
+
+    fn update_locked(
+        &self,
+        _locks: &Locks,
+        revision: &str,
+        change: impl FnOnce(&mut Pairing) -> Result<(), String>,
+    ) -> Result<Pairing, PairingStoreError> {
+        (|| {
+            let current = self.read_pairing()?.ok_or(PairingStoreError::Changed)?;
+            if revision.is_empty() || current.revision != revision {
+                return Err(PairingStoreError::Changed);
+            }
+            let mut next = current.clone();
+            change(&mut next).map_err(PairingStoreError::Io)?;
+            if next == current {
+                return Ok(next);
+            }
+            if let Err(err) = self.write_pairing_atomic(&next) {
+                if next.suspended && !current.suspended {
+                    // The revision is revoked for every credential source first; the
+                    // shared entries themselves are never changed here. Then this
+                    // folder's own copy goes.
+                    let mut failures = vec![err.to_string()];
+                    if let Err(e) = self.record_revoked(&current.revision) {
+                        failures.push(e.to_string());
+                    }
+                    if let Err(e) = self.clear_credential(&current) {
+                        failures.push(e.to_string());
+                    }
+                    if failures.len() > 1 {
+                        return Err(PairingStoreError::Io(failures.join("; ")));
+                    }
+                }
+                return Err(err);
+            }
+            Ok(next)
+        })()
+    }
+
+    /// Re-mark `revision` in `config.json` after a superseded read that kept the pairing.
+    pub fn keep_pairing(&self, revision: &str) -> Result<(), PairingStoreError> {
+        let locks = self.lock_both()?;
+        let current = self.read_pairing()?.ok_or(PairingStoreError::Changed)?;
+        if revision.is_empty() || current.revision != revision {
+            return Err(PairingStoreError::Changed);
+        }
+        let _ = self.mark_config(&locks, &current)?;
+        Ok(())
+    }
+}
+
+/// `pairing.json.lock` and then this folder's `config.json.lock`, held for one
+/// transaction and released (config first) when dropped.
+struct Locks {
+    pairing: fs::File,
+    config: fs::File,
+}
+
+impl Drop for Locks {
+    fn drop(&mut self) {
+        let _ = self.config.unlock();
+        let _ = self.pairing.unlock();
+    }
+}
+
+fn load_or_default_config(path: &Path) -> Result<DesktopConfig, PairingStoreError> {
+    match fs::read_to_string(path) {
+        Ok(raw) => serde_json::from_str(&raw)
+            .map_err(|e| PairingStoreError::Io(format!("parse config.json: {e}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DesktopConfig::default()),
+        Err(e) => Err(PairingStoreError::Io(format!("read config.json: {e}"))),
+    }
+}
+
+fn save_config(path: &Path, cfg: &DesktopConfig) -> Result<(), PairingStoreError> {
+    let raw = serde_json::to_vec_pretty(cfg)
+        .map_err(|e| PairingStoreError::Io(format!("encode config.json: {e}")))?;
+    write_private_atomic(path, &raw)
+        .map_err(|e| PairingStoreError::Io(format!("write config.json: {e}")))
+}
+
+fn random_revision() -> Result<String, PairingStoreError> {
+    let mut bytes = [0u8; 20];
+    getrandom::fill(&mut bytes)
+        .map_err(|e| PairingStoreError::Io(format!("generate pairing revision: {e}")))?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+}
+
+/// Go `PublishPairing("", "", true, config.PairingCredential{})` for the firewall
+/// removal revision (`worker_api_firewall.go:267`, `:328`).
+impl cashpilot_desktop_firewall::RemovalPublisher for PairingStore<'_> {
+    fn publish_removal<'a>(
+        &'a self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            let empty = PairingCredential {
+                revision: String::new(),
+                worker: String::new(),
+                enrolment: String::new(),
+            };
+            self.publish_pairing_async("", "", true, empty, &cancel)
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+    }
+}
+
+/// Proof that the account-wide keychain lock is held; dropping it releases the lock.
+/// `None` for a keychain private to this process.
+struct AccountLock(Option<fs::File>);
+
+impl Drop for AccountLock {
+    fn drop(&mut self) {
+        if let Some(file) = self.0.take() {
+            let _ = file.unlock();
+        }
+    }
+}
+
+/// The outcome of one credential read under the folder locks.
+enum CredentialRead {
+    Ready(Pairing, PairingCredential),
+    /// Go's untagged shared entry must be migrated, which needs the account lock.
+    NeedsAccountLock,
+}
+
+impl CredentialRead {
+    /// The credential of a read done under the account lock, which never asks for it.
+    fn ready(self) -> Result<(Pairing, PairingCredential), PairingStoreError> {
+        match self {
+            Self::Ready(p, cred) => Ok((p, cred)),
+            Self::NeedsAccountLock => Err(PairingStoreError::CredentialUnavailable),
+        }
+    }
+}
+
+/// A pairing credential as stored: the desktop app's owned format
+/// (`revision`, `worker`, `enrolment`, `owner`). Go writes no `owner`.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredCredential {
+    #[serde(default)]
+    revision: String,
+    #[serde(default)]
+    worker: String,
+    #[serde(default)]
+    enrolment: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    owner: String,
+}
+
+enum CredentialOwner {
+    /// This folder's tag; `retag` when it names this folder at a path it has left.
+    Ours { retag: bool },
+    /// No tag: written by Go, or by this store with no owner ID to write.
+    Untagged,
+    /// Another folder's tag, or any tag when this folder's own ID is unknown.
+    Foreign,
+}
+
+/// Whose credential `tag` is, for this folder's owner ID `owner` (empty when unknown).
+fn credential_owner(tag: &str, owner: &str) -> CredentialOwner {
+    if tag.is_empty() {
+        CredentialOwner::Untagged
+    } else if owner.is_empty() {
+        CredentialOwner::Foreign
+    } else if tag == owner {
+        CredentialOwner::Ours { retag: false }
+    } else if tag_folder_left(tag, owner) {
+        CredentialOwner::Ours { retag: true }
+    } else {
+        CredentialOwner::Foreign
+    }
+}
+
+/// The desktop app's moved-folder rule (`desktop-app` `tag_folder_left`, private there):
+/// `tag` names this folder's client ID at another path, and that path no longer holds
+/// the same client ID. A live copy at the old path keeps its credential.
+fn tag_folder_left(tag: &str, owner: &str) -> bool {
+    let (Some((tag_id, tag_dir)), Some((own_id, own_dir))) =
+        (tag.split_once('@'), owner.split_once('@'))
+    else {
+        return false;
+    };
+    if tag_id.is_empty() || tag_id != own_id || tag_dir == own_dir || tag_dir.contains('\u{FFFD}') {
+        return false;
+    }
+    match cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(Path::new(
+        tag_dir,
+    )) {
+        Ok(None) => true,
+        Ok(Some(found)) => found.id != tag_id,
+        Err(_) => false,
+    }
+}

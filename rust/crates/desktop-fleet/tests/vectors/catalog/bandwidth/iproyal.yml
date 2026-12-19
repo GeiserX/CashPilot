@@ -1,0 +1,259 @@
+name: IPRoyal Pawns
+slug: iproyal
+category: bandwidth
+status: dead
+# Pawns.app discontinued bandwidth sharing in 2026: https://pawns.app/llm-info/
+resurrection_checked: "2026-12-04"
+website: https://pawns.app
+support_url: https://pawns.app/contact-us/
+description: >
+  IPRoyal Pawns lets you earn by sharing your unused bandwidth. IPRoyal is a
+  well-established proxy provider, and Pawns is their residential bandwidth-sharing
+  arm. The CLI Docker image accepts credentials via command-line flags. A new
+  user who signs up through a referral link gets $1 on each of their first three
+  payouts, up to $3. Each payout must come within a time window of one to three
+  weeks, set by location. The window starts at sign-up and starts again after
+  each payout. If a window closes first, the remaining bonuses are lost.
+short_description: Bandwidth sharing - up to $3 bonus on your first payouts
+
+referral:
+  signup_url: "https://pawns.app?r=19266874"
+  code: "19266874"
+  bonus:
+    referrer: "$1 on each of their first three payouts, up to $3, if each comes within its 1-3 week window"
+    referee: "$1 on each of your first three payouts, up to $3; miss a 1-3 week window and the rest expire"
+
+docker:
+  image: iproyal/pawns-cli:0.36.6@sha256:e64850a9187e93e784fd355e20b921e052687fc5b4357dd09a8b770e47fd0437
+  platforms: [linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6]
+  resources:
+    mem_limit: "128m"
+    oom_score_adj: 300
+  env:
+    - key: IPROYALPAWNS_EMAIL
+      label: "Email"
+      required: true
+      secret: false
+      description: "Your IPRoyal Pawns account email (passed as -email flag)"
+    - key: IPROYALPAWNS_PASSWORD
+      label: "Password"
+      required: true
+      secret: true
+      description: "Your IPRoyal Pawns account password (passed as -password flag)"
+    - key: IPROYALPAWNS_DEVICE_NAME
+      identifier: true
+      label: "Device name"
+      required: false
+      secret: false
+      description: "Name shown in your Pawns dashboard (passed as -device-name flag)"
+      default: "cashpilot-{hostname}"
+    - key: IPROYALPAWNS_DEVICE_ID
+      identifier: true
+      label: "Device ID"
+      required: false
+      secret: false
+      description: "Unique device identifier (passed as -device-id flag)"
+      default: "cashpilot-{hostname}"
+  ports: []
+  volumes: []
+  command: "-email ${IPROYALPAWNS_EMAIL} -password ${IPROYALPAWNS_PASSWORD} -device-name ${IPROYALPAWNS_DEVICE_NAME} -device-id ${IPROYALPAWNS_DEVICE_ID} -accept-tos"
+  network_mode: ""
+  privileged: false
+  health_signals:
+    # Seen live (Oct 2026) on three boxes after Pawns deactivated the account:
+    # pawns-cli prints this, with no newline, and exits 1 on every start.
+    - pattern: "user is disabled"
+      means: "IPRoyal Pawns has disabled this account."
+      state: account_disabled
+    # Seen live (Nov 2026) on two boxes for hours, container Up: pawns-cli
+    # retries every 1 to 10 minutes and logs
+    #   {"name":"not_running","parameters":{"error":"ip_used","message":"getting free port failed (ip has alive peer)"}}
+    # A copy that shares logs {"name":"running"} once, after it starts.
+    - pattern: "ip_used|ip has alive peer"
+      unless: '"name":\s*"running"'
+      window_hours: 6
+      min_matches: 5
+      means: >-
+        Pawns sees another live device on this IP address and pays only one
+        per IP, so this copy runs but shares nothing and earns nothing. Stop
+        any other Pawns app on this IP, on another box, a PC or a phone. If
+        there is none, wait for Pawns to drop the old device, or ask Pawns
+        support to release it.
+      state: failing
+
+requirements:
+  residential_ip: true
+  vps_ip: false
+  devices_per_account: 0
+  devices_per_ip: 1
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+  # Pawns' terms forbid servers, VPNs and proxy services for traffic sharing.
+  proxy_prohibited:
+    source: "https://pawns.app/terms-of-use/"
+
+payment:
+  methods: [paypal, crypto, giftcard]
+  minimum_payout: "$5"
+  currency: USD
+  frequency: "On request"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 5
+  currency: USD
+  per: "device"
+  notes: "Earnings depend on location and bandwidth usage. US/EU residential IPs earn more."
+
+cashout:
+  method: redirect
+  dashboard_url: "https://dashboard.pawns.app/cashout"
+  min_amount: 5.0
+  currency: USD
+  notes: >-
+    Minimum $5. Select your country first; the methods depend on it. From
+    Spain (October 2026): PayPal 4% with a $0.25 minimum fee, paid through
+    Tremendous, which emails a link where you enter your name and PayPal
+    address; USDT (BEP20, ERC20, TRC20) or USDC (BEP20, ERC20) with a $1
+    network fee; Bitcoin with a $2 minimum fee; gift cards with no fee. The
+    first payout needs a one-time SMS check of your phone number: Withdraw
+    opens it, and the number goes in with its country code. Every payout
+    then asks for a code sent to your account email and is reviewed for up
+    to 72 hours before it is sent.
+
+platforms: [docker, windows, macos, linux, android, ios]
+
+collector:
+  type: api
+  notes: "JWT auth via POST /api/v1/users/tokens (email+password), then GET /api/v1/users/me/balance-dashboard"
+  credential_hint: "Use your IPRoyal Pawns account email and password."
+
+payout:
+  model: internal
+  notes: "Balance held by IPRoyal Pawns; withdrawn on request."
+
+disclosure:
+  sells: >-
+    Bandwidth. Pawns is IPRoyal's residential bandwidth-sharing network,
+    selling your connection to business clients as residential proxy traffic.
+  third_party_traffic: >-
+    Yes. Pawns and its business clients route traffic through your IP address,
+    and you cannot identify which client uses your connection.
+  data_collected: >-
+    Your account email, device name and ID, IP address, and traffic statistics.
+    The first payout requires SMS phone verification; the client is closed
+    source.
+  isp_risk: >-
+    Real on home connections. Commercial proxy traffic leaves your connection
+    under your residential IP, which many consumer ISP contracts disallow.
+  account_rules: >-
+    1 device per residential IP. Servers, VPNs, proxies, and multiple accounts
+    are prohibited by the terms, which allow blocking an account without prior
+    notice and withholding earnings.
+
+# Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
+# published at docs/ratings.md). The grade itself is computed, never written here.
+rating:
+  reviewed_on: "2026-12-03"
+  verdicts:
+    payout_record: fair
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: poor
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: fair
+    support: fair
+    earnings_realism: unknown
+    longevity: poor
+  notes:
+    payout_record: The first request was held during an erroneous account closure. A replacement request
+      paid after appeal.
+    payout_terms: PayPal 4% fee via Tremendous, payouts reviewed up to 72 hours
+    account_safety: The terms allow loss of earnings. Pawns.app disabled our account at payout and restored
+      it on appeal.
+    terms_fit: No servers, VPNs or proxies, one device per IP
+    traffic_transparency: Business clients route traffic, you cannot see which
+    privacy: The policy lists device identifiers, location, security logs and sharing activity.
+    identity_checks: SMS phone check first, email code every payout
+    support: Our appeal first received a reply after four weeks and three messages.
+    earnings_realism: We checked Pawns.app's current product information and terms. The company says it
+      discontinued bandwidth sharing in 2026, and we could not verify typical earnings from the older
+      feature.
+    longevity: Pawns.app says it discontinued its bandwidth-sharing program in 2026.
+  cons:
+  - text: The privacy policy names the operator, PAWNS.APP LTD (company 16043795 in England and
+      Wales), which Companies House shows was incorporated on 28 October 2024, under
+      three years ago.
+    criterion: longevity
+    kind: terms
+    source: https://pawns.app/privacy-policy/
+    checked_on: "2026-11-06"
+  - text: Pawns.app says it discontinued bandwidth sharing in 2026.
+    criterion: longevity
+    kind: terms
+    source: https://pawns.app/llm-info/
+    checked_on: "2026-12-03"
+  - text: The terms say Pawns does not allow any servers, VPNs or proxy services for traffic sharing,
+      and only one device per IP.
+    criterion: terms_fit
+    kind: terms
+    source: https://pawns.app/terms-of-use/
+    checked_on: "2026-11-04"
+  - text: The terms say an account can be blocked without prior notice for abuse of withdrawal conditions
+      or multiple accounts, and its earnings may then not be paid out.
+    criterion: account_safety
+    kind: terms
+    source: https://pawns.app/terms-of-use/
+    checked_on: "2026-11-04"
+  - text: PayPal costs 4% (at least $0.25) through Tremendous, and every payout is reviewed for up to
+      72 hours.
+    criterion: payout_terms
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/iproyal.yml
+    checked_on: "2026-11-04"
+  - text: The first payout needs an SMS check of your phone number, and every payout a code sent by email.
+    criterion: identity_checks
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/iproyal.yml
+    checked_on: "2026-11-04"
+  - text: The terms say Pawns and its business clients route traffic through your device, and that you
+      cannot identify which client uses it.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://pawns.app/terms-of-use/
+    checked_on: "2026-11-04"
+  - text: We waited about four weeks to be paid after Pawns.app disabled our account by mistake.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: Pawns.app disabled our account seven hours after we requested a payout. It later said the closure
+      was a mistake.
+    criterion: account_safety
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: The privacy policy lists approximate location, device identifiers, security logs and usage metrics
+      for traffic sharing where it is available.
+    criterion: privacy
+    kind: terms
+    source: https://pawns.app/privacy-policy/
+    checked_on: "2026-12-03"
+  - text: Pawns.app answered our appeal after four weeks and three messages.
+    criterion: support
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  pros:
+  - text: A $5 minimum, with gift cards at no fee.
+    criterion: payout_terms
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/iproyal.yml
+    checked_on: "2026-11-04"
+  - text: Our second PayPal payout arrived about 20 hours after we requested it.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"

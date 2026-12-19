@@ -1,0 +1,319 @@
+name: Storj
+slug: storj
+category: storage
+status: active
+website: https://www.storj.io
+description: >
+  Storj is a decentralized cloud storage network where you earn by renting out
+  your unused disk space. Run the storage node via Docker and get paid
+  $1.35/TB stored per month plus $1/TB egress (rates since 1 September 2026).
+  Payouts are monthly in USDC, a US-dollar stablecoin, on Ethereum mainnet to
+  a wallet you control, once the balance clears a fee-based minimum (STORJ
+  token until the September 2026 payout). Requires at least 550GB of available
+  disk space and a stable internet connection. No account or signup needed --
+  nodes are permissionless since mid-2025.
+  CAUTION (October 2026): Storj Labs filed for Chapter 11 on 26 July 2026 (US
+  Bankruptcy Court, Northern District of West Virginia, case 5:26-bk-00512) to
+  restructure legacy debt. The network keeps running and Storj keeps paying
+  active nodes, but node earnings from before the filing are frozen until the
+  court rules on them. The STORJ token is down about 98% from its 2021 peak.
+  Binance delisted it on 3 September 2026, and Coinbase suspended trading in
+  it on 28 September 2026. A new node withholds part of its earnings during
+  its first nine months and fills only as customer demand allows, so starting
+  one now ties a long payback to a company in restructuring that could still
+  wind down.
+short_description: Decentralized storage node - $1.35/TB stored + $1/TB egress
+
+referral:
+  signup_url: "https://storj.dev/node/get-started/setup"
+  # Permissionless since mid-2025: a wallet address and an email, no account.
+  account: false
+  # Checked 2026-12-03: storj.io/referral and /affiliate answer 404, and the node
+  # operator terms have no referral clause.
+  program: false
+
+docker:
+  image: storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb
+  platforms: [linux/amd64, linux/arm64, linux/arm/v5]
+  resources:
+    mem_limit: "2g"
+    oom_score_adj: -100
+    # Defensive weight for a service the network dials back into: satellites
+    # mark the node offline when their dial times out, so a node that is merely
+    # slow to answer reads as down, and sustained "offline" leads to suspension.
+    # This only arbitrates CPU against other containers under contention (free
+    # while the host is idle) -- it does NOT fix I/O-wait on the storage path or
+    # a wrong/stale ADDRESS, which are the more common causes of offline mail.
+    # 4096 (not 2048) because older runc maps shares under ~2600 BELOW the
+    # unset default weight -- see cpu_shares in _schema.yml.
+    cpu_shares: 4096
+  env:
+    - key: WALLET
+      label: "Wallet address"
+      required: true
+      secret: false
+      description: "Ethereum wallet address for USDC payouts (e.g. 0x1234...abcd). Must be self-custodial (MetaMask, Ledger, etc.) -- never use an exchange address"
+    - key: EMAIL
+      label: "Email"
+      required: true
+      secret: false
+      description: "Email address for operator notifications"
+    - key: ADDRESS
+      label: "External address"
+      required: true
+      secret: false
+      description: "DDNS hostname with port (e.g. mynode.ddns.net:28967) -- strongly preferred over a literal IP, which strands the node the day your ISP silently re-provisions it. Port 28967 must be forwarded (TCP+UDP)"
+    - key: STORAGE
+      label: "Storage allocation"
+      required: true
+      secret: false
+      description: "Maximum disk space to allocate (e.g. 2TB). Use spinning disks (HDD), not SSD"
+      default: "1TB"
+    - key: IDENTITY_DIR
+      label: "Identity directory"
+      required: true
+      secret: false
+      description: "Host path where identity files are stored (must contain ca.cert, ca.key, identity.cert, identity.key)"
+    - key: STORAGE_DIR
+      label: "Storage directory"
+      required: true
+      secret: false
+      description: "Host path on a spinning disk (HDD) for Storj data storage. Needs at least 550GB free"
+  ports: ["28967:28967/tcp", "28967:28967/udp", "14002:14002"]
+  volumes:
+    - "${IDENTITY_DIR}:/app/identity"
+    - "${STORAGE_DIR}:/app/config"
+  critical_volumes:
+    - target: "/app/identity"
+      holds: >-
+        Node identity. Its ID is proof-of-work bound and takes hours to
+        regenerate, and it cannot be recreated from a backup of anything else.
+        Losing it forfeits the held payout balance.
+    - target: "/app/config"
+      holds: >-
+        Stored customer data and the node's held amount. Losing it disqualifies
+        the node and forfeits the held balance.
+  command: ""
+  network_mode: ""
+  # Satellites dial the node at exactly this env var's value, so the worker
+  # reports it and the UI cross-checks it against the machine's current
+  # egress IP — the check that catches a stale advertised IP the day it goes
+  # stale instead of days later via provider email.
+  advertised_address_env: ADDRESS
+  health_signals:
+    # Seen live (Aug 2026): ~40x/hour for days while the container looked
+    # perfectly healthy -- the node advertised a stale IP after an ISP
+    # re-provision, and every satellite dial-back timed out. The line is the
+    # node relaying the satellite's own error, so it names the MECHANISM
+    # (the network cannot dial the node back), not one cause: a refused
+    # connection or an unresolvable hostname produces the same match.
+    - pattern: "ping satellite.*failed to dial storage node"
+      means: >-
+        The Storj network cannot dial your node back at its advertised
+        ADDRESS, so satellites count it offline: new data stops arriving,
+        egress income stalls, and sustained offline time leads to suspension.
+        Check that ADDRESS matches your CURRENT public IP (use a DDNS
+        hostname, not a literal IP, so an ISP re-provision cannot strand the
+        node) and that port 28967 TCP+UDP is forwarded to this machine.
+      state: failing
+  stop_timeout: 300
+  # The image runs supervisord as PID 1, and its [program:storagenode] sets no
+  # stopwaitsecs, so supervisord SIGKILLs the node 10 s after any stop no matter
+  # how long Docker would wait. Most stops finish in 1 to 7 s, but a node that
+  # is slow to stop is killed mid-flush and restarts with "hashstore unclean
+  # shutdown detected". This wrapper gives the node 270 s (inside the 300 s
+  # above) and then runs the image's own entrypoint unchanged. Removing any
+  # stopwaitsecs already in that section first keeps exactly one, so a restart
+  # or a future image that sets its own cannot produce a duplicate option, and
+  # if the file is not where it was the wrapper changes nothing and still execs.
+  entrypoint:
+    - /bin/sh
+    - -c
+    - >-
+      F=/etc/supervisor/supervisord.conf;
+      [ -f "$F" ] && sed -i -e '/^\[program:storagenode\]$/,/^\[/{/^stopwaitsecs=/d}'
+      -e '/^\[program:storagenode\]$/a stopwaitsecs=270' "$F";
+      exec /entrypoint "$@"
+    - --
+  setup: >
+    Before first run, initialize the storage node config:
+    docker run --rm -e SETUP="true"
+    --user $(id -u):$(id -g)
+    --mount type=bind,source="<IDENTITY_DIR>",destination=/app/identity
+    --mount type=bind,source="<STORAGE_DIR>",destination=/app/config
+    --name storagenode storjlabs/storagenode:latest@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb
+  notes: >
+    Image is storjlabs/storagenode (not storj/storagenode).
+    A one-time setup step (SETUP=true) must be run before deploying the main container.
+    Identity must be pre-generated using the identity binary (proof-of-work to difficulty 36, takes hours).
+    Use spinning disks for storage. Port 28967 TCP+UDP must be forwarded.
+    Dashboard at port 14002 — use your server's LAN IP (not localhost) for the collector API URL.
+    For several nodes, list each node's URL separated by commas (http://host-a:14002,http://host-b:14002):
+    CashPilot adds their payouts up, and the reading fails as a whole if any node cannot be read.
+
+requirements:
+  residential_ip: false
+  note: "Storj treats nodes on the same public /24 subnet as one node for incoming data."
+  note_column: devices_per_ip
+  min_bandwidth: "5 Mbps upload"
+  gpu: false
+  # Storj: "The minimum storage shared requirement is 500 GB, meaning you need a
+  # disk of at least 550 GB to allow for the 10% overhead."
+  # https://storj.dev/node/concepts (checked 2026-12-09). This is the disk size.
+  min_storage: "550GB"
+
+payment:
+  methods: [crypto]
+  minimum_payout: "4x the Ethereum transaction fee, smaller unpaid earnings roll over"
+  currency: USDC
+  crypto_token: USDC
+  frequency: "Monthly"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 15
+  currency: USD
+  per: "TB"
+  notes: "$1.35/TB stored + $1/TB egress + $1/TB audit/repair since 1 September 2026. Earnings scale with data stored and node age. The first 9 months withhold 75%, then 50%, then 25% of earnings; half the held amount returns in month 16 and the rest on graceful exit. Port 28967 must be forwarded."
+
+cashout:
+  method: redirect
+  dashboard_url: "http://localhost:14002"
+  # No min_amount on purpose: the minimum is not a fixed number. Storj pays a
+  # wallet only when the Ethereum transaction fee is at most 25% of the amount,
+  # so the threshold moves with gas (roughly $50 to $70 in the docs' examples)
+  # and anything below it rolls into the next month.
+  currency: USD
+  notes: "Paid monthly in USDC on Ethereum mainnet once the unpaid earnings for this wallet are at least four times the current transaction fee; smaller amounts roll into the next month. STORJ token until the September 2026 payout. Dashboard at port 14002."
+
+platforms: [docker, windows, linux]
+
+collector:
+  type: api
+  # The built-in local dashboard URL also identifies a collection stream.
+  account_setting_optional: true
+  # Days the balance can stand still while this works normally.
+  # A new node is vetted by each satellite for about a month before it is
+  # given much data, so a month of a still balance is normal at the start.
+  quiet_days: 30
+  notes: "Local dashboard at port 14002. API at /api/sno for node stats, earnings, bandwidth. No auth needed on local interface."
+  credential_hint: "The node dashboard's URL on port 14002, with the server's LAN IP rather than localhost, for example <b>http://192.168.1.10:14002</b>. For several nodes, list their URLs separated by commas: CashPilot adds them up."
+
+# What this service does with the user's machine (CashPilot-66x).
+# Written to be read by someone deciding whether to trust it.
+disclosure:
+  sells: >-
+    Disk space and the bandwidth to serve it.
+  third_party_traffic: >-
+    No. You store encrypted, erasure-coded fragments of customer data. Other
+    people do not route their own traffic through your IP.
+  data_collected: >-
+    Node identity, your wallet address, the email address the node requires for
+    operator notifications, and your IP and port, which must be reachable for
+    the node to serve data.
+  isp_risk: >-
+    Mainly a data-cap question rather than a liability one: a node serves and
+    ingests customer data continuously, which is real sustained traffic on your
+    line. Unlike a proxy or a relay, though, it is not anonymised third-party
+    traffic attributed to you as its origin, so it does not attract the abuse
+    complaints those do.
+  account_rules: >-
+    Storj's Node Operator Terms prohibit running more than one storage node
+    behind the same public IP address.
+
+payout:
+  model: external
+  chain: ethereum
+  address_env: WALLET
+  address_source: env
+  notes: "Paid monthly in USDC on Ethereum mainnet to the address in WALLET once the balance clears the fee-based minimum. STORJ token until the September 2026 payout; zkSync Era payouts ended 1 September 2026."
+
+# Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
+# published at docs/ratings.md). The grade itself is computed, never written here.
+rating:
+  reviewed_on: "2026-12-03"
+  verdicts:
+    payout_record: fair
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: fair
+    traffic_transparency: fair
+    privacy: good
+    identity_checks: fair
+    support: unknown
+    earnings_realism: unknown
+    longevity: poor
+  notes:
+    payout_record: Storj reported completing September payouts. July operator payments remained on hold
+      in November.
+    payout_terms: 75%, 50%, 25% held over nine months, half back in month 16
+    account_safety: Disqualified nodes forfeit the held portion of their fees.
+    terms_fit: Storj publishes a Docker image. Its operator terms allow one node per public internet address.
+    traffic_transparency: Encrypted fragments, no IP routing, customers not described
+    privacy: Open-source node software (AGPL-3.0)
+    identity_checks: Storj can require tax documentation before paying some node operators.
+    support: We checked Storj's node support portal and forum. The provider offers direct tickets, but
+      we could not verify typical reply times.
+    earnings_realism: We checked published storage rates and node forum discussions. We could not verify
+      typical earnings for a new home node.
+    longevity: Storj Labs filed for Chapter 11 in July 2026
+  cons:
+  - text: CoinDesk reported on 27 July 2026 that Storj Labs had filed for Chapter 11 bankruptcy protection.
+    criterion: longevity
+    kind: press
+    source: https://www.coindesk.com/business/2026/07/27/cloud-data-firm-storj-files-for-chapter-11-extending-a-week-of-crypto-failures-token-slides-16
+    checked_on: "2026-11-04"
+  - text: A new node has 75%, then 50%, then 25% of its earnings held in its first nine months; half comes
+      back in month 16 and the rest only on a graceful exit.
+    criterion: payout_terms
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/storj.md
+    checked_on: "2026-11-04"
+  - text: Customers store encrypted file fragments and nobody routes traffic through your IP, but we did
+      not find where Storj says who the customers are or how they are checked.
+    criterion: traffic_transparency
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/storage/storj.yml
+    checked_on: "2026-11-04"
+  - text: Disqualified nodes forfeit their held fees.
+    criterion: account_safety
+    kind: terms
+    source: https://www.storj.io/legal/supplier-terms-conditions/
+    checked_on: "2026-12-03"
+  - text: Some node operators must submit a W-8 tax form before receiving payouts.
+    criterion: identity_checks
+    kind: terms
+    source: https://www.storj.io/legal/supplier-terms-conditions/
+    checked_on: "2026-12-03"
+  - text: Storj said in November that July operator payments were still held pending a bankruptcy court
+      decision.
+    criterion: payout_record
+    kind: provider_reply
+    source: https://forum.storj.io/t/why-should-snos-use-ge-if-completed-exits-aren-t-paid/32502/35
+    checked_on: "2026-12-03"
+  - text: Storj's operator terms allow only one node per public internet address.
+    criterion: terms_fit
+    kind: terms
+    source: https://www.storj.io/legal/supplier-terms-conditions/
+    checked_on: "2026-12-03"
+  pros:
+  - text: The storage node software is open source under the AGPL-3.0.
+    criterion: privacy
+    kind: terms
+    source: https://github.com/storj/storj
+    checked_on: "2026-11-04"
+  - text: Storj publishes its own Docker image, storjlabs/storagenode.
+    criterion: terms_fit
+    kind: terms
+    source: https://hub.docker.com/r/storjlabs/storagenode
+    checked_on: "2026-11-04"
+  - text: Storj confirmed it completed the September 2026 payout using USDC.
+    criterion: payout_record
+    kind: terms
+    source: https://forum.storj.io/t/2026-september-payment-is-finished/32920
+    checked_on: "2026-12-03"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"
