@@ -91,6 +91,7 @@ is `cp-isolated`:
 
 ```bash
 docker network create --driver bridge \
+  --label cashpilot.deployed-by=worker \
   -o com.docker.network.bridge.name=cp-isolated \
   cashpilot-isolated
 ```
@@ -437,9 +438,9 @@ not get it, so the page gives you one command to run on the host:
    and recreate the worker with that file named:
    `docker compose -f docker-compose.worker.yml up -d`,
    `docker compose -f docker-compose.fleet.yml up -d` on an existing 3.x fleet
-   main server, or `docker compose up -d` on a 4.0 main server (uncomment the
-   `8443` fleet TLS port if needed). Compose reads non-default files only when
-   you name them. Then switch every
+   main server, or `docker compose up -d` on a 3.x Quick Start or 4.0 main
+   server (on 4.0, uncomment the `8443` fleet TLS port if needed). Compose reads
+   non-default files only when you name them. Then switch every
    earner back to Standard, and set the runtime for earners you deploy from now
    on to Standard if it says gVisor. Then run the remove command from the same
    row. It refuses while any container, running or stopped, still uses a gVisor

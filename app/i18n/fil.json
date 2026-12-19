@@ -5548,8 +5548,8 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
-    "text": "Mas luma ang policy ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang tawag sa Docker. Patakbuhin nang hiwalay ang bawat block sa Unraid terminal. Kung pumalya ang unang command, huminto. Suriin ang diff mula sa ikalawang command bago patakbuhin ang ikatlo. Kapag nagtagumpay ang ikatlong command, ilagay ang fingerprint mula sa unang command sa field na Proxy policy fingerprint ng worker at i-apply.",
-    "source": "a394441e9a0e"
+    "text": "Mas luma ang imahe ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang Docker call. Sa Unraid, i-edit ang CashPilotClub socket proxy container, itakda ang Repository sa halaga sa ibaba, alisin ang anumang 3.x Post Arguments, at i-click ang Apply:",
+    "source": "7c280eced5d7"
   },
   "app.update.proxy_policy_unraid_legacy": {
     "text": "Mas luma ang policy ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang tawag sa Docker. Patakbuhin nang hiwalay ang bawat block sa Unraid terminal. Kung pumalya ang unang command, huminto. Suriin ang diff mula sa ikalawang command bago patakbuhin ang ikatlo. Kapag nagtagumpay ang ikatlong command, ilagay ang fingerprint mula sa unang command sa field na Proxy policy fingerprint ng worker at i-apply.",

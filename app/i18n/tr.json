@@ -5548,8 +5548,8 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
-    "text": "Soket proxy'sinin politikası bu worker'ın ({release}) ihtiyaç duyduğundan eski, bu yüzden bazı Docker çağrıları reddedilebilir. Her bloğu Unraid terminalinde ayrı ayrı çalıştırın. İlk komut başarısız olursa durun. Üçüncüyü çalıştırmadan önce ikinci komutun gösterdiği farkı (diff) inceleyin. Üçüncü komut başarılı olduktan sonra ilk komutun verdiği parmak izini worker'ın Proxy policy fingerprint alanına girin ve uygulayın.",
-    "source": "a394441e9a0e"
+    "text": "Soket proxy görüntüsü bu worker'ın ({release}) ihtiyaç duyduğundan eski, bu yüzden bazı Docker çağrıları reddedilebilir. Unraid'de CashPilotClub soket proxy kapsayıcısını düzenleyin, Repository alanını aşağıdaki değere ayarlayın, tüm 3.x Post Arguments değerlerini kaldırın ve Apply'a tıklayın:",
+    "source": "7c280eced5d7"
   },
   "app.update.proxy_policy_unraid_legacy": {
     "text": "Soket proxy'sinin politikası bu worker'ın ({release}) ihtiyaç duyduğundan eski, bu yüzden bazı Docker çağrıları reddedilebilir. Her bloğu Unraid terminalinde ayrı ayrı çalıştırın. İlk komut başarısız olursa durun. Üçüncüyü çalıştırmadan önce ikinci komutun gösterdiği farkı (diff) inceleyin. Üçüncü komut başarılı olduktan sonra ilk komutun verdiği parmak izini worker'ın Proxy policy fingerprint alanına girin ve uygulayın.",

@@ -35,6 +35,12 @@ cleanup() {
     if [[ -s $scratch/proxy.cid ]]; then
         docker_local rm -f "$(<"$scratch/proxy.cid")" >/dev/null 2>&1 || true
     fi
+    local labeled_cids
+    labeled_cids=$(docker_local ps -aq --filter "label=cashpilot.smoke-run=$scratch" 2>/dev/null || true)
+    if [[ -n $labeled_cids ]]; then
+        # shellcheck disable=SC2086
+        docker_local rm -f -v $labeled_cids >/dev/null 2>&1 || true
+    fi
     if [[ -n $proxy_vol ]]; then
         docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
     fi
@@ -281,4 +287,4 @@ docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=verify-server-assets.sh
 source "$script_dir/verify-server-assets.sh"
-verify_server_assets cashpilot-rust-server:disposable
+verify_server_assets cashpilot-rust-server:disposable "cashpilot.smoke-run=$scratch"

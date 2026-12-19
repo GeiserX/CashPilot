@@ -1,10 +1,12 @@
 #!/bin/bash
 # B18-pre vertical production assembly proof harness.
 #
-# Phase 1 (default): proves the real server, worker, and socket-proxy images carry
-# all packaged assets (catalog, themes, locales, static, per-mode web dists) with
-# no CARGO_MANIFEST_DIR at runtime, write a matching socket-proxy policy digest,
-# and start cleanly on a shared isolated Docker network.
+# Phase 1 (default): proves the server image carries all packaged assets
+# (catalog, themes, locales, static, per-mode web dists) with no
+# CARGO_MANIFEST_DIR at runtime, verifies the socket-proxy writes a policy
+# digest matching the worker's expected digest, and checks synthetic
+# `--state-json` health probes for server and worker on an isolated Docker
+# network. Live socket-proxy handoff and Docker control are deferred to Phase 2.
 #
 # Phase 2 (--full or E2E_REQUIRE_PART3=1|true): proves one real provider end to end
 # through live non-disposable server (8080/8443), worker, and socket-proxy
@@ -118,6 +120,8 @@ vol_created=1
 
 worker_digest=$(docker_local run --rm --pull=never --network=none --label "$run_label" \
     --user 1000:0 --entrypoint /app/cashpilot-worker "$WORKER_IMAGE" policy digest)
+# Run the proxy image without docker.sock so it writes policy.digest and exits
+# (live socket-proxy startup is covered by smoke.sh; worker handoff is Phase 2).
 docker_local run --rm --pull=never --network=none --label "$run_label" \
     -v "${proxy_vol}:/run/cashpilot-docker" \
     "$PROXY_IMAGE" >/dev/null 2>&1 || true
@@ -174,7 +178,7 @@ wait_probe() {
 wait_probe "$server_cid" 8080 '{"status":"ok"}'
 wait_probe "$worker_cid" 8081 '{"status":"ok","worker":"e2e-box"}'
 
-printf 'PHASE1_OK\timages=3\tpolicy_digest=%s\n' "$proxy_digest"
+printf 'PHASE1_OK\tchecks=assets,policy_digest,synthetic_health\tpolicy_digest=%s\n' "$proxy_digest"
 
 # Phase 2 (PENDING_PART3): real non-disposable server + worker + socket-proxy provider proof.
 # Waiting on:
