@@ -9884,6 +9884,12 @@ fn r20_a_snapshot_must_cover_the_live_accounts_database() {
     assert!(!out.migrated);
     assert!(procs.signalled_pids().is_empty(), "nothing stopped");
     assert_eq!(reg.write_count(), 0, "the registration was not touched");
+    assert_eq!(reg.fences.load(Ordering::SeqCst), 0, "no fence");
+    assert_eq!(
+        reg.unregistered_fences.load(Ordering::SeqCst),
+        0,
+        "no fence"
+    );
     assert_eq!(before, snapshot_user_files(app), "nothing changed");
 
     // Control: the same folder with a snapshot that covers the database is admitted.

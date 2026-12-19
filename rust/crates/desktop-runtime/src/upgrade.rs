@@ -198,6 +198,24 @@ fn windows_link_count(file: &fs::File) -> Result<u32, String> {
 /// (symlinked root/manifest, hard-linked file), or missing listed files, returns
 /// `BackupState::CorruptManifest` so the upgrade refuses.
 pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
+    inspect_pre_300_backup_with_manifest(app_dir).0
+}
+
+/// [`inspect_pre_300_backup`], plus the manifest it verified when the state is
+/// `Complete`. Decide coverage from this very value: the file on disk may change after
+/// it was verified.
+pub fn inspect_pre_300_backup_with_manifest(
+    app_dir: &Path,
+) -> (BackupState, Option<BackupManifest>) {
+    let mut verified = None;
+    let state = inspect_pre_300_backup_into(app_dir, &mut verified);
+    (state, verified)
+}
+
+fn inspect_pre_300_backup_into(
+    app_dir: &Path,
+    verified: &mut Option<BackupManifest>,
+) -> BackupState {
     let backups_root = app_dir.join("backups");
     match fs::symlink_metadata(&backups_root) {
         Ok(meta) if meta.file_type().is_symlink() => {
@@ -504,6 +522,7 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
             }
         }
     }
+    *verified = Some(manifest);
     BackupState::Complete
 }
 
@@ -636,7 +655,7 @@ fn accounts_db_holds_no_rows(db: &Path) -> Result<bool, String> {
 }
 
 /// Whether every table the open connection `conn` (on `db`) sees is empty.
-fn connection_holds_no_rows(conn: &Connection, db: &Path) -> Result<bool, String> {
+pub(crate) fn connection_holds_no_rows(conn: &Connection, db: &Path) -> Result<bool, String> {
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
         .and_then(|mut stmt| {
@@ -825,22 +844,60 @@ pub(crate) fn settle_accounts_db_created_marker(
 /// - under a pending marker (a takeover stopped between Step 7a and binding the file it
 ///   created), a database that provably holds no rows.
 ///
-/// `Err` holds the refusal text.
+/// `Err` holds the refusal text. This form inspects the backup itself; the takeover and
+/// `--check` use [`check_verified_backup_covers_live_accounts_db`] with the manifest
+/// their own inspection verified.
 pub fn check_backup_covers_live_accounts_db(app_dir: &Path) -> Result<(), String> {
+    match inspect_pre_300_backup_with_manifest(app_dir) {
+        (BackupState::Complete, Some(manifest)) => {
+            check_verified_backup_covers_live_accounts_db(app_dir, &manifest).map(drop)
+        }
+        (state, _) => Err(format!(
+            "the pre-3.0.0 backup is not complete ({state:?}); refusing to admit it"
+        )),
+    }
+}
+
+/// Why the live Accounts database needs no more from the snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AccountsDbCoverage {
+    /// There is no live Accounts database.
+    NoDatabase,
+    /// The verified manifest lists it.
+    InSnapshot,
+    /// It is the very file a takeover created, bound into its marker.
+    CreatedByTakeover,
+    /// A takeover stopped while creating it, and it holds no rows now. Step 7 must find
+    /// it still empty before it binds the marker.
+    PendingAndEmpty,
+}
+
+/// The coverage check of [`check_backup_covers_live_accounts_db`] against `manifest`,
+/// the manifest [`inspect_pre_300_backup_with_manifest`] verified. The manifest file is
+/// never read again.
+pub fn check_verified_backup_covers_live_accounts_db(
+    app_dir: &Path,
+    manifest: &BackupManifest,
+) -> Result<AccountsDbCoverage, String> {
     let db_rel = format!("data/{DATABASE_NAME}");
     let db_path = app_dir.join("data").join(DATABASE_NAME);
     match fs::symlink_metadata(&db_path) {
         Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(AccountsDbCoverage::NoDatabase);
+        }
         Err(e) => {
             return Err(format!(
                 "cannot check whether the live Accounts database {db_rel} exists: {e}; refusing to admit the pre-3.0.0 backup"
             ));
         }
     }
+    if manifest.files.contains_key(&db_rel) && manifest.sqlite_files.contains(&db_rel) {
+        return Ok(AccountsDbCoverage::InSnapshot);
+    }
     let marker_note = match read_accounts_db_created_marker(app_dir)? {
         AccountsDbCreatedMarker::Bound(created) => match accounts_db_identity(&db_path) {
-            Ok(live) if live == created => return Ok(()),
+            Ok(live) if live == created => return Ok(AccountsDbCoverage::CreatedByTakeover),
             Ok(_) => format!(
                 "; it is not the file the takeover created ({} names another file)",
                 crate::takeover::ACCOUNTS_DB_CREATED_FILE
@@ -848,7 +905,7 @@ pub fn check_backup_covers_live_accounts_db(app_dir: &Path) -> Result<(), String
             Err(e) => format!("; cannot match it to the file the takeover created: {e}"),
         },
         AccountsDbCreatedMarker::Pending => match accounts_db_holds_no_rows(&db_path) {
-            Ok(true) => return Ok(()),
+            Ok(true) => return Ok(AccountsDbCoverage::PendingAndEmpty),
             Ok(false) => {
                 "; a takeover stopped while creating it, but it holds rows, so it may hold 2.x data"
                     .to_owned()
@@ -863,32 +920,10 @@ pub fn check_backup_covers_live_accounts_db(app_dir: &Path) -> Result<(), String
         .join("backups")
         .join(BACKUP_DIR_NAME)
         .join(BACKUP_MANIFEST_FILE);
-    let (mut file, _) = open_regular_file_nofollow(&manifest_path).map_err(|e| {
-        format!(
-            "pre-3.0.0 backup manifest {} is unreadable: {e}",
-            manifest_path.display()
-        )
-    })?;
-    let mut raw = String::new();
-    std::io::Read::read_to_string(&mut file, &mut raw).map_err(|e| {
-        format!(
-            "pre-3.0.0 backup manifest {} is unreadable: {e}",
-            manifest_path.display()
-        )
-    })?;
-    let manifest: BackupManifest = serde_json::from_str(&raw).map_err(|e| {
-        format!(
-            "pre-3.0.0 backup manifest {} is corrupt JSON: {e}",
-            manifest_path.display()
-        )
-    })?;
-    if !manifest.files.contains_key(&db_rel) || !manifest.sqlite_files.contains(&db_rel) {
-        return Err(format!(
-            "pre-3.0.0 backup manifest {} does not cover the live Accounts database {db_rel}{marker_note}; refusing to change an installation the backup cannot restore",
-            manifest_path.display()
-        ));
-    }
-    Ok(())
+    Err(format!(
+        "pre-3.0.0 backup manifest {} does not cover the live Accounts database {db_rel}{marker_note}; refusing to change an installation the backup cannot restore",
+        manifest_path.display()
+    ))
 }
 
 /// Pure preflight (`--check [--upgrade]`): inspects `app_dir`, `config.json`,
@@ -912,7 +947,7 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
         .is_some();
     let is_legacy = has_legacy && !has_valid_client_id;
 
-    let backup_state = inspect_pre_300_backup(ctx.app_dir);
+    let (backup_state, verified_manifest) = inspect_pre_300_backup_with_manifest(ctx.app_dir);
     let backup_needed = is_legacy
         && matches!(
             backup_state,
@@ -950,7 +985,13 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
         BackupState::Complete if is_legacy => {
             // Only a takeover still to come migrates the live database; once the install
             // is 3.0, the database is its own and the old snapshot need not hold it.
-            if let Err(msg) = check_backup_covers_live_accounts_db(ctx.app_dir) {
+            let covered = match &verified_manifest {
+                Some(manifest) => {
+                    check_verified_backup_covers_live_accounts_db(ctx.app_dir, manifest)
+                }
+                None => Err("the verified pre-3.0.0 backup manifest is missing".to_owned()),
+            };
+            if let Err(msg) = covered {
                 refused = true;
                 findings.push(CheckFinding {
                     level: "refuse".to_owned(),
@@ -1019,8 +1060,9 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 message: err,
             });
         }
-        Ok((mut cfg, exists)) => {
-            if exists && let Some(reason) = detect_desktop_1x(ctx.app_dir, &cfg) {
+        Ok((mut cfg, _)) => {
+            // Without config.json, `cfg` is empty and only the 1.x pairing files count.
+            if let Some(reason) = detect_desktop_1x(ctx.app_dir, &cfg) {
                 refused = true;
                 findings.push(CheckFinding {
                     level: "refuse".to_owned(),
@@ -1161,6 +1203,9 @@ pub(crate) struct MigrationParams<'a> {
     /// Run on the Accounts database connection right after it is opened, before anything
     /// is written to it; an error aborts the migration with nothing written to the file.
     pub check_opened_db: &'a dyn Fn(&Connection) -> Result<(), String>,
+    /// Run inside the migration's write transaction, under SQLite's writer lock, before it
+    /// commits; an error rolls the migration back.
+    pub check_under_write_lock: &'a dyn Fn(&Connection) -> Result<(), String>,
     #[cfg(any(test, feature = "fault-injection"))]
     pub fault: FaultPoint,
 }
@@ -1263,13 +1308,13 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
             }
             (params.check_opened_db)(conn).map_err(cashpilot_store_desktop::Error::Unsupported)
         },
-        |_tx| {
+        |tx| {
             if fail_schema {
                 return Err(cashpilot_store_desktop::Error::Unsupported(
                     "fault injected inside schema transaction".to_owned(),
                 ));
             }
-            Ok(())
+            (params.check_under_write_lock)(tx).map_err(cashpilot_store_desktop::Error::Unsupported)
         },
     )
     .map_err(|e| {
@@ -1316,7 +1361,7 @@ pub(crate) fn run_migration_locked(params: MigrationParams<'_>) -> Result<Migrat
 
 /// What a 2.x launch does on a folder with no Accounts database: create one with a row.
 #[cfg(any(test, feature = "fault-injection"))]
-fn fault_2x_creates_accounts_db(data_dir: &Path) -> Result<(), String> {
+pub(crate) fn fault_2x_creates_accounts_db(data_dir: &Path) -> Result<(), String> {
     fs::create_dir_all(data_dir).map_err(|e| format!("fault: {e}"))?;
     Store::open(data_dir)
         .and_then(Store::close)
@@ -1342,7 +1387,7 @@ fn fault_replace_accounts_db_with_rows(data_dir: &Path) -> Result<(), String> {
 
 /// Replace the Accounts database with a byte-identical copy: another file at the same path.
 #[cfg(any(test, feature = "fault-injection"))]
-fn fault_replace_accounts_db(db: &Path) -> Result<(), String> {
+pub(crate) fn fault_replace_accounts_db(db: &Path) -> Result<(), String> {
     let aside = db.with_extension("db.replaced");
     fs::rename(db, &aside).map_err(|e| format!("fault: {e}"))?;
     fs::copy(&aside, db)
@@ -2104,6 +2149,7 @@ mod tests {
             keychain: &kc,
             legacy_hostname: None,
             check_opened_db: &|_| Ok(()),
+            check_under_write_lock: &|_| Ok(()),
             fault: FaultPoint::None,
         });
         assert!(
@@ -2155,6 +2201,7 @@ mod tests {
                 keychain: &kc,
                 legacy_hostname: None,
                 check_opened_db: &|_| Ok(()),
+                check_under_write_lock: &|_| Ok(()),
                 fault: FaultPoint::None,
             });
             fs::set_permissions(&app_dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -2224,6 +2271,7 @@ mod tests {
             keychain: &kc,
             legacy_hostname: None,
             check_opened_db: &|_| Ok(()),
+            check_under_write_lock: &|_| Ok(()),
             fault: FaultPoint::None,
         });
         assert!(

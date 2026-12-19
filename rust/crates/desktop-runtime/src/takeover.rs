@@ -31,10 +31,11 @@ use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
-    AccountsDbIdentity, BackupState, MigrationParams, accounts_db_created_marker_path,
-    accounts_db_identity, check_backup_covers_live_accounts_db, check_db_compatible_no_copy,
-    check_opened_accounts_db, inspect_pre_300_backup, open_db_readonly_without_sidecars,
-    run_migration_locked, settle_accounts_db_created_marker,
+    AccountsDbCoverage, AccountsDbIdentity, BackupState, MigrationParams,
+    accounts_db_created_marker_path, accounts_db_identity, check_db_compatible_no_copy,
+    check_opened_accounts_db, check_verified_backup_covers_live_accounts_db,
+    connection_holds_no_rows, inspect_pre_300_backup_with_manifest,
+    open_db_readonly_without_sidecars, run_migration_locked, settle_accounts_db_created_marker,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
 use serde::{Deserialize, Serialize};
@@ -398,6 +399,15 @@ pub enum TakeoverFault {
     /// Step 7 stops (a crash or an error) right after it marks the Accounts database it
     /// created and before it restores the mark.
     AccountsDbCreatedStopsAfterMark,
+    /// A sync tool swaps the verified pre-3.0.0 manifest for one that also lists the
+    /// Accounts database, right after Step 5 verified it and before the coverage check.
+    BackupManifestSwappedAfterInspection,
+    /// A legacy helper writes rows into the existing (empty) Accounts database in place,
+    /// right after Step 5 admitted it.
+    AccountsDbFilledAfterBackupCheck,
+    /// The Accounts database Step 7 migrated is replaced by a copy (another file) after
+    /// Step 8 and before Step 9 publishes `Done`.
+    AccountsDbReplacedBeforeDone,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -915,6 +925,14 @@ pub(crate) fn has_legacy_install(app_dir: &Path) -> bool {
         || app_dir.join("native").join("state.json").exists()
         || app_dir.join("desktop.db").exists()
         || app_dir.join("data").join("desktop.db").exists()
+        || legacy_1x_file_present(app_dir)
+}
+
+/// A Desktop 1.x pairing file, with or without `config.json`.
+fn legacy_1x_file_present(app_dir: &Path) -> bool {
+    crate::config::LEGACY_1X_FILES
+        .iter()
+        .any(|name| app_dir.join(name).exists())
 }
 
 /// Remove `data/takeover.json` so a restored or rolled-back installation re-runs
@@ -1105,6 +1123,9 @@ fn check_done_record_generation(
     // Check config.json for 1.x markers, parse corruption, re-introduced dead fields
     // from a Go 2.x rollback, or dropped carried-over env settings.
     // Transient read errors return Unknown rather than demoting a completed install.
+    if legacy_1x_file_present(ctx.app_dir) {
+        return DoneGenerationCheck::Changed;
+    }
     match load_config(ctx.app_dir) {
         Err(err) if err.starts_with("failed to read config.json:") => {
             return DoneGenerationCheck::Unknown(err);
@@ -1147,15 +1168,17 @@ fn check_done_record_generation(
         if generation.fresh_install {
             let legacy_present = has_legacy_install(ctx.app_dir);
             let mut needs_refresh = false;
+            // A missing or changed recorded UUID is another generation, with or without
+            // legacy files, so it is refused before the Done path writes any setting.
+            if let Some(expected_id) = &generation.client_id
+                && current_client_id.as_deref() != Some(expected_id.as_str())
+            {
+                return DoneGenerationCheck::Changed;
+            }
             if legacy_present {
                 // If a legacy DB/config appeared after fresh_install without a matching 3.0
                 // .client_id, or if an incompatible DB was dropped in, re-run preflight/migration.
                 if current_client_id.is_none() {
-                    return DoneGenerationCheck::Changed;
-                }
-                if let Some(expected_id) = &generation.client_id
-                    && current_client_id.as_deref() != Some(expected_id.as_str())
-                {
                     return DoneGenerationCheck::Changed;
                 }
                 if db_exists && !generation.db_present {
@@ -1309,7 +1332,9 @@ fn verify_registration_when_done_locked(
     // and the completion record is read again under the lock before any repair.
     let wait_started_mono_ms = ctx.clock.monotonic_ms();
     let timeout_ms = ctx.lock_wait_timeout.as_millis() as u64;
+    let mut retried = false;
     while !classify_wait_lock_attempt(lock_file.try_lock())? {
+        retried = true;
         let elapsed = ctx
             .clock
             .monotonic_ms()
@@ -1321,6 +1346,10 @@ fn verify_registration_when_done_locked(
             return Ok(lock_timeout_outcome());
         }
     }
+    if retried && window_lock_deadline_passed(ctx, wait_started_mono_ms, timeout_ms) {
+        let _ = lock_file.unlock();
+        return Ok(lock_timeout_outcome());
+    }
     if !lock_file_still_linked(&lock_file, &lock_path)? {
         let _ = lock_file.unlock();
         return Err(lost_lock_error());
@@ -1328,6 +1357,10 @@ fn verify_registration_when_done_locked(
     if erase_marker_present(ctx.app_dir) {
         let _ = lock_file.unlock();
         return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
+    if let Some(out) = restore_in_progress_refusal(ctx.app_dir) {
+        let _ = lock_file.unlock();
+        return Ok(out);
     }
     // `run_locked` is the one locked Done decision: it checks the generation, runs the
     // registration step, and confirms the generation before it returns Done.
@@ -1361,6 +1394,23 @@ fn confirm_done_generation(
 
 fn erase_marker_present(app_dir: &Path) -> bool {
     fs::symlink_metadata(app_dir.join(crate::paths::ERASE_MARKER_FILE)).is_ok()
+}
+
+/// An interrupted `restore-backup` owns the folder until the same restore finishes
+/// (`.restore-in-progress`): configuration and Accounts may be from different points.
+/// Both startup paths refuse before they act. Coordinating a live restore with the
+/// takeover lock ships with the Desktop restore command.
+fn restore_in_progress_refusal(app_dir: &Path) -> Option<TakeoverOutcome> {
+    let err = cashpilot_backup::check_no_restore_in_progress(app_dir).err()?;
+    Some(TakeoverOutcome {
+        state: TakeoverState::Refused,
+        reason: "restore_in_progress".to_owned(),
+        detail: err.to_string(),
+        registration: RegistrationStatus::Unchanged,
+        migrated: false,
+        stopped_pids: Vec::new(),
+        undecryptable_rows: 0,
+    })
 }
 
 fn erasing_refusal_outcome(app_dir: &Path) -> TakeoverOutcome {
@@ -2148,6 +2198,9 @@ pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     if erase_marker_present(ctx.app_dir) {
         return Ok(erasing_refusal_outcome(ctx.app_dir));
     }
+    if let Some(out) = restore_in_progress_refusal(ctx.app_dir) {
+        return Ok(out);
+    }
     // Step 1 (checked first per N2): if takeover is already `done`, a self-record
     // error is only a warning and must NEVER overwrite `takeover.json`.
     // Propagate I/O or JSON parse errors on an existing `takeover.json` so a
@@ -2270,6 +2323,21 @@ pub fn classify_wait_lock_attempt(res: Result<(), TryLockError>) -> Result<bool,
     }
 }
 
+/// A window that got the lock on a retry after its deadline (it was suspended between
+/// the clock check and the attempt) still times out. The daemon waits without a deadline.
+fn window_lock_deadline_passed(
+    ctx: &TakeoverContext<'_>,
+    wait_started_mono_ms: u64,
+    timeout_ms: u64,
+) -> bool {
+    ctx.role == CallerRole::Window
+        && ctx
+            .clock
+            .monotonic_ms()
+            .saturating_sub(wait_started_mono_ms)
+            > timeout_ms
+}
+
 fn wait_for_lock_holder(
     ctx: &TakeoverContext<'_>,
     lock_file: &fs::File,
@@ -2311,6 +2379,10 @@ fn wait_for_lock_holder(
         // take over cleanly rather than waiting forever. Retry ONLY lock contention
         // (`WouldBlock`) and propagate any permanent OS error immediately.
         if classify_wait_lock_attempt(lock_file.try_lock())? {
+            if window_lock_deadline_passed(ctx, wait_started_mono_ms, timeout_ms) {
+                let _ = lock_file.unlock();
+                return Ok(lock_timeout_outcome());
+            }
             if !lock_file_still_linked(lock_file, lock_path)? {
                 let _ = lock_file.unlock();
                 return Err(lost_lock_error());
@@ -2383,6 +2455,9 @@ fn apply_fresh_install_env_settings(
 fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<TakeoverOutcome, String> {
     if erase_marker_present(ctx.app_dir) {
         return Ok(erasing_refusal_outcome(ctx.app_dir));
+    }
+    if let Some(out) = restore_in_progress_refusal(ctx.app_dir) {
+        return Ok(out);
     }
     // Re-check state now that we hold the lock (in case the previous holder just finished).
     let mut helper_or_daemon_only_demotion = false;
@@ -2466,9 +2541,15 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     // stop and WITHOUT overwriting the existing Done record so a transient or false-positive
     // signal can never leave the install permanently refused.
     if helper_or_daemon_only_demotion {
-        match inspect_pre_300_backup(ctx.app_dir) {
-            BackupState::Complete => {
-                if let Err(msg) = check_backup_covers_live_accounts_db(ctx.app_dir) {
+        match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
+            (BackupState::Complete, verified) => {
+                let covered = match &verified {
+                    Some(manifest) => {
+                        check_verified_backup_covers_live_accounts_db(ctx.app_dir, manifest)
+                    }
+                    None => Err("the verified pre-3.0.0 backup manifest is missing".to_owned()),
+                };
+                if let Err(msg) = covered {
                     return Ok(TakeoverOutcome {
                         state: TakeoverState::Refused,
                         reason: "corrupt_backup".to_owned(),
@@ -2480,7 +2561,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                     });
                 }
             }
-            BackupState::Absent | BackupState::IncompleteNoManifest => {
+            (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
                 return Ok(TakeoverOutcome {
                     state: TakeoverState::Refused,
                     reason: "backup_missing".to_owned(),
@@ -2493,7 +2574,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                     undecryptable_rows: 0,
                 });
             }
-            BackupState::CorruptManifest(msg) => {
+            (BackupState::CorruptManifest(msg), _) => {
                 return Ok(TakeoverOutcome {
                     state: TakeoverState::Refused,
                     reason: "corrupt_backup".to_owned(),
@@ -2549,13 +2630,25 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         Ok(seen) => seen,
         Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
     };
-    match inspect_pre_300_backup(ctx.app_dir) {
-        BackupState::Complete => {
-            if let Err(msg) = check_backup_covers_live_accounts_db(ctx.app_dir) {
-                return refuse(ctx, "corrupt_backup", msg, Vec::new());
+    // Coverage is decided from the manifest the inspection verified, never a second read.
+    let coverage = match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
+        (BackupState::Complete, verified) => {
+            #[cfg(any(test, feature = "fault-injection"))]
+            if ctx.fault == TakeoverFault::BackupManifestSwappedAfterInspection {
+                fault_swap_manifest_to_list_accounts_db(ctx.app_dir)?;
+            }
+            let covered = match &verified {
+                Some(manifest) => {
+                    check_verified_backup_covers_live_accounts_db(ctx.app_dir, manifest)
+                }
+                None => Err("the verified pre-3.0.0 backup manifest is missing".to_owned()),
+            };
+            match covered {
+                Ok(coverage) => coverage,
+                Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
             }
         }
-        BackupState::Absent | BackupState::IncompleteNoManifest => {
+        (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
             return refuse(
                 ctx,
                 "backup_missing",
@@ -2564,14 +2657,18 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 Vec::new(),
             );
         }
-        BackupState::CorruptManifest(msg) => {
+        (BackupState::CorruptManifest(msg), _) => {
             return refuse(ctx, "corrupt_backup", msg, Vec::new());
         }
-    }
+    };
 
     #[cfg(any(test, feature = "fault-injection"))]
     if ctx.fault == TakeoverFault::AccountsDbAppearsAfterBackupCheck {
         fault_create_accounts_db_with_row(&accounts_db)?;
+    }
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::AccountsDbFilledAfterBackupCheck {
+        crate::upgrade::fault_2x_creates_accounts_db(&ctx.app_dir.join("data"))?;
     }
     match observe_accounts_db(&accounts_db) {
         Ok(after) if after == accounts_db_seen => {}
@@ -2590,6 +2687,9 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     }
     // Whether the Accounts database existed when Step 5 checked the snapshot covers it.
     let accounts_db_existed = accounts_db_seen.is_some();
+    // Step 5 admitted the database only because it held no rows: Step 7 must find it
+    // still empty under the migration's writer lock before it binds the marker.
+    let admitted_empty = coverage == AccountsDbCoverage::PendingAndEmpty;
 
     // Step 5b: Prepare and validate the registration rewrite BEFORE stopping any old helper
     // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
@@ -2805,7 +2905,24 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             Err(err)
         }
     };
-    let migrated = step_migrate(ctx, &check_opened_db);
+    let check_under_write_lock = |conn: &rusqlite::Connection| {
+        if !admitted_empty {
+            return Ok(());
+        }
+        let err = match connection_holds_no_rows(conn, &accounts_db) {
+            Ok(true) => return Ok(()),
+            Ok(false) => format!(
+                "the Accounts database {} held no rows when the pre-3.0.0 backup was checked, but it holds rows now and the backup does not cover it; refusing to migrate it",
+                accounts_db.display()
+            ),
+            Err(e) => e,
+        };
+        // Nothing was committed: bind no marker to this file.
+        opened.borrow_mut().take();
+        *unchecked.borrow_mut() = Some(err.clone());
+        Err(err)
+    };
+    let migrated = step_migrate(ctx, &check_opened_db, &check_under_write_lock);
     let settled = settle_accounts_db_created_marker(ctx.app_dir, opened.borrow().as_ref());
     if let Some(err) = unchecked.take() {
         let err = match settled {
@@ -2868,7 +2985,31 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         let _ = fs::remove_file(&intent_path);
     }
 
-    // Step 9: Done.
+    // Step 9: Done, only for the file Step 7 migrated: a restore or sync may have put
+    // another file at the path since. Keep any registration status already earned.
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::AccountsDbReplacedBeforeDone {
+        crate::upgrade::fault_replace_accounts_db(&accounts_db)?;
+    }
+    let migrated_db = opened.borrow().clone();
+    if let Some(migrated_db) = migrated_db {
+        match observe_accounts_db(&accounts_db) {
+            Ok(Some(live)) if live == migrated_db => {}
+            Ok(_) => {
+                return refuse_with(
+                    ctx,
+                    "corrupt_backup",
+                    format!(
+                        "the Accounts database {} changed after Step 7 migrated it; refusing to report the takeover done",
+                        accounts_db.display()
+                    ),
+                    stopped_pids,
+                    registration,
+                );
+            }
+            Err(msg) => return refuse_with(ctx, "corrupt_backup", msg, stopped_pids, registration),
+        }
+    }
     let mut notes = Vec::new();
     if undecryptable_rows > 0 {
         notes.push(format!(
@@ -2923,8 +3064,9 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
         Err(err) => {
             return Ok(Some(refuse(ctx, "invalid_config", err, Vec::new())?));
         }
-        Ok((cfg, exists)) => {
-            if exists && let Some(reason) = detect_desktop_1x(ctx.app_dir, &cfg) {
+        Ok((cfg, _)) => {
+            // Without config.json, `cfg` is empty and only the 1.x pairing files count.
+            if let Some(reason) = detect_desktop_1x(ctx.app_dir, &cfg) {
                 return Ok(Some(refuse(ctx, "desktop_1x", reason, Vec::new())?));
             }
         }
@@ -3534,6 +3676,7 @@ fn step_stop_old_helpers(
 fn step_migrate(
     ctx: &TakeoverContext<'_>,
     check_opened_db: &dyn Fn(&rusqlite::Connection) -> Result<(), String>,
+    check_under_write_lock: &dyn Fn(&rusqlite::Connection) -> Result<(), String>,
 ) -> Result<usize, String> {
     #[cfg(any(test, feature = "fault-injection"))]
     let fault = match ctx.fault {
@@ -3554,6 +3697,7 @@ fn step_migrate(
         keychain: ctx.keychain,
         legacy_hostname: ctx.legacy_hostname,
         check_opened_db,
+        check_under_write_lock,
         #[cfg(any(test, feature = "fault-injection"))]
         fault,
     })?;
@@ -6203,6 +6347,22 @@ fn observe_accounts_db(db: &Path) -> Result<Option<AccountsDbIdentity>, String> 
         Err(e) => Err(format!("cannot stat {}: {e}", db.display())),
         Ok(_) => accounts_db_identity(db).map(Some),
     }
+}
+
+#[cfg(any(test, feature = "fault-injection"))]
+fn fault_swap_manifest_to_list_accounts_db(app_dir: &Path) -> Result<(), String> {
+    let path = app_dir
+        .join("backups")
+        .join(crate::upgrade::BACKUP_DIR_NAME)
+        .join(crate::upgrade::BACKUP_MANIFEST_FILE);
+    let raw = fs::read(&path).map_err(|e| format!("fault: {e}"))?;
+    let mut manifest: crate::upgrade::BackupManifest =
+        serde_json::from_slice(&raw).map_err(|e| format!("fault: {e}"))?;
+    let db_rel = format!("data/{DATABASE_NAME}");
+    manifest.files.insert(db_rel.clone(), "0".repeat(64));
+    manifest.sqlite_files.push(db_rel);
+    let out = serde_json::to_vec(&manifest).map_err(|e| format!("fault: {e}"))?;
+    fs::write(&path, out).map_err(|e| format!("fault: {e}"))
 }
 
 #[cfg(any(test, feature = "fault-injection"))]

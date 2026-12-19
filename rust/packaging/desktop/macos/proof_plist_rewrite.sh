@@ -43,6 +43,7 @@ xml_escape() {
     # Escape the replacement '&': with Bash 5.2 patsub_replacement on, a bare '&'
     # in the replacement stands for the matched text.
     s="${s//&/\&amp;}"
+    s="${s//$'\r'/\&#13;}"
     s="${s//</\&lt;}"
     s="${s//>/\&gt;}"
     s="${s//\"/\&quot;}"

@@ -106,6 +106,7 @@ for _ in $(seq 1 20); do
     run_user 'test -s /tmp/cp-proof/v1.ran' && break
     sleep 0.2
 done
+run_user 'test -s /tmp/cp-proof/v1.ran' || { echo "FAIL: v1 did not write its marker" >&2; exit 1; }
 PID_V1="$(run_user 'systemctl --user show -p MainPID --value cashpilot-proof.service')"
 [[ "$PID_V1" -gt 0 ]] || { echo "FAIL: v1 MainPID invalid ($PID_V1)" >&2; exit 1; }
 echo "step1: v1 started MainPID=${PID_V1} container=${NAME}"

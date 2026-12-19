@@ -95,6 +95,9 @@ try {
 } catch {
     $proofError = $_
 } finally {
+    # Each cleanup command checks $LASTEXITCODE itself; a throwing native command would
+    # skip the rest of the cleanup.
+    $PSNativeCommandUseErrorActionPreference = $false
     $cleanupErrors = @()
     & schtasks /end /tn $taskName 2>$null | Out-Null
     $endExit = $LASTEXITCODE

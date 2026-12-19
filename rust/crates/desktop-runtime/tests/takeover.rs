@@ -3596,3 +3596,150 @@ fn r20g_a_stop_after_the_mark_leaves_a_database_a_rerun_accepts() {
     let db = rusqlite::Connection::open(&db_path).unwrap();
     Store::validate_accounts_readonly_allowing_additive_columns(&db).unwrap();
 }
+
+/// Review of round 20g, Major 1: an interrupted `restore-backup` leaves
+/// `.restore-in-progress` in the folder, and configuration and Accounts may then be from
+/// different points. Both startup paths refuse before they act, and change nothing.
+#[test]
+fn r20h_a_restore_in_progress_marker_refuses_startup() {
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::write(app.join(".restore-in-progress"), b"interrupted").unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "restore_in_progress", "{out:?}");
+    assert!(out.detail.contains(".restore-in-progress"), "{out:?}");
+    assert!(!out.migrated, "{out:?}");
+    assert!(!app.join("data").join(DATABASE_NAME).exists());
+    assert!(!app.join("data").join("takeover.json").exists());
+
+    // Control: once the restore finished and cleared its marker, startup proceeds.
+    fs::remove_file(app.join(".restore-in-progress")).unwrap();
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+}
+
+/// Review of round 20g, Major 2: Step 5 decides coverage from the manifest it verified.
+/// A verified config-only snapshot swapped for one that also lists the live Accounts
+/// database (whose file the backup lacks) must not admit that database.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20h_b_coverage_uses_the_verified_manifest() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    r20c_2x_creates_db(app, true);
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::BackupManifestSwappedAfterInspection);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(out.detail.contains("does not cover"), "{out:?}");
+    assert!(!out.migrated, "{out:?}");
+    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
+    assert!(
+        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
+        "Step 7 migrated a database the snapshot lacks"
+    );
+}
+
+/// Review of round 20g, Major 3: a retry admits an empty Accounts database under a
+/// pending marker without backup coverage. A legacy helper then writes rows into that
+/// same file before Step 6 stops it. Step 7 must find the file still empty under the
+/// migration's writer lock, or refuse and leave the marker pending, so the coverage
+/// check keeps refusing the now-populated database.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20h_c_an_admitted_empty_database_filled_later_is_refused() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    use cashpilot_desktop_runtime::upgrade::check_backup_covers_live_accounts_db;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    // An earlier run created the empty database and left the marker pending.
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbCreatedStopsAfterMark);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert!(check_backup_covers_live_accounts_db(app).is_ok());
+
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbFilledAfterBackupCheck);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(out.detail.contains("holds rows now"), "{out:?}");
+    assert!(!out.migrated, "{out:?}");
+    // The rows are untouched and the marker still exempts only an empty file.
+    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
+    let rows: i64 = db
+        .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+    assert!(
+        Store::validate_accounts_readonly_allowing_additive_columns(&db).is_err(),
+        "Step 7 migrated the populated database"
+    );
+    drop(db);
+    assert_eq!(fs::read(r20c_marker(app)).unwrap(), b"", "marker bound");
+    r20c_assert_snapshot_refused(&ctx);
+}
+
+/// Review of round 20g (takeover.rs 2889): Step 9 publishes `Done` only for the file
+/// Step 7 migrated. A copy put at the path after the migration is another file.
+///
+/// Unix only: Windows refuses the rename over a database file in use.
+#[cfg(all(unix, feature = "fault-injection"))]
+#[test]
+fn r20h_d_done_is_refused_when_the_migrated_database_was_replaced() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbReplacedBeforeDone);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(
+        out.detail.contains("changed after Step 7 migrated it"),
+        "{out:?}"
+    );
+}
+
+/// Review of round 20g (takeover.rs 912): a Desktop 1.x pairing file is refused with or
+/// without `config.json`, never treated as a fresh folder.
+#[test]
+fn r20h_e_a_1x_pairing_file_without_config_is_refused() {
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    fs::write(app.join(".upstream_worker_key"), b"legacy").unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    let report = run_preflight(&ctx);
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.code == "desktop_1x_unsupported"),
+        "{report:?}"
+    );
+    let out = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "desktop_1x", "{out:?}");
+    assert!(!app.join("config.json").exists());
+}

@@ -147,7 +147,14 @@ impl Store {
     /// `application_id`/`user_version` are refused.
     pub fn validate_accounts_readonly_allowing_additive_columns(conn: &Connection) -> Result<()> {
         let expected = schema::Reference::new(Layout::Accounts)?;
-        expected.validate_allowing_additive_columns(conn)
+        if !conn.is_autocommit() {
+            return expected.validate_allowing_additive_columns(conn);
+        }
+        // Every schema read in one read snapshot, so a concurrent change cannot split them.
+        let read = conn.unchecked_transaction()?;
+        let checked = expected.validate_allowing_additive_columns(&read);
+        drop(read);
+        checked
     }
 
     /// Whether this handle opened with the account schema installed.
