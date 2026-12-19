@@ -341,7 +341,7 @@ async fn post_logout(
     base: Option<Extension<RequestBasePath>>,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
-    if let Some(Principal { uid, .. }) = principal {
+    if let Some(Extension(Principal { uid, .. })) = principal {
         let revoked_at = cashpilot_server_auth::session::now_unix_f64();
         let revoked = auth.store.with_connection(|conn| {
             conn.execute(
