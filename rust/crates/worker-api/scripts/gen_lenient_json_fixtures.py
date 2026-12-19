@@ -65,6 +65,12 @@ CASES: list[tuple[str, str]] = [
     ),
 ]
 
+ERROR_CASES: list[tuple[str, str]] = [
+    ("err_unicode_escape_plus", r'"\u+041"'),
+    ("err_int_exceeds_4300_digits", "9" * 4301),
+    ("err_neg_int_exceeds_4300_digits", "-" + "9" * 4301),
+]
+
 
 def main() -> None:
     out_path = (
@@ -86,6 +92,20 @@ def main() -> None:
                 "input": raw_input,
                 "canonical": canonical,
                 "fingerprint": fingerprint,
+            }
+        )
+    for name, raw_input in ERROR_CASES:
+        try:
+            json.loads(raw_input)
+        except Exception as exc:
+            error_class = type(exc).__name__
+        else:
+            raise SystemExit(f"expected CPython json.loads to reject error case {name!r}")
+        rows.append(
+            {
+                "name": name,
+                "input": raw_input,
+                "error_class": error_class,
             }
         )
     out_path.write_text(json.dumps(rows, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")

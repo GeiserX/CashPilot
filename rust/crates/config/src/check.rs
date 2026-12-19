@@ -264,6 +264,22 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
 pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
     let loaded = WorkerSettings::read(env, hostname);
     let mut findings = loaded.findings;
+    if let Some(s) = &loaded.settings {
+        let host_lower = s.containers.docker_host.to_ascii_lowercase();
+        if host_lower.starts_with("https://") {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: https:// (TLS) Docker hosts are not supported in 4.0 yet",
+            );
+        } else if host_lower.starts_with("ssh://") {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: ssh:// Docker hosts are not supported in 4.0 yet",
+            );
+        }
+    }
     let mut secrets = Reader::new(env);
     let (data_dir, fleet_dir) = (loaded.data_dir.clone(), loaded.fleet_dir.clone());
     folder(&mut findings, "CASHPILOT_DATA_DIR", &data_dir, Folder::Data);

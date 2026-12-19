@@ -267,6 +267,19 @@ async fn isolation_keeps_stopped_earners_separate() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn isolation_status_restarting_wins_over_running_flag() {
+    let input = json!({"enable":{"applied":true,"outside":[
+        {"name":"r","running":true,"status":"restarting"},
+        {"name":"ok","running":true,"status":"running"},
+        {"name":"p","running":true,"status":"paused"}
+    ]}});
+    let result = send("POST", ENABLE, input, r#"{"enable":true}"#, 200).await;
+    assert_eq!(result["earners_outside"], json!(["ok"]));
+    assert_eq!(result["earners_outside_restarting"], json!(["r"]));
+    assert_eq!(result["earners_outside_stopped"], json!(["p"]));
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn proxy_validation_omits_rejected_input_and_context() {
     for body in [
         "",

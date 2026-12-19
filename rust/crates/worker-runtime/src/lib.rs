@@ -7,9 +7,9 @@ pub mod runtime;
 
 pub use docker::{
     DEFAULT_DOCKER_HOST, DEFAULT_TIMEOUT, DockerClient, DockerEndpoint, DockerError,
-    DockerResponse, MAX_RESPONSE_BYTES, STOP_TIMEOUT,
+    DockerResponse, MAX_RESPONSE_BYTES, MIGRATOR_STOP_TIMEOUT, STOP_TIMEOUT_BUFFER,
 };
 pub use runtime::{
-    OWNER, OWNER_LABEL, PolicyVerification, StartupSummary, WorkerRuntime, WorkerRuntimeError,
-    default_digest_path_for_endpoint, is_ours,
+    OWNER, OWNER_LABEL, PROXY_SOCKET_DIR, PolicyVerification, StartupSummary, WorkerRuntime,
+    WorkerRuntimeError, default_digest_path_for_endpoint, is_ours,
 };

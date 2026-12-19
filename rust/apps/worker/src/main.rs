@@ -3,12 +3,12 @@ use cashpilot_config::{Env, Redacted, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
 use cashpilot_socket_policy::{Profile, digest, patch_compose, policy, write_digest_file};
 use cashpilot_worker_runtime::{
-    DEFAULT_DOCKER_HOST, WorkerRuntime, default_digest_path_for_endpoint,
+    DEFAULT_DOCKER_HOST, WorkerRuntime, WorkerRuntimeError, default_digest_path_for_endpoint,
 };
 use std::{
     fs,
     io::{self, Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
@@ -302,8 +302,8 @@ fn migrate_owners_command() -> Option<ExitCode> {
 }
 
 /// `serve`: open the real `WorkerStore` (keeping the store and its process-lifetime lock alive
-/// for the entire serve loop — never dropped), ping Docker, verify `policy.digest` (warn only,
-/// never refuse), run initial container inventory, and exit cleanly on SIGTERM or Ctrl-C.
+/// for the entire serve loop — never dropped), ping Docker, verify `policy.digest` when proxied
+/// (warn only, never refuse), run initial container inventory, and exit cleanly on SIGTERM or Ctrl-C.
 fn serve_command(env: &Env, hostname: &str) -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     if args.next()? != "serve" {
@@ -325,64 +325,88 @@ fn serve_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         .raw("DOCKER_HOST")
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_DOCKER_HOST);
-    let worker_rt = match WorkerRuntime::start(settings, docker_host) {
+        .unwrap_or(DEFAULT_DOCKER_HOST)
+        .to_owned();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("start the runtime");
+    let code = runtime.block_on(run_serve(
+        move || WorkerRuntime::start(settings, &docker_host),
+        &data_dir,
+    ));
+    Some(code)
+}
+
+async fn run_serve<F>(start_rt: F, data_dir: &Path) -> ExitCode
+where
+    F: FnOnce() -> Result<WorkerRuntime, WorkerRuntimeError>,
+{
+    // Install the SIGTERM handler before `WorkerRuntime::start` so `docker stop` is caught
+    // cleanly even if it arrives during store open or startup checks.
+    #[cfg(unix)]
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .expect("install SIGTERM handler");
+
+    // Keep `worker_rt` (and its `WorkerStore` + process-lifetime lock) alive until shutdown.
+    let worker_rt = match start_rt() {
         Ok(rt) => rt,
         Err(err) => {
             let msg = err.to_string();
             eprintln!(
                 "worker startup failed: {}",
-                cashpilot_config::redact_message_naming_dir(&msg, &data_dir)
+                cashpilot_config::redact_message_naming_dir(&msg, data_dir)
             );
-            return Some(ExitCode::FAILURE);
+            return ExitCode::FAILURE;
         }
     };
     let digest_path = default_digest_path_for_endpoint(worker_rt.docker.endpoint());
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("start the runtime");
-    let code = runtime.block_on(async move {
-        // Install the SIGTERM handler before startup checks so `docker stop` is caught cleanly
-        // even if it arrives during startup.
-        #[cfg(unix)]
-        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("install SIGTERM handler");
 
-        // Keep `worker_rt` (and its `WorkerStore` + process-lifetime lock) alive until shutdown.
-        let summary = match worker_rt.startup_check(&digest_path).await {
-            Ok(summary) => summary,
-            Err(err) => {
-                let msg = err.to_string();
-                eprintln!(
-                    "worker startup failed: {}",
-                    cashpilot_config::redact_message_naming_dir(&msg, &data_dir)
-                );
-                return ExitCode::FAILURE;
-            }
-        };
-        if let Some(warning) = summary.policy.warning_message(&digest_path) {
-            eprintln!("{warning}");
+    #[cfg(unix)]
+    let summary_res = tokio::select! {
+        biased;
+        _ = sigterm.recv() => {
+            drop(worker_rt);
+            return ExitCode::SUCCESS;
         }
-        eprintln!(
-            "cashpilot-worker ready (managed containers: {})",
-            summary.managed_containers
-        );
-        #[cfg(unix)]
-        {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = sigterm.recv() => {}
-            }
+        res = worker_rt.startup_check(digest_path.as_deref()) => res,
+    };
+    #[cfg(not(unix))]
+    let summary_res = worker_rt.startup_check(digest_path.as_deref()).await;
+
+    let summary = match summary_res {
+        Ok(summary) => summary,
+        Err(err) => {
+            let msg = err.to_string();
+            eprintln!(
+                "worker startup failed: {}",
+                cashpilot_config::redact_message_naming_dir(&msg, data_dir)
+            );
+            return ExitCode::FAILURE;
         }
-        #[cfg(not(unix))]
-        {
-            let _ = tokio::signal::ctrl_c().await;
+    };
+    if let Some(path) = digest_path.as_deref()
+        && let Some(warning) = summary.policy.warning_message(path)
+    {
+        eprintln!("{warning}");
+    }
+    eprintln!(
+        "cashpilot-worker ready (managed containers: {})",
+        summary.managed_containers
+    );
+    #[cfg(unix)]
+    {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = sigterm.recv() => {}
         }
-        drop(worker_rt);
-        ExitCode::SUCCESS
-    });
-    Some(code)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+    drop(worker_rt);
+    ExitCode::SUCCESS
 }
 
 /// `check [--upgrade] [--json]`. Reads the arguments as OS strings, so one
@@ -408,4 +432,41 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         }
     };
     Some(ExitCode::from(code))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn sigterm_handler_is_installed_before_worker_runtime_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let env = Env::from_pairs([("CASHPILOT_DATA_DIR", data_dir.to_str().unwrap())]);
+        let settings = WorkerSettings::read(&env, "test-box")
+            .into_result()
+            .unwrap();
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("start the runtime");
+        let code = runtime.block_on(run_serve(
+            move || {
+                // Deliver SIGTERM while `WorkerRuntime::start` is running.
+                // If the signal handler was not installed before `start`, the default
+                // SIGTERM disposition terminates the test process with signal 15.
+                let status = Command::new("kill")
+                    .args(["-TERM", &std::process::id().to_string()])
+                    .status()
+                    .expect("send SIGTERM to self");
+                assert!(status.success());
+                WorkerRuntime::start(settings, "tcp://127.0.0.1:2375")
+            },
+            &data_dir,
+        ));
+        assert_eq!(code, ExitCode::SUCCESS);
+    }
 }

@@ -1,6 +1,6 @@
 //! Minimal async Docker Engine HTTP/1.1 client supporting Unix domain sockets
-//! (`unix:///var/run/docker.sock`) and plaintext TCP (`http://` / `tcp://`) endpoints.
-//! `https://` is explicitly refused rather than downgraded to plaintext TCP.
+//! (`unix:///var/run/docker.sock`) and plaintext TCP (`tcp://` / `http://`, port 2375 by default).
+//! `https://` (TLS) and `ssh://` are explicitly refused as not supported in 4.0 yet.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -19,9 +19,12 @@ use url::Url;
 
 pub const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
-/// Matches Python (`app/owner_migrate.py` `timeout=900`): container stops wait for
-/// each container's own stop timeout (Storj asks for 300 s).
-pub const STOP_TIMEOUT: Duration = Duration::from_secs(900);
+/// Extra client wait added to a container's stop timeout (`60 + t`), matching Python's
+/// orchestrator stop requests.
+pub const STOP_TIMEOUT_BUFFER: Duration = Duration::from_secs(60);
+/// Matches Python (`app/owner_migrate.py` `timeout=900`): passed explicitly by the
+/// migrator path via `DockerClient::with_stop_timeout(MIGRATOR_STOP_TIMEOUT)`.
+pub const MIGRATOR_STOP_TIMEOUT: Duration = Duration::from_secs(900);
 /// Upper bound on a single Docker Engine HTTP response body (32 MiB).
 pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
@@ -52,18 +55,21 @@ impl DockerEndpoint {
                 ));
             }
         }
-        if trimmed.starts_with("https://") || trimmed.starts_with("HTTPS://") {
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("https://") {
             return Err(DockerError::InvalidEndpoint(
-                "https:// Docker endpoints require TLS, which is not supported yet".into(),
+                "https:// (TLS) Docker hosts are not supported in 4.0 yet".into(),
             ));
         }
-        let (is_tcp_scheme, normalized) = if let Some(rest) = trimmed
-            .strip_prefix("tcp://")
-            .or_else(|| trimmed.strip_prefix("TCP://"))
-        {
-            (true, format!("http://{rest}"))
+        if lower.starts_with("ssh://") {
+            return Err(DockerError::InvalidEndpoint(
+                "ssh:// Docker hosts are not supported in 4.0 yet".into(),
+            ));
+        }
+        let normalized = if lower.starts_with("tcp://") {
+            format!("http://{}", &trimmed[6..])
         } else {
-            (false, trimmed.to_owned())
+            trimmed.to_owned()
         };
         let url = Url::parse(&normalized)
             .map_err(|_| DockerError::InvalidEndpoint("invalid Docker host URL".into()))?;
@@ -76,11 +82,8 @@ impl DockerEndpoint {
             .host_str()
             .ok_or_else(|| DockerError::InvalidEndpoint("missing Docker host".into()))?
             .to_owned();
-        let port = if is_tcp_scheme {
-            url.port().unwrap_or(2375)
-        } else {
-            url.port().unwrap_or(80)
-        };
+        // Match docker-py: both `tcp://` and `http://` default to port 2375 when omitted.
+        let port = url.port().unwrap_or(2375);
         Ok(Self::Tcp { host, port })
     }
 }
@@ -134,7 +137,7 @@ impl DockerResponse {
 pub struct DockerClient {
     endpoint: DockerEndpoint,
     timeout: Duration,
-    stop_timeout: Duration,
+    stop_timeout: Option<Duration>,
     max_response_bytes: usize,
 }
 
@@ -143,7 +146,7 @@ impl DockerClient {
         Self {
             endpoint,
             timeout: DEFAULT_TIMEOUT,
-            stop_timeout: STOP_TIMEOUT,
+            stop_timeout: None,
             max_response_bytes: MAX_RESPONSE_BYTES,
         }
     }
@@ -154,7 +157,7 @@ impl DockerClient {
     }
 
     pub fn with_stop_timeout(mut self, stop_timeout: Duration) -> Self {
-        self.stop_timeout = stop_timeout;
+        self.stop_timeout = Some(stop_timeout);
         self
     }
 
@@ -329,22 +332,30 @@ impl DockerClient {
         Ok(resp.json())
     }
 
-    /// Stop a container. Uses `stop_timeout` (900 s default, matching Python so Storj's
-    /// 300 s stop window never hits the 120 s default request timeout). When `stop_seconds`
-    /// is provided, passes `?t=<stop_seconds>` and ensures the client timeout is at least
-    /// `stop_seconds + 60 s`.
+    /// Compute the HTTP client timeout for a container stop request.
+    /// Defaults to `60 + t` seconds (matching Python's orchestrator), or at least
+    /// `stop_timeout` when configured explicitly (e.g. `MIGRATOR_STOP_TIMEOUT` = 900 s).
+    pub fn stop_request_timeout(&self, stop_seconds: Option<u64>) -> Duration {
+        let base = Duration::from_secs(
+            stop_seconds
+                .unwrap_or(0)
+                .saturating_add(STOP_TIMEOUT_BUFFER.as_secs()),
+        );
+        self.stop_timeout.map_or(base, |floor| base.max(floor))
+    }
+
+    /// Stop a container. Uses `60 + t` seconds by default (matching Python's orchestrator),
+    /// or at least `stop_timeout` when set explicitly via `with_stop_timeout`.
     pub async fn stop_container(
         &self,
         id_or_name: &str,
         stop_seconds: Option<u64>,
     ) -> Result<(), DockerError> {
-        let (path, req_timeout) = match stop_seconds {
-            Some(secs) => (
-                format!("/containers/{id_or_name}/stop?t={secs}"),
-                Duration::from_secs(secs.saturating_add(60)).max(self.stop_timeout),
-            ),
-            None => (format!("/containers/{id_or_name}/stop"), self.stop_timeout),
+        let path = match stop_seconds {
+            Some(secs) => format!("/containers/{id_or_name}/stop?t={secs}"),
+            None => format!("/containers/{id_or_name}/stop"),
         };
+        let req_timeout = self.stop_request_timeout(stop_seconds);
         let resp = self
             .request_with_timeout(Method::POST, &path, None, req_timeout)
             .await?;

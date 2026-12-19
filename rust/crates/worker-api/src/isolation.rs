@@ -245,14 +245,28 @@ async fn enable(Extension(Fixture(fixture)): Extension<Fixture>, body: Bytes) ->
     let (mut running, mut restarting, mut stopped) =
         (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     for earner in outside {
-        let status = earner.status.as_deref().unwrap_or("");
-        if earner.running || status.eq_ignore_ascii_case("running") {
-            running.insert(earner.name);
-        } else if earner.restarting || status.eq_ignore_ascii_case("restarting") {
-            restarting.insert(earner.name);
-        } else {
-            // `paused` and all other non-running states count as stopped (Python never pauses earners).
-            stopped.insert(earner.name);
+        // Match `app/lan_fence.py:1732-1734`: check container `status` first,
+        // falling back to boolean flags only when `status` is absent.
+        match earner.status.as_deref().filter(|s| !s.is_empty()) {
+            Some(status) if status.eq_ignore_ascii_case("running") => {
+                running.insert(earner.name);
+            }
+            Some(status) if status.eq_ignore_ascii_case("restarting") => {
+                restarting.insert(earner.name);
+            }
+            Some(_) => {
+                // `paused` and all other non-running states count as stopped (Python never pauses earners).
+                stopped.insert(earner.name);
+            }
+            None => {
+                if earner.restarting {
+                    restarting.insert(earner.name);
+                } else if earner.running {
+                    running.insert(earner.name);
+                } else {
+                    stopped.insert(earner.name);
+                }
+            }
         }
     }
     restarting.retain(|name| !running.contains(name));

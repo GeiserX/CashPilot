@@ -301,6 +301,9 @@ enum Frame {
     },
 }
 
+/// CPython's `sys.get_int_max_str_digits()` default limit (CVE-2020-10735).
+pub const MAX_INT_STR_DIGITS: usize = 4300;
+
 /// Parse JSON with Python 3.x `json.loads` semantics (iterative, unlimited depth).
 pub fn parse_python_json(input: &str) -> Result<PyJson, JsonSyntaxError> {
     let bytes = input.as_bytes();
@@ -343,7 +346,7 @@ pub fn parse_python_json(input: &str) -> Result<PyJson, JsonSyntaxError> {
                         pos += 1;
                         Some(PyJson::Object(Vec::new()))
                     } else {
-                        let key = parse_string(bytes, &mut pos)?;
+                        let key = parse_string(input, &mut pos)?;
                         skip_ws(&mut pos);
                         if pos >= bytes.len() || bytes[pos] != b':' {
                             return Err(JsonSyntaxError {
@@ -359,7 +362,7 @@ pub fn parse_python_json(input: &str) -> Result<PyJson, JsonSyntaxError> {
                         None
                     }
                 }
-                b'"' => Some(PyJson::String(parse_string(bytes, &mut pos)?)),
+                b'"' => Some(PyJson::String(parse_string(input, &mut pos)?)),
                 b't' => {
                     expect_literal(bytes, &mut pos, b"true")?;
                     Some(PyJson::Bool(true))
@@ -432,7 +435,7 @@ pub fn parse_python_json(input: &str) -> Result<PyJson, JsonSyntaxError> {
                             if pos < bytes.len() && bytes[pos] == b',' {
                                 pos += 1;
                                 skip_ws(&mut pos);
-                                let next_key = parse_string(bytes, &mut pos)?;
+                                let next_key = parse_string(input, &mut pos)?;
                                 skip_ws(&mut pos);
                                 if pos >= bytes.len() || bytes[pos] != b':' {
                                     return Err(JsonSyntaxError {
@@ -551,6 +554,15 @@ fn parse_number(bytes: &[u8], pos: &mut usize) -> Result<PyJson, JsonSyntaxError
     }
     let text = std::str::from_utf8(&bytes[start..*pos]).expect("ascii number");
     if !is_float {
+        let digits = text.strip_prefix('-').unwrap_or(text);
+        if digits.len() > MAX_INT_STR_DIGITS {
+            return Err(JsonSyntaxError {
+                offset: start,
+                message: format!(
+                    "Exceeds the limit ({MAX_INT_STR_DIGITS} digits) for integer string conversion"
+                ),
+            });
+        }
         if text == "-0" {
             return Ok(PyJson::Int("0".to_owned()));
         }
@@ -574,19 +586,20 @@ fn parse_hex4(bytes: &[u8], pos: &mut usize) -> Result<u16, JsonSyntaxError> {
             message: "incomplete unicode escape".into(),
         });
     }
-    let hex = std::str::from_utf8(&bytes[*pos..*pos + 4]).map_err(|_| JsonSyntaxError {
-        offset: *pos,
-        message: "invalid unicode escape".into(),
-    })?;
-    let val = u16::from_str_radix(hex, 16).map_err(|_| JsonSyntaxError {
-        offset: *pos,
-        message: "invalid hex digit".into(),
-    })?;
+    if !bytes[*pos..*pos + 4].iter().all(u8::is_ascii_hexdigit) {
+        return Err(JsonSyntaxError {
+            offset: *pos,
+            message: "invalid hex digit".into(),
+        });
+    }
+    let hex = std::str::from_utf8(&bytes[*pos..*pos + 4]).expect("ascii hex");
+    let val = u16::from_str_radix(hex, 16).expect("4 ascii hex digits");
     *pos += 4;
     Ok(val)
 }
 
-fn parse_string(bytes: &[u8], pos: &mut usize) -> Result<PyString, JsonSyntaxError> {
+fn parse_string(input: &str, pos: &mut usize) -> Result<PyString, JsonSyntaxError> {
+    let bytes = input.as_bytes();
     if *pos >= bytes.len() || bytes[*pos] != b'"' {
         return Err(JsonSyntaxError {
             offset: *pos,
@@ -677,11 +690,23 @@ fn parse_string(bytes: &[u8], pos: &mut usize) -> Result<PyString, JsonSyntaxErr
             }
             continue;
         }
-        // Regular UTF-8 character from the input `&str`.
-        let tail = std::str::from_utf8(&bytes[*pos..]).expect("valid utf8 input");
-        let ch = tail.chars().next().expect("non-empty tail");
-        push_char(ch, &mut utf8, &mut wtf16);
-        *pos += ch.len_utf8();
+        // Regular UTF-8 character(s) from the already-validated `&str` input.
+        // Never re-validate the remaining tail, so parsing stays O(N).
+        if wtf16.is_none() {
+            let chunk_start = *pos;
+            while *pos < bytes.len() {
+                let c = bytes[*pos];
+                if c == b'"' || c == b'\\' || c < 0x20 {
+                    break;
+                }
+                *pos += 1;
+            }
+            utf8.push_str(&input[chunk_start..*pos]);
+        } else {
+            let ch = input[*pos..].chars().next().expect("non-empty tail");
+            push_char(ch, &mut utf8, &mut wtf16);
+            *pos += ch.len_utf8();
+        }
     }
     Err(JsonSyntaxError {
         offset: *pos,

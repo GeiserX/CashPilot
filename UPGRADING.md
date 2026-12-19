@@ -19,6 +19,8 @@ pin both images to the same tag for exactly this reason.
 recovered. [Backing up and restoring CashPilotClub](https://geiserx.github.io/CashPilot/backup-restore/) has the
 commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/backup/) covers the rest.
 
+**4.0 Docker hosts:** TLS (`https://`, `DOCKER_TLS_VERIFY`) and `ssh://` Docker hosts are not supported yet in 4.0; use a Unix socket or plain `tcp://`.
+
 ---
 
 ## 4.0 (draft): Upgrade notes

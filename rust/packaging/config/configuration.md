@@ -21,7 +21,7 @@ Every setting is an environment variable, declared once in the configuration sch
 
 - Booleans: `1`, `0`, `true`, `false`, `yes`, `no`, `on` and `off`, in any case, with spaces trimmed.
 - Lists: comma-separated. Only the legacy `CASHPILOT_ALLOWED_VOLUME_ROOTS` uses colons.
-- URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` also accepts `unix`, `npipe`, `tcp` and `ssh` addresses.
+- URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` accepts `unix`, `tcp` and `http` addresses (`https`/TLS and `ssh` are not supported in 4.0 yet).
 - An empty value means unset, so the default applies. Three exceptions keep their 3.x meaning: `CASHPILOT_UPGRADE_MODE` set to spaces keeps updates locked, an empty `CASHPILOT_ACTIVITY_ASN_URL` turns the network-name download off, and an empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns that chain's lookups off.
 - The version is built into each binary. `CASHPILOT_VERSION` is no longer read.
 - A bad value refuses the start only where 3.x crashed on it, for a key new in 4.x, or when a secret that guards access or signs is not valid UTF-8, because ignoring it could put a stored, generated or default value in its place. An optional outbound secret that is not valid UTF-8, such as `CASHPILOT_TELEGRAM_BOT_TOKEN`, logs a warning and turns its feature off. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got "6o" (from the environment)`.
@@ -101,7 +101,7 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` | unset | comma-separated name=value pairs | warns; deployments fail | Per-service runtimes as `service=runtime`, comma-separated. The dashboard also edits it. |
 | `CASHPILOT_HELPER_IMAGE` | the worker's own image | an image reference | warns and uses the worker's own image | The image of short-lived helper containers. |
 | `CASHPILOT_TUNNEL_IMAGE` | `drumsergio/cashpilot-tunnel:<version>` | an image reference | warns; proxied copies fail to start | The image of the proxy tunnel sidecar. It needs a fixed tag or a digest. |
-| `DOCKER_HOST` | `unix:///var/run/docker.sock` | a unix, npipe, tcp, ssh, http or https address | warns; Docker calls fail | How the worker reaches Docker. Compose and the stores set the socket proxy, `unix:///run/cashpilot-docker/docker.sock`; leave that line as it is. |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock` | a unix, tcp or http address (`https`/TLS and `ssh` are not supported in 4.0 yet) | warns; Docker calls fail | How the worker reaches Docker. Compose and the stores set the socket proxy, `unix:///run/cashpilot-docker/docker.sock`; leave that line as it is. |
 | `DOCKER_TLS_VERIFY` | unset | text | warns and uses unset | Any non-empty value verifies a TLS Docker endpoint, as Docker's own client does. |
 | `DOCKER_CERT_PATH` | unset | a path | warns and uses unset | The folder of a TLS Docker endpoint's certificates. |
 | `DOCKER_CONFIG` | unset | a path | warns and uses unset | The Docker client's configuration folder. |

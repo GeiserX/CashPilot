@@ -7,9 +7,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use cashpilot_config::WorkerSettings;
-use cashpilot_socket_policy::{
-    DEFAULT_DIGEST_PATH, PolicyError, digest as expected_policy_digest, read_digest_file,
-};
+use cashpilot_socket_policy::{PolicyError, digest as expected_policy_digest, read_digest_file};
 use cashpilot_store_worker::{WorkerStore, WorkerStoreError};
 use serde_json::{Map, Value};
 
@@ -28,33 +26,50 @@ pub fn is_ours(labels: Option<&Map<String, Value>>) -> bool {
     )
 }
 
+/// Socket-proxy directory, matching `app/orchestrator.py` `PROXY_SOCKET_DIR`.
+pub const PROXY_SOCKET_DIR: &str = "/run/cashpilot-docker";
+
 /// Derive the expected `policy.digest` path from a Docker endpoint.
-/// For Unix sockets (e.g. `/run/cashpilot-docker/docker.sock`), looks beside the socket
-/// (`/run/cashpilot-docker/policy.digest`), matching `DEFAULT_DIGEST_PATH`.
-pub fn default_digest_path_for_endpoint(endpoint: &DockerEndpoint) -> PathBuf {
+/// Matches Python (`app/orchestrator.py:294-296, 345-359`): only check when `proxied()` is true,
+/// i.e. `DOCKER_HOST` points into `/run/cashpilot-docker/`. Returns `None` for non-proxied
+/// sockets (e.g. raw `/var/run/docker.sock`) and TCP endpoints so startup stays silent.
+pub fn default_digest_path_for_endpoint(endpoint: &DockerEndpoint) -> Option<PathBuf> {
     match endpoint {
         DockerEndpoint::Unix(sock_path) => sock_path
             .parent()
-            .map(|dir| dir.join("policy.digest"))
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_DIGEST_PATH)),
-        DockerEndpoint::Tcp { .. } => PathBuf::from(DEFAULT_DIGEST_PATH),
+            .filter(|dir| dir.starts_with(PROXY_SOCKET_DIR))
+            .map(|dir| dir.join("policy.digest")),
+        DockerEndpoint::Tcp { .. } => None,
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PolicyVerification {
-    Matched { expected: String },
-    Mismatch { expected: String, actual: String },
-    Missing { expected: String },
-    Unreadable { expected: String, error: String },
+    /// Skipped because the worker is not using the socket proxy (`!proxied()`).
+    Skipped,
+    Matched {
+        expected: String,
+    },
+    Mismatch {
+        expected: String,
+        actual: String,
+    },
+    Missing {
+        expected: String,
+    },
+    Unreadable {
+        expected: String,
+        error: String,
+    },
 }
 
 impl PolicyVerification {
     /// Human-readable warning when the proxy policy digest does not match or cannot be read.
-    /// Returns `None` when matched. Matches Python (`app/orchestrator.py:353-359`): warn, never refuse.
+    /// Returns `None` when skipped or matched. Matches Python (`app/orchestrator.py:353-359`):
+    /// warn, never refuse.
     pub fn warning_message(&self, digest_path: &Path) -> Option<String> {
         match self {
-            Self::Matched { .. } => None,
+            Self::Skipped | Self::Matched { .. } => None,
             Self::Missing { expected } => Some(format!(
                 "WARNING: socket proxy policy digest file {} is missing (expected {expected}); continuing",
                 digest_path.display()
@@ -133,16 +148,11 @@ pub struct WorkerRuntime {
 impl WorkerRuntime {
     /// Open `WorkerStore` (holding its lifetime lock for the duration of `WorkerRuntime`),
     /// compute the expected socket-policy digest, and bind the `DockerClient`.
-    /// Refuses plaintext TCP (`tcp://` / `http://`) without TLS for `serve`, matching Python's
-    /// local-socket posture; `https://` is refused by `DockerEndpoint::parse` until TLS is implemented.
+    /// Accepts `unix://` and plaintext `tcp://` / `http://` (matching 3.x `docker.from_env()`
+    /// and `docs/gpu.md:79-81`); `https://` (TLS) and `ssh://` are refused by `DockerEndpoint::parse`
+    /// as not supported in 4.0 yet.
     pub fn start(settings: WorkerSettings, docker_host: &str) -> Result<Self, WorkerRuntimeError> {
         let endpoint = DockerEndpoint::parse(docker_host)?;
-        if matches!(endpoint, DockerEndpoint::Tcp { .. }) {
-            return Err(WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(
-                "worker serve refuses plaintext TCP DOCKER_HOST without TLS; use a Unix socket"
-                    .into(),
-            )));
-        }
         let in_container = Path::new("/.dockerenv").exists();
         let (store, _report) =
             WorkerStore::open(&settings.common.data_dir, &settings.name, in_container)?;
@@ -178,14 +188,18 @@ impl WorkerRuntime {
         }
     }
 
-    /// Run startup checks against Docker: ping, verify `policy.digest` (warn only, never refuse),
-    /// and perform the initial managed-container inventory.
+    /// Run startup checks against Docker: ping, verify `policy.digest` when proxied (warn only,
+    /// never refuse; skipped when `digest_path` is `None`), and perform the initial
+    /// managed-container inventory.
     pub async fn startup_check(
         &self,
-        digest_path: &Path,
+        digest_path: Option<&Path>,
     ) -> Result<StartupSummary, WorkerRuntimeError> {
         self.docker.ping().await?;
-        let policy = self.verify_policy_digest_file(digest_path);
+        let policy = match digest_path {
+            Some(path) => self.verify_policy_digest_file(path),
+            None => PolicyVerification::Skipped,
+        };
         let containers = self.inventory_containers().await?;
         Ok(StartupSummary {
             policy,

@@ -86,7 +86,10 @@ impl Type {
             Self::ColonList => "a colon-separated list of paths".into(),
             Self::Pairs => "comma-separated name=value pairs".into(),
             Self::Url(schemes) => format!("an {} URL", one_of(schemes)),
-            Self::DockerHost => "a unix, npipe, tcp, ssh, http or https address".into(),
+            Self::DockerHost => {
+                "a unix, tcp or http address (`https`/TLS and `ssh` are not supported in 4.0 yet)"
+                    .into()
+            }
             Self::Address => "an IP address".into(),
             Self::Path => "a path".into(),
             Self::Image => "an image reference".into(),

@@ -125,7 +125,7 @@ pub fn docs() -> String {
     out.push_str(
         "- Lists: comma-separated. Only the legacy `CASHPILOT_ALLOWED_VOLUME_ROOTS` uses colons.\n",
     );
-    out.push_str("- URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` also accepts `unix`, `npipe`, `tcp` and `ssh` addresses.\n");
+    out.push_str("- URLs: parsed as URLs. A user name, a password, a query and a fragment are allowed; logs and `check` hide all four, and show `<address hidden>` for a value they cannot take apart. `DOCKER_HOST` accepts `unix`, `tcp` and `http` addresses (`https`/TLS and `ssh` are not supported in 4.0 yet).\n");
     out.push_str(&format!(
         "- An empty value means unset, so the default applies. {EMPTY_EXCEPTIONS}\n"
     ));

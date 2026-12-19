@@ -1,12 +1,20 @@
-use cashpilot_worker_api::lenient_json::{NonFinite, PyJson, PyString, parse_python_json};
+use std::time::{Duration, Instant};
+
+use cashpilot_worker_api::lenient_json::{
+    MAX_INT_STR_DIGITS, NonFinite, PyJson, PyString, parse_python_json,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct FixtureRow {
     name: String,
     input: String,
-    canonical: String,
-    fingerprint: String,
+    #[serde(default)]
+    canonical: Option<String>,
+    #[serde(default)]
+    fingerprint: Option<String>,
+    #[serde(default)]
+    error_class: Option<String>,
 }
 
 #[test]
@@ -15,12 +23,37 @@ fn cpython_fixtures_match_canonical_json_and_16_char_fingerprint() {
     let rows: Vec<FixtureRow> = serde_json::from_str(raw).expect("parse fixture json");
     assert!(rows.len() >= 40, "expected full CPython fixture table");
 
+    let mut error_rows = 0usize;
     for row in rows {
+        if let Some(error_class) = row.error_class {
+            error_rows += 1;
+            let err = parse_python_json(&row.input).unwrap_err();
+            assert!(
+                !error_class.is_empty(),
+                "case {}: missing CPython error class",
+                row.name
+            );
+            assert!(
+                !err.message.is_empty(),
+                "case {}: empty error message for CPython {error_class}",
+                row.name
+            );
+            continue;
+        }
+        let expected_canonical = row
+            .canonical
+            .as_deref()
+            .unwrap_or_else(|| panic!("case {} missing canonical", row.name));
+        let expected_fp = row
+            .fingerprint
+            .as_deref()
+            .unwrap_or_else(|| panic!("case {} missing fingerprint", row.name));
+
         let parsed = parse_python_json(&row.input)
             .unwrap_or_else(|e| panic!("case {} failed to parse {:?}: {e}", row.name, row.input));
         let got_canonical = parsed.to_canonical_json();
         assert_eq!(
-            got_canonical, row.canonical,
+            got_canonical, expected_canonical,
             "case {}: canonical JSON mismatch for input {:?}",
             row.name, row.input
         );
@@ -32,11 +65,79 @@ fn cpython_fixtures_match_canonical_json_and_16_char_fingerprint() {
             row.name
         );
         assert_eq!(
-            got_fp, row.fingerprint,
+            got_fp, expected_fp,
             "case {}: fingerprint mismatch for input {:?}",
             row.name, row.input
         );
     }
+    assert!(
+        error_rows >= 3,
+        "expected CPython error fixture cases, found {error_rows}"
+    );
+}
+
+#[test]
+fn large_string_parses_in_linear_time() {
+    // 256 KB check first so any quadratic regression fails quickly instead of stalling.
+    let small_len = 256 * 1024;
+    let small_input = format!("\"{}\"", "a".repeat(small_len));
+    let t0 = Instant::now();
+    let parsed_small = parse_python_json(&small_input).unwrap();
+    let small_elapsed = t0.elapsed();
+    assert_eq!(
+        parsed_small,
+        PyJson::String(PyString::Utf8("a".repeat(small_len)))
+    );
+    assert!(
+        small_elapsed < Duration::from_millis(500),
+        "256 KB string took {small_elapsed:?} (looks quadratic)"
+    );
+
+    // 4 MB string (both pure UTF-8 and Wtf16-promoted after a leading lone surrogate)
+    // must parse in well under 1 s.
+    let big_len = 4 * 1024 * 1024;
+    let big_input = format!("\"{}\"", "a".repeat(big_len));
+    let t1 = Instant::now();
+    let parsed_big = parse_python_json(&big_input).unwrap();
+    let big_elapsed = t1.elapsed();
+    let PyJson::String(PyString::Utf8(s)) = parsed_big else {
+        panic!("expected utf8 string");
+    };
+    assert_eq!(s.len(), big_len);
+    assert!(
+        big_elapsed < Duration::from_secs(1),
+        "4 MB UTF-8 string took {big_elapsed:?}"
+    );
+
+    // Wtf16 path after a lone surrogate must also stay linear (not quadratic).
+    let wtf_len = 256 * 1024;
+    let wtf_input = format!(r#""\uD800{}""#, "b".repeat(wtf_len));
+    let t2 = Instant::now();
+    let parsed_wtf = parse_python_json(&wtf_input).unwrap();
+    let wtf_elapsed = t2.elapsed();
+    let PyJson::String(PyString::Wtf16(units)) = parsed_wtf else {
+        panic!("expected wtf16 string");
+    };
+    assert_eq!(units.len(), 1 + wtf_len);
+    assert!(
+        wtf_elapsed < Duration::from_millis(500),
+        "256 KB Wtf16 string took {wtf_elapsed:?} (looks quadratic)"
+    );
+}
+
+#[test]
+fn rejects_signed_unicode_escape_and_over_4300_digit_integers() {
+    assert!(parse_python_json(r#""\u+041""#).is_err());
+    assert!(parse_python_json(r#""\u-041""#).is_err());
+
+    let exact_limit = "9".repeat(MAX_INT_STR_DIGITS);
+    assert!(parse_python_json(&exact_limit).is_ok());
+    assert!(parse_python_json(&format!("-{exact_limit}")).is_ok());
+
+    let over_limit = "9".repeat(MAX_INT_STR_DIGITS + 1);
+    let err = parse_python_json(&over_limit).unwrap_err();
+    assert!(err.message.contains("4300"), "{err}");
+    assert!(parse_python_json(&format!("-{over_limit}")).is_err());
 }
 
 #[test]

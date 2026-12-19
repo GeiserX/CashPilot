@@ -4,22 +4,29 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::Uri;
 use axum::routing::{get, post};
-use cashpilot_config::{Env, WorkerSettings};
+use cashpilot_config::{Env, WorkerSettings, check};
 use cashpilot_worker_runtime::{
-    DockerClient, DockerEndpoint, DockerError, STOP_TIMEOUT, WorkerRuntime, WorkerRuntimeError,
+    DockerClient, DockerEndpoint, DockerError, MIGRATOR_STOP_TIMEOUT, WorkerRuntime,
+    WorkerRuntimeError, default_digest_path_for_endpoint,
 };
 
 #[test]
-fn endpoint_parsing_refuses_https_and_defaults_tcp_to_2375() {
-    // https:// must be refused, never silently downgraded to plaintext TCP.
+fn endpoint_parsing_refuses_https_and_ssh_and_defaults_tcp_and_http_to_2375() {
+    // https:// (TLS) and ssh:// must be refused as not supported in 4.0 yet.
     let err = DockerEndpoint::parse("https://docker.lan:2376").unwrap_err();
     assert!(
-        matches!(err, DockerError::InvalidEndpoint(ref msg) if msg.contains("TLS")),
-        "expected TLS refusal for https://, got {err:?}"
+        matches!(err, DockerError::InvalidEndpoint(ref msg) if msg.contains("not supported in 4.0 yet")),
+        "expected not-supported-in-4.0 refusal for https://, got {err:?}"
     );
     assert!(DockerEndpoint::parse("HTTPS://docker.lan").is_err());
 
-    // tcp://host with no port means 2375 (Docker default), NOT 80.
+    let ssh_err = DockerEndpoint::parse("ssh://root@box").unwrap_err();
+    assert!(
+        matches!(ssh_err, DockerError::InvalidEndpoint(ref msg) if msg.contains("not supported in 4.0 yet")),
+        "expected not-supported-in-4.0 refusal for ssh://, got {ssh_err:?}"
+    );
+
+    // tcp:// and http:// with no port default to 2375 (matching docker-py), NOT 80.
     assert_eq!(
         DockerEndpoint::parse("tcp://docker.lan").unwrap(),
         DockerEndpoint::Tcp {
@@ -38,10 +45,9 @@ fn endpoint_parsing_refuses_https_and_defaults_tcp_to_2375() {
         DockerEndpoint::parse("http://127.0.0.1").unwrap(),
         DockerEndpoint::Tcp {
             host: "127.0.0.1".into(),
-            port: 80
+            port: 2375
         }
     );
-    assert!(DockerEndpoint::parse("ssh://root@box").is_err());
     #[cfg(unix)]
     {
         assert_eq!(
@@ -53,35 +59,120 @@ fn endpoint_parsing_refuses_https_and_defaults_tcp_to_2375() {
 }
 
 #[test]
-fn worker_runtime_serve_refuses_plaintext_tcp_and_https() {
-    let env = Env::default();
+fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    for host in [
+    // Accepted hosts: unix (on unix), tcp with port, tcp with no port.
+    #[cfg(unix)]
+    let accepted = [
         "tcp://127.0.0.1:2375",
         "tcp://127.0.0.1",
-        "http://127.0.0.1:2375",
-        "https://127.0.0.1:2376",
-    ] {
-        let settings = WorkerSettings::read(&env, "test-box")
+        "unix:///var/run/docker.sock",
+    ];
+    #[cfg(not(unix))]
+    let accepted = ["tcp://127.0.0.1:2375", "tcp://127.0.0.1"];
+
+    for (idx, host) in accepted.into_iter().enumerate() {
+        let sub_data = data_dir.join(format!("ok-{idx}"));
+        std::fs::create_dir_all(&sub_data).unwrap();
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", sub_data.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("DOCKER_HOST", host),
+        ]);
+        let (report, settings) = check::worker(&env, "test-box");
+        assert_ne!(
+            report.exit_code(),
+            1,
+            "check unexpectedly refused {host}: {:?}",
+            report.findings
+        );
+        let settings = settings.unwrap_or_else(|| panic!("check returned None for {host}"));
+        let rt = WorkerRuntime::start(settings, host)
+            .unwrap_or_else(|e| panic!("serve unexpectedly refused {host}: {e}"));
+        drop(rt);
+    }
+
+    // Refused hosts: https (TLS) and ssh.
+    for (idx, host) in ["https://127.0.0.1:2376", "ssh://root@box"]
+        .into_iter()
+        .enumerate()
+    {
+        let sub_data = data_dir.join(format!("bad-{idx}"));
+        std::fs::create_dir_all(&sub_data).unwrap();
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", sub_data.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("DOCKER_HOST", host),
+        ]);
+        let (report, settings) = check::worker(&env, "test-box");
+        assert_eq!(
+            report.exit_code(),
+            1,
+            "check should refuse {host}: {:?}",
+            report.findings
+        );
+        assert!(
+            settings.is_none(),
+            "check should return None settings for {host}"
+        );
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.message.contains("not supported in 4.0 yet")),
+            "check refusal for {host} should say not supported in 4.0 yet: {:?}",
+            report.findings
+        );
+
+        let raw_settings = WorkerSettings::read(&env, "test-box")
             .into_result()
             .unwrap();
-        let err = match WorkerRuntime::start(settings, host) {
-            Ok(_) => panic!("expected serve to refuse {host}"),
+        let err = match WorkerRuntime::start(raw_settings, host) {
+            Ok(_) => panic!("serve unexpectedly accepted {host}"),
             Err(err) => err,
         };
         assert!(
             matches!(
                 err,
-                WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(_))
+                WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(ref msg))
+                    if msg.contains("not supported in 4.0 yet")
             ),
-            "unexpected error for {host}: {err:?}"
+            "unexpected serve error for {host}: {err:?}"
         );
     }
 }
 
+#[test]
+fn digest_path_is_checked_only_when_proxied() {
+    #[cfg(unix)]
+    {
+        let proxied = DockerEndpoint::parse("unix:///run/cashpilot-docker/docker.sock").unwrap();
+        assert_eq!(
+            default_digest_path_for_endpoint(&proxied),
+            Some(std::path::PathBuf::from(
+                "/run/cashpilot-docker/policy.digest"
+            ))
+        );
+
+        let raw_sock = DockerEndpoint::parse("unix:///var/run/docker.sock").unwrap();
+        assert_eq!(default_digest_path_for_endpoint(&raw_sock), None);
+
+        let other_sock =
+            DockerEndpoint::parse("unix:///run/cashpilot-docker-other/docker.sock").unwrap();
+        assert_eq!(default_digest_path_for_endpoint(&other_sock), None);
+    }
+    let tcp = DockerEndpoint::parse("tcp://127.0.0.1:2375").unwrap();
+    assert_eq!(default_digest_path_for_endpoint(&tcp), None);
+}
+
 #[tokio::test]
-async fn stop_container_does_not_hit_short_default_timeout_and_passes_t() {
-    assert_eq!(STOP_TIMEOUT, Duration::from_secs(900));
+async fn stop_container_defaults_to_60_plus_t_and_migrator_can_request_900() {
+    assert_eq!(MIGRATOR_STOP_TIMEOUT, Duration::from_secs(900));
 
     let seen_t: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let seen_t_clone = Arc::clone(&seen_t);
@@ -114,10 +205,34 @@ async fn stop_container_does_not_hit_short_default_timeout_and_passes_t() {
         let _ = axum::serve(listener, app).await;
     });
 
-    // Short regular request timeout (100 ms), default 900 s stop timeout.
+    // Default client: 60 + t (NOT 900 s minimum).
     let client = DockerClient::from_host(&format!("http://{addr}"))
         .unwrap()
         .with_timeout(Duration::from_millis(100));
+    assert_eq!(client.stop_request_timeout(None), Duration::from_secs(60));
+    assert_eq!(
+        client.stop_request_timeout(Some(10)),
+        Duration::from_secs(70)
+    );
+    assert_eq!(
+        client.stop_request_timeout(Some(300)),
+        Duration::from_secs(360)
+    );
+
+    // Migrator client explicitly requests 900 s floor.
+    let migrator_client = client.clone().with_stop_timeout(MIGRATOR_STOP_TIMEOUT);
+    assert_eq!(
+        migrator_client.stop_request_timeout(None),
+        Duration::from_secs(900)
+    );
+    assert_eq!(
+        migrator_client.stop_request_timeout(Some(10)),
+        Duration::from_secs(900)
+    );
+    assert_eq!(
+        migrator_client.stop_request_timeout(Some(1000)),
+        Duration::from_secs(1060)
+    );
 
     // Regular request hits the 100 ms default timeout.
     assert!(matches!(client.ping().await, Err(DockerError::Timeout)));
@@ -201,9 +316,20 @@ async fn startup_check_pings_inventories_and_warns_without_refusing_on_mismatch_
     let rt = WorkerRuntime::start(settings, &docker_host).unwrap();
     let expected = expected_policy_digest().unwrap();
 
+    // 0. Non-proxied (`None`) -> Skipped, silent (no warning).
+    let summary = rt.startup_check(None).await.unwrap();
+    assert_eq!(summary.managed_containers, 2);
+    assert_eq!(summary.policy, PolicyVerification::Skipped);
+    assert!(
+        summary
+            .policy
+            .warning_message(&dir.path().join("unused.digest"))
+            .is_none()
+    );
+
     // 1. Missing digest file -> warns, does not refuse.
     let missing_path = dir.path().join("missing.digest");
-    let summary = rt.startup_check(&missing_path).await.unwrap();
+    let summary = rt.startup_check(Some(&missing_path)).await.unwrap();
     assert_eq!(summary.managed_containers, 2);
     assert!(matches!(summary.policy, PolicyVerification::Missing { .. }));
     assert!(summary.policy.warning_message(&missing_path).is_some());
@@ -211,7 +337,7 @@ async fn startup_check_pings_inventories_and_warns_without_refusing_on_mismatch_
     // 2. Mismatched digest file -> warns, does not refuse.
     let mismatch_path = dir.path().join("mismatch.digest");
     write_digest_file(&mismatch_path, "0000000000000000").unwrap();
-    let summary = rt.startup_check(&mismatch_path).await.unwrap();
+    let summary = rt.startup_check(Some(&mismatch_path)).await.unwrap();
     assert_eq!(summary.managed_containers, 2);
     assert_eq!(
         summary.policy,
@@ -226,7 +352,7 @@ async fn startup_check_pings_inventories_and_warns_without_refusing_on_mismatch_
     // 3. Unreadable digest path (a directory cannot be read as a file) -> warns, does not refuse.
     let unreadable_path = dir.path().join("unreadable.digest");
     std::fs::create_dir_all(&unreadable_path).unwrap();
-    let summary = rt.startup_check(&unreadable_path).await.unwrap();
+    let summary = rt.startup_check(Some(&unreadable_path)).await.unwrap();
     assert_eq!(summary.managed_containers, 2);
     assert!(matches!(
         summary.policy,
@@ -238,7 +364,7 @@ async fn startup_check_pings_inventories_and_warns_without_refusing_on_mismatch_
     // 4. Matched digest file -> no warning.
     let matched_path = dir.path().join("matched.digest");
     write_digest_file(&matched_path, &expected).unwrap();
-    let summary = rt.startup_check(&matched_path).await.unwrap();
+    let summary = rt.startup_check(Some(&matched_path)).await.unwrap();
     assert_eq!(summary.managed_containers, 2);
     assert_eq!(summary.policy, PolicyVerification::Matched { expected });
     assert!(summary.policy.warning_message(&matched_path).is_none());
