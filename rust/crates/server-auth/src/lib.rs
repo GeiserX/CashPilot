@@ -132,12 +132,26 @@ pub fn client_ip(
 /// Return true if `ip` is loopback or private, matching Python `ip.is_loopback or ip.is_private`.
 pub fn is_private_or_loopback(ip: IpAddr) -> bool {
     match ip {
+        // Python 3.11.18 `ipaddress` `_private_networks` minus `_private_networks_exceptions`.
         IpAddr::V4(v4) => {
+            let o = v4.octets();
+            if matches!(o, [192, 0, 0, 9 | 10]) {
+                return false;
+            }
             v4.is_loopback()
                 || v4.is_private()
                 || v4.is_link_local()
-                || v4.is_unspecified()
-                || matches!(v4.octets(), [192, 0, 0, _] | [198, 18..=19, _, _])
+                || v4.is_broadcast()
+                || matches!(
+                    o,
+                    [0, ..]
+                        | [192, 0, 0, _]
+                        | [192, 0, 2, _]
+                        | [198, 18..=19, _, _]
+                        | [198, 51, 100, _]
+                        | [203, 0, 113, _]
+                        | [240..=255, _, _, _]
+                )
         }
         IpAddr::V6(v6) => {
             if let Some(mapped) = v6.to_ipv4_mapped() {
@@ -151,6 +165,25 @@ pub fn is_private_or_loopback(ip: IpAddr) -> bool {
         }
     }
 }
+
+/// Why [`AuthState::new`] refused to start cookie and bearer authentication.
+#[derive(Debug)]
+pub enum AuthInitError {
+    AmbiguousKeys(AmbiguousKeysError),
+    /// The stored session-revocation cutoffs could not be read.
+    RevocationState(rusqlite::Error),
+}
+
+impl std::fmt::Display for AuthInitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AmbiguousKeys(e) => e.fmt(f),
+            Self::RevocationState(e) => write!(f, "cannot load session revocation state: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for AuthInitError {}
 
 /// Shared authentication state for the server HTTP/TLS listeners.
 pub struct AuthState {
@@ -171,37 +204,42 @@ impl AuthState {
         global_session_epoch: f64,
         secure_cookie_policy: SecureCookiePolicy,
         metrics_enabled: bool,
-    ) -> Result<Self, AmbiguousKeysError> {
-        bearer.validate()?;
+    ) -> Result<Self, AuthInitError> {
+        bearer.validate().map_err(AuthInitError::AmbiguousKeys)?;
         let sessions = SessionManager::new(&secret_key, global_session_epoch, secure_cookie_policy);
         // Keep the revocation table available for upgrades from 3.x, where logout and
         // account removal persist this epoch separately from password changes.
-        store.with_connection(|conn| {
-            let _ = conn.execute_batch(
-                "CREATE TABLE IF NOT EXISTS session_revocations (\
-                    user_id INTEGER PRIMARY KEY,\
-                    revoked_before REAL NOT NULL\
-                )",
-            );
-            if let Ok(mut stmt) = conn.prepare(
-                "SELECT id, password_changed_at FROM users WHERE password_changed_at IS NOT NULL",
-            ) && let Ok(rows) =
-                stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)))
-            {
-                for (uid, ts) in rows.flatten() {
+        // Fail closed: a cutoff we could not read must stop startup, never default to 0
+        // and let a revoked cookie back in (CWE-613).
+        store
+            .with_connection(|conn| -> rusqlite::Result<()> {
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS session_revocations ( \
+                        user_id INTEGER PRIMARY KEY, \
+                        revoked_before REAL NOT NULL \
+                    )",
+                )?;
+                let mut stmt = conn.prepare(
+                    "SELECT id, password_changed_at FROM users WHERE password_changed_at IS NOT NULL",
+                )?;
+                let rows =
+                    stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)))?;
+                for row in rows {
+                    let (uid, ts) = row?;
                     sessions.set_user_pwd_epoch(uid, ts);
                 }
-            }
-            if let Ok(mut stmt) = conn.prepare(
-                "SELECT user_id, revoked_before FROM session_revocations WHERE user_id > 0",
-            ) && let Ok(rows) =
-                stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)))
-            {
-                for (uid, ts) in rows.flatten() {
-                    sessions.set_user_pwd_epoch(uid, ts.max(sessions.user_pwd_epoch(uid)));
+                let mut stmt = conn.prepare(
+                    "SELECT user_id, revoked_before FROM session_revocations WHERE user_id > 0",
+                )?;
+                let rows =
+                    stmt.query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?)))?;
+                for row in rows {
+                    let (uid, ts) = row?;
+                    sessions.set_user_pwd_epoch(uid, ts);
                 }
-            }
-        });
+                Ok(())
+            })
+            .map_err(AuthInitError::RevocationState)?;
         Ok(Self {
             bearer,
             sessions,
@@ -247,13 +285,22 @@ impl AuthState {
             let token = existing.unwrap_or_else(generate_setup_token);
             let saved = conn
                 .execute(
-                    "INSERT INTO config (key, value, updated_at) VALUES ('_setup_token', ?1, datetime('now'))\
+                    "INSERT INTO config (key, value, updated_at) VALUES ('_setup_token', ?1, datetime('now')) \
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
                     [&token],
                 )
                 .is_ok()
                 && conn.execute_batch("COMMIT").is_ok();
-            if saved { Some(token) } else { None }
+            if saved {
+                Some(token)
+            } else {
+                // Never leave the shared connection inside a transaction: the next
+                // BEGIN IMMEDIATE would fail even after the cause clears.
+                if !conn.is_autocommit() {
+                    let _ = conn.execute_batch("ROLLBACK");
+                }
+                None
+            }
         });
         if let Some(token) = token.as_deref() {
             announce_setup_token(token);

@@ -726,3 +726,129 @@ fn rate_limiter_cap_admits_past_locked_buckets_and_evicts_unlocked_buckets() {
         "old unlocked buckets are evicted"
     );
 }
+
+fn signing_secret() -> Secret {
+    Secret::new(["sign", "ing-for-b18-tests"].concat())
+}
+
+#[test]
+fn unreadable_revocation_state_refuses_startup() {
+    let (_dir, store) = test_store();
+    store.with_connection(|conn| {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS session_revocations ( \
+                user_id INTEGER PRIMARY KEY, \
+                revoked_before REAL NOT NULL \
+             ); \
+             INSERT INTO session_revocations (user_id, revoked_before) VALUES (7, 'garbage');",
+        )
+        .unwrap();
+    });
+    let built = AuthState::new(
+        store,
+        signing_secret(),
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    );
+    assert!(
+        matches!(
+            built,
+            Err(cashpilot_server_auth::AuthInitError::RevocationState(_))
+        ),
+        "a revocation cutoff that cannot be read must stop startup"
+    );
+}
+
+#[test]
+fn revocation_cutoff_never_moves_backwards() {
+    let (_dir, store) = test_store();
+    let state = AuthState::new(
+        store,
+        signing_secret(),
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    )
+    .unwrap();
+    state.sessions.set_user_pwd_epoch(7, 5_000.0);
+    // A stale, overlapping logout arrives last.
+    state.sessions.set_user_pwd_epoch(7, 3_000.0);
+    assert_eq!(state.sessions.user_pwd_epoch(7), 5_000.0);
+    let token = state
+        .sessions
+        .create_token_at(7, "alice", Role::Owner, 4_000.0);
+    assert!(state.sessions.decode_token_at(&token, 4_100.0).is_none());
+}
+
+#[test]
+fn failed_setup_token_save_rolls_back() {
+    let (_dir, store) = test_store();
+    let state = AuthState::new(
+        store.clone(),
+        signing_secret(),
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    )
+    .unwrap();
+    store.with_connection(|conn| {
+        conn.execute_batch(
+            "CREATE TRIGGER refuse_setup_token BEFORE INSERT ON config \
+             WHEN NEW.key = '_setup_token' BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    });
+    assert!(state.arm_setup_token_if_needed().is_none());
+    assert!(
+        store.with_connection(|conn| conn.is_autocommit()),
+        "a failed save must not leave the shared connection in a transaction"
+    );
+    store.with_connection(|conn| {
+        conn.execute_batch("DROP TRIGGER refuse_setup_token")
+            .unwrap()
+    });
+    assert!(state.arm_setup_token_if_needed().is_some());
+}
+
+#[test]
+fn cookie_path_is_the_exact_prefix_like_3x() {
+    use cashpilot_server_auth::SessionManager;
+    assert_eq!(SessionManager::cookie_path(""), "/");
+    assert_eq!(SessionManager::cookie_path("/ingress"), "/ingress");
+    assert_eq!(SessionManager::cookie_path("/ingress/"), "/ingress");
+}
+
+#[test]
+fn public_probes_reach_their_method_guard() {
+    for p in ["/api/health", "/api/version", "/api/health/"] {
+        assert_eq!(classify_server_route(&Method::HEAD, p), AccessClass::Public);
+        assert_eq!(classify_server_route(&Method::POST, p), AccessClass::Public);
+    }
+}
+
+#[test]
+fn private_setup_range_matches_python_ipaddress() {
+    use cashpilot_server_auth::is_private_or_loopback;
+    use std::net::IpAddr;
+    let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+    for public in ["192.0.0.9", "192.0.0.10", "8.8.8.8", "100.64.0.1"] {
+        assert!(!is_private_or_loopback(ip(public)), "{public}");
+    }
+    for private in [
+        "192.0.0.8",
+        "192.0.0.170",
+        "192.0.2.5",
+        "198.51.100.1",
+        "203.0.113.9",
+        "240.0.0.1",
+        "255.255.255.255",
+        "0.1.2.3",
+        "10.0.0.1",
+    ] {
+        assert!(is_private_or_loopback(ip(private)), "{private}");
+    }
+}
