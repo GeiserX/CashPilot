@@ -1,10 +1,95 @@
 use std::io::{BufRead, BufReader};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use cashpilot_store_server::{OpenOptions, SETUP_TOKEN_LOG_MARKER, ServerStore};
 
 const BIN: &str = env!("CARGO_BIN_EXE_cashpilot-server");
+
+/// Ensures a spawned `serve` child is always killed and reaped on panic or early return.
+struct ChildGuard(Child);
+
+impl std::ops::Deref for ChildGuard {
+    type Target = Child;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for ChildGuard {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+fn wait_for_marker_stderr(child: &mut Child, marker: &str, timeout: Duration) -> (bool, String) {
+    let stderr = child.stderr.take().expect("stderr piped");
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stderr);
+        loop {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let mut seen = String::new();
+    let deadline = Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return (false, seen);
+        }
+        match rx.recv_timeout(remaining) {
+            Ok(line) => {
+                seen.push_str(&line);
+                if line.contains(marker) {
+                    return (true, seen);
+                }
+            }
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                return (false, seen);
+            }
+        }
+    }
+}
+
+fn wait_with_deadline(
+    child: &mut Child,
+    timeout: Duration,
+    context: &str,
+) -> std::process::ExitStatus {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{context}");
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
 
 /// Proves that `cashpilot-server serve` opens `ServerStore` and keeps its process-lifetime
 /// `MigrateLock` alive for the entire serve loop (no dropped `_store`).
@@ -16,37 +101,25 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    let mut child = Command::new(BIN)
-        .arg("serve")
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_UPDATE_CHECK", "false")
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = ChildGuard(
+        Command::new(BIN)
+            .arg("serve")
+            .env_clear()
+            .env("CASHPILOT_DATA_DIR", &data_dir)
+            .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+            .env("CASHPILOT_UPDATE_CHECK", "false")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
 
     // Wait for `serve` to register its signal handler and emit the setup-token announcement line.
-    let stderr_pipe = child.stderr.take().expect("stderr piped");
-    let mut reader = BufReader::new(stderr_pipe);
-    let mut saw_marker = false;
-    let mut line = String::new();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        line.clear();
-        if reader.read_line(&mut line).unwrap_or(0) > 0 && line.contains(SETUP_TOKEN_LOG_MARKER) {
-            saw_marker = true;
-            break;
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            panic!("cashpilot-server serve exited early: {status}");
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
+    let (saw_marker, seen) =
+        wait_for_marker_stderr(&mut child, SETUP_TOKEN_LOG_MARKER, Duration::from_secs(5));
     assert!(
         saw_marker,
-        "serve did not emit SETUP_TOKEN_LOG_MARKER before timeout"
+        "serve did not emit SETUP_TOKEN_LOG_MARKER before timeout; stderr:\n{seen}"
     );
     let db_path = data_dir.join("cashpilot.db");
     assert!(db_path.exists(), "serve did not initialize cashpilot.db");
@@ -66,7 +139,11 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
             .status()
             .unwrap();
         assert!(status.success(), "failed to send SIGTERM");
-        let exit = child.wait().unwrap();
+        let exit = wait_with_deadline(
+            &mut child,
+            Duration::from_secs(10),
+            "cashpilot-server serve did not exit within 10s after SIGTERM",
+        );
         assert!(
             exit.success(),
             "serve did not exit cleanly on SIGTERM: {exit:?}"
@@ -111,29 +188,24 @@ fn serve_exits_non_zero_when_startup_step_fails() {
         });
     }
 
-    let mut child = Command::new(BIN)
-        .arg("serve")
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_UPDATE_CHECK", "false")
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = ChildGuard(
+        Command::new(BIN)
+            .arg("serve")
+            .env_clear()
+            .env("CASHPILOT_DATA_DIR", &data_dir)
+            .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+            .env("CASHPILOT_UPDATE_CHECK", "false")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
 
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("cashpilot-server serve idled instead of exiting when a startup step failed");
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let status = wait_with_deadline(
+        &mut child,
+        Duration::from_secs(5),
+        "cashpilot-server serve idled instead of exiting when a startup step failed",
+    );
     assert!(
         !status.success(),
         "serve must exit non-zero when a startup step fails, got: {status}"
@@ -166,35 +238,21 @@ fn serve_opens_store_with_the_external_encryption_key_file() {
         "the key must stay outside the data directory for this test"
     );
 
-    let mut child = Command::new(BIN)
-        .arg("serve")
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_ENCRYPTION_KEY_FILE", &key_file)
-        .env("CASHPILOT_UPDATE_CHECK", "false")
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut reader = BufReader::new(child.stderr.take().expect("stderr piped"));
-    let mut seen = String::new();
-    let mut saw_marker = false;
-    let mut line = String::new();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline {
-        line.clear();
-        if reader.read_line(&mut line).unwrap_or(0) > 0 {
-            seen.push_str(&line);
-            if line.contains(SETUP_TOKEN_LOG_MARKER) {
-                saw_marker = true;
-                break;
-            }
-        } else if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
+    let mut child = ChildGuard(
+        Command::new(BIN)
+            .arg("serve")
+            .env_clear()
+            .env("CASHPILOT_DATA_DIR", &data_dir)
+            .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+            .env("CASHPILOT_ENCRYPTION_KEY_FILE", &key_file)
+            .env("CASHPILOT_UPDATE_CHECK", "false")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let (saw_marker, seen) =
+        wait_for_marker_stderr(&mut child, SETUP_TOKEN_LOG_MARKER, Duration::from_secs(5));
     let _ = child.kill();
     let _ = child.wait();
     assert!(

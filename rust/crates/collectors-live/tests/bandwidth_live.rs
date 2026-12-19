@@ -245,15 +245,52 @@ async fn live_bandwidth_collectors_match_python_parity() {
     assert_eq!(out.balance, Some(5.67));
 }
 
-async fn write_response(stream: tokio::net::TcpStream, status: &str, body: &str) {
+/// Read the whole request (headers plus any Content-Length body) before answering.
+/// On Windows, closing a socket that still holds unread request bytes sends a reset,
+/// and that reset can destroy the response before the client reads it.
+async fn read_http_request(stream: &tokio::net::TcpStream) -> Option<Vec<u8>> {
+    let mut request = Vec::new();
+    let mut chunk = [0u8; 1024];
+    let mut needed: Option<usize> = None;
+    loop {
+        if let Some(total) = needed {
+            if request.len() >= total {
+                return Some(request);
+            }
+        } else if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+            let body_len = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            needed = Some(end + 4 + body_len);
+            continue;
+        }
+        if stream.readable().await.is_err() {
+            return None;
+        }
+        match stream.try_read(&mut chunk) {
+            Ok(0) => return None,
+            Ok(read) => request.extend_from_slice(&chunk[..read]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
+            Err(_) => return None,
+        }
+    }
+}
+
+async fn write_http_response(stream: tokio::net::TcpStream, status: &str, body: &str) {
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let mut remaining = response.as_bytes();
     while !remaining.is_empty() {
-        stream.writable().await.unwrap();
+        if stream.writable().await.is_err() {
+            return;
+        }
         match stream.try_write(remaining) {
+            Ok(0) => return,
             Ok(written) => remaining = &remaining[written..],
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
             Err(_) => return,
@@ -273,40 +310,28 @@ async fn spawn_repocket_retry_server() -> (String, Arc<AtomicUsize>) {
             };
             let hits = Arc::clone(&balance_hits_task);
             tokio::spawn(async move {
-                let mut request = Vec::new();
-                let mut chunk = [0u8; 1024];
-                loop {
-                    stream.readable().await.unwrap();
-                    let read = match stream.try_read(&mut chunk) {
-                        Ok(read) if read > 0 => read,
-                        Ok(_) => return,
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
-                        Err(_) => return,
-                    };
-                    request.extend_from_slice(&chunk[..read]);
-                    if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                        break;
-                    }
-                }
+                let Some(request) = read_http_request(&stream).await else {
+                    return;
+                };
                 let first_line = String::from_utf8_lossy(&request);
                 if first_line.starts_with("POST /v1/accounts:signInWithPassword") {
-                    write_response(
+                    write_http_response(
                         stream,
                         "200 OK",
                         r#"{"idToken":"rp-id","refreshToken":"rp-ref"}"#,
                     )
                     .await;
                 } else if first_line.starts_with("POST /v1/token") {
-                    write_response(stream, "200 OK", r#"{"id_token":"rp-fresh"}"#).await;
+                    write_http_response(stream, "200 OK", r#"{"id_token":"rp-fresh"}"#).await;
                 } else if first_line.starts_with("GET /api/reports/current") {
                     let hit = hits.fetch_add(1, Ordering::SeqCst);
                     if hit == 0 || hit == 2 {
                         return;
                     }
                     if hit == 1 {
-                        write_response(stream, "401 Unauthorized", "{}").await;
+                        write_http_response(stream, "401 Unauthorized", "{}").await;
                     } else {
-                        write_response(stream, "200 OK", r#"{"centsCredited":1234}"#).await;
+                        write_http_response(stream, "200 OK", r#"{"centsCredited":1234}"#).await;
                     }
                 }
             });
