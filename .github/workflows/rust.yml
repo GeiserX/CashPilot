@@ -145,6 +145,14 @@ jobs:
         run: |
           CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-pricing --test hosted -- --ignored
 
+      - name: Run retention and alerts on a database built by the 3.x schema
+        if: runner.os == 'Linux' && !cancelled()
+        shell: bash
+        # `--exact` with a missing name runs zero tests and still exits 0, so require exactly one pass.
+        run: |
+          cargo test --locked -p cashpilot-server-jobs --test scheduler_parity three_x_schema_sqlite_database_retention_and_alerts_dedupe -- --ignored --exact 2>&1 | tee "$RUNNER_TEMP/retention-v22.txt"
+          grep -q '^test result: ok\. 1 passed;' "$RUNNER_TEMP/retention-v22.txt"
+
       - name: Compare health scores and flatlines with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         shell: bash

@@ -9,6 +9,34 @@ use crate::transport::{CookieJar, EndpointOverrides, HttpClient};
 
 pub const DEFAULT_BASE: &str = "https://dash.bytelixir.com";
 
+fn unquote(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            decoded.push(high * 16 + low);
+            i += 3;
+            continue;
+        }
+        decoded.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn hex(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
     context: Context,
@@ -18,7 +46,7 @@ pub async fn collect(
 ) -> Output {
     let session = kwargs
         .get("session_cookie")
-        .map(|s| s.trim())
+        .map(|s| unquote(s.trim()))
         .unwrap_or_default();
     if session.is_empty() {
         return Output::error(ErrorKind::Auth);
@@ -30,14 +58,17 @@ pub async fn collect(
         jar.set_for_url(
             base,
             "remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d",
-            rem.trim(),
+            unquote(rem.trim()),
         );
     }
     if let Some(xsrf) = kwargs.get("xsrf_token").filter(|s| !s.trim().is_empty()) {
-        jar.set_for_url(base, "XSRF-TOKEN", xsrf.trim());
+        jar.set_for_url(base, "XSRF-TOKEN", unquote(xsrf.trim()));
     }
 
-    let page = match client.get(&format!("{base}/"), &[], Some(&jar), true).await {
+    let page = match client
+        .get_with_retry(&format!("{base}/"), &[], Some(&jar), true)
+        .await
+    {
         Ok(r) => r,
         Err(e) => return e.into_output("Bytelixir page request failed"),
     };
@@ -74,7 +105,7 @@ pub async fn collect(
             ("Origin", base),
         ];
         let api_resp = match client
-            .get(&format!("{base}/api/v1/user"), &headers, Some(&jar), false)
+            .get_with_retry(&format!("{base}/api/v1/user"), &headers, Some(&jar), false)
             .await
         {
             Ok(r) => r,

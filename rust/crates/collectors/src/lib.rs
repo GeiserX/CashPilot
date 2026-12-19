@@ -10,6 +10,8 @@ mod devices;
 mod nodes;
 mod pools;
 
+pub use devices::grass_settled_points;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {

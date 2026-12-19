@@ -961,3 +961,109 @@ fn unscoped_get_latest_balance_matches_3x_latest_balances() {
         Some(2.25)
     );
 }
+
+/// Review #1467: the bulk config read keeps BLOB cells readable (like `get_config`), decrypts
+/// only secret keys, and leaves one unreadable secret empty instead of failing every read
+/// (3.x `get_config()` with `_decrypt_checked`).
+#[test]
+fn get_all_config_reads_blobs_and_survives_an_unreadable_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    store.set_config("good_password", "hunter2").unwrap();
+    store.with_connection(|conn| {
+        conn.execute_batch(
+            "INSERT INTO config (key, value) VALUES ('blob_key', X'68656c6c6f');
+             INSERT INTO config (key, value) VALUES ('bad_password', 'enc:not-a-valid-token');
+             INSERT INTO config (key, value) VALUES ('plain_note', 'enc:kept-as-is');",
+        )
+        .unwrap();
+    });
+    let all = store
+        .get_all_config()
+        .expect("one unreadable secret must not fail the bulk read");
+    assert_eq!(all.get("blob_key").map(String::as_str), Some("hello"));
+    assert_eq!(
+        all.get("good_password").map(String::as_str),
+        Some("hunter2")
+    );
+    assert_eq!(all.get("bad_password").map(String::as_str), Some(""));
+    assert_eq!(
+        all.get("plain_note").map(String::as_str),
+        Some("enc:kept-as-is"),
+        "3.x decrypts secret keys only"
+    );
+}
+
+/// Review #1467: `collector_account` accepts a secret stored as BLOB and binds it back unchanged
+/// for the SQL guard (3.x binds the raw `row["value"]`), and an unreadable secret just fails the
+/// match (3.x `decrypt_value` returns `""`).
+#[test]
+fn collector_account_keeps_the_blob_storage_class_of_a_credential() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let cipher = store.fernet().encrypt_value("pw").unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('honeygain_password', CAST(?1 AS BLOB))",
+            [&cipher],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES ('earnapp_password', 'enc:not-a-valid-token')",
+            [],
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        store
+            .collector_account("honeygain", "honeygain_password", "other")
+            .unwrap(),
+        None
+    );
+    let id = store
+        .collector_account("honeygain", "honeygain_password", "pw")
+        .unwrap()
+        .expect("an unchanged BLOB credential resolves its stream");
+    assert!(!id.is_empty());
+    let kind: String = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT typeof(value) FROM config WHERE key = 'honeygain_password'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(kind, "blob");
+    assert_eq!(
+        store
+            .collector_account("earnapp", "earnapp_password", "pw")
+            .unwrap(),
+        None,
+        "an unreadable credential fails the match instead of erroring"
+    );
+}
+
+/// Review #1467 (minor): `list_unpriced_earnings` excludes USD before the limit, and the
+/// discovery sync reports a duplicated slug once.
+#[test]
+fn unpriced_earnings_skip_usd_and_discovery_reports_inserted_slugs_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    store.with_connection(|conn| {
+        conn.execute_batch(
+            "INSERT INTO earnings (platform, balance, currency, date, source)
+             VALUES ('a', 1.0, 'BTC', '2026-01-01', 'server');
+             INSERT INTO earnings (platform, balance, currency, date, source)
+             VALUES ('b', 1.0, 'usd', '2026-02-01', 'server');",
+        )
+        .unwrap();
+    });
+    let rows = store.list_unpriced_earnings(1).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].currency, "BTC");
+
+    let added = store
+        .sync_discovered_deployments(&["earnapp", "earnapp"])
+        .unwrap();
+    assert_eq!(added, vec!["earnapp".to_owned()]);
+}

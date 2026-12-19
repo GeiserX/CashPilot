@@ -7,7 +7,8 @@ use serde_json::json;
 
 use crate::transport::{EndpointOverrides, HttpClient};
 
-pub const DEFAULT_BASE: &str = "https://api.ec.anyone.tech";
+pub const DEFAULT_BASE: &str = "https://hb.anyone.tech";
+pub const RELAY_REWARDS_PROCESS_ID: &str = "pb-19qeB0qlobop3QHOCiR_rQLUR7phal0avuJQJLSs";
 
 pub async fn collect(
     kwargs: &BTreeMap<String, String>,
@@ -35,10 +36,10 @@ pub async fn collect(
         let encoded: String = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("fingerprint", fp)
             .finish();
-        let url = format!("{base}/as/rewards?{encoded}");
-        let resp = match client.get(&url, &[], None, false).await {
+        let url = format!("{base}/{RELAY_REWARDS_PROCESS_ID}~process@1.0/as/rewards?{encoded}");
+        let resp = match client.get_with_retry(&url, &[], None, false).await {
             Ok(r) => r,
-            Err(e) => return Output::unclassified(format!("Anyone request failed: {e}")),
+            Err(e) => return Output::unclassified(format!("HttpError: {e}")),
         };
         responses.push(resp.into_collector_response());
     }

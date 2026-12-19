@@ -1,7 +1,12 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
-use axum::{Json, Router, routing::get};
-use cashpilot_collectors_live::{Context, EndpointOverrides, HttpClient, State, collect_one};
+use axum::{Json, Router, extract::Path, routing::get};
+use cashpilot_collectors_live::{
+    Context, EndpointOverrides, ErrorKind, HttpClient, State, collect_one,
+};
 use serde_json::json;
 use tokio::net::TcpListener;
 
@@ -14,12 +19,25 @@ async fn spawn_mock(router: Router) -> String {
     format!("http://{addr}")
 }
 
+async fn write_http_response(stream: tokio::net::TcpStream, response: &[u8]) {
+    let mut remaining = response;
+    while !remaining.is_empty() {
+        stream.writable().await.unwrap();
+        match stream.try_write(remaining) {
+            Ok(written) => remaining = &remaining[written..],
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
+            Err(_) => return,
+        }
+    }
+}
+
 #[tokio::test]
 async fn live_pool_collectors_match_python_parity() {
     let router = Router::new()
         .route(
             "/v1/statsnap/{addr}",
-            get(|| async {
+            get(|Path(addr): Path<String>| async move {
+                assert_eq!(addr, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
                 Json(json!({
                     "result": {
                         "unpaid": "0.00250000",
@@ -94,7 +112,7 @@ async fn live_pool_collectors_match_python_parity() {
     // 1. ocean
     let cfg = BTreeMap::from([(
         "ocean_address".into(),
-        "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4".into(),
+        "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4".into(),
     )]);
     let out = collect_one("ocean", &cfg, Context::default(), now, &client, &overrides).await;
     assert_eq!(out.state, State::Reading, "{out:?}");
@@ -173,4 +191,59 @@ async fn live_pool_collectors_match_python_parity() {
     assert_eq!(out.state, State::Reading, "{out:?}");
     assert_eq!(out.balance, Some(12.5));
     assert_eq!(out.currency.as_deref(), Some("DOGE"));
+}
+
+#[tokio::test]
+async fn ocean_network_exhaustion_is_transient() {
+    let client = HttpClient::new(Duration::from_millis(200)).with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("ocean", "http://127.0.0.1:1");
+    let cfg = BTreeMap::from([(
+        "ocean_address".into(),
+        "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4".into(),
+    )]);
+    let out = collect_one("ocean", &cfg, Context::default(), None, &client, &overrides).await;
+    assert_eq!(out.error_kind, Some(ErrorKind::Transient), "{out:?}");
+}
+
+async fn spawn_ocean_retry_server() -> (String, Arc<AtomicUsize>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let task_hits = Arc::clone(&hits);
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                break;
+            };
+            let hits = Arc::clone(&task_hits);
+            tokio::spawn(async move {
+                let hit = hits.fetch_add(1, Ordering::SeqCst);
+                if hit == 0 {
+                    return;
+                }
+                let body = r#"{"result":{"unpaid":"0.00250000","hashrate_300s":1200000000000.0,"lastshare":1766000000}}"#;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                write_http_response(stream, response.as_bytes()).await;
+            });
+        }
+    });
+    (format!("http://{addr}"), hits)
+}
+
+#[tokio::test]
+async fn ocean_retries_connection_reset_before_reading() {
+    let (base, hits) = spawn_ocean_retry_server().await;
+    let client = HttpClient::new(Duration::from_secs(2)).with_retry_backoff(Duration::ZERO);
+    let overrides = EndpointOverrides::new().with_base("ocean", &base);
+    let cfg = BTreeMap::from([(
+        "ocean_address".into(),
+        "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4".into(),
+    )]);
+    let out = collect_one("ocean", &cfg, Context::default(), None, &client, &overrides).await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(0.0025), "{out:?}");
+    assert_eq!(hits.load(Ordering::SeqCst), 2, "{out:?}");
 }

@@ -88,9 +88,10 @@ fn serve_command(env: &Env) -> Option<ExitCode> {
     };
     let data_dir = settings.common.data_dir.clone();
     let opts = OpenOptions {
+        key_file_env: env.raw("CASHPILOT_ENCRYPTION_KEY_FILE"),
+        key_env: env.raw("CASHPILOT_ENCRYPTION_KEY"),
         allow_ephemeral_key: settings.allow_ephemeral_key,
         accept_unreadable_credentials: settings.accept_unreadable_credentials,
-        ..OpenOptions::default()
     };
     let (store, _open_report) = match ServerStore::open(&data_dir, opts) {
         Ok(opened) => opened,
@@ -112,7 +113,7 @@ fn serve_command(env: &Env) -> Option<ExitCode> {
         collection_timeout: settings
             .collect_timeout_seconds
             .filter(|s| s.is_finite() && *s > 0.0)
-            .map(Duration::from_secs_f64),
+            .and_then(|s| Duration::try_from_secs_f64(s).ok()),
         updates_enabled: settings.update_check,
         enabled_jobs: Some(IMPLEMENTED_JOBS),
     };

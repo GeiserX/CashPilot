@@ -5,7 +5,9 @@ use axum::{
     http::{HeaderMap, StatusCode, header::SET_COOKIE},
     routing::{get, post},
 };
-use cashpilot_collectors_live::{Context, EndpointOverrides, HttpClient, State, collect_one};
+use cashpilot_collectors_live::{
+    Context, EndpointOverrides, ErrorKind, HttpClient, State, collect_one,
+};
 use serde_json::json;
 use tokio::net::TcpListener;
 
@@ -36,7 +38,7 @@ async fn live_device_collectors_match_python_parity() {
         // Grass
         .route(
             "/retrieveUser",
-            get(|| async { Json(json!({"result": {"data": {"totalPoints": 1500.0}}})) }),
+            get(|| async { Json(json!({"result": {"data": {"totalPoints": "1500"}}})) }),
         )
         // Honeygain
         .route(
@@ -143,4 +145,19 @@ async fn live_device_collectors_match_python_parity() {
     let out = collect_one("salad", &cfg, Context::default(), None, &client, &overrides).await;
     assert_eq!(out.state, State::Reading, "{out:?}");
     assert_eq!(out.balance, Some(11.75));
+}
+
+// 3.x grass.py classifies 401/403 before trying to decode the response body.
+#[tokio::test]
+async fn grass_401_with_text_body_is_auth() {
+    let router = Router::new().route(
+        "/retrieveUser",
+        get(|| async { (StatusCode::UNAUTHORIZED, "Unauthorized") }),
+    );
+    let base = spawn_mock(router).await;
+    let client = HttpClient::default();
+    let overrides = EndpointOverrides::new().with_base("grass", &base);
+    let cfg = BTreeMap::from([("grass_access_token".into(), "tok".into())]);
+    let out = collect_one("grass", &cfg, Context::default(), None, &client, &overrides).await;
+    assert_eq!(out.error_kind, Some(ErrorKind::Auth), "{out:?}");
 }
