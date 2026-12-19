@@ -449,6 +449,62 @@ fn persist_enroll_tx(
     }
 }
 
+/// Port of `app/main.py:WorkerHeartbeat._mark_filtered_partial` + `_sanitize_entries`.
+/// Drops non-object or blank-slug entries from `containers` and `apps`, and flags
+/// `system_info.containers_listed = false` / `system_info.apps_listed = false` when
+/// malformed entries were filtered out.
+fn is_malformed_heartbeat_entry(item: &Value) -> bool {
+    !item.is_object()
+        || item
+            .get("slug")
+            .is_some_and(|s| !s.is_null() && !s.is_string())
+}
+
+fn is_valid_heartbeat_entry(item: &Value) -> bool {
+    item.as_object()
+        .and_then(|m| m.get("slug"))
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty())
+}
+
+fn sanitize_heartbeat_payload(payload: &mut Value) {
+    let Some(obj) = payload.as_object_mut() else {
+        return;
+    };
+    let bad_containers = obj
+        .get("containers")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| arr.iter().any(is_malformed_heartbeat_entry));
+    let bad_apps = obj
+        .get("apps")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| arr.iter().any(is_malformed_heartbeat_entry));
+
+    if let Some(arr) = obj.get_mut("containers").and_then(Value::as_array_mut) {
+        arr.retain(is_valid_heartbeat_entry);
+    }
+    if let Some(arr) = obj.get_mut("apps").and_then(Value::as_array_mut) {
+        arr.retain(is_valid_heartbeat_entry);
+    }
+
+    if (bad_containers || bad_apps)
+        && (!obj.contains_key("system_info")
+            || obj.get("system_info").is_some_and(Value::is_object))
+    {
+        let sys_info = obj
+            .entry("system_info".to_owned())
+            .or_insert_with(|| json!({}));
+        if let Some(si_map) = sys_info.as_object_mut() {
+            if bad_containers {
+                si_map.insert("containers_listed".to_owned(), json!(false));
+            }
+            if bad_apps {
+                si_map.insert("apps_listed".to_owned(), json!(false));
+            }
+        }
+    }
+}
+
 fn apply_fleet_exits_to_reply(
     map: &mut serde_json::Map<String, Value>,
     fleet_exits: Option<Option<Vec<String>>>,
@@ -644,9 +700,13 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     let Ok(raw_body) = to_bytes(body, 2 * 1024 * 1024).await else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    let Ok(payload) = serde_json::from_slice::<Value>(&raw_body) else {
+    let Ok(mut payload) = serde_json::from_slice::<Value>(&raw_body) else {
         return StatusCode::UNPROCESSABLE_ENTITY.into_response();
     };
+    if !payload.is_object() {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    }
+    sanitize_heartbeat_payload(&mut payload);
     let Some(obj) = payload.as_object() else {
         return StatusCode::UNPROCESSABLE_ENTITY.into_response();
     };
@@ -730,7 +790,10 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     // Build and invoke the real `cashpilot_heartbeat_api::routes_v4` (`receive_v4`) router.
     let (registry, account) = load_registry_from_store(&auth.store);
     let v4_router = cashpilot_heartbeat_api::routes_v4(registry, account);
-    let mut forwarded = Request::from_parts(parts, Body::from(raw_body.clone()));
+    let Ok(sanitized_body) = serde_json::to_vec(&payload) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let mut forwarded = Request::from_parts(parts, Body::from(sanitized_body));
     forwarded.extensions_mut().insert(hb_caller);
 
     let resp = match v4_router.oneshot(forwarded).await {
@@ -1166,14 +1229,15 @@ async fn handle_earnings_import(
             )
                 .into_response();
         }
-        if r.date.len() != 10 {
+        let date = r.date.trim();
+        if date.len() != 10 {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(json!({ "detail": "date must be YYYY-MM-DD" })),
             )
                 .into_response();
         }
-        let Ok(day) = NaiveDate::parse_from_str(&r.date, "%Y-%m-%d") else {
+        let Ok(day) = NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
             return (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 Json(json!({ "detail": "date must be a real calendar date" })),
@@ -1226,7 +1290,7 @@ async fn handle_earnings_import(
             platform: slug.to_owned(),
             balance: r.balance,
             currency,
-            date: r.date,
+            date: r.date.trim().to_owned(),
             fx_rate_usd: r.fx_rate_usd,
             source: cid.to_owned(),
             account_id,
@@ -1386,9 +1450,37 @@ mod tests {
 
     #[test]
     fn concurrent_bootstrap_enroll_issues_single_key_for_existing_and_new_rows() {
-        let dir = tempfile::tempdir().unwrap();
-        let (store, _) =
-            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "PRAGMA user_version = 23;
+             CREATE TABLE workers (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 name TEXT NOT NULL,
+                 url TEXT NOT NULL DEFAULT '',
+                 client_id TEXT UNIQUE,
+                 last_heartbeat TEXT,
+                 containers TEXT DEFAULT '[]',
+                 apps TEXT DEFAULT '[]',
+                 system_info TEXT DEFAULT '{}',
+                 status TEXT DEFAULT 'offline',
+                 api_key_enc TEXT,
+                 key_issued_at TEXT,
+                 key_confirmed INTEGER DEFAULT 0
+             );
+             CREATE TABLE enrollment_tokens (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 token_hash TEXT UNIQUE NOT NULL,
+                 client_id TEXT
+             );",
+        )
+        .unwrap();
+        let store = ServerStore::from_connection(
+            conn,
+            cashpilot_store_server::FernetKey::generate().unwrap(),
+            cashpilot_store_server::KeySource::Generated,
+            true,
+        )
+        .unwrap();
         let now = Utc::now();
         let now_sql = now.format("%Y-%m-%d %H:%M:%S").to_string();
 

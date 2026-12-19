@@ -669,3 +669,125 @@ async fn heartbeat_fleet_exits_lists_other_boxes_public_ipv4_and_excludes_phones
         "removed box's exit must be pruned from fleet_exits"
     );
 }
+
+#[tokio::test]
+async fn heartbeat_sanitizes_malformed_entries_and_import_trims_dates() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let fleet_key = ["lane", "c", "minor", "fleet", "key"].join("-");
+    let admin_key = ["lane", "c", "minor", "admin", "key"].join("-");
+    let signing_key = ["lane", "c", "minor", "sign", "key"].join("-");
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new(signing_key),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: Some(Secret::new(admin_key)),
+            fleet: Some(Secret::new(fleet_key.clone())),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        fixed_now: None,
+    })
+    .unwrap();
+
+    // 1. Heartbeat with a valid container + a null entry and a malformed app entry must
+    //    succeed (200), retain valid entries, and mark containers_listed / apps_listed false.
+    let (status, rep) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &fleet_key,
+        json!({
+            "name": "box-sanitize",
+            "client_id": "box-sanitize",
+            "containers": [{"slug": "honeygain", "status": "running"}, null, {"slug": "  "}],
+            "apps": [{"slug": "grass", "running": true}, 42],
+            "system_info": {"device_type": "docker", "containers_listed": true, "apps_listed": true}
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "sanitized heartbeat: {rep}");
+    let own_key = rep["worker_key"].as_str().unwrap().to_owned();
+    let (containers_raw, apps_raw, sys_raw): (String, String, String) =
+        store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT containers, apps, system_info FROM workers WHERE client_id = 'box-sanitize'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+        });
+    let containers: Value = serde_json::from_str(&containers_raw).unwrap();
+    let apps: Value = serde_json::from_str(&apps_raw).unwrap();
+    let sys: Value = serde_json::from_str(&sys_raw).unwrap();
+    assert_eq!(containers.as_array().unwrap().len(), 1);
+    assert_eq!(containers[0]["slug"], "honeygain");
+    assert_eq!(apps.as_array().unwrap().len(), 1);
+    assert_eq!(apps[0]["slug"], "grass");
+    assert_eq!(sys["containers_listed"], json!(false));
+    assert_eq!(sys["apps_listed"], json!(false));
+
+    // Confirm OwnKey before earnings import.
+    let (status, _) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/heartbeat",
+        &own_key,
+        json!({"name": "box-sanitize", "client_id": "box-sanitize", "containers": []}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 2. Earnings import with leading/trailing whitespace around date must trim, validate, and store trimmed date.
+    let yesterday = (chrono::Utc::now().date_naive() - chrono::Duration::days(1))
+        .format("%Y-%m-%d")
+        .to_string();
+    let (status, imp) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/earnings-import",
+        &own_key,
+        json!({
+            "client_id": "box-sanitize",
+            "readings": [
+                {"slug": "honeygain", "date": format!("  {yesterday}  "), "balance": 3.5, "currency": "USD"}
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "trimmed date import: {imp}");
+    assert_eq!(imp["imported"], 1);
+    let stored_date: String = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT date FROM earnings WHERE source = 'box-sanitize' AND platform = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(stored_date, yesterday);
+
+    // Future date (even with spaces) is still rejected with 422.
+    let tomorrow = (chrono::Utc::now().date_naive() + chrono::Duration::days(1))
+        .format("%Y-%m-%d")
+        .to_string();
+    let (status, _) = post_fleet_json(
+        &routers.fleet,
+        "/api/workers/earnings-import",
+        &own_key,
+        json!({
+            "client_id": "box-sanitize",
+            "readings": [
+                {"slug": "honeygain", "date": format!(" {tomorrow} "), "balance": 1.0, "currency": "USD"}
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
