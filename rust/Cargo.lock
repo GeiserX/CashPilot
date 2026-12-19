@@ -1965,6 +1965,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-account-history",
+ "cashpilot-catalog",
  "cashpilot-collectors-live",
  "cashpilot-config",
  "cashpilot-earnings",

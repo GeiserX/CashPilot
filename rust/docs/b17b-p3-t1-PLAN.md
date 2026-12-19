@@ -96,18 +96,19 @@ Rule: any job or startup step that does not faithfully match Python 3.x is remov
 
 | Job | Status | 3.x Reference Function |
 | --- | --- | --- |
-| `collect` | FIXED | `app/main.py:_collect_all`, `app/collectors/__init__.py:make_collectors`, `app/database.py:record_node_figures`, `clear_alerts` |
+| `collect` | FIXED (partial; remaining divergences CARRIED below) | `app/main.py:_collect_all`, `app/database.py:collector_account`, `payout_account`, `upsert_earnings`, `record_node_figures`, `get_latest_balance`, `clear_alerts` |
 | `data_retention` | FIXED | `app/database.py:purge_old_data`, `_purge_expired_earnings`, `_purge_other_expired`, `_EXPIRED_PROVIDER_ROWS`, `app/main.py:_run_data_retention` |
 | `rate_backfill` | FIXED | `app/main.py:_run_rate_backfill`, `app/database.py:currencies_missing_rates`, `fill_missing_rates`, `app/exchange_rates.py:fetch_daily_usd_prices` |
-| `activity_purge` | FIXED | `app/database.py:purge_activity_raw`, `_checkpoint` |
-| `db_vacuum` | FIXED | `app/database.py:vacuum_database` |
-| `claims_tick` | FIXED | `app/routers/claims.py:_attempt`, `app/claims.py`, `app/collectors/mysterium_claim.py`, `app/claim_adapters.py` |
-| `activity_hourly` | CUT / CARRIED | `app/main.py:_run_activity_hourly`, `_activity_spikes`, `app/ipgeo.py:download` (double-counting rollup deleted; raw purge runs in `activity_purge`) |
+| `activity_purge` | FIXED (startup one-shot) | `app/database.py:purge_activity_raw`, `_activity_connect` (`PRAGMA secure_delete=ON`), `_checkpoint` |
+| `privacy_purge` | FIXED (hourly purge-only) | `app/database.py:purge_activity_raw` (24 h `activity_dest_raw` + removed-worker cleanup) + `app/ip_quality.py:purge` & `app/routers/ip_checks.py:known_egresses` (30-day `ipq-cache.sqlite` purge), both with `PRAGMA secure_delete=ON` |
+| `db_vacuum` | FIXED | `app/database.py:vacuum_database` (restores `cache_size` on shared connection) |
+| `claims_tick` | CUT / CARRIED | `app/routers/claims.py:_attempt`, `app/claims.py` — carried until full consent rules are ported: (1) `login_fp` NULL treated as a lapse through `_consent_lapsed` with `turned_off` and an audit event; (2) fresh yes required after a login change; (3) catalog verdict gate; (4) `store_status` and `hold_until` after a failure; (5) jitter, `scrub()`, and delivery of `notify_pending`. (`MysteriumClaimAdapter` and its tests remain in `cashpilot-collectors-live`.) |
+| `activity_hourly` | CUT / CARRIED | `app/main.py:_run_activity_hourly`, `_activity_spikes`, `app/ipgeo.py:download` (24 h raw purge runs hourly in `privacy_purge` and at startup in `activity_purge`; spike check and ipgeo refresh remain carried) |
 | `retry_device_links` | CUT / CARRIED | `app/main.py:_retry_device_links` |
 | `health_check` | CUT / CARRIED | `app/main.py:_check_health` (must write `health_events`) |
 | `stale_workers` | CUT / CARRIED | `app/main.py:_check_stale_workers` (180 s threshold, 45 min for Android) |
 | `windowed_signals` | CUT / CARRIED | `app/main.py:_evaluate_windowed_signals` |
-| `ip_checks_hourly` | CUT / CARRIED | `app/main.py:_run_ip_checks_hourly`, `app/egress.py` |
+| `ip_checks_hourly` | CUT / CARRIED | `app/main.py:_run_ip_checks_hourly`, `app/egress.py`, `app/ip_quality.py` (30-day cache purge runs hourly in `privacy_purge`; list refresh and ipgeo download remain carried) |
 | `update_check` | CUT / CARRIED | `app/main.py:_check_updates`, `app/update_check.py` |
 | `update_check_android` | CUT / CARRIED | `app/main.py:_check_android_updates`, `app/update_check.py` |
 | `update_check_security` | CUT / CARRIED | `app/main.py:_check_security_advisories`, `app/update_check.py` |
@@ -117,9 +118,20 @@ Rule: any job or startup step that does not faithfully match Python 3.x is remov
 | `image_updates` | CUT / CARRIED | `app/main.py:_check_image_updates` |
 | `restore_sweep` | CUT / CARRIED | `app/main.py:_restore_sweep` |
 
+#### Remaining `collect` Divergences (CARRIED)
+
+The following 3.x `app/main.py:_collect_all` behaviours are not yet ported and are explicitly CARRIED:
+- `_detect_payout` (automatic payout detection and payout-prompt alerts);
+- unlinked-device and warning notices (including `device_ids` / `_gave_up_device_ids` / `_retrying_device_ids` wiring and owner bell notice entries);
+- suppressing `"collector"` alerts for disabled accounts (`credential_test.ACCOUNT_DISABLED` / `_account_disabled`);
+- `notify.redact` scrubbing of collector error strings before logging and alert storage;
+- `observed_on` per-reading date override (currently uses UTC today);
+- live `fx_rate_usd` population for non-USD readings while the `exchange_rates` job is carried (historical gaps are filled by `rate_backfill`);
+- bounded concurrent execution (`_collect_bounded` / `asyncio.gather`; currently sequential).
+
 ### Startup Steps (`BEFORE_START`)
 
-- **Implemented (`IMPLEMENTED_STARTUP_STEPS`)**: `VerifyKeyPersistence`, `VerifyKeyMatches`, `RestoreLocale`, `TrackConfiguredServices`, `SetupIfNoUsers` (generates `secrets.token_urlsafe(24)` equivalent, persists `_setup_token`, and logs with `LOG_MARKER` when no users and no Umbrel token exist).
+- **Implemented (`IMPLEMENTED_STARTUP_STEPS`)**: `VerifyKeyPersistence`, `VerifyKeyMatches`, `RestoreLocale`, `TrackConfiguredServices` (skips `_removed_deployment:*`, `_import_waiting:*`, and slugs absent from the catalog; propagates store errors), `SetupIfNoUsers` (while zero users exist: seeds from `CASHPILOT_UMBREL_SETUP_TOKEN` if set, reuses persisted `_setup_token`, or generates `secrets.token_urlsafe(24)` equivalent, persists `_setup_token`, and announces it with `LOG_MARKER` — matching `app/main.py:3876-3882`, which logs the active token on boot whenever zero users exist).
 - **CUT / CARRIED**: `CheckCaptcha` (`app/captcha.py`), `InitDatabase` (`app/database.py:init_db`), `ConnectShared` (`app/database.py:connect_shared`), `ReadIpConfig` (`app/egress.py`), `LoadNotificationPreferences` (`app/notify.py`), `WarmSessionEpochs` (`app/auth.py`), `WarmCollectorAlerts` (`app/main.py:_warm_collector_alerts`), `RefreshActivityBell` (`app/main.py:_refresh_activity_bell`), `CheckNotificationChannels` (`app/main.py:3883`), `LoadCatalog` (`app/catalog.py:load_services`), `RegisterReload` (`app/catalog.py:register_sighup`), `BackfillIdentities` (`app/main.py:_backfill_identities`), `RestoreSweep` (`app/main.py:_restore_sweep`).
 
 ### Note on B17e `serve` Merge

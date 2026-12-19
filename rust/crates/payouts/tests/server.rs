@@ -346,3 +346,41 @@ fn confirmed_native_and_priced_totals_have_different_units() {
         Some(18.0)
     );
 }
+
+#[test]
+fn daily_rate_series_returns_none_when_calendar_span_is_zero() {
+    use cashpilot_payouts::{SeriesPoint, daily_rate_series};
+
+    let same_day = Some(20_605);
+    let pts = [
+        SeriesPoint {
+            day: same_day,
+            source: "server".into(),
+            account_id: None,
+            currency: "USD".into(),
+            balance: Some(1.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: same_day,
+            source: "server".into(),
+            account_id: None,
+            currency: "BTC".into(),
+            balance: Some(2.0),
+            earned: None,
+        },
+        SeriesPoint {
+            day: same_day,
+            source: "server".into(),
+            account_id: None,
+            currency: "EUR".into(),
+            balance: Some(3.0),
+            earned: None,
+        },
+    ];
+    assert_eq!(
+        daily_rate_series(&pts),
+        None,
+        "zero calendar span must return None"
+    );
+}

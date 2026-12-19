@@ -322,6 +322,9 @@ async fn serve(
                             updates.insert(spec.job, stamp);
                         }
                     }
+                    if let Some(at) = scheduler.next_at(Job::PrivacyPurge) {
+                        next_at.insert(Job::PrivacyPurge, at);
+                    }
                     let _ = reply.send(Snapshot {
                         now: clock(),
                         health: scheduler.health(),

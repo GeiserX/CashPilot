@@ -83,3 +83,59 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
         "reopen failed after serve exited: {reopened:?}"
     );
 }
+
+/// Finding 5: if a startup step fails, `cashpilot-server serve` must exit non-zero
+/// promptly instead of idling forever waiting for a shutdown signal.
+#[test]
+fn serve_exits_non_zero_when_startup_step_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+
+    // Pre-initialize a valid store and install a trigger that causes SetupIfNoUsers to fail
+    // while ServerStore::open itself still succeeds.
+    {
+        let (store, _) = ServerStore::open(&data_dir, OpenOptions::default()).unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "CREATE TRIGGER fail_setup_token BEFORE INSERT ON config
+                 WHEN NEW.key = '_setup_token'
+                 BEGIN
+                     SELECT RAISE(ABORT, 'simulated startup step failure');
+                 END;",
+                [],
+            )
+            .unwrap();
+        });
+    }
+
+    let mut child = Command::new(BIN)
+        .arg("serve")
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+        .env("CASHPILOT_UPDATE_CHECK", "false")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("cashpilot-server serve idled instead of exiting when a startup step failed");
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    assert!(
+        !status.success(),
+        "serve must exit non-zero when a startup step fails, got: {status}"
+    );
+}

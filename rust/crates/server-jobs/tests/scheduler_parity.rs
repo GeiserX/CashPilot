@@ -1,6 +1,4 @@
 use std::num::NonZeroU32;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::{
@@ -53,7 +51,7 @@ async fn durable_stamps_persist_across_restarts() {
 }
 
 #[tokio::test]
-async fn setup_token_generates_urlsafe_24_and_logs_marker_when_no_users_and_no_umbrel_token() {
+async fn setup_token_generates_urlsafe_24_and_logs_marker_matching_3x() {
     let dir = tempfile::tempdir().unwrap();
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
@@ -96,6 +94,34 @@ async fn setup_token_generates_urlsafe_24_and_logs_marker_when_no_users_and_no_u
         srv.health_snapshot().setup_token.as_deref(),
         Some(tok.as_str())
     );
+
+    // Finding 12: Umbrel-seeded token is also announced on boot while zero users exist (app/main.py:3876-3882).
+    let dir_u = tempfile::tempdir().unwrap();
+    let env_u = Env::from_pairs([
+        ("CASHPILOT_DATA_DIR", dir_u.path().to_str().unwrap()),
+        ("CASHPILOT_UMBREL_SETUP_TOKEN", "umbrel-seed-token-abc"),
+    ]);
+    let settings_u = ServerSettings::read(&env_u).into_result().unwrap();
+    let (store_u, _) = ServerStore::open(dir_u.path(), OpenOptions::default()).unwrap();
+    let srv_u = ServerJobs::new(
+        store_u,
+        settings_u,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    assert!(
+        srv_u
+            .step(Step::Startup(StartupStep::SetupIfNoUsers))
+            .await
+            .is_ok()
+    );
+    let snap_u = srv_u.health_snapshot();
+    assert_eq!(snap_u.setup_token.as_deref(), Some("umbrel-seed-token-abc"));
+    assert!(
+        snap_u.setup_token_log.as_deref().is_some_and(
+            |l| l.contains(SETUP_TOKEN_LOG_MARKER) && l.contains("umbrel-seed-token-abc")
+        )
+    );
 }
 
 #[tokio::test]
@@ -111,8 +137,9 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
         EndpointOverrides::new(),
     );
 
-    // Every cut job must return Outcome::Failed (never Success) if dispatched directly.
+    // Every cut job (including claims_tick) must return Outcome::Failed (never Success) if dispatched directly.
     for cut_job in [
+        Job::ClaimsTick,
         Job::ActivityHourly,
         Job::RetryDeviceLinks,
         Job::HealthCheck,
@@ -349,6 +376,9 @@ async fn rate_backfill_uses_each_days_midnight_price_and_never_todays_price() {
                 source: "server",
                 earned: None,
                 payout_address: None,
+                account_id: None,
+                collector: false,
+                account: None,
             })
             .unwrap();
     }
@@ -461,117 +491,335 @@ async fn collect_builds_context_stores_node_figures_and_clears_alerts_on_recover
             .unwrap()
             .is_empty()
     );
-    // Context.node_readings was populated from store and saved to earnings
-    // (with Context::default(), mysterium would have returned State::Error(Unread)).
+    // Context.node_readings was populated from store and saved to earnings with a real account_id.
     assert_eq!(store.latest_balance("mysterium").unwrap(), Some(2.0));
+    store.with_connection(|conn| {
+        let (acc_id, earned): (String, Option<f64>) = conn
+            .query_row(
+                "SELECT account_id, earned FROM earnings WHERE platform = 'mysterium' LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert!(
+            !acc_id.is_empty(),
+            "account-scoped collector must write collector_account() id, not ''"
+        );
+        assert_eq!(
+            earned,
+            Some(0.0),
+            "first-sight node baseline equals lifetime so initial earned is 0.0"
+        );
+    });
     let nodes = store.list_node_readings("mysterium").unwrap();
     assert_eq!(nodes.len(), 1);
     assert_eq!(nodes[0]["balance"].as_f64(), Some(2.0));
 }
 
 #[tokio::test]
-async fn claims_tick_honours_next_attempt_at_post_limit_failures_and_paused() {
-    let claim_hits = Arc::new(AtomicUsize::new(0));
-    let ch = Arc::clone(&claim_hits);
-    let router = Router::new()
-        .route(
-            "/api/v2/auth/login",
-            post(|| async { Json(json!({"accessToken": "tok", "refreshToken": "ref"})) }),
-        )
-        .route(
-            "/api/v2/reward-program/reward",
-            get(|| async { Json(json!({"status": "awarded", "amount": 0.5})) }),
-        )
-        .route(
-            "/api/v2/reward-program/reward/claim",
-            post(move || {
-                let h = Arc::clone(&ch);
-                async move {
-                    h.fetch_add(1, Ordering::SeqCst);
-                    Json(json!({"txHash": "0x1234"}))
-                }
-            }),
-        );
-    let base = spawn_mock(router).await;
+async fn collect_discards_reading_when_account_changes_during_collection() {
     let dir = tempfile::tempdir().unwrap();
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
-    store.set_config("mysterium_email", "m@b.com").unwrap();
-    store.set_config("mysterium_password", "mpw").unwrap();
 
-    let now = Utc::now();
-    let future_attempt = (now + chrono::Duration::hours(2)).to_rfc3339();
-    store.with_connection(|conn| {
-        conn.execute(
-            "INSERT INTO claim_state (slug, auto_enabled, next_attempt_at)
-             VALUES ('mysterium', 1, ?1)",
-            [&future_attempt],
-        )
+    store
+        .set_config("honeygain_email", "alice@example.com")
         .unwrap();
-    });
+    store.set_config("honeygain_password", "pw1").unwrap();
+    store
+        .save_deployment("honeygain", "cid-hg", "running")
+        .unwrap();
 
-    let overrides = EndpointOverrides::new().with_base("mysterium", format!("{base}/api/v2"));
+    let store_in_handler = store.clone();
+    let router = Router::new()
+        .route(
+            "/api/v1/users/tokens",
+            post(|| async { Json(json!({"data": {"access_token": "tok-1"}})) }),
+        )
+        .route(
+            "/api/v1/users/balances",
+            get(move || {
+                let s = store_in_handler.clone();
+                async move {
+                    // Simulate the user switching accounts mid-collection.
+                    s.set_config("honeygain_email", "bob@example.com").unwrap();
+                    Json(json!({"data": {"payout": {"usd_cents": 1234}}}))
+                }
+            }),
+        );
+    let base = spawn_mock(router).await;
+    let overrides = EndpointOverrides::new().with_base("honeygain", &base);
     let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
 
-    // 1. Future next_attempt_at -> must skip without calling provider.
+    let out = jobs::dispatch(&srv, Job::Collect).await;
     assert_eq!(
-        jobs::ops::run_claims_tick_at(&srv, now).await,
-        Outcome::Success
+        out,
+        Outcome::Collection {
+            configured: 1,
+            platforms_ok: 0
+        },
+        "stale reading after account change must be discarded"
     );
-    assert_eq!(claim_hits.load(Ordering::SeqCst), 0);
-
-    // 2. posts >= MAX_POSTS_PER_WINDOW (3) in current window -> must pause("failures") without calling provider.
-    let win_key = chrono::TimeZone::with_ymd_and_hms(
-        &Utc,
-        chrono::Datelike::year(&now),
-        chrono::Datelike::month(&now),
-        1,
-        0,
-        0,
-        0,
-    )
-    .single()
-    .unwrap()
-    .to_rfc3339();
-    store.with_connection(|conn| {
-        conn.execute(
-            "UPDATE claim_state SET next_attempt_at = NULL, posts = 3, posts_window = ?1 WHERE slug = 'mysterium'",
-            [&win_key],
-        )
-        .unwrap();
-    });
-    assert_eq!(
-        jobs::ops::run_claims_tick_at(&srv, now).await,
-        Outcome::Success
-    );
-    assert_eq!(claim_hits.load(Ordering::SeqCst), 0);
-    let st = store.list_enabled_claims().unwrap();
-    assert_eq!(st[0].paused.as_deref(), Some("failures"));
-
-    // 3. Unpause & reset posts=0 -> claims via /reward-program/reward/claim and records claim_log.
-    store.with_connection(|conn| {
-        conn.execute(
-            "UPDATE claim_state SET paused = NULL, posts = 0, failures = 0 WHERE slug = 'mysterium'",
-            [],
-        )
-        .unwrap();
-    });
-    assert_eq!(
-        jobs::ops::run_claims_tick_at(&srv, now).await,
-        Outcome::Success
-    );
-    assert_eq!(claim_hits.load(Ordering::SeqCst), 1);
     store.with_connection(|conn| {
         let count: i64 = conn
             .query_row(
-                "SELECT count(*) FROM claim_log WHERE slug = 'mysterium' AND result = 'claimed'",
+                "SELECT count(*) FROM earnings WHERE platform = 'honeygain'",
                 [],
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(
+            count, 0,
+            "discarded reading must not be written to earnings"
+        );
     });
+}
+
+#[tokio::test]
+async fn hourly_privacy_purge_is_scheduled_and_purges_activity_and_ip_checks() {
+    assert!(IMPLEMENTED_JOBS.contains(&Job::PrivacyPurge));
+
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+    let now_ts = 1_766_000_000_i64;
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, client_id, name, url, status, system_info)
+             VALUES (1, 'c1', 'box1', 'http://box1', 'online', '{\"egress_ip\":\"81.61.1.9\"}')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO activity_dest_raw (worker_id, container, window_end, dir, proto, ip, port, class)
+             VALUES (1, 'c', ?1, 'out', 'tcp', '1.1.1.1', 443, 'web'),
+                    (1, 'c', ?2, 'out', 'tcp', '8.8.8.8', 443, 'web')",
+            rusqlite::params![now_ts - 86_401, now_ts - 10],
+        )
+        .unwrap();
+    });
+
+    let cache_path = dir.path().join("ipq-cache.sqlite");
+    {
+        let conn = Connection::open(&cache_path).unwrap();
+        let old = (now_ts - 31 * 86_400) as f64;
+        conn.execute_batch(
+            "CREATE TABLE answers (ip TEXT NOT NULL, source TEXT NOT NULL, data TEXT, at REAL NOT NULL,
+                 ok INTEGER NOT NULL, fails INTEGER NOT NULL DEFAULT 0, next_at REAL NOT NULL,
+                 PRIMARY KEY (ip, source));
+             CREATE TABLE seen (ip TEXT PRIMARY KEY, at REAL NOT NULL);
+             CREATE TABLE budget (source TEXT PRIMARY KEY, day TEXT NOT NULL, used INTEGER NOT NULL,
+                 paused_until REAL NOT NULL DEFAULT 0);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO seen(ip, at) VALUES ('81.61.1.9', ?1), ('93.184.216.34', ?1)",
+            [old],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO answers(ip, source, data, at, ok, fails, next_at)
+             VALUES ('81.61.1.9', 's1', '{}', ?1, 1, 0, ?1),
+                    ('93.184.216.34', 's1', '{}', ?1, 1, 0, ?1)",
+            [old],
+        )
+        .unwrap();
+    }
+
+    let srv = ServerJobs::new(
+        store.clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    assert_eq!(
+        jobs::network::run_privacy_purge_at(&srv, now_ts).await,
+        Outcome::Success
+    );
+
+    store.with_connection(|conn| {
+        let ips: Vec<String> = conn
+            .prepare("SELECT ip FROM activity_dest_raw ORDER BY ip")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert_eq!(ips, vec!["8.8.8.8"]);
+    });
+    let cache_conn = Connection::open(&cache_path).unwrap();
+    let cached_ips: Vec<String> = cache_conn
+        .prepare("SELECT ip FROM answers ORDER BY ip")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(cached_ips, vec!["81.61.1.9"]);
+
+    // Verify the scheduler actually registers an hourly timer for PrivacyPurge.
+    let stamps = ServerStoreStamps::new(store);
+    let sched_cfg = SchedulerConfig {
+        collection_interval_minutes: NonZeroU32::new(60).unwrap(),
+        collection_timeout: None,
+        updates_enabled: false,
+        enabled_jobs: Some(IMPLEMENTED_JOBS),
+    };
+    let (handle, owner) = driver_with_steps(
+        sched_cfg,
+        IMPLEMENTED_STARTUP_STEPS,
+        srv,
+        stamps,
+        system_clock(),
+    );
+    let owner_task = tokio::spawn(owner);
+    let snap = handle.snapshot().await.unwrap();
+    assert!(
+        snap.next_at.contains_key(&Job::PrivacyPurge),
+        "PrivacyPurge must have an active hourly timer"
+    );
+    assert!(!snap.next_at.contains_key(&Job::ClaimsTick));
+    handle.shutdown();
+    let _ = owner_task.await.unwrap();
+}
+
+#[tokio::test]
+async fn track_configured_services_skips_import_waiting_and_unknown_slugs_and_surfaces_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+    // Configure two valid collectors: honeygain (should be tracked) and earnapp (marked import-waiting).
+    store.set_config("honeygain_email", "a@b.com").unwrap();
+    store.set_config("honeygain_password", "pw").unwrap();
+    store.set_config("earnapp_cookie", "sess=1").unwrap();
+    store.set_config("_import_waiting:earnapp", "1").unwrap();
+
+    let srv = ServerJobs::new(
+        store.clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    assert!(
+        srv.step(Step::Startup(StartupStep::TrackConfiguredServices))
+            .await
+            .is_ok()
+    );
+    let deps: Vec<String> = store
+        .list_deployments()
+        .unwrap()
+        .into_iter()
+        .map(|d| d.slug)
+        .collect();
+    assert!(deps.contains(&"honeygain".to_owned()));
+    assert!(
+        !deps.contains(&"earnapp".to_owned()),
+        "import-waiting slug must be skipped"
+    );
+
+    // Empty catalog -> slugs not in catalog must be skipped.
+    let dir2 = tempfile::tempdir().unwrap();
+    let env2 = Env::from_pairs([("CASHPILOT_DATA_DIR", dir2.path().to_str().unwrap())]);
+    let settings2 = ServerSettings::read(&env2).into_result().unwrap();
+    let (store2, _) = ServerStore::open(dir2.path(), OpenOptions::default()).unwrap();
+    store2.set_config("honeygain_email", "a@b.com").unwrap();
+    store2.set_config("honeygain_password", "pw").unwrap();
+    let srv2 = ServerJobs::new(
+        store2.clone(),
+        settings2,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    )
+    .with_catalog(cashpilot_catalog::Catalog::default());
+    assert!(
+        srv2.step(Step::Startup(StartupStep::TrackConfiguredServices))
+            .await
+            .is_ok()
+    );
+    assert!(
+        store2.list_deployments().unwrap().is_empty(),
+        "slug absent from catalog must be skipped"
+    );
+
+    // Store error must NOT be swallowed.
+    store2.with_connection(|conn| {
+        conn.execute("DROP TABLE config", []).unwrap();
+    });
+    assert!(
+        srv2.step(Step::Startup(StartupStep::TrackConfiguredServices))
+            .await
+            .is_err(),
+        "TrackConfiguredServices must propagate store errors"
+    );
+}
+
+#[tokio::test]
+async fn retention_alert_uses_null_category_i18n_key_and_preserves_warning_on_budget_or_generic_error()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let srv = ServerJobs::new(
+        store.clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+
+    // Seed an existing retention_warning, then trigger a 0-second budget failure (generic SQLITE_INTERRUPT).
+    {
+        let mut h = srv.health.lock().unwrap();
+        h.retention_warning = Some("prior-warning".to_owned());
+    }
+    let out =
+        jobs::maintenance::run_data_retention_with_cutoff_and_budget(&srv, 20_000, Duration::ZERO)
+            .await;
+    assert_eq!(out, Outcome::Failed);
+    assert_eq!(
+        srv.health_snapshot().retention_warning.as_deref(),
+        Some("prior-warning"),
+        "budget overrun must not overwrite an earlier retention_warning"
+    );
+
+    // Trigger WouldChangeReport via a trigger that makes retention leave a row behind or change report,
+    // and verify the stored retention alert has category = NULL and uses the alert.retention i18n template.
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source)
+             VALUES ('badplat', 10.0, 'USD', '2020-01-01', 'server')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "CREATE TRIGGER keep_badplat_row AFTER DELETE ON earnings
+             WHEN OLD.platform = 'badplat'
+             BEGIN
+                 INSERT INTO earnings (platform, balance, currency, date, source)
+                 VALUES (OLD.platform, OLD.balance, OLD.currency, OLD.date, OLD.source);
+             END;",
+            [],
+        )
+        .unwrap();
+    });
+    let out2 = jobs::maintenance::run_data_retention_with_cutoff(&srv, 20_000).await;
+    assert_eq!(out2, Outcome::Failed);
+    let alerts = store.list_alerts_by_kind("retention", 5).unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(
+        alerts[0].category, None,
+        "retention alert category must be NULL (3.x parity)"
+    );
+    assert!(
+        alerts[0].message.contains("badplat") && alerts[0].message.contains("Nothing was deleted"),
+        "retention alert must use alert.retention i18n template, got: {}",
+        alerts[0].message
+    );
 }
 
 #[tokio::test]
@@ -710,27 +958,49 @@ async fn data_retention_purges_other_tables_node_earnings_clears_alert_and_resto
     });
 }
 
-/// Gate 3: opens a SQLite database constructed from the 3.x DDL (`app/database.py` schema)
-/// with 3.x-shaped rows, runs `data_retention` and `record_alert`/`clear_alerts` dedupe,
-/// and verifies every row.
+/// Q5: builds a real 3.x v22 SQLite database directly from `app/database.py` `_SCHEMA`
+/// (with `account_id`) via `python3`, opens it with `ServerStore::open` (upgrading it to v23),
+/// and runs `data_retention`, `record_alert`/`clear_alerts` dedupe, `save_earning`, and
+/// `record_node_figures` on it.
 #[tokio::test]
 async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("cashpilot.db");
 
-    // Build the SQLite database directly from the 3.x schema DDL (`app/database.py` / `schema.sql`).
+    // Build the SQLite database directly from `app/database.py` `_SCHEMA` (v22) via python3.
+    let builder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../store-server/tests/fixtures/build_v22_schema_db.py");
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let status = std::process::Command::new(python)
+        .arg(&builder)
+        .arg(&db_path)
+        .status()
+        .expect("python3 must run build_v22_schema_db.py");
+    assert!(status.success(), "build_v22_schema_db.py failed: {status}");
+
     {
         let conn = Connection::open(&db_path).unwrap();
-        let ddl = include_str!("../../store-server/src/schema.sql");
-        conn.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
-        conn.execute_batch(ddl).unwrap();
-        conn.execute_batch("PRAGMA user_version = 6;").unwrap();
+        let ver: i32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, 22, "3.x DB must start at v22 from app/database.py");
+        let has_account_id: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('earnings') WHERE name = 'account_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            has_account_id, 1,
+            "3.x v22 schema must include earnings.account_id"
+        );
 
         let now_ts = Utc::now().timestamp();
         conn.execute(
-            "INSERT INTO earnings (platform, balance, currency, date, source, created_at) VALUES
-             ('legacy_old', 5.0, 'USD', '2020-06-01', 'server', '2020-06-01 00:00:00'),
-             ('legacy_live', 15.0, 'USD', date('now'), 'server', datetime('now'))",
+            "INSERT INTO earnings (platform, balance, currency, date, source, account_id, created_at) VALUES
+             ('legacy_old', 5.0, 'USD', '2020-06-01', 'server', '11111111-1111-4111-8111-111111111111', '2020-06-01 00:00:00'),
+             ('legacy_live', 15.0, 'USD', date('now'), 'server', '22222222-2222-4222-8222-222222222222', datetime('now'))",
             [],
         )
         .unwrap();
@@ -766,7 +1036,7 @@ async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
         EndpointOverrides::new(),
     );
 
-    // Run retention on the 3.x-built database.
+    // 1. Run retention on the upgraded 3.x v22 database.
     assert_eq!(
         jobs::dispatch(&srv, Job::DataRetention).await,
         Outcome::Success
@@ -793,7 +1063,7 @@ async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
         assert_eq!(count("SELECT count(*) FROM usage_hourly"), 1);
     });
 
-    // Run alerts cooldown dedupe + recovery clear on the 3.x-built database.
+    // 2. Run alerts cooldown dedupe + recovery clear on the upgraded 3.x v22 database.
     let id1 = store
         .record_alert(
             "collector",
@@ -829,4 +1099,101 @@ async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
         id3.is_some(),
         "alert after clear_alerts recovery must insert new row"
     );
+
+    // 3. Run save_earning (account-scoped + daily_low drop -> NULL) on the upgraded 3.x v22 DB.
+    store
+        .set_config("honeygain_email", "u@example.com")
+        .unwrap();
+    let stream = store
+        .collector_account("honeygain", "honeygain_email", "u@example.com")
+        .unwrap()
+        .expect("collector_account on upgraded v22 DB");
+    assert!(
+        store
+            .save_earning(&NewEarning {
+                platform: "honeygain",
+                balance: 10.0,
+                currency: "USD",
+                date: "2026-06-10",
+                fx_rate_usd: Some(1.0),
+                source: "server",
+                earned: None,
+                payout_address: Some("a1"),
+                account_id: Some(&stream),
+                collector: true,
+                account: None,
+            })
+            .unwrap()
+    );
+    assert!(
+        store
+            .save_earning(&NewEarning {
+                platform: "honeygain",
+                balance: 7.0,
+                currency: "USD",
+                date: "2026-06-10",
+                fx_rate_usd: Some(1.0),
+                source: "server",
+                earned: None,
+                payout_address: Some("a2"),
+                account_id: Some(&stream),
+                collector: true,
+                account: None,
+            })
+            .unwrap()
+    );
+    store.with_connection(|conn| {
+        let (acc_id, daily_low, addr): (String, Option<f64>, Option<String>) = conn
+            .query_row(
+                "SELECT account_id, daily_low, payout_address FROM earnings
+                 WHERE platform = 'honeygain' AND date = '2026-06-10'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(acc_id, stream);
+        assert_eq!(daily_low, None);
+        assert_eq!(addr.as_deref(), Some(""));
+    });
+
+    // 4. Run record_node_figures (baseline=lifetime, earned=SUM(lifetime-baseline), node_sources) on upgraded v22 DB.
+    let t1 = store
+        .record_node_figures(
+            "mysterium",
+            &[json!({
+                "node": "0xv22node",
+                "balance": 1.5,
+                "lifetime": 5.0,
+                "worker_id": 3,
+                "account_id": "v22-acc",
+            })],
+            "MYST",
+        )
+        .unwrap();
+    assert_eq!(t1.earned, 0.0);
+    let t2 = store
+        .record_node_figures(
+            "mysterium",
+            &[json!({
+                "node": "0xv22node",
+                "balance": 2.0,
+                "lifetime": 6.25,
+                "worker_id": 3,
+                "account_id": "v22-acc",
+            })],
+            "MYST",
+        )
+        .unwrap();
+    assert_eq!(t2.balance, 2.0);
+    assert_eq!(t2.earned, 1.25);
+    store.with_connection(|conn| {
+        let ns_count: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM node_sources WHERE platform = 'mysterium' AND node = '0xv22node'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(ns_count, 1);
+    });
 }

@@ -39,19 +39,28 @@ pub async fn run_step(jobs: &ServerJobs, step: Step) -> Result<(), Failed> {
             Ok(())
         }
         Step::Startup(StartupStep::TrackConfiguredServices) => {
-            // Backfill external deployment rows for any fully-configured service
-            // that is not tombstoned by `_removed_deployment:*`.
-            if let Ok(cfg) = jobs.store.get_all_config() {
-                let configured = fully_configured_slugs(&cfg);
-                let slugs: Vec<&str> = configured.iter().map(String::as_str).collect();
-                let _ = jobs.store.sync_discovered_deployments(&slugs);
-            }
+            // Port of `app/main.py:_track_fully_configured_services`:
+            // Backfill external deployment rows for any fully-configured service that is
+            // in the catalog, not tombstoned by `_removed_deployment:*`, and not waiting
+            // on an import (`_import_waiting:*`). Propagate store errors instead of swallowing them.
+            let cfg = jobs.store.get_all_config().map_err(|_| Failed)?;
+            let waiting = jobs.store.import_waiting_slugs().map_err(|_| Failed)?;
+            let configured = fully_configured_slugs(&cfg);
+            let slugs: Vec<&str> = configured
+                .iter()
+                .map(String::as_str)
+                .filter(|slug| !waiting.contains(*slug) && jobs.catalog.get(slug).is_some())
+                .collect();
+            jobs.store
+                .sync_discovered_deployments(&slugs)
+                .map_err(|_| Failed)?;
             Ok(())
         }
         Step::Startup(StartupStep::SetupIfNoUsers) => {
             // R1-06 / app/main.py:3876-3882 + app/setup_token.py:
             // While zero users exist: seed from Umbrel token if set, reuse persisted `_setup_token`,
-            // or generate `secrets.token_urlsafe(24)` equivalent, persist it, and log with `LOG_MARKER`.
+            // or generate `secrets.token_urlsafe(24)` equivalent, persist it, and log with `LOG_MARKER`
+            // (matching 3.x, which announces whatever `_setup_token` is active whenever no users exist).
             match jobs.store.ensure_setup_token_if_no_users(&jobs.settings) {
                 Ok(Some(token)) => {
                     let line = format_setup_token_announcement(&token);

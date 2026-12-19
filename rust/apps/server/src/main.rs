@@ -139,7 +139,7 @@ fn serve_command(env: &Env) -> Option<ExitCode> {
             stamps,
             system_clock(),
         );
-        let owner_task = tokio::spawn(owner);
+        let mut owner_task = tokio::spawn(owner);
         #[cfg(unix)]
         let terminate = async {
             if let Some(ref mut sig) = sigterm {
@@ -150,12 +150,18 @@ fn serve_command(env: &Env) -> Option<ExitCode> {
         };
         #[cfg(not(unix))]
         let terminate = std::future::pending::<()>();
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = terminate => {}
-        }
-        handle.shutdown();
-        match owner_task.await {
+        let outcome = tokio::select! {
+            res = &mut owner_task => res,
+            _ = tokio::signal::ctrl_c() => {
+                handle.shutdown();
+                owner_task.await
+            }
+            _ = terminate => {
+                handle.shutdown();
+                owner_task.await
+            }
+        };
+        match outcome {
             Ok(report) if report.failed_steps.is_empty() => ExitCode::SUCCESS,
             Ok(report) => {
                 eprintln!("server startup steps failed: {:?}", report.failed_steps);

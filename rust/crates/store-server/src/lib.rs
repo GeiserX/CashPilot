@@ -16,7 +16,8 @@ pub use keys::{
 };
 pub use ops::{
     ALERT_COOLDOWN_HOURS, AlertRow, ClaimStateRow, ClaimStateUpdate, DeploymentRow, DriftWarning,
-    EarningRow, NewEarning, ObligationRow, PendingDeviceLink, ProxyRow, RegisterOwnerOutcome,
+    EarningRow, IP_CHECK_KEEP_SECONDS, NewEarning, NodeTotals, ObligationRow,
+    PREFIX_IMPORT_WAITING, PayoutAccount, PendingDeviceLink, ProxyRow, RegisterOwnerOutcome,
     WorkerRow,
 };
 

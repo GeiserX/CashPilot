@@ -110,7 +110,7 @@ impl Scheduler {
         now: Clock,
         restored: Restored,
     ) -> (Self, Vec<Action>) {
-        let timers = config
+        let mut timers: Vec<Timer> = config
             .jobs()
             .into_iter()
             .filter(|spec| config.is_job_enabled(spec.job))
@@ -119,6 +119,20 @@ impl Scheduler {
                 spec,
             })
             .collect();
+        if config
+            .enabled_jobs
+            .is_some_and(|list| list.contains(&Job::PrivacyPurge))
+        {
+            let spec = Schedule {
+                job: Job::PrivacyPurge,
+                interval: schedule::HOUR,
+                first: schedule::HOUR,
+            };
+            timers.push(Timer {
+                next: now.wall.saturating_add(spec.first),
+                spec,
+            });
+        }
         let mut scheduler = Self {
             config,
             running: true,

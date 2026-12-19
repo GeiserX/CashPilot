@@ -4,6 +4,7 @@
 //! and `db_vacuum` (`app/database.py:vacuum_database`).
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use cashpilot_account_history::{RetainError, retain_in_tx};
@@ -11,8 +12,33 @@ use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_scheduler::Outcome;
 use chrono::{DateTime, Utc};
 use rusqlite::{Transaction, TransactionBehavior};
+use serde_json::{Value, json};
 
 use crate::ServerJobs;
+
+/// Retention refusal i18n message key (`app/main.py:3055`).
+pub const ALERT_RETENTION_KEY: &str = "alert.retention";
+
+static EN_MESSAGES: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../../app/i18n/en.json"))
+        .expect("valid app/i18n/en.json")
+});
+
+fn format_retention_alert(locale: &str, platform: &str, figure: &str, day: Option<&str>) -> String {
+    let template = EN_MESSAGES
+        .get(ALERT_RETENTION_KEY)
+        .and_then(Value::as_str)
+        .unwrap_or(ALERT_RETENTION_KEY);
+    cashpilot_i18n::format_message(
+        locale,
+        template,
+        &json!({
+            "platform": platform,
+            "figure": figure,
+            "day": day.unwrap_or("none"),
+        }),
+    )
+}
 
 /// Default retention window (400 days, `app/database.py:RETENTION_DAYS`).
 pub const DEFAULT_RETENTION_DAYS: i64 = 400;
@@ -182,26 +208,31 @@ pub async fn run_data_retention_with_cutoff_and_budget(
             Outcome::Success
         }
         Err(err @ (RetainError::WouldChangeReport { .. } | RetainError::Incomplete { .. })) => {
-            let msg = format!("Data retention stopped safely: {err}");
+            let (subject, figure) = match &err {
+                RetainError::WouldChangeReport { table, platform } => (platform.as_str(), *table),
+                RetainError::Incomplete { platform } => (platform.as_str(), "earnings"),
+                _ => ("earnings", "earnings"),
+            };
+            let locale = jobs
+                .health
+                .lock()
+                .map(|h| h.background_locale.clone())
+                .unwrap_or_else(|_| "en".to_owned());
+            let msg = format_retention_alert(&locale, subject, figure, None);
             if let Ok(mut h) = jobs.health.lock() {
                 h.retention_warning = Some(msg.clone());
             }
-            let subject = match &err {
-                RetainError::WouldChangeReport { platform, .. }
-                | RetainError::Incomplete { platform } => platform.as_str(),
-                _ => "earnings",
-            };
             let _ = jobs.store.clear_alerts(Some("retention"), None);
+            // 3.x `app/main.py:3060`: `await database.record_alert("retention", refused.platform, message)`
+            // stores `category = NULL`.
             let _ = jobs
                 .store
-                .record_alert("retention", subject, &msg, Some("shape"), None);
+                .record_alert("retention", subject, &msg, None, None);
             Outcome::Failed
         }
-        Err(err) => {
-            let msg = format!("Data retention failed: {err}");
-            if let Ok(mut h) = jobs.health.lock() {
-                h.retention_warning = Some(msg);
-            }
+        Err(_err) => {
+            // 3.x `app/main.py:3063-3069`: a deferred budget overrun or generic error must
+            // leave any earlier `retention_warning` untouched.
             Outcome::Failed
         }
     }

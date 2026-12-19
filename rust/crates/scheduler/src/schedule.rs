@@ -160,6 +160,9 @@ pub enum Job {
     RestoreSweep,
     /// Startup purges addresses without running the rest of the hourly job.
     ActivityPurge,
+    /// Hourly privacy purge (24 h raw activity + 30 d IP-check cache) while full
+    /// `ActivityHourly` and `IpChecksHourly` remain carried.
+    PrivacyPurge,
 }
 
 impl Job {
@@ -185,6 +188,7 @@ impl Job {
             ClaimsTick => "claims_tick",
             RestoreSweep => "restore_sweep",
             ActivityPurge => "activity_purge",
+            PrivacyPurge => "privacy_purge",
         }
     }
 

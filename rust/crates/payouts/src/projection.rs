@@ -98,13 +98,25 @@ pub fn daily_rate_series(history: &[SeriesPoint]) -> Option<f64> {
         }
     }
 
-    let span = buckets
-        .first()
-        .and_then(|p| p.day)
-        .zip(buckets.last().and_then(|p| p.day))
-        .map(|(a, b)| a.abs_diff(b))
-        .filter(|&days| days > 0)
-        .unwrap_or((buckets.len() - 1) as u64);
+    let span = match (
+        buckets.first().and_then(|p| p.day),
+        buckets.last().and_then(|p| p.day),
+    ) {
+        (Some(a), Some(b)) => {
+            let days = a.abs_diff(b);
+            if days == 0 {
+                return None;
+            }
+            days
+        }
+        _ => {
+            let intervals = (buckets.len() - 1) as u64;
+            if intervals == 0 {
+                return None;
+            }
+            intervals
+        }
+    };
     Some(gained / span as f64)
 }
 
