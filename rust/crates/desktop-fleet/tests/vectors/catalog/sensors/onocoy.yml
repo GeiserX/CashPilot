@@ -1,0 +1,237 @@
+name: onocoy
+slug: onocoy
+category: sensors
+status: beta
+website: https://www.onocoy.com
+description: >
+  onocoy is a decentralized GNSS (Global Navigation Satellite System) reference
+  station network that pays ONO tokens for high-quality RTK correction-data
+  streams. Runs an outbound-only NTRIP client in Docker connected to your own
+  USB/ACM GNSS receiver via opt-in serial device passthrough (no privileged
+  mode). Requires dedicated GNSS hardware (~EUR 150-300) and a clear-sky
+  antenna installation.
+short_description: GNSS reference station sensor - outbound NTRIP, earns ONO tokens
+
+# Time-limited European expansion referral campaign (Google Form, no referral link/code).
+campaign_ends: "2027-01-02"
+
+referral:
+  signup_url: "https://console.onocoy.com"
+  # onocoy's time-limited European expansion campaign (ends 2027-01-02) uses a
+  # manual Google Form rather than a referral link or code.
+  program: false
+
+docker:
+  # Upstream only publishes :latest (2026-03-31), so pin the multi-arch manifest
+  # list by @sha256: digest.
+  image: "simeononsecurity/docker-rtklib-onocoy-rtkdirect:latest@sha256:dd7729971ab4c3ef8e7cadc130c7e47104b8a8329887b42a9dcf6bd866c1158e"
+  # A community image, not onocoy's: it takes the station password.
+  official: false
+  platforms: [linux/amd64, linux/arm64, linux/arm/v7]
+  # Opt-in serial device passthrough (/dev/ttyUSB0-9, /dev/ttyACM0-9) without privileged mode.
+  serial_devices: true
+  # runsc does not open host character devices, so the receiver needs runc.
+  runtime: runc
+  runtime_reason: "gVisor cannot open the USB receiver."
+  resources:
+    mem_limit: "256m"
+    oom_score_adj: 100
+  env:
+    - key: SERIAL_DEVICE
+      label: "GNSS Receiver Serial Device"
+      required: true
+      secret: false
+      default: "/dev/ttyACM0"
+      pattern: '^/dev/tty(?:USB|ACM)[0-9]$'
+      description: "Host serial device for your GNSS receiver (e.g. /dev/ttyACM0 or /dev/ttyUSB0). Passed through without privileged mode."
+    - key: BAUD_RATE
+      label: "Receiver baud rate"
+      required: false
+      secret: false
+      default: "115200"
+      pattern: '[1-9][0-9]{3,6}'
+      description: "Serial speed of the receiver. A receiver on native USB ignores it; one behind a USB serial adapter needs its own rate, often 115200 or 921600."
+    - key: ONOCOY_USERNAME
+      label: "Mountpoint username"
+      required: true
+      secret: false
+      identifier: true
+      description: "The username of your station's NTRIP credentials in the onocoy console"
+    - key: ONOCOY_PASSWORD
+      label: "Mountpoint password"
+      required: true
+      secret: true
+      # One line: the log filter below matches the value line by line.
+      pattern: '[^\r\n]+'
+      description: "The password of your station's NTRIP credentials in the onocoy console"
+  ports: []
+  volumes: []
+  command: ""
+  # The image reads the receiver as USB_PORT, a name under /dev without the
+  # prefix, and starts from /app/docker-init.sh. Setting an entrypoint drops the
+  # image's CMD, so the wrapper runs the script itself.
+  # The script prints ONOCOY_PASSWORD, and its retry loop prints every command
+  # line that carries it. Its output goes through a FIFO to awk, which swaps
+  # each literal copy of the password for [redacted] before it reaches the
+  # container log. The script stays PID 1 and gets Docker's signals.
+  entrypoint:
+    - /bin/sh
+    - -c
+    - |
+      export USB_PORT="${SERIAL_DEVICE#/dev/}"
+      # The filter below finds the password within one line. A password that
+      # spans lines would reach the log in pieces, so it is refused here too,
+      # for a Compose export that skips the deploy check.
+      awk 'BEGIN { exit ENVIRON["ONOCOY_PASSWORD"] ~ /[\r\n]/ }' < /dev/null || { echo "ONOCOY_PASSWORD must be on one line." >&2; exit 1; }
+      # A restart keeps the container's files, and this shell is always PID 1,
+      # so a FIFO left by the last run is removed first.
+      log=/tmp/onocoy-log
+      rm -f "$log"
+      mkfifo -m 600 "$log" || exit 1
+      # mawk, the image's awk, holds piped input until its buffer fills
+      # unless told -W interactive. Other awks refuse that flag or warn about
+      # it, so it is passed only when awk takes it without a word.
+      set --
+      [ -z "$(awk -W interactive 'BEGIN {}' < /dev/null 2>&1)" ] && set -- -W interactive
+      awk "$@" 'BEGIN { p = ENVIRON["ONOCOY_PASSWORD"] }
+      {
+        s = $0; o = ""
+        if (p != "") while ((i = index(s, p)) > 0) { o = o substr(s, 1, i - 1) "[redacted]"; s = substr(s, i + length(p)) }
+        print o s; fflush()
+      }' < "$log" &
+      exec /app/docker-init.sh > "$log" 2>&1
+  network_mode: ""
+  privileged: false
+
+requirements:
+  residential_ip: false
+  vps_ip: false
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+
+payment:
+  methods: [crypto]
+  minimum_payout: ""
+  currency: ONO
+  frequency: "Periodic claim"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 0
+  currency: ONO
+  per: "station"
+  notes: >-
+    Earns ONO tokens for GNSS correction streams. Stations below 80% uptime earn
+    nothing. A density penalty can apply when other operators' stations
+    sit within 50 km. Dedicated GNSS receiver hardware (~EUR 150-300) and a clear-sky
+    antenna are required; ONO has low daily trading volume, so evaluate hardware
+    payback carefully.
+
+cashout:
+  method: redirect
+  dashboard_url: "https://console.onocoy.com"
+  min_amount: null
+  currency: ONO
+  notes: >-
+    ONO rewards accrue in the onocoy console and are claimed to a Solana wallet.
+    Stations must maintain at least 80% uptime to earn, and rewards can be
+    reduced in areas with other operators' stations within 50 km. The European expansion
+    campaign ends 2027-01-02.
+
+platforms: [docker, linux]
+
+payout:
+  model: internal
+  notes: "ONO tokens accrue in the onocoy console and are claimed on request."
+
+disclosure:
+  sells: >-
+    GNSS correction data. Your receiver's satellite observations stream to
+    onocoy, which offers RTK corrections for uses such as surveying,
+    construction and precision agriculture.
+  third_party_traffic: >-
+    No. The container sends one outbound NTRIP stream from your receiver to
+    onocoy's caster; nobody else's traffic goes through your IP.
+  data_collected: >-
+    Your onocoy account, the station mountpoint, your IP address, the Solana
+    wallet you claim to, and the receiver's raw GNSS observations, which
+    reveal the antenna's precise location.
+  isp_risk: >-
+    Low. One steady outbound NTRIP stream and no inbound ports.
+  account_rules: >-
+    Register the station in the onocoy console. Stations below 80% uptime earn
+    nothing, and fraudulent correction streams lead to an account ban and the
+    loss of unclaimed rewards.
+
+rating:
+  reviewed_on: "2026-12-03"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: fair
+    traffic_transparency: fair
+    privacy: good
+    identity_checks: unknown
+    support: unknown
+    earnings_realism: fair
+    longevity: good
+  notes:
+    payout_record: We checked the claim guide and public on-chain reporting. We found no pattern of timely
+      or delayed payouts for individual stations.
+    payout_terms: Claims are paid in ONO to a Solana wallet.
+    account_safety: Fraudulent correction streams can cost the operator their unclaimed rewards.
+    terms_fit: onocoy specifies how to send data and leaves container use unaddressed.
+    traffic_transparency: onocoy describes the users of its data in broad categories.
+    privacy: The client scripts and Dockerfile are public.
+    identity_checks: The reward guide requires a wallet and a validated station. We did not find a payout
+      identity-check policy.
+    support: The documentation lists a support contact. We found no evidence of response times.
+    earnings_realism: Uptime, signal quality, and station density affect rewards.
+    longevity: The Swiss association dates to 2021.
+  cons:
+  - text: Station rewards are claimed as ONO through a connected Solana wallet.
+    criterion: payout_terms
+    kind: terms
+    source: https://docs.onocoy.com/documentation/3.-become-a-miner/4.-receive-rewards
+    checked_on: "2026-11-30"
+  - text: onocoy says it bans accounts and forfeits unclaimed rewards for fraudulent correction streams.
+    criterion: account_safety
+    kind: terms
+    source: https://docs.onocoy.com/documentation/8.-faq-troubleshooting
+    checked_on: "2026-11-30"
+  - text: onocoy lists construction, precision agriculture, and surveying as uses for its correction data.
+      Its service announcement does not explain buyer vetting.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://onocoy.com/blog/introducing-onocoy-rtk-service-the-future-of-precision-positioning
+    checked_on: "2026-11-30"
+  - text: Base rewards depend on signal quality, uptime, and the density of nearby stations.
+    criterion: earnings_realism
+    kind: terms
+    source: https://docs.onocoy.com/documentation/mining-rewards-breakdown
+    checked_on: "2026-11-30"
+  - text: The provider requires streams to meet its technical specifications. Its data-provision terms
+      do not discuss containers.
+    criterion: terms_fit
+    kind: terms
+    source: https://onocoy.com/terms-of-data-provisioning
+    checked_on: "2026-11-30"
+  pros:
+  - text: The RTKLIB wrapper used by CashPilot publishes its Dockerfile and scripts for forwarding receiver
+      data.
+    criterion: privacy
+    kind: terms
+    source: https://github.com/simeononsecurity/docker-rtklib-onocoy-rtkdirect
+    checked_on: "2026-11-30"
+  - text: The onocoy Association was founded in Switzerland in 2021.
+    criterion: longevity
+    kind: terms
+    source: https://onocoy.com/team
+    checked_on: "2026-11-30"
+
+# No recurring reward to claim (services/_schema.yml daily_reward).
+daily_reward:
+  exists: false
+  checked: "2026-12-09"

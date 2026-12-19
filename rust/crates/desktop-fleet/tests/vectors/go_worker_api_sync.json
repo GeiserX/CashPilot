@@ -1,0 +1,127 @@
+{
+  "addr_in_use_tail": "bind: address already in use",
+  "listen_error": "listen tcp 192.168.1.5:8086: bind: address already in use",
+  "port": 8086,
+  "texts": {
+    "ar": {
+      "firewallUnknown": "تعذّر الاستعلام من جدار حماية Windows. هذا الكمبيوتر لا يستمع لأوامر الخادم.",
+      "firewallWaiting": "في انتظار قاعدة جدار حماية Windows. إلى أن تسمح بها أدناه، لا يستمع هذا الكمبيوتر، ولا يستطيع CashPilotClub لديك الوصول إليه.",
+      "listenFailed": "تعذّر على CashPilotClub الاستماع على المنفذ 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "لا يملك هذا الكمبيوتر عنوانًا في شبكة خاصة أو في Tailscale، لذا لا يستطيع CashPilotClub لديك الوصول إليه."
+    },
+    "de": {
+      "firewallUnknown": "Die Windows-Firewall konnte nicht abgefragt werden. Dieser Computer lauscht nicht auf Serverbefehle.",
+      "firewallWaiting": "Warte auf die Regel in der Windows-Firewall. Bis du sie unten erlaubst, lauscht dieser Computer nicht, und dein CashPilotClub kann ihn nicht erreichen.",
+      "listenFailed": "CashPilotClub konnte nicht auf Port 8086 lauschen: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Dieser Computer hat keine private Netzwerk- oder Tailscale-Adresse, daher kann dein CashPilotClub ihn nicht erreichen."
+    },
+    "en": {
+      "firewallUnknown": "Windows Firewall could not be queried. This computer is not listening for server commands.",
+      "firewallWaiting": "Waiting for the Windows Firewall rule. Until you allow it below, this computer does not listen, and your CashPilotClub cannot reach it.",
+      "listenFailed": "CashPilotClub could not listen on port 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "This computer has no private network or Tailscale address, so your CashPilotClub cannot reach it."
+    },
+    "es": {
+      "firewallUnknown": "No se pudo consultar el Firewall de Windows. Este ordenador no está escuchando comandos del servidor.",
+      "firewallWaiting": "Esperando a la regla del Firewall de Windows. Hasta que la permitas abajo, este ordenador no escucha y tu CashPilotClub no puede llegar a él.",
+      "listenFailed": "CashPilotClub no pudo escuchar en el puerto 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Este ordenador no tiene ninguna dirección de red privada ni de Tailscale, así que tu CashPilotClub no puede llegar a él."
+    },
+    "fil": {
+      "firewallUnknown": "Hindi ma-query ang Windows Firewall. Hindi nakikinig ang computer na ito para sa mga server command.",
+      "firewallWaiting": "Hinihintay ang Windows Firewall rule. Hangga't hindi mo ito pinapayagan sa ibaba, hindi nakikinig ang computer na ito, at hindi ito maaabot ng CashPilotClub mo.",
+      "listenFailed": "Hindi makapakinig ang CashPilotClub sa port 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Walang private network o Tailscale address ang computer na ito, kaya hindi ito maaabot ng CashPilotClub mo."
+    },
+    "fr": {
+      "firewallUnknown": "Le Pare-feu Windows n'a pas pu être interrogé. Cet ordinateur n'écoute pas les commandes du serveur.",
+      "firewallWaiting": "En attente de la règle du Pare-feu Windows. Tant que vous ne l'autorisez pas ci-dessous, cet ordinateur n'écoute pas, et votre CashPilotClub ne peut pas le joindre.",
+      "listenFailed": "CashPilotClub n'a pas pu écouter sur le port 8086 : listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Cet ordinateur n'a ni adresse de réseau privé ni adresse Tailscale : votre CashPilotClub ne peut donc pas le joindre."
+    },
+    "hi": {
+      "firewallUnknown": "Windows Firewall से जानकारी नहीं मिल सकी। यह कंप्यूटर सर्वर कमांड के लिए नहीं सुन रहा।",
+      "firewallWaiting": "Windows Firewall नियम का इंतज़ार है। जब तक आप नीचे इसकी अनुमति नहीं देते, यह कंप्यूटर नहीं सुनता, और आपका CashPilotClub इस तक नहीं पहुँच सकता।",
+      "listenFailed": "CashPilotClub पोर्ट 8086 पर नहीं सुन सका: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "इस कंप्यूटर का कोई निजी नेटवर्क या Tailscale पता नहीं है, इसलिए आपका CashPilotClub इस तक नहीं पहुँच सकता।"
+    },
+    "id": {
+      "firewallUnknown": "Windows Firewall tidak dapat dibaca. Komputer ini tidak mendengarkan perintah server.",
+      "firewallWaiting": "Menunggu aturan Windows Firewall. Sampai Anda mengizinkannya di bawah, komputer ini tidak mendengarkan, dan CashPilotClub Anda tidak dapat menjangkaunya.",
+      "listenFailed": "CashPilotClub tidak dapat mendengarkan di port 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Komputer ini tidak punya alamat jaringan pribadi atau Tailscale, jadi CashPilotClub Anda tidak dapat menjangkaunya."
+    },
+    "it": {
+      "firewallUnknown": "Non è stato possibile interrogare Windows Firewall. Questo computer non è in ascolto dei comandi del server.",
+      "firewallWaiting": "In attesa della regola di Windows Firewall. Finché non la consenti qui sotto, questo computer non è in ascolto e il tuo CashPilotClub non può raggiungerlo.",
+      "listenFailed": "CashPilotClub non è riuscito a mettersi in ascolto sulla porta 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Questo computer non ha un indirizzo di rete privata né un indirizzo Tailscale, quindi il tuo CashPilotClub non può raggiungerlo."
+    },
+    "ja": {
+      "firewallUnknown": "Windows ファイアウォールを照会できませんでした。このコンピューターはサーバーからのコマンドを待ち受けていません。",
+      "firewallWaiting": "Windows ファイアウォールのルールを待っています。下で許可するまで、このコンピューターは待ち受けを行わず、CashPilotClub からアクセスできません。",
+      "listenFailed": "CashPilotClub はポート 8086 で待ち受けできませんでした: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "このコンピューターにはプライベート ネットワークまたは Tailscale のアドレスがないため、CashPilotClub からアクセスできません。"
+    },
+    "ko": {
+      "firewallUnknown": "Windows 방화벽을 조회할 수 없습니다. 이 컴퓨터는 서버 명령을 수신 대기하지 않습니다.",
+      "firewallWaiting": "Windows 방화벽 규칙을 기다리는 중입니다. 아래에서 허용할 때까지 이 컴퓨터는 수신 대기하지 않으며, CashPilotClub이 이 컴퓨터에 접근할 수 없습니다.",
+      "listenFailed": "CashPilotClub이 포트 8086에서 수신 대기하지 못했습니다: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "이 컴퓨터에는 사설 네트워크 주소나 Tailscale 주소가 없어 CashPilotClub이 접근할 수 없습니다."
+    },
+    "nl": {
+      "firewallUnknown": "Windows Firewall kon niet worden opgevraagd. Deze computer luistert niet naar serveropdrachten.",
+      "firewallWaiting": "Wachten op de regel in Windows Firewall. Tot je hem hieronder toestaat, luistert deze computer niet en kan je CashPilotClub hem niet bereiken.",
+      "listenFailed": "CashPilotClub kon niet luisteren op poort 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Deze computer heeft geen privénetwerk- of Tailscale-adres, dus je CashPilotClub kan hem niet bereiken."
+    },
+    "pl": {
+      "firewallUnknown": "Nie udało się odpytać Zapory Windows. Ten komputer nie nasłuchuje poleceń serwera.",
+      "firewallWaiting": "Czekam na regułę Zapory Windows. Dopóki nie zezwolisz na nią poniżej, ten komputer nie nasłuchuje, a Twój CashPilotClub nie może się z nim połączyć.",
+      "listenFailed": "CashPilotClub nie mógł nasłuchiwać na porcie 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Ten komputer nie ma adresu w sieci prywatnej ani adresu Tailscale, więc Twój CashPilotClub nie może się z nim połączyć."
+    },
+    "pt-BR": {
+      "firewallUnknown": "Não foi possível consultar o Firewall do Windows. Este computador não está escutando comandos do servidor.",
+      "firewallWaiting": "Aguardando a regra do Firewall do Windows. Até você permiti-la abaixo, este computador não escuta, e o seu CashPilotClub não consegue acessá-lo.",
+      "listenFailed": "O CashPilotClub não conseguiu escutar na porta 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Este computador não tem endereço de rede privada nem do Tailscale, então o seu CashPilotClub não consegue acessá-lo."
+    },
+    "ru": {
+      "firewallUnknown": "Не удалось опросить брандмауэр Windows. Этот компьютер не принимает команды сервера.",
+      "firewallWaiting": "Ожидание правила брандмауэра Windows. Пока вы не разрешите его ниже, этот компьютер не принимает подключения, и ваш CashPilotClub не может с ним связаться.",
+      "listenFailed": "CashPilotClub не удалось начать прослушивание порта 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "У этого компьютера нет адреса частной сети или Tailscale, поэтому ваш CashPilotClub не может с ним связаться."
+    },
+    "th": {
+      "firewallUnknown": "สอบถาม Windows Firewall ไม่ได้ คอมพิวเตอร์เครื่องนี้ไม่ได้รอรับคำสั่งจากเซิร์ฟเวอร์",
+      "firewallWaiting": "กำลังรอกฎ Windows Firewall จนกว่าจะอนุญาตด้านล่าง คอมพิวเตอร์เครื่องนี้จะไม่รอรับการเชื่อมต่อ และ CashPilotClub ของคุณจะเชื่อมต่อไม่ได้",
+      "listenFailed": "CashPilotClub รอรับที่พอร์ต 8086 ไม่ได้: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "คอมพิวเตอร์เครื่องนี้ไม่มีที่อยู่เครือข่ายส่วนตัวหรือที่อยู่ Tailscale CashPilotClub ของคุณจึงเชื่อมต่อไม่ได้"
+    },
+    "tr": {
+      "firewallUnknown": "Windows Güvenlik Duvarı sorgulanamadı. Bu bilgisayar sunucu komutlarını dinlemiyor.",
+      "firewallWaiting": "Windows Güvenlik Duvarı kuralı bekleniyor. Siz aşağıdan izin verene kadar bu bilgisayar dinlemez ve CashPilotClub'unuz ona ulaşamaz.",
+      "listenFailed": "CashPilotClub 8086 portunda dinleyemedi: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Bu bilgisayarın özel ağ veya Tailscale adresi yok, bu yüzden CashPilotClub'unuz ona ulaşamaz."
+    },
+    "uk": {
+      "firewallUnknown": "Не вдалося опитати Брандмауер Windows. Цей комп'ютер не слухає команди сервера.",
+      "firewallWaiting": "Очікування правила Брандмауера Windows. Доки ви не дозволите його нижче, цей комп'ютер не слухає, і ваш CashPilotClub не може до нього звернутися.",
+      "listenFailed": "CashPilotClub не зміг слухати на порту 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Цей комп'ютер не має адреси приватної мережі чи Tailscale, тож ваш CashPilotClub не може до нього звернутися."
+    },
+    "vi": {
+      "firewallUnknown": "Không thể truy vấn Windows Firewall. Máy tính này không lắng nghe lệnh từ máy chủ.",
+      "firewallWaiting": "Đang chờ quy tắc Windows Firewall. Cho đến khi bạn cho phép bên dưới, máy tính này không lắng nghe, và CashPilotClub của bạn không thể kết nối tới nó.",
+      "listenFailed": "CashPilotClub không thể lắng nghe trên cổng 8086: listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "Máy tính này không có địa chỉ mạng riêng hoặc địa chỉ Tailscale, nên CashPilotClub của bạn không thể kết nối tới nó."
+    },
+    "zh-Hans": {
+      "firewallUnknown": "无法查询 Windows 防火墙。这台电脑未在监听服务器命令。",
+      "firewallWaiting": "正在等待 Windows 防火墙规则。在你于下方允许之前，这台电脑不会监听，你的 CashPilotClub 也无法访问它。",
+      "listenFailed": "CashPilotClub 无法监听端口 8086：listen tcp 192.168.1.5:8086: bind: address already in use",
+      "noAddress": "这台电脑没有私有网络地址或 Tailscale 地址，因此你的 CashPilotClub 无法访问它。"
+    }
+  }
+}

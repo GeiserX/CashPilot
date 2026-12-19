@@ -1,0 +1,42 @@
+{
+  "kryptex-ergo": {
+    "vendor": "nvidia",
+    "count": 1,
+    "rocm": false
+  },
+  "kryptex-etc": {
+    "vendor": "nvidia",
+    "count": 1,
+    "rocm": false
+  },
+  "kryptex-pearl": {
+    "vendor": "nvidia",
+    "count": 1,
+    "rocm": false
+  },
+  "kryptex-quai": {
+    "vendor": "nvidia",
+    "count": 1,
+    "rocm": false
+  },
+  "kryptex-quantus": {
+    "vendor": "nvidia",
+    "count": 1,
+    "rocm": false
+  },
+  "kryptex-ravencoin": {
+    "vendor": "nvidia",
+    "count": 1,
+    "rocm": false
+  },
+  "kryptex-xelis": {
+    "vendor": "nvidia",
+    "count": 1,
+    "rocm": false
+  },
+  "srbminer-multi": {
+    "vendor": "nvidia",
+    "count": 1,
+    "rocm": false
+  }
+}

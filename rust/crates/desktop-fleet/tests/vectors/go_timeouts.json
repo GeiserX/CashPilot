@@ -1,0 +1,112 @@
+[
+  {
+    "Stop": -5,
+    "Fence": false,
+    "DeploySecs": 210,
+    "Command": {
+      "remove": 60,
+      "restart": 60,
+      "start": 30,
+      "stop": 60
+    }
+  },
+  {
+    "Stop": -5,
+    "Fence": true,
+    "DeploySecs": 210,
+    "Command": {
+      "remove": 60,
+      "restart": 60,
+      "start": 30,
+      "stop": 270
+    }
+  },
+  {
+    "Stop": 0,
+    "Fence": false,
+    "DeploySecs": 210,
+    "Command": {
+      "remove": 60,
+      "restart": 60,
+      "start": 30,
+      "stop": 60
+    }
+  },
+  {
+    "Stop": 0,
+    "Fence": true,
+    "DeploySecs": 210,
+    "Command": {
+      "remove": 60,
+      "restart": 60,
+      "start": 30,
+      "stop": 270
+    }
+  },
+  {
+    "Stop": 10,
+    "Fence": false,
+    "DeploySecs": 190,
+    "Command": {
+      "remove": 40,
+      "restart": 40,
+      "start": 30,
+      "stop": 40
+    }
+  },
+  {
+    "Stop": 10,
+    "Fence": true,
+    "DeploySecs": 190,
+    "Command": {
+      "remove": 40,
+      "restart": 40,
+      "start": 30,
+      "stop": 230
+    }
+  },
+  {
+    "Stop": 30,
+    "Fence": false,
+    "DeploySecs": 210,
+    "Command": {
+      "remove": 60,
+      "restart": 60,
+      "start": 30,
+      "stop": 60
+    }
+  },
+  {
+    "Stop": 30,
+    "Fence": true,
+    "DeploySecs": 210,
+    "Command": {
+      "remove": 60,
+      "restart": 60,
+      "start": 30,
+      "stop": 270
+    }
+  },
+  {
+    "Stop": 300,
+    "Fence": false,
+    "DeploySecs": 480,
+    "Command": {
+      "remove": 330,
+      "restart": 330,
+      "start": 30,
+      "stop": 330
+    }
+  },
+  {
+    "Stop": 300,
+    "Fence": true,
+    "DeploySecs": 480,
+    "Command": {
+      "remove": 330,
+      "restart": 330,
+      "start": 30,
+      "stop": 810
+    }
+  }
+]

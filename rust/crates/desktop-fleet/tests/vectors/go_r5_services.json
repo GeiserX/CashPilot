@@ -1,0 +1,74 @@
+{
+  "cases": [
+    {
+      "raw": "null",
+      "mark_services": "[\"svc\"]",
+      "mark_err": false,
+      "drop_services": "[]",
+      "drop_err": false,
+      "read_services": [],
+      "read_err": false
+    },
+    {
+      "raw": "",
+      "mark_services": "[\"svc\"]",
+      "mark_err": false,
+      "drop_services": "[]",
+      "drop_err": false,
+      "read_services": null,
+      "read_err": true
+    },
+    {
+      "raw": "[]",
+      "mark_services": "[\"svc\"]",
+      "mark_err": false,
+      "drop_services": "[]",
+      "drop_err": false,
+      "read_services": [],
+      "read_err": false
+    },
+    {
+      "raw": "[\"svc\"]",
+      "mark_services": "[\"svc\"]",
+      "mark_err": false,
+      "drop_services": "[]",
+      "drop_err": false,
+      "read_services": [
+        "svc"
+      ],
+      "read_err": false
+    },
+    {
+      "raw": "[\"other\",\"svc\"]",
+      "mark_services": "[\"other\",\"svc\"]",
+      "mark_err": false,
+      "drop_services": "[\"other\"]",
+      "drop_err": false,
+      "read_services": [
+        "other",
+        "svc"
+      ],
+      "read_err": false
+    },
+    {
+      "raw": " null ",
+      "mark_services": "[\"svc\"]",
+      "mark_err": false,
+      "drop_services": "[]",
+      "drop_err": false,
+      "read_services": [],
+      "read_err": false
+    },
+    {
+      "raw": "not json",
+      "mark_services": "not json",
+      "mark_err": true,
+      "drop_services": "not json",
+      "drop_err": true,
+      "read_services": null,
+      "read_err": true
+    }
+  ],
+  "idle_heartbeat_services": "null",
+  "source": "CashPilot-Desktop 25918aa internal/store via zz_b19e_r5_vectors_test.go"
+}

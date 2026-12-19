@@ -1,0 +1,62 @@
+name: earn.cc
+slug: earncc
+category: bandwidth
+status: dead
+# Domain registered, no address records at public resolvers since at least August 2026.
+website: https://earn.cc
+description: >
+  earn.cc is a bandwidth monetization service similar to Honeygain. Desktop
+  GUI only, no Docker support. Very new with limited information available.
+  Residential IP required. Crypto payouts.
+short_description: Bandwidth sharing - SITE GONE, no DNS records since 2026
+
+referral:
+  signup_url: "https://earn.cc"
+
+docker:
+  image: ""
+  platforms: []
+  env: []
+  ports: []
+  volumes: []
+  command: ""
+  network_mode: ""
+
+requirements:
+  residential_ip: true
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+
+payment:
+  methods: [crypto]
+  minimum_payout: ""
+  currency: USD
+  frequency: ""
+
+earnings:
+  monthly_low: 0
+  monthly_high: 0
+  currency: USD
+  per: "device"
+  notes: "Signup broke in March 2026; the site stopped resolving by August 2026."
+
+cashout:
+  method: manual
+  dashboard_url: "https://earn.cc"
+  # Undocumented: the provider does not publish a minimum. NOT 0 —
+  # 0 means 'no minimum, cash out anything', which would tell the
+  # user they can withdraw now and disables payout detection.
+  min_amount: null
+  currency: USD
+  notes: "Signup broken. Cannot assess."
+
+platforms: [windows, macos, linux]
+
+collector:
+  type: manual
+  notes: "No info available. Signup broken."
+
+payout:
+  model: unknown
+  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
