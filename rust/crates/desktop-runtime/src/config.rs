@@ -1,0 +1,850 @@
+//! Desktop `config.json`, 6-variable environment carry-over without a marker (§3.7),
+//! dead settings removal (§7 #28), plain Settings labels (§7 #27), and Desktop 1.x
+//! refusal (D5, matrix row 27).
+
+use crate::crypto::write_private_atomic;
+use crate::keychain::{
+    FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KeychainBackend, Secret, read_secret,
+};
+use cashpilot_config::{Redacted, Shown};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const CONFIG_FILE: &str = "config.json";
+pub const CONFIG_LOCK_FILE: &str = "config.json.lock";
+pub const PAIRING_FILE: &str = "pairing.json";
+
+/// Legacy 1.x pairing carrier files that Desktop 3.0 refuses instead of carrying over (D5).
+/// Note: `server-commands-firewall.json` is NOT in this list because Desktop 2.3 keeps it
+/// as `{}` when re-pairing (Go `internal/config/pairing.go:128-130,347-366`).
+pub const LEGACY_1X_FILES: &[&str] = &[
+    ".upstream_enrolment_key",
+    ".upstream_worker_key",
+    ".upstream_worker_key.generation",
+];
+
+/// The six advanced environment variables carried over into `config.json` when absent (§3.6, §3.7).
+/// Collect the process environment for takeover and `--check` without panicking on a
+/// non-Unicode entry: unrelated entries that are not Unicode are skipped, while a
+/// `CASHPILOT_*` setting or a variable that locates the data folder must be Unicode.
+/// The error names the variable, never its value.
+pub fn env_map_from(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+) -> Result<BTreeMap<String, String>, String> {
+    env_map_from_for_cli(vars, None)
+}
+
+/// Like [`env_map_from`], but when an explicit `--data-dir` CLI path is supplied,
+/// excludes the superseded `CASHPILOT_DESKTOP_DATA_DIR` variable from Unicode
+/// validation so `--data-dir` can rescue a shell with an undecodable override.
+pub fn env_map_from_for_cli(
+    vars: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    cli_data_dir: Option<&Path>,
+) -> Result<BTreeMap<String, String>, String> {
+    const PATH_VARS: [&str; 4] = ["HOME", "APPDATA", "XDG_DATA_HOME", "USERPROFILE"];
+    let skip_data_dir_env = cli_data_dir.is_some_and(|d| !d.to_string_lossy().trim().is_empty());
+    let mut map = BTreeMap::new();
+    for (key, value) in vars {
+        let Ok(key) = key.into_string() else { continue };
+        if skip_data_dir_env && key == crate::paths::DATA_DIR_ENV {
+            continue;
+        }
+        match value.into_string() {
+            Ok(value) => {
+                map.insert(key, value);
+            }
+            Err(_) if key.starts_with("CASHPILOT_") || PATH_VARS.contains(&key.as_str()) => {
+                return Err(format!(
+                    "environment variable {key} is not valid Unicode; fix or unset it"
+                ));
+            }
+            Err(_) => {}
+        }
+    }
+    Ok(map)
+}
+
+/// [`env_map_from`] over the current process environment.
+pub fn current_env_map() -> Result<BTreeMap<String, String>, String> {
+    env_map_from(std::env::vars_os())
+}
+
+/// [`env_map_from_for_cli`] over the current process environment.
+pub fn current_env_map_for_cli(
+    cli_data_dir: Option<&Path>,
+) -> Result<BTreeMap<String, String>, String> {
+    env_map_from_for_cli(std::env::vars_os(), cli_data_dir)
+}
+
+pub const ENV_PROXIED_ONLY: &str = "CASHPILOT_PROXIED_ONLY";
+pub const ENV_EARNER_SECRETS: &str = "CASHPILOT_EARNER_SECRETS";
+pub const ENV_PIDS_LIMIT: &str = "CASHPILOT_PIDS_LIMIT";
+pub const ENV_TUNNEL_IMAGE: &str = "CASHPILOT_TUNNEL_IMAGE";
+pub const ENV_EARNFM_KEY: &str = "CASHPILOT_EARNFM_SUPABASE_ANON_KEY";
+pub const ENV_REPOCKET_KEY: &str = "CASHPILOT_REPOCKET_FIREBASE_KEY";
+
+/// Collector keys carried over into `config.json` (`collectorKeys`).
+/// Never derives `Debug` so keys are never logged.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectorKeys {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earnfm_supabase_anon_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repocket_firebase_key: Option<String>,
+}
+
+impl CollectorKeys {
+    /// Neither key is set: `collectorKeys` is left out of `config.json`. An explicitly
+    /// empty key is kept, so a save does not turn it back into "not configured".
+    pub fn is_unset(&self) -> bool {
+        self.earnfm_supabase_anon_key.is_none() && self.repocket_firebase_key.is_none()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.earnfm_supabase_anon_key
+            .as_deref()
+            .is_none_or(|s| s.is_empty())
+            && self
+                .repocket_firebase_key
+                .as_deref()
+                .is_none_or(|s| s.is_empty())
+    }
+}
+
+impl fmt::Debug for CollectorKeys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CollectorKeys")
+            .field(
+                "earnfm_supabase_anon_key",
+                &self.earnfm_supabase_anon_key.as_ref().map(|_| "<hidden>"),
+            )
+            .field(
+                "repocket_firebase_key",
+                &self.repocket_firebase_key.as_ref().map(|_| "<hidden>"),
+            )
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageUpdates {
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub hour: i32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub services: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offer: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub last_run: String,
+}
+
+/// Desktop 3.0 `config.json`, matching Go 2.x `AppConfig` JSON field names.
+///
+/// - Dead settings (`timezone`, `autoUpdate`, §7 #28) are NOT serialized on write
+///   and accepted-and-dropped on read (via `read_legacy_fields` / `serde(skip_serializing)`).
+/// - Legacy 1.x `fleetApiKey` is detected during 1.x refusal and never serialized.
+/// - Never derives `Debug` because it holds `collector_keys` and may carry `upstream_url`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopConfig {
+    #[serde(default)]
+    pub first_run_complete: bool,
+    #[serde(default = "default_display_currency")]
+    pub display_currency: String,
+    #[serde(default = "default_runtime_provider")]
+    pub runtime_provider: String,
+    #[serde(default = "default_hostname_prefix")]
+    pub hostname_prefix: String,
+    #[serde(default = "default_collect_interval")]
+    pub collect_interval_minutes: i32,
+    #[serde(default = "default_retention_days")]
+    pub retention_days: i32,
+    #[serde(default = "default_fleet_bind")]
+    pub fleet_bind_address: String,
+    #[serde(default = "default_fleet_port")]
+    pub fleet_port: u16,
+    #[serde(default)]
+    pub metrics_enabled: bool,
+    #[serde(default)]
+    pub fleet_server_enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub upstream_url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub miners: String,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub upstream_interval_minutes: i32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub upstream_history_pushed_to: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub drift_warnings_off: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub drift_ignored: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub isolation: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub isolation_on: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub activity_enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ip_checks: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub language: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub server_commands_off: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub server_commands_chosen: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pairing_revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_updates: Option<ImageUpdates>,
+
+    // Six advanced settings carried over from the environment (§3.6, §3.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxied_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub earner_secrets: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pids_limit: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel_image: Option<String>,
+    #[serde(default, skip_serializing_if = "CollectorKeys::is_unset")]
+    pub collector_keys: CollectorKeys,
+
+    // Read-only detection fields (never serialized back out):
+    #[serde(default, skip_serializing)]
+    pub legacy_fleet_api_key: Option<String>,
+    #[serde(default, rename = "fleetApiKey", skip_serializing)]
+    pub raw_fleet_api_key: String,
+    #[serde(default, rename = "timezone", skip_serializing)]
+    pub legacy_timezone: String,
+    #[serde(default, rename = "autoUpdate", skip_serializing)]
+    pub legacy_auto_update: bool,
+
+    /// Preserve unknown fields (e.g., `setupJournal`, `sessionConsent`, future fields).
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl fmt::Debug for DesktopConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DesktopConfig")
+            .field("mode", &self.mode)
+            .field("hostname_prefix", &self.hostname_prefix)
+            .field("upstream_url", &Redacted(&self.upstream_url))
+            .field("collector_keys", &self.collector_keys)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for DesktopConfig {
+    fn default() -> Self {
+        Self {
+            first_run_complete: false,
+            display_currency: default_display_currency(),
+            runtime_provider: default_runtime_provider(),
+            hostname_prefix: default_hostname_prefix(),
+            collect_interval_minutes: default_collect_interval(),
+            retention_days: default_retention_days(),
+            fleet_bind_address: default_fleet_bind(),
+            fleet_port: default_fleet_port(),
+            metrics_enabled: false,
+            fleet_server_enabled: false,
+            upstream_url: String::new(),
+            miners: String::new(),
+            upstream_interval_minutes: 0,
+            upstream_history_pushed_to: String::new(),
+            drift_warnings_off: false,
+            drift_ignored: BTreeMap::new(),
+            isolation: String::new(),
+            isolation_on: false,
+            activity_enabled: false,
+            ip_checks: String::new(),
+            mode: String::new(),
+            language: String::new(),
+            server_commands_off: false,
+            server_commands_chosen: false,
+            pairing_revision: String::new(),
+            image_updates: None,
+            proxied_only: None,
+            earner_secrets: None,
+            pids_limit: None,
+            tunnel_image: None,
+            collector_keys: CollectorKeys::default(),
+            legacy_fleet_api_key: None,
+            raw_fleet_api_key: String::new(),
+            legacy_timezone: String::new(),
+            legacy_auto_update: false,
+            extra: BTreeMap::new(),
+        }
+    }
+}
+
+fn default_display_currency() -> String {
+    "USD".to_owned()
+}
+fn default_runtime_provider() -> String {
+    "existing-docker".to_owned()
+}
+fn default_hostname_prefix() -> String {
+    "cashpilot".to_owned()
+}
+fn default_collect_interval() -> i32 {
+    60
+}
+fn default_retention_days() -> i32 {
+    400
+}
+fn default_fleet_bind() -> String {
+    "127.0.0.1".to_owned()
+}
+fn default_fleet_port() -> u16 {
+    8085
+}
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
+/// 2.x `pairing.json` (1.x carriers dropped per D5).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pairing {
+    pub revision: String,
+    #[serde(default)]
+    pub server_url: String,
+    #[serde(default)]
+    pub suspended: bool,
+    #[serde(default)]
+    pub alternate: bool,
+    #[serde(default)]
+    pub firewall_program: String,
+    #[serde(default)]
+    pub remove_firewall: bool,
+}
+
+/// Decoded pairing credential from keychain (`upstream-pairing` / `upstream-pairing-alt`).
+/// Never derives `Debug`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairingCredential {
+    pub revision: String,
+    #[serde(default)]
+    pub worker: String,
+    #[serde(default)]
+    pub enrolment: String,
+}
+
+impl fmt::Debug for PairingCredential {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PairingCredential")
+            .field("revision", &self.revision)
+            .field("worker", &"<hidden>")
+            .field("enrolment", &"<hidden>")
+            .finish()
+    }
+}
+
+/// Read `pairing.json` and its matching credential from the 2.x keychain slot.
+pub fn read_pairing(
+    app_dir: &Path,
+    backend: &dyn KeychainBackend,
+) -> Result<Option<(Pairing, Option<PairingCredential>)>, String> {
+    let path = app_dir.join(PAIRING_FILE);
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("failed to read pairing.json: {e}")),
+    };
+    let pairing: Pairing =
+        serde_json::from_str(&raw).map_err(|e| format!("invalid pairing.json: {e}"))?;
+    if pairing.revision.is_empty() {
+        return Err("pairing.json has an empty revision".to_owned());
+    }
+    let (account, fallback) = if pairing.alternate {
+        (crate::keychain::ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING_ALT)
+    } else {
+        (crate::keychain::ACCOUNT_PAIRING, FALLBACK_PAIRING)
+    };
+    let secret: Option<Secret> = read_secret(backend, app_dir, account, fallback)
+        .map_err(|e| format!("failed to read pairing credential: {e}"))?;
+    let cred = match secret {
+        Some(s) => match serde_json::from_str::<PairingCredential>(s.expose()) {
+            Ok(parsed) if parsed.revision == pairing.revision => Some(parsed),
+            // A shared value that does not parse is no proof either way: try this
+            // folder's fallback, as Go's ReadPairingCredential does, and keep the
+            // redacted error only when the fallback has no matching credential.
+            Err(_) => Some(
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)
+                    .ok_or_else(|| "invalid pairing credential JSON".to_owned())?,
+            ),
+            Ok(_) => {
+                // The shared keychain entry holds another generation (an older one, or
+                // another data folder's). The publisher may have committed this
+                // revision to this folder's fallback file while the keychain was down,
+                // so the credential is the one whose revision matches, in either store.
+                matching_fallback_credential(app_dir, fallback, &pairing.revision)
+            }
+        },
+        None => None,
+    };
+    Ok(Some((pairing, cred)))
+}
+
+/// This folder's fallback pairing credential, when it reads and carries `revision`.
+fn matching_fallback_credential(
+    app_dir: &Path,
+    fallback: &str,
+    revision: &str,
+) -> Option<PairingCredential> {
+    let raw = cashpilot_config::secrets::read_key_file(&app_dir.join(fallback)).ok()?;
+    let parsed: PairingCredential = serde_json::from_str(raw.trim()).ok()?;
+    (parsed.revision == revision).then_some(parsed)
+}
+
+/// Detect whether `app_dir` looks like a Desktop 1.x install (D5, matrix row 27).
+/// Returns `Some(reason)` if Desktop 1.x is detected and must be refused.
+pub fn detect_desktop_1x(app_dir: &Path, cfg: &DesktopConfig) -> Option<String> {
+    if !cfg.raw_fleet_api_key.trim().is_empty() {
+        return Some(
+            "Desktop 1.x configuration detected (legacy plaintext fleetApiKey in config.json); \
+             install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
+                .to_owned(),
+        );
+    }
+    for name in LEGACY_1X_FILES {
+        if app_dir.join(name).exists() {
+            return Some(format!(
+                "Desktop 1.x pairing file detected ({name}); \
+                 install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
+            ));
+        }
+    }
+    if !cfg.upstream_url.trim().is_empty() {
+        let pairing_path = app_dir.join(PAIRING_FILE);
+        // Desktop 1.x never writes `pairingRevision`. A config that names a revision but
+        // has no pairing.json is a 2.x/4.0 first pairing cut between its config marker and
+        // pairing.json; Desktop completes that publication at startup.
+        if !pairing_path.exists() && cfg.pairing_revision.trim().is_empty() {
+            return Some(
+                "Desktop 1.x pairing detected (upstreamUrl without pairing.json); \
+                 install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
+                    .to_owned(),
+            );
+        }
+        if cfg.pairing_revision.trim().is_empty() {
+            return Some(
+                "Desktop 1.x modified config.json after pairing (missing pairingRevision); \
+                 install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
+                    .to_owned(),
+            );
+        }
+    }
+    if cfg.first_run_complete && cfg.mode.trim().is_empty() {
+        return Some(
+            "Desktop 1.x configuration detected (firstRunComplete without mode); \
+             install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
+                .to_owned(),
+        );
+    }
+    None
+}
+
+/// A single environment carry-over event (§3.7). Uses `Shown` so secrets never leak.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarryOverEvent {
+    pub env_var: &'static str,
+    pub config_field: &'static str,
+    pub displayed_value: Shown,
+}
+
+/// Copy any of the six advanced environment variables into `cfg` when the
+/// corresponding `config.json` field is absent (§3.6, §3.7).
+///
+/// No marker file is written, so after a rollback to 2.3 (which drops unknown
+/// fields) and re-upgrade to 3.0, the values carry over cleanly again.
+pub fn carry_over_env_into_config(
+    cfg: &mut DesktopConfig,
+    env: &BTreeMap<String, String>,
+) -> Vec<CarryOverEvent> {
+    let mut events = Vec::new();
+
+    if cfg.proxied_only.is_none()
+        && let Some(raw) = non_empty_env(env, ENV_PROXIED_ONLY)
+        && let Some(parsed) = parse_bool_uniform(raw)
+    {
+        cfg.proxied_only = Some(parsed);
+        events.push(CarryOverEvent {
+            env_var: ENV_PROXIED_ONLY,
+            config_field: "proxiedOnly",
+            displayed_value: Shown::from(if parsed { "true" } else { "false" }),
+        });
+    }
+
+    if cfg.earner_secrets.is_none()
+        && let Some(raw) = non_empty_env(env, ENV_EARNER_SECRETS)
+    {
+        let norm = raw.to_ascii_lowercase();
+        if matches!(norm.as_str(), "env" | "file") {
+            cfg.earner_secrets = Some(norm.clone());
+            events.push(CarryOverEvent {
+                env_var: ENV_EARNER_SECRETS,
+                config_field: "earnerSecrets",
+                displayed_value: Shown::from(if norm == "file" { "file" } else { "env" }),
+            });
+        }
+    }
+
+    if cfg.pids_limit.is_none()
+        && let Some(raw) = non_empty_env(env, ENV_PIDS_LIMIT)
+        // The worker's own number grammar (surrounding spaces, `_` between digits).
+        && let Some(limit) = cashpilot_config::number::<i64>(raw)
+        && limit > 0
+    {
+        cfg.pids_limit = Some(limit);
+        events.push(CarryOverEvent {
+            env_var: ENV_PIDS_LIMIT,
+            config_field: "pidsLimit",
+            displayed_value: cashpilot_config::shown!("{}", limit),
+        });
+    }
+
+    if cfg.tunnel_image.is_none()
+        && let Some(raw) = non_empty_env(env, ENV_TUNNEL_IMAGE)
+    {
+        cfg.tunnel_image = Some(raw.to_owned());
+        events.push(CarryOverEvent {
+            env_var: ENV_TUNNEL_IMAGE,
+            config_field: "tunnelImage",
+            displayed_value: Shown::from("set"),
+        });
+    }
+
+    if cfg.collector_keys.earnfm_supabase_anon_key.is_none()
+        && let Some(raw) = non_empty_env(env, ENV_EARNFM_KEY)
+    {
+        cfg.collector_keys.earnfm_supabase_anon_key = Some(raw.to_owned());
+        events.push(CarryOverEvent {
+            env_var: ENV_EARNFM_KEY,
+            config_field: "collectorKeys.earnfmSupabaseAnonKey",
+            displayed_value: Shown::from("<hidden>"),
+        });
+    }
+
+    if cfg.collector_keys.repocket_firebase_key.is_none()
+        && let Some(raw) = non_empty_env(env, ENV_REPOCKET_KEY)
+    {
+        cfg.collector_keys.repocket_firebase_key = Some(raw.to_owned());
+        events.push(CarryOverEvent {
+            env_var: ENV_REPOCKET_KEY,
+            config_field: "collectorKeys.repocketFirebaseKey",
+            displayed_value: Shown::from("<hidden>"),
+        });
+    }
+
+    events
+}
+
+fn non_empty_env<'a>(env: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+    env.get(key).map(|s| s.trim()).filter(|s| !s.is_empty())
+}
+
+fn parse_bool_uniform(raw: &str) -> Option<bool> {
+    match raw.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// Load `config.json` from `app_dir`, returning defaults if the file does not exist yet.
+pub fn load_config(app_dir: &Path) -> Result<(DesktopConfig, bool), String> {
+    let path = app_dir.join(CONFIG_FILE);
+    let raw = match crate::crypto::read_regular_file_nonblocking(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((DesktopConfig::default(), false));
+        }
+        Err(e) => return Err(format!("failed to read config.json: {e}")),
+    };
+    let cfg: DesktopConfig = serde_json::from_str(&raw)
+        .map_err(|_| "failed to parse config.json: invalid JSON format or field type".to_owned())?;
+    Ok((cfg, true))
+}
+
+/// Save `config.json` atomically while holding `config.json.lock` (matching Go `config.go:496`).
+pub fn save_config(app_dir: &Path, cfg: &DesktopConfig) -> Result<(), String> {
+    fs::create_dir_all(app_dir).map_err(|e| format!("failed to create app dir: {e}"))?;
+    let lock_path = app_dir.join(CONFIG_LOCK_FILE);
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
+        .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
+    lock_file
+        .lock()
+        .map_err(|e| format!("failed to lock config.json.lock: {e}"))?;
+
+    let path = app_dir.join(CONFIG_FILE);
+    let bytes = serde_json::to_vec_pretty(cfg)
+        .map_err(|e| format!("failed to serialize config.json: {e}"))?;
+    let res = write_private_atomic(&path, &bytes)
+        .map_err(|e| format!("failed to write config.json: {e}"));
+    let _ = lock_file.unlock();
+    res
+}
+
+/// Read `config.json`, let `change` edit it, and write it back when `change` returns
+/// `true`, all while holding `config.json.lock`, so no other writer lands between the
+/// read and the write. `change` also gets whether the file existed. `lock` takes the
+/// opened lock file and returns `false` when it gave up waiting; nothing is read or
+/// written then, and the result is `None`. Otherwise the result is whether it was
+/// written. Every successful return syncs the folder under the lock, so a write whose
+/// rename landed before its folder sync failed is made durable by the next call, even
+/// when that call finds the value already in place.
+pub fn update_config<F>(
+    app_dir: &Path,
+    lock: &dyn Fn(&fs::File) -> Result<bool, String>,
+    change: F,
+) -> Result<Option<bool>, String>
+where
+    F: FnOnce(&mut DesktopConfig, bool) -> bool,
+{
+    fs::create_dir_all(app_dir).map_err(|e| format!("failed to create app dir: {e}"))?;
+    let lock_path = app_dir.join(CONFIG_LOCK_FILE);
+    let lock_file = crate::crypto::open_regular_lock_file(&lock_path, true)
+        .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
+    if !lock(&lock_file)? {
+        return Ok(None);
+    }
+    let res = update_config_locked(app_dir, change);
+    let _ = lock_file.unlock();
+    res.map(Some)
+}
+
+fn update_config_locked<F>(app_dir: &Path, change: F) -> Result<bool, String>
+where
+    F: FnOnce(&mut DesktopConfig, bool) -> bool,
+{
+    let (mut cfg, existed) = load_config(app_dir)?;
+    if !change(&mut cfg, existed) {
+        crate::client_id::sync_dir(app_dir)
+            .map_err(|e| format!("failed to sync the config.json folder: {e}"))?;
+        return Ok(false);
+    }
+    let bytes = serde_json::to_vec_pretty(&cfg)
+        .map_err(|e| format!("failed to serialize config.json: {e}"))?;
+    write_private_atomic(&app_dir.join(CONFIG_FILE), &bytes)
+        .map_err(|e| format!("failed to write config.json: {e}"))?;
+    Ok(true)
+}
+
+/// A Settings UI row with plain human-readable labels (§3.7, §7 #27, #28).
+/// Never exposes `CASHPILOT_*` variable names, `CASHPILOT_DATA_DIR`, `timezone`, or `autoUpdate`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsRow {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub value: String,
+    pub read_only: bool,
+}
+
+/// Build the Desktop 3.0 Settings rows with plain labels and dead settings removed.
+pub fn settings_rows(cfg: &DesktopConfig, app_dir: &Path) -> Vec<SettingsRow> {
+    vec![
+        SettingsRow {
+            key: "dataDir",
+            label: "Data folder",
+            value: app_dir.display().to_string(),
+            read_only: true,
+        },
+        SettingsRow {
+            key: "hostnamePrefix",
+            label: "Hostname prefix",
+            value: cfg.hostname_prefix.clone(),
+            read_only: false,
+        },
+        SettingsRow {
+            key: "collectIntervalMinutes",
+            label: "Collection interval (minutes)",
+            value: cfg.collect_interval_minutes.to_string(),
+            read_only: false,
+        },
+        SettingsRow {
+            key: "displayCurrency",
+            label: "Display currency",
+            value: cfg.display_currency.clone(),
+            read_only: false,
+        },
+        SettingsRow {
+            key: "runtimeProvider",
+            label: "Runtime provider",
+            value: cfg.runtime_provider.clone(),
+            read_only: false,
+        },
+        SettingsRow {
+            key: "proxiedOnly",
+            label: "Only proxied earners",
+            value: cfg.proxied_only.unwrap_or(false).to_string(),
+            read_only: false,
+        },
+        SettingsRow {
+            key: "earnerSecrets",
+            label: "Earner secrets delivery",
+            value: cfg
+                .earner_secrets
+                .clone()
+                .unwrap_or_else(|| "file".to_owned()),
+            read_only: false,
+        },
+        SettingsRow {
+            key: "pidsLimit",
+            label: "Container process limit",
+            value: cfg
+                .pids_limit
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "default".to_owned()),
+            read_only: false,
+        },
+        SettingsRow {
+            key: "tunnelImage",
+            label: "Proxy tunnel image",
+            value: cfg
+                .tunnel_image
+                .clone()
+                .unwrap_or_else(|| "default".to_owned()),
+            read_only: false,
+        },
+        SettingsRow {
+            key: "driftWarningsOff",
+            label: "Drift warnings",
+            value: if cfg.drift_warnings_off { "off" } else { "on" }.to_owned(),
+            read_only: false,
+        },
+        SettingsRow {
+            key: "isolation",
+            label: "LAN isolation",
+            value: if cfg.isolation.is_empty() {
+                "auto".to_owned()
+            } else {
+                cfg.isolation.clone()
+            },
+            read_only: false,
+        },
+    ]
+}
+
+pub fn config_path(app_dir: &Path) -> PathBuf {
+    app_dir.join(CONFIG_FILE)
+}
+
+#[cfg(all(test, unix))]
+mod r18_config_sync {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// CodeRabbit #1434 config.rs:628 (r18): an update that finds the value already in
+    /// place (an earlier write renamed it but failed its folder sync) still syncs the
+    /// folder. A folder that cannot be opened for the sync makes that visible as an
+    /// error; before the fix the declined update returned `Ok(false)` without a sync.
+    #[test]
+    fn a_declined_update_still_syncs_the_folder() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().join("app");
+        save_config(&app, &DesktopConfig::default()).unwrap();
+        let lock = |f: &fs::File| f.lock().map(|()| true).map_err(|e| e.to_string());
+        assert_eq!(update_config(&app, &lock, |_, _| false), Ok(Some(false)));
+        // Search but no read: the config and its lock still open, the folder does not.
+        fs::set_permissions(&app, fs::Permissions::from_mode(0o300)).unwrap();
+        if fs::File::open(&app).is_ok() {
+            // Running as root: the folder still opens, so the failure cannot be made.
+            fs::set_permissions(&app, fs::Permissions::from_mode(0o700)).unwrap();
+            return;
+        }
+        let declined = update_config(&app, &lock, |_, _| false);
+        fs::set_permissions(&app, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            declined
+                .as_ref()
+                .is_err_and(|e| e.contains("failed to sync the config.json folder")),
+            "{declined:?}"
+        );
+    }
+
+    /// Review 6413216066, config.rs:104: an explicitly empty collector key survives a
+    /// save of an unrelated setting, so the next launch does not carry the environment
+    /// value over it.
+    #[test]
+    fn r19_an_empty_collector_key_survives_a_save() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().join("app");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(
+            app.join(CONFIG_FILE),
+            r#"{"collectorKeys":{"earnfmSupabaseAnonKey":""}}"#,
+        )
+        .unwrap();
+        let (cfg, _) = load_config(&app).unwrap();
+        save_config(&app, &cfg).unwrap();
+        let (again, _) = load_config(&app).unwrap();
+        assert_eq!(
+            again.collector_keys.earnfm_supabase_anon_key.as_deref(),
+            Some("")
+        );
+        let env = BTreeMap::from([(ENV_EARNFM_KEY.to_owned(), "from-env".to_owned())]);
+        let mut carried = again;
+        let _ = carry_over_env_into_config(&mut carried, &env);
+        assert_eq!(
+            carried.collector_keys.earnfm_supabase_anon_key.as_deref(),
+            Some(""),
+            "the explicit empty key is not replaced by the environment"
+        );
+        // Control: an unconfigured object is still left out.
+        save_config(&app, &DesktopConfig::default()).unwrap();
+        let raw = fs::read_to_string(app.join(CONFIG_FILE)).unwrap();
+        assert!(!raw.contains("collectorKeys"), "{raw}");
+    }
+
+    /// Review 6413216066, config.rs:504: the process limit is carried over with the
+    /// worker's number grammar, so a value the worker accepts is not dropped.
+    #[test]
+    fn r19_pids_limit_carry_over_uses_the_worker_grammar() {
+        for (raw, want) in [
+            ("1024", Some(1024)),
+            (" 1024 ", Some(1024)),
+            ("1_024", Some(1024)),
+            ("1__024", None),
+            ("_1024", None),
+            ("0", None),
+            ("-5", None),
+        ] {
+            let env = BTreeMap::from([(ENV_PIDS_LIMIT.to_owned(), raw.to_owned())]);
+            let mut cfg = DesktopConfig::default();
+            let _ = carry_over_env_into_config(&mut cfg, &env);
+            assert_eq!(cfg.pids_limit, want, "{raw:?}");
+        }
+    }
+
+    /// A lock that gives up reads and writes nothing.
+    #[test]
+    fn a_lock_that_gives_up_changes_nothing() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = tmp.path().join("app");
+        let give_up = |_: &fs::File| Ok(false);
+        let called = std::cell::Cell::new(false);
+        let res = update_config(&app, &give_up, |_, _| {
+            called.set(true);
+            true
+        });
+        assert_eq!(res, Ok(None));
+        assert!(!called.get());
+        assert!(!app.join(CONFIG_FILE).exists());
+    }
+}

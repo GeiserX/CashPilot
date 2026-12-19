@@ -1,0 +1,2002 @@
+//! `--uninstall-cleanup [--remove-earners] [--delete-data] [--data-dir <path>]`
+//! (§7 #26, M6, Minor 1, Minor 2, matrix rows 26 & 31).
+//!
+//! Mirrors Go `uninstall.go`:
+//! - Stops and removes the background helper only when it is proven to serve this data
+//!   folder, or with `--remove-account-helper` (the registration is one per OS account),
+//!   and disarms the Windows RunOnce entry.
+//! - Removes Docker earner containers only with `--remove-all-desktop-containers`, a
+//!   daemon-wide choice: their labels name no data folder, so `--remove-earners` keeps
+//!   them and prints the manual command (unreachable Docker is an error with that
+//!   command, M6).
+//! - Verifies `entry_is_ours` (exe path + process creation time) before signalling any
+//!   native earner PID, removes its Windows Firewall rule using Go's exact display name
+//!   `CashPilot: block {slug} from private networks ({sha8})`, notes any expected rule that
+//!   `netsh` reports as missing, and THEN deletes the native folders (M6).
+//! - Validates `safe_data_dir_for_delete` BEFORE deleting keychain secrets or the folder (Minor 1 & 2).
+//! - Never removes the Secure VM data folder.
+
+use crate::crypto::{NativeRegistryEntry, load_native_registry, write_private_atomic};
+use crate::helper::{HelperManager, RegistrationBinding};
+use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
+use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
+use crate::process_probe::PidLiveness;
+use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
+use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[cfg(windows)]
+pub const MANUAL_DOCKER_REMOVE_CMD: &str = r#"for /f "tokens=*" %i in ('docker ps -aq --filter label^=cashpilot.runtime^=existing-docker') do docker rm -f %i"#;
+
+#[cfg(not(windows))]
+pub const MANUAL_DOCKER_REMOVE_CMD: &str =
+    "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)";
+
+/// Return a manual Docker cleanup command compatible with the target OS's default shell
+/// (Windows Command Prompt does not expand `$(...)` and splits unescaped `=` inside `for /f`).
+pub const fn manual_docker_remove_cmd_for(os: TargetOs) -> &'static str {
+    match os {
+        TargetOs::Windows => {
+            r#"for /f "tokens=*" %i in ('docker ps -aq --filter label^=cashpilot.runtime^=existing-docker') do docker rm -f %i"#
+        }
+        TargetOs::MacOs | TargetOs::Linux => {
+            "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)"
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UninstallOptions {
+    pub remove_earners: bool,
+    pub delete_data: bool,
+    /// Also delete the account-wide keychain entries (master key, fleet key, pairings).
+    /// They are shared by every data folder of this OS account, so a folder-scoped
+    /// `--delete-data` never removes them: another folder may still need the master key.
+    pub delete_shared_keychain: bool,
+    /// Remove every CashPilot Desktop earner container on the caller's Docker daemon.
+    /// The containers carry no data-folder identity (only `cashpilot.runtime=existing-docker`),
+    /// so cleanup for one folder cannot tell its containers from another installation's
+    /// on the same daemon. `--remove-earners` therefore keeps them; this separate,
+    /// daemon-wide choice removes them.
+    pub remove_all_desktop_containers: bool,
+    /// Stop and remove the background helper even when it is not proven to serve this
+    /// data folder. The registration is one per OS account; without this choice,
+    /// cleanup leaves a helper that serves another folder, or whose folder it cannot
+    /// read, alone.
+    pub remove_account_helper: bool,
+}
+
+/// The exit code of a cleanup that found another installation in place of the data
+/// folder it set out to clean: it stopped, changed nothing in that installation, and
+/// must not be run again while that installation is there.
+pub const EXIT_REPLACED: u8 = 3;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UninstallReport {
+    pub exit_code: u8,
+    pub lines: Vec<String>,
+    pub failures: Vec<String>,
+    /// Another installation took the data folder's place while cleanup ran (or still
+    /// sits where an earlier cleanup found one): exit code [`EXIT_REPLACED`].
+    pub replaced: bool,
+}
+
+impl UninstallReport {
+    /// Stop for good: another installation sits at `app_dir`. The note next to the
+    /// folder makes a later cleanup of the same path refuse while it is there.
+    fn stop_for_replacement(&mut self, app_dir: &Path, step: &str) {
+        self.replaced = true;
+        self.failures
+            .push(format!("{step}: {}", record_replacement(app_dir)));
+    }
+}
+
+/// Live OS identity of a PID used by `entry_is_ours` (Go `internal/runtime/native.go:713-723`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessIdentity {
+    pub exe_path: String,
+    pub create_time_ms: i64,
+}
+
+/// Result of probing a PID's live OS identity ("can't tell -> refuse").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProcessProbe {
+    /// Process is alive and both `exe_path` and `create_time_ms` (Unix ms, matching gopsutil) were read.
+    Alive(ProcessIdentity),
+    /// Process does not exist (exited).
+    NotFound,
+    /// Process identity could not be fully read (permission denied, OS error, parse error).
+    /// When `create_time_ms` is `Some(ct)` (from an unprivileged source like macOS `sysctl`
+    /// or Linux `/proc/<pid>/stat`) and differs from the recorded `entry.create_time`,
+    /// `check_entry_ownership` can still prove `NotOurs` (Addendum #4).
+    Unreadable {
+        create_time_ms: Option<i64>,
+        reason: String,
+    },
+}
+
+/// Ownership verdict for a native earner entry in `native/state.json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryOwnership {
+    Ours,
+    NotOurs,
+    Unknown(String),
+}
+
+/// Outcome of removing an expected Windows Firewall rule for a native earner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FirewallRemoval {
+    Removed(String),
+    NotFound(String),
+}
+
+/// Structured, locale-independent Windows Firewall removal seam (Finding 6).
+/// Queries rule presence via structured JSON (`{"found": true|false}`, matching Go's
+/// `HNetCfg.FwPolicy2` COM check) and deletes by exit status — never parses English `netsh` text.
+pub fn windows_remove_firewall_via<Q, R>(
+    rule_name: &str,
+    query_json_fn: Q,
+    remove_exit_ok_fn: R,
+) -> Result<FirewallRemoval, String>
+where
+    Q: FnOnce(&str) -> Result<String, String>,
+    R: FnOnce(&str) -> Result<bool, String>,
+{
+    #[derive(serde::Deserialize)]
+    struct RuleLookup {
+        found: bool,
+    }
+
+    let raw = query_json_fn(rule_name)?;
+    let trimmed = raw.trim_start_matches('\u{feff}').trim();
+    let parsed: RuleLookup = serde_json::from_str(trimmed).map_err(|e| {
+        format!("could not parse Windows Firewall lookup JSON for {rule_name}: {e}")
+    })?;
+    if !parsed.found {
+        return Ok(FirewallRemoval::NotFound(rule_name.to_owned()));
+    }
+    if remove_exit_ok_fn(rule_name)? {
+        Ok(FirewallRemoval::Removed(rule_name.to_owned()))
+    } else {
+        Err(format!(
+            "failed to remove Windows Firewall rule {rule_name}; elevation (Administrator rights) may be required"
+        ))
+    }
+}
+
+/// Validate that a native earner slug matches `^[a-z0-9-]+$` before using it
+/// in any Windows Firewall rule lookup or removal (Addendum #6: prevents PowerShell
+/// curly-quote breakout or wildcard expansion).
+pub fn is_valid_earner_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Compute Go's exact Windows Firewall rule display name (`internal/runtime/firewall.go:34-37`):
+/// `CashPilot: block {slug} from private networks ({sha8})`
+/// where `sha8` is the first 4 bytes (8 lowercase hex chars) of `SHA-256(go_to_lower(clean(program)))`.
+/// Uses per-rune `char::to_lowercase().next()` so `İ` -> `i` and final `Σ` -> `σ`,
+/// matching Go's `strings.ToLower` byte-for-byte (Addendum #3).
+pub fn firewall_rule_name(slug: &str, program: &str) -> String {
+    let cleaned: String = clean_program_path(program)
+        .chars()
+        .map(|c| c.to_lowercase().next().unwrap_or(c))
+        .collect();
+    let digest = Sha256::digest(cleaned.as_bytes());
+    let sha8 = format!(
+        "{:02x}{:02x}{:02x}{:02x}",
+        digest[0], digest[1], digest[2], digest[3]
+    );
+    format!("CashPilot: block {slug} from private networks ({sha8})")
+}
+
+/// Lexical path cleaning matching Go's `filepath.Clean` on both Windows and Unix paths.
+fn clean_program_path(raw: &str) -> String {
+    let is_win = raw.contains('\\')
+        || (raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':');
+    let sep = if is_win { '\\' } else { '/' };
+    let mut prefix = String::new();
+    let bytes = raw.as_bytes();
+    let is_sep = |b: u8| b == b'\\' || b == b'/';
+    let unc =
+        if is_win && bytes.len() > 2 && is_sep(bytes[0]) && is_sep(bytes[1]) && !is_sep(bytes[2]) {
+            // Go keeps the `\\server\share` volume name of a UNC path whole.
+            let mut it = raw[2..].splitn(3, ['\\', '/']);
+            match (it.next(), it.next(), it.next()) {
+                (Some(server), Some(share), rest) if !server.is_empty() && !share.is_empty() => {
+                    Some((server, share, rest))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
+    let rest = if let Some((server, share, rest)) = unc {
+        prefix = format!("\\\\{server}\\{share}");
+        match rest {
+            Some(rest) => {
+                prefix.push('\\');
+                rest.trim_start_matches(['\\', '/'])
+            }
+            None => "",
+        }
+    } else if is_win
+        && raw.len() >= 2
+        && raw.as_bytes()[0].is_ascii_alphabetic()
+        && raw.as_bytes()[1] == b':'
+    {
+        prefix.push_str(&raw[..2]);
+        let after = &raw[2..];
+        if after.starts_with(['\\', '/']) {
+            prefix.push('\\');
+            after.trim_start_matches(['\\', '/'])
+        } else {
+            after
+        }
+    } else if !is_win && raw.starts_with('/') {
+        prefix.push('/');
+        raw.trim_start_matches('/')
+    } else {
+        raw
+    };
+
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in rest.split(['/', '\\']) {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if !parts.is_empty() && parts.last() != Some(&"..") {
+                    parts.pop();
+                } else if prefix.is_empty() {
+                    parts.push("..");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+
+    if parts.is_empty() {
+        if prefix.is_empty() {
+            ".".to_owned()
+        } else {
+            prefix
+        }
+    } else {
+        let mut out = prefix;
+        out.push_str(&parts.join(&sep.to_string()));
+        out
+    }
+}
+
+/// Pluggable hooks for machine-touching uninstall actions so the whole sequence
+/// is tested deterministically on every OS.
+pub trait UninstallHooks {
+    fn disarm_run_once(&self) -> Result<(), String>;
+    fn remove_containers(&self) -> Result<Vec<String>, String>;
+    fn process_identity(&self, pid: i32) -> ProcessProbe;
+    fn process_alive(&self, pid: i32) -> bool;
+    /// Tri-state liveness check so denied/failed OS queries are never treated as exited.
+    fn process_liveness(&self, pid: i32) -> PidLiveness {
+        if self.process_alive(pid) {
+            PidLiveness::Alive
+        } else {
+            PidLiveness::NotFound
+        }
+    }
+    fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String>;
+    /// Stop a verified native process instance bound to `(exe_path, create_time_ms)`
+    /// and wait for exit. Defaults to `stop_native_process` for test doubles.
+    fn stop_verified_native_process(
+        &self,
+        slug: &str,
+        pid: i32,
+        _exe_path: &str,
+        _create_time_ms: i64,
+    ) -> Result<(), String> {
+        self.stop_native_process(slug, pid)
+    }
+    fn remove_native_firewall(&self, slug: &str, bin_path: &str)
+    -> Result<FirewallRemoval, String>;
+    fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
+        if dir.exists() {
+            fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+    fn rename_dir(&self, from: &Path, to: &Path) -> Result<(), String> {
+        fs::rename(from, to)
+            .map_err(|e| format!("cannot rename {} to {}: {e}", from.display(), to.display()))
+    }
+    fn secure_vm_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    /// Test seam: runs just before native earners are removed. Does nothing by default.
+    fn before_native_removal(&self) {}
+    /// Write the erase marker (`crate::crypto::write_private_atomic_report_published`):
+    /// on error, `true` means the marker is already visible. A test seam for a failed
+    /// folder sync after the rename.
+    fn write_erase_marker(&self, path: &Path, data: &[u8]) -> Result<(), (bool, std::io::Error)> {
+        crate::crypto::write_private_atomic_report_published(path, data)
+    }
+    /// How long cleanup waits for a running takeover to release `.takeover.lock`.
+    fn installation_lock_wait(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(30)
+    }
+    fn user_home(&self) -> Option<PathBuf> {
+        user_home_dir()
+    }
+}
+
+/// Read the user's home directory, preferring `USERPROFILE` on Windows (Minor 2).
+pub fn user_home_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+    }
+}
+
+/// Go's `entryIsOurs` check (`internal/runtime/native.go:713-723`) with fail-closed
+/// "can't tell -> refuse" semantics:
+/// - `pid <= 0` -> `NotOurs`.
+/// - Neither `exePath` nor `createTime` recorded (legacy registry):
+///   - confirmed absent (`PidLiveness::NotFound`) -> `NotOurs` (eligible for cleanup);
+///   - live or indeterminate (`PidLiveness::Alive` / `PidLiveness::Unknown`) -> `Unknown`
+///     (never signals a live PID without verifiable identity).
+/// - `ProcessProbe::Alive(live)` -> `Ours` iff BOTH `exe_path == entry.exe_path` AND `create_time_ms == entry.create_time`.
+/// - `ProcessProbe::NotFound` -> `NotOurs` (already exited).
+/// - `ProcessProbe::Unreadable(reason)` -> `Unknown(reason)` (uninstall MUST fail and keep folder + `state.json`).
+pub fn check_entry_ownership(
+    entry: &NativeRegistryEntry,
+    hooks: &dyn UninstallHooks,
+) -> EntryOwnership {
+    if entry.pid <= 0 {
+        return EntryOwnership::NotOurs;
+    }
+    if entry.exe_path.is_empty() && entry.create_time == 0 {
+        return match hooks.process_liveness(entry.pid) {
+            PidLiveness::NotFound => EntryOwnership::NotOurs,
+            PidLiveness::Alive => EntryOwnership::Unknown(format!(
+                "legacy entry for pid {} omits exePath and createTime; refusing to signal unverified live process",
+                entry.pid
+            )),
+            PidLiveness::Unknown(reason) => EntryOwnership::Unknown(reason),
+        };
+    }
+    match hooks.process_identity(entry.pid) {
+        ProcessProbe::Alive(live) => {
+            // Only a recorded field that differs proves the PID is someone else's. A
+            // matching field with the other one missing cannot prove ownership either.
+            let exe_differs = !entry.exe_path.is_empty() && live.exe_path != entry.exe_path;
+            let time_differs = entry.create_time != 0 && live.create_time_ms != entry.create_time;
+            if time_differs {
+                EntryOwnership::NotOurs
+            } else if exe_differs {
+                if entry.create_time != 0 {
+                    EntryOwnership::Unknown(format!(
+                        "pid {} kept creation time {} but changed executable from {} to {}; refusing to signal or remove native state",
+                        entry.pid, entry.create_time, entry.exe_path, live.exe_path
+                    ))
+                } else {
+                    EntryOwnership::NotOurs
+                }
+            } else if entry.exe_path.is_empty() || entry.create_time == 0 {
+                EntryOwnership::Unknown(format!(
+                    "entry for pid {} records only part of its identity; refusing to signal a process that may be ours",
+                    entry.pid
+                ))
+            } else {
+                EntryOwnership::Ours
+            }
+        }
+        ProcessProbe::NotFound => EntryOwnership::NotOurs,
+        ProcessProbe::Unreadable {
+            create_time_ms: Some(live_ct),
+            ..
+        } if entry.create_time != 0 && live_ct != entry.create_time => EntryOwnership::NotOurs,
+        ProcessProbe::Unreadable { reason, .. } => EntryOwnership::Unknown(reason),
+    }
+}
+
+pub fn entry_is_ours(entry: &NativeRegistryEntry, hooks: &dyn UninstallHooks) -> bool {
+    matches!(check_entry_ownership(entry, hooks), EntryOwnership::Ours)
+}
+
+/// Delete the `!CashPilotResumeSetup` RunOnce value through the registry API, so an
+/// absent value is recognised by its error code (`ERROR_FILE_NOT_FOUND`) in every
+/// display language, and access-denied stays an error.
+#[cfg(target_os = "windows")]
+fn disarm_run_once_windows() -> Result<(), String> {
+    delete_current_user_value(
+        r"Software\Microsoft\Windows\CurrentVersion\RunOnce",
+        "!CashPilotResumeSetup",
+    )
+    .map_err(|other| format!("could not remove the RunOnce resume entry (Windows error {other})"))
+}
+
+/// Delete one value under `HKEY_CURRENT_USER\<subkey>`. An absent value is success;
+/// any other failure returns its Windows error code.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+pub fn delete_current_user_value(subkey: &str, value: &str) -> Result<(), u32> {
+    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyValueW};
+    let wide = |s: &str| {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<u16>>()
+    };
+    let key = wide(subkey);
+    let value = wide(value);
+    // SAFETY: both strings are NUL-terminated UTF-16 buffers that outlive the call.
+    let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr()) };
+    match rc {
+        ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
+        other => Err(other),
+    }
+}
+
+/// Default live hooks for `--uninstall-cleanup`.
+pub struct LiveUninstallHooks;
+
+impl UninstallHooks for LiveUninstallHooks {
+    fn disarm_run_once(&self) -> Result<(), String> {
+        #[cfg(target_os = "windows")]
+        {
+            disarm_run_once_windows()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Ok(())
+        }
+    }
+
+    fn remove_containers(&self) -> Result<Vec<String>, String> {
+        let list = std::process::Command::new("docker")
+            .args([
+                "ps",
+                "-aq",
+                "--filter",
+                "label=cashpilot.runtime=existing-docker",
+            ])
+            .output()
+            .map_err(|e| {
+                format!(
+                    "Docker is unreachable ({e}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
+                )
+            })?;
+        if !list.status.success() {
+            let stderr = String::from_utf8_lossy(&list.stderr).trim().to_owned();
+            return Err(format!(
+                "Docker is unreachable ({stderr}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
+            ));
+        }
+        let ids: Vec<String> = String::from_utf8_lossy(&list.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut cmd = std::process::Command::new("docker");
+        cmd.args(["rm", "-f"]);
+        for id in &ids {
+            cmd.arg(id);
+        }
+        let out = cmd.output().map_err(|e| {
+            format!(
+                "failed to remove Docker containers ({e}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
+            )
+        })?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            return Err(format!(
+                "failed to remove Docker containers ({stderr}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
+            ));
+        }
+        Ok(ids)
+    }
+
+    fn process_identity(&self, pid: i32) -> ProcessProbe {
+        match crate::process_probe::probe_pid(pid) {
+            crate::process_probe::LiveProcessProbe::Alive(id) => {
+                ProcessProbe::Alive(ProcessIdentity {
+                    exe_path: id.exe_path,
+                    create_time_ms: id.create_time_ms,
+                })
+            }
+            crate::process_probe::LiveProcessProbe::NotFound => ProcessProbe::NotFound,
+            crate::process_probe::LiveProcessProbe::Unreadable {
+                create_time_ms,
+                reason,
+                ..
+            } => ProcessProbe::Unreadable {
+                create_time_ms,
+                reason,
+            },
+        }
+    }
+
+    fn process_alive(&self, pid: i32) -> bool {
+        crate::process_probe::is_pid_alive(pid)
+    }
+
+    fn process_liveness(&self, pid: i32) -> PidLiveness {
+        crate::process_probe::check_pid_liveness(pid)
+    }
+
+    fn stop_native_process(&self, _slug: &str, pid: i32) -> Result<(), String> {
+        if pid <= 0 {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        #[allow(unsafe_code)]
+        {
+            let rc = unsafe { libc::kill(pid, libc::SIGTERM) };
+            if rc != 0 {
+                let err = std::io::Error::last_os_error();
+                if err.raw_os_error() == Some(libc::ESRCH) {
+                    return Ok(());
+                }
+                return Err(format!("failed to stop pid {pid}: {err}"));
+            }
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                if matches!(
+                    crate::process_probe::check_pid_liveness(pid),
+                    PidLiveness::NotFound
+                ) {
+                    return Ok(());
+                }
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    return Err(format!(
+                        "native process pid {pid} did not exit within 5s after SIGTERM"
+                    ));
+                }
+                std::thread::sleep(
+                    std::time::Duration::from_millis(25)
+                        .min(deadline.saturating_duration_since(now)),
+                );
+            }
+        }
+        #[cfg(windows)]
+        {
+            let out = std::process::Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/F"])
+                .output()
+                .map_err(|e| format!("failed to run taskkill for pid {pid}: {e}"))?;
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+                if !stderr.contains("not found") {
+                    return Err(format!("taskkill pid {pid} failed: {}", stderr.trim()));
+                }
+            }
+            Ok(())
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            Ok(())
+        }
+    }
+
+    fn stop_verified_native_process(
+        &self,
+        _slug: &str,
+        pid: i32,
+        exe_path: &str,
+        create_time_ms: i64,
+    ) -> Result<(), String> {
+        crate::process_probe::stop_verified_pid(
+            pid,
+            exe_path,
+            create_time_ms,
+            std::time::Duration::from_secs(5),
+        )
+    }
+
+    fn remove_native_firewall(
+        &self,
+        slug: &str,
+        bin_path: &str,
+    ) -> Result<FirewallRemoval, String> {
+        if !is_valid_earner_slug(slug) {
+            return Err(format!(
+                "refusing invalid native earner slug {slug:?} for Windows Firewall removal"
+            ));
+        }
+        let rule_name = firewall_rule_name(slug, bin_path);
+        #[cfg(windows)]
+        {
+            windows_remove_firewall_via(
+                &rule_name,
+                |name| {
+                    // Addendum #5 & #6: pass rule name via `$env:CP_FW_RULE` (no quoting breakout),
+                    // treat ONLY HRESULT 0x80070002 (-2147024894) as NotFound, and rethrow all other errors.
+                    let script = "$ErrorActionPreference = 'Stop'\n\
+                         $ProgressPreference = 'SilentlyContinue'\n\
+                         [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false\n\
+                         $fw = New-Object -ComObject HNetCfg.FwPolicy2\n\
+                         $r = $null\n\
+                         try {\n\
+                           $r = $fw.Rules.Item($env:CP_FW_RULE)\n\
+                         } catch {\n\
+                           $notFound = $false\n\
+                           for ($e = $_.Exception; $e; $e = $e.InnerException) {\n\
+                             if ($e.HResult -eq -2147024894) { $notFound = $true; break }\n\
+                           }\n\
+                           if (-not $notFound) { throw }\n\
+                         }\n\
+                         @{ found = ($null -ne $r) } | ConvertTo-Json -Compress\n";
+                    run_powershell_utf8(script, &[("CP_FW_RULE", name)])
+                },
+                |name| {
+                    // Exact `-eq $env:CP_FW_RULE` filter avoids PowerShell wildcard expansion in `-DisplayName`.
+                    // N5: Verify via HNetCfg.FwPolicy2 COM lookup that the rule is actually gone before
+                    // returning exit 0 (never report Removed if the rule still exists).
+                    let script = "$ErrorActionPreference = 'Stop'\n\
+                         $ProgressPreference = 'SilentlyContinue'\n\
+                         $rules = Get-NetFirewallRule -ErrorAction Stop | Where-Object { $_.DisplayName -eq $env:CP_FW_RULE }\n\
+                         if ($rules) { $rules | Remove-NetFirewallRule -ErrorAction Stop }\n\
+                         $fw = New-Object -ComObject HNetCfg.FwPolicy2\n\
+                         $stillThere = $true\n\
+                         try {\n\
+                           $null = $fw.Rules.Item($env:CP_FW_RULE)\n\
+                         } catch {\n\
+                           $notFound = $false\n\
+                           for ($e = $_.Exception; $e; $e = $e.InnerException) {\n\
+                             if ($e.HResult -eq -2147024894) { $notFound = $true; break }\n\
+                           }\n\
+                           if ($notFound) { $stillThere = $false } else { throw }\n\
+                         }\n\
+                         if ($stillThere) { throw 'firewall rule still present after removal' }\n";
+                    run_powershell_status(script, &[("CP_FW_RULE", name)])
+                },
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            Ok(FirewallRemoval::Removed(rule_name))
+        }
+    }
+}
+
+/// Outcome of `remove_native_earners_with_hooks`.
+pub struct NativeRemovalSummary {
+    pub removed: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+/// Stop every native earner listed in `<appDir>/native/state.json` whose PID passes
+/// `entry_is_ours`, remove its firewall rule if any (recording any missing rule in
+/// `notes`), and THEN remove its folder and `state.json` (M6).
+pub fn remove_native_earners_with_hooks(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+) -> Result<NativeRemovalSummary, String> {
+    let native_dir = app_dir.join("native");
+    match fs::symlink_metadata(&native_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(NativeRemovalSummary {
+                removed: Vec::new(),
+                notes: Vec::new(),
+            });
+        }
+        Err(e) => {
+            return Err(format!(
+                "cannot inspect {}: {e}; keeping native/ and state.json",
+                native_dir.display()
+            ));
+        }
+        // A symlinked native/ could point the registry read and the earner deletions
+        // anywhere; only a plain directory inside the data folder is cleaned.
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            return Err(format!(
+                "refusing {}: it is not a plain directory; keeping it",
+                native_dir.display()
+            ));
+        }
+        Ok(_) => {}
+    }
+    let mut removed = Vec::new();
+    let mut notes = Vec::new();
+    let mut errors = Vec::new();
+
+    let reg = load_native_registry(app_dir)?.unwrap_or_default();
+    for (slug, entry) in &reg.entries {
+        if !is_valid_earner_slug(slug) {
+            errors.push(format!(
+                "refusing invalid native earner slug {slug:?}; keeping earner folders and state.json"
+            ));
+            continue;
+        }
+        if entry.pid > 0 {
+            match check_entry_ownership(entry, hooks) {
+                EntryOwnership::Ours => {
+                    if let Err(e) = hooks.stop_verified_native_process(
+                        slug,
+                        entry.pid,
+                        &entry.exe_path,
+                        entry.create_time,
+                    ) {
+                        errors.push(format!("{slug} (stop): {e}"));
+                        continue;
+                    }
+                }
+                EntryOwnership::NotOurs => {
+                    notes.push(format!(
+                        "Skipped PID {} for native earner {slug} (process exited or identity did not match).",
+                        entry.pid
+                    ));
+                }
+                EntryOwnership::Unknown(reason) => {
+                    errors.push(format!(
+                        "{slug} (pid {}): cannot verify process identity ({reason}); keeping earner folder and state.json",
+                        entry.pid
+                    ));
+                    continue;
+                }
+            }
+        }
+        if !entry.firewall_block.is_empty() {
+            match hooks.remove_native_firewall(slug, &entry.bin_path) {
+                Ok(FirewallRemoval::Removed(_)) => {}
+                Ok(FirewallRemoval::NotFound(rule)) => {
+                    notes.push(format!(
+                        "Expected firewall rule was not found (no rules matched): {rule}"
+                    ));
+                }
+                Err(e) => {
+                    errors.push(format!("{slug} (firewall): {e}"));
+                    continue;
+                }
+            }
+        }
+        let slug_dir = native_dir.join(slug);
+        match fs::symlink_metadata(&slug_dir) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                errors.push(format!("{slug} (inspect): {e}"));
+                continue;
+            }
+            Ok(meta) if meta.file_type().is_symlink() => {
+                errors.push(format!(
+                    "{slug} (delete): refusing a symlinked earner folder"
+                ));
+                continue;
+            }
+            Ok(_) => {
+                if let Err(e) = hooks.remove_dir_all(&slug_dir) {
+                    errors.push(format!("{slug} (delete): {e}"));
+                    continue;
+                }
+            }
+        }
+        removed.push(slug.clone());
+    }
+
+    if errors.is_empty() {
+        let state_path = native_dir.join("state.json");
+        match fs::remove_file(&state_path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(format!("failed to remove native/state.json: {e}"));
+            }
+        }
+        Ok(NativeRemovalSummary { removed, notes })
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
+/// Refuse any target directory that is or contains a protected Secure VM root directory
+/// (`MACVM_ROOT_DIR`, `WINVM_PRODUCT_DATA_DIR`, or `hooks.secure_vm_dir()`).
+pub fn check_not_containing_protected_vm_dir(
+    target: &Path,
+    extra_vm_dir: Option<&Path>,
+) -> Result<(), String> {
+    let mut protected: Vec<PathBuf> = vec![
+        PathBuf::from(MACVM_ROOT_DIR),
+        PathBuf::from(WINVM_PRODUCT_DATA_DIR),
+    ];
+    if let Some(vm) = extra_vm_dir {
+        protected.push(vm.to_path_buf());
+    }
+
+    let canon_target = fs::canonicalize(target).ok();
+    for vm_root in protected {
+        if path_is_same_or_ancestor(target, &vm_root) {
+            return Err(format!(
+                "refusing to delete {} because it is or contains protected Secure VM directory {}",
+                target.display(),
+                vm_root.display()
+            ));
+        }
+        if let (Some(ct), Ok(cvm)) = (&canon_target, fs::canonicalize(&vm_root))
+            && (ct == &cvm || cvm.starts_with(ct))
+        {
+            return Err(format!(
+                "refusing to delete {} because it resolves to or contains protected Secure VM directory {}",
+                target.display(),
+                vm_root.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bool {
+    let norm = |p: &Path| -> String {
+        let raw = p.to_string_lossy();
+        let is_win = raw.contains('\\')
+            || (raw.len() >= 2
+                && raw.as_bytes()[0].is_ascii_alphabetic()
+                && raw.as_bytes()[1] == b':');
+        let unified = if is_win {
+            raw.replace('\\', "/").to_ascii_lowercase()
+        } else {
+            raw.into_owned()
+        };
+        let mut out = String::with_capacity(unified.len());
+        let mut prev = false;
+        for ch in unified.chars() {
+            if ch == '/' {
+                if !prev {
+                    out.push('/');
+                    prev = true;
+                }
+            } else {
+                out.push(ch);
+                prev = false;
+            }
+        }
+        if out.len() > 1 {
+            out.trim_end_matches('/').to_owned()
+        } else {
+            out
+        }
+    };
+    let a = norm(ancestor);
+    let d = norm(descendant);
+    if a == d {
+        return true;
+    }
+    if a == "/" {
+        return d.starts_with('/');
+    }
+    d.strip_prefix(&a).is_some_and(|rest| rest.starts_with('/'))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum HelperScope {
+    Proceed,
+    AnotherFolder(String),
+    Refuse(String),
+}
+
+/// Decide whether cleanup for `app_dir` may stop and remove the account-wide helper.
+/// Returns the held registration lock with the decision, so the registration cannot
+/// change between this proof and the stop. Fails closed: a lock timeout, a lock error,
+/// an unreadable registration or an unproven folder all refuse.
+fn helper_scope_for_uninstall(
+    app_dir: &Path,
+    helper: &dyn HelperManager,
+    wait: std::time::Duration,
+    account_wide: bool,
+) -> (Option<crate::helper::RegistrationLock>, HelperScope) {
+    let deadline = std::time::Instant::now() + wait;
+    let lock = loop {
+        match helper.try_lock_registration() {
+            Ok(Some(lock)) => break lock,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Ok(None) => {
+                return (
+                    None,
+                    HelperScope::Refuse(
+                        "another CashPilot process holds the helper registration; run the cleanup again when it finishes".to_owned(),
+                    ),
+                );
+            }
+            Err(e) => {
+                return (
+                    None,
+                    HelperScope::Refuse(format!("cannot lock the helper registration: {e}")),
+                );
+            }
+        }
+    };
+    if account_wide {
+        return (Some(lock), HelperScope::Proceed);
+    }
+    let scope = match helper.registration_binding(app_dir) {
+        Ok(None)
+        | Ok(Some(RegistrationBinding::NotRegistered))
+        | Ok(Some(RegistrationBinding::ThisFolder)) => HelperScope::Proceed,
+        Ok(Some(RegistrationBinding::AnotherFolder(dir))) => HelperScope::AnotherFolder(dir),
+        Ok(Some(RegistrationBinding::Unknown(reason))) => HelperScope::Refuse(reason),
+        Err(e) => HelperScope::Refuse(format!("cannot read the helper registration: {e}")),
+    };
+    (Some(lock), scope)
+}
+
+/// Execute the `--uninstall-cleanup` sequence. Every step runs even if an earlier
+/// step failed; exit code is 1 if any step failed, 0 otherwise.
+pub fn run_uninstall(
+    app_dir: &Path,
+    opts: &UninstallOptions,
+    helper: &dyn HelperManager,
+    keychain: &dyn KeychainBackend,
+    hooks: &dyn UninstallHooks,
+) -> UninstallReport {
+    let mut report = UninstallReport::default();
+    // Validation, locking and erase all act on one lexically normalized path: `app/.`
+    // or `app/` names `app`, and a rename of `app/.` would fail after the folder was
+    // already cleared. Symlinks are not resolved; `..` stays and is refused below.
+    let normalized: PathBuf = app_dir.components().collect();
+    let app_dir = normalized.as_path();
+
+    // An earlier cleanup of this path stopped because another installation took the
+    // folder's place. While that installation is still there, this cleanup is not
+    // for it: refuse before anything is stopped or removed (r15c re-check F2).
+    if let Some(refusal) = replacement_still_present(app_dir) {
+        report.failures.push(refusal);
+        report.replaced = true;
+        report.exit_code = EXIT_REPLACED;
+        return report;
+    }
+
+    // 0. Takeover and cleanup act on the same installation. Hold the folder's
+    //    `.takeover.lock` for the whole cleanup, so a migration that already checked the
+    //    key never commits while this erase removes the folder (CodeRabbit #1434).
+    //    An unsafe folder (HOME, a root, a symlink) is never locked: no lock file is
+    //    created there, and every destructive step below refuses it anyway.
+    let lockable = safe_data_dir(app_dir, hooks.user_home().as_deref()).is_ok();
+    let lock_res = if lockable {
+        lock_installation(app_dir, hooks.installation_lock_wait())
+    } else {
+        Ok(None)
+    };
+    let mut installation_lock = match lock_res {
+        Ok(lock) => lock,
+        Err(err) => {
+            report.failures.push(err);
+            report.exit_code = 1;
+            return report;
+        }
+    };
+
+    // 1. Stop and uninstall background helper.
+    //    Decide whether shutdown is confirmed from `status()` after `stop()` (as Go does),
+    //    rather than trusting `stop()`'s localized error text when the service is already stopped.
+    //    When `stop()` succeeded and the helper is still winding down (e.g. systemd `deactivating`),
+    //    poll `status()` up to the remaining `DEFAULT_STOP_TIMEOUT` deadline before deciding.
+    let mut helper_shutdown_unconfirmed = false;
+    //    Docker earners are daemon-wide, so their removal also needs every helper of
+    //    the account stopped, a sibling folder's helper included; that one is not
+    //    stopped here (it is not this folder's), so a running one blocks the removal.
+    let mut account_helper_running: Option<String> = None;
+    //    The registration is account-wide: a sibling data folder may own it. Hold the
+    //    account-wide registration lock (a takeover cannot swap the registration under
+    //    this check), and stop or remove the helper only when it is proven to serve
+    //    this folder. Another folder's helper is left alone. Unknown is a failure.
+    let (_registration_lock, helper_scope) = helper_scope_for_uninstall(
+        app_dir,
+        helper,
+        hooks.installation_lock_wait(),
+        opts.remove_account_helper,
+    );
+    match &helper_scope {
+        HelperScope::Proceed => {}
+        HelperScope::AnotherFolder(dir) => {
+            report.lines.push(format!(
+                "Kept the background helper: it serves another data folder ({dir}). Pass --remove-account-helper to remove it anyway."
+            ));
+            if opts.remove_all_desktop_containers {
+                match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
+                    Ok(st) if !st.running => {}
+                    Ok(_) => {
+                        account_helper_running =
+                            Some(format!("the background helper of {dir} is running"));
+                    }
+                    Err(e) => {
+                        account_helper_running = Some(format!(
+                            "cannot tell whether the background helper of {dir} is running ({e})"
+                        ));
+                    }
+                }
+            }
+        }
+        HelperScope::Refuse(reason) => {
+            helper_shutdown_unconfirmed = true;
+            report.failures.push(format!(
+                "kept the background helper: cannot prove it serves {}: {reason}. Pass --remove-account-helper to remove it anyway",
+                app_dir.display()
+            ));
+        }
+    }
+    if matches!(helper_scope, HelperScope::Proceed) {
+        let deadline = std::time::Instant::now() + crate::helper::DEFAULT_STOP_TIMEOUT;
+        let stop_err = helper
+            .stop_with_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .err();
+        let status_res = loop {
+            let now = std::time::Instant::now();
+            let remaining = deadline.saturating_duration_since(now);
+            match helper.status_with_timeout(remaining) {
+                Ok(st) if !st.running => break Ok(st),
+                Ok(st) => {
+                    if stop_err.is_some() || now >= deadline {
+                        break Ok(st);
+                    }
+                    let sleep_for = crate::helper::DEFAULT_STOP_POLL.min(remaining);
+                    if sleep_for.is_zero() {
+                        break Ok(st);
+                    }
+                    std::thread::sleep(sleep_for);
+                }
+                Err(e) => break Err(e),
+            }
+        };
+        match status_res {
+            Err(err) => {
+                helper_shutdown_unconfirmed = true;
+                if let Some(se) = stop_err {
+                    report
+                        .failures
+                        .push(format!("failed to stop background helper: {se}"));
+                }
+                report
+                    .failures
+                    .push(format!("helper status check failed: {err}"));
+            }
+            Ok(st) if st.running => {
+                helper_shutdown_unconfirmed = true;
+                if let Some(se) = stop_err {
+                    report
+                        .failures
+                        .push(format!("failed to stop background helper: {se}"));
+                }
+                report.failures.push(format!(
+                    "background helper ({}) is still running after stop; keeping registration",
+                    st.label
+                ));
+            }
+            Ok(st) if !st.installed => {
+                report
+                    .lines
+                    .push("No background helper was registered.".to_owned());
+            }
+            Ok(st) => match helper.uninstall() {
+                Ok(()) => report
+                    .lines
+                    .push(format!("Removed background helper ({}).", st.label)),
+                Err(err) => {
+                    helper_shutdown_unconfirmed = true;
+                    report.failures.push(format!(
+                        "failed to remove background helper ({}): {err}",
+                        st.label
+                    ));
+                }
+            },
+        }
+    }
+    // 2. Disarm RunOnce value.
+    match hooks.disarm_run_once() {
+        Ok(()) => report
+            .lines
+            .push("Removed setup resume entry (!CashPilotResumeSetup).".to_owned()),
+        Err(err) => report
+            .failures
+            .push(format!("failed to remove RunOnce entry: {err}")),
+    }
+
+    // 3. Docker earners. Their labels name no data folder, so they are removed only by
+    //    the explicit daemon-wide choice, and only once the helper (which could start
+    //    them again) is confirmed stopped.
+    //    The registration lock is still held, so no takeover installs or starts a
+    //    helper between this check and the removal.
+    if opts.remove_all_desktop_containers && helper_shutdown_unconfirmed {
+        report.failures.push(
+            "skipped removing Docker earner containers because background helper shutdown could not be confirmed"
+                .to_owned(),
+        );
+    } else if let (true, Some(why)) = (opts.remove_all_desktop_containers, &account_helper_running)
+    {
+        report.failures.push(format!(
+            "skipped removing Docker earner containers: {why}, and it could start them again. Quit it, or pass --remove-account-helper to stop and remove it, then run the cleanup again"
+        ));
+    } else if opts.remove_all_desktop_containers {
+        match hooks.remove_containers() {
+            Ok(names) if names.is_empty() => {
+                report
+                    .lines
+                    .push("No CashPilot earner containers found.".to_owned());
+            }
+            Ok(names) => {
+                report.lines.push(format!(
+                    "Removed {} earner container(s): {}",
+                    names.len(),
+                    names.join(", ")
+                ));
+            }
+            Err(err) => report
+                .failures
+                .push(format!("failed to remove earner containers: {err}")),
+        }
+    } else if opts.remove_earners {
+        report.lines.push(format!(
+            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilot Desktop container on this Docker daemon, or run: {MANUAL_DOCKER_REMOVE_CMD}"
+        ));
+    } else {
+        report
+            .lines
+            .push("Kept earner containers (--remove-earners not set).".to_owned());
+    }
+
+    drop(_registration_lock);
+
+    // 4. Stop verified native earners, remove their firewall rules, then remove their folders (M6).
+    //    Confirm helper shutdown BEFORE native cleanup (#7/#17/#18/#45), and validate `app_dir`
+    //    for BOTH `--remove-earners` and `--delete-data` so pointing `--data-dir` at `$HOME`,
+    //    `/`, a dangling symlink, or a Secure VM directory cannot touch `native/`.
+    let mut native_removal_failed = false;
+    if opts.remove_earners || opts.delete_data {
+        let home = hooks.user_home();
+        let vm_dir = hooks.secure_vm_dir();
+        if helper_shutdown_unconfirmed {
+            native_removal_failed = true;
+            report.failures.push(
+                "skipped native earner cleanup because background helper shutdown could not be confirmed"
+                    .to_owned(),
+            );
+        } else if let Err(lost) =
+            installation_lock_still_current(app_dir, installation_lock.as_ref())
+        {
+            native_removal_failed = true;
+            match lost {
+                LockCheck::Replaced => {
+                    report.stop_for_replacement(app_dir, "skipped native earner cleanup");
+                }
+                LockCheck::Error(err) => report
+                    .failures
+                    .push(format!("skipped native earner cleanup: {err}")),
+            }
+        } else if installation_lock.is_none() {
+            // Cleanup holds no lock on an installation at this path: there was none
+            // (absent, not a folder, or unsafe) when it took its locks. Native earners
+            // are never removed without that lock, whatever is at the path now, so an
+            // installation that appears at any point keeps its native state (r15c
+            // re-check F1). An unsafe path is still reported as unsafe.
+            if let Err(err) = safe_data_dir(app_dir, home.as_deref()) {
+                native_removal_failed = true;
+                report.failures.push(format!(
+                    "refused native earner cleanup for unsafe data folder: {err}"
+                ));
+            } else if fs::symlink_metadata(app_dir).is_ok() {
+                native_removal_failed = true;
+                report.stop_for_replacement(app_dir, "skipped native earner cleanup");
+            }
+        } else if let Err(err) = safe_data_dir(app_dir, home.as_deref())
+            .and_then(|()| check_not_containing_protected_vm_dir(app_dir, vm_dir.as_deref()))
+            .and_then(|()| {
+                // `--delete-data` alone removes native earners only as part of the
+                // erase, so it must first pass the erase check of step 5. A folder
+                // step 5 will refuse keeps its native state. An explicit
+                // `--remove-earners` keeps its own, wider rule.
+                if opts.delete_data && !opts.remove_earners && fs::symlink_metadata(app_dir).is_ok()
+                {
+                    safe_data_dir_for_delete(app_dir, home.as_deref())
+                } else {
+                    Ok(())
+                }
+            })
+        {
+            native_removal_failed = true;
+            report.failures.push(format!(
+                "refused native earner cleanup for unsafe data folder: {err}"
+            ));
+        } else {
+            hooks.before_native_removal();
+            match remove_native_earners_with_hooks(app_dir, hooks) {
+                Ok(summary) => {
+                    report.lines.extend(summary.notes);
+                    if !summary.removed.is_empty() {
+                        report.lines.push(format!(
+                            "Removed {} native earner(s): {}",
+                            summary.removed.len(),
+                            summary.removed.join(", ")
+                        ));
+                    }
+                }
+                Err(err) => {
+                    native_removal_failed = true;
+                    report
+                        .failures
+                        .push(format!("failed to remove native earners: {err}"));
+                }
+            }
+        }
+    }
+
+    // 5. Optionally delete keychain secrets and the resolved app folder.
+    //    Minor 1 & 2: validate `safe_data_dir_for_delete` and protected VM roots BEFORE deleting keychain secrets!
+    //    Addendum #1: if step 4 failed (e.g. unreadable process identity or corrupt state.json),
+    //    SKIP deleting keychain secrets and the app folder so `native/` and `state.json` are kept!
+    if opts.delete_data {
+        let skipped = if opts.delete_shared_keychain {
+            "the shared keychain entries and data folder"
+        } else {
+            "data folder"
+        };
+        if helper_shutdown_unconfirmed {
+            report.failures.push(format!(
+                "skipped deleting {skipped} {} because background helper shutdown could not be confirmed",
+                app_dir.display()
+            ));
+        } else if native_removal_failed {
+            report.failures.push(format!(
+                "skipped deleting {skipped} {} because native earner removal failed (keeping native/ and state.json)",
+                app_dir.display()
+            ));
+        } else {
+            let home = hooks.user_home();
+            let vm_dir = hooks.secure_vm_dir();
+            match fs::symlink_metadata(app_dir) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    if opts.delete_shared_keychain {
+                        report.failures.push(format!(
+                            "refused --delete-shared-keychain because data folder {} does not exist; --delete-shared-keychain must accompany the initial --delete-data erase",
+                            app_dir.display()
+                        ));
+                    } else {
+                        report.lines.push(format!(
+                            "Data folder does not exist (no-op; keeping shared keychain entries): {}",
+                            app_dir.display()
+                        ));
+                    }
+                }
+                Err(e) => {
+                    report.failures.push(format!(
+                        "refused to delete unreadable data folder {}: {e}",
+                        app_dir.display()
+                    ));
+                }
+                Ok(_) => match safe_data_dir_for_delete(app_dir, home.as_deref()).and_then(|()| {
+                    check_not_containing_protected_vm_dir(app_dir, vm_dir.as_deref())
+                }) {
+                    Err(err) => report
+                        .failures
+                        .push(format!("refused to delete unsafe data folder: {err}")),
+                    Ok(()) if !opts.delete_shared_keychain => {
+                        // The keychain entries are fixed per OS account, not per data
+                        // folder: another folder may hold ciphertext under the same master
+                        // key. A folder-scoped erase never proves it is the last consumer,
+                        // so it keeps them and needs no keychain access at all.
+                        report.lines.push(
+                            "Kept the shared keychain entries: other CashPilot Desktop data folders of this account may use them. Pass --delete-shared-keychain alongside the initial --delete-data erase to remove them too."
+                                .to_owned(),
+                        );
+                        delete_data_folder(app_dir, hooks, &mut installation_lock, &mut report);
+                    }
+                    Ok(()) => {
+                        erase_shared_keychain_then_folder(
+                            app_dir,
+                            keychain,
+                            hooks,
+                            &mut installation_lock,
+                            &mut report,
+                        );
+                    }
+                },
+            }
+        }
+    } else {
+        report
+            .lines
+            .push(format!("Kept data folder: {}", app_dir.display()));
+    }
+
+    // 6. Never delete the Secure VM folder; note if present.
+    if let Some(vm_dir) = hooks.secure_vm_dir()
+        && vm_dir.exists()
+    {
+        report.lines.push(format!(
+            "Kept Secure VM data folder (never removed by uninstall): {}",
+            vm_dir.display()
+        ));
+    }
+
+    report.exit_code = if report.replaced {
+        EXIT_REPLACED
+    } else if report.failures.is_empty() {
+        0
+    } else {
+        1
+    };
+    report
+}
+
+/// The content of every `.cashpilot-erasing` this process writes: the request and a
+/// token of this run, so the erase can tell its own marker from another cleanup's (or
+/// from no marker) after it renames the folder.
+fn erase_run_marker() -> &'static [u8] {
+    static MARKER: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    MARKER.get_or_init(|| {
+        let mut rand = [0u8; 16];
+        let token = if getrandom::fill(&mut rand).is_ok() {
+            rand.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        } else {
+            format!(
+                "{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or_default()
+            )
+        };
+        format!("--delete-data\nrun={}-{token}\n", std::process::id()).into_bytes()
+    })
+}
+
+/// Whether the erase marker in `dir` is the one this run wrote.
+fn holds_our_erase_marker(dir: &Path) -> bool {
+    crate::crypto::read_regular_file_nonblocking(&dir.join(ERASE_MARKER_FILE))
+        .is_ok_and(|text| text.as_bytes() == erase_run_marker())
+}
+
+/// `--delete-data --delete-shared-keychain` on a folder that passed every check. Deleting
+/// the master key cannot be undone and leaves this folder's ciphertext unreadable, so the
+/// erase is recorded first: `.cashpilot-erasing` is written (under `.takeover.lock`)
+/// before any key goes. From then on CashPilot refuses to open the folder (`erasing`)
+/// and a retry of the same cleanup finishes both steps. Nothing is deleted when the
+/// folder is not locked or the marker cannot be written.
+fn erase_shared_keychain_then_folder(
+    app_dir: &Path,
+    keychain: &dyn KeychainBackend,
+    hooks: &dyn UninstallHooks,
+    installation_lock: &mut Option<fs::File>,
+    report: &mut UninstallReport,
+) {
+    if installation_lock.is_none() {
+        report.stop_for_replacement(
+            app_dir,
+            "refused --delete-shared-keychain, skipped deleting the keychain entries and erasing the data folder",
+        );
+        return;
+    }
+    // The folder at the path must still be the one whose lock this cleanup holds, before
+    // the marker goes in and again after, so a folder that replaced it is never marked
+    // and no key is deleted for it (r15b re-check I10/I11).
+    match installation_lock_still_current(app_dir, installation_lock.as_ref()) {
+        Ok(()) => {}
+        Err(LockCheck::Replaced) => {
+            report.stop_for_replacement(
+                app_dir,
+                "refused --delete-shared-keychain, skipped deleting the keychain entries and erasing the data folder",
+            );
+            return;
+        }
+        Err(LockCheck::Error(err)) => {
+            report.failures.push(format!(
+                "refused --delete-shared-keychain: {err}; skipped deleting the keychain entries and erasing the data folder"
+            ));
+            return;
+        }
+    }
+    if let Err(err) = write_erase_marker(app_dir, hooks) {
+        report.failures.push(format!(
+            "could not mark data folder {} for erasing ({err}); skipped deleting the keychain entries and erasing the data folder",
+            app_dir.display()
+        ));
+        return;
+    }
+    if let Err(lost) = installation_lock_still_current(app_dir, installation_lock.as_ref()) {
+        if holds_our_erase_marker(app_dir) {
+            let _ = fs::remove_file(app_dir.join(ERASE_MARKER_FILE));
+        }
+        match lost {
+            LockCheck::Replaced => report.stop_for_replacement(
+                app_dir,
+                "refused --delete-shared-keychain, skipped deleting the keychain entries and erasing the data folder",
+            ),
+            LockCheck::Error(err) => report.failures.push(format!(
+                "refused --delete-shared-keychain: {err}; skipped deleting the keychain entries and erasing the data folder"
+            )),
+        }
+        return;
+    }
+    match delete_all_keychain_secrets(keychain) {
+        Ok(()) => {
+            report
+                .lines
+                .push("Removed the shared keychain entries of this account.".to_owned());
+            delete_data_folder(app_dir, hooks, installation_lock, report);
+        }
+        // Keep the folder with its marker: some keys may be gone already, so the folder
+        // is never opened again, and a retry deletes the remaining keys and the folder.
+        Err(err) => report.failures.push(format!(
+            "could not confirm that the shared keychain entries were removed ({err}); data folder {} is marked for erasing and CashPilot will not open it. Run the same cleanup again (with --delete-shared-keychain) to finish",
+            app_dir.display()
+        )),
+    }
+}
+
+/// Write this run's erase marker in `app_dir`. When the marker was renamed into place
+/// but its folder could not be synced, it is already visible: the error says so, so
+/// the operator knows CashPilot will refuse to open the folder (`erasing`) until the
+/// same cleanup runs again and finishes. Either way no key and no folder is deleted.
+fn write_erase_marker(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), String> {
+    match hooks.write_erase_marker(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker()) {
+        Ok(()) => Ok(()),
+        Err((true, e)) => Err(format!(
+            "{ERASE_MARKER_FILE} was written but its folder could not be synced ({e}); the marker is in place, so CashPilot will not open {} until the same cleanup runs again and finishes",
+            app_dir.display()
+        )),
+        Err((false, e)) => Err(format!("cannot write {ERASE_MARKER_FILE}: {e}")),
+    }
+}
+
+/// Whether the `.takeover.lock` this cleanup holds is still the one linked in `app_dir`.
+/// If the folder was moved away (another cleanup renamed it to its tombstone) and a new
+/// installation now sits at the path, the held lock no longer covers what is there, so
+/// nothing may act on it. `None` (no lock) is decided by the callers.
+fn installation_lock_still_current(
+    app_dir: &Path,
+    installation_lock: Option<&fs::File>,
+) -> Result<(), LockCheck> {
+    let Some(lock) = installation_lock else {
+        return Ok(());
+    };
+    match lock_file_still_linked(lock, &app_dir.join(TAKEOVER_LOCK_FILE)) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(LockCheck::Replaced),
+        Err(err) => Err(LockCheck::Error(err)),
+    }
+}
+
+/// Why [`installation_lock_still_current`] failed.
+enum LockCheck {
+    /// The folder this cleanup locked was moved away, and whatever is at the path now
+    /// is not covered by its lock.
+    Replaced,
+    /// The check itself failed (the lock file could not be read).
+    Error(String),
+}
+
+/// The note next to `app_dir` that records the installation found in its place. A
+/// short name derived from the folder's name as the parent directory stores it, so
+/// every spelling that opens the same folder (`CashPilot` and `cashpilot` on a
+/// case-insensitive volume) finds one note, and two folders whose names differ only in
+/// case on a case-sensitive volume keep two. When nothing is at `app_dir`, the name as
+/// given is used.
+fn replacement_note_path(app_dir: &Path) -> Option<PathBuf> {
+    let parent = app_dir.parent()?;
+    let given = app_dir.file_name()?;
+    let name = stored_entry_name(parent, given, app_dir).unwrap_or_else(|| given.to_owned());
+    let digest = Sha256::digest(name.to_string_lossy().as_bytes());
+    let tag: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    Some(parent.join(format!(".cashpilot-cleanup-stopped-{tag}")))
+}
+
+/// The name under which `parent` stores the entry that `app_dir` opens, found among
+/// the entries whose name matches `given` ignoring case and proven by its file
+/// identity. `None` when nothing is at `app_dir` or no entry can be proven.
+fn stored_entry_name(
+    parent: &Path,
+    given: &std::ffi::OsStr,
+    app_dir: &Path,
+) -> Option<std::ffi::OsString> {
+    let target = entry_identity(app_dir).ok()?;
+    let wanted = given.to_string_lossy().to_lowercase();
+    let mut fallback = None;
+    for entry in fs::read_dir(parent).ok()?.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().to_lowercase() != wanted {
+            continue;
+        }
+        if name == given {
+            // A name spelled as given that is the same entry wins outright.
+            if entry_identity(&entry.path()).ok() == Some(target) {
+                return Some(name);
+            }
+        } else if fallback.is_none() && entry_identity(&entry.path()).ok() == Some(target) {
+            fallback = Some(name);
+        }
+    }
+    fallback
+}
+
+/// The identity of the entry at `path` itself, never what a symlink points to:
+/// `(device, inode)` on Unix, `(volume serial, file index)` on Windows. It opens
+/// nothing inside the entry, so a FIFO or a locked file there cannot block it.
+fn entry_identity(path: &Path) -> std::io::Result<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = fs::symlink_metadata(path)?;
+        Ok((meta.dev(), meta.ino()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        let handle = fs::OpenOptions::new()
+            .access_mode(0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path)?;
+        crate::takeover::file_identity(&handle).map_err(std::io::Error::other)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        fs::symlink_metadata(path).map(|_| (0, 0))
+    }
+}
+
+/// What sits at `app_dir`, as far as a later cleanup needs to recognise it: the
+/// identity of the folder entry itself. Launching CashPilot there (which creates
+/// `.takeover.lock`) does not change it; only removing the folder and putting another
+/// one at the path does. `None`: nothing is there. An entry that cannot be identified
+/// counts as present.
+fn installation_identity(app_dir: &Path) -> Option<String> {
+    match entry_identity(app_dir) {
+        Ok((dev, ino)) => Some(format!("dir {dev}:{ino}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => Some("unreadable".to_owned()),
+    }
+}
+
+/// Record the installation now at `app_dir` (if any) next to it, and say why cleanup
+/// stopped. Nothing in that installation is touched.
+fn record_replacement(app_dir: &Path) -> String {
+    let mut msg = format!(
+        "another installation now occupies {}; cleanup stopped and will not retry, and nothing in that installation was changed",
+        app_dir.display()
+    );
+    let (Some(note), Some(identity)) = (
+        replacement_note_path(app_dir),
+        installation_identity(app_dir),
+    ) else {
+        return msg;
+    };
+    match write_private_atomic(&note, identity.as_bytes()) {
+        Ok(()) => msg.push_str(&format!(
+            ". Cleanup of this folder refuses while that installation is there; to remove it anyway, delete {} first",
+            note.display()
+        )),
+        Err(e) => msg.push_str(&format!(
+            ". Could not record it in {} ({e}): do not run this cleanup for {} while that installation is there",
+            note.display(),
+            app_dir.display()
+        )),
+    }
+    msg
+}
+
+/// The refusal for a cleanup of `app_dir` while the installation an earlier cleanup
+/// found there is still in place. A note whose installation is gone is removed.
+fn replacement_still_present(app_dir: &Path) -> Option<String> {
+    let note = replacement_note_path(app_dir)?;
+    let recorded = match crate::crypto::read_regular_file_nonblocking(&note) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            return Some(format!(
+                "cannot read {} ({e}), which an earlier cleanup left because another installation took the place of {}; cleanup stopped and will not retry",
+                note.display(),
+                app_dir.display()
+            ));
+        }
+    };
+    if installation_identity(app_dir).as_deref() == Some(recorded.as_str()) {
+        return Some(format!(
+            "an earlier cleanup found another installation at {}, and it is still there; cleanup stopped and will not retry, and nothing was changed. To remove that installation anyway, delete {} first",
+            app_dir.display(),
+            note.display()
+        ));
+    }
+    let _ = fs::remove_file(&note);
+    None
+}
+
+/// Lock `<app_dir>/.takeover.lock` (the takeover's lock) and keep it until the returned
+/// handle drops. A missing or non-directory `app_dir` has nothing a takeover could
+/// migrate, so it is not locked; the later safety checks still refuse unsafe folders.
+fn lock_installation(
+    app_dir: &Path,
+    wait: std::time::Duration,
+) -> Result<Option<fs::File>, String> {
+    match fs::symlink_metadata(app_dir) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(format!(
+                "cannot inspect data folder {}: {e}; nothing was changed",
+                app_dir.display()
+            ));
+        }
+    }
+    let lock_path = app_dir.join(TAKEOVER_LOCK_FILE);
+    let file = crate::crypto::open_regular_lock_file(&lock_path, true)
+        .map_err(|e| format!("cannot open {}: {e}", lock_path.display()))?;
+    let deadline = std::time::Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(format!(
+                    "another CashPilot process is taking over {}; nothing was changed. Run the cleanup again when it finishes",
+                    app_dir.display()
+                ));
+            }
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(format!("cannot lock {}: {e}", lock_path.display()));
+            }
+        }
+    }
+    if !lock_file_still_linked(&file, &lock_path)? {
+        return Err(format!(
+            "{} was replaced while cleanup waited for it; nothing was changed",
+            lock_path.display()
+        ));
+    }
+    Ok(Some(file))
+}
+
+fn delete_data_folder(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+    installation_lock: &mut Option<fs::File>,
+    report: &mut UninstallReport,
+) {
+    match erase_data_folder(app_dir, hooks, installation_lock) {
+        Ok(()) => report
+            .lines
+            .push(format!("Deleted data folder: {}", app_dir.display())),
+        Err(EraseError::InPlace(err)) => report.failures.push(format!(
+            "failed to delete data folder {}: {err}; run the cleanup again to finish",
+            app_dir.display()
+        )),
+        Err(EraseError::Replaced) => report.stop_for_replacement(app_dir, "deleted no data"),
+        // The data folder path is free again and may already hold a new installation,
+        // so the recovery step names the renamed folder, never the original path.
+        Err(EraseError::Displaced { path, err }) => {
+            report.replaced = true;
+            report.failures.push(format!(
+                "another installation took the place of {} while cleanup ran and was moved to {} by mistake; moving it back failed ({err}). Nothing was deleted, and cleanup will not retry: move {} back to {}",
+                app_dir.display(),
+                path.display(),
+                path.display(),
+                app_dir.display()
+            ));
+        }
+        Err(EraseError::Tombstone { path, err }) => report.failures.push(format!(
+            "moved data folder {} to {} for erasing, but could not delete it ({err}); delete {} to finish",
+            app_dir.display(),
+            path.display(),
+            path.display()
+        )),
+    }
+}
+
+/// Why an erase stopped, and where what is left of the old folder sits.
+enum EraseError {
+    /// Nothing was moved: what is left (with its erase marker) is still at `app_dir`.
+    InPlace(String),
+    /// Another installation sits at `app_dir` in place of the folder this cleanup
+    /// locked (it was put back if the rename had moved it). Nothing was deleted.
+    Replaced,
+    /// The folder was renamed to the tombstone `path`, which could not be removed.
+    /// `app_dir` is free again and may hold a new installation already.
+    Tombstone { path: PathBuf, err: String },
+    /// A folder that replaced the one this cleanup cleared was renamed to `path` and
+    /// could not be moved back. Nothing was deleted; it belongs at `app_dir`.
+    Displaced { path: PathBuf, err: String },
+}
+
+fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::{FileTypeExt, MetadataExt};
+        const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+        if ft.is_symlink_dir() {
+            return true;
+        }
+        if ft.is_symlink() {
+            return fs::symlink_metadata(path)
+                .is_ok_and(|m| (m.file_attributes() & FILE_ATTRIBUTE_DIRECTORY) != 0);
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (ft, path);
+        false
+    }
+}
+
+/// Erase a validated data folder so that a retry can always finish, and so that no
+/// launch can start in it while it goes:
+/// 1. write `.cashpilot-erasing` (a takeover that sees it refuses with `erasing`);
+/// 2. remove every other entry while `.takeover.lock` is held;
+/// 3. rename the folder, with the marker and the lock file still inside, to a sibling
+///    tombstone. On Unix the lock is held across the rename. Windows refuses to rename
+///    a folder with an open handle inside, so the lock is released just before the
+///    single atomic rename; a takeover in between finds the marker and refuses, and a
+///    lock it holds makes the rename fail, which leaves the marker in place. Before the
+///    marker is written, the held lock must still be the one linked at `app_dir`, so a
+///    cleanup whose folder another cleanup already moved away erases nothing;
+/// 4. check that the tombstone holds the marker this run wrote. If it does not, the
+///    renamed folder is one that replaced ours after the lock was released (Windows)
+///    or moved: it is renamed back, nothing is deleted, and cleanup stops with
+///    [`EXIT_REPLACED`] instead of asking for a retry;
+/// 5. delete only the tombstone.
+///
+/// The marker and the lock file are never unlinked from `app_dir` itself, so a launch
+/// can never take a fresh lock there and start work while the old folder is deleted.
+/// After the rename, a failure concerns the tombstone only: `app_dir` is left alone,
+/// because a new installation may already be there.
+///
+/// This protects against processes that respect `.takeover.lock` (takeover, another
+/// cleanup). A process that ignores the lock can still swap the folder after the last
+/// lock check. Swapped in before the marker write, the new folder gets this run's
+/// marker, step 4 accepts it and it is erased. Swapped in after the marker write and
+/// before the rename, step 2 removes its entries before step 4 notices and puts the
+/// emptied folder back. Only a lock that the OS enforces against every process would
+/// close that window.
+fn erase_data_folder(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+    installation_lock: &mut Option<fs::File>,
+) -> Result<(), EraseError> {
+    match fs::symlink_metadata(app_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(EraseError::InPlace(e.to_string())),
+        Ok(_) => {}
+    }
+    // On an error nothing was renamed. A marker that the erase wrote stays in place
+    // (the loop never removes it), so a retry is still authorized. Nothing writes a
+    // marker into an unlocked folder that appeared while cleanup ran, or into a folder
+    // that replaced the locked one.
+    let tombstone = clear_and_rename_to_tombstone(app_dir, hooks, installation_lock)?;
+    // Rename, then verify, then delete: what was renamed must still hold this run's
+    // marker. Otherwise the folder this cleanup cleared went away (another cleanup
+    // erased it; on Windows the lock is released before the rename) and a new
+    // installation was renamed in its place. It goes back and nothing is deleted
+    // (r15b re-check I11). The same check runs on every OS.
+    if !holds_our_erase_marker(&tombstone) {
+        return Err(match hooks.rename_dir(&tombstone, app_dir) {
+            Ok(()) => EraseError::Replaced,
+            Err(err) => EraseError::Displaced {
+                path: tombstone,
+                err,
+            },
+        });
+    }
+    let _ = fs::remove_file(tombstone.join(TAKEOVER_LOCK_FILE));
+    if let Err(err) = hooks.remove_dir_all(&tombstone) {
+        if fs::symlink_metadata(&tombstone).is_ok() {
+            let _ = write_private_atomic(&tombstone.join(ERASE_MARKER_FILE), erase_run_marker());
+        }
+        return Err(EraseError::Tombstone {
+            path: tombstone,
+            err,
+        });
+    }
+    Ok(())
+}
+
+/// Steps 1-3 of [`erase_data_folder`]. Returns the tombstone path once the folder is
+/// renamed; any error means `app_dir` was not renamed.
+fn clear_and_rename_to_tombstone(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+    installation_lock: &mut Option<fs::File>,
+) -> Result<PathBuf, EraseError> {
+    let Some(lock) = installation_lock.take() else {
+        // The folder existed when cleanup began only if it was locked then. One that
+        // appeared since is another installation: it is not erased.
+        return Err(EraseError::Replaced);
+    };
+    match installation_lock_still_current(app_dir, Some(&lock)) {
+        Ok(()) => {}
+        Err(LockCheck::Replaced) => return Err(EraseError::Replaced),
+        Err(LockCheck::Error(err)) => return Err(EraseError::InPlace(err)),
+    }
+    clear_and_rename_locked(app_dir, hooks, lock).map_err(EraseError::InPlace)
+}
+
+/// [`clear_and_rename_to_tombstone`] once the lock is checked.
+fn clear_and_rename_locked(
+    app_dir: &Path,
+    hooks: &dyn UninstallHooks,
+    lock: fs::File,
+) -> Result<PathBuf, String> {
+    write_erase_marker(app_dir, hooks)?;
+    let entries = fs::read_dir(app_dir).map_err(|e| e.to_string())?;
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name();
+        if name == ERASE_MARKER_FILE || name == TAKEOVER_LOCK_FILE {
+            continue;
+        }
+        let path = entry.path();
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        if ft.is_dir() {
+            hooks.remove_dir_all(&path)?;
+        } else if is_windows_directory_symlink(&ft, &path) {
+            fs::remove_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        } else {
+            fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+    }
+    let tombstone = tombstone_path_for(app_dir)
+        .ok_or_else(|| "cannot compute a tombstone path to finish the erase".to_owned())?;
+    #[cfg(target_os = "windows")]
+    {
+        drop(lock);
+        hooks.rename_dir(app_dir, &tombstone).map_err(|e| {
+            format!(
+                "could not rename the folder to {} ({e}); the erase marker stays in place",
+                tombstone.display()
+            )
+        })?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let renamed = hooks.rename_dir(app_dir, &tombstone);
+        drop(lock);
+        renamed.map_err(|e| {
+            format!(
+                "could not rename the folder to {} ({e}); the erase marker stays in place",
+                tombstone.display()
+            )
+        })?;
+    }
+    Ok(tombstone)
+}
+
+/// A sibling of `app_dir` with a short name that does not depend on the folder's own
+/// name, so it fits a 255-byte name limit whatever the folder is called.
+fn tombstone_path_for(app_dir: &Path) -> Option<PathBuf> {
+    let parent = app_dir.parent()?;
+    app_dir.file_name()?;
+    let mut rand = [0u8; 8];
+    let suffix = if getrandom::fill(&mut rand).is_ok() {
+        rand.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    } else {
+        format!("{}", std::process::id())
+    };
+    Some(parent.join(format!(
+        ".cashpilot-erasing-{}-{suffix}",
+        std::process::id()
+    )))
+}
+
+#[cfg(target_os = "windows")]
+fn encode_ps_utf16le(script: &str) -> String {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    let mut bytes = Vec::with_capacity(script.len() * 2);
+    for unit in script.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    STANDARD.encode(bytes)
+}
+
+#[cfg(target_os = "windows")]
+fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, String> {
+    let encoded = encode_ps_utf16le(script);
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
+    for &(k, v) in envs {
+        cmd.env(k, v);
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "powershell.exe exited with status {:?}: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[cfg(target_os = "windows")]
+fn run_powershell_status(script: &str, envs: &[(&str, &str)]) -> Result<bool, String> {
+    let encoded = encode_ps_utf16le(script);
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
+    for &(k, v) in envs {
+        cmd.env(k, v);
+    }
+    let out = cmd
+        .output()
+        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
+    Ok(out.status.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CodeRabbit #1434 uninstall.rs:1413: an erase that refuses an unlocked folder (one
+    /// that appeared while cleanup ran) writes no erase marker into it.
+    #[test]
+    fn r15_refused_unlocked_erase_writes_no_marker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let res = erase_data_folder(&app, &LiveUninstallHooks, &mut None);
+        assert!(matches!(res, Err(EraseError::Replaced)));
+        assert!(!app.join(ERASE_MARKER_FILE).exists());
+        assert!(app.join("config.json").exists());
+    }
+
+    /// CodeRabbit #1434 uninstall.rs:1472: a cleanup whose locked folder was moved away
+    /// (another cleanup renamed it to a tombstone) and replaced by a new installation
+    /// erases nothing at the path: the lock it holds is not the new folder's. Unix only:
+    /// Windows refuses to rename a folder while the lock handle inside it is open, so
+    /// the move cannot be staged there.
+    #[cfg(unix)]
+    #[test]
+    fn r15_stale_installation_lock_erases_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let mut lock = lock_installation(&app, std::time::Duration::from_secs(1)).unwrap();
+        assert!(lock.is_some());
+        fs::rename(&app, tmp.path().join(".moved")).unwrap();
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("config.json"), b"{\"new\":true}").unwrap();
+
+        let res = erase_data_folder(&app, &LiveUninstallHooks, &mut lock);
+        assert!(matches!(res, Err(EraseError::Replaced)));
+        assert_eq!(
+            fs::read(app.join("config.json")).unwrap(),
+            b"{\"new\":true}"
+        );
+        assert!(!app.join(ERASE_MARKER_FILE).exists());
+    }
+
+    /// CodeRabbit #1434 uninstall.rs:1503: the tombstone name does not grow with the
+    /// folder's name, so a folder with a 255-byte name still gets a valid sibling name.
+    #[test]
+    fn r15_tombstone_name_is_short_whatever_the_folder_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path().join("a".repeat(255));
+        let tomb = tombstone_path_for(&app).unwrap();
+        assert_eq!(tomb.parent(), app.parent());
+        let name = tomb.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(name.len() < 64, "{name}");
+        assert!(name.starts_with(".cashpilot-erasing-"), "{name}");
+        assert_ne!(tombstone_path_for(&app), Some(tomb), "each name is unique");
+    }
+}

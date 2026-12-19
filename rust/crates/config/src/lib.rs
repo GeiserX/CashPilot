@@ -20,6 +20,9 @@ mod worker;
 pub use addresses::{AllowedHosts, FenceExits};
 pub use containers::{Containers, Mounts};
 pub use env::{Env, Source};
+/// The number grammar every setting is read with, for a caller that carries a setting
+/// over from the environment and must read it the way the worker does.
+pub use grammar::number;
 pub use grammar::{
     Finding, HIDDEN_URL, InvalidSetting, Level, Read, Reads, Redacted, SafeText, Shown,
     redact_message_naming_dir,

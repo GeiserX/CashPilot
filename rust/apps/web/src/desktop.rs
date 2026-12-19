@@ -3,7 +3,9 @@ use super::{
     Header,
     desktop_accounts::{self, Request, Review},
     desktop_pages::{Route, navigation, settings_navigation},
-    desktop_state::{Failure, State},
+    desktop_state::{
+        Failure, State, TakeoverBanner, TakeoverView, merge_takeover_status, takeover_view,
+    },
 };
 use cashpilot_account_ui::ReviewResult;
 use cashpilot_dashboard::Dashboard;
@@ -69,14 +71,124 @@ impl Drop for SetupListener {
     }
 }
 
-async fn register(callback: JsValue) -> Result<Function, JsValue> {
+async fn register_event(event: &str, callback: JsValue) -> Result<Function, JsValue> {
     let host = Reflect::get(&js_sys::global(), &"__TAURI__".into())?;
     let events = Reflect::get(&host, &"event".into())?;
     let listen = Reflect::get(&events, &"listen".into())?.dyn_into::<Function>()?;
-    let registration = listen.call2(&events, &"setup:resume".into(), &callback)?;
+    let registration = listen.call2(&events, &event.into(), &callback)?;
     JsFuture::from(registration.dyn_into::<Promise>()?)
         .await?
         .dyn_into()
+}
+
+fn parse_takeover_payload(value: &JsValue) -> Option<TakeoverBanner> {
+    let state = Reflect::get(value, &"state".into()).ok()?.as_string()?;
+    let reason = Reflect::get(value, &"reason".into())
+        .ok()
+        .and_then(|v| v.as_string())
+        .unwrap_or_default();
+    let detail = Reflect::get(value, &"detail".into())
+        .ok()
+        .and_then(|v| v.as_string())
+        .unwrap_or_default();
+    Some(TakeoverBanner {
+        state,
+        reason,
+        detail,
+    })
+}
+
+struct TakeoverListeners {
+    stops: RefCell<Vec<Function>>,
+}
+
+impl Drop for TakeoverListeners {
+    fn drop(&mut self) {
+        for stop in self.stops.get_mut().drain(..) {
+            detach(stop);
+        }
+    }
+}
+
+fn apply_takeover_update(banner: RwSignal<Option<TakeoverBanner>>, incoming: TakeoverBanner) {
+    banner.update(|cur| {
+        let next = merge_takeover_status(cur.take(), incoming);
+        *cur = Some(next);
+    });
+}
+
+fn watch_takeover(banner: RwSignal<Option<TakeoverBanner>>) {
+    let holder = Rc::new(TakeoverListeners {
+        stops: RefCell::new(Vec::new()),
+    });
+    let weak = Rc::downgrade(&holder);
+    let _guard = StoredValue::new_local(holder);
+
+    // Await BOTH event listener registrations BEFORE pulling `takeover_status`
+    // so no `takeover:result` event can be missed between pull and listen, and
+    // apply the forward-only merge rule so a late `pending` never overwrites
+    // `done` or `refused`.
+    spawn_local(async move {
+        for event_name in ["takeover:progress", "takeover:result"] {
+            let weak_cb = weak.clone();
+            let cb = Closure::<dyn Fn(JsValue)>::new(move |event: JsValue| {
+                if weak_cb.upgrade().is_none() {
+                    return;
+                }
+                if let Ok(payload) = Reflect::get(&event, &"payload".into())
+                    && let Some(parsed) = parse_takeover_payload(&payload)
+                {
+                    apply_takeover_update(banner, parsed);
+                }
+            });
+            let stop = register_event(event_name, cb.into_js_value()).await.ok();
+            if let Some(active) = weak.upgrade() {
+                if let Some(stop) = stop {
+                    active.stops.borrow_mut().push(stop);
+                }
+            } else {
+                if let Some(stop) = stop {
+                    detach(stop);
+                }
+                return;
+            }
+        }
+
+        match invoke_command("takeover_status").await {
+            Ok(value) => {
+                if let Some(parsed) = parse_takeover_payload(&value)
+                    && weak.upgrade().is_some()
+                {
+                    apply_takeover_update(banner, parsed);
+                } else if weak.upgrade().is_some() {
+                    apply_takeover_update(
+                        banner,
+                        TakeoverBanner {
+                            state: "refused".to_owned(),
+                            reason: "status_unavailable".to_owned(),
+                            detail: "CashPilot Desktop returned an invalid startup status."
+                                .to_owned(),
+                        },
+                    );
+                }
+            }
+            Err(_) if weak.upgrade().is_some() => {
+                apply_takeover_update(
+                    banner,
+                    TakeoverBanner {
+                        state: "refused".to_owned(),
+                        reason: "status_unavailable".to_owned(),
+                        detail: "Could not read CashPilot Desktop startup status.".to_owned(),
+                    },
+                );
+            }
+            Err(_) => {}
+        }
+    });
+}
+
+async fn register(callback: JsValue) -> Result<Function, JsValue> {
+    register_event("setup:resume", callback).await
 }
 
 fn watch_setup_resume(route: RwSignal<Route>) {
@@ -269,6 +381,7 @@ pub(super) fn app() -> impl IntoView {
     let state = RwSignal::new(State::new(webview_locale()));
     let route = RwSignal::new(Route::initial());
     let review = RwSignal::new(Review::default());
+    let takeover = RwSignal::new(None::<TakeoverBanner>);
     let submit = move |generation, action| {
         if route.try_get_untracked() == Some(Route::Accounts)
             && let Some(request) = review
@@ -283,6 +396,7 @@ pub(super) fn app() -> impl IntoView {
     // Dashboard completions must not reset a different page's local controls.
     let locale = Memo::new(move |_| state.with(State::locale));
     let heading = Memo::new(move |_| route.with(|r| r.heading(locale.get())));
+    watch_takeover(takeover);
     watch_setup_resume(route);
     load(state);
     Effect::new(move |previous: Option<Route>| {
@@ -311,15 +425,35 @@ pub(super) fn app() -> impl IntoView {
     });
     view! {
         <Header/>
-        {move || navigation(locale.get(), route)}
-        <div id="cp-screen" role="group" tabindex="-1" aria-label=move || heading.get()
-            lang=move || route.with(|r| (*r == Route::Accounts).then_some("en"))
-            on:click=move |event| follow_link(event, route)>
-            {move || settings_navigation(route)}
-            {move || match route.get() {
-                Route::Accounts => desktop_accounts::content(review, locale.get(), submit).into_any(),
-                owner => owner.screen(locale.get(), state, move || load(state)).into_any(),
-            }}
-        </div>
+        {move || match takeover_view(takeover.get().as_ref()) {
+            TakeoverView::Refused { reason, detail } => view! {
+                <div id="cp-screen" role="alert" lang="en" tabindex="-1">
+                    <h1>"CashPilot Desktop startup refused"</h1>
+                    <p>{format!("Reason: {reason}")}</p>
+                    <p>{detail}</p>
+                </div>
+            }.into_any(),
+            TakeoverView::Pending(detail) => view! {
+                <div id="cp-screen" role="status" aria-live="polite" lang="en" tabindex="-1">
+                    <h1>"Preparing CashPilot Desktop..."</h1>
+                    <p>{detail}</p>
+                </div>
+            }.into_any(),
+            TakeoverView::Done { notice } => view! {
+                {(!notice.is_empty()).then(|| view! {
+                    <p class="cp-warning" role="status" lang="en">{notice}</p>
+                })}
+                {move || navigation(locale.get(), route)}
+                <div id="cp-screen" role="group" tabindex="-1" aria-label=move || heading.get()
+                    lang=move || route.with(|r| (*r == Route::Accounts).then_some("en"))
+                    on:click=move |event| follow_link(event, route)>
+                    {move || settings_navigation(route)}
+                    {move || match route.get() {
+                        Route::Accounts => desktop_accounts::content(review, locale.get(), submit).into_any(),
+                        owner => owner.screen(locale.get(), state, move || load(state)).into_any(),
+                    }}
+                </div>
+            }.into_any(),
+        }}
     }
 }

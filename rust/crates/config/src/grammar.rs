@@ -340,7 +340,7 @@ pub(crate) fn boolean_untrimmed(lowercase: &str) -> Option<bool> {
 }
 
 /// Python's int() and float() accept `_` only between two digits.
-pub(crate) fn number<T: std::str::FromStr>(raw: &str) -> Option<T> {
+pub fn number<T: std::str::FromStr>(raw: &str) -> Option<T> {
     let raw = raw.trim();
     if !raw.contains('_') {
         return raw.parse().ok();

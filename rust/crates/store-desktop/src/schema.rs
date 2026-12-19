@@ -29,6 +29,24 @@ const ADDITIONS: &[(&str, &str, &str)] = &[
     ("securevm_sweeps", "owed", "TEXT NOT NULL DEFAULT '[]'"),
 ];
 
+// Go Desktop 2.4.0 (CashPilot-Desktop@25918aaf) always creates `obligation_anchors`
+// and adds `securevm_sweeps.late` on top of the accounts schema. Keep them in
+// `Layout::Accounts` so the pinned v2.3.0 baseline inventory stays unchanged.
+const OBLIGATION_ANCHORS_DDL: &str = "
+CREATE TABLE IF NOT EXISTS obligation_anchors (
+    slug TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    anchor_at TEXT,
+    anchor_censored INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (slug, rule, account_id)
+);
+";
+
+const ACCOUNTS_240_ADDITIONS: &[(&str, &str, &str)] =
+    &[("securevm_sweeps", "late", "TEXT NOT NULL DEFAULT '[]'")];
+
 #[derive(Clone, Copy)]
 pub(crate) enum Layout {
     Baseline,
@@ -44,9 +62,25 @@ impl Layout {
                 accounts::Error::Sqlite(err) => Error::Sqlite(err),
                 other => Error::Unsupported(other.to_string()),
             })?;
+            upgrade_accounts_bridge_240(tx)?;
         }
         Ok(())
     }
+}
+
+fn upgrade_accounts_bridge_240(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(OBLIGATION_ANCHORS_DDL)?;
+    let mut exists =
+        tx.prepare("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)")?;
+    for &(table, name, definition) in ACCOUNTS_240_ADDITIONS {
+        if !exists.query_row([table, name], |row| row.get::<_, bool>(0))? {
+            // All interpolated identifiers and definitions are constants above.
+            tx.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN {name} {definition}"
+            ))?;
+        }
+    }
+    Ok(())
 }
 
 fn upgrade_baseline(tx: &Transaction<'_>, seed: &str) -> rusqlite::Result<()> {
@@ -121,12 +155,18 @@ fn objects(db: &Connection) -> rusqlite::Result<BTreeMap<(String, String), Strin
     .query_map([], |row| {
         let name: String = row.get(1)?;
         let sql: String = row.get(2)?;
-        // Match the account migrator's token comparison before enabling WAL.
-        // It also requires the pinned spacing around punctuation.
+        // Match the account migrator's token comparison before enabling WAL, on the
+        // raw text as the migrator reads it: a comment it would refuse is refused here,
+        // before takeover changes anything. It also requires the pinned spacing around
+        // punctuation.
         if matches!(name.as_str(), "earnings_accounts" | "earnings_imports") {
             let tokens = sql.split_whitespace().collect::<Vec<_>>().join(" ");
             return Ok(((row.get(0)?, name), tokens));
         }
+        // A `--` comment ends at its line break, which the whitespace normalization
+        // below would remove, so the comment would swallow what follows it (a `CHECK`
+        // on the next line). Comments carry no meaning in the schema: drop them first.
+        let sql = strip_line_comments(&sql);
         // Normalize indentation without merging adjacent identifiers or
         // changing the contents of quoted defaults.
         let mut compact = String::new();
@@ -151,6 +191,48 @@ fn objects(db: &Connection) -> rusqlite::Result<BTreeMap<(String, String), Strin
     .collect()
 }
 
+/// `sql` without its `--` comments: each one is removed up to, not including, the line
+/// break that ends it. String literals, quoted identifiers and `/* */` comments are
+/// copied as they are, so `--` inside them is not a comment. An unterminated quote or
+/// block comment is copied to the end, as SQLite would read it.
+fn strip_line_comments(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut chars = sql.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' | '"' | '`' | '[' => {
+                let close = if ch == '[' { ']' } else { ch };
+                out.push(ch);
+                for c in chars.by_ref() {
+                    out.push(c);
+                    if c == close {
+                        break;
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                out.push(ch);
+                out.push(chars.next().unwrap_or('*'));
+                let mut star = false;
+                for c in chars.by_ref() {
+                    out.push(c);
+                    if star && c == '/' {
+                        break;
+                    }
+                    star = c == '*';
+                }
+            }
+            '-' if chars.peek() == Some(&'-') => {
+                while chars.peek().is_some_and(|c| *c != '\n') {
+                    chars.next();
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 impl Reference {
     pub(crate) fn new(layout: Layout) -> Result<Self> {
         let mut db = Connection::open_in_memory()?;
@@ -169,6 +251,13 @@ impl Reference {
     }
 
     pub(crate) fn validate(&self, db: &Connection) -> Result<()> {
+        self.validate_columns(db, true)
+    }
+
+    /// `validate`, where `allow_missing_guarded` decides whether a guarded column the
+    /// upgrade would add may be absent. Before migration it may; on a migrated install
+    /// every column was added, so a missing one means the file is not that install's.
+    fn validate_columns(&self, db: &Connection, allow_missing_guarded: bool) -> Result<()> {
         for pragma in ["application_id", "user_version"] {
             let value: i64 = db.pragma_query_value(None, pragma, |row| row.get(0))?;
             if value != 0 {
@@ -218,23 +307,248 @@ impl Reference {
                 }
             }
             for column in expected.keys() {
-                // Only the opt-in reference contains this guarded addition.
+                // Only the opt-in reference contains these guarded additions.
                 let guarded = (name == "earnings" && column == "account_id")
+                    || ACCOUNTS_240_ADDITIONS
+                        .iter()
+                        .any(|&(table, col, _)| table == name && col == column)
                     || ADDITIONS
                         .iter()
                         .any(|&(table, col, _)| table == name && col == column);
-                if !guarded && !actual.contains_key(column) {
+                if (!guarded || !allow_missing_guarded) && !actual.contains_key(column) {
                     return Err(Error::Unsupported(format!("missing {name}.{column}")));
                 }
             }
         }
         Ok(())
     }
+
+    /// Like `validate`, but also accepts columns appended to a known Desktop table with
+    /// `ALTER TABLE ... ADD COLUMN`, as a later 3.x release may add on a migrated
+    /// install. SQLite keeps the table's `CREATE TABLE` text and inserts
+    /// `, <column-def>` before its closing parenthesis, so a table is accepted only when
+    /// its text is the reference text with plain column definitions appended: no change
+    /// to an existing column, type, constraint, `CHECK`, `REFERENCES`, `STRICT` or other
+    /// table option, and no constraint (`CHECK`, `REFERENCES`, `UNIQUE`, `PRIMARY KEY`,
+    /// `COLLATE`, generated `AS`, ...) on an appended column. Every reference table must
+    /// exist (checked first, so an empty schema is refused too), and non-zero `application_id`/`user_version`, unknown tables,
+    /// indexes, triggers and views are refused as in `validate`.
+    pub(crate) fn validate_allowing_additive_columns(&self, db: &Connection) -> Result<()> {
+        // A migrated install created every Desktop table; a missing one means the
+        // database is not that install's, even where `validate` (which also accepts a
+        // fresh, still empty file) would pass.
+        let actual = objects(db)?;
+        for key in self.objects.keys() {
+            if key.0 == "table" && !actual.contains_key(key) {
+                return Err(Error::Unsupported(format!("missing {}", key.1)));
+            }
+        }
+        // The known shapes of a migrated install: every column present, none missing.
+        // A missing guarded column is accepted only before migration (`validate`).
+        if self.validate_columns(db, false).is_ok() {
+            return Ok(());
+        }
+        for pragma in ["application_id", "user_version"] {
+            let value: i64 = db.pragma_query_value(None, pragma, |row| row.get(0))?;
+            if value != 0 {
+                return Err(Error::Unsupported(format!("{pragma}={value}")));
+            }
+        }
+        for (key, sql) in actual {
+            let (kind, name) = (&key.0, &key.1);
+            let Some(original) = self.objects.get(&key) else {
+                return Err(Error::Unsupported(name.clone()));
+            };
+            if original == &sql {
+                continue;
+            }
+            if kind != "table" {
+                return Err(Error::Unsupported(name.clone()));
+            }
+            let Some(appended) = appended_columns(original, &sql) else {
+                return Err(Error::Unsupported(name.clone()));
+            };
+            const CONSTRAINT_WORDS: [&str; 12] = [
+                "CHECK",
+                "REFERENCES",
+                "UNIQUE",
+                "PRIMARY",
+                "COLLATE",
+                "GENERATED",
+                "AS",
+                "CONSTRAINT",
+                "FOREIGN",
+                "AUTOINCREMENT",
+                "CONFLICT",
+                "STRICT",
+            ];
+            if sql_keywords(&appended)
+                .iter()
+                .any(|token| CONSTRAINT_WORDS.contains(&token.as_str()))
+            {
+                return Err(Error::Unsupported(name.clone()));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The column definitions that `ALTER TABLE ... ADD COLUMN` added to `original` to
+/// give `actual`. SQLite inserts `, <column-def>` where the column list ends: before
+/// the comma that starts the table constraints (`PRIMARY KEY (...)`, `UNIQUE`, ...),
+/// or before the final `)` when there are none. So `actual` must be `original` up to
+/// that point, then `,` and the definitions, then the rest of `original` unchanged
+/// (constraints and the final `)`). `None` when `actual` differs in any other way.
+fn appended_columns(original: &str, actual: &str) -> Option<String> {
+    let split = column_list_end(original)?;
+    let (head, tail) = original.split_at(split);
+    let head = head.trim_end();
+    let tail = tail.trim_start();
+    let rest = actual.strip_prefix(head)?.trim_start();
+    let inner = rest
+        .strip_prefix(',')?
+        .trim_end()
+        .strip_suffix(tail)?
+        .trim();
+    (!inner.is_empty()).then(|| inner.to_owned())
+}
+
+/// Byte offset in a `CREATE TABLE` statement where its column list ends: the top-level
+/// comma before the first table constraint, else the closing `)` of the definition.
+fn column_list_end(sql: &str) -> Option<usize> {
+    const TABLE_CONSTRAINTS: [&str; 5] = ["CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN"];
+    let bytes = sql.as_bytes();
+    let mut depth = 0usize;
+    let mut quote: Option<u8> = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
+        }
+        match b {
+            b'\'' | b'"' | b'`' => quote = Some(b),
+            b'[' => quote = Some(b']'),
+            b'(' => depth += 1,
+            b')' => {
+                if depth == 1 {
+                    return Some(i);
+                }
+                depth = depth.checked_sub(1)?;
+            }
+            b',' if depth == 1 => {
+                let next = sql[i + 1..].trim_start();
+                let word: String = next
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                if TABLE_CONSTRAINTS.contains(&word.to_ascii_uppercase().as_str()) {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The upper-cased words of SQL text outside string literals, quoted identifiers and
+/// comments, so `DEFAULT 'CHECK'`, a column named `"unique"` or `/* CHECK */` is not
+/// taken for a constraint, and a quote character inside a comment does not hide the
+/// real words after it. SQLite keeps comments in the column text it stores. An
+/// unterminated quote or block comment keeps the rest of the text as one hidden
+/// region, as SQLite reads it: the caller has already required the text to sit inside
+/// a valid table.
+fn sql_keywords(sql: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = sql.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if (ch == '-' || ch == '/') && chars.peek() == Some(&if ch == '-' { '-' } else { '*' }) {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+            chars.next();
+            if ch == '-' {
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        break;
+                    }
+                }
+            } else {
+                let mut star = false;
+                for c in chars.by_ref() {
+                    if star && c == '/' {
+                        break;
+                    }
+                    star = c == '*';
+                }
+            }
+            continue;
+        }
+        match ch {
+            '\'' | '"' | '`' => quote = Some(ch),
+            '[' => quote = Some(']'),
+            c if c.is_alphanumeric() || c == '_' || c == '$' => {
+                word.push(c.to_ascii_uppercase());
+                continue;
+            }
+            _ => {}
+        }
+        if !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// CodeRabbit #1434 schema.rs:420: SQLite keeps comments in an added column's
+    /// text. A comment naming a constraint word is not a constraint, and a quote inside
+    /// a comment must not hide a real constraint after it.
+    #[test]
+    fn r15_sql_keywords_skip_comments() {
+        assert_eq!(
+            sql_keywords("x INTEGER /* CHECK */ DEFAULT 0"),
+            ["X", "INTEGER", "DEFAULT", "0"]
+        );
+        assert_eq!(
+            sql_keywords("x INTEGER -- UNIQUE\n DEFAULT 0"),
+            ["X", "INTEGER", "DEFAULT", "0"]
+        );
+        assert!(
+            sql_keywords("x INTEGER /* it's */ CHECK (x > 0)").contains(&"CHECK".to_owned()),
+            "a quote inside a comment must not hide the CHECK after it"
+        );
+        assert!(sql_keywords("x INTEGER -- it's\n UNIQUE").contains(&"UNIQUE".to_owned()));
+        assert_eq!(
+            sql_keywords("x TEXT DEFAULT '/* a */'"),
+            ["X", "TEXT", "DEFAULT"]
+        );
+        assert_eq!(sql_keywords("x INTEGER/*CHECK*/"), ["X", "INTEGER"]);
+        assert_eq!(
+            sql_keywords("x INTEGER - 1 / 2"),
+            ["X", "INTEGER", "1", "2"]
+        );
+    }
 
     #[test]
     fn additions_match_the_pinned_go_inventory_in_order() {
@@ -250,5 +564,25 @@ mod tests {
             })
             .collect();
         assert_eq!(actual, expected);
+    }
+
+    /// CodeRabbit #1434 schema.rs:436: `--` comments go before the whitespace is
+    /// normalized, so the line break that ends one cannot be lost; quoted text and
+    /// block comments keep their `--`.
+    #[test]
+    fn r16_strip_line_comments_keeps_the_line_break_and_quoted_text() {
+        assert_eq!(
+            strip_line_comments("x INTEGER -- note\n CHECK (x > 0)"),
+            "x INTEGER \n CHECK (x > 0)"
+        );
+        assert_eq!(
+            strip_line_comments("x TEXT DEFAULT '--' -- it's\n UNIQUE"),
+            "x TEXT DEFAULT '--' \n UNIQUE"
+        );
+        assert_eq!(
+            strip_line_comments("x /* -- */ CHECK (1) \"a--b\" [c--d]"),
+            "x /* -- */ CHECK (1) \"a--b\" [c--d]"
+        );
+        assert_eq!(strip_line_comments("x - 1 -- end"), "x - 1 ");
     }
 }

@@ -1,0 +1,981 @@
+//! Go-compatible AES-256-GCM encryption for Desktop credentials and
+//! Go-compatible `native/state.json` parser (`{"entries": {slug: {...}}}`).
+//!
+//! Wire format matches Go `internal/store/store.go:1556-1576`:
+//! `base64.StdEncoding(12-byte random nonce || AES-256-GCM ciphertext || 16-byte tag)`
+//! with empty AAD.
+//!
+//! HOLD (M2): Desktop 2.3 has no `envEnc` field in `native/state.json`, so
+//! encrypting `env` on upgrade awaits the lead's rollback decision. Until then,
+//! we parse and preserve Go's real `{"entries": {slug: {..., "env": ["K=V"]}}}`
+//! shape, and detect any `envEnc` for the no-mint rule without writing `envEnc`.
+
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Nonce};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs;
+use std::path::Path;
+
+pub const MASTER_KEY_LEN: usize = 32;
+pub const NONCE_LEN: usize = 12;
+
+/// Single authoritative table of every SQLite column that holds AES-256-GCM
+/// ciphertext in Desktop 2.3.0 / 3.0. Both the encrypt/decrypt helpers and the
+/// no-mint ciphertext detector derive from this table (C2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncryptedColumn {
+    CredentialsValue,
+    FleetDevicesApiKeyEnc,
+    ProxiesValue,
+    CustomServicesValue,
+}
+
+impl EncryptedColumn {
+    pub const fn table(self) -> &'static str {
+        match self {
+            Self::CredentialsValue => "credentials",
+            Self::FleetDevicesApiKeyEnc => "fleet_devices",
+            Self::ProxiesValue => "proxies",
+            Self::CustomServicesValue => "custom_services",
+        }
+    }
+
+    pub const fn column(self) -> &'static str {
+        match self {
+            Self::CredentialsValue => "value",
+            Self::FleetDevicesApiKeyEnc => "api_key_enc",
+            Self::ProxiesValue => "value",
+            Self::CustomServicesValue => "value",
+        }
+    }
+}
+
+/// Every encrypted SQLite column in Go Desktop 2.3.0 (`internal/store/`).
+/// Decode standard base64 the way Go's `base64.StdEncoding.DecodeString` does after
+/// `strings.TrimSpace`: surrounding whitespace is trimmed and `\r`/`\n` anywhere in
+/// the text are ignored.
+fn go_base64_decode(encoded: &str) -> Result<Vec<u8>, CryptoError> {
+    let compact: String = encoded
+        .trim()
+        .chars()
+        .filter(|c| *c != '\r' && *c != '\n')
+        .collect();
+    STANDARD
+        .decode(compact)
+        .map_err(|_| CryptoError::InvalidBase64)
+}
+
+pub const ENCRYPTED_COLUMNS: &[EncryptedColumn] = &[
+    EncryptedColumn::CredentialsValue,
+    EncryptedColumn::FleetDevicesApiKeyEnc,
+    EncryptedColumn::ProxiesValue,
+    EncryptedColumn::CustomServicesValue,
+];
+
+/// Encrypt a plaintext value destined for one of the authoritative `EncryptedColumn`s.
+pub fn encrypt_column_value(
+    key: &MasterKey,
+    _col: EncryptedColumn,
+    plaintext: &[u8],
+) -> Result<String, CryptoError> {
+    key.encrypt(plaintext)
+}
+
+/// Decrypt a ciphertext value read from one of the authoritative `EncryptedColumn`s.
+pub fn decrypt_column_value(
+    key: &MasterKey,
+    _col: EncryptedColumn,
+    encoded: &str,
+) -> Result<Vec<u8>, CryptoError> {
+    key.decrypt(encoded)
+}
+
+/// A 32-byte AES-256 master key. Never derives `Debug` and never prints its bytes.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MasterKey([u8; MASTER_KEY_LEN]);
+
+impl MasterKey {
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, CryptoError> {
+        if bytes.len() != MASTER_KEY_LEN {
+            return Err(CryptoError::InvalidKeyLength(bytes.len()));
+        }
+        let mut key = [0u8; MASTER_KEY_LEN];
+        key.copy_from_slice(bytes);
+        Ok(Self(key))
+    }
+
+    pub fn from_base64(encoded: &str) -> Result<Self, CryptoError> {
+        Self::from_bytes(&go_base64_decode(encoded)?)
+    }
+
+    pub fn generate() -> Result<Self, CryptoError> {
+        let mut bytes = [0u8; MASTER_KEY_LEN];
+        getrandom::fill(&mut bytes).map_err(|_| CryptoError::RngFailed)?;
+        Ok(Self(bytes))
+    }
+
+    pub fn to_base64(&self) -> String {
+        STANDARD.encode(self.0)
+    }
+
+    pub fn as_bytes(&self) -> &[u8; MASTER_KEY_LEN] {
+        &self.0
+    }
+
+    /// Encrypt `plaintext` in the exact Go Desktop `store.encrypt` format.
+    pub fn encrypt(&self, plaintext: &[u8]) -> Result<String, CryptoError> {
+        let mut nonce = [0u8; NONCE_LEN];
+        getrandom::fill(&mut nonce).map_err(|_| CryptoError::RngFailed)?;
+        self.encrypt_inner(plaintext, nonce)
+    }
+
+    /// Deterministic encryption with an explicit 12-byte nonce (test / fault-injection builds only).
+    #[cfg(any(test, feature = "fault-injection"))]
+    pub fn encrypt_with_nonce(
+        &self,
+        plaintext: &[u8],
+        nonce_bytes: [u8; NONCE_LEN],
+    ) -> Result<String, CryptoError> {
+        self.encrypt_inner(plaintext, nonce_bytes)
+    }
+
+    fn encrypt_inner(
+        &self,
+        plaintext: &[u8],
+        nonce_bytes: [u8; NONCE_LEN],
+    ) -> Result<String, CryptoError> {
+        let cipher = Aes256Gcm::new_from_slice(&self.0)
+            .map_err(|_| CryptoError::InvalidKeyLength(self.0.len()))?;
+        let nonce = Nonce::from_slice(&nonce_bytes);
+        let ciphertext = cipher
+            .encrypt(nonce, plaintext)
+            .map_err(|_| CryptoError::EncryptFailed)?;
+        let mut sealed = Vec::with_capacity(NONCE_LEN + ciphertext.len());
+        sealed.extend_from_slice(&nonce_bytes);
+        sealed.extend_from_slice(&ciphertext);
+        Ok(STANDARD.encode(sealed))
+    }
+
+    /// Decrypt a Go Desktop `store.encrypt` payload.
+    pub fn decrypt(&self, encoded: &str) -> Result<Vec<u8>, CryptoError> {
+        let sealed = go_base64_decode(encoded)?;
+        if sealed.len() < NONCE_LEN + 16 {
+            return Err(CryptoError::PayloadTooShort);
+        }
+        let (nonce_bytes, ciphertext) = sealed.split_at(NONCE_LEN);
+        let cipher = Aes256Gcm::new_from_slice(&self.0)
+            .map_err(|_| CryptoError::InvalidKeyLength(self.0.len()))?;
+        let nonce = Nonce::from_slice(nonce_bytes);
+        cipher
+            .decrypt(nonce, ciphertext)
+            .map_err(|_| CryptoError::DecryptFailed)
+    }
+}
+
+impl fmt::Debug for MasterKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("MasterKey(<hidden>)")
+    }
+}
+
+impl fmt::Display for MasterKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<hidden>")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CryptoError {
+    InvalidKeyLength(usize),
+    InvalidBase64,
+    PayloadTooShort,
+    RngFailed,
+    EncryptFailed,
+    DecryptFailed,
+}
+
+impl fmt::Display for CryptoError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidKeyLength(len) => {
+                write!(f, "invalid master key length: expected 32 bytes, got {len}")
+            }
+            Self::InvalidBase64 => f.write_str("invalid base64 encoding"),
+            Self::PayloadTooShort => f.write_str("encrypted payload too short"),
+            Self::RngFailed => f.write_str("system random number generator failed"),
+            Self::EncryptFailed => f.write_str("AES-256-GCM encryption failed"),
+            Self::DecryptFailed => {
+                f.write_str("AES-256-GCM decryption failed (wrong key or tampered ciphertext)")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CryptoError {}
+
+/// Real Go `<appDir>/native/state.json` top-level shape
+/// (Go `internal/runtime/native.go:1256-1285`): `{"entries": {slug: {...}}}`.
+/// Go writes no other top-level key, so another key marks a malformed file.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeRegistry {
+    #[serde(default)]
+    pub entries: BTreeMap<String, NativeRegistryEntry>,
+}
+
+impl fmt::Debug for NativeRegistry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NativeRegistry")
+            .field("entry_slugs", &self.entries.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+/// One entry in `<appDir>/native/state.json` matching Go `nativeRegistryEntry`.
+/// Never derives `Debug` because `env` may contain earner credentials.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeRegistryEntry {
+    #[serde(default)]
+    pub slug: String,
+    #[serde(default)]
+    pub pid: i32,
+    #[serde(default)]
+    pub bin_path: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// Go stores env as `["KEY=VALUE", ...]`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
+    /// Optional 3.0 encrypted env blob (read-only until HOLD M2 is decided).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_enc: Option<String>,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub sha256: String,
+    #[serde(default)]
+    pub archive: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub firewall_block: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub exe_path: String,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub create_time: i64,
+    #[serde(default)]
+    pub started_at: String,
+    #[serde(default)]
+    pub desired: String,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+fn is_zero_i64(v: &i64) -> bool {
+    *v == 0
+}
+
+impl fmt::Debug for NativeRegistryEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NativeRegistryEntry")
+            .field("slug", &self.slug)
+            .field("pid", &self.pid)
+            .field("env_count", &self.env.len())
+            .field("has_env_enc", &self.env_enc.is_some())
+            .field("desired", &self.desired)
+            .finish()
+    }
+}
+
+/// Read a file as text, refusing anything but a regular file. On Unix the open does
+/// not wait for a writer, so a FIFO planted in its place fails at once.
+pub fn read_regular_file_nonblocking(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let mut file = opts.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(text)
+}
+
+/// Open a lock file for advisory locking without blocking on Unix non-regular files
+/// (such as a FIFO with no reader), and reject any handle that is not a regular file.
+pub fn open_regular_lock_file(path: &Path, create: bool) -> std::io::Result<fs::File> {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(create).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = opts.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+/// Load `<appDir>/native/state.json` in Go's real `{"entries": {...}}` format.
+/// Opens `state.json` relative to the validated `native/` directory without following
+/// symlinks on either component so a symlink cannot supply another install's entries.
+pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, String> {
+    let raw = match read_native_state_no_follow(app_dir) {
+        Ok(Some(s)) => s,
+        Ok(None) => return Ok(None),
+        Err(e) => return Err(format!("failed to read native/state.json: {e}")),
+    };
+    let reg: NativeRegistry = serde_json::from_str(&raw).map_err(|_| {
+        "failed to parse native/state.json: invalid JSON format or field type".to_owned()
+    })?;
+    Ok(Some(reg))
+}
+
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>> {
+    use std::ffi::CString;
+    use std::io::Read;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::FromRawFd;
+
+    let native_dir = app_dir.join("native");
+    let c_dir = CString::new(native_dir.as_os_str().as_bytes()).map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "path contains NUL byte")
+    })?;
+    let dir_fd = unsafe {
+        libc::open(
+            c_dir.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if dir_fd < 0 {
+        let err = std::io::Error::last_os_error();
+        if err.kind() == std::io::ErrorKind::NotFound {
+            return Ok(None);
+        }
+        return Err(err);
+    }
+    // Wrap dir_fd in a File so it is always closed on every return path.
+    let _dir_guard = unsafe { fs::File::from_raw_fd(dir_fd) };
+    let c_file = CString::new("state.json").expect("static filename has no NUL");
+    let file_fd = unsafe {
+        libc::openat(
+            dir_fd,
+            c_file.as_ptr(),
+            libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if file_fd < 0 {
+        let err = std::io::Error::last_os_error();
+        if err.kind() == std::io::ErrorKind::NotFound {
+            return Ok(None);
+        }
+        return Err(err);
+    }
+    let mut file = unsafe { fs::File::from_raw_fd(file_fd) };
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)?;
+    Ok(Some(text))
+}
+
+#[cfg(not(unix))]
+fn read_native_state_no_follow(app_dir: &Path) -> std::io::Result<Option<String>> {
+    let native_dir = app_dir.join("native");
+    match fs::symlink_metadata(&native_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "native/ must be a real directory, not a symlink",
+            ));
+        }
+        Ok(_) => {}
+    }
+    let path = native_dir.join("state.json");
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+        Ok(m) if m.file_type().is_symlink() => {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "native/state.json must not be a symlink",
+            ));
+        }
+        Ok(_) => {}
+    }
+    match read_regular_file_nonblocking(&path) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Load `<appDir>/native/state.json`, treating missing OR corrupt JSON as an empty
+/// registry (matching Go's `NativeProcessProvider.readRegistry()`).
+pub fn load_native_registry_or_empty(app_dir: &Path) -> NativeRegistry {
+    load_native_registry(app_dir)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+/// Returns true if `<appDir>/native/state.json` contains any non-empty `envEnc` ciphertext.
+/// Uses the strict `load_native_registry` so a corrupt or unreadable `state.json` refuses
+/// instead of counting as "no ciphertext" (Addendum #2: "can't tell -> refuse").
+pub fn native_state_has_ciphertext(app_dir: &Path) -> Result<bool, String> {
+    let Some(reg) = load_native_registry(app_dir)? else {
+        return Ok(false);
+    };
+    Ok(reg.entries.values().any(|entry| {
+        entry
+            .env_enc
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+    }))
+}
+
+/// Read the environment list (`["K=V", ...]`) for one `NativeRegistryEntry`,
+/// decrypting `envEnc` if present or returning plaintext `env`.
+pub fn read_native_entry_env(
+    entry: &NativeRegistryEntry,
+    master_key: &MasterKey,
+) -> Result<Vec<String>, String> {
+    if let Some(ref enc) = entry.env_enc
+        && !enc.trim().is_empty()
+    {
+        let plain = master_key
+            .decrypt(enc)
+            .map_err(|e| format!("failed to decrypt native env: {e}"))?;
+        // Never include serde_json's error text, which can echo decrypted secret values.
+        let env: Vec<String> = serde_json::from_slice(&plain).map_err(|e| {
+            format!(
+                "failed to parse decrypted native env (invalid JSON at line {} column {}; details redacted)",
+                e.line(),
+                e.column()
+            )
+        })?;
+        return Ok(env);
+    }
+    Ok(entry.env.clone())
+}
+
+struct StagingFileGuard {
+    path: Option<std::path::PathBuf>,
+}
+
+impl StagingFileGuard {
+    fn new(path: std::path::PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for StagingFileGuard {
+    fn drop(&mut self) {
+        if let Some(p) = self.path.take() {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+/// Format a protected, owner-only Windows SDDL security descriptor for private secret files:
+/// `D:P(A;;FA;;;{user_sid})` blocks inherited ACEs (`P`) and grants Full Access only to `user_sid`.
+#[cfg(any(windows, test))]
+pub(crate) fn windows_private_file_sddl(user_sid: &str) -> String {
+    format!("D:P(A;;FA;;;{user_sid})")
+}
+
+/// Paths shorter than this many UTF-16 units pass to Win32 unchanged; std uses the
+/// same threshold (`MAX_PATH - 12`, the limit for a directory name).
+#[cfg(any(windows, test))]
+const WINDOWS_LEGACY_PATH_LIMIT: usize = 248;
+
+/// Apply std's long-path rule to an absolute Windows path: below the legacy limit,
+/// or already verbatim (`\\?\`) or a device path (`\\.\`), it is unchanged; a UNC
+/// path `\\server\share\...` becomes `\\?\UNC\server\share\...`; a drive path
+/// `C:\...` becomes `\\?\C:\...`.
+#[cfg(any(windows, test))]
+fn windows_long_path_str(abs: &str) -> String {
+    if abs.encode_utf16().count() < WINDOWS_LEGACY_PATH_LIMIT
+        || abs.starts_with(r"\\?\")
+        || abs.starts_with(r"\\.\")
+    {
+        return abs.to_owned();
+    }
+    if let Some(unc) = abs.strip_prefix(r"\\") {
+        return format!(r"\\?\UNC\{unc}");
+    }
+    format!(r"\\?\{abs}")
+}
+
+/// Make `path` absolute and normalized (as `GetFullPathNameW` does), then apply
+/// [`windows_long_path_str`]. A verbatim path is used as given, because
+/// normalizing would change its meaning.
+#[cfg(windows)]
+fn windows_long_path(path: &Path) -> std::io::Result<std::ffi::OsString> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let raw: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let verbatim: Vec<u16> = r"\\?\".encode_utf16().collect();
+    if raw.starts_with(&verbatim) {
+        return Ok(path.as_os_str().to_owned());
+    }
+    let abs = std::path::absolute(path)?;
+    match abs.to_str() {
+        Some(s) => Ok(OsString::from(windows_long_path_str(s))),
+        None => {
+            // Unpaired surrogates: apply the same rule on the raw UTF-16 units.
+            let units: Vec<u16> = abs.as_os_str().encode_wide().collect();
+            if units.len() < WINDOWS_LEGACY_PATH_LIMIT {
+                return Ok(abs.into_os_string());
+            }
+            let unc: Vec<u16> = r"\\".encode_utf16().collect();
+            let mut out: Vec<u16>;
+            if units.starts_with(&unc) {
+                out = r"\\?\UNC\".encode_utf16().collect();
+                out.extend_from_slice(&units[2..]);
+            } else {
+                out = verbatim.clone();
+                out.extend_from_slice(&units);
+            }
+            Ok(OsString::from_wide(&out))
+        }
+    }
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::io::{FromRawHandle, RawHandle};
+    use std::ptr;
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, INVALID_HANDLE_VALUE, LocalFree,
+    };
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+        TokenUser,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    // 1. Read the current process user SID.
+    let mut token = ptr::null_mut();
+    let ok = unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut needed: u32 = 0;
+    unsafe {
+        GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut needed);
+    }
+    if needed == 0 {
+        let err = std::io::Error::last_os_error();
+        unsafe { CloseHandle(token) };
+        return Err(err);
+    }
+    let mut buf = vec![0u8; needed as usize];
+    let ok = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            buf.as_mut_ptr().cast(),
+            needed,
+            &mut needed,
+        )
+    };
+    unsafe { CloseHandle(token) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let token_user = unsafe { &*(buf.as_ptr().cast::<TOKEN_USER>()) };
+    let mut sid_wstr: *mut u16 = ptr::null_mut();
+    let ok = unsafe { ConvertSidToStringSidW(token_user.User.Sid, &mut sid_wstr) };
+    if ok == 0 || sid_wstr.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    let sid_str = unsafe {
+        let mut len = 0usize;
+        while *sid_wstr.add(len) != 0 {
+            len += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(sid_wstr, len));
+        LocalFree(sid_wstr.cast());
+        s
+    };
+
+    // 2. Build a protected DACL granting Full Access ONLY to the current user SID.
+    let sddl = windows_private_file_sddl(&sid_str);
+    let sddl_wide: Vec<u16> = OsStr::new(&sddl).encode_wide().chain(Some(0)).collect();
+    let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+    let ok = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl_wide.as_ptr(),
+            SDDL_REVISION_1,
+            &mut sd,
+            ptr::null_mut(),
+        )
+    };
+    if ok == 0 || sd.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+
+    let sa = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: sd,
+        bInheritHandle: 0,
+    };
+    // `CreateFileW` gets no long-path conversion, unlike std's `OpenOptions`. Apply
+    // std's rule so a staging path at or above the legacy limit still opens.
+    let long_path = windows_long_path(path)?;
+    let path_wide: Vec<u16> = long_path.encode_wide().chain(Some(0)).collect();
+    let handle = unsafe {
+        CreateFileW(
+            path_wide.as_ptr(),
+            FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+            0,
+            &sa,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            ptr::null_mut(),
+        )
+    };
+    let create_err = if handle == INVALID_HANDLE_VALUE {
+        unsafe { GetLastError() }
+    } else {
+        0
+    };
+    unsafe { LocalFree(sd.cast()) };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(std::io::Error::from_raw_os_error(create_err as i32));
+    }
+    Ok(unsafe { fs::File::from_raw_handle(handle as RawHandle) })
+}
+
+/// Atomically write a private 0600 file:
+/// - uses a unique per-write temp filename (pid + counter) so concurrent writers never collide;
+/// - explicitly sets 0600 on Unix and a protected owner-only DACL on Windows;
+/// - removes the staging file on any write, sync, or rename error;
+/// - fsyncs the file and (on Unix) its parent directory;
+/// - on Windows, retries `fs::rename` briefly on sharing violations (matching Go `renameReplacing`).
+pub(crate) fn write_private_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    write_private_atomic_report_published(path, data).map_err(|(_, e)| e)
+}
+
+/// Like [`write_private_atomic`], but on error returns `(published, err)` where
+/// `published == true` means the rename succeeded and the new file is already visible
+/// on disk even though the post-rename parent directory sync failed.
+pub(crate) fn write_private_atomic_report_published(
+    path: &Path,
+    data: &[u8],
+) -> Result<(), (bool, std::io::Error)> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| (false, e))?;
+    }
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "file".to_owned());
+    let tmp = path.with_file_name(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
+    if tmp.exists() {
+        let _ = fs::remove_file(&tmp);
+    }
+
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)
+            .map_err(|e| (false, e))?;
+        let mut guard = StagingFileGuard::new(tmp.clone());
+        f.set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| (false, e))?;
+        f.write_all(data).map_err(|e| (false, e))?;
+        f.sync_all().map_err(|e| (false, e))?;
+        drop(f);
+        // Open the parent before the rename so a missing or unreadable directory fails
+        // with nothing published. A sync failure after the rename is still returned
+        // with `published = true` so callers can reconcile live in-memory state.
+        let dir = path
+            .parent()
+            .map(fs::File::open)
+            .transpose()
+            .map_err(|e| (false, e))?;
+        fs::rename(&tmp, path).map_err(|e| (false, e))?;
+        guard.disarm();
+        if let Some(dir) = dir {
+            dir.sync_all().map_err(|e| (true, e))?;
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        use std::io::Write;
+        let f = create_private_windows_file(&tmp).map_err(|e| (false, e))?;
+        let mut guard = StagingFileGuard::new(tmp.clone());
+        {
+            let mut f = f;
+            f.write_all(data).map_err(|e| (false, e))?;
+            f.sync_all().map_err(|e| (false, e))?;
+        }
+        let mut last_err = None;
+        for attempt in 0..8 {
+            match fs::rename(&tmp, path) {
+                Ok(()) => {
+                    last_err = None;
+                    break;
+                }
+                Err(err) if attempt < 7 => {
+                    last_err = Some(err);
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                }
+                Err(err) => {
+                    last_err = Some(err);
+                }
+            }
+        }
+        if let Some(err) = last_err {
+            return Err((false, err));
+        }
+        guard.disarm();
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    {
+        use std::io::Write;
+        let f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| (false, e))?;
+        let mut guard = StagingFileGuard::new(tmp.clone());
+        {
+            let mut f = f;
+            f.write_all(data).map_err(|e| (false, e))?;
+            f.sync_all().map_err(|e| (false, e))?;
+        }
+        fs::rename(&tmp, path).map_err(|e| (false, e))?;
+        guard.disarm();
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CodeRabbit #1446 4949085529: the raw `CreateFileW` path gets std's long-path
+    /// conversion. Short paths are unchanged; long drive and UNC paths gain the
+    /// verbatim prefix; verbatim and device paths are left alone.
+    #[test]
+    fn r7_windows_long_path_rule_matches_std() {
+        let short = r"C:\Users\Jane\AppData\Roaming\CashPilot\.config.json.1.0.tmp";
+        assert_eq!(windows_long_path_str(short), short);
+
+        let long_dir = format!(r"C:\Users\Jane\{}", "d".repeat(240));
+        let long = format!(r"{long_dir}\.config.json.1234.5.tmp");
+        assert!(long.encode_utf16().count() >= WINDOWS_LEGACY_PATH_LIMIT);
+        assert_eq!(windows_long_path_str(&long), format!(r"\\?\{long}"));
+
+        let unc = format!(r"\\server\share\{}\x.tmp", "u".repeat(250));
+        assert_eq!(
+            windows_long_path_str(&unc),
+            format!(r"\\?\UNC\server\share\{}\x.tmp", "u".repeat(250))
+        );
+
+        let verbatim = format!(r"\\?\C:\{}", "v".repeat(300));
+        assert_eq!(windows_long_path_str(&verbatim), verbatim);
+        let device = format!(r"\\.\pipe\{}", "p".repeat(300));
+        assert_eq!(windows_long_path_str(&device), device);
+
+        // Exactly one unit below the limit stays unchanged; at the limit it converts.
+        let below = format!(r"C:\{}", "b".repeat(WINDOWS_LEGACY_PATH_LIMIT - 4));
+        assert_eq!(below.encode_utf16().count(), WINDOWS_LEGACY_PATH_LIMIT - 1);
+        assert_eq!(windows_long_path_str(&below), below);
+        let at = format!(r"C:\{}", "b".repeat(WINDOWS_LEGACY_PATH_LIMIT - 3));
+        assert_eq!(windows_long_path_str(&at), format!(r"\\?\{at}"));
+    }
+
+    /// End to end on Windows: a staging path past the legacy limit still writes.
+    /// Fails with ERROR_PATH_NOT_FOUND when `CreateFileW` receives the raw path.
+    #[cfg(windows)]
+    #[test]
+    fn r7_write_private_atomic_handles_long_staging_paths() {
+        use std::os::windows::ffi::OsStrExt;
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut dir = tmp.path().to_path_buf();
+        let pid = std::process::id();
+        // Grow the directory until the actual staging path exceeds
+        // WINDOWS_LEGACY_PATH_LIMIT in UTF-16 code units regardless of PID/counter length.
+        loop {
+            let sample_staging = dir.join(format!(".config.json.{pid}.0.tmp"));
+            if sample_staging.as_os_str().encode_wide().count() > WINDOWS_LEGACY_PATH_LIMIT {
+                break;
+            }
+            dir.push("cashpilot-long-dir");
+        }
+        let sample_staging = dir.join(format!(".config.json.{pid}.0.tmp"));
+        assert!(
+            sample_staging.as_os_str().encode_wide().count() > WINDOWS_LEGACY_PATH_LIMIT,
+            "staging path must exceed WINDOWS_LEGACY_PATH_LIMIT ({WINDOWS_LEGACY_PATH_LIMIT} UTF-16 units)"
+        );
+        fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("config.json");
+        write_private_atomic(&dest, b"{}").expect("long staging path must be created");
+        assert_eq!(fs::read(&dest).unwrap(), b"{}");
+    }
+
+    #[test]
+    fn r1_m02_windows_private_sddl_is_protected_and_owner_only() {
+        let sddl = windows_private_file_sddl("S-1-5-21-1000-2000-3000-1001");
+        assert_eq!(sddl, "D:P(A;;FA;;;S-1-5-21-1000-2000-3000-1001)");
+        assert!(
+            sddl.starts_with("D:P("),
+            "DACL must be protected (no inheritance)"
+        );
+        assert!(!sddl.contains("WD"), "must not grant access to Everyone");
+        assert!(
+            !sddl.contains("BU"),
+            "must not grant access to Builtin Users"
+        );
+    }
+
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    #[test]
+    fn r3_windows_private_file_has_protected_owner_only_dacl() {
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr;
+        use windows_sys::Win32::Foundation::{ERROR_SUCCESS, LocalFree};
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetNamedSecurityInfoW,
+            SDDL_REVISION_1, SE_FILE_OBJECT,
+        };
+        use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let file_path = tmp.path().join("private.bin");
+        write_private_atomic(&file_path, b"payload").unwrap();
+
+        let wide: Vec<u16> = file_path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
+        let rc = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut sd,
+            )
+        };
+        assert_eq!(rc, ERROR_SUCCESS, "GetNamedSecurityInfoW failed: {rc}");
+        assert!(!sd.is_null());
+
+        let mut sddl_ptr: *mut u16 = ptr::null_mut();
+        let ok = unsafe {
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                sd,
+                SDDL_REVISION_1,
+                DACL_SECURITY_INFORMATION,
+                &mut sddl_ptr,
+                ptr::null_mut(),
+            )
+        };
+        unsafe { LocalFree(sd.cast()) };
+        assert_ne!(
+            ok, 0,
+            "ConvertSecurityDescriptorToStringSecurityDescriptorW failed"
+        );
+        assert!(!sddl_ptr.is_null());
+
+        let sddl = unsafe {
+            let mut len = 0usize;
+            while *sddl_ptr.add(len) != 0 {
+                len += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(sddl_ptr, len));
+            LocalFree(sddl_ptr.cast());
+            s
+        };
+        assert!(
+            is_protected_owner_only_sddl(&sddl).is_ok(),
+            "unexpected file DACL SDDL: {sddl} ({:?})",
+            is_protected_owner_only_sddl(&sddl)
+        );
+    }
+
+    fn is_protected_owner_only_sddl(sddl: &str) -> Result<(), String> {
+        if !sddl.starts_with("D:P") {
+            return Err(format!("file DACL must be protected (D:P): {sddl}"));
+        }
+        if sddl.contains(";WD)") || sddl.contains(";BU)") || sddl.contains(";AU)") {
+            return Err(format!(
+                "file DACL must be owner-only without Everyone/Users/Authenticated Users: {sddl}"
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn r4_f3_windows_sddl_accepts_dpai_protected_dacl() {
+        assert!(is_protected_owner_only_sddl("D:P(A;;FA;;;S-1-5-21-1000)").is_ok());
+        assert!(
+            is_protected_owner_only_sddl("D:PAI(A;;FA;;;S-1-5-21-1000)").is_ok(),
+            "NTFS reports protected DACL with auto-inherited flag as D:PAI(...)"
+        );
+        assert!(is_protected_owner_only_sddl("D:AI(A;;FA;;;S-1-5-21-1000)").is_err());
+        assert!(is_protected_owner_only_sddl("D:PAI(A;;FA;;;WD)").is_err());
+    }
+}
