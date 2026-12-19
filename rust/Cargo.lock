@@ -419,6 +419,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "bcrypt"
+version = "0.17.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "abaf6da45c74385272ddf00e1ac074c7d8a6c1a1dda376902bd6a427522a8b2c"
+dependencies = [
+ "base64 0.22.1",
+ "blowfish",
+ "getrandom 0.3.4",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -498,6 +511,16 @@ dependencies = [
  "futures-io",
  "futures-lite",
  "piper",
+]
+
+[[package]]
+name = "blowfish"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e412e2cd0f2b2d93e02543ceae7917b3c70331573df19ee046bcbc35e45e87d7"
+dependencies = [
+ "byteorder",
+ "cipher 0.4.4",
 ]
 
 [[package]]
@@ -1427,6 +1450,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-earning-accounts-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-config",
+ "cashpilot-server-auth",
+ "cashpilot-store-server",
+ "chrono",
+ "hex",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "cashpilot-earnings"
 version = "0.1.0"
 
@@ -2038,28 +2081,55 @@ name = "cashpilot-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-bundled-assets",
+ "cashpilot-catalog",
  "cashpilot-collectors-live",
  "cashpilot-config",
  "cashpilot-contracts",
  "cashpilot-dashboard",
  "cashpilot-dashboard-store",
  "cashpilot-demo",
+ "cashpilot-earning-accounts-api",
+ "cashpilot-earnings",
  "cashpilot-earnings-api",
+ "cashpilot-fleet",
+ "cashpilot-fleet-tls",
  "cashpilot-health",
+ "cashpilot-heartbeat-api",
  "cashpilot-i18n",
  "cashpilot-income-api",
  "cashpilot-income-export",
+ "cashpilot-net-earnings",
+ "cashpilot-notification-api",
+ "cashpilot-payout-api",
+ "cashpilot-payouts",
+ "cashpilot-preferences-api",
+ "cashpilot-pricing",
+ "cashpilot-reading-health",
  "cashpilot-scheduler",
  "cashpilot-scheduler-runtime",
+ "cashpilot-server-auth",
  "cashpilot-server-jobs",
  "cashpilot-socket-policy",
+ "cashpilot-star-prompt-api",
  "cashpilot-store-server",
  "cashpilot-web",
+ "chrono",
+ "hex",
+ "hyper",
+ "hyper-util",
  "ipnet",
+ "ring",
+ "rusqlite",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tower",
+ "url",
 ]
 
 [[package]]
@@ -2100,6 +2170,31 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "cashpilot-server-auth"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bcrypt",
+ "cashpilot-config",
+ "cashpilot-store-server",
+ "chrono",
+ "cookie",
+ "flate2",
+ "hex",
+ "ipnet",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "tower",
+ "url",
 ]
 
 [[package]]
@@ -2195,6 +2290,19 @@ dependencies = [
  "cashpilot-socket-policy",
  "rustix",
  "tempfile",
+]
+
+[[package]]
+name = "cashpilot-star-prompt-api"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-store-server",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
@@ -2337,12 +2445,17 @@ dependencies = [
 name = "cashpilot-worker"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "cashpilot-backup",
  "cashpilot-config",
  "cashpilot-health",
+ "cashpilot-server-auth",
  "cashpilot-socket-policy",
+ "cashpilot-worker-api",
+ "serde_json",
  "tempfile",
  "tokio",
+ "tower",
 ]
 
 [[package]]

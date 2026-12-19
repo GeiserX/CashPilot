@@ -1,0 +1,32 @@
+//! CashPilot 4.0 production server library exposing the authenticated UI (8080)
+//! and Fleet TLS 1.3 (8443) routers and listeners.
+#![forbid(unsafe_code)]
+
+pub mod auth_routes;
+pub mod base_path;
+#[cfg(feature = "demo")]
+pub mod demo;
+pub mod fleet_bridge;
+pub mod listener;
+pub mod live_routes;
+pub mod router;
+pub mod store_bridge;
+
+/// Configure the disposable health/version/(optional demo) router used by `--disposable`.
+pub async fn configure(
+    proxies: Vec<ipnet::IpNet>,
+    metrics: bool,
+) -> impl FnOnce(axum::Router) -> axum::Router {
+    #[cfg(feature = "demo")]
+    let demo = demo::routes().await;
+    let version = cashpilot_health::version_routes(cashpilot_contracts::VersionInfo::server(
+        env!("CARGO_PKG_VERSION"),
+        vec!["protocol_v1".into()],
+    ));
+    move |routes: axum::Router| {
+        let routes = routes.merge(version);
+        #[cfg(feature = "demo")]
+        let routes = routes.merge(demo);
+        base_path::apply(routes, proxies, metrics)
+    }
+}

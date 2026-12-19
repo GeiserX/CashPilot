@@ -103,23 +103,20 @@ pub fn demo_router(
     demo_router_with_progress(context, clock, seed, BTreeMap::new())
 }
 
-/// Supply immutable account-mapped balance snapshots for selected services.
-/// Confirmations and tiers still come from the in-memory payout ledger.
-pub fn demo_router_with_progress(
+/// Mount the payout routes against a real SQLite connection (not an in-memory demo DB).
+pub fn router_with_connection(
+    db: Connection,
     context: Context,
     clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
-    seed: impl FnOnce(&Connection) -> rusqlite::Result<()>,
     progress: BTreeMap<String, Progress>,
-) -> Result<Router, Box<dyn std::error::Error + Send + Sync>> {
-    let db = migrated_memory()?;
-    seed(&db)?;
+) -> Router {
     let app = Arc::new(App {
         db: Mutex::new(db),
         context,
         progress,
         clock: Box::new(clock),
     });
-    Ok(Router::new()
+    Router::new()
         .route(
             "/api/earnings/payouts",
             get(history).head(disallowed).post(add),
@@ -141,7 +138,20 @@ pub fn demo_router_with_progress(
             get(progress::show).head(disallowed),
         )
         .method_not_allowed_fallback(disallowed)
-        .with_state(app))
+        .with_state(app)
+}
+
+/// Supply immutable account-mapped balance snapshots for selected services.
+/// Confirmations and tiers still come from the in-memory payout ledger.
+pub fn demo_router_with_progress(
+    context: Context,
+    clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
+    seed: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+    progress: BTreeMap<String, Progress>,
+) -> Result<Router, Box<dyn std::error::Error + Send + Sync>> {
+    let db = migrated_memory()?;
+    seed(&db)?;
+    Ok(router_with_connection(db, context, clock, progress))
 }
 
 async fn disallowed() -> Failure {

@@ -51,15 +51,12 @@ enum View {
     Flatlines,
 }
 
-/// Seed a disposable in-memory copy of the migrated schema once. Router
-/// clones share the read-only fixture. Keep synchronous SQLite reads small.
-pub fn demo_router(
+/// Mount `/api/health/scores` and `/api/earnings/flatlines` against a real read-only SQLite connection.
+pub fn router_with_connection(
+    db: Connection,
     context: Context,
     clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
-    seed: impl FnOnce(&Connection) -> rusqlite::Result<()>,
 ) -> Result<Router, Box<dyn std::error::Error + Send + Sync>> {
-    let db = store::synthetic_db()?;
-    seed(&db)?;
     db.pragma_update(None, "query_only", true)?;
     let mut router = Router::new();
     for (path, view) in [
@@ -84,6 +81,18 @@ pub fn demo_router(
         context,
         clock: Box::new(clock),
     })))
+}
+
+/// Seed a disposable in-memory copy of the migrated schema once. Router
+/// clones share the read-only fixture. Keep synchronous SQLite reads small.
+pub fn demo_router(
+    context: Context,
+    clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
+    seed: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+) -> Result<Router, Box<dyn std::error::Error + Send + Sync>> {
+    let db = store::synthetic_db()?;
+    seed(&db)?;
+    router_with_connection(db, context, clock)
 }
 
 // FastAPI parses the scalar before the handler, but the range check runs

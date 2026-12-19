@@ -23,6 +23,14 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ## 4.0 (draft): Upgrade notes
 
+### Login CAPTCHA
+
+**Affects you if** `CASHPILOT_CAPTCHA_PROVIDER` is set on the server.
+
+**What changes.** In this pre-release, the Rust server refuses to start while a login CAPTCHA provider is configured. Login CAPTCHA support arrives before 4.0.0.
+
+**What to do.** Leave `CASHPILOT_CAPTCHA_PROVIDER` unset until the CAPTCHA port is available, or remain on the 3.x server during this pre-release.
+
 ### Unraid saved `cashpilot-socket-proxy` template
 
 **Affects you if** you installed `cashpilot-socket-proxy` on Unraid on 3.x and are upgrading it to 4.0.

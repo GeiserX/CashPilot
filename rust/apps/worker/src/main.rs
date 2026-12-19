@@ -27,31 +27,110 @@ fn main() -> ExitCode {
     if let Some(code) = migrate_owners_command() {
         return code;
     }
-    // N5: A bare start (without --disposable) must NOT open the store or create backups until
-    // B17b part3 adds the serve loop. Gate before check::worker so data_dir stays untouched.
-    if !std::env::args_os().skip(1).any(|a| a == "--disposable") {
-        eprintln!("usage: cashpilot-worker <check|restore-backup|migrate-owners|--disposable>");
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let is_serve = raw_args.first().and_then(|a| a.to_str()) == Some("serve");
+    let is_disposable = !is_serve && raw_args.iter().any(|a| a == "--disposable");
+
+    if !is_disposable && !is_serve {
+        eprintln!(
+            "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+        );
         return ExitCode::from(64);
     }
+
+    let serve_bind = if is_serve {
+        let args: Vec<String> = match raw_args.into_iter().map(|a| a.into_string()).collect() {
+            Ok(v) => v,
+            Err(_) => {
+                eprintln!(
+                    "usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+                );
+                return ExitCode::from(64);
+            }
+        };
+        match parse_serve_args(&args) {
+            Ok(pair) => Some(pair),
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(64);
+            }
+        }
+    } else {
+        None
+    };
+
     // The start runs the same evaluation as check, so both refuse alike.
     let (report, settings) = check::worker(&env, &hostname);
     for finding in report.startup_lines() {
         eprintln!("{finding}");
     }
-    if settings.is_none() {
+    let Some(settings) = settings else {
         return ExitCode::FAILURE;
+    };
+
+    if is_disposable {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("start the runtime");
+        return match runtime.block_on(run_disposable::<Worker>(std::convert::identity)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
     }
-    let runtime = tokio::runtime::Builder::new_current_thread()
+
+    let (bind_ip, port) = serve_bind.expect("serve args validated above");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .expect("start the runtime");
-    match runtime.block_on(run_disposable::<Worker>(std::convert::identity)) {
+    match runtime.block_on(cashpilot_worker::serve(&env, settings, bind_ip, port)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
     }
+}
+
+fn parse_serve_args(args: &[String]) -> Result<(std::net::IpAddr, u16), String> {
+    let mut bind_ip = cashpilot_worker::default_bind_ip();
+    let mut port = cashpilot_worker::DEFAULT_WORKER_PORT;
+    let mut i = 0;
+    if args.first().map(String::as_str) == Some("serve") {
+        i = 1;
+    }
+    while i < args.len() {
+        match args[i].as_str() {
+            "--host" => {
+                let raw = args.get(i + 1).ok_or_else(|| {
+                    "usage: cashpilot-worker [serve] [--host IP] [--port PORT]".to_owned()
+                })?;
+                bind_ip = raw
+                    .parse()
+                    .map_err(|_| format!("invalid --host IP address: {raw}"))?;
+                i += 2;
+            }
+            "--port" => {
+                let raw = args.get(i + 1).ok_or_else(|| {
+                    "usage: cashpilot-worker [serve] [--host IP] [--port PORT]".to_owned()
+                })?;
+                port = raw
+                    .parse()
+                    .map_err(|_| format!("invalid --port value: {raw}"))?;
+                i += 2;
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument {other:?}; usage: cashpilot-worker <serve|check|restore-backup|migrate-owners|policy|--disposable>"
+                ));
+            }
+        }
+    }
+    Ok((bind_ip, port))
 }
 
 /// `restore-backup <name>` (e.g. `restore-backup pre-4.0.0`).
