@@ -1,0 +1,1105 @@
+//! Authenticated fleet/worker ingestion bridge mounting `heartbeat_api::routes_v4`
+//! (`receive_v4`) behind real fleet/per-worker key authentication on both 8080 and 8443 TLS.
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, OnceLock},
+};
+
+use axum::{
+    Json, Router,
+    body::{Body, Bytes, to_bytes},
+    extract::{Request, State},
+    http::{HeaderValue, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::post,
+};
+use cashpilot_fleet::worker::{Account, Registry};
+use cashpilot_heartbeat_api::{ActivityMode, AuthKeyKind, Caller as HeartbeatCaller};
+use cashpilot_server_auth::{
+    AuthState, WorkerPrincipal, authenticate_worker_headers, parse_utc_timestamp,
+};
+use cashpilot_store_server::{MoveWorkerOutcome, ServerStore};
+use chrono::{DateTime, NaiveDate, Utc};
+use ring::rand::{SecureRandom, SystemRandom};
+use serde::{Deserialize, Deserializer};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+/// 24-hour window in which an unconfirmed worker may still present the shared key
+/// (`app/main.py:WORKER_KEY_CONFIRM_WINDOW`).
+pub const WORKER_KEY_CONFIRM_WINDOW_SECS: i64 = 24 * 3600;
+const MAX_EARNINGS_IMPORT_BATCH: usize = 2000;
+
+/// Pure enrollment state matching `app/main.py:enrollment_state`.
+/// Returns `"confirmed"`, `"pending"`, or `"incomplete"`.
+pub fn enrollment_state(
+    key_issued_at: Option<&str>,
+    confirmed: bool,
+    now: DateTime<Utc>,
+) -> &'static str {
+    if confirmed {
+        return "confirmed";
+    }
+    let Some(raw) = key_issued_at.map(str::trim).filter(|s| !s.is_empty()) else {
+        return "pending";
+    };
+    let Some(issued) = parse_utc_timestamp(raw) else {
+        return "pending";
+    };
+    if (now - issued).num_seconds() <= WORKER_KEY_CONFIRM_WINDOW_SECS {
+        "pending"
+    } else {
+        "incomplete"
+    }
+}
+
+/// 32 lowercase hex characters (`app/enrollment.py:client_id_ok`).
+fn client_id_ok(cid: &str) -> bool {
+    cid.len() == 32 && cid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Match 3.x `app/placement.py:is_android`:
+/// `info.get("device_type") == "android" or str(info.get("os") or "").strip().lower() == "android"`.
+pub(crate) fn is_phone_system_info(si: Option<&Value>) -> bool {
+    let Some(si) = si else {
+        return false;
+    };
+    si.get("device_type").and_then(Value::as_str) == Some("android")
+        || si
+            .get("os")
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.trim().eq_ignore_ascii_case("android"))
+}
+
+/// Strict lowercase UUID4 matching `app/earning_accounts.py:UUID4_PATTERN`.
+fn is_uuid4(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 36 {
+        return false;
+    }
+    if b[8] != b'-' || b[13] != b'-' || b[18] != b'-' || b[23] != b'-' {
+        return false;
+    }
+    if b[14] != b'4' || !matches!(b[19], b'8' | b'9' | b'a' | b'b') {
+        return false;
+    }
+    b.iter()
+        .enumerate()
+        .all(|(i, &c)| matches!(i, 8 | 13 | 18 | 23) || matches!(c, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Resolve the services catalog and cache known service slugs.
+pub(crate) fn known_catalog_slugs() -> &'static BTreeSet<String> {
+    static SLUGS: OnceLock<BTreeSet<String>> = OnceLock::new();
+    SLUGS.get_or_init(|| {
+        crate::live_routes::load_catalog()
+            .services()
+            .iter()
+            .map(|s| s.slug().to_owned())
+            .collect()
+    })
+}
+
+/// Build the standalone authenticated fleet router for the 8443 TLS listener.
+/// Authenticates every request with `authenticate_worker_headers` before dispatching
+/// to `heartbeat_api::routes_v4` (`receive_v4`) or `earnings-import`.
+pub(crate) fn fleet_tls_router(auth: Arc<AuthState>) -> Router {
+    Router::new()
+        .route("/api/workers/heartbeat", post(handle_heartbeat_v4))
+        .route("/api/workers/earnings-import", post(handle_earnings_import))
+        .with_state(auth.clone())
+        .layer(middleware::from_fn_with_state(auth, require_worker_auth))
+}
+
+/// Worker ingestion routes for the 8080 UI listener (already behind `enforce_server_auth`,
+/// which inserts `WorkerPrincipal`).
+pub(crate) fn ui_worker_ingest_routes(auth: Arc<AuthState>) -> Router {
+    Router::new()
+        .route("/api/workers/heartbeat", post(handle_heartbeat_v4))
+        .route("/api/workers/earnings-import", post(handle_earnings_import))
+        .route("/api/workers/retire", post(handle_worker_retire))
+        .with_state(auth)
+}
+
+async fn require_worker_auth(
+    State(auth): State<Arc<AuthState>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    request.extensions_mut().remove::<WorkerPrincipal>();
+    let Some(worker) =
+        authenticate_worker_headers(request.headers(), &auth.store, auth.bearer.fleet.as_ref())
+    else {
+        return unauthorized("Invalid API key");
+    };
+    request.extensions_mut().insert(worker);
+    next.run(request).await
+}
+
+fn unauthorized(detail: &str) -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"))],
+        Json(json!({"detail": detail})),
+    )
+        .into_response()
+}
+
+fn random_worker_key() -> String {
+    let mut bytes = [0u8; 32];
+    SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
+    hex::encode(bytes)
+}
+
+fn load_registry_from_store(store: &ServerStore) -> (Registry, Account) {
+    let mut next_id = 1i64;
+    let mut existing: Vec<(i64, String, String, String, String)> = Vec::new();
+    store.with_connection(|conn| {
+        if let Ok(max_id) =
+            conn.query_row("SELECT COALESCE(MAX(id), 0) FROM workers", [], |r| {
+                r.get::<_, i64>(0)
+            })
+        {
+            next_id = max_id + 1;
+        }
+        if let Ok(mut stmt) = conn.prepare(
+            "SELECT id, name, COALESCE(url, ''), COALESCE(client_id, name), COALESCE(system_info, '{}') FROM workers ORDER BY id",
+        ) && let Ok(rows) = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        }) {
+            existing.extend(rows.flatten());
+        }
+    });
+
+    let mut registry = Registry::new(next_id.max(1) as u64);
+    let account = Account {
+        measured_usd: BTreeMap::new(),
+        shared: BTreeSet::new(),
+    };
+    for (_id, name, url, cid, sys_info_raw) in existing {
+        let sys_info: Value = serde_json::from_str(&sys_info_raw).unwrap_or_else(|_| json!({}));
+        let seed_json = json!({
+            "name": name,
+            "url": url,
+            "client_id": cid,
+            "containers": [],
+            "system_info": sys_info,
+        });
+        if let Ok(hb) = serde_json::from_value(seed_json) {
+            let _ = registry.receive_v4(&hb, &account);
+        }
+    }
+    (registry, account)
+}
+
+enum HeartbeatAuthDecision {
+    /// Worker presented its own per-worker key matching this `client_id`.
+    Ok { row_id: i64 },
+    /// Worker has no key yet and presented the shared fleet key (not token-enrolled).
+    Enroll { existing_row_id: Option<i64> },
+    /// Worker has an unconfirmed key within the 24h window and presented the shared key.
+    Reissue { row_id: i64, key: String },
+    /// Worker presented an enrollment token; atomically claimed or reissued inside `BEGIN IMMEDIATE`.
+    TokenClaim { token_hash: String },
+}
+
+/// Exact 3.x English text of `api.enroll_token_refused` (`app/i18n/en.json`).
+const ENROLL_TOKEN_REFUSED: &str = "This enrollment token is not valid for this server. It has expired, was revoked, or has already enrolled another server. Make a new one under Add a box on the fleet page.";
+
+/// Port of `_authenticate_worker_heartbeat` (`app/main.py:15620-15688`).
+fn authenticate_heartbeat_for_cid(
+    auth: &AuthState,
+    principal: &WorkerPrincipal,
+    cid: &str,
+    raw_cid_exact: &str,
+) -> Result<HeartbeatAuthDecision, Response> {
+    if auth.bearer.fleet.is_none()
+        && matches!(
+            principal,
+            WorkerPrincipal::SharedFleetKey | WorkerPrincipal::EnrollmentToken { .. }
+        )
+    {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"detail": "Fleet key not configured"})),
+        )
+            .into_response());
+    }
+
+    if let WorkerPrincipal::EnrollmentToken { token_hash, .. } = principal {
+        if !client_id_ok(raw_cid_exact) {
+            return Err(unauthorized(ENROLL_TOKEN_REFUSED));
+        }
+        return Ok(HeartbeatAuthDecision::TokenClaim {
+            token_hash: token_hash.clone(),
+        });
+    }
+
+    let (row, enrolled_by_token) = auth.store.with_connection(|conn| {
+        let row: Option<(i64, Option<String>, i64, Option<String>)> = conn
+            .query_row(
+                "SELECT id, api_key_enc, COALESCE(key_confirmed, 0), key_issued_at \
+                 FROM workers WHERE client_id = ?1",
+                [cid],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .ok();
+        let token_bound = conn
+            .query_row(
+                "SELECT 1 FROM enrollment_tokens WHERE client_id = ?1 LIMIT 1",
+                [cid],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        (row, token_bound)
+    });
+
+    match principal {
+        WorkerPrincipal::OwnKey {
+            worker_row_id,
+            client_id,
+        } => {
+            if client_id == cid {
+                Ok(HeartbeatAuthDecision::Ok {
+                    row_id: *worker_row_id,
+                })
+            } else {
+                Err(unauthorized("Invalid or missing per-worker API key"))
+            }
+        }
+        WorkerPrincipal::SharedFleetKey => match row {
+            None => {
+                if enrolled_by_token {
+                    return Err(unauthorized("Invalid or missing per-worker API key"));
+                }
+                Ok(HeartbeatAuthDecision::Enroll {
+                    existing_row_id: None,
+                })
+            }
+            Some((row_id, key_enc, confirmed_int, key_issued_at)) => {
+                let decrypted = key_enc
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .and_then(|enc| auth.store.fernet().decrypt_value(enc).ok());
+                let Some(key_plain) = decrypted else {
+                    if enrolled_by_token {
+                        return Err(unauthorized("Invalid or missing per-worker API key"));
+                    }
+                    return Ok(HeartbeatAuthDecision::Enroll {
+                        existing_row_id: Some(row_id),
+                    });
+                };
+                let confirmed = confirmed_int != 0;
+                if confirmed {
+                    return Err(unauthorized("Invalid or missing per-worker API key"));
+                }
+                if enrolled_by_token {
+                    return Err(unauthorized("Invalid or missing per-worker API key"));
+                }
+                if enrollment_state(key_issued_at.as_deref(), false, Utc::now()) == "pending" {
+                    return Ok(HeartbeatAuthDecision::Reissue {
+                        row_id,
+                        key: key_plain,
+                    });
+                }
+                Err(unauthorized(
+                    "Enrollment never completed; worker shared key is no longer accepted",
+                ))
+            }
+        },
+        WorkerPrincipal::EnrollmentToken { .. } => unreachable!(),
+    }
+}
+
+/// Authenticated `POST /api/workers/heartbeat` mounted over `heartbeat_api::routes_v4` (`receive_v4`)
+/// and synchronized with durable `ServerStore` persistence (`workers`, `api_key_enc`,
+/// and atomic `move_worker_client_id`).
+async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Request) -> Response {
+    let Some(worker_principal) = request.extensions().get::<WorkerPrincipal>().cloned() else {
+        return unauthorized("Invalid API key");
+    };
+
+    let (parts, body) = request.into_parts();
+    let Ok(raw_body) = to_bytes(body, 2 * 1024 * 1024).await else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Ok(payload) = serde_json::from_slice::<Value>(&raw_body) else {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    };
+    let Some(obj) = payload.as_object() else {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    };
+
+    let name = obj.get("name").and_then(Value::as_str).unwrap_or("").trim();
+    let raw_cid_exact = obj.get("client_id").and_then(Value::as_str).unwrap_or("");
+    let raw_cid = raw_cid_exact.trim();
+    let base_identity = if !raw_cid.is_empty() { raw_cid } else { name };
+    if base_identity.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "detail": "Worker name or client_id required" })),
+        )
+            .into_response();
+    }
+    let new_cid = obj
+        .get("new_client_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let url = obj.get("url").and_then(Value::as_str).unwrap_or("").trim();
+
+    // Phone move target (`app/main.py:_phone_move_target` + `_phone_move_start`).
+    let candidate_move = if raw_cid.is_empty()
+        && !new_cid.is_empty()
+        && new_cid != name
+        && client_id_ok(new_cid)
+        && is_phone_system_info(obj.get("system_info"))
+    {
+        new_cid
+    } else {
+        ""
+    };
+    let (identity, move_to) = if !candidate_move.is_empty() {
+        let old_exists = auth.store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT 1 FROM workers WHERE client_id = ?1 LIMIT 1",
+                [base_identity],
+                |_| Ok(true),
+            )
+            .unwrap_or(false)
+        });
+        if !old_exists {
+            (candidate_move, "")
+        } else {
+            (base_identity, candidate_move)
+        }
+    } else {
+        (base_identity, "")
+    };
+
+    // Enforce `_authenticate_worker_heartbeat` BEFORE mutating anything.
+    let decision =
+        match authenticate_heartbeat_for_cid(&auth, &worker_principal, identity, raw_cid_exact) {
+            Ok(d) => d,
+            Err(resp) => return resp,
+        };
+
+    // Map verified WorkerPrincipal to heartbeat_api::Caller (never infer OwnKey from payload!).
+    let hb_caller = match &worker_principal {
+        WorkerPrincipal::OwnKey { client_id, .. } => HeartbeatCaller {
+            client_id: client_id.clone(),
+            activity: ActivityMode::Disabled,
+            key_kind: AuthKeyKind::OwnKey,
+        },
+        WorkerPrincipal::SharedFleetKey | WorkerPrincipal::EnrollmentToken { .. } => {
+            HeartbeatCaller {
+                client_id: identity.to_owned(),
+                activity: ActivityMode::Disabled,
+                key_kind: AuthKeyKind::SharedFleetKey,
+            }
+        }
+    };
+
+    // Build and invoke the real `cashpilot_heartbeat_api::routes_v4` (`receive_v4`) router.
+    let (registry, account) = load_registry_from_store(&auth.store);
+    let v4_router = cashpilot_heartbeat_api::routes_v4(registry, account);
+    let mut forwarded = Request::from_parts(parts, Body::from(raw_body.clone()));
+    forwarded.extensions_mut().insert(hb_caller);
+
+    let resp = match v4_router.oneshot(forwarded).await {
+        Ok(r) => r,
+        Err(never) => match never {},
+    };
+    if !resp.status().is_success() {
+        return resp;
+    }
+
+    let Ok(resp_bytes) = to_bytes(resp.into_body(), 1024 * 1024).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let Ok(mut reply_json) = serde_json::from_slice::<Value>(&resp_bytes) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+
+    let now = Utc::now();
+    // 3.x SQLite `datetime('now')` format (`YYYY-MM-DD HH:MM:SS`) so rollback to 3.x
+    // keeps `key_issued_at > datetime('now', '-N seconds')` comparisons accurate.
+    let now_sqlite = now.format("%Y-%m-%d %H:%M:%S").to_string();
+    // Port of `app/main.py:_move_phone`: move only when authenticated with OwnKey;
+    // if the move cannot happen, stay under the old id rather than failing.
+    let effective_cid = if !move_to.is_empty()
+        && let HeartbeatAuthDecision::Ok { row_id } = decision
+    {
+        match auth
+            .store
+            .move_worker_client_id(row_id, identity, move_to, "android")
+        {
+            Ok(MoveWorkerOutcome::Moved) => move_to,
+            _ => identity,
+        }
+    } else {
+        identity
+    };
+
+    let containers_json = obj
+        .get("containers")
+        .map(Value::to_string)
+        .unwrap_or_else(|| "[]".to_owned());
+    let apps_json = obj
+        .get("apps")
+        .map(Value::to_string)
+        .unwrap_or_else(|| "[]".to_owned());
+    let system_info_json = obj
+        .get("system_info")
+        .map(Value::to_string)
+        .unwrap_or_else(|| "{}".to_owned());
+    let display_name = if name.is_empty() { effective_cid } else { name };
+
+    enum PersistErr {
+        Unauthorized(&'static str),
+        Internal,
+    }
+
+    let persist_res: Result<(i64, Option<String>), PersistErr> =
+        auth.store.with_connection_mut(|conn| match decision {
+            HeartbeatAuthDecision::Ok { row_id } => {
+                let changed = conn
+                    .execute(
+                        "UPDATE workers SET name = ?1, url = ?2, last_heartbeat = ?3, containers = ?4, \
+                         apps = ?5, system_info = ?6, status = 'online', key_confirmed = 1 WHERE id = ?7",
+                        rusqlite::params![
+                            display_name,
+                            url,
+                            &now_sqlite,
+                            &containers_json,
+                            &apps_json,
+                            &system_info_json,
+                            row_id,
+                        ],
+                    )
+                    .map_err(|_| PersistErr::Internal)?;
+                if changed == 0 {
+                    return Err(PersistErr::Unauthorized(
+                        "Invalid or missing per-worker API key",
+                    ));
+                }
+                Ok((row_id, None))
+            }
+            HeartbeatAuthDecision::Reissue { row_id, key } => {
+                let changed = conn
+                    .execute(
+                        "UPDATE workers SET name = ?1, url = ?2, last_heartbeat = ?3, containers = ?4, \
+                         apps = ?5, system_info = ?6, status = 'online' WHERE id = ?7",
+                        rusqlite::params![
+                            display_name,
+                            url,
+                            &now_sqlite,
+                            &containers_json,
+                            &apps_json,
+                            &system_info_json,
+                            row_id,
+                        ],
+                    )
+                    .map_err(|_| PersistErr::Internal)?;
+                if changed == 0 {
+                    return Err(PersistErr::Unauthorized(
+                        "Invalid or missing per-worker API key",
+                    ));
+                }
+                Ok((row_id, Some(key)))
+            }
+            HeartbeatAuthDecision::Enroll { existing_row_id } => {
+                let plain = random_worker_key();
+                let enc = auth
+                    .store
+                    .fernet()
+                    .encrypt_value(&plain)
+                    .map_err(|_| PersistErr::Internal)?;
+                if let Some(row_id) = existing_row_id {
+                    let changed = conn
+                        .execute(
+                            "UPDATE workers SET name = ?1, url = ?2, last_heartbeat = ?3, containers = ?4, \
+                             apps = ?5, system_info = ?6, status = 'online', api_key_enc = ?7, \
+                             key_issued_at = ?8, key_confirmed = 0 WHERE id = ?9",
+                            rusqlite::params![
+                                display_name,
+                                url,
+                                &now_sqlite,
+                                &containers_json,
+                                &apps_json,
+                                &system_info_json,
+                                &enc,
+                                &now_sqlite,
+                                row_id,
+                            ],
+                        )
+                        .map_err(|_| PersistErr::Internal)?;
+                    if changed == 0 {
+                        return Err(PersistErr::Unauthorized(
+                            "Invalid or missing per-worker API key",
+                        ));
+                    }
+                    Ok((row_id, Some(plain)))
+                } else {
+                    match conn.execute(
+                        "INSERT INTO workers (name, url, client_id, last_heartbeat, containers, apps, \
+                         system_info, status, api_key_enc, key_issued_at, key_confirmed) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'online', ?8, ?9, 0)",
+                        rusqlite::params![
+                            display_name,
+                            url,
+                            effective_cid,
+                            &now_sqlite,
+                            &containers_json,
+                            &apps_json,
+                            &system_info_json,
+                            &enc,
+                            &now_sqlite,
+                        ],
+                    ) {
+                        Ok(_) => Ok((conn.last_insert_rowid(), Some(plain))),
+                        Err(rusqlite::Error::SqliteFailure(e, _))
+                            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+                        {
+                            Err(PersistErr::Unauthorized(
+                                "Invalid or missing per-worker API key",
+                            ))
+                        }
+                        Err(_) => Err(PersistErr::Internal),
+                    }
+                }
+            }
+            HeartbeatAuthDecision::TokenClaim { token_hash } => {
+                // Atomic port of `app/database.py:claim_enrollment_token`.
+                conn.execute_batch("BEGIN IMMEDIATE")
+                    .map_err(|_| PersistErr::Internal)?;
+                let tx_res = (|| -> Result<(i64, Option<String>, bool), PersistErr> {
+                    type TokenRow = (
+                        i64,
+                        String,
+                        Option<String>,
+                        Option<String>,
+                        Option<String>,
+                        String,
+                    );
+                    let token_row: Option<TokenRow> = conn
+                        .query_row(
+                            "SELECT id, COALESCE(upgrade_mode, ''), used_at, client_id, revoked_at, expires_at \
+                             FROM enrollment_tokens WHERE token_hash = ?1",
+                            [&token_hash],
+                            |r| {
+                                Ok((
+                                    r.get(0)?,
+                                    r.get(1)?,
+                                    r.get(2)?,
+                                    r.get(3)?,
+                                    r.get(4)?,
+                                    r.get(5)?,
+                                ))
+                            },
+                        )
+                        .ok();
+                    let Some((token_id, upgrade_mode, used_at, bound_cid, revoked_at, expires_at)) =
+                        token_row
+                    else {
+                        return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                    };
+                    if revoked_at.is_some() {
+                        return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                    }
+
+                    let worker_row: Option<(i64, Option<String>, i64, Option<String>)> = conn
+                        .query_row(
+                            "SELECT id, api_key_enc, COALESCE(key_confirmed, 0), key_issued_at \
+                             FROM workers WHERE client_id = ?1",
+                            [effective_cid],
+                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                        )
+                        .ok();
+
+                    // Lost-reply reissue for the same token and same client_id inside confirm window.
+                    // Match 3.x `app/database.py:claim_enrollment_token`: never update the worker
+                    // row inside the claim transaction.
+                    if used_at.is_some() {
+                        if bound_cid.as_deref() != Some(effective_cid) {
+                            return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                        }
+                        let Some((row_id, key_enc, confirmed_int, key_issued_at)) = worker_row
+                        else {
+                            return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                        };
+                        if confirmed_int != 0
+                            || enrollment_state(key_issued_at.as_deref(), false, now) != "pending"
+                        {
+                            return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                        }
+                        let Some(plain) = key_enc
+                            .as_deref()
+                            .filter(|s| !s.is_empty())
+                            .and_then(|enc| auth.store.fernet().decrypt_value(enc).ok())
+                        else {
+                            return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                        };
+                        return Ok((row_id, Some(plain), true));
+                    }
+
+                    // First claim: token must be unexpired, worker must not exist yet,
+                    // and UPDATE must affect exactly 1 row.
+                    let is_live = parse_utc_timestamp(&expires_at).is_some_and(|exp| exp > now);
+                    if !is_live || worker_row.is_some() {
+                        return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                    }
+                    let changed = conn
+                        .execute(
+                            "UPDATE enrollment_tokens SET used_at = ?1, client_id = ?2 \
+                             WHERE id = ?3 AND used_at IS NULL AND revoked_at IS NULL",
+                            rusqlite::params![&now_sqlite, effective_cid, token_id],
+                        )
+                        .map_err(|_| PersistErr::Internal)?;
+                    if changed != 1 {
+                        return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                    }
+
+                    let plain = random_worker_key();
+                    let enc = auth
+                        .store
+                        .fernet()
+                        .encrypt_value(&plain)
+                        .map_err(|_| PersistErr::Internal)?;
+                    match conn.execute(
+                        "INSERT INTO workers (name, url, client_id, last_heartbeat, containers, apps, \
+                         system_info, status, api_key_enc, key_issued_at, key_confirmed) \
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'online', ?8, ?9, 0)",
+                        rusqlite::params![
+                            display_name,
+                            url,
+                            effective_cid,
+                            &now_sqlite,
+                            &containers_json,
+                            &apps_json,
+                            &system_info_json,
+                            &enc,
+                            &now_sqlite,
+                        ],
+                    ) {
+                        Ok(_) => {}
+                        Err(rusqlite::Error::SqliteFailure(e, _))
+                            if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+                        {
+                            return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                        }
+                        Err(_) => return Err(PersistErr::Internal),
+                    }
+                    let worker_id = conn.last_insert_rowid();
+                    let mode_key = format!("worker_{effective_cid}_upgrade_mode");
+                    conn.execute(
+                        "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?1, ?2, ?3)",
+                        rusqlite::params![mode_key, upgrade_mode, &now_sqlite],
+                    )
+                    .map_err(|_| PersistErr::Internal)?;
+                    Ok((worker_id, Some(plain), false))
+                })();
+                match tx_res {
+                    Ok((worker_id, key, is_reissue)) => {
+                        if is_reissue {
+                            let _ = conn.execute_batch("ROLLBACK");
+                            // Match 3.x `api_worker_heartbeat`: upsert_worker runs after the
+                            // claim returns (outside the claim transaction).
+                            let changed = conn
+                                .execute(
+                                    "UPDATE workers SET name = ?1, url = ?2, last_heartbeat = ?3, \
+                                     containers = ?4, apps = ?5, system_info = ?6, status = 'online' \
+                                     WHERE id = ?7",
+                                    rusqlite::params![
+                                        display_name,
+                                        url,
+                                        &now_sqlite,
+                                        &containers_json,
+                                        &apps_json,
+                                        &system_info_json,
+                                        worker_id,
+                                    ],
+                                )
+                                .map_err(|_| PersistErr::Internal)?;
+                            if changed == 0 {
+                                return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
+                            }
+                            Ok((worker_id, key))
+                        } else {
+                            if conn.execute_batch("COMMIT").is_err() {
+                                let _ = conn.execute_batch("ROLLBACK");
+                                return Err(PersistErr::Internal);
+                            }
+                            Ok((worker_id, key))
+                        }
+                    }
+                    Err(e) => {
+                        let _ = conn.execute_batch("ROLLBACK");
+                        Err(e)
+                    }
+                }
+            }
+        });
+
+    let persisted = match persist_res {
+        Ok(pair) => pair,
+        Err(PersistErr::Unauthorized(msg)) => return unauthorized(msg),
+        Err(PersistErr::Internal) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+
+    if let Some(map) = reply_json.as_object_mut() {
+        map.insert("worker_id".to_owned(), json!(persisted.0));
+        map.insert("client_id".to_owned(), json!(effective_cid));
+        map.insert("earnings_account_ids".to_owned(), json!(true));
+        if let Some(key) = persisted.1 {
+            map.insert("worker_key".to_owned(), json!(key));
+        }
+    }
+
+    (StatusCode::OK, Json(reply_json)).into_response()
+}
+
+#[derive(Default)]
+enum AccountIdField {
+    #[default]
+    Omitted,
+    ExplicitNull,
+    Value(String),
+}
+
+fn deserialize_account_id<'de, D>(deserializer: D) -> Result<AccountIdField, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let opt = Option::<String>::deserialize(deserializer)?;
+    Ok(match opt {
+        None => AccountIdField::ExplicitNull,
+        Some(s) => AccountIdField::Value(s),
+    })
+}
+
+#[derive(Deserialize)]
+struct EarningsReadingInput {
+    #[serde(default)]
+    slug: String,
+    balance: f64,
+    #[serde(default)]
+    currency: Option<String>,
+    date: String,
+    #[serde(default)]
+    fx_rate_usd: Option<f64>,
+    #[serde(default, deserialize_with = "deserialize_account_id")]
+    account_id: AccountIdField,
+}
+
+#[derive(Deserialize)]
+struct EarningsImportInput {
+    #[serde(default)]
+    client_id: String,
+    #[serde(default)]
+    readings: Vec<EarningsReadingInput>,
+}
+
+/// Authenticated `POST /api/workers/earnings-import` (mounted on both 8080 and 8443 TLS).
+/// Port of `app/main.py:15886-15970`.
+async fn handle_earnings_import(
+    State(auth): State<Arc<AuthState>>,
+    worker: Option<axum::Extension<WorkerPrincipal>>,
+    body: Bytes,
+) -> Response {
+    let Some(axum::Extension(principal)) = worker else {
+        return unauthorized("Invalid API key");
+    };
+    let Ok(payload) = serde_json::from_slice::<EarningsImportInput>(&body) else {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    };
+    if payload.readings.len() > MAX_EARNINGS_IMPORT_BATCH {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({ "detail": format!("Batch exceeds maximum of {MAX_EARNINGS_IMPORT_BATCH} readings") })),
+        )
+            .into_response();
+    }
+
+    let cid = payload.client_id.trim();
+    if cid.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "detail": "client_id required" })),
+        )
+            .into_response();
+    }
+
+    // Require the worker's own key matching `cid`, and refuse `client_id: "server"`.
+    match &principal {
+        WorkerPrincipal::OwnKey { client_id, .. } => {
+            if client_id != cid {
+                return unauthorized("Invalid or missing per-worker API key");
+            }
+            if cid == "server" {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "detail": "Importing earnings requires the worker's own key" })),
+                )
+                    .into_response();
+            }
+        }
+        WorkerPrincipal::SharedFleetKey | WorkerPrincipal::EnrollmentToken { .. } => {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "detail": "Importing earnings requires the worker's own key" })),
+            )
+                .into_response();
+        }
+    }
+
+    // Validate dates (YYYY-MM-DD, real calendar date, not in the future), finite balances,
+    // and account_id (omitted or valid lowercase UUID4; never explicit null).
+    let today = Utc::now().date_naive();
+    for r in &payload.readings {
+        match &r.account_id {
+            AccountIdField::Omitted => {}
+            AccountIdField::ExplicitNull => {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({ "detail": "Omit account_id for a legacy reading" })),
+                )
+                    .into_response();
+            }
+            AccountIdField::Value(val) => {
+                if !is_uuid4(val) {
+                    return (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        Json(json!({ "detail": "account_id must be a valid UUID4" })),
+                    )
+                        .into_response();
+                }
+            }
+        }
+        if !r.balance.is_finite() {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "detail": "balance must be finite" })),
+            )
+                .into_response();
+        }
+        if r.date.len() != 10 {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "detail": "date must be YYYY-MM-DD" })),
+            )
+                .into_response();
+        }
+        let Ok(day) = NaiveDate::parse_from_str(&r.date, "%Y-%m-%d") else {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "detail": "date must be a real calendar date" })),
+            )
+                .into_response();
+        };
+        if day > today {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "detail": "date cannot be in the future" })),
+            )
+                .into_response();
+        }
+    }
+
+    struct ImportRow {
+        platform: String,
+        balance: f64,
+        currency: String,
+        date: String,
+        fx_rate_usd: Option<f64>,
+        source: String,
+        account_id: String,
+    }
+    let known = known_catalog_slugs();
+    let mut skipped: BTreeSet<String> = BTreeSet::new();
+    let mut rows: Vec<ImportRow> = Vec::new();
+    for r in payload.readings {
+        let slug = r.slug.trim();
+        if slug.is_empty() || !known.contains(slug) {
+            skipped.insert(if slug.is_empty() {
+                "(blank)".to_owned()
+            } else {
+                slug.to_owned()
+            });
+            continue;
+        }
+        let currency = r
+            .currency
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("USD")
+            .to_ascii_uppercase();
+        let account_id = match r.account_id {
+            AccountIdField::Value(v) => v,
+            AccountIdField::Omitted | AccountIdField::ExplicitNull => String::new(),
+        };
+        rows.push(ImportRow {
+            platform: slug.to_owned(),
+            balance: r.balance,
+            currency,
+            date: r.date,
+            fx_rate_usd: r.fx_rate_usd,
+            source: cid.to_owned(),
+            account_id,
+        });
+    }
+
+    let written = rows.len();
+    if written > 0 {
+        let res = auth.store.with_connection_mut(|conn| -> rusqlite::Result<()> {
+            conn.execute_batch("BEGIN IMMEDIATE")?;
+            let exec_res = (|| -> rusqlite::Result<()> {
+                let mut stmt = conn.prepare(
+                    "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source, account_id) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                     ON CONFLICT(platform, source, account_id, date) DO UPDATE SET \
+                         balance = excluded.balance, \
+                         currency = excluded.currency, \
+                         fx_rate_usd = CASE \
+                             WHEN earnings.currency IS excluded.currency \
+                             THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd) \
+                             ELSE excluded.fx_rate_usd END, \
+                         payout_address = CASE WHEN earnings.payout_address IS NULL THEN NULL ELSE '' END, \
+                         daily_low = NULL, \
+                         created_at = datetime('now') \
+                     WHERE earnings.balance != excluded.balance \
+                        OR earnings.fx_rate_usd IS NULL \
+                        OR earnings.currency IS NOT excluded.currency",
+                )?;
+                for row in &rows {
+                    stmt.execute(rusqlite::params![
+                        &row.platform,
+                        row.balance,
+                        &row.currency,
+                        &row.date,
+                        row.fx_rate_usd,
+                        &row.source,
+                        &row.account_id,
+                    ])?;
+                }
+                Ok(())
+            })();
+            match exec_res {
+                Ok(()) => conn.execute_batch("COMMIT"),
+                Err(e) => {
+                    let _ = conn.execute_batch("ROLLBACK");
+                    Err(e)
+                }
+            }
+        });
+        if res.is_err() {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    }
+
+    let skipped_vec: Vec<String> = skipped.into_iter().collect();
+    (
+        StatusCode::OK,
+        Json(json!({
+            "status": "ok",
+            "imported": written,
+            "skipped": skipped_vec,
+            "source": cid,
+        })),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct WorkerRetireInput {
+    #[serde(default)]
+    client_id: String,
+}
+
+/// Authenticated `POST /api/workers/retire` (mounted on 8080).
+/// Port of `app/main.py:16731-16758`.
+async fn handle_worker_retire(
+    State(auth): State<Arc<AuthState>>,
+    worker: Option<axum::Extension<WorkerPrincipal>>,
+    body: Bytes,
+) -> Response {
+    let Some(axum::Extension(principal)) = worker else {
+        return unauthorized("Invalid API key");
+    };
+    let Ok(payload) = serde_json::from_slice::<WorkerRetireInput>(&body) else {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    };
+    let cid = payload.client_id.trim();
+    if cid.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "detail": "client_id required" })),
+        )
+            .into_response();
+    }
+
+    let worker_row_id = match &principal {
+        WorkerPrincipal::OwnKey {
+            worker_row_id,
+            client_id,
+        } => {
+            if client_id != cid {
+                return unauthorized("Invalid or missing per-worker API key");
+            }
+            *worker_row_id
+        }
+        WorkerPrincipal::SharedFleetKey | WorkerPrincipal::EnrollmentToken { .. } => {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "detail": "Retiring a worker requires its own key" })),
+            )
+                .into_response();
+        }
+    };
+
+    let sys_info_raw = auth.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT COALESCE(system_info, '{}') FROM workers WHERE id = ?1",
+            [worker_row_id],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    });
+    let Some(raw) = sys_info_raw else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "detail": "Worker not found" })),
+        )
+            .into_response();
+    };
+    let info: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    let is_secure_vm = info
+        .as_object()
+        .and_then(|m| m.get("secure_vm"))
+        .is_some_and(Value::is_object);
+    if !is_secure_vm {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "detail": "Only a Secure VM's worker can retire itself" })),
+        )
+            .into_response();
+    }
+
+    match crate::store_bridge::delete_worker_tx(&auth.store, worker_row_id) {
+        Ok(true) => (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response(),
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "detail": "Worker not found" })),
+        )
+            .into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}

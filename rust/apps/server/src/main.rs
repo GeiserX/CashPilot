@@ -1,17 +1,12 @@
-mod base_path;
-#[cfg(feature = "demo")]
-mod demo;
-
-use axum::Router;
 use cashpilot_config::{Env, Redacted, ServerSettings, check};
-use cashpilot_contracts::VersionInfo;
-use cashpilot_health::{Server, run_disposable, version_routes};
+use cashpilot_health::{Server, run_disposable};
+use cashpilot_server::{configure, listener};
 use cashpilot_store_server::{
     FERNET_KEY_FILENAME, FernetKey, KEY_POLICY_FILENAME, RecordedKeyPolicy,
     data_key_has_usable_copy, file_matches_fernet_key, read_recorded_key_policy_strict,
     restore_server_backup_keeping_live_where,
 };
-use ipnet::IpNet;
+use std::net::IpAddr;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -26,12 +21,18 @@ fn main() -> ExitCode {
     if let Some(code) = restore_backup_command(&env) {
         return code;
     }
-    // N5: A bare start (without --disposable) must NOT open the store, create backups, or upgrade
-    // until B17b part3 adds the serve loop. Gate before check::server so data_dir stays untouched.
-    if !std::env::args_os().skip(1).any(|a| a == "--disposable") {
-        eprintln!("usage: cashpilot-server <check|restore-backup|--disposable>");
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .filter_map(|a| a.into_string().ok())
+        .collect();
+    let is_disposable = args.iter().any(|a| a == "--disposable");
+    let is_serve = args.first().map(String::as_str) == Some("serve");
+
+    if !is_disposable && !is_serve {
+        eprintln!("usage: cashpilot-server <serve|check|restore-backup|--disposable>");
         return ExitCode::from(64);
     }
+
     // The start runs the same evaluation as check, so both refuse alike.
     let (report, settings) = check::server(&env);
     for finding in report.startup_lines() {
@@ -40,21 +41,81 @@ fn main() -> ExitCode {
     let Some(settings) = settings else {
         return ExitCode::FAILURE;
     };
-    let runtime = tokio::runtime::Builder::new_current_thread()
+
+    if is_disposable {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("start the runtime");
+        let proxies = settings.base_path_proxies;
+        let metrics = settings.metrics_enabled;
+        return match runtime
+            .block_on(async { run_disposable::<Server>(configure(proxies, metrics).await).await })
+        {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let (bind_ip, ui_port) = match parse_serve_args(&args) {
+        Ok(pair) => pair,
+        Err(msg) => {
+            eprintln!("{msg}");
+            return ExitCode::from(64);
+        }
+    };
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .expect("start the runtime");
-    let proxies = settings.base_path_proxies;
-    let metrics = settings.metrics_enabled;
-    match runtime
-        .block_on(async { run_disposable::<Server>(configure(proxies, metrics).await).await })
-    {
+    match runtime.block_on(listener::serve(&env, settings, bind_ip, ui_port)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");
             ExitCode::FAILURE
         }
     }
+}
+
+fn parse_serve_args(args: &[String]) -> Result<(IpAddr, u16), String> {
+    let mut bind_ip = listener::default_bind_ip();
+    let mut port = listener::DEFAULT_UI_PORT;
+    let mut i = 0;
+    if args.first().map(String::as_str) == Some("serve") {
+        i = 1;
+    }
+    while i < args.len() {
+        match args[i].as_str() {
+            "--host" => {
+                let raw = args.get(i + 1).ok_or_else(|| {
+                    "usage: cashpilot-server [serve] [--host IP] [--port PORT]".to_owned()
+                })?;
+                bind_ip = raw
+                    .parse::<IpAddr>()
+                    .map_err(|_| format!("invalid --host IP address: {raw}"))?;
+                i += 2;
+            }
+            "--port" => {
+                let raw = args.get(i + 1).ok_or_else(|| {
+                    "usage: cashpilot-server [serve] [--host IP] [--port PORT]".to_owned()
+                })?;
+                port = raw
+                    .parse::<u16>()
+                    .map_err(|_| format!("invalid --port value: {raw}"))?;
+                i += 2;
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument {other:?}; usage: cashpilot-server <serve|check|restore-backup|--disposable>"
+                ));
+            }
+        }
+    }
+    Ok((bind_ip, port))
 }
 
 /// `restore-backup <name>` (e.g. `restore-backup pre-4.0.0`).
@@ -380,21 +441,6 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         }
     };
     Some(ExitCode::from(code))
-}
-
-async fn configure(proxies: Vec<IpNet>, metrics: bool) -> impl FnOnce(Router) -> Router {
-    #[cfg(feature = "demo")]
-    let demo = demo::routes().await;
-    let version = version_routes(VersionInfo::server(
-        env!("CARGO_PKG_VERSION"),
-        vec!["protocol_v1".into()],
-    ));
-    move |routes: Router| {
-        let routes = routes.merge(version);
-        #[cfg(feature = "demo")]
-        let routes = routes.merge(demo);
-        base_path::apply(routes, proxies, metrics)
-    }
 }
 
 #[cfg(all(test, not(feature = "demo")))]

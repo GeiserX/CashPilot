@@ -33,7 +33,7 @@ pub(super) fn paths() -> impl Iterator<Item = &'static str> {
     [PAGE, DATA].into_iter().chain(EARNINGS)
 }
 
-pub(super) async fn routes() -> Router {
+pub async fn routes() -> Router {
     // Replay SQLite once. Render each requested locale lazily on the blocking pool.
     tokio::task::spawn_blocking(|| from_snapshot(cashpilot_demo::server_snapshot()))
         .await
