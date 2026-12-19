@@ -3,6 +3,7 @@
 //! Matches Go `app.go` (`GetFleetState`, `AddFleetDevice`, `RemoveFleetDevice`).
 
 use crate::miners::MinerSnapshot;
+use crate::protocol::{go_arch, go_os};
 use crate::reach::{FleetReach, fleet_reach, fleet_url_for};
 use crate::store_fleet::{
     FleetContainer, FleetDevice, delete_fleet_device, effective_fleet_status, fleet_command_key,
@@ -100,8 +101,8 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         },
         kind: "desktop".to_owned(),
         endpoint: "local".to_owned(),
-        os: std::env::consts::OS.to_owned(),
-        arch: std::env::consts::ARCH.to_owned(),
+        os: go_os(std::env::consts::OS).to_owned(),
+        arch: go_arch(std::env::consts::ARCH).to_owned(),
         status: "online".to_owned(),
         services: local_services,
         last_seen: inputs.now.to_rfc3339(),

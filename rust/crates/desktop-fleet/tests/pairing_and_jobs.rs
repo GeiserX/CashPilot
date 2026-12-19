@@ -6,13 +6,13 @@ use cashpilot_desktop_fleet::{
     COMMAND_FEATURE, DEVICE_LINK_CALL_TIMEOUT, DEVICE_LINK_FIRST_RETRY, DEVICE_LINK_GIVE_UP,
     DEVICE_LINK_MAX_RETRY, DEVICE_LINK_TICK, DesktopPairingEnroller, DesktopUpstreamManager,
     DeviceLinkPassFn, DeviceLinkRegistrar, DeviceLinkRetry, DeviceLinkSpec, FakeUpstreamTransport,
-    HeartbeatPayload, HeartbeatResponse, LiveReading, MAX_HEARTBEAT_FOLLOW_UPS, MODE_FOLLOWER,
-    MODE_LEAD, MinerDevice, MinerProbe, MinerReader, MinerSnapshot, MinerTarget,
+    FleetStateInputs, HeartbeatPayload, HeartbeatResponse, LiveReading, MAX_HEARTBEAT_FOLLOW_UPS,
+    MODE_FOLLOWER, MODE_LEAD, MinerDevice, MinerProbe, MinerReader, MinerSnapshot, MinerTarget,
     MinerTargetErrorKind, PairingStore, PairingStoreError, ProxiedCopyInfo, RegisterOutcome,
     TransportError, UpstreamHealthSnapshot, acquire_heartbeat_turn, apply_live_units,
-    gave_up_notifications, get_mode_state, join_cashpilot, list_pending_device_links,
-    new_pending_device_link, next_retry_wait, parse_join, parse_target_list,
-    retry_device_links_once, short_container_id, start_as_lead, switch_to_lead,
+    gave_up_notifications, get_fleet_state, get_mode_state, go_arch, go_os, join_cashpilot,
+    list_pending_device_links, new_pending_device_link, next_retry_wait, parse_join,
+    parse_target_list, retry_device_links_once, short_container_id, start_as_lead, switch_to_lead,
     upsert_pending_device_link,
 };
 use cashpilot_desktop_runtime::config::{CONFIG_FILE, DesktopConfig, PairingCredential};
@@ -1297,4 +1297,70 @@ async fn the_go_entry_is_untouched_by_the_fleet_copy_and_the_app() {
         serde_json::from_str(&fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap()).unwrap();
     assert_eq!(cfg.upstream_url, "", "the Leave did not happen");
     assert_eq!(entry(), go_entry, "the app's Leave changed the Go entry");
+}
+
+/// Join heartbeats and the local device row in GetFleetState send Go `runtime.GOOS` /
+/// `runtime.GOARCH` labels (`darwin`, `amd64`/`arm64`), never raw Rust `std::env::consts`
+/// names (`macos`, `x86_64`/`aarch64`).
+#[tokio::test]
+async fn join_payload_and_fleet_view_use_go_os_and_arch() {
+    assert_eq!(go_os("macos"), "darwin");
+    assert_eq!(go_arch("x86_64"), "amd64");
+    assert_eq!(go_arch("aarch64"), "arm64");
+
+    let (dir, conn) = open_test_db();
+    let kc = Arc::new(FakeKeychain::new(true));
+    let transport = Arc::new(FakeUpstreamTransport::default());
+    let req = JoinRequest::from_fields("http://192.168.1.10:8080", "enrol-secret-go-os");
+    let res = join_cashpilot(
+        dir.path(),
+        Some(&conn),
+        kc.as_ref(),
+        transport.as_ref(),
+        &req,
+        "my-pc",
+        "cid-go-os",
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert!(res.ok);
+
+    let sent = transport.sent_payloads();
+    assert_eq!(sent.len(), 1);
+    let expected_os = go_os(std::env::consts::OS);
+    let expected_arch = go_arch(std::env::consts::ARCH);
+    assert_eq!(sent[0].1.system_info.os, expected_os);
+    assert_eq!(sent[0].1.system_info.arch, expected_arch);
+    assert_ne!(sent[0].1.system_info.os, "macos");
+    assert_ne!(sent[0].1.system_info.arch, "x86_64");
+    assert_ne!(sent[0].1.system_info.arch, "aarch64");
+
+    let state = get_fleet_state(&FleetStateInputs {
+        conn: &conn,
+        master_key: &[7u8; 32],
+        hostname: "my-pc",
+        hostname_prefix: "",
+        fleet_bind_address: "127.0.0.1",
+        fleet_port: 8087,
+        fleet_server_enabled: false,
+        joined: true,
+        listen_addr: "127.0.0.1:8087",
+        lan_address: "192.168.1.50",
+        fleet_key: "fleet-key-go-os",
+        visible_services_count: 0,
+        local_miners: None,
+        now: Utc::now(),
+    })
+    .unwrap();
+    let local = state
+        .devices
+        .iter()
+        .find(|d| d.id == 0)
+        .expect("local desktop row");
+    assert_eq!(local.os, expected_os);
+    assert_eq!(local.arch, expected_arch);
+    assert_ne!(local.os, "macos");
+    assert_ne!(local.arch, "x86_64");
+    assert_ne!(local.arch, "aarch64");
 }

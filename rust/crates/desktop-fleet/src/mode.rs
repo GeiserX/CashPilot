@@ -12,7 +12,7 @@
 use crate::pairing::{MODE_FOLLOWER, MODE_LEAD, PairingStore, PairingStoreError};
 use crate::protocol::{
     FailureExplanation, HeartbeatPayload, HeartbeatSystemInfo, TransportError, UpstreamTransport,
-    explain_address, explain_error, parse_join, server_host,
+    explain_address, explain_error, go_arch, go_os, parse_join, server_host,
 };
 use crate::store_fleet::list_fleet_devices;
 use cashpilot_desktop_app::{
@@ -367,8 +367,8 @@ pub async fn enrol_pairing(
         containers: Vec::new(),
         apps: Vec::new(),
         system_info: HeartbeatSystemInfo {
-            os: std::env::consts::OS.to_owned(),
-            arch: std::env::consts::ARCH.to_owned(),
+            os: go_os(std::env::consts::OS).to_owned(),
+            arch: go_arch(std::env::consts::ARCH).to_owned(),
             hostname: worker_name.to_owned(),
             device_type: "desktop".to_owned(),
             ..HeartbeatSystemInfo::default()
