@@ -66,3 +66,9 @@ collector:
 payout:
   model: unknown
   notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+
+incidents:
+  - date: "2026-01-28"
+    title: "Google links PacketShare software to the IPIDEA proxy network it disrupted"
+    source_url: "https://cloud.google.com/blog/topics/threat-intelligence/disrupting-largest-residential-proxy-network"
+    summary: "Google's threat intelligence team found that some Windows programs contacting IPIDEA's control servers were PacketShare's proxy software. The report does not say PacketShare is part of IPIDEA, and says IPIDEA's operators did not distribute these programs directly."
