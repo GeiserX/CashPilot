@@ -19,6 +19,40 @@ async fn spawn_mock(router: Router) -> String {
     format!("http://{addr}")
 }
 
+/// Read the whole request (headers plus any Content-Length body) before answering.
+/// On Windows, closing a socket that still holds unread request bytes sends a reset,
+/// and that reset can destroy the response before the client reads it.
+async fn read_http_request(stream: &tokio::net::TcpStream) -> bool {
+    let mut request = Vec::new();
+    let mut chunk = [0u8; 1024];
+    let mut needed: Option<usize> = None;
+    loop {
+        if let Some(total) = needed {
+            if request.len() >= total {
+                return true;
+            }
+        } else if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+            let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+            let body_len = head
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length:"))
+                .and_then(|value| value.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            needed = Some(end + 4 + body_len);
+            continue;
+        }
+        if stream.readable().await.is_err() {
+            return false;
+        }
+        match stream.try_read(&mut chunk) {
+            Ok(0) => return false,
+            Ok(read) => request.extend_from_slice(&chunk[..read]),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => continue,
+            Err(_) => return false,
+        }
+    }
+}
+
 async fn write_http_response(stream: tokio::net::TcpStream, response: &[u8]) {
     let mut remaining = response;
     while !remaining.is_empty() {
@@ -219,6 +253,9 @@ async fn spawn_ocean_retry_server() -> (String, Arc<AtomicUsize>) {
             tokio::spawn(async move {
                 let hit = hits.fetch_add(1, Ordering::SeqCst);
                 if hit == 0 {
+                    return;
+                }
+                if !read_http_request(&stream).await {
                     return;
                 }
                 let body = r#"{"result":{"unpaid":"0.00250000","hashrate_300s":1200000000000.0,"lastshare":1766000000}}"#;
