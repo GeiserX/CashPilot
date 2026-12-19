@@ -14,12 +14,12 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
-use cashpilot_earnings::{Day, Ledger, Reading, Stream};
+use cashpilot_earnings::Day;
 use cashpilot_earnings_api::{Context as EarningsContext, Snapshot as EarningsSnapshot};
 use cashpilot_pricing::Rates;
 use cashpilot_server_auth::{AuthMethod, Principal, Role};
 use cashpilot_store_server::{PREFIX_REMOVED_DEPLOYMENT, ServerStore, is_secret_config_key};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -90,7 +90,7 @@ fn register_store_clock(store: &Arc<ServerStore>, fixed_now: Option<DateTime<Utc
     }
 }
 
-fn store_today_day(store: &ServerStore) -> Day {
+fn store_now_secs(store: &ServerStore) -> i64 {
     let ptr = store as *const ServerStore;
     let fixed = {
         let mut map = fixed_clocks().lock().unwrap_or_else(|e| e.into_inner());
@@ -99,143 +99,42 @@ fn store_today_day(store: &ServerStore) -> Day {
             .find(|(w, _)| std::ptr::eq(w.as_ptr(), ptr))
             .map(|(_, t)| *t)
     };
-    fixed
-        .map_or_else(now_unix_secs, |t| t.timestamp())
-        .div_euclid(86_400)
+    fixed.map_or_else(now_unix_secs, |t| t.timestamp())
 }
 
-fn parse_utc_day(date_str: &str) -> Option<Day> {
-    let naive = NaiveDate::parse_from_str(date_str, "%Y-%m-%d").ok()?;
-    Some(
-        naive
-            .and_hms_opt(0, 0, 0)?
-            .and_utc()
-            .timestamp()
-            .div_euclid(86_400),
-    )
-}
-
-fn stream_from_row(platform: &str, source: &str, account_id: &str) -> Option<Stream> {
-    if account_id.is_empty() {
-        return Stream::new(platform, source, None).ok();
-    }
-    if let Ok(stream) = Stream::new(platform, source, Some(account_id)) {
-        return Some(stream);
-    }
-    // Deterministically map non-UUID-v4 tagged IDs to a valid UUID v4 so `Ledger`
-    // preserves distinct account identity across `earnings`, `account_rules`, and `retired`.
-    let digest = ring::digest::digest(&ring::digest::SHA256, account_id.as_bytes());
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&digest.as_ref()[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let synthetic = format!(
-        "{}-{}-{}-{}-{}",
-        hex::encode(&bytes[0..4]),
-        hex::encode(&bytes[4..6]),
-        hex::encode(&bytes[6..8]),
-        hex::encode(&bytes[8..10]),
-        hex::encode(&bytes[10..16]),
-    );
-    Stream::new(platform, source, Some(&synthetic)).ok()
-}
-
-/// Build an immutable `cashpilot_earnings_api::Snapshot` from the live SQLite `earnings` table,
-/// preserving tagged account identity and applying `account_rules` and `source_accounts.retired`.
+/// Build an immutable `cashpilot_earnings_api::Snapshot` from the live SQLite history, through
+/// the UTC day of the store's clock. See [`load_earnings_snapshot_at`].
 pub(crate) fn load_earnings_snapshot(store: &ServerStore) -> Option<Arc<EarningsSnapshot>> {
-    let through = store_today_day(store);
+    load_earnings_snapshot_at(store, store_now_secs(store))
+}
+
+/// Build the snapshot through the UTC day containing `now` (Unix seconds). The ledger comes from
+/// `cashpilot_account_history::load`, the same strict reader as `dashboard-store`: a close without
+/// a `source_accounts` row, a bad date, a duplicate stream-day, a bad account ID or a bad rule
+/// fails the whole read. `None` becomes a 503, so the summary never shows a total that silently
+/// dropped history. Persisted `account_rules` and `source_accounts.retired` are applied by the
+/// loader.
+pub(crate) fn load_earnings_snapshot_at(
+    store: &ServerStore,
+    now: i64,
+) -> Option<Arc<EarningsSnapshot>> {
+    let through: Day = now.div_euclid(86_400);
     let (ledger, platforms, active_services, rates, payout_rows) = store.with_connection(|conn| {
-        let mut ledger = Ledger::account_mapping();
-        let mut platforms: BTreeSet<String> = BTreeSet::new();
-        let mut loaded_streams: BTreeSet<Stream> = BTreeSet::new();
-        if let Ok(mut stmt) = conn.prepare(
-            "SELECT platform, date, balance, currency, fx_rate_usd, earned, \
-                    COALESCE(source, 'server'), COALESCE(account_id, '') \
-             FROM earnings ORDER BY date, id",
-        ) && let Ok(rows) = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, f64>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, Option<f64>>(4)?,
-                r.get::<_, Option<f64>>(5)?,
-                r.get::<_, String>(6)?,
-                r.get::<_, String>(7)?,
-            ))
-        }) {
-            for (platform, date_str, balance, currency, fx_rate, earned, source, account_id) in
-                rows.flatten()
-            {
-                if let Some(day) = parse_utc_day(&date_str)
-                    && let Some(stream) = stream_from_row(&platform, &source, &account_id)
-                    && ledger
-                        .upsert(
-                            &stream,
-                            Reading {
-                                day,
-                                balance,
-                                currency,
-                                earned,
-                                fx_rate_usd: fx_rate,
-                            },
-                        )
-                        .is_ok()
-                {
-                    platforms.insert(platform);
-                    loaded_streams.insert(stream);
-                }
-            }
-        }
-
-        // Apply persisted account reconciliation rules before retiring streams.
-        if let Ok(mut rstmt) = conn.prepare(
-            "SELECT a.platform, a.source, a.account_id, r.effective, r.canonical \
-             FROM account_rules r \
-             JOIN source_accounts a ON a.id = r.stream \
-             ORDER BY a.platform, r.effective, r.stream",
-        ) && let Ok(rrows) = rstmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-            ))
-        }) {
-            let mut rules: Vec<(Stream, Day, String)> = Vec::new();
-            for (platform, source, account_id, effective, canonical) in rrows.flatten() {
-                if let Some(day) = parse_utc_day(&effective)
-                    && let Some(stream) = stream_from_row(&platform, &source, &account_id)
-                    && loaded_streams.contains(&stream)
-                    && !canonical.trim().is_empty()
-                {
-                    rules.push((stream, day, canonical));
-                }
-            }
-            if ledger.restore_rules(rules).is_err() {
-                return None;
-            }
-        }
-
-        // Mark retired source accounts so they do not contribute to current balances.
-        if let Ok(mut ret_stmt) = conn.prepare(
-            "SELECT platform, source, account_id FROM source_accounts WHERE retired != 0",
-        ) && let Ok(ret_rows) = ret_stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        }) {
-            for (platform, source, account_id) in ret_rows.flatten() {
-                if let Some(stream) = stream_from_row(&platform, &source, &account_id)
-                    && loaded_streams.contains(&stream)
-                {
-                    let _ = ledger.retire(&stream);
-                }
-            }
-        }
+        // One read snapshot for the history and its platform list. `load` reuses this
+        // transaction because the connection is no longer in autocommit mode.
+        let snapshot =
+            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Deferred)
+                .ok()?;
+        let ledger = cashpilot_account_history::load(&snapshot).ok()?;
+        let platforms: BTreeSet<String> = {
+            let mut stmt = snapshot
+                .prepare("SELECT DISTINCT platform FROM main.earnings")
+                .ok()?;
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .ok()?
+                .collect::<rusqlite::Result<_>>()
+                .ok()?
+        };
 
         // Count active (running) services from worker heartbeats (`app/main.py:11486-11490`).
         let mut active: usize = 0;
@@ -292,6 +191,7 @@ pub(crate) fn load_earnings_snapshot(store: &ServerStore) -> Option<Arc<Earnings
             payout_rows.extend(prows.flatten());
         }
 
+        snapshot.commit().ok()?;
         Some((
             ledger,
             platforms,
@@ -687,7 +587,8 @@ fn read_config_map(
     for row in rows {
         let (k, v) = row?;
         let final_v = if decrypt_secrets && is_secret_config_key(&k) && v.starts_with(ENC_PREFIX) {
-            store.fernet().decrypt_value(&v).unwrap_or(v)
+            // 3.x `_decrypt_checked` yields "" when the key does not match (`app/database.py:525-543`).
+            store.fernet().decrypt_value(&v).unwrap_or_default()
         } else {
             v
         };
@@ -696,88 +597,39 @@ fn read_config_map(
     Ok(out)
 }
 
-/// Upsert one config key inside an open transaction, matching `ServerStore::set_config`:
-/// - Fails closed (error + rollback) on ephemeral-key secret writes or encryption failure.
-/// - Preserves existing ciphertext when an unchanged mapped secret is re-saved so SQLite's
-///   `rotate_collector_UPDATE` trigger does not fire.
+/// Config keys that scope a repeat payout tier: `{slug}_email` for every catalog service with
+/// `cashout.min_after_first` (port of `app/catalog.py:payout_account_key`, `app/catalog.py:1308-1312`).
+fn payout_account_keys() -> &'static BTreeSet<String> {
+    static KEYS: OnceLock<BTreeSet<String>> = OnceLock::new();
+    KEYS.get_or_init(|| {
+        crate::live_routes::load_catalog()
+            .services()
+            .iter()
+            .filter(|svc| {
+                svc.data()
+                    .get("cashout")
+                    .and_then(|c| c.get("min_after_first"))
+                    .is_some_and(|v| !v.is_null())
+            })
+            .map(|svc| format!("{}_email", svc.slug()))
+            .collect()
+    })
+}
+
+/// Upsert one config key inside the caller's open transaction through
+/// `ServerStore::set_config_with_scope_in`, so ciphertext reuse, empty-secret encryption and the
+/// ephemeral-key refusal stay in one place. A payout `_email` key is written scoped, as 3.x
+/// `_config_write_values` does (`app/database.py:3022-3025`).
 fn upsert_config_in_tx(
     conn: &rusqlite::Connection,
     store: &ServerStore,
     key: &str,
     value: &str,
 ) -> Result<(), String> {
-    use rusqlite::types::Value as SqlValue;
-
-    if store.is_ephemeral_key() && is_secret_config_key(key) {
-        return Err("ephemeral key refused for secret write".to_owned());
-    }
-    let stored: SqlValue = if !value.is_empty() && is_secret_config_key(key) {
-        let has_collector_accounts: bool = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='collector_accounts')",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|e| e.to_string())?;
-        let existing: Option<(SqlValue, String)> = if has_collector_accounts {
-            conn.query_row(
-                "SELECT config.value FROM config \
-                 JOIN collector_accounts ON collector_accounts.setting = config.key \
-                 WHERE config.key = ?1",
-                [key],
-                |row| {
-                    let val_ref = row.get_ref(0)?;
-                    let (raw, as_str) = match val_ref {
-                        rusqlite::types::ValueRef::Text(b) => {
-                            let s = String::from_utf8_lossy(b).into_owned();
-                            (Some(SqlValue::Text(s.clone())), Some(s))
-                        }
-                        rusqlite::types::ValueRef::Blob(b) => {
-                            let s = String::from_utf8_lossy(b).into_owned();
-                            (Some(SqlValue::Blob(b.to_vec())), Some(s))
-                        }
-                        _ => (None, None),
-                    };
-                    Ok(raw.zip(as_str))
-                },
-            )
-            .optional()
-            .map_err(|e| e.to_string())?
-            .flatten()
-        } else {
-            None
-        };
-        if let Some((old_raw, old_str)) = existing
-            && old_str.starts_with(ENC_PREFIX)
-            && store.fernet().decrypt_value(&old_str).ok().as_deref() == Some(value)
-        {
-            old_raw
-        } else {
-            SqlValue::Text(
-                store
-                    .fernet()
-                    .encrypt_value(value)
-                    .map_err(|e| e.to_string())?,
-            )
-        }
-    } else if is_secret_config_key(key) {
-        SqlValue::Text(
-            store
-                .fernet()
-                .encrypt_value(value)
-                .map_err(|e| e.to_string())?,
-        )
-    } else {
-        SqlValue::Text(value.to_owned())
-    };
-
-    conn.execute(
-        "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now')) \
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
-        rusqlite::params![key, stored],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    let scoped = payout_account_keys().contains(key);
+    store
+        .set_config_with_scope_in(conn, key, value, scoped)
+        .map_err(|e| e.to_string())
 }
 
 enum ConfigTxOutcome {

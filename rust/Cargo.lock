@@ -2081,6 +2081,7 @@ name = "cashpilot-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-account-history",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-collectors-live",

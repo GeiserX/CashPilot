@@ -462,3 +462,161 @@ async fn config_save_fails_and_rolls_back_when_deployment_tracking_insert_fails(
         "password must be rolled back when deployment insert fails"
     );
 }
+
+fn fixed_day() -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339("2026-12-10T12:00:00Z")
+        .unwrap()
+        .with_timezone(&Utc)
+}
+
+/// F1: a close the strict history reader rejects (here an impossible date) must turn the summary
+/// into a 503, never a 200 with a total that silently left that close out.
+#[tokio::test]
+async fn earnings_summary_fails_closed_on_unreadable_history() {
+    let (_dir, store, app, key) = setup_server(Some(fixed_day()));
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, source, account_id) \
+             VALUES ('honeygain', '2026-12-10', 10.0, 'USD', 'server', '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, source, account_id) \
+             VALUES ('repocket', '2026-02-30', 5.0, 'USD', 'server', '')",
+            [],
+        )
+        .unwrap();
+    });
+    let (status, body) = get_json(&app, "/api/earnings/summary", &key).await;
+    assert_eq!(
+        status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "an unreadable close must fail the summary: {body}"
+    );
+}
+
+/// F2: a retired source account no longer contributes to the summary total.
+#[tokio::test]
+async fn earnings_summary_drops_retired_source_account() {
+    let (_dir, store, app, key) = setup_server(Some(fixed_day()));
+    let acct = synthetic_uuid(20);
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, source, account_id) \
+             VALUES ('honeygain', '2026-12-10', 10.0, 'USD', 'server', '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, date, balance, currency, source, account_id) \
+             VALUES ('honeygain', '2026-12-10', 5.0, 'USD', 'worker-1', ?1)",
+            [&acct],
+        )
+        .unwrap();
+    });
+    let (st, before) = get_json(&app, "/api/earnings/summary", &key).await;
+    assert_eq!(st, StatusCode::OK, "{before}");
+    assert_eq!(before["total"], json!(15.0));
+
+    store.with_connection(|conn| {
+        let n = conn
+            .execute(
+                "UPDATE source_accounts SET retired = 1 \
+                 WHERE platform = 'honeygain' AND source = 'worker-1' AND account_id = ?1",
+                [&acct],
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+    });
+    let (st, after) = get_json(&app, "/api/earnings/summary", &key).await;
+    assert_eq!(st, StatusCode::OK, "{after}");
+    assert_eq!(
+        after["total"],
+        json!(10.0),
+        "a retired account must drop out: {after}"
+    );
+}
+
+/// F3: a stored secret that does not decrypt under the active key reads as "" (3.x
+/// `_decrypt_checked`), so it does not count as a configured credential.
+#[tokio::test]
+async fn undecryptable_secret_does_not_count_as_configured() {
+    let (_dir, store, app, key) = setup_server(None);
+    let foreign = format!("enc:{}", "not-a-fernet-token");
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES ('honeygain_password', ?1, datetime('now'))",
+            [&foreign],
+        )
+        .unwrap();
+    });
+    let (st, body) = post_json(
+        &app,
+        "/api/config",
+        &key,
+        &json!({ "data": { "honeygain_email": "user@example.com" } }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let count: i64 = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT COUNT(*) FROM deployments WHERE slug = 'honeygain'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(
+        count, 0,
+        "an undecryptable password must not make honeygain look configured"
+    );
+}
+
+/// F5: a payout account `_email` key (catalog `cashout.min_after_first`) is written scoped, as 3.x
+/// `_config_write_values` does: millisecond `updated_at`, kept on an unchanged re-save.
+#[tokio::test]
+async fn payout_email_key_is_saved_scoped() {
+    let (_dir, store, app, key) = setup_server(None);
+    let save = json!({ "data": { "repocket_email": "user@example.com" } });
+    let (st, body) = post_json(&app, "/api/config", &key, &save).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let read = |k: &str| -> String {
+        store.with_connection(|conn| {
+            conn.query_row("SELECT updated_at FROM config WHERE key = ?1", [k], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        })
+    };
+    let first = read("repocket_email");
+    assert!(
+        first.contains('.'),
+        "scoped write must use the millisecond timestamp: {first}"
+    );
+    store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE config SET updated_at = '2020-01-01 00:00:00.000' WHERE key = 'repocket_email'",
+            [],
+        )
+        .unwrap();
+    });
+    let (st, body) = post_json(&app, "/api/config", &key, &save).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(
+        read("repocket_email"),
+        "2020-01-01 00:00:00.000",
+        "an unchanged scoped email keeps its updated_at"
+    );
+
+    // A key without a payout tier stays unscoped.
+    let (st, _) = post_json(
+        &app,
+        "/api/config",
+        &key,
+        &json!({ "data": { "honeygain_email": "user@example.com" } }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!read("honeygain_email").contains('.'));
+}
