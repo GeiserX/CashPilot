@@ -128,7 +128,8 @@ The following 3.x `app/main.py:_collect_all` behaviours are not yet ported and a
 - `notify.redact` scrubbing of collector error strings before logging and alert storage;
 - `observed_on` per-reading date override (currently uses UTC today);
 - live `fx_rate_usd` population for non-USD readings while the `exchange_rates` job is carried (historical gaps are filled by `rate_backfill`);
-- bounded concurrent execution (`_collect_bounded` / `asyncio.gather`; currently sequential).
+- bounded concurrent execution (`_collect_bounded` / `asyncio.gather`; currently sequential);
+- the in-memory collection-run bell (`_set_collection_bell_alert`, "Collection run failed — see server logs"): a run aborted by a `collector_account()` / `payout_account()` store error returns `Outcome::Failed` with no per-platform alert, as in 3.x, but no bell is set yet.
 
 ### Startup Steps (`BEFORE_START`)
 

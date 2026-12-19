@@ -24,11 +24,6 @@ use chrono::Utc;
 
 use crate::ServerJobs;
 
-enum PlatformResult {
-    Collected(Output),
-    PreCheckFailed(String),
-}
-
 pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
     let Ok(config) = jobs.store.get_all_config() else {
         return Outcome::Failed;
@@ -49,41 +44,45 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
 
     let mut streams: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut payout_accounts: BTreeMap<String, PayoutAccount> = BTreeMap::new();
-    let mut results: Vec<(String, PlatformResult)> = Vec::new();
+    let mut results: Vec<(String, Output)> = Vec::new();
 
-    for dep in &deployments {
-        let slug = dep.slug.as_str();
-        if !COLLECTOR_SLUGS.contains(&slug) || !has_credentials(slug, &config) {
-            continue;
-        }
+    let slugs: Vec<&str> = deployments
+        .iter()
+        .map(|dep| dep.slug.as_str())
+        .filter(|slug| COLLECTOR_SLUGS.contains(slug) && has_credentials(slug, &config))
+        .collect();
+
+    // 3.x `_collect_all` resolves every collector_account() / payout_account()
+    // before any collector runs, inside the run-wide `try`: a store error there
+    // aborts the whole run (success = False, platforms_ok = 0) and records no
+    // per-platform alert (app/main.py:2650-2657, 3003-3007).
+    for &slug in &slugs {
         let optional = jobs.account_setting_optional(slug);
         if let Some(setting) = account_setting(slug, &config, optional) {
             let expected = config.get(&setting).map(String::as_str).unwrap_or("");
-            match jobs.store.collector_account(slug, &setting, expected) {
-                Ok(stream) => {
-                    streams.insert(slug.to_owned(), stream);
-                }
-                Err(err) => {
-                    results.push((
-                        slug.to_owned(),
-                        PlatformResult::PreCheckFailed(format!("collector_account failed: {err}")),
-                    ));
-                    continue;
-                }
+            let Ok(stream) = jobs.store.collector_account(slug, &setting, expected) else {
+                return Outcome::Failed;
+            };
+            streams.insert(slug.to_owned(), stream);
+        }
+        if let Some(key) = jobs.payout_account_key(slug) {
+            let Ok(account) = jobs.store.payout_account(&key) else {
+                return Outcome::Failed;
+            };
+            if let Some(acc) = account
+                && config.get(&key).map(String::as_str) == Some(acc.value.as_str())
+            {
+                payout_accounts.insert(slug.to_owned(), acc);
             }
         }
-        let payout_key = jobs.payout_account_key(slug);
-        if let Some(ref key) = payout_key
-            && let Ok(Some(acc)) = jobs.store.payout_account(key)
-            && config.get(key).map(String::as_str) == Some(acc.value.as_str())
-        {
-            payout_accounts.insert(slug.to_owned(), acc);
-        }
+    }
 
+    for &slug in &slugs {
         let stream_id = streams.get(slug).and_then(|s| s.as_deref());
+        // 3.x Bytelixir reads its baseline by account_id only (bytelixir.py:241).
         let previous_balance = jobs
             .store
-            .get_latest_balance(slug, None, payout_key.as_deref(), stream_id)
+            .get_latest_balance(slug, None, None, stream_id)
             .ok()
             .flatten();
         let context = Context {
@@ -103,7 +102,7 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
             &jobs.overrides,
         )
         .await;
-        results.push((slug.to_owned(), PlatformResult::Collected(out)));
+        results.push((slug.to_owned(), out));
     }
 
     if let Some(g) = gather {
@@ -112,16 +111,7 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
 
     let configured = results.len();
     let mut platforms_ok = 0usize;
-    for (slug, result) in results {
-        let out = match result {
-            PlatformResult::Collected(out) => out,
-            PlatformResult::PreCheckFailed(msg) => {
-                let _ = jobs
-                    .store
-                    .record_alert("collector", &slug, &msg, None, None);
-                continue;
-            }
-        };
+    for (slug, out) in results {
         let stream = streams.get(&slug).and_then(|s| s.as_deref());
         if streams.contains_key(&slug) && stream.is_none() {
             continue;

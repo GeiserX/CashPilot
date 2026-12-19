@@ -1430,7 +1430,7 @@ async fn collect_bytelixir_uses_previous_balance_for_withdrawable_fallback() {
 }
 
 #[tokio::test]
-async fn collect_surfaces_collector_account_error_as_failed_platform() {
+async fn collect_aborts_run_on_collector_account_error_like_3x() {
     let dir = tempfile::tempdir().unwrap();
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
@@ -1458,19 +1458,15 @@ async fn collect_surfaces_collector_account_error_as_failed_platform() {
     let out = jobs::dispatch(&srv, Job::Collect).await;
     assert_eq!(
         out,
-        Outcome::Collection {
-            configured: 1,
-            platforms_ok: 0
-        },
-        "collector_account error must surface as a failed platform, not be silently skipped"
+        Outcome::Failed,
+        "3.x aborts the whole run when collector_account() raises (app/main.py:3003)"
     );
-    let alerts = store.list_alerts_by_kind("collector", 5).unwrap();
-    assert_eq!(alerts.len(), 1);
-    assert_eq!(alerts[0].subject, "honeygain");
     assert!(
-        alerts[0].message.contains("collector_account failed"),
-        "unexpected alert message: {}",
-        alerts[0].message
+        store
+            .list_alerts_by_kind("collector", 5)
+            .unwrap()
+            .is_empty(),
+        "3.x records no per-platform collector alert for a pre-check store error"
     );
 }
 
