@@ -223,3 +223,40 @@ pub async fn track(request: Request, next: Next) -> Response {
     );
     response
 }
+
+/// 3.x `record_login` (app/metrics.py:567-571): `cashpilot_login_attempts_total{result}`.
+/// Harmless while metrics are disabled: the registry is only rendered by GET /metrics.
+pub fn record_login(success: bool) {
+    let result = if success { "success" } else { "failure" };
+    cashpilot_metrics_api::live::inc("login_attempts_total", &[result], 1.0, unix_now());
+}
+
+/// 3.x `record_rate_limit` (app/metrics.py:574-578): `cashpilot_login_rate_limited_total`.
+pub fn record_rate_limit() {
+    cashpilot_metrics_api::live::inc("login_rate_limited_total", &[], 1.0, unix_now());
+}
+
+/// 3.x `record_captcha_failure` (app/metrics.py:581-585):
+/// `cashpilot_login_captcha_failed_total{reason}`, reason `missing`, `rejected` or `unavailable`.
+pub fn record_captcha_failure(reason: &str) {
+    cashpilot_metrics_api::live::inc("login_captcha_failed_total", &[reason], 1.0, unix_now());
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn login_hooks_feed_the_3x_auth_families() {
+        super::record_login(false);
+        super::record_rate_limit();
+        super::record_captcha_failure("rejected");
+        let text = cashpilot_metrics_api::live::exposition(&serde_json::json!({}));
+        for line in [
+            "# HELP cashpilot_login_captcha_failed_total Login attempts refused by the sign-in CAPTCHA check, by reason\n",
+            "cashpilot_login_captcha_failed_total{reason=\"rejected\"} 1.0\n",
+            "cashpilot_login_attempts_total{result=\"failure\"} 1.0\n",
+            "cashpilot_login_rate_limited_total 1.0\n",
+        ] {
+            assert!(text.contains(line), "missing {line:?} in\n{text}");
+        }
+    }
+}
