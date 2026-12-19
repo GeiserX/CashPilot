@@ -130,15 +130,6 @@ fn session_cookie_roundtrip_expiry_and_epochs() {
 fn session_revocations_warm_and_survive_auth_state_rebuild() {
     let (_dir, store) = test_store();
     let secret = Secret::new("revocation-test-signing-key");
-    let state = AuthState::new(
-        store.clone(),
-        secret.clone(),
-        test_keys(),
-        0.0,
-        SecureCookiePolicy::Never,
-        false,
-    )
-    .unwrap();
     store.with_connection(|conn| {
         conn.execute(
             "INSERT INTO users (id, username, password, role) VALUES (7, 'alice', 'hash', 'owner')",
@@ -151,6 +142,15 @@ fn session_revocations_warm_and_survive_auth_state_rebuild() {
         )
         .unwrap();
     });
+    let state = AuthState::new(
+        store.clone(),
+        secret.clone(),
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    )
+    .unwrap();
     let old = state
         .sessions
         .create_token_at(7, "alice", Role::Owner, 2_000.0);
@@ -654,6 +654,25 @@ fn f9_login_rate_limiter_sweeps_empty_buckets_and_caps_keys() {
 
 #[test]
 fn rate_limiter_cap_refuses_locked_buckets_and_evicts_unlocked_buckets() {
+    let full = cashpilot_server_auth::LoginRateLimiter::with_cap(
+        std::time::Duration::from_secs(60),
+        5,
+        30,
+        4,
+    );
+    for ip in ["10.8.0.1", "10.8.0.2"] {
+        for _ in 0..5 {
+            assert!(full.reserve_attempt(ip, "locked").is_ok());
+        }
+    }
+    assert_eq!(full.tracked_keys(), 4);
+    assert!(full.reserve_attempt("10.8.0.3", "new").is_err());
+    assert_eq!(
+        full.tracked_keys(),
+        4,
+        "locked IP and account buckets remain"
+    );
+
     let locked = cashpilot_server_auth::LoginRateLimiter::with_cap(
         std::time::Duration::from_secs(60),
         1,

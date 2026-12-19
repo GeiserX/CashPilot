@@ -357,7 +357,8 @@ pub fn default_bind_ip() -> IpAddr {
 
 #[cfg(test)]
 mod tests {
-    use super::persist_new_key;
+    use super::{persist_new_key, resolve_or_create_fleet_key};
+    use cashpilot_config::Env;
 
     #[test]
     fn new_key_file_is_owner_only_and_create_new() {
@@ -374,5 +375,14 @@ mod tests {
             );
         }
         assert!(persist_new_key(&path, "replacement").is_err());
+    }
+
+    #[test]
+    fn fleet_key_write_failure_aborts_key_resolution() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("fleet-file");
+        std::fs::write(&blocked, b"not a directory").unwrap();
+        let error = resolve_or_create_fleet_key(&Env::default(), &blocked).unwrap_err();
+        assert!(error.contains("fleet-key directory"), "{error}");
     }
 }

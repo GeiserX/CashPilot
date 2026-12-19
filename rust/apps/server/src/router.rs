@@ -11,7 +11,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    http::{StatusCode, header},
+    http::StatusCode,
     middleware,
     response::{IntoResponse, Response},
 };
@@ -78,20 +78,10 @@ async fn not_implemented() -> impl IntoResponse {
     )
 }
 
-fn prometheus_metrics() -> Response {
-    static START: OnceLock<Instant> = OnceLock::new();
-    let uptime = START.get_or_init(Instant::now).elapsed().as_secs_f64();
-    let body = format!(
-        "# HELP cashpilot_build_info CashPilot build information\n# TYPE cashpilot_build_info gauge\ncashpilot_build_info{{version=\"{}\"}} 1\n# HELP cashpilot_uptime_seconds Seconds since the server process started\n# TYPE cashpilot_uptime_seconds gauge\ncashpilot_uptime_seconds {uptime}\n",
-        env!("CARGO_PKG_VERSION")
-    );
+async fn prometheus_metrics() -> Response {
     (
-        StatusCode::OK,
-        [(
-            header::CONTENT_TYPE,
-            "text/plain; version=0.0.4; charset=utf-8",
-        )],
-        body,
+        StatusCode::NOT_IMPLEMENTED,
+        Json(json!({ "detail": "metrics_snapshot_not_available_in_rust" })),
     )
         .into_response()
 }

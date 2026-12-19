@@ -175,7 +175,7 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{body::Body, http::StatusCode};
+    use axum::{body::Body, http::StatusCode, response::IntoResponse};
     use cashpilot_health::{Server, routes};
     use tower::ServiceExt;
 

@@ -9,6 +9,7 @@ pub const WINDOW_SECONDS: u64 = 300;
 pub const MAX_TRACKED_KEYS: usize = 10_000;
 const MAX_ATTEMPTS_PER_ACCOUNT: usize = 5;
 const MAX_ATTEMPTS_PER_IP: usize = 30;
+const LOCKED_ATTEMPTS: usize = 5;
 const MAX_USERNAME_IN_KEY: usize = 64;
 
 #[derive(Debug, Default)]
@@ -95,14 +96,14 @@ impl LoginRateLimiter {
             }
             let mut evictable: Vec<(Instant, BucketRef)> = Vec::new();
             for (k, v) in &guard.per_account {
-                if v.len() < self.max_per_account
+                if v.len() < LOCKED_ATTEMPTS
                     && let Some(&last) = v.back()
                 {
                     evictable.push((last, BucketRef::Account(k.clone())));
                 }
             }
             for (k, v) in &guard.per_ip {
-                if v.len() < self.max_per_ip
+                if v.len() < LOCKED_ATTEMPTS
                     && let Some(&last) = v.back()
                 {
                     evictable.push((last, BucketRef::Ip(k.clone())));

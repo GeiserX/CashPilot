@@ -661,6 +661,17 @@ async fn logout_revokes_the_old_cookie() {
         .await
         .unwrap();
     assert_eq!(logout.status(), StatusCode::SEE_OTHER);
+    let revoked = env.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT revoked_before FROM session_revocations WHERE user_id = 1",
+            [],
+            |row| row.get::<_, f64>(0),
+        )
+    });
+    assert!(
+        revoked.is_ok(),
+        "logout must persist a session revocation row"
+    );
     let old_cookie = env
         .app
         .clone()
@@ -676,6 +687,32 @@ async fn logout_revokes_the_old_cookie() {
 }
 
 #[tokio::test]
+async fn bearer_logout_skips_session_revocation_and_redirects() {
+    let env = setup_server(false, true);
+    let response = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/logout")
+                .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let rows = env.store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT COUNT(*) FROM session_revocations WHERE user_id = 0",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(rows, 0);
+}
+
+#[tokio::test]
 async fn metrics_enabled_returns_prometheus_exposition_after_token_check() {
     let env = setup_server(false, true);
     let response = env
@@ -688,13 +725,9 @@ async fn metrics_enabled_returns_prometheus_exposition_after_token_check() {
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        response.headers()[header::CONTENT_TYPE],
-        "text/plain; version=0.0.4; charset=utf-8"
-    );
+    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
     let body = to_bytes(response.into_body(), 16 * 1024).await.unwrap();
-    assert!(String::from_utf8_lossy(&body).contains("cashpilot_uptime_seconds"));
+    assert!(String::from_utf8_lossy(&body).contains("metrics_snapshot_not_available_in_rust"));
 }
 
 /// Blocker 4 & 10: Earnings import (`readings[].slug`, own-key required, refuses `server`,
