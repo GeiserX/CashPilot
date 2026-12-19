@@ -1,0 +1,580 @@
+use std::sync::Arc;
+
+use axum::{
+    Json, Router,
+    body::Body,
+    http::{Method, Request, StatusCode, header},
+    middleware,
+    routing::{get, post},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_server_auth::{
+    AccessClass, AuthMethod, AuthState, BearerKeys, BearerOutcome, Role, SecureCookiePolicy,
+    WorkerPrincipal, authenticate_worker_headers, classify_server_route, enforce_server_auth,
+    hash_password, is_same_origin, verify_password,
+};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use serde_json::json;
+use tower::ServiceExt;
+
+fn test_store() -> (tempfile::TempDir, Arc<ServerStore>) {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    (dir, Arc::new(store))
+}
+
+fn test_keys() -> BearerKeys {
+    BearerKeys {
+        readonly: Some(Secret::new("ro-key-alpha-123456")),
+        admin: Some(Secret::new("adm-key-beta-123456")),
+        fleet: Some(Secret::new("flt-key-gamma-123456")),
+        metrics: Some(Secret::new("met-key-delta-123456")),
+    }
+}
+
+#[test]
+fn ambiguous_keys_are_refused() {
+    let mut keys = test_keys();
+    keys.admin = Some(Secret::new("ro-key-alpha-123456"));
+    assert!(keys.validate().is_err());
+
+    let mut keys2 = test_keys();
+    keys2.fleet = Some(Secret::new("adm-key-beta-123456"));
+    assert!(keys2.validate().is_err());
+}
+
+#[test]
+fn bearer_matching_and_duplicate_rejection() {
+    let keys = test_keys();
+    assert!(keys.validate().is_ok());
+
+    let mut headers = axum::http::HeaderMap::new();
+    assert_eq!(keys.authenticate_headers(&headers), BearerOutcome::Absent);
+
+    headers.insert(
+        header::AUTHORIZATION,
+        "Bearer ro-key-alpha-123456".parse().unwrap(),
+    );
+    match keys.authenticate_headers(&headers) {
+        BearerOutcome::Matched(p) => {
+            assert_eq!(p.role, Role::Reader);
+            assert_eq!(p.uid, 0);
+            assert_eq!(p.method, AuthMethod::Bearer);
+        }
+        other => panic!("expected reader match, got {other:?}"),
+    }
+
+    // Duplicate Authorization header fails closed.
+    headers.append(
+        header::AUTHORIZATION,
+        "Bearer adm-key-beta-123456".parse().unwrap(),
+    );
+    assert_eq!(keys.authenticate_headers(&headers), BearerOutcome::Invalid);
+
+    // Blank token fails closed.
+    let mut blank = axum::http::HeaderMap::new();
+    blank.insert(header::AUTHORIZATION, "Bearer ".parse().unwrap());
+    assert_eq!(keys.authenticate_headers(&blank), BearerOutcome::Invalid);
+}
+
+#[test]
+fn session_cookie_roundtrip_expiry_and_epochs() {
+    let (_dir, store) = test_store();
+    let state = AuthState::new(
+        store,
+        Secret::new("super-secret-signing-key-for-tests"),
+        test_keys(),
+        1_000.0,
+        SecureCookiePolicy::Never,
+        false,
+    )
+    .unwrap();
+
+    let token = state
+        .sessions
+        .create_token_at(7, "alice", Role::Owner, 2_000.0);
+    let p = state.sessions.decode_token_at(&token, 2_100.0).unwrap();
+    assert_eq!(p.uid, 7);
+    assert_eq!(p.username, "alice");
+    assert_eq!(p.role, Role::Owner);
+    assert_eq!(p.method, AuthMethod::Session);
+
+    // Expired after 30 days.
+    assert!(
+        state
+            .sessions
+            .decode_token_at(&token, 2_000.0 + 31.0 * 86_400.0)
+            .is_none()
+    );
+
+    // Global epoch rejects older tokens.
+    let old = state
+        .sessions
+        .create_token_at(7, "alice", Role::Owner, 999.0);
+    assert!(state.sessions.decode_token_at(&old, 1_100.0).is_none());
+
+    // Per-user password-change epoch rejects earlier tokens for that user only.
+    state.sessions.set_user_pwd_epoch(7, 2_050.0);
+    assert!(state.sessions.decode_token_at(&token, 2_100.0).is_none());
+    let fresh = state
+        .sessions
+        .create_token_at(7, "alice", Role::Owner, 2_060.0);
+    assert!(state.sessions.decode_token_at(&fresh, 2_100.0).is_some());
+}
+
+#[test]
+fn password_bcrypt_roundtrip_and_72_byte_truncation() {
+    let long_pw = "a".repeat(72) + "extra-suffix-ignored-by-bcrypt";
+    let hashed = hash_password(&long_pw).unwrap();
+    assert!(hashed.starts_with("$2"));
+    assert!(verify_password(&long_pw, &hashed));
+    assert!(verify_password(&"a".repeat(72), &hashed));
+    assert!(!verify_password("wrong-password", &hashed));
+}
+
+#[test]
+fn same_origin_checks() {
+    let mut h = axum::http::HeaderMap::new();
+    // Non-browser client without Sec-Fetch-Site or Origin passes.
+    assert!(is_same_origin(&h));
+
+    h.insert("sec-fetch-site", "same-origin".parse().unwrap());
+    assert!(is_same_origin(&h));
+
+    h.insert("sec-fetch-site", "cross-site".parse().unwrap());
+    assert!(!is_same_origin(&h));
+
+    let mut orig = axum::http::HeaderMap::new();
+    orig.insert(header::HOST, "example.local:8080".parse().unwrap());
+    orig.insert(header::ORIGIN, "http://example.local:8080".parse().unwrap());
+    assert!(is_same_origin(&orig));
+
+    orig.insert(header::ORIGIN, "http://example.local:9090".parse().unwrap());
+    assert!(!is_same_origin(&orig));
+}
+
+#[test]
+fn reader_policy_matches_exact_nine_routes() {
+    let reader_routes = [
+        "/api/earnings/summary",
+        "/api/earnings/breakdown",
+        "/api/services/deployed",
+        "/api/health/scores",
+        "/api/fleet/summary",
+        "/api/claims",
+        "/api/claims/honeygain/log",
+        "/api/obligations",
+        "/api/layers",
+    ];
+    for p in reader_routes {
+        assert_eq!(
+            classify_server_route(&Method::GET, p),
+            AccessClass::Reader,
+            "{p}"
+        );
+    }
+    assert_eq!(
+        classify_server_route(&Method::GET, "/api/mode"),
+        AccessClass::Auth
+    );
+    assert_eq!(
+        classify_server_route(&Method::GET, "/api/earnings/daily"),
+        AccessClass::Auth
+    );
+    assert_eq!(
+        classify_server_route(&Method::POST, "/api/collect"),
+        AccessClass::Writer
+    );
+    assert_eq!(
+        classify_server_route(&Method::POST, "/api/deploy/honeygain"),
+        AccessClass::Owner
+    );
+    assert_eq!(
+        classify_server_route(&Method::GET, "/api/identities"),
+        AccessClass::OwnerSession
+    );
+    assert_eq!(
+        classify_server_route(&Method::POST, "/api/workers/heartbeat"),
+        AccessClass::WorkerAuth
+    );
+    // Unknown API route fails closed to Owner.
+    assert_eq!(
+        classify_server_route(&Method::GET, "/api/never-heard-of-this"),
+        AccessClass::Owner
+    );
+}
+
+#[tokio::test]
+async fn middleware_enforces_bearer_precedence_and_csrf() {
+    let (_dir, store) = test_store();
+    let state = Arc::new(
+        AuthState::new(
+            store,
+            Secret::new("middleware-test-secret-key"),
+            test_keys(),
+            0.0,
+            SecureCookiePolicy::Never,
+            true,
+        )
+        .unwrap(),
+    );
+    let owner_cookie = format!(
+        "cashpilot_session={}",
+        state.sessions.create_token(1, "owner", Role::Owner)
+    );
+
+    let app = Router::new()
+        .route(
+            "/api/earnings/summary",
+            get(|| async { Json(json!({"ok": true})) }),
+        )
+        .route("/api/mode", get(|| async { Json(json!({"mode": "ui"})) }))
+        .route(
+            "/api/collect",
+            post(|| async { Json(json!({"status": "collection_started"})) }),
+        )
+        .route("/api/identities", get(|| async { Json(json!([])) }))
+        .route("/metrics", get(|| async { "up 1\n" }))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            enforce_server_auth,
+        ));
+
+    // 1. Anonymous gets 401 with WWW-Authenticate: Bearer.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings/summary")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        resp.headers().get(header::WWW_AUTHENTICATE).unwrap(),
+        "Bearer"
+    );
+
+    // 2. Invalid Bearer + valid owner cookie MUST fail with 401 (never fall back to cookie).
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get("/api/mode")
+                .header(header::AUTHORIZATION, "Bearer wrong-key")
+                .header(header::COOKIE, &owner_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // 3. Valid Reader Bearer + valid owner cookie resolves to Reader -> 403 on /api/mode!
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get("/api/mode")
+                .header(header::AUTHORIZATION, "Bearer ro-key-alpha-123456")
+                .header(header::COOKIE, &owner_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // 4. Fleet key gets 403 on dashboard reads.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get("/api/earnings/summary")
+                .header(header::AUTHORIZATION, "Bearer flt-key-gamma-123456")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // 5. Cross-site cookie POST is refused with 403 even with valid owner cookie (and even with admin Bearer).
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::post("/api/collect")
+                .header(header::COOKIE, &owner_cookie)
+                .header("sec-fetch-site", "cross-site")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // 6. Same-origin cookie POST succeeds.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::post("/api/collect")
+                .header(header::COOKIE, &owner_cookie)
+                .header("sec-fetch-site", "same-origin")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // 7. OwnerSession refuses admin Bearer key but accepts owner cookie.
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get("/api/identities")
+                .header(header::AUTHORIZATION, "Bearer adm-key-beta-123456")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get("/api/identities")
+                .header(header::COOKIE, &owner_cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // 8. Metrics token gate.
+    let resp = app
+        .clone()
+        .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::get("/metrics")
+                .header(header::AUTHORIZATION, "Bearer met-key-delta-123456")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}
+
+#[test]
+fn worker_auth_distinguishes_own_key_fleet_key_and_enrollment_token() {
+    let (_dir, store) = test_store();
+    let own_secret = format!("{}-{}-{}-{}", "worker", "own", "secret", "xyz");
+    let enc = store.fernet().encrypt_value(&own_secret).unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc) VALUES ('box-a', 'http://box-a:8081', 'cid-a', ?1)",
+            rusqlite::params![enc],
+        )
+        .unwrap();
+    });
+
+    let fleet_key = Secret::new("shared-fleet-key-999");
+
+    let mut own_hdr = axum::http::HeaderMap::new();
+    own_hdr.insert(
+        header::AUTHORIZATION,
+        format!("Bearer {own_secret}").parse().unwrap(),
+    );
+    assert_eq!(
+        authenticate_worker_headers(&own_hdr, &store, Some(&fleet_key)),
+        Some(WorkerPrincipal::OwnKey {
+            worker_row_id: 1,
+            client_id: "cid-a".to_owned(),
+        })
+    );
+
+    let mut fleet_hdr = axum::http::HeaderMap::new();
+    fleet_hdr.insert(
+        header::AUTHORIZATION,
+        "Bearer shared-fleet-key-999".parse().unwrap(),
+    );
+    assert_eq!(
+        authenticate_worker_headers(&fleet_hdr, &store, Some(&fleet_key)),
+        Some(WorkerPrincipal::SharedFleetKey)
+    );
+
+    let mut bad_hdr = axum::http::HeaderMap::new();
+    bad_hdr.insert(header::AUTHORIZATION, "Bearer wrong".parse().unwrap());
+    assert_eq!(
+        authenticate_worker_headers(&bad_hdr, &store, Some(&fleet_key)),
+        None
+    );
+}
+
+#[test]
+fn golden_3x_itsdangerous_session_cookie_verifies_and_rejects_tampering() {
+    // Fixed token generated by Python 3.x `itsdangerous.URLSafeTimedSerializer('golden-test-secret-key-3x')`
+    // with payload {'uid': 7, 'u': 'alice', 'r': 'owner', 'iat': 1700000000.0, 'p': ''} at ts=1797628494.
+    const GOLDEN_TOKEN: &str = "eyJ1aWQiOjcsInUiOiJhbGljZSIsInIiOiJvd25lciIsImlhdCI6MTcwMDAwMDAwMC4wLCJwIjoiIn0.ayWiTg.f4s3v6UGJ-2vFuQU6UFNE0xRXNg";
+    const GOLDEN_TS: f64 = 1_797_628_494.0;
+
+    let (_dir, store) = test_store();
+    let state = AuthState::new(
+        store,
+        Secret::new("golden-test-secret-key-3x"),
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    )
+    .unwrap();
+
+    let principal = state
+        .sessions
+        .decode_token_at(GOLDEN_TOKEN, GOLDEN_TS + 10.0)
+        .expect("Rust SessionManager must verify a golden Python 3.x itsdangerous cookie");
+    assert_eq!(principal.uid, 7);
+    assert_eq!(principal.username, "alice");
+    assert_eq!(principal.role, Role::Owner);
+    assert_eq!(principal.method, AuthMethod::Session);
+
+    // Tampered signature must fail.
+    let tampered = format!("{}X", &GOLDEN_TOKEN[..GOLDEN_TOKEN.len() - 1]);
+    assert!(
+        state
+            .sessions
+            .decode_token_at(&tampered, GOLDEN_TS + 10.0)
+            .is_none()
+    );
+
+    // Expired past SESSION_MAX_AGE_SECS must fail.
+    assert!(
+        state
+            .sessions
+            .decode_token_at(
+                GOLDEN_TOKEN,
+                GOLDEN_TS + cashpilot_server_auth::SESSION_MAX_AGE_SECS as f64 + 10.0
+            )
+            .is_none()
+    );
+}
+
+#[test]
+fn rate_limiter_matches_3x_window_ip_cap_case_sensitivity_and_longer_wait() {
+    assert_eq!(cashpilot_server_auth::rate_limit::WINDOW_SECONDS, 300);
+
+    let limiter = cashpilot_server_auth::LoginRateLimiter::default();
+    // Case-sensitive usernames: "Alice" and "alice" get separate 5-attempt account buckets.
+    for _ in 0..5 {
+        assert!(limiter.reserve_attempt("10.0.0.1", "Alice").is_ok());
+    }
+    assert!(limiter.reserve_attempt("10.0.0.1", "Alice").is_err());
+    // "alice" (lowercase) is NOT locked out by "Alice".
+    assert!(limiter.reserve_attempt("10.0.0.1", "alice").is_ok());
+
+    // 30 attempts per IP across distinct usernames (we already used 6 on 10.0.0.1).
+    for i in 0..24 {
+        let user = format!("user-{i}");
+        assert!(
+            limiter.reserve_attempt("10.0.0.1", &user).is_ok(),
+            "attempt {} should succeed under 30/IP cap",
+            i + 7
+        );
+    }
+    // 31st attempt on same IP with fresh username must be rate-limited.
+    let err = limiter
+        .reserve_attempt("10.0.0.1", "fresh-user")
+        .expect_err("31st attempt on same IP must hit 30/IP limit");
+    assert!((1..=300).contains(&err));
+
+    // Longer-of-two-waits check: fill IP bucket first, wait 1.1s, fill account bucket,
+    // then verify reserve_attempt returns the longer wait (account wait > ip wait).
+    let short_limiter =
+        cashpilot_server_auth::LoginRateLimiter::new(std::time::Duration::from_secs(10), 2, 3);
+    assert!(short_limiter.reserve_attempt("10.0.0.2", "other").is_ok());
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    assert!(short_limiter.reserve_attempt("10.0.0.2", "target").is_ok());
+    assert!(short_limiter.reserve_attempt("10.0.0.2", "target").is_ok());
+    // Now per-IP has 3 (oldest ~1.2s ago -> ~9s wait) and per-account has 2 (oldest ~0s ago -> 10s wait).
+    let wait = short_limiter
+        .reserve_attempt("10.0.0.2", "target")
+        .unwrap_err();
+    assert!(
+        wait >= 10,
+        "must return the longer wait (account ~10s, not ip ~9s), got {wait}s"
+    );
+}
+
+#[test]
+fn client_ip_ignores_xff_unless_trusted_proxy_and_uses_rightmost_entry() {
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        "x-forwarded-for",
+        "1.1.1.1, 198.51.100.7, 10.0.0.50".parse().unwrap(),
+    );
+    let peer: std::net::SocketAddr = "127.0.0.1:54321".parse().unwrap();
+
+    // Untrusted: ignores X-Forwarded-For, uses direct TCP peer.
+    assert_eq!(
+        cashpilot_server_auth::client_ip(&headers, Some(peer), false).as_deref(),
+        Some("127.0.0.1")
+    );
+    // Trusted proxy: uses RIGHT-MOST X-Forwarded-For entry (not left-most 1.1.1.1!).
+    assert_eq!(
+        cashpilot_server_auth::client_ip(&headers, Some(peer), true).as_deref(),
+        Some("10.0.0.50")
+    );
+}
+
+/// F9: LoginRateLimiter sweeps empty/stale buckets and caps tracked keys without evicting locked accounts.
+#[test]
+fn f9_login_rate_limiter_sweeps_empty_buckets_and_caps_keys() {
+    let limiter = cashpilot_server_auth::LoginRateLimiter::with_cap(
+        std::time::Duration::from_secs(60),
+        2,
+        30,
+        10,
+    );
+    // Lock ("10.0.0.1", "victim")
+    assert!(limiter.reserve_attempt("10.0.0.1", "victim").is_ok());
+    assert!(limiter.reserve_attempt("10.0.0.1", "victim").is_ok());
+    assert!(limiter.reserve_attempt("10.0.0.1", "victim").is_err());
+
+    // Flood with 25 distinct unlocked keys to exceed cap=10.
+    for i in 0..25 {
+        let _ = limiter.reserve_attempt(&format!("10.1.0.{i}"), &format!("user-{i}"));
+    }
+    assert!(
+        limiter.tracked_keys() <= 12,
+        "tracked keys must stay bounded near cap, got {}",
+        limiter.tracked_keys()
+    );
+    // The locked account must NEVER have been evicted.
+    assert!(
+        limiter.reserve_attempt("10.0.0.1", "victim").is_err(),
+        "locked account must survive cap eviction"
+    );
+
+    // Stale buckets are swept once window elapses.
+    let fast = cashpilot_server_auth::LoginRateLimiter::with_cap(
+        std::time::Duration::from_millis(50),
+        5,
+        30,
+        100,
+    );
+    assert!(fast.reserve_attempt("10.2.0.1", "temp").is_ok());
+    assert_eq!(fast.tracked_keys(), 2);
+    std::thread::sleep(std::time::Duration::from_millis(80));
+    assert!(fast.reserve_attempt("10.2.0.2", "fresh").is_ok());
+    assert_eq!(
+        fast.tracked_keys(),
+        2,
+        "stale buckets must be swept, leaving only the new ip+account pair"
+    );
+}

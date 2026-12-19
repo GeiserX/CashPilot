@@ -20,7 +20,7 @@ struct Policy {
 
 /// The proxies come from the one settings parser (cashpilot-config), which
 /// also accepts netmask spellings such as 10.0.0.0/255.0.0.0.
-pub(super) fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Router {
+pub fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Router {
     let policy = Policy {
         proxies,
         paths: server_paths(metrics),
@@ -34,7 +34,13 @@ pub(super) fn apply(routes: Router, proxies: Vec<IpNet>, metrics: bool) -> Route
 // Both mounts own their entire subtree. All other parameters in this baseline
 // occupy one whole segment.
 fn server_paths(metrics: bool) -> Vec<String> {
-    let mut paths = vec!["/api/version".to_owned()];
+    let mut paths = vec![
+        "/api/version".to_owned(),
+        "/api/earnings/accounts".to_owned(),
+        "/api/earnings/accounts/preview".to_owned(),
+        "/api/earnings/accounts/apply".to_owned(),
+        "/api/star-prompt".to_owned(),
+    ];
     #[cfg(feature = "demo")]
     paths.extend(crate::demo::paths().map(str::to_owned));
     for line in include_str!("../../../compat/http/routes.jsonl").lines() {
@@ -118,6 +124,9 @@ pub(super) fn prefix_location(response: &mut Response, prefix: &str) {
 async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: Next) -> Response {
     let prefix = policy.prefix(&request).map(str::to_owned);
     if let Some(prefix) = &prefix {
+        request
+            .extensions_mut()
+            .insert(cashpilot_server_auth::RequestBasePath(prefix.clone()));
         let uri = request.uri();
         if let Some(rest) = uri
             .path()

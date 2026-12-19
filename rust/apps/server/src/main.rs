@@ -1,14 +1,9 @@
-mod base_path;
-#[cfg(feature = "demo")]
-mod demo;
-
-use axum::Router;
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_config::{Env, Redacted, ServerSettings, check};
-use cashpilot_contracts::VersionInfo;
-use cashpilot_health::{Server, run_disposable, version_routes};
+use cashpilot_health::{Server, run_disposable};
 use cashpilot_scheduler::Config as SchedulerConfig;
-use cashpilot_scheduler_runtime::{driver_with_steps, system_clock};
+use cashpilot_scheduler_runtime::{Report as SchedulerReport, driver_with_steps, system_clock};
+use cashpilot_server::{configure, listener};
 use cashpilot_server_jobs::{
     IMPLEMENTED_JOBS, IMPLEMENTED_STARTUP_STEPS, ServerJobs, ServerStoreStamps,
 };
@@ -17,10 +12,12 @@ use cashpilot_store_server::{
     ServerStore, data_key_has_usable_copy, file_matches_fernet_key,
     read_recorded_key_policy_strict, restore_server_backup_keeping_live_where,
 };
-use ipnet::IpNet;
+use std::ffi::OsString;
+use std::net::IpAddr;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 fn main() -> ExitCode {
@@ -34,14 +31,30 @@ fn main() -> ExitCode {
     if let Some(code) = restore_backup_command(&env) {
         return code;
     }
-    if let Some(code) = serve_command(&env) {
-        return code;
-    }
+    let raw_args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let is_serve = raw_args.first().and_then(|a| a.to_str()) == Some("serve");
+    let is_disposable = !is_serve && raw_args.iter().any(|a| a == "--disposable");
+
     // Bare start without a subcommand stays gated so data_dir stays untouched until B18 default switch.
-    if !std::env::args_os().skip(1).any(|a| a == "--disposable") {
-        eprintln!("usage: cashpilot-server <check|restore-backup|serve|--disposable>");
+    if !is_disposable && !is_serve {
+        eprintln!(
+            "usage: cashpilot-server <serve [--host IP] [--port PORT]|check|restore-backup|--disposable>"
+        );
         return ExitCode::from(64);
     }
+
+    let serve_bind = if is_serve {
+        match parse_serve_args(&raw_args) {
+            Ok(pair) => Some(pair),
+            Err(msg) => {
+                eprintln!("{msg}");
+                return ExitCode::from(64);
+            }
+        }
+    } else {
+        None
+    };
+
     // The start runs the same evaluation as check, so both refuse alike.
     let (report, settings) = check::server(&env);
     for finding in report.startup_lines() {
@@ -50,49 +63,183 @@ fn main() -> ExitCode {
     let Some(settings) = settings else {
         return ExitCode::FAILURE;
     };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("start the runtime");
-    let proxies = settings.base_path_proxies;
-    let metrics = settings.metrics_enabled;
-    match runtime
-        .block_on(async { run_disposable::<Server>(configure(proxies, metrics).await).await })
-    {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{error}");
+
+    if is_disposable {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("start the runtime");
+        let proxies = settings.base_path_proxies;
+        let metrics = settings.metrics_enabled;
+        return match runtime
+            .block_on(async { run_disposable::<Server>(configure(proxies, metrics).await).await })
+        {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    let (bind_ip, ui_port) = serve_bind.expect("serve arguments parsed");
+    run_serve(env, settings, bind_ip, ui_port)
+}
+
+fn parse_serve_args(raw_args: &[OsString]) -> Result<(IpAddr, u16), String> {
+    const SERVE_USAGE: &str = "usage: cashpilot-server serve [--host IP] [--port PORT]";
+    let args: Vec<String> = raw_args
+        .iter()
+        .map(|arg| arg.clone().into_string())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| SERVE_USAGE.to_owned())?;
+    let mut bind_ip = listener::default_bind_ip();
+    let mut port = listener::DEFAULT_UI_PORT;
+    let mut i = 0;
+    if args.first().map(String::as_str) == Some("serve") {
+        i = 1;
+    }
+    while i < args.len() {
+        match args[i].as_str() {
+            "--host" => {
+                let raw = args.get(i + 1).ok_or_else(|| SERVE_USAGE.to_owned())?;
+                bind_ip = raw
+                    .parse::<IpAddr>()
+                    .map_err(|_| format!("invalid --host IP address: {raw}"))?;
+                i += 2;
+            }
+            "--port" => {
+                let raw = args.get(i + 1).ok_or_else(|| SERVE_USAGE.to_owned())?;
+                port = raw
+                    .parse::<u16>()
+                    .map_err(|_| format!("invalid --port value: {raw}"))?;
+                i += 2;
+            }
+            other => {
+                return Err(format!("unknown argument {other:?}; {SERVE_USAGE}"));
+            }
+        }
+    }
+    Ok((bind_ip, port))
+}
+
+#[cfg(unix)]
+struct ShutdownSignals {
+    sigterm: Option<tokio::signal::unix::Signal>,
+    sigint: Option<tokio::signal::unix::Signal>,
+}
+
+#[cfg(unix)]
+impl ShutdownSignals {
+    fn install() -> Self {
+        Self {
+            sigterm: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok(),
+            sigint: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).ok(),
+        }
+    }
+
+    async fn wait(&mut self) {
+        let term = async {
+            if let Some(ref mut sig) = self.sigterm {
+                sig.recv().await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        let int = async {
+            if let Some(ref mut sig) = self.sigint {
+                sig.recv().await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::select! {
+            _ = term => {}
+            _ = int => {}
+        }
+    }
+}
+
+#[cfg(not(unix))]
+struct ShutdownSignals;
+
+#[cfg(not(unix))]
+impl ShutdownSignals {
+    fn install() -> Self {
+        Self
+    }
+
+    async fn wait(&mut self) {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+fn check_scheduler_outcome(
+    outcome: Result<SchedulerReport, tokio::task::JoinError>,
+    require_clean_start: bool,
+) -> ExitCode {
+    match outcome {
+        Ok(report) if report.failed_steps.is_empty() => {
+            if require_clean_start {
+                eprintln!("server scheduler exited before startup completed");
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Ok(report) => {
+            eprintln!("server startup steps failed: {:?}", report.failed_steps);
+            ExitCode::FAILURE
+        }
+        Err(err) => {
+            eprintln!("server scheduler task panicked: {err}");
             ExitCode::FAILURE
         }
     }
 }
 
-/// `serve`: open the real `ServerStore` (keeping the store and its process-lifetime lock alive
-/// for the entire process lifetime — never dropped), run all 18 startup steps, and drive the
-/// durable 19-job scheduler until shutdown signal.
-fn serve_command(env: &Env) -> Option<ExitCode> {
-    let mut args = std::env::args_os().skip(1);
-    if args.next()? != "serve" {
-        return None;
-    }
-    if args.next().is_some() {
-        eprintln!("usage: cashpilot-server serve");
-        return Some(ExitCode::from(64));
-    }
-    let (report, settings) = check::server(env);
-    for finding in report.startup_lines() {
-        eprintln!("{finding}");
-    }
-    let Some(settings) = settings else {
-        return Some(ExitCode::FAILURE);
-    };
+/// `serve`: open the real `ServerStore` once (keeping the store and its process-lifetime lock
+/// alive for the entire process lifetime), install signal handlers, run `IMPLEMENTED_STARTUP_STEPS`
+/// and start the durable scheduler (`IMPLEMENTED_JOBS`), bind the authenticated HTTP UI and Fleet
+/// TLS listeners sharing the same store, announce readiness, and run both until shutdown.
+fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) -> ExitCode {
     let data_dir = settings.common.data_dir.clone();
+    if let Err(error) = std::fs::create_dir_all(&data_dir) {
+        let msg = format!("create data_dir: {error}");
+        eprintln!(
+            "server startup failed: {}",
+            cashpilot_config::redact_message_naming_dir(&msg, &data_dir)
+        );
+        return ExitCode::FAILURE;
+    }
+
+    // Build the runtime and install SIGTERM/SIGINT handlers BEFORE `ServerStore::open`
+    // (which may run migrations/backups) so a signal arriving during open is caught and
+    // exits 0 with the MigrateLock released rather than dying with exit code 143.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("start the runtime");
+    let mut signals = {
+        let _guard = runtime.enter();
+        ShutdownSignals::install()
+    };
+
     let opts = OpenOptions {
         key_file_env: env.raw("CASHPILOT_ENCRYPTION_KEY_FILE"),
         key_env: env.raw("CASHPILOT_ENCRYPTION_KEY"),
         allow_ephemeral_key: settings.allow_ephemeral_key,
         accept_unreadable_credentials: settings.accept_unreadable_credentials,
     };
+    #[cfg(debug_assertions)]
+    if let Some(delay_ms) = std::env::var("_TEST_STORE_OPEN_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&ms| ms > 0)
+    {
+        eprintln!("cashpilot-server test: opening store (delay {delay_ms}ms)");
+        std::thread::sleep(Duration::from_millis(delay_ms));
+    }
     let (store, _open_report) = match ServerStore::open(&data_dir, opts) {
         Ok(opened) => opened,
         Err(error) => {
@@ -101,7 +248,7 @@ fn serve_command(env: &Env) -> Option<ExitCode> {
                 "server startup failed: {}",
                 cashpilot_config::redact_message_naming_dir(&msg, &data_dir)
             );
-            return Some(ExitCode::FAILURE);
+            return ExitCode::FAILURE;
         }
     };
     let interval_mins = u32::try_from(settings.collect_interval_minutes)
@@ -124,18 +271,23 @@ fn serve_command(env: &Env) -> Option<ExitCode> {
         HttpClient::default(),
         EndpointOverrides::new(),
     );
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("start the runtime");
-    let exit_code = runtime.block_on(async move {
+    let shared_settings = jobs.settings.clone();
+
+    runtime.block_on(async move {
         // Keep `store` alive across the entire serve loop so its process-lifetime MigrateLock is held.
-        let _store_guard = store;
-        // Register SIGTERM before startup steps emit readiness logs so a signal arriving
-        // immediately after startup is always handled cleanly.
-        #[cfg(unix)]
-        let mut sigterm =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+        let _store_guard = store.clone();
+
+        // If SIGTERM/SIGINT arrived while `ServerStore::open` was running, exit cleanly now
+        // (dropping `_store_guard` releases the MigrateLock).
+        let signalled_during_open = tokio::select! {
+            biased;
+            _ = signals.wait() => true,
+            _ = tokio::task::yield_now() => false,
+        };
+        if signalled_during_open {
+            return ExitCode::SUCCESS;
+        }
+
         let (handle, owner) = driver_with_steps(
             sched_cfg,
             IMPLEMENTED_STARTUP_STEPS,
@@ -144,40 +296,100 @@ fn serve_command(env: &Env) -> Option<ExitCode> {
             system_clock(),
         );
         let mut owner_task = tokio::spawn(owner);
-        #[cfg(unix)]
-        let terminate = async {
-            if let Some(ref mut sig) = sigterm {
-                sig.recv().await;
-            } else {
-                std::future::pending::<()>().await;
+
+        // Wait for all startup steps to complete and the scheduler loop to start.
+        // Poll `owner_task` directly alongside `handle.snapshot()` so a failed startup step
+        // or early scheduler exit is observed immediately without depending on channel drop.
+        let startup_ok = tokio::select! {
+            biased;
+            _ = signals.wait() => {
+                handle.shutdown();
+                return check_scheduler_outcome(owner_task.await, false);
+            }
+            outcome = &mut owner_task => {
+                return check_scheduler_outcome(outcome, true);
+            }
+            snap = handle.snapshot() => snap.is_ok(),
+        };
+        if !startup_ok {
+            return check_scheduler_outcome(owner_task.await, true);
+        }
+
+        // Prepare and bind the HTTP UI + Fleet TLS listeners on the shared ServerStore
+        // before emitting the readiness line.
+        let prepared = match listener::prepare_with_store(
+            &env,
+            &shared_settings,
+            Arc::new(store),
+            bind_ip,
+            ui_port,
+            handle.clone(),
+        )
+        .await
+        {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                eprintln!("{error}");
+                handle.shutdown();
+                let _ = owner_task.await;
+                return ExitCode::FAILURE;
             }
         };
-        #[cfg(not(unix))]
-        let terminate = std::future::pending::<()>();
-        let outcome = tokio::select! {
-            res = &mut owner_task => res,
-            _ = tokio::signal::ctrl_c() => {
+
+        eprintln!("cashpilot-server ready on {}", prepared.local_addr());
+
+        let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+        let mut http_task = tokio::spawn(prepared.run(async move {
+            let _ = shutdown_rx.wait_for(|&stopped| stopped).await;
+        }));
+
+        let (http_res, owner_res) = tokio::select! {
+            biased;
+            _ = signals.wait() => {
+                let _ = shutdown_tx.send(true);
                 handle.shutdown();
-                owner_task.await
+                // A second SIGTERM/SIGINT during drain forces immediate exit (still dropping
+                // `_store_guard` so the MigrateLock is released).
+                let http_abort = http_task.abort_handle();
+                let owner_abort = owner_task.abort_handle();
+                tokio::select! {
+                    biased;
+                    _ = signals.wait() => {
+                        http_abort.abort();
+                        owner_abort.abort();
+                        return ExitCode::FAILURE;
+                    }
+                    joined = async { tokio::join!(http_task, owner_task) } => joined,
+                }
             }
-            _ = terminate => {
+            http_res = &mut http_task => {
                 handle.shutdown();
-                owner_task.await
+                (http_res, owner_task.await)
+            }
+            owner_res = &mut owner_task => {
+                let _ = shutdown_tx.send(true);
+                (http_task.await, owner_res)
             }
         };
-        match outcome {
-            Ok(report) if report.failed_steps.is_empty() => ExitCode::SUCCESS,
-            Ok(report) => {
-                eprintln!("server startup steps failed: {:?}", report.failed_steps);
-                ExitCode::FAILURE
+
+        let http_ok = match http_res {
+            Ok(Ok(())) => true,
+            Ok(Err(error)) => {
+                eprintln!("{error}");
+                false
             }
             Err(err) => {
-                eprintln!("server scheduler task panicked: {err}");
-                ExitCode::FAILURE
+                eprintln!("server listener task panicked: {err}");
+                false
             }
+        };
+        let owner_code = check_scheduler_outcome(owner_res, false);
+        if http_ok && owner_code == ExitCode::SUCCESS {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
         }
-    });
-    Some(exit_code)
+    })
 }
 
 /// `restore-backup <name>` (e.g. `restore-backup pre-4.0.0`).
@@ -503,21 +715,6 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         }
     };
     Some(ExitCode::from(code))
-}
-
-async fn configure(proxies: Vec<IpNet>, metrics: bool) -> impl FnOnce(Router) -> Router {
-    #[cfg(feature = "demo")]
-    let demo = demo::routes().await;
-    let version = version_routes(VersionInfo::server(
-        env!("CARGO_PKG_VERSION"),
-        vec!["protocol_v1".into()],
-    ));
-    move |routes: Router| {
-        let routes = routes.merge(version);
-        #[cfg(feature = "demo")]
-        let routes = routes.merge(demo);
-        base_path::apply(routes, proxies, metrics)
-    }
 }
 
 #[cfg(all(test, not(feature = "demo")))]
