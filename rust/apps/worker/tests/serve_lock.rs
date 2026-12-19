@@ -112,10 +112,12 @@ mod unix_serve_tests {
                             let first_line = req.lines().next().unwrap_or("");
                             let (status, body) = if first_line.starts_with("GET /_ping ") {
                                 ("200 OK", "OK".to_owned())
-                            } else if first_line.starts_with("GET /containers/json") {
+                            } else if first_line.starts_with("GET /containers/json")
+                                && first_line.contains("cashpilot.managed")
+                            {
                                 (
                                     "200 OK",
-                                    r#"[{"Id":"c1","Labels":{"cashpilot.deployed-by":"worker"}},{"Id":"c2","Labels":{"other":"x"}}]"#.to_owned(),
+                                    r#"[{"Id":"c1","Labels":{"cashpilot.managed":"true","cashpilot.deployed-by":"worker"}}]"#.to_owned(),
                                 )
                             } else {
                                 ("404 Not Found", r#"{"message":"not found"}"#.to_owned())

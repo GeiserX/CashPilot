@@ -15,6 +15,8 @@ use crate::docker::{DockerClient, DockerEndpoint, DockerError};
 
 pub const OWNER_LABEL: &str = "cashpilot.deployed-by";
 pub const OWNER: &str = "worker";
+/// Label applied to every CashPilot-managed container, matching `app/orchestrator.py` `LABEL_MANAGED`.
+pub const MANAGED_LABEL: &str = "cashpilot.managed";
 
 /// Returns true iff `labels` marks a CashPilot-deployed container (`worker` or `direct`).
 pub fn is_ours(labels: Option<&Map<String, Value>>) -> bool {
@@ -28,19 +30,41 @@ pub fn is_ours(labels: Option<&Map<String, Value>>) -> bool {
 
 /// Socket-proxy directory, matching `app/orchestrator.py` `PROXY_SOCKET_DIR`.
 pub const PROXY_SOCKET_DIR: &str = "/run/cashpilot-docker";
+/// Default socket-proxy policy digest file path, matching `app/orchestrator.py` `PROXY_POLICY_DIGEST_PATH`.
+pub const PROXY_POLICY_DIGEST_PATH: &str = "/run/cashpilot-docker/policy.digest";
+/// Environment variable overriding `PROXY_POLICY_DIGEST_PATH`, matching `app/orchestrator.py:359`.
+pub const PROXY_DIGEST_PATH_ENV: &str = "CP_PROXY_DIGEST_PATH";
 
-/// Derive the expected `policy.digest` path from a Docker endpoint.
+/// Derive the expected `policy.digest` path from a Docker endpoint and optional
+/// `CP_PROXY_DIGEST_PATH` override.
 /// Matches Python (`app/orchestrator.py:294-296, 345-359`): only check when `proxied()` is true,
 /// i.e. `DOCKER_HOST` points into `/run/cashpilot-docker/`. Returns `None` for non-proxied
 /// sockets (e.g. raw `/var/run/docker.sock`) and TCP endpoints so startup stays silent.
-pub fn default_digest_path_for_endpoint(endpoint: &DockerEndpoint) -> Option<PathBuf> {
+pub fn digest_path_for_endpoint(
+    endpoint: &DockerEndpoint,
+    env_override: Option<&str>,
+) -> Option<PathBuf> {
     match endpoint {
-        DockerEndpoint::Unix(sock_path) => sock_path
-            .parent()
-            .filter(|dir| dir.starts_with(PROXY_SOCKET_DIR))
-            .map(|dir| dir.join("policy.digest")),
+        DockerEndpoint::Unix(sock_path) => {
+            let proxied = sock_path
+                .parent()
+                .is_some_and(|dir| dir.starts_with(PROXY_SOCKET_DIR));
+            if !proxied {
+                return None;
+            }
+            let path = env_override
+                .filter(|s| !s.is_empty())
+                .unwrap_or(PROXY_POLICY_DIGEST_PATH);
+            Some(PathBuf::from(path))
+        }
         DockerEndpoint::Tcp { .. } => None,
     }
+}
+
+/// Derive the expected `policy.digest` path using the current process's `CP_PROXY_DIGEST_PATH`.
+pub fn default_digest_path_for_endpoint(endpoint: &DockerEndpoint) -> Option<PathBuf> {
+    let env_override = std::env::var(PROXY_DIGEST_PATH_ENV).ok();
+    digest_path_for_endpoint(endpoint, env_override.as_deref())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,21 +172,25 @@ pub struct WorkerRuntime {
 impl WorkerRuntime {
     /// Open `WorkerStore` (holding its lifetime lock for the duration of `WorkerRuntime`),
     /// compute the expected socket-policy digest, and bind the `DockerClient`.
-    /// Accepts `unix://` and plaintext `tcp://` / `http://` with an explicit port (matching 3.x
-    /// `docker.from_env()` and `docs/gpu.md:79-81`); `https://` (TLS), `DOCKER_TLS_VERIFY`,
-    /// `DOCKER_CERT_PATH`, `ssh://`, and `npipe://` are refused as not supported in 4.0 yet.
+    /// Accepts `unix://` and plaintext `tcp://` / `http://` with an explicit non-zero port and no
+    /// path, query, or fragment (matching 3.x `docker.from_env()` and `docs/gpu.md:79-81`);
+    /// `https://` (TLS), `ssh://`, and `npipe://` are refused as not supported in 4.0 yet.
+    /// `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` are refused for `tcp://` / `http://` endpoints
+    /// and ignored for `unix://` sockets, matching `docker-py`.
     pub fn start(settings: WorkerSettings, docker_host: &str) -> Result<Self, WorkerRuntimeError> {
-        if settings.containers.docker_tls_verify.is_some() {
-            return Err(WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(
-                "DOCKER_TLS_VERIFY (TLS) is not supported in 4.0 yet".into(),
-            )));
-        }
-        if settings.containers.docker_cert_path.is_some() {
-            return Err(WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(
-                "DOCKER_CERT_PATH (TLS) is not supported in 4.0 yet".into(),
-            )));
-        }
         let endpoint = DockerEndpoint::parse(docker_host)?;
+        if matches!(endpoint, DockerEndpoint::Tcp { .. }) {
+            if settings.containers.docker_tls_verify.is_some() {
+                return Err(WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(
+                    "DOCKER_TLS_VERIFY (TLS) is not supported in 4.0 yet".into(),
+                )));
+            }
+            if settings.containers.docker_cert_path.is_some() {
+                return Err(WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(
+                    "DOCKER_CERT_PATH (TLS) is not supported in 4.0 yet".into(),
+                )));
+            }
+        }
         let in_container = Path::new("/.dockerenv").exists();
         let (store, _report) =
             WorkerStore::open(&settings.common.data_dir, &settings.name, in_container)?;
@@ -217,12 +245,16 @@ impl WorkerRuntime {
         })
     }
 
-    /// List managed worker containers from the real Docker daemon.
+    /// List managed worker containers from the real Docker daemon using the server-side
+    /// `filters={"label":["cashpilot.managed=true"]}` query, matching 3.x
+    /// (`app/orchestrator.py:3849, :5640`).
     pub async fn inventory_containers(&self) -> Result<Vec<Value>, WorkerRuntimeError> {
-        let all = self.docker.list_containers(true).await?;
-        Ok(all
-            .into_iter()
-            .filter(|c| is_ours(c.get("Labels").and_then(|v| v.as_object())))
-            .collect())
+        let filters = serde_json::json!({
+            "label": [format!("{MANAGED_LABEL}=true")]
+        });
+        Ok(self
+            .docker
+            .list_containers_with_filters(true, Some(&filters))
+            .await?)
     }
 }

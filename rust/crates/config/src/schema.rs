@@ -1126,13 +1126,15 @@ static KEYS: &[Key] = &[
         ..key_("DOCKER_HOST", "Docker host", Worker, Type::DockerHost)
     },
     Key {
-        doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve.",
+        invalid: Invalid::Refuse,
+        doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve for tcp:// and http:// hosts (ignored for unix://).",
         example: "1",
         platforms: platform::NONE,
         ..key_("DOCKER_TLS_VERIFY", "Docker TLS verify", Worker, Type::Text)
     },
     Key {
-        doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve.",
+        invalid: Invalid::Refuse,
+        doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve for tcp:// and http:// hosts (ignored for unix://).",
         example: "/certs",
         platforms: platform::NONE,
         ..key_(

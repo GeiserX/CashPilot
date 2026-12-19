@@ -3,7 +3,7 @@ use cashpilot_config::{Env, Redacted, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
 use cashpilot_socket_policy::{Profile, digest, patch_compose, policy, write_digest_file};
 use cashpilot_worker_runtime::{
-    DEFAULT_DOCKER_HOST, WorkerRuntime, WorkerRuntimeError, default_digest_path_for_endpoint,
+    DEFAULT_DOCKER_HOST, WorkerRuntime, WorkerRuntimeError, digest_path_for_endpoint,
 };
 use std::{
     fs,
@@ -327,6 +327,10 @@ fn serve_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         .filter(|s| !s.is_empty())
         .unwrap_or(DEFAULT_DOCKER_HOST)
         .to_owned();
+    let proxy_digest_override = env
+        .raw("CP_PROXY_DIGEST_PATH")
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -334,11 +338,12 @@ fn serve_command(env: &Env, hostname: &str) -> Option<ExitCode> {
     let code = runtime.block_on(run_serve(
         move || WorkerRuntime::start(settings, &docker_host),
         &data_dir,
+        proxy_digest_override.as_deref(),
     ));
     Some(code)
 }
 
-async fn run_serve<F>(start_rt: F, data_dir: &Path) -> ExitCode
+async fn run_serve<F>(start_rt: F, data_dir: &Path, proxy_digest_override: Option<&str>) -> ExitCode
 where
     F: FnOnce() -> Result<WorkerRuntime, WorkerRuntimeError>,
 {
@@ -360,7 +365,7 @@ where
             return ExitCode::FAILURE;
         }
     };
-    let digest_path = default_digest_path_for_endpoint(worker_rt.docker.endpoint());
+    let digest_path = digest_path_for_endpoint(worker_rt.docker.endpoint(), proxy_digest_override);
 
     #[cfg(unix)]
     let summary_res = tokio::select! {
@@ -439,6 +444,9 @@ mod tests {
     use super::*;
     use std::process::Command;
 
+    // NOTE: This test sends SIGTERM to the entire test process (`std::process::id()`) and therefore
+    // MUST remain the only unit test in this binary so it cannot kill sibling tests running in
+    // parallel.
     #[test]
     fn sigterm_handler_is_installed_before_worker_runtime_start() {
         let dir = tempfile::tempdir().unwrap();
@@ -466,6 +474,7 @@ mod tests {
                 WorkerRuntime::start(settings, "tcp://127.0.0.1:2375")
             },
             &data_dir,
+            None,
         ));
         assert_eq!(code, ExitCode::SUCCESS);
     }

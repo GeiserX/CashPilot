@@ -6,8 +6,8 @@ use axum::http::Uri;
 use axum::routing::{get, post};
 use cashpilot_config::{Env, WorkerSettings, check};
 use cashpilot_worker_runtime::{
-    DockerClient, DockerEndpoint, DockerError, MIGRATOR_STOP_TIMEOUT, WorkerRuntime,
-    WorkerRuntimeError, default_digest_path_for_endpoint,
+    DEFAULT_TIMEOUT, DockerClient, DockerEndpoint, DockerError, MIGRATOR_STOP_TIMEOUT,
+    WorkerRuntime, WorkerRuntimeError, default_digest_path_for_endpoint, digest_path_for_endpoint,
 };
 
 #[test]
@@ -265,14 +265,28 @@ fn digest_path_is_checked_only_when_proxied() {
     {
         let proxied = DockerEndpoint::parse("unix:///run/cashpilot-docker/docker.sock").unwrap();
         assert_eq!(
-            default_digest_path_for_endpoint(&proxied),
+            digest_path_for_endpoint(&proxied, None),
             Some(std::path::PathBuf::from(
                 "/run/cashpilot-docker/policy.digest"
             ))
         );
+        assert_eq!(
+            digest_path_for_endpoint(&proxied, Some("")),
+            Some(std::path::PathBuf::from(
+                "/run/cashpilot-docker/policy.digest"
+            ))
+        );
+        assert_eq!(
+            digest_path_for_endpoint(&proxied, Some("/custom/policy.digest")),
+            Some(std::path::PathBuf::from("/custom/policy.digest"))
+        );
 
         let raw_sock = DockerEndpoint::parse("unix:///var/run/docker.sock").unwrap();
-        assert_eq!(default_digest_path_for_endpoint(&raw_sock), None);
+        assert_eq!(digest_path_for_endpoint(&raw_sock, None), None);
+        assert_eq!(
+            digest_path_for_endpoint(&raw_sock, Some("/custom/policy.digest")),
+            None
+        );
 
         let other_sock =
             DockerEndpoint::parse("unix:///run/cashpilot-docker-other/docker.sock").unwrap();
@@ -280,10 +294,15 @@ fn digest_path_is_checked_only_when_proxied() {
     }
     let tcp = DockerEndpoint::parse("tcp://127.0.0.1:2375").unwrap();
     assert_eq!(default_digest_path_for_endpoint(&tcp), None);
+    assert_eq!(
+        digest_path_for_endpoint(&tcp, Some("/custom/policy.digest")),
+        None
+    );
 }
 
 #[tokio::test]
-async fn stop_container_defaults_to_60_plus_t_and_migrator_can_request_900() {
+async fn stop_container_defaults_to_self_timeout_plus_t_and_migrator_can_request_900() {
+    assert_eq!(DEFAULT_TIMEOUT, Duration::from_secs(60));
     assert_eq!(MIGRATOR_STOP_TIMEOUT, Duration::from_secs(900));
 
     let seen_t: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
@@ -317,22 +336,36 @@ async fn stop_container_defaults_to_60_plus_t_and_migrator_can_request_900() {
         let _ = axum::serve(listener, app).await;
     });
 
-    // Default client: 60 + t (NOT 900 s minimum).
-    let client = DockerClient::from_host(&format!("http://{addr}"))
-        .unwrap()
-        .with_timeout(Duration::from_millis(100));
-    assert_eq!(client.stop_request_timeout(None), Duration::from_secs(60));
+    // Default client: self.timeout (60 s) + t (NOT 900 s minimum).
+    let default_client = DockerClient::from_host(&format!("http://{addr}")).unwrap();
     assert_eq!(
-        client.stop_request_timeout(Some(10)),
+        default_client.stop_request_timeout(None),
+        Duration::from_secs(60)
+    );
+    assert_eq!(
+        default_client.stop_request_timeout(Some(10)),
         Duration::from_secs(70)
     );
     assert_eq!(
-        client.stop_request_timeout(Some(300)),
+        default_client.stop_request_timeout(Some(300)),
         Duration::from_secs(360)
     );
 
+    // Custom-timeout client: stop_request_timeout uses self.timeout + t.
+    let client = default_client
+        .clone()
+        .with_timeout(Duration::from_millis(100));
+    assert_eq!(
+        client.stop_request_timeout(None),
+        Duration::from_millis(100)
+    );
+    assert_eq!(
+        client.stop_request_timeout(Some(1)),
+        Duration::from_millis(1100)
+    );
+
     // Migrator client explicitly requests 900 s floor.
-    let migrator_client = client.clone().with_stop_timeout(MIGRATOR_STOP_TIMEOUT);
+    let migrator_client = default_client.with_stop_timeout(MIGRATOR_STOP_TIMEOUT);
     assert_eq!(
         migrator_client.stop_request_timeout(None),
         Duration::from_secs(900)
@@ -346,17 +379,15 @@ async fn stop_container_defaults_to_60_plus_t_and_migrator_can_request_900() {
         Duration::from_secs(1060)
     );
 
-    // Regular request hits the 100 ms default timeout.
+    // Regular request hits the 100 ms custom timeout.
     assert!(matches!(client.ping().await, Err(DockerError::Timeout)));
 
-    // Stop requests do NOT hit the 100 ms default timeout.
-    client.stop_container("storj", None).await.unwrap();
-    client.stop_container("storj", Some(300)).await.unwrap();
+    // Stop request with t=1 uses self.timeout + 1s (1.1s > 300ms) and succeeds.
+    client.stop_container("storj", Some(1)).await.unwrap();
+    // Stop request with default 60s timeout + None also succeeds.
+    migrator_client.stop_container("storj", None).await.unwrap();
 
-    assert_eq!(
-        *seen_t.lock().unwrap(),
-        vec![None, Some("t=300".to_owned())]
-    );
+    assert_eq!(*seen_t.lock().unwrap(), vec![Some("t=1".to_owned()), None]);
 }
 
 #[tokio::test]
@@ -403,14 +434,26 @@ async fn startup_check_pings_inventories_and_warns_without_refusing_on_mismatch_
     let sock_path = dir.path().join("docker.sock");
     let listener = tokio::net::UnixListener::bind(&sock_path).unwrap();
 
+    let seen_queries: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_queries_clone = Arc::clone(&seen_queries);
+
     let app = Router::new().route("/_ping", get(|| async { "OK" })).route(
         "/containers/json",
-        get(|| async {
-            Json(json!([
-                {"Id": "c1", "Labels": {"cashpilot.deployed-by": "worker"}},
-                {"Id": "c2", "Labels": {"cashpilot.deployed-by": "direct"}},
-                {"Id": "c3", "Labels": {"other": "ignore"}}
-            ]))
+        get(move |uri: Uri| {
+            let queries = Arc::clone(&seen_queries_clone);
+            async move {
+                let q = uri.query().unwrap_or_default().to_owned();
+                queries.lock().unwrap().push(q.clone());
+                let filters_param = url::form_urlencoded::parse(q.as_bytes())
+                    .find_map(|(k, v)| (k == "filters").then(|| v.into_owned()));
+                let parsed: serde_json::Value =
+                    serde_json::from_str(filters_param.as_deref().unwrap_or("")).unwrap();
+                assert_eq!(parsed, json!({"label": ["cashpilot.managed=true"]}));
+                Json(json!([
+                    {"Id": "c1", "Labels": {"cashpilot.managed": "true", "cashpilot.deployed-by": "worker"}},
+                    {"Id": "c2", "Labels": {"cashpilot.managed": "true", "cashpilot.deployed-by": "direct"}}
+                ]))
+            }
         }),
     );
     tokio::spawn(async move {
@@ -603,4 +646,210 @@ fn empty_host_with_port_defaults_to_loopback_like_docker_py() {
             }
         );
     }
+}
+
+#[tokio::test]
+async fn startup_check_and_create_refuse_invalid_json_wrong_shape_or_missing_id() {
+    let app = Router::new()
+        .route("/_ping", get(|| async { "OK" }))
+        .route("/containers/json", get(|| async { "{}" }))
+        .route("/containers/create", post(|| async { "{}" }))
+        .route("/networks/create", post(|| async { r#"{"Id": ""}"# }));
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", data_dir.to_str().unwrap())]);
+    let settings = WorkerSettings::read(&env, "test-box")
+        .into_result()
+        .unwrap();
+    let rt = WorkerRuntime::start(settings, &format!("http://{addr}")).unwrap();
+
+    // 200 with `{}` on /containers/json must fail startup_check with DockerError::Protocol.
+    let err = rt.startup_check(None).await.unwrap_err();
+    assert!(
+        matches!(err, WorkerRuntimeError::Docker(DockerError::Protocol(_))),
+        "expected DockerError::Protocol on wrong shape /containers/json, got {err:?}"
+    );
+
+    // 200 with `{}` on /containers/create (missing Id) must fail with DockerError::Protocol.
+    let create_err = rt
+        .docker
+        .create_container("demo", &serde_json::json!({}))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(create_err, DockerError::Protocol(_)),
+        "expected DockerError::Protocol on missing Id in create_container, got {create_err:?}"
+    );
+
+    // 200 with `{"Id": ""}` on /networks/create (empty Id) must fail with DockerError::Protocol.
+    let net_err = rt
+        .docker
+        .create_network(&serde_json::json!({"Name": "net"}))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(net_err, DockerError::Protocol(_)),
+        "expected DockerError::Protocol on empty Id in create_network, got {net_err:?}"
+    );
+
+    // Unparseable 200 body must also fail with DockerError::Protocol.
+    let bad_app = Router::new().route("/containers/json", get(|| async { "not-json" }));
+    let bad_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let bad_addr = bad_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(bad_listener, bad_app).await;
+    });
+    let bad_client = DockerClient::from_host(&format!("http://{bad_addr}")).unwrap();
+    let parse_err = bad_client.list_containers(true).await.unwrap_err();
+    assert!(
+        matches!(parse_err, DockerError::Protocol(_)),
+        "expected DockerError::Protocol on invalid JSON body, got {parse_err:?}"
+    );
+}
+
+#[test]
+fn tcp_and_http_refuse_path_query_fragment_and_bare_host_port() {
+    let dir = tempfile::tempdir().unwrap();
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+
+    for (idx, host) in [
+        "tcp://127.0.0.1:2375/pre",
+        "tcp://127.0.0.1:2375/",
+        "http://127.0.0.1:2375?q=1",
+        "tcp://127.0.0.1:2375#frag",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let err = DockerEndpoint::parse(host).unwrap_err();
+        assert!(
+            matches!(err, DockerError::InvalidEndpoint(_)),
+            "DockerEndpoint::parse should refuse {host}, got {err:?}"
+        );
+        let sub_data = dir.path().join(format!("extra-url-{idx}"));
+        std::fs::create_dir_all(&sub_data).unwrap();
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", sub_data.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("DOCKER_HOST", host),
+        ]);
+        let (report, settings) = check::worker(&env, "test-box");
+        assert_eq!(report.exit_code(), 1, "check must refuse {host}");
+        assert!(settings.is_none());
+        let raw_settings = WorkerSettings::read(&env, "test-box")
+            .into_result()
+            .unwrap();
+        assert!(
+            WorkerRuntime::start(raw_settings, host).is_err(),
+            "serve must refuse {host}"
+        );
+    }
+
+    // Bare host:port without a scheme is also refused.
+    assert!(matches!(
+        DockerEndpoint::parse("127.0.0.1:2375"),
+        Err(DockerError::InvalidEndpoint(_))
+    ));
+}
+
+#[test]
+fn tls_env_vars_are_ignored_for_unix_and_refused_for_tcp_http() {
+    let dir = tempfile::tempdir().unwrap();
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+
+    #[cfg(unix)]
+    {
+        let sub_data = dir.path().join("unix-tls-ok");
+        std::fs::create_dir_all(&sub_data).unwrap();
+        let host = "unix:///var/run/docker.sock";
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", sub_data.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("DOCKER_HOST", host),
+            ("DOCKER_TLS_VERIFY", "1"),
+            ("DOCKER_CERT_PATH", "/certs"),
+        ]);
+        let (report, settings) = check::worker(&env, "test-box");
+        assert_ne!(
+            report.exit_code(),
+            1,
+            "check must ignore TLS env vars for unix://: {:?}",
+            report.findings
+        );
+        let settings = settings.expect("check must return settings for unix:// with TLS env");
+        let rt = WorkerRuntime::start(settings, host)
+            .expect("serve must ignore TLS env vars for unix://");
+        drop(rt);
+    }
+
+    for (idx, host) in ["tcp://127.0.0.1:2375", "http://127.0.0.1:2375"]
+        .into_iter()
+        .enumerate()
+    {
+        let sub_data = dir.path().join(format!("tcp-tls-refused-{idx}"));
+        std::fs::create_dir_all(&sub_data).unwrap();
+        let env = Env::from_pairs([
+            ("CASHPILOT_DATA_DIR", sub_data.to_str().unwrap()),
+            ("CASHPILOT_FLEET_DIR", fleet_dir.to_str().unwrap()),
+            ("DOCKER_HOST", host),
+            ("DOCKER_TLS_VERIFY", "1"),
+        ]);
+        let (report, settings) = check::worker(&env, "test-box");
+        assert_eq!(report.exit_code(), 1, "check must refuse TLS on {host}");
+        assert!(settings.is_none());
+        let raw_settings = WorkerSettings::read(&env, "test-box")
+            .into_result()
+            .unwrap();
+        assert!(
+            WorkerRuntime::start(raw_settings, host).is_err(),
+            "serve must refuse TLS on {host}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn path_segments_are_percent_encoded_like_docker_py() {
+    let seen_uris: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_clone = Arc::clone(&seen_uris);
+
+    let app = Router::new().fallback(move |uri: Uri| {
+        let seen = Arc::clone(&seen_clone);
+        async move {
+            seen.lock().unwrap().push(uri.to_string());
+            axum::Json(serde_json::json!({"ok": true}))
+        }
+    });
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let client = DockerClient::from_host(&format!("http://{addr}")).unwrap();
+    let special = "my name?a=1#b%20c/sub:tag";
+    let _ = client.inspect_container(special).await.unwrap();
+    let _ = client.inspect_volume(special).await.unwrap();
+    let _ = client.inspect_network(special).await.unwrap();
+
+    let expected_seg = "my%20name%3Fa%3D1%23b%2520c/sub:tag";
+    let uris = seen_uris.lock().unwrap().clone();
+    assert_eq!(
+        uris,
+        vec![
+            format!("/containers/{expected_seg}/json"),
+            format!("/volumes/{expected_seg}"),
+            format!("/networks/{expected_seg}"),
+        ]
+    );
 }

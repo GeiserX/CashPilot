@@ -267,6 +267,7 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
     if let Some(s) = &loaded.settings {
         let host = s.containers.docker_host.trim();
         let host_lower = host.to_ascii_lowercase();
+        let is_tcp = host_lower.starts_with("tcp://") || host_lower.starts_with("http://");
         if host_lower.starts_with("https://") {
             refuse(
                 &mut findings,
@@ -285,23 +286,28 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
                 "DOCKER_HOST",
                 "DOCKER_HOST: npipe:// Docker hosts are not supported in 4.0 yet",
             );
-        } else if (host_lower.starts_with("tcp://") || host_lower.starts_with("http://"))
-            && !grammar::docker_host_has_port(host)
-        {
+        } else if is_tcp && grammar::docker_host_has_extra_url_parts(host) {
+            refuse(
+                &mut findings,
+                "DOCKER_HOST",
+                "DOCKER_HOST: invalid Docker host URL: path, query, and fragment are not allowed for tcp:// or http:// Docker hosts",
+            );
+        } else if is_tcp && !grammar::docker_host_has_port(host) {
             refuse(
                 &mut findings,
                 "DOCKER_HOST",
                 "DOCKER_HOST: invalid bind address format: port is required for tcp:// and http:// Docker hosts",
             );
         }
-        if s.containers.docker_tls_verify.is_some() {
+        // Match docker-py: TLS env vars apply only to tcp:// and http:// endpoints (ignored for unix://).
+        if is_tcp && s.containers.docker_tls_verify.is_some() {
             refuse(
                 &mut findings,
                 "DOCKER_TLS_VERIFY",
                 "DOCKER_TLS_VERIFY: TLS Docker hosts are not supported in 4.0 yet",
             );
         }
-        if s.containers.docker_cert_path.is_some() {
+        if is_tcp && s.containers.docker_cert_path.is_some() {
             refuse(
                 &mut findings,
                 "DOCKER_CERT_PATH",

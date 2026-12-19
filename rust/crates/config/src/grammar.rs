@@ -387,6 +387,25 @@ pub(crate) fn normalize_docker_host(raw: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Borrowed(trimmed)
 }
 
+/// Reports whether a `tcp://` or `http://` Docker host URL carries a non-empty path, query, or
+/// fragment (which 4.0 refuses fail-closed).
+pub(crate) fn docker_host_has_extra_url_parts(raw: &str) -> bool {
+    let normalized = normalize_docker_host(raw);
+    let lower = normalized.to_ascii_lowercase();
+    let rest = if lower.starts_with("tcp://") {
+        &normalized[6..]
+    } else if lower.starts_with("http://") {
+        &normalized[7..]
+    } else {
+        return false;
+    };
+    let probe_str = format!("tcp://{rest}");
+    let Ok(probe) = url::Url::parse(&probe_str) else {
+        return false;
+    };
+    !probe.path().is_empty() || probe.query().is_some() || probe.fragment().is_some()
+}
+
 /// Reports whether a `tcp://` or `http://` Docker host URL carries an explicit non-zero port
 /// (matching docker-py `docker/utils/utils.py:293-297`).
 pub(crate) fn docker_host_has_port(raw: &str) -> bool {

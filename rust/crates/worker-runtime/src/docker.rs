@@ -1,7 +1,7 @@
 //! Minimal async Docker Engine HTTP/1.1 client supporting Unix domain sockets
-//! (`unix:///var/run/docker.sock`) and plaintext TCP (`tcp://` / `http://`, explicit port required
-//! matching docker-py 7.2.0). `https://` (TLS), `ssh://`, and `npipe://` are explicitly refused as
-//! not supported in 4.0 yet.
+//! (`unix:///var/run/docker.sock`) and plaintext TCP (`tcp://` / `http://`, explicit non-zero port
+//! required and no path/query/fragment, matching docker-py 7.2.0). Bare `host:port` values with no
+//! scheme, as well as `https://` (TLS), `ssh://`, and `npipe://`, are explicitly refused.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -19,15 +19,27 @@ use tokio::time::timeout;
 use url::Url;
 
 pub const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(120);
-/// Extra client wait added to a container's stop timeout (`60 + t`), matching Python's
-/// orchestrator stop requests.
-pub const STOP_TIMEOUT_BUFFER: Duration = Duration::from_secs(60);
+/// Default Docker Engine HTTP request timeout (60 s), matching docker-py's `DEFAULT_TIMEOUT_SECONDS`.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Matches Python (`app/owner_migrate.py` `timeout=900`): passed explicitly by the
 /// migrator path via `DockerClient::with_stop_timeout(MIGRATOR_STOP_TIMEOUT)`.
 pub const MIGRATOR_STOP_TIMEOUT: Duration = Duration::from_secs(900);
 /// Upper bound on a single Docker Engine HTTP response body (32 MiB).
 pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+
+/// Percent-encode a Docker API path segment, matching docker-py's `urllib.parse.quote(s, safe="/:")`.
+fn encode_path_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/' | b':') {
+            out.push(byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(&mut out, "%{byte:02X}");
+        }
+    }
+    out
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DockerEndpoint {
@@ -36,6 +48,12 @@ pub enum DockerEndpoint {
 }
 
 impl DockerEndpoint {
+    /// Parse a `DOCKER_HOST` string into a [`DockerEndpoint`].
+    ///
+    /// Accepts `unix:///abs/path` (on Unix) and plaintext `tcp://host:port` / `http://host:port`
+    /// with an explicit non-zero port and no path, query, or fragment (empty host like `tcp://:2375`
+    /// defaults to `127.0.0.1`, matching docker-py). Bare `host:port` values with no scheme are
+    /// refused, as are `https://`, `ssh://`, and `npipe://`.
     pub fn parse(raw: &str) -> Result<Self, DockerError> {
         let trimmed = raw.trim();
         let lower = trimmed.to_ascii_lowercase();
@@ -94,6 +112,19 @@ impl DockerEndpoint {
         };
         let url = Url::parse(&normalized)
             .map_err(|_| DockerError::InvalidEndpoint("invalid Docker host URL".into()))?;
+        let probe = Url::parse(&explicit_port_probe)
+            .map_err(|_| DockerError::InvalidEndpoint("invalid Docker host URL".into()))?;
+        if !probe.path().is_empty()
+            || probe.query().is_some()
+            || probe.fragment().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(DockerError::InvalidEndpoint(
+                "invalid Docker host URL: path, query, and fragment are not allowed for tcp:// or http:// Docker hosts"
+                    .into(),
+            ));
+        }
         let host = url
             .host_str()
             .ok_or_else(|| DockerError::InvalidEndpoint("missing Docker host".into()))?
@@ -103,7 +134,7 @@ impl DockerEndpoint {
         // http:// is not stripped by `url`.
         let port = url
             .port()
-            .or_else(|| Url::parse(&explicit_port_probe).ok().and_then(|u| u.port()))
+            .or_else(|| probe.port())
             .filter(|&p| p > 0)
             .ok_or_else(|| {
                 DockerError::InvalidEndpoint(
@@ -151,8 +182,9 @@ pub struct DockerResponse {
 }
 
 impl DockerResponse {
-    pub fn json(&self) -> Value {
-        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    pub fn json(&self) -> Result<Value, DockerError> {
+        serde_json::from_slice(&self.body)
+            .map_err(|e| DockerError::Protocol(format!("invalid JSON in Docker response: {e}")))
     }
 
     pub fn text(&self) -> String {
@@ -327,9 +359,12 @@ impl DockerClient {
         }
         let msg = resp
             .json()
-            .get("message")
-            .and_then(|v| v.as_str())
-            .map(ToOwned::to_owned)
+            .ok()
+            .and_then(|v| {
+                v.get("message")
+                    .and_then(|m| m.as_str())
+                    .map(ToOwned::to_owned)
+            })
             .unwrap_or_else(|| resp.text());
         Err(DockerError::Api {
             status: resp.status,
@@ -344,43 +379,72 @@ impl DockerClient {
     }
 
     pub async fn list_containers(&self, all: bool) -> Result<Vec<Value>, DockerError> {
-        let path = if all {
-            "/containers/json?all=1"
+        self.list_containers_with_filters(all, None).await
+    }
+
+    pub async fn list_containers_with_filters(
+        &self,
+        all: bool,
+        filters: Option<&Value>,
+    ) -> Result<Vec<Value>, DockerError> {
+        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+        if all {
+            ser.append_pair("all", "1");
+        }
+        if let Some(f) = filters {
+            let encoded = serde_json::to_string(f)
+                .map_err(|e| DockerError::Protocol(format!("failed to encode filters: {e}")))?;
+            ser.append_pair("filters", &encoded);
+        }
+        let query = ser.finish();
+        let path = if query.is_empty() {
+            "/containers/json".to_owned()
         } else {
-            "/containers/json"
+            format!("/containers/json?{query}")
         };
-        let resp = Self::check_status(self.request(Method::GET, path, None).await?, "containers")?;
-        Ok(resp.json().as_array().cloned().unwrap_or_default())
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, "containers")?;
+        match resp.json()? {
+            Value::Array(items) => Ok(items),
+            _ => Err(DockerError::Protocol(
+                "expected JSON array from /containers/json".into(),
+            )),
+        }
     }
 
     pub async fn inspect_container(&self, id_or_name: &str) -> Result<Value, DockerError> {
-        let path = format!("/containers/{id_or_name}/json");
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}/json");
         let resp = Self::check_status(self.request(Method::GET, &path, None).await?, id_or_name)?;
-        Ok(resp.json())
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from container inspect".into(),
+            ));
+        }
+        Ok(value)
     }
 
     /// Compute the HTTP client timeout for a container stop request.
-    /// Defaults to `60 + t` seconds (matching Python's orchestrator), or at least
-    /// `stop_timeout` when configured explicitly (e.g. `MIGRATOR_STOP_TIMEOUT` = 900 s).
+    /// Defaults to `self.timeout + t` (60 + t with default timeout, matching docker-py),
+    /// or at least `stop_timeout` when configured explicitly (e.g. `MIGRATOR_STOP_TIMEOUT` = 900 s).
     pub fn stop_request_timeout(&self, stop_seconds: Option<u64>) -> Duration {
-        let base = Duration::from_secs(
-            stop_seconds
-                .unwrap_or(0)
-                .saturating_add(STOP_TIMEOUT_BUFFER.as_secs()),
-        );
+        let base = self
+            .timeout
+            .saturating_add(Duration::from_secs(stop_seconds.unwrap_or(0)));
         self.stop_timeout.map_or(base, |floor| base.max(floor))
     }
 
-    /// Stop a container. Uses `60 + t` seconds by default (matching Python's orchestrator),
-    /// or at least `stop_timeout` when set explicitly via `with_stop_timeout`.
+    /// Stop a container. Uses `self.timeout + t` by default (60 + t with default timeout,
+    /// matching docker-py), or at least `stop_timeout` when set explicitly via `with_stop_timeout`.
     pub async fn stop_container(
         &self,
         id_or_name: &str,
         stop_seconds: Option<u64>,
     ) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
         let path = match stop_seconds {
-            Some(secs) => format!("/containers/{id_or_name}/stop?t={secs}"),
-            None => format!("/containers/{id_or_name}/stop"),
+            Some(secs) => format!("/containers/{seg}/stop?t={secs}"),
+            None => format!("/containers/{seg}/stop"),
         };
         let req_timeout = self.stop_request_timeout(stop_seconds);
         let resp = self
@@ -394,10 +458,11 @@ impl DockerClient {
     }
 
     pub async fn remove_container(&self, id_or_name: &str, force: bool) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
         let path = if force {
-            format!("/containers/{id_or_name}?force=1")
+            format!("/containers/{seg}?force=1")
         } else {
-            format!("/containers/{id_or_name}")
+            format!("/containers/{seg}")
         };
         let resp = self.request(Method::DELETE, &path, None).await?;
         if resp.status == 404 || (200..=299).contains(&resp.status) {
@@ -413,16 +478,20 @@ impl DockerClient {
             .finish();
         let path = format!("/containers/create?{encoded}");
         let resp = Self::check_status(self.request(Method::POST, &path, Some(body)).await?, name)?;
-        Ok(resp
-            .json()
+        let value = resp.json()?;
+        let id = value
             .get("Id")
             .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_owned())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                DockerError::Protocol("missing or empty Id in /containers/create response".into())
+            })?;
+        Ok(id.to_owned())
     }
 
     pub async fn start_container(&self, id_or_name: &str) -> Result<(), DockerError> {
-        let path = format!("/containers/{id_or_name}/start");
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}/start");
         let resp = self.request(Method::POST, &path, None).await?;
         if resp.status == 304 || (200..=299).contains(&resp.status) {
             return Ok(());
@@ -436,18 +505,30 @@ impl DockerClient {
             self.request(Method::GET, "/volumes", None).await?,
             "volumes",
         )?;
-        Ok(resp
-            .json()
-            .get("Volumes")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default())
+        let value = resp.json()?;
+        let obj = value
+            .as_object()
+            .ok_or_else(|| DockerError::Protocol("expected JSON object from /volumes".into()))?;
+        match obj.get("Volumes") {
+            Some(Value::Array(items)) => Ok(items.clone()),
+            Some(Value::Null) | None => Ok(Vec::new()),
+            Some(_) => Err(DockerError::Protocol(
+                "expected Volumes array or null from /volumes".into(),
+            )),
+        }
     }
 
     pub async fn inspect_volume(&self, name: &str) -> Result<Value, DockerError> {
-        let path = format!("/volumes/{name}");
+        let seg = encode_path_segment(name);
+        let path = format!("/volumes/{seg}");
         let resp = Self::check_status(self.request(Method::GET, &path, None).await?, name)?;
-        Ok(resp.json())
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from volume inspect".into(),
+            ));
+        }
+        Ok(value)
     }
 
     pub async fn create_volume(&self, name: &str, labels: &Value) -> Result<Value, DockerError> {
@@ -461,11 +542,18 @@ impl DockerClient {
                 .await?,
             name,
         )?;
-        Ok(resp.json())
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from /volumes/create".into(),
+            ));
+        }
+        Ok(value)
     }
 
     pub async fn remove_volume(&self, name: &str) -> Result<(), DockerError> {
-        let path = format!("/volumes/{name}");
+        let seg = encode_path_segment(name);
+        let path = format!("/volumes/{seg}");
         let resp = self.request(Method::DELETE, &path, None).await?;
         if resp.status == 404 || (200..=299).contains(&resp.status) {
             return Ok(());
@@ -479,13 +567,25 @@ impl DockerClient {
             self.request(Method::GET, "/networks", None).await?,
             "networks",
         )?;
-        Ok(resp.json().as_array().cloned().unwrap_or_default())
+        match resp.json()? {
+            Value::Array(items) => Ok(items),
+            _ => Err(DockerError::Protocol(
+                "expected JSON array from /networks".into(),
+            )),
+        }
     }
 
     pub async fn inspect_network(&self, name: &str) -> Result<Value, DockerError> {
-        let path = format!("/networks/{name}");
+        let seg = encode_path_segment(name);
+        let path = format!("/networks/{seg}");
         let resp = Self::check_status(self.request(Method::GET, &path, None).await?, name)?;
-        Ok(resp.json())
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from network inspect".into(),
+            ));
+        }
+        Ok(value)
     }
 
     pub async fn create_network(&self, body: &Value) -> Result<String, DockerError> {
@@ -494,16 +594,20 @@ impl DockerClient {
                 .await?,
             "network",
         )?;
-        Ok(resp
-            .json()
+        let value = resp.json()?;
+        let id = value
             .get("Id")
             .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_owned())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                DockerError::Protocol("missing or empty Id in /networks/create response".into())
+            })?;
+        Ok(id.to_owned())
     }
 
     pub async fn remove_network(&self, name: &str) -> Result<(), DockerError> {
-        let path = format!("/networks/{name}");
+        let seg = encode_path_segment(name);
+        let path = format!("/networks/{seg}");
         let resp = self.request(Method::DELETE, &path, None).await?;
         if resp.status == 404 || (200..=299).contains(&resp.status) {
             return Ok(());
@@ -518,7 +622,8 @@ impl DockerClient {
         container_id: &str,
         endpoint_config: &Value,
     ) -> Result<(), DockerError> {
-        let path = format!("/networks/{network}/connect");
+        let seg = encode_path_segment(network);
+        let path = format!("/networks/{seg}/connect");
         let body = serde_json::json!({
             "Container": container_id,
             "EndpointConfig": endpoint_config,
@@ -536,7 +641,8 @@ impl DockerClient {
         container_id: &str,
         force: bool,
     ) -> Result<(), DockerError> {
-        let path = format!("/networks/{network}/disconnect");
+        let seg = encode_path_segment(network);
+        let path = format!("/networks/{seg}/disconnect");
         let body = serde_json::json!({
             "Container": container_id,
             "Force": force,
