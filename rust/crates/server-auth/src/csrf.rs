@@ -17,7 +17,7 @@ fn authority(scheme: &str, raw: &str) -> Option<(String, u16)> {
     if raw.is_empty() || raw.contains('/') || raw.contains('@') {
         return None;
     }
-    let parsed = Url::parse(&format!("{scheme}://{raw}"))?;
+    let parsed = Url::parse(&format!("{scheme}://{raw}")).ok()?;
     let host = parsed.host_str()?.to_ascii_lowercase();
     let port = parsed.port().or_else(|| match scheme.as_str() {
         "http" => Some(80),
