@@ -98,6 +98,10 @@ fn session_cookie_roundtrip_expiry_and_epochs() {
     assert_eq!(p.username, "alice");
     assert_eq!(p.role, Role::Owner);
     assert_eq!(p.method, AuthMethod::Session);
+    assert!(
+        state.sessions.decode_token_at(&token, 1_900.0).is_none(),
+        "a session timestamp from the future must be rejected"
+    );
 
     // Expired after 30 days.
     assert!(
@@ -151,6 +155,20 @@ fn same_origin_checks() {
 
     orig.insert(header::ORIGIN, "http://example.local:9090".parse().unwrap());
     assert!(!is_same_origin(&orig));
+
+    // Effective ports are scheme-specific and explicit non-default ports must match exactly.
+    orig.insert(header::ORIGIN, "http://example.local:8080".parse().unwrap());
+    assert!(is_same_origin(&orig));
+    orig.insert(
+        header::ORIGIN,
+        "https://example.local:8080".parse().unwrap(),
+    );
+    assert!(!is_same_origin(&orig));
+    orig.insert(header::HOST, "example.local:443".parse().unwrap());
+    orig.insert(header::ORIGIN, "https://example.local".parse().unwrap());
+    assert!(!is_same_origin(&orig));
+    orig.insert("x-forwarded-proto", "https".parse().unwrap());
+    assert!(is_same_origin(&orig));
 }
 
 #[test]
@@ -590,4 +608,17 @@ fn f9_login_rate_limiter_sweeps_empty_buckets_and_caps_keys() {
         2,
         "stale buckets must be swept, leaving only the new ip+account pair"
     );
+}
+
+#[test]
+fn rate_limiter_never_inserts_past_cap_when_both_buckets_are_new() {
+    let limiter = cashpilot_server_auth::LoginRateLimiter::with_cap(
+        std::time::Duration::from_secs(60),
+        5,
+        30,
+        2,
+    );
+    assert!(limiter.reserve_attempt("10.9.0.1", "first").is_ok());
+    assert!(limiter.reserve_attempt("10.9.0.2", "second").is_err());
+    assert_eq!(limiter.tracked_keys(), 2);
 }

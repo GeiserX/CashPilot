@@ -11,12 +11,20 @@ pub fn is_unsafe_method(method: &Method) -> bool {
     )
 }
 
-fn without_default_port(netloc: &str) -> &str {
-    let trimmed = netloc.trim();
-    trimmed
-        .strip_suffix(":80")
-        .or_else(|| trimmed.strip_suffix(":443"))
-        .unwrap_or(trimmed)
+fn authority(scheme: &str, raw: &str) -> Option<(String, u16)> {
+    let scheme = scheme.trim().to_ascii_lowercase();
+    let raw = raw.trim();
+    if raw.is_empty() || raw.contains('/') || raw.contains('@') {
+        return None;
+    }
+    let parsed = Url::parse(&format!("{scheme}://{raw}"))?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    let port = parsed.port().or_else(|| match scheme.as_str() {
+        "http" => Some(80),
+        "https" => Some(443),
+        _ => None,
+    })?;
+    Some((host, port))
 }
 
 /// Port of `app/main.py::_is_same_origin`.
@@ -30,34 +38,47 @@ pub fn is_same_origin(headers: &HeaderMap) -> bool {
     let Ok(parsed) = Url::parse(origin_raw) else {
         return false;
     };
-    let Some(host) = parsed.host_str() else {
-        return false;
-    };
-    let origin_netloc = match parsed.port() {
-        Some(port) => format!("{}:{}", host.to_ascii_lowercase(), port),
-        None => host.to_ascii_lowercase(),
-    };
-    let origin_norm = without_default_port(&origin_netloc);
-    if origin_norm.is_empty() {
+    if !matches!(parsed.scheme(), "http" | "https") {
         return false;
     }
+    let Some(origin_host) = parsed.host_str() else {
+        return false;
+    };
+    let Some(origin_port) = parsed.port().or_else(|| match parsed.scheme() {
+        "http" => Some(80),
+        "https" => Some(443),
+        _ => None,
+    }) else {
+        return false;
+    };
+    let origin_authority = (origin_host.to_ascii_lowercase(), origin_port);
 
-    let mut allowed: Vec<String> = Vec::new();
+    let request_scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next_back())
+        .map(str::trim)
+        .filter(|v| matches!(*v, "http" | "https"))
+        .unwrap_or("http");
+
+    let mut allowed = Vec::new();
     if let Some(host_hdr) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) {
-        allowed.push(without_default_port(&host_hdr.to_ascii_lowercase()).to_owned());
+        if let Some(value) = authority(request_scheme, host_hdr) {
+            allowed.push(value);
+        }
     }
     if let Some(xfh) = headers
         .get("x-forwarded-host")
         .and_then(|v| v.to_str().ok())
     {
         for entry in xfh.split(',') {
-            let norm = without_default_port(&entry.trim().to_ascii_lowercase()).to_owned();
-            if !norm.is_empty() {
-                allowed.push(norm);
+            if let Some(value) = authority(request_scheme, entry) {
+                allowed.push(value);
             }
         }
     }
-    allowed.iter().any(|h| h == origin_norm)
+    parsed.scheme().eq_ignore_ascii_case(request_scheme)
+        && allowed.iter().any(|h| h == &origin_authority)
 }
 
 /// Returns `true` when the request must be refused as a cross-site cookie write.

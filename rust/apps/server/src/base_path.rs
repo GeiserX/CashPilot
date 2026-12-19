@@ -116,7 +116,13 @@ pub(super) fn prefix_location(response: &mut Response, prefix: &str) {
             .ok()
             .filter(|value| value.starts_with('/'));
         if let Some(path) = path {
-            *location = HeaderValue::from_str(&format!("{prefix}{path}")).unwrap();
+            let already_prefixed = path == prefix
+                || path
+                    .strip_prefix(prefix)
+                    .is_some_and(|rest| rest.starts_with('/'));
+            if !already_prefixed {
+                *location = HeaderValue::from_str(&format!("{prefix}{path}")).unwrap();
+            }
         }
     }
 }

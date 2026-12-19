@@ -6,7 +6,7 @@ use std::{
     collections::BTreeMap,
     num::NonZeroU32,
     sync::{Arc, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use axum::{Json, Router, http::StatusCode, middleware, response::IntoResponse};
@@ -192,19 +192,36 @@ pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
     let health_store = cfg.store.clone();
     let health_interval = NonZeroU32::new(interval).unwrap_or(NonZeroU32::MIN);
     let health_scheduler = cfg.scheduler.clone();
+    let cached_health_age: Arc<std::sync::Mutex<Option<(Instant, Duration)>>> = Arc::new(
+        std::sync::Mutex::new(Some((Instant::now(), Duration::ZERO))),
+    );
     let health_router = cashpilot_health::routes(move || {
         let store = health_store.clone();
         let scheduler = health_scheduler.clone();
+        let cached_health_age = cached_health_age.clone();
         async move {
             let (scheduler_running, age) = match scheduler {
                 Some(handle) => match handle.snapshot().await {
-                    Ok(snap) => (true, snap.health.age(snap.now)),
-                    Err(_) => (false, Duration::ZERO),
+                    Ok(snap) => {
+                        let age = snap.health.age(snap.now);
+                        if let Ok(mut cached) = cached_health_age.lock() {
+                            *cached = Some((Instant::now(), age));
+                        }
+                        (true, age)
+                    }
+                    Err(_) => {
+                        let age = cached_health_age
+                            .lock()
+                            .ok()
+                            .and_then(|cached| cached.map(|(seen, age)| age + seen.elapsed()))
+                            .unwrap_or(Duration::ZERO);
+                        (false, age)
+                    }
                 },
                 None => (false, Duration::ZERO),
             };
             let readable = store.with_connection(|conn| {
-                conn.query_row("SELECT 1", [], |r| r.get::<_, i64>(0))
+                conn.query_row("SELECT COUNT(*) FROM config", [], |r| r.get::<_, i64>(0))
                     .is_ok()
             });
             Some((
@@ -242,7 +259,7 @@ pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
     )
     .map_err(|e| format!("reading-health router: {e}"))?;
 
-    let primary = Router::new()
+    let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
         .merge(fleet_bridge::ui_worker_ingest_routes(auth.clone()))
         .merge(store_bridge::config_routes(cfg.store.clone()))
@@ -267,6 +284,9 @@ pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
         // actions, net earnings, income.csv, and UI pages) returns explicit 501 after
         // auth/CSRF/role enforcement — never fake success.
         .fallback(not_implemented);
+    if cfg.metrics_enabled {
+        primary = primary.route("/metrics", axum::routing::get(not_implemented));
+    }
 
     // Layer order (outermost runs first):
     // 1. base_path::apply (strips trusted proxy prefix & inserts RequestBasePath)

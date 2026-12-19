@@ -212,7 +212,7 @@ fn serve_opens_store_with_the_external_encryption_key_file() {
 }
 
 /// Finding 2: SIGTERM arriving during `ServerStore::open` must be caught and exit 0 with lock released.
-#[cfg(unix)]
+#[cfg(all(unix, debug_assertions))]
 #[test]
 fn serve_sigterm_during_store_open_exits_zero_and_releases_lock() {
     let dir = tempfile::tempdir().unwrap();
@@ -488,7 +488,21 @@ fn serve_second_sigterm_during_in_flight_drain_forces_exit() {
         .status()
         .unwrap();
     assert!(first.success(), "failed to send first SIGTERM");
-    std::thread::sleep(Duration::from_millis(250));
+    let drain_deadline = Instant::now() + Duration::from_secs(5);
+    let mut line = String::new();
+    let saw_draining = loop {
+        line.clear();
+        if reader.read_line(&mut line).unwrap_or(0) > 0 && line.contains("shutdown: draining") {
+            break true;
+        }
+        if Instant::now() >= drain_deadline || child.try_wait().unwrap().is_some() {
+            break false;
+        }
+    };
+    assert!(
+        saw_draining,
+        "server did not report the start of graceful drain"
+    );
     assert!(
         child.try_wait().unwrap().is_none(),
         "server should still be draining the in-flight request before second SIGTERM"
@@ -528,6 +542,95 @@ fn serve_second_sigterm_during_in_flight_drain_forces_exit() {
     assert!(
         reopened.is_ok(),
         "MigrateLock was not released after forced second-SIGTERM exit: {reopened:?}"
+    );
+}
+
+/// One signal drains a complete-but-bodyless POST for the bounded drain interval and exits
+/// cleanly. The process lock must be available immediately afterwards.
+#[cfg(unix)]
+#[test]
+fn serve_single_sigterm_drains_withheld_body_and_releases_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+
+    let mut child = spawn_serve(&data_dir, &fleet_dir, &[]);
+    let stderr_pipe = child.stderr.take().expect("stderr piped");
+    let mut reader = BufReader::new(stderr_pipe);
+    let ready_addr = wait_for_ready(&mut child, &mut reader, Duration::from_secs(30));
+    let mut request = TcpStream::connect(ready_addr).expect("connect to ready server");
+    request
+        .write_all(
+            b"POST /login HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 100\r\n\r\nusername=",
+        )
+        .unwrap();
+    request.flush().unwrap();
+
+    let started = Instant::now();
+    Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    let deadline = started + Duration::from_secs(15);
+    let exit = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "single-signal drain exceeded 15 seconds"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let elapsed = started.elapsed();
+    assert!(exit.success(), "single-signal drain must exit 0: {exit:?}");
+    assert!(
+        elapsed >= Duration::from_secs(8),
+        "drain ended before bounded wait: {elapsed:?}"
+    );
+    assert!(elapsed <= Duration::from_secs(15));
+    assert!(ServerStore::open(&data_dir, OpenOptions::default()).is_ok());
+}
+
+/// A scheduler that returns cleanly while serving is an unexpected failure, even when the
+/// listener has no client traffic. The debug-only hook drives the owner-task branch directly.
+#[cfg(all(unix, debug_assertions))]
+#[test]
+fn serve_clean_scheduler_return_while_serving_exits_non_zero() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+
+    let mut child = Command::new(BIN)
+        .args(["serve", "--host", "127.0.0.1", "--port", "0"])
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", &data_dir)
+        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+        .env("CASHPILOT_FLEET_PORT", "off")
+        .env("CASHPILOT_UPDATE_CHECK", "false")
+        .env("_TEST_SCHEDULER_END_WHILE_SERVING", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "scheduler-stop hook left serve running"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    assert!(
+        !status.success(),
+        "unexpected clean scheduler return must fail: {status}"
     );
 }
 

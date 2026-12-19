@@ -55,30 +55,31 @@ fn read_env_secret(env: &Env, name: &str) -> Option<Secret> {
 }
 
 /// Resolve or generate the session signing key (`_FILE` > env > `<data_dir>/.secret_key` > generate).
-fn resolve_or_create_secret_key(env: &Env, data_dir: &std::path::Path) -> Secret {
+fn resolve_or_create_secret_key(env: &Env, data_dir: &std::path::Path) -> Result<Secret, String> {
     if let Some(secret) = read_env_secret(env, "CASHPILOT_SECRET_KEY")
         && !PLACEHOLDERS.contains(&secret.expose())
     {
-        return secret;
+        return Ok(secret);
     }
     let key_path = data_dir.join(".secret_key");
     if let Ok(content) = read_key_file(&key_path) {
         let v = content.trim();
         if !v.is_empty() && !PLACEHOLDERS.contains(&v) {
-            return Secret::new(v.to_owned());
+            return Ok(Secret::new(v.to_owned()));
         }
     }
     let mut bytes = [0u8; 48];
     SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
     let generated = hex::encode(bytes);
-    let _ = std::fs::create_dir_all(data_dir);
-    let _ = std::fs::write(&key_path, &generated);
+    std::fs::create_dir_all(data_dir).map_err(|e| format!("create secret-key directory: {e}"))?;
+    std::fs::write(&key_path, &generated).map_err(|e| format!("persist secret key: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+        std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("protect secret key: {e}"))?;
     }
-    Secret::new(generated)
+    Ok(Secret::new(generated))
 }
 
 /// Resolve or generate the shared fleet key (`_FILE` > env > `<fleet_dir>/.fleet_key` > generate).
@@ -96,12 +97,16 @@ fn resolve_or_create_fleet_key(env: &Env, fleet_dir: &std::path::Path) -> Option
     let mut bytes = [0u8; 32];
     SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
     let generated = hex::encode(bytes);
-    let _ = std::fs::create_dir_all(fleet_dir);
-    let _ = std::fs::write(&key_path, &generated);
+    if std::fs::create_dir_all(fleet_dir).is_err() || std::fs::write(&key_path, &generated).is_err()
+    {
+        return None;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+        if std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).is_err() {
+            return None;
+        }
     }
     Some(Secret::new(generated))
 }
@@ -252,6 +257,8 @@ impl PreparedServer {
         }
 
         let _ = conn_shutdown_tx.send(true);
+        eprintln!("shutdown: draining");
+        self.fleet_listener.stop().await;
         let drain = async { while connections.join_next().await.is_some() {} };
         if tokio::time::timeout(self.drain_timeout, drain)
             .await
@@ -261,7 +268,6 @@ impl PreparedServer {
             while connections.join_next().await.is_some() {}
         }
 
-        self.fleet_listener.stop().await;
         Ok(())
     }
 }
@@ -280,7 +286,7 @@ pub async fn prepare_with_store(
     let fleet_dir: PathBuf = settings.common.fleet_dir.clone();
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("create data_dir: {e}"))?;
 
-    let secret_key = resolve_or_create_secret_key(env, &data_dir);
+    let secret_key = resolve_or_create_secret_key(env, &data_dir)?;
     let bearer = resolve_bearer_keys(env, &fleet_dir);
     let fleet_port = settings.fleet_port.clone().ok().flatten();
 

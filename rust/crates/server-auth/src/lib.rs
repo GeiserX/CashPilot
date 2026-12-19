@@ -205,26 +205,44 @@ impl AuthState {
     /// Ensure a first-run `_setup_token` exists and is logged when no users exist yet
     /// (`app/main.py:3876-3882`).
     pub fn arm_setup_token_if_needed(&self) -> Option<String> {
-        let has_users = self.store.with_connection(|conn| {
-            conn.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
-                r.get::<_, i64>(0)
-            })
-            .unwrap_or(0)
-                != 0
-        });
-        if has_users {
-            return None;
-        }
-        let token = match self.store.get_config("_setup_token") {
-            Ok(Some(existing)) if !existing.trim().is_empty() => existing.trim().to_owned(),
-            _ => {
-                let fresh = generate_setup_token();
-                let _ = self.store.set_config("_setup_token", &fresh);
-                fresh
+        let token = self.store.with_connection_mut(|conn| {
+            if conn.execute_batch("BEGIN IMMEDIATE").is_err() {
+                return None;
             }
-        };
-        announce_setup_token(&token);
-        Some(token)
+            let has_users = conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap_or(1)
+                != 0;
+            if has_users {
+                let _ = conn.execute_batch("ROLLBACK");
+                return None;
+            }
+            let existing = conn
+                .query_row(
+                    "SELECT value FROM config WHERE key = '_setup_token'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .ok()
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty());
+            let token = existing.unwrap_or_else(generate_setup_token);
+            let saved = conn
+                .execute(
+                    "INSERT INTO config (key, value, updated_at) VALUES ('_setup_token', ?1, datetime('now'))\
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+                    [&token],
+                )
+                .is_ok()
+                && conn.execute_batch("COMMIT").is_ok();
+            if saved { Some(token) } else { None }
+        });
+        if let Some(token) = token.as_deref() {
+            announce_setup_token(token);
+        }
+        token
     }
 }
 

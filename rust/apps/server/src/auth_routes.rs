@@ -12,8 +12,8 @@ use axum::{
     routing::{get, post},
 };
 use cashpilot_server_auth::{
-    AuthState, DUMMY_HASH, Principal, RequestBasePath, Role, announce_setup_token, client_ip,
-    ct_eq_secret, generate_setup_token, hash_password, is_private_or_loopback, verify_password,
+    AuthState, DUMMY_HASH, Principal, RequestBasePath, Role, client_ip, ct_eq_secret,
+    hash_password, is_private_or_loopback, is_same_origin, verify_password,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -246,6 +246,13 @@ async fn post_login(
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
     let peer = connect_info.map(|ci| ci.0.0);
+    if !is_same_origin(&headers) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "detail": "Cross-site request refused" })),
+        )
+            .into_response();
+    }
     let resolved_ip =
         client_ip(&headers, peer, auth.trusted_proxy).unwrap_or_else(|| "unknown".to_owned());
     let next_safe = safe_next(Some(&form.next));
@@ -330,9 +337,23 @@ async fn post_login(
 
 async fn post_logout(
     State(auth): State<Arc<AuthState>>,
+    principal: Option<Extension<Principal>>,
     base: Option<Extension<RequestBasePath>>,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
+    if let Some(Principal { uid, .. }) = principal {
+        let revoked_at = cashpilot_server_auth::session::now_unix_f64();
+        let revoked = auth.store.with_connection(|conn| {
+            conn.execute(
+                "UPDATE users SET password_changed_at = CASE WHEN COALESCE(password_changed_at, 0) > ?1 THEN password_changed_at ELSE ?1 END WHERE id = ?2",
+                rusqlite::params![revoked_at, uid],
+            )
+        }).is_ok();
+        if !revoked {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        auth.sessions.set_user_pwd_epoch(uid, revoked_at);
+    }
     let mut resp = redirect(&format!("{prefix}/login"));
     let clear = auth.sessions.build_clear_cookie_header(&prefix);
     resp.headers_mut().append(header::SET_COOKIE, clear);
@@ -396,8 +417,13 @@ async fn post_register(
             .filter(|s| !s.is_empty());
 
         let Some(expected) = expected_token else {
-            let fresh = generate_setup_token();
-            let _ = auth.store.set_config("_setup_token", &fresh);
+            if auth.arm_setup_token_if_needed().is_some() {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({ "detail": "A setup token has been written to the server logs" })),
+                )
+                    .into_response();
+            }
             if has_any_users(&auth) {
                 let _ = auth.store.delete_config("_setup_token");
                 return (
@@ -406,12 +432,7 @@ async fn post_register(
                 )
                     .into_response();
             }
-            announce_setup_token(&fresh);
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({ "detail": "A setup token has been written to the server logs" })),
-            )
-                .into_response();
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         };
 
         let provided = if !form.setup_token.trim().is_empty() {
@@ -457,7 +478,7 @@ async fn post_register(
             token_echo,
         );
     }
-    if form.password.len() < 10 {
+    if form.password.chars().count() < 10 {
         return render_register_page(
             &prefix,
             StatusCode::BAD_REQUEST,
@@ -563,7 +584,9 @@ async fn get_onboarding(
     }
     (
         StatusCode::OK,
-        Html("<!doctype html><html><body><h1>Welcome to CashPilot</h1></body></html>"),
+        Html(format!(
+            "<!doctype html><html><body><h1>Welcome to CashPilot</h1><p><a href=\"{prefix}/register\">Create the owner account</a></p></body></html>"
+        )),
     )
         .into_response()
 }

@@ -497,6 +497,24 @@ async fn blocker2_and_11_first_run_register_fail_closed_private_network_and_pass
         .unwrap()
         .expect("fail-closed must rearm a new _setup_token");
 
+    // The minimum is ten characters, not ten UTF-8 bytes.
+    let multibyte = "é".repeat(5);
+    let resp = env
+        .app
+        .clone()
+        .oneshot(
+            Request::post("/register")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header("x-forwarded-for", "127.0.0.1")
+                .body(Body::from(format!(
+                    "username=admin&password={multibyte}&password_confirm={multibyte}&setup_token={rearmed}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
     // Public IP via right-most XFF (trusted_proxy=true) MUST be blocked with 403.
     let valid_form =
         format!("username=admin&password={pw}&password_confirm={pw}&setup_token={rearmed}");
@@ -590,6 +608,40 @@ async fn blocker2_and_11_first_run_register_fail_closed_private_network_and_pass
     )
     .unwrap();
     assert!(html.contains("<form") && html.contains("Invalid username or password"));
+}
+
+#[tokio::test]
+async fn login_rejects_cross_origin_request_without_a_cookie() {
+    let env = setup_server(false, true);
+    let resp = env
+        .app
+        .oneshot(
+            Request::post("/login")
+                .header(header::ORIGIN, "http://attacker.invalid")
+                .header(header::HOST, "127.0.0.1")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from("username=owner&password=wrong"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn onboarding_links_to_prefix_aware_registration() {
+    let env = setup_server(false, false);
+    let body = to_bytes(
+        env.app
+            .oneshot(Request::get("/onboarding").body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .into_body(),
+        16 * 1024,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("href=\"/register\""));
 }
 
 /// Blocker 4 & 10: Earnings import (`readings[].slug`, own-key required, refuses `server`,

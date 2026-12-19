@@ -63,6 +63,10 @@ fn main() -> ExitCode {
     let Some(settings) = settings else {
         return ExitCode::FAILURE;
     };
+    if settings.captcha_provider.is_some() {
+        eprintln!("server startup refused: configured CAPTCHA verification is not supported yet");
+        return ExitCode::FAILURE;
+    }
 
     if is_disposable {
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -338,6 +342,15 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
 
         eprintln!("cashpilot-server ready on {}", prepared.local_addr());
 
+        #[cfg(debug_assertions)]
+        if std::env::var_os("_TEST_SCHEDULER_END_WHILE_SERVING").is_some() {
+            let test_handle = handle.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                test_handle.shutdown();
+            });
+        }
+
         let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
         let mut http_task = tokio::spawn(prepared.run(async move {
             let _ = shutdown_rx.wait_for(|&stopped| stopped).await;
@@ -357,7 +370,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
                     _ = signals.wait() => {
                         http_abort.abort();
                         owner_abort.abort();
-                        return ExitCode::FAILURE;
+                        std::process::exit(1);
                     }
                     joined = async { tokio::join!(http_task, owner_task) } => joined,
                 }
@@ -371,7 +384,15 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
                 // Nothing asked the scheduler to stop, so a clean return here is still a failure.
                 if matches!(&owner_res, Ok(report) if report.failed_steps.is_empty()) {
                     eprintln!("server scheduler stopped unexpectedly while serving");
-                    let _ = http_task.await;
+                    if tokio::time::timeout(
+                        listener::DRAIN_TIMEOUT + Duration::from_secs(1),
+                        &mut http_task,
+                    )
+                    .await
+                    .is_err()
+                    {
+                        http_task.abort();
+                    }
                     return ExitCode::FAILURE;
                 }
                 (http_task.await, owner_res)

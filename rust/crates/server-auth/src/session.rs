@@ -76,6 +76,11 @@ impl ItsDangerousSigner {
         }
         let (payload_b64, ts_b64) = value_and_ts.rsplit_once('.')?;
         let ts = decode_timestamp(ts_b64)?;
+        // itsdangerous rejects a timestamp from the future. `saturating_sub` alone would
+        // otherwise accept a forged-but-valid token until its future timestamp catches up.
+        if ts > now_unix {
+            return None;
+        }
         if now_unix.saturating_sub(ts) > max_age_secs {
             return None;
         }

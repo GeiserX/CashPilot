@@ -131,8 +131,8 @@ impl LoginRateLimiter {
     /// - When both are full, returns the longer of the two waits.
     /// - Empty buckets are dropped and total tracked keys are capped at `MAX_TRACKED_KEYS`.
     pub fn reserve_attempt(&self, ip: &str, username: &str) -> Result<(), u64> {
-        let now = Instant::now();
         let mut guard = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
         self.sweep(&mut guard, now);
         let uname: String = username.chars().take(MAX_USERNAME_IN_KEY).collect();
         let key = (ip.to_owned(), uname);
@@ -168,6 +168,17 @@ impl LoginRateLimiter {
         if ip_wait.is_some() || acct_wait.is_some() {
             let wait = ip_wait.unwrap_or(0).max(acct_wait.unwrap_or(0));
             return Err(wait.max(1));
+        }
+
+        // Enforce the key cap while holding the same lock used for all bucket checks. A burst of
+        // new IP/account pairs must never observe capacity concurrently and insert past the cap.
+        let adds = usize::from(!guard.per_ip.contains_key(ip))
+            + usize::from(!guard.per_account.contains_key(&key));
+        if guard.per_ip.len() + guard.per_account.len() + adds > self.max_tracked_keys {
+            self.sweep(&mut guard, now);
+            if guard.per_ip.len() + guard.per_account.len() + adds > self.max_tracked_keys {
+                return Err(self.window.as_secs().max(1));
+            }
         }
 
         guard
