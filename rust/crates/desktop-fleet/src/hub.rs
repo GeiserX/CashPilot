@@ -20,8 +20,8 @@ use crate::store_fleet::{
     hash_fleet_key, list_fleet_devices, set_fleet_device_issued_key, set_fleet_report,
     upsert_fleet_heartbeat,
 };
-use axum::body::Bytes;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
+use axum::body::{Body, to_bytes};
+use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -515,9 +515,7 @@ pub fn hub_router(state: Arc<HubState>) -> Router {
     if state.metrics_enabled {
         router = router.route("/metrics", get(handle_metrics));
     }
-    router
-        .layer(DefaultBodyLimit::max(MAX_HEARTBEAT_BODY))
-        .with_state(state)
+    router.with_state(state)
 }
 
 async fn handle_fleet_health(method: Method) -> Response {
@@ -565,7 +563,7 @@ async fn handle_metrics(State(state): State<Arc<HubState>>, headers: HeaderMap) 
 async fn handle_worker_heartbeat(
     State(state): State<Arc<HubState>>,
     headers: HeaderMap,
-    body_bytes: Bytes,
+    body: Body,
 ) -> Response {
     let shared_key = {
         let g = state.fleet_key.lock().unwrap();
@@ -581,15 +579,21 @@ async fn handle_worker_heartbeat(
         }
     };
 
-    if body_bytes.len() > MAX_HEARTBEAT_BODY {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"error": "invalid heartbeat"})),
-        )
-            .into_response();
-    }
+    let body_bytes = match to_bytes(body, MAX_HEARTBEAT_BODY + 1).await {
+        Ok(bytes) if bytes.len() <= MAX_HEARTBEAT_BODY => bytes,
+        Ok(_) | Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "invalid heartbeat"})),
+            )
+                .into_response();
+        }
+    };
 
-    let mut body: WorkerHeartbeatBody = match serde_json::from_slice(&body_bytes) {
+    // Match Go's `json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body)`
+    // (fleet_server.go:280): decode the first JSON value and ignore trailing bytes.
+    let mut de = serde_json::Deserializer::from_slice(&body_bytes);
+    let mut body: WorkerHeartbeatBody = match WorkerHeartbeatBody::deserialize(&mut de) {
         Ok(b) => b,
         Err(_) => {
             return (

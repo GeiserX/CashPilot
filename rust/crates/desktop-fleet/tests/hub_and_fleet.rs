@@ -1734,3 +1734,61 @@ async fn f12_acknowledged_deploy_counts_before_the_first_heartbeat() {
         "beta's acknowledged deploy is a copy left"
     );
 }
+
+/// Go `fleet_server.go:280` wraps `r.Body` in `http.MaxBytesReader(w, r.Body, 1<<20)` and
+/// decodes with `json.NewDecoder(...).Decode(&body)`:
+/// - A `1 MiB + 1` byte heartbeat returns `400 {"error":"invalid heartbeat"}` (not 413).
+/// - Trailing bytes after the JSON object are ignored, as `json.Decoder.Decode` does.
+#[tokio::test]
+async fn f14_hub_oversized_heartbeat_returns_400_json_and_ignores_trailing_bytes() {
+    let (_dir, conn) = open_test_db();
+    let state = Arc::new(
+        HubState::new(
+            conn,
+            [7u8; 32],
+            true,
+            false,
+            Some(Secret::new("shared-bootstrap-key".to_owned())),
+        )
+        .with_test_remote_addr(lan_peer()),
+    );
+    let app = hub_router(state);
+
+    let send_raw = |raw: Vec<u8>| {
+        let app = app.clone();
+        async move {
+            let req = Request::builder()
+                .method("POST")
+                .uri("/api/workers/heartbeat")
+                .header("authorization", "Bearer shared-bootstrap-key")
+                .header("content-type", "application/json")
+                .body(Body::from(raw))
+                .unwrap();
+            let resp = app.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            let val: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            (status, val)
+        }
+    };
+
+    // 1 MiB + 1 byte -> 400 {"error":"invalid heartbeat"} (not axum's plain-text 413).
+    let prefix = br#"{"name":"big-worker","url":""#;
+    let suffix = br#""}"#;
+    let pad_len = (1 << 20) + 1 - prefix.len() - suffix.len();
+    let mut oversized = Vec::with_capacity((1 << 20) + 1);
+    oversized.extend_from_slice(prefix);
+    oversized.resize(prefix.len() + pad_len, b'a');
+    oversized.extend_from_slice(suffix);
+    assert_eq!(oversized.len(), (1 << 20) + 1);
+
+    let (status, body) = send_raw(oversized).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body, json!({"error": "invalid heartbeat"}));
+
+    // Trailing bytes after a valid JSON object are ignored (matching Go json.NewDecoder).
+    let trailing = br#"{"name":"trailing-worker"} trailing garbage"#.to_vec();
+    let (status, body) = send_raw(trailing).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], "ok");
+}
