@@ -40,7 +40,7 @@ fn package_uses_the_shared_static_client_and_one_local_capability() {
     assert_eq!(mac["productName"], "cashpilot-desktop");
     assert_eq!(config["bundle"]["createUpdaterArtifacts"], false);
     assert_eq!(config["bundle"]["active"], false);
-    assert_eq!(config["build"]["frontendDist"], "../web/dist");
+    assert_eq!(config["build"]["frontendDist"], "../web/dist-desktop");
     assert!(config["build"].get("devUrl").is_none());
     assert_eq!(config["app"]["withGlobalTauri"], true);
     let windows = config["app"]["windows"].as_array().unwrap();

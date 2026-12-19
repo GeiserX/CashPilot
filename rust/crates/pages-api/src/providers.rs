@@ -1,8 +1,7 @@
 //! First-run provider list from the pinned, read-only service catalog.
-use cashpilot_catalog::{Catalog, Overlay};
-use cashpilot_catalog_api::shipped_services;
+use cashpilot_catalog::{Catalog, Overlay, match_locale};
 use serde_json::Value;
-use std::{cmp::Reverse, io, sync::OnceLock};
+use std::{cmp::Reverse, io, path::PathBuf, sync::OnceLock};
 
 // Only a catalog that loaded with services is kept. As Python's get_services(),
 // an empty or failed load is tried again on the next request.
@@ -23,7 +22,10 @@ pub(super) fn providers(locale: &str) -> io::Result<Vec<Provider>> {
     let services = match SERVICES.get() {
         Some(cached) => cached,
         None => {
-            let loaded = Catalog::load(shipped_services())?;
+            let loaded = Catalog::load_entries(
+                cashpilot_bundled_assets::service_entries().map(|(p, b)| (PathBuf::from(p), b)),
+                cashpilot_bundled_assets::ratings_yml(),
+            )?;
             if loaded.services().is_empty() {
                 fresh = loaded;
                 &fresh
@@ -32,7 +34,11 @@ pub(super) fn providers(locale: &str) -> io::Result<Vec<Provider>> {
             }
         }
     };
-    let overlay = Overlay::load(shipped_services(), locale)?;
+    let canonical = match_locale(locale);
+    let overlay = Overlay::from_bytes(
+        canonical,
+        cashpilot_bundled_assets::catalog_overlay_yml(canonical),
+    );
     Ok(rank(
         services.services().iter().map(|s| (s.data(), s.rating())),
         &overlay,
@@ -135,7 +141,7 @@ mod tests {
         ratings[1]["unknown_count"] = json!(1);
         ratings[7] = weaker;
         ratings[8]["score"] = json!(6);
-        let overlay = Overlay::load(shipped_services(), "en").unwrap();
+        let overlay = Overlay::from_bytes("en", None);
         let rows = rank(services.as_array().unwrap().iter().zip(&ratings), &overlay);
         assert_eq!(
             rows.iter().map(|p| p.slug.as_str()).collect::<Vec<_>>(),

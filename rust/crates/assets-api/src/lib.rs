@@ -38,6 +38,18 @@ pub fn routes() -> Router {
         .route("/openapi.json", get(not_found))
 }
 
+/// Public asset routes backed by the compile-time bundled static files and
+/// locale tables when no synthetic `Fixture` overrides them.
+pub fn routes_bundled() -> Router {
+    Router::new()
+        .route("/static/{*path}", get(files::serve_bundled))
+        .route("/static/", get(not_found))
+        .route("/i18n/{*path}", get(bundles::serve))
+        .route("/i18n/", get(bundles::not_found))
+        .route("/docs", get(not_found))
+        .route("/openapi.json", get(not_found))
+}
+
 async fn not_found() -> Response {
     (StatusCode::NOT_FOUND, Json(json!({"detail":"Not Found"}))).into_response()
 }

@@ -5551,6 +5551,10 @@
     "text": "La política del proxy del socket es más antigua de lo que necesita este worker ({release}), así que algunas llamadas a Docker pueden ser rechazadas. Ejecuta cada bloque por separado en la terminal de Unraid. Si el primer comando falla, detente. Revisa el diff del segundo comando antes de ejecutar el tercero. Cuando el tercer comando termine bien, pon la huella del primer comando en el campo Proxy policy fingerprint del worker y aplica.",
     "source": "a394441e9a0e"
   },
+  "app.update.proxy_policy_unraid_legacy": {
+    "text": "La política del proxy del socket es más antigua de lo que necesita este worker ({release}), así que algunas llamadas a Docker pueden ser rechazadas. Ejecuta cada bloque por separado en la terminal de Unraid. Si el primer comando falla, detente. Revisa el diff del segundo comando antes de ejecutar el tercero. Cuando el tercer comando termine bien, pon la huella del primer comando en el campo Proxy policy fingerprint del worker y aplica.",
+    "source": "a394441e9a0e"
+  },
   "app.update.pull_patches": {
     "text": "Descargar los parches más recientes",
     "source": "d8cc9bcb776a"

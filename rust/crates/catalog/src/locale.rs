@@ -82,12 +82,25 @@ impl Overlay {
     pub fn load(root: impl AsRef<Path>, tag: &str) -> io::Result<Self> {
         let locale = match_locale(tag);
         let path = root.as_ref().join("_i18n").join(format!("{locale}.yml"));
-        let entries = if locale != "en" && path.is_file() {
-            serde_norway::from_slice(&fs::read(path)?).unwrap_or_default()
+        let raw = if locale != "en" && path.is_file() {
+            Some(fs::read(path)?)
+        } else {
+            None
+        };
+        Ok(Self::from_bytes(tag, raw.as_deref()))
+    }
+
+    /// Build a translation overlay directly from YAML bytes without touching the filesystem.
+    pub fn from_bytes(tag: &str, bytes: Option<&[u8]>) -> Self {
+        let locale = match_locale(tag);
+        let entries = if locale != "en" {
+            bytes
+                .and_then(|raw| serde_norway::from_slice(raw).ok())
+                .unwrap_or_default()
         } else {
             Value::Null
         };
-        Ok(Self { locale, entries })
+        Self { locale, entries }
     }
 
     pub fn locale(&self) -> &'static str {

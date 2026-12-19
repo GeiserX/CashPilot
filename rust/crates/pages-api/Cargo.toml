@@ -9,8 +9,8 @@ publish.workspace = true
 default = ["ssr"]
 ssr = [
     "dep:axum",
+    "dep:cashpilot-bundled-assets",
     "dep:cashpilot-catalog",
-    "dep:cashpilot-catalog-api",
     "dep:cashpilot-dashboard",
     "dep:cashpilot-i18n",
     "dep:cashpilot-ui",
@@ -28,8 +28,8 @@ cashpilot-preferences-ui = { path = "../preferences-ui", optional = true }
 cashpilot-fleet-ui = { path = "../fleet-ui", optional = true }
 cashpilot-catalog-ui = { path = "../catalog-ui", optional = true }
 axum = { version = "0.8", default-features = false, features = ["json"], optional = true }
+cashpilot-bundled-assets = { path = "../bundled-assets", optional = true }
 cashpilot-catalog = { path = "../catalog", optional = true }
-cashpilot-catalog-api = { path = "../catalog-api", optional = true }
 cashpilot-dashboard = { path = "../dashboard", features = ["view"], optional = true }
 cashpilot-i18n = { path = "../i18n", optional = true }
 cashpilot-ui = { path = "../ui", features = ["ssr"], optional = true }

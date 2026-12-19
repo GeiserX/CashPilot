@@ -635,7 +635,7 @@ name = "cashpilot-access-pages-api"
 version = "0.1.0"
 dependencies = [
  "axum",
- "cashpilot-catalog-api",
+ "cashpilot-bundled-assets",
  "cashpilot-i18n",
  "cashpilot-pages-api",
  "leptos",
@@ -905,6 +905,7 @@ name = "cashpilot-assets-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-bundled-assets",
  "cashpilot-i18n",
  "flate2",
  "form_urlencoded",
@@ -947,9 +948,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-bundled-assets"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-catalog"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-bundled-assets",
  "cashpilot-device-shape",
  "chrono",
  "indexmap 2.14.2",
@@ -967,6 +978,7 @@ name = "cashpilot-catalog-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-i18n",
  "indexmap 2.14.2",
@@ -1159,6 +1171,7 @@ name = "cashpilot-deployment-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-i18n",
  "regex",
@@ -1653,8 +1666,8 @@ name = "cashpilot-pages-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-bundled-assets",
  "cashpilot-catalog",
- "cashpilot-catalog-api",
  "cashpilot-catalog-ui",
  "cashpilot-dashboard",
  "cashpilot-fleet-ui",
