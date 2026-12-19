@@ -399,7 +399,8 @@ pub(crate) fn docker_host_has_extra_url_parts(raw: &str) -> bool {
     } else {
         return false;
     };
-    let probe_str = format!("tcp://{rest}");
+    // A parse probe only; it never reaches a message.
+    let probe_str = ["tcp://", rest].concat();
     let Ok(probe) = url::Url::parse(&probe_str) else {
         return false;
     };
