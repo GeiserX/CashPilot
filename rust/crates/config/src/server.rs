@@ -90,6 +90,8 @@ pub struct ServerSettings {
     pub activity_asn_url: Option<String>,
     /// `None` when unset, or when 3.x would refuse the lookups.
     pub ip_reputation_url: Option<Secret>,
+    /// Umbrel first-run setup token resolved via `CASHPILOT_UMBREL_SETUP_TOKEN[_FILE]`.
+    pub umbrel_setup_token: Option<Secret>,
     /// Each `CASHPILOT_ONCHAIN_URL_*` key and its endpoint; `None` turns that
     /// chain's lookups off.
     pub onchain: BTreeMap<&'static str, Option<Secret>>,
@@ -115,6 +117,9 @@ impl ServerSettings {
         );
         settings.ip_reputation_url = reputation.secret.clone();
         resolved.push(("CASHPILOT_IP_REPUTATION_URL", reputation));
+        let umbrel = secrets.plain(schema::key("CASHPILOT_UMBREL_SETUP_TOKEN"));
+        settings.umbrel_setup_token = umbrel.secret.clone();
+        resolved.push(("CASHPILOT_UMBREL_SETUP_TOKEN", umbrel));
         for key in schema::keys()
             .iter()
             .filter(|k| k.name.starts_with(ONCHAIN))
@@ -264,6 +269,7 @@ impl ServerSettings {
             ip_checks_override,
             activity_asn_url,
             ip_reputation_url: None,
+            umbrel_setup_token: None,
             onchain: BTreeMap::new(),
             telegram_chat_id,
             timezone,

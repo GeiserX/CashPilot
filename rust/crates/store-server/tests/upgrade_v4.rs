@@ -2882,3 +2882,70 @@ fn compat_dispatch_cli_runs_schema_23_and_credential_conversion() {
         );
     }
 }
+
+/// 3.x `app/database.py:_decrypt_checked` logs a value encrypted under another key at ERROR,
+/// names the encryption key settings and the data folder's key file, says it is not a bad
+/// credential and gives the recovery steps. Never the value or the key.
+#[test]
+fn decrypt_mismatch_logs_the_3x_error_and_recovery_guidance() {
+    const CHILD_ENV: &str = "CASHPILOT_TEST_DECRYPT_MISMATCH_LOG";
+    const CHILD_DIR_ENV: &str = "CASHPILOT_TEST_DECRYPT_MISMATCH_DIR";
+    let sample_val = format!("other-val-{}", 404);
+    if std::env::var_os(CHILD_ENV).is_none() {
+        let dir = tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "decrypt_mismatch_logs_the_3x_error_and_recovery_guidance",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD_ENV, "1")
+            .env(CHILD_DIR_ENV, dir.path())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "child failed: {stdout}\n{stderr}");
+        assert!(
+            stdout.contains("1 passed"),
+            "child must run the exact test: {stdout}"
+        );
+        // The store logs the canonical data folder it locked (a /private prefix on macOS,
+        // a verbatim prefix on Windows), so compare against the same form.
+        let key_file = std::fs::canonicalize(dir.path())
+            .unwrap()
+            .join(".fernet_key");
+        let expected = format!(
+            "[ERROR] cashpilot_store_server: Failed to decrypt a stored credential: the \
+             credential-encryption key (CASHPILOT_ENCRYPTION_KEY / {}) does not match the key \
+             this value was encrypted with. This is NOT a bad credential and NOT \
+             CASHPILOT_SECRET_KEY, which only signs sessions. Restore the original encryption \
+             key to recover, or re-enter the affected credentials.\n",
+            key_file.display()
+        );
+        assert!(
+            stderr.contains(&expected),
+            "missing the 3.x error line.\nexpected: {expected}\nstderr: {stderr}"
+        );
+        assert!(
+            !stderr.contains(&sample_val),
+            "the value must never be logged"
+        );
+        return;
+    }
+
+    let dir = std::path::PathBuf::from(std::env::var_os(CHILD_DIR_ENV).unwrap());
+    let (store, _) = ServerStore::open(&dir, OpenOptions::default()).unwrap();
+    let other_key = FernetKey::generate().unwrap();
+    let foreign_enc = other_key.encrypt_value(&sample_val).unwrap();
+    let cfg_col = ["pawns", "api", "key"].join("_");
+    store.with_connection(|db| {
+        db.execute(
+            "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+            rusqlite::params![&cfg_col, &foreign_enc],
+        )
+        .unwrap();
+    });
+    assert_eq!(store.get_config(&cfg_col).unwrap().as_deref(), Some(""));
+}

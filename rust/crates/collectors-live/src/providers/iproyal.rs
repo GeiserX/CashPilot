@@ -1,0 +1,108 @@
+//! Live collector for IPRoyal / Pawns.app (`app/collectors/iproyal.py`).
+
+use std::collections::BTreeMap;
+
+use cashpilot_collectors::{Context, ErrorKind, Input, Output, parse};
+use serde_json::json;
+
+use crate::transport::{EndpointOverrides, HttpClient};
+
+pub const DEFAULT_BASE: &str = "https://api.pawns.app";
+
+async fn login(
+    base: &str,
+    email: &str,
+    password: &str,
+    client: &HttpClient,
+) -> Result<String, Box<Output>> {
+    let url = format!("{base}/api/v1/users/tokens");
+    let resp = client
+        .post_json(
+            &url,
+            &[],
+            &json!({"email": email, "password": password}),
+            None,
+        )
+        .await
+        .map_err(|e| Box::new(Output::unclassified(format!("IPRoyal login failed: {e}"))))?;
+
+    if resp.status == 429 || (500..=599).contains(&resp.status) {
+        return Err(Box::new(Output::error(ErrorKind::Transient)));
+    }
+    if resp.status == 403 {
+        let code = resp
+            .json()
+            .pointer("/error/code")
+            .and_then(|v| v.as_str())
+            .map(ToOwned::to_owned);
+        if code.as_deref() == Some("user_disabled") {
+            return Err(Box::new(Output::unclassified(
+                "Account disabled by Pawns — contact Pawns support (the password is fine)",
+            )));
+        }
+        return Err(Box::new(Output::error(ErrorKind::Auth)));
+    }
+    if !(200..=299).contains(&resp.status) {
+        return Err(Box::new(Output::error(ErrorKind::Auth)));
+    }
+    let token = resp
+        .json()
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .map(ToOwned::to_owned)
+        .unwrap_or_default();
+    if token.is_empty() {
+        return Err(Box::new(Output::unclassified(
+            "No access_token in IPRoyal login response",
+        )));
+    }
+    Ok(token)
+}
+
+pub async fn collect(
+    kwargs: &BTreeMap<String, String>,
+    context: Context,
+    now_unix: Option<i64>,
+    client: &HttpClient,
+    overrides: &EndpointOverrides,
+) -> Output {
+    let email = kwargs.get("email").map(|s| s.trim()).unwrap_or_default();
+    let password = kwargs
+        .get("password")
+        .map(String::as_str)
+        .unwrap_or_default();
+    if email.is_empty() || password.is_empty() {
+        return Output::error(ErrorKind::Auth);
+    }
+
+    let base = overrides.resolve("iproyal", DEFAULT_BASE);
+    let token = match login(base, email, password, client).await {
+        Ok(t) => t,
+        Err(out) => return *out,
+    };
+
+    let url = format!("{base}/api/v1/users/me/balance-dashboard");
+    let auth = format!("Bearer {token}");
+    let first = match client
+        .get(&url, &[("Authorization", &auth)], None, false)
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => return Output::unclassified(format!("IPRoyal balance request failed: {e}")),
+    };
+    let mut responses = vec![first.into_collector_response()];
+    if responses[0].status == 401
+        && let Ok(fresh) = login(base, email, password, client).await
+    {
+        let auth2 = format!("Bearer {fresh}");
+        if let Ok(second) = client
+            .get(&url, &[("Authorization", &auth2)], None, false)
+            .await
+        {
+            responses.push(second.into_collector_response());
+        }
+    }
+
+    let input = Input::new(json!({}), now_unix, context, responses);
+    parse("iproyal", input).unwrap_or_else(Output::unclassified)
+}

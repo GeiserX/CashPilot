@@ -5,7 +5,9 @@ use axum::{
     extract::{Path, State},
 };
 use cashpilot_payout_store::{Recorded, server};
-use cashpilot_payouts::{Point, Progress, Projection, Rates, Tier, daily_rate, lifetime_earned};
+use cashpilot_payouts::{
+    Progress, Projection, Rates, SeriesPoint, Tier, daily_rate_series, lifetime_earned,
+};
 use cashpilot_pricing::is_points;
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension};
@@ -57,21 +59,64 @@ fn projection(p: Projection, notes: &str) -> Value {
     value
 }
 
-fn recent(db: &Connection, slug: &str, today: NaiveDate) -> rusqlite::Result<(String, Vec<Point>)> {
-    let mut stmt = db.prepare(
-        "SELECT date, balance, currency, earned FROM earnings
-         WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id",
-    )?;
+fn earnings_columns(db: &Connection) -> (bool, bool) {
+    let Ok(mut stmt) = db.prepare("PRAGMA table_info(earnings)") else {
+        return (false, false);
+    };
+    let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(1)) else {
+        return (false, false);
+    };
+    let mut has_source = false;
+    let mut has_account_id = false;
+    for name in rows.flatten() {
+        if name == "source" {
+            has_source = true;
+        } else if name == "account_id" {
+            has_account_id = true;
+        }
+    }
+    (has_source, has_account_id)
+}
+
+fn recent(
+    db: &Connection,
+    slug: &str,
+    today: NaiveDate,
+) -> rusqlite::Result<(String, Vec<SeriesPoint>)> {
+    let (has_source, has_account_id) = earnings_columns(db);
+    let sql = match (has_source, has_account_id) {
+        (true, true) => {
+            "SELECT date, balance, currency, earned, COALESCE(source, ''), account_id FROM earnings
+             WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
+        }
+        (true, false) => {
+            "SELECT date, balance, currency, earned, COALESCE(source, ''), NULL FROM earnings
+             WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
+        }
+        (false, true) => {
+            "SELECT date, balance, currency, earned, '', account_id FROM earnings
+             WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
+        }
+        (false, false) => {
+            "SELECT date, balance, currency, earned, '', NULL FROM earnings
+             WHERE platform = ?1 AND date >= date(?2, '-30 days') ORDER BY date, id"
+        }
+    };
+    let mut stmt = db.prepare(sql)?;
     let mut rows = stmt.query([slug, &today.to_string()])?;
     let mut history = Vec::new();
     let mut unit = String::new();
     while let Some(row) = rows.next()? {
         let day: String = row.get(0)?;
-        unit = row.get(2)?;
-        history.push(Point {
+        let currency: String = row.get(2)?;
+        unit = currency.clone();
+        history.push(SeriesPoint {
             day: NaiveDate::parse_from_str(&day, "%Y-%m-%d")
                 .ok()
                 .map(|date| date.signed_duration_since(today).num_days()),
+            source: row.get(4)?,
+            account_id: row.get(5)?,
+            currency,
             balance: row.get(1)?,
             earned: row.get(3)?,
         });
@@ -94,7 +139,7 @@ fn legacy_progress(db: &Connection, slug: &str, today: NaiveDate) -> rusqlite::R
         current_balance,
         currency,
         largest_balance: None,
-        daily_rate: daily_rate(&history),
+        daily_rate: daily_rate_series(&history),
     })
 }
 

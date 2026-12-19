@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use cashpilot_earnings::{Day, Report};
 
 use super::{Cashout, Rates, Tier, cashout_eligibility, rounded};
@@ -11,6 +13,111 @@ pub struct Point {
     pub day: Option<Day>,
     pub balance: Option<f64>,
     pub earned: Option<f64>,
+}
+
+/// One account-tagged, currency-tagged reading for §7 #51 multi-account and
+/// mixed-currency daily rate calculation (`app/database.py:7342-7382`, `app/payouts.py:288-320`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeriesPoint {
+    pub day: Option<Day>,
+    pub source: String,
+    pub account_id: Option<String>,
+    pub currency: String,
+    pub balance: Option<f64>,
+    pub earned: Option<f64>,
+}
+
+/// Account-aware and currency-safe daily rate (§7 #51):
+/// - computes each series `(source, account_id)` step independently so two accounts
+///   under the same or different sources on the same day never interleave;
+/// - skips any step where the currency changes;
+/// - sums each `(day, currency)` bucket and divides positive gains by elapsed calendar days.
+pub fn daily_rate_series(history: &[SeriesPoint]) -> Option<f64> {
+    struct Bucket {
+        day: Option<Day>,
+        currency: String,
+        gain: f64,
+    }
+    struct Prev {
+        currency: String,
+        balance: f64,
+        earned: Option<f64>,
+    }
+
+    let mut prev_by_series: BTreeMap<(&str, Option<&str>), Prev> = BTreeMap::new();
+    let mut bucket_index: BTreeMap<(Option<Day>, &str), usize> = BTreeMap::new();
+    let mut buckets: Vec<Bucket> = Vec::new();
+
+    for point in history {
+        let Some(balance) = point.balance else {
+            continue;
+        };
+        let series_key = (point.source.as_str(), point.account_id.as_deref());
+        let step_gain = match prev_by_series.get(&series_key) {
+            Some(prev) if prev.currency == point.currency => {
+                let raw = match (prev.earned, point.earned) {
+                    (Some(before), Some(after)) => after - before,
+                    _ => balance - prev.balance,
+                };
+                raw.max(0.0)
+            }
+            _ => 0.0,
+        };
+        prev_by_series.insert(
+            series_key,
+            Prev {
+                currency: point.currency.clone(),
+                balance,
+                earned: point.earned,
+            },
+        );
+        let key = (point.day, point.currency.as_str());
+        if let Some(&idx) = bucket_index.get(&key) {
+            buckets[idx].gain += step_gain;
+        } else {
+            bucket_index.insert(key, buckets.len());
+            buckets.push(Bucket {
+                day: point.day,
+                currency: point.currency.clone(),
+                gain: step_gain,
+            });
+        }
+    }
+
+    if buckets.len() < MIN_DAYS_FOR_PROJECTION {
+        return None;
+    }
+
+    let mut gained = 0.0;
+    for pair in buckets.windows(2) {
+        if pair[0].currency != pair[1].currency {
+            continue;
+        }
+        if pair[1].gain > 0.0 {
+            gained += pair[1].gain;
+        }
+    }
+
+    let span = match (
+        buckets.first().and_then(|p| p.day),
+        buckets.last().and_then(|p| p.day),
+    ) {
+        (Some(a), Some(b)) => {
+            let days = a.abs_diff(b);
+            if days == 0 {
+                return None;
+            }
+            days
+        }
+        _ => {
+            let intervals = (buckets.len() - 1) as u64;
+            if intervals == 0 {
+                return None;
+            }
+            intervals
+        }
+    };
+    Some(gained / span as f64)
 }
 
 /// Pinned single-series rule. Retain the order supplied by the caller.

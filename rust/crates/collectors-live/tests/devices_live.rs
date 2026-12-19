@@ -1,0 +1,163 @@
+use std::collections::BTreeMap;
+
+use axum::{
+    Json, Router,
+    http::{HeaderMap, StatusCode, header::SET_COOKIE},
+    routing::{get, post},
+};
+use cashpilot_collectors_live::{
+    Context, EndpointOverrides, ErrorKind, HttpClient, State, collect_one,
+};
+use serde_json::json;
+use tokio::net::TcpListener;
+
+async fn spawn_mock(router: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn live_device_collectors_match_python_parity() {
+    let router = Router::new()
+        // EarnApp
+        .route(
+            "/dashboard/api/sec/rotate_xsrf",
+            get(|| async { ([(SET_COOKIE, "xsrf-token=abc123; Path=/")], StatusCode::OK) }),
+        )
+        .route(
+            "/dashboard/api/money",
+            get(|headers: HeaderMap| async move {
+                assert_eq!(headers.get("xsrf-token").unwrap(), "abc123");
+                Json(json!({"balance": 8.42}))
+            }),
+        )
+        // Grass
+        .route(
+            "/retrieveUser",
+            get(|| async { Json(json!({"result": {"data": {"totalPoints": "1500"}}})) }),
+        )
+        // Honeygain
+        .route(
+            "/api/v1/users/tokens",
+            post(|| async { Json(json!({"data": {"access_token": "hg-jwt"}})) }),
+        )
+        .route(
+            "/api/v1/users/balances",
+            get(|| async { Json(json!({"data": {"payout": {"usd_cents": 1950}}})) }),
+        )
+        // IdlePay
+        .route(
+            "/auth/login",
+            get(|| async { ([(SET_COOKIE, "ipaycsrf=csrf-tok; Path=/")], "login") }),
+        )
+        .route(
+            "/api/auth/login",
+            post(|headers: HeaderMap| async move {
+                assert_eq!(headers.get("x-csrf-token").unwrap(), "csrf-tok");
+                Json(json!({"ok": true}))
+            }),
+        )
+        .route(
+            "/api/overview",
+            get(|| async {
+                Json(json!({"balance": {"available": 2_000_000, "estimated": 1_210_000}}))
+            }),
+        )
+        // Salad
+        .route(
+            "/api/v1/profile/balance",
+            get(|headers: HeaderMap| async move {
+                assert_eq!(headers.get("x-xsrf-token").unwrap(), "salad-cookie");
+                Json(json!({"currentBalance": 11.75}))
+            }),
+        );
+
+    let base = spawn_mock(router).await;
+    let client = HttpClient::default();
+    let overrides = EndpointOverrides::new()
+        .with_base("earnapp", &base)
+        .with_base("grass", &base)
+        .with_base("honeygain", &base)
+        .with_base("idlepay", &base)
+        .with_base("salad", &base);
+
+    // 13. earnapp
+    let cfg = BTreeMap::from([("earnapp_oauth_token".into(), "ea-tok".into())]);
+    let out = collect_one(
+        "earnapp",
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(8.42));
+
+    // 14. grass
+    let cfg = BTreeMap::from([("grass_access_token".into(), "grass-jwt".into())]);
+    let out = collect_one("grass", &cfg, Context::default(), None, &client, &overrides).await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(1500.0));
+    assert_eq!(out.currency.as_deref(), Some("GRASS"));
+
+    // 15. honeygain
+    let cfg = BTreeMap::from([
+        ("honeygain_email".into(), "a@b.com".into()),
+        ("honeygain_password".into(), "pw".into()),
+    ]);
+    let out = collect_one(
+        "honeygain",
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(19.5));
+
+    // 16. idlepay
+    let cfg = BTreeMap::from([
+        ("idlepay_email".into(), "a@b.com".into()),
+        ("idlepay_password".into(), "pw".into()),
+    ]);
+    let out = collect_one(
+        "idlepay",
+        &cfg,
+        Context::default(),
+        None,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(3.21));
+
+    // 17. salad
+    let cfg = BTreeMap::from([("salad_auth_cookie".into(), "salad-cookie".into())]);
+    let out = collect_one("salad", &cfg, Context::default(), None, &client, &overrides).await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(11.75));
+}
+
+// 3.x grass.py classifies 401/403 before trying to decode the response body.
+#[tokio::test]
+async fn grass_401_with_text_body_is_auth() {
+    let router = Router::new().route(
+        "/retrieveUser",
+        get(|| async { (StatusCode::UNAUTHORIZED, "Unauthorized") }),
+    );
+    let base = spawn_mock(router).await;
+    let client = HttpClient::default();
+    let overrides = EndpointOverrides::new().with_base("grass", &base);
+    let cfg = BTreeMap::from([("grass_access_token".into(), "tok".into())]);
+    let out = collect_one("grass", &cfg, Context::default(), None, &client, &overrides).await;
+    assert_eq!(out.error_kind, Some(ErrorKind::Auth), "{out:?}");
+}

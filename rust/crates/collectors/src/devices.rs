@@ -71,6 +71,24 @@ fn float(value: &Value) -> Option<f64> {
     }
 }
 
+/// Return settled Grass points, or `None` when the collector must use devices.
+/// This decision is shared by the live request planner and the replay parser.
+pub fn grass_settled_points(body: &Value) -> Result<Option<f64>, &'static str> {
+    match field(body, &["result", "data", "totalPoints"])? {
+        None => Ok(None),
+        Some(raw) => match float(raw) {
+            Some(points) if points > 0.0 => Ok(Some(points)),
+            None if !raw
+                .as_str()
+                .is_some_and(|s| s.trim().parse::<f64>().is_ok_and(f64::is_nan)) =>
+            {
+                Err("invalid totalPoints")
+            }
+            _ => Ok(None),
+        },
+    }
+}
+
 // Chained dict.get calls default missing keys but fail on a non-object parent.
 fn field<'a>(mut value: &'a Value, path: &[&str]) -> Result<Option<&'a Value>, &'static str> {
     for key in path {
@@ -180,20 +198,9 @@ fn grass_get<'a>(input: &'a Input, path: &str) -> &'a Response {
 }
 
 fn grass(input: &Input, body: &Value) -> Output {
-    match field(body, &["result", "data", "totalPoints"]) {
+    match grass_settled_points(body) {
         Err(message) => return Output::unclassified(message),
-        Ok(Some(raw)) => match float(raw) {
-            Some(points) if points > 0.0 => return reading(points),
-            // Python accepts a NaN string as a float, but it never passes
-            // the positive-points test. Keep other bad inputs as errors.
-            None if !raw
-                .as_str()
-                .is_some_and(|s| s.trim().parse::<f64>().is_ok_and(f64::is_nan)) =>
-            {
-                return Output::unclassified("invalid totalPoints");
-            }
-            _ => (),
-        },
+        Ok(Some(points)) => return reading(points),
         Ok(None) => (),
     }
 

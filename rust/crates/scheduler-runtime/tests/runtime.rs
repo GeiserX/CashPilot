@@ -160,6 +160,7 @@ impl Stamps for Fake {
             Stamp::Attempt(_) => log.restored.last_collection_attempt = Some(false),
             Stamp::Success => log.restored.last_collection_attempt = Some(true),
             Stamp::Vacuum(at) => log.restored.last_vacuum_at = Some(at),
+            Stamp::PrivacyPurge(at) => log.restored.last_privacy_purge_at = Some(at),
         }
         Ok(())
     }

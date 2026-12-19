@@ -14,6 +14,9 @@ pub struct Config {
     pub collection_interval_minutes: NonZeroU32,
     pub collection_timeout: Option<Duration>,
     pub updates_enabled: bool,
+    /// When `Some`, only jobs in this slice are registered, ticked, or stamped.
+    /// When `None`, all 19 interval jobs and all startup background jobs are enabled.
+    pub enabled_jobs: Option<&'static [Job]>,
 }
 
 impl Default for Config {
@@ -22,11 +25,18 @@ impl Default for Config {
             collection_interval_minutes: NonZeroU32::new(60).unwrap(),
             collection_timeout: None,
             updates_enabled: true,
+            enabled_jobs: None,
         }
     }
 }
 
 impl Config {
+    pub fn is_job_enabled(self, job: Job) -> bool {
+        match self.enabled_jobs {
+            Some(list) => list.contains(&job),
+            None => true,
+        }
+    }
     pub fn timeout(self) -> Duration {
         let interval = MINUTE * self.collection_interval_minutes.get();
         match self.collection_timeout {
@@ -150,6 +160,9 @@ pub enum Job {
     RestoreSweep,
     /// Startup purges addresses without running the rest of the hourly job.
     ActivityPurge,
+    /// Hourly privacy purge (24 h raw activity + 30 d IP-check cache) while full
+    /// `ActivityHourly` and `IpChecksHourly` remain carried.
+    PrivacyPurge,
 }
 
 impl Job {
@@ -175,6 +188,7 @@ impl Job {
             ClaimsTick => "claims_tick",
             RestoreSweep => "restore_sweep",
             ActivityPurge => "activity_purge",
+            PrivacyPurge => "privacy_purge",
         }
     }
 

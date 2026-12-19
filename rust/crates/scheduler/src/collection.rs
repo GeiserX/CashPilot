@@ -9,6 +9,8 @@ pub struct Restored {
     pub has_alerts_or_earnings: bool,
     /// Missing or unreadable stamps are both due on startup.
     pub last_vacuum_at: Option<Duration>,
+    /// Missing or unreadable stamps are due on startup; recent (< 1 h) stamps defer the first run.
+    pub last_privacy_purge_at: Option<Duration>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

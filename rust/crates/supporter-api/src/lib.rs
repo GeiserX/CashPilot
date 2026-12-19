@@ -1,8 +1,12 @@
-//! Owner-only, in-memory replay of the public Settings > About preference.
+//! Owner-only supporter key API (Settings > About): both the synthetic replay
+//! router (`routes`) and the real `ServerStore`-backed router (`routes_with_store`).
 mod profile;
+pub mod verify;
 
 pub use profile::{InvalidObservation, Observation, View};
+pub use verify::{Supporter, normalize, verify as verify_key, view as supporter_view};
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use axum::{
@@ -13,6 +17,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::any,
 };
+use cashpilot_store_server::ServerStore;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -147,4 +152,99 @@ async fn handle(
         *view = next;
     }
     Ok(Json(view.clone()).into_response())
+}
+
+#[derive(Clone)]
+struct StoreState {
+    store: ServerStore,
+    keys: Arc<BTreeMap<String, String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SaveKey {
+    key: String,
+}
+
+/// Real `ServerStore`-backed `/api/supporter-key` routes using the production Ed25519 keys.
+pub fn routes_with_store(store: ServerStore) -> Router {
+    let keys = verify::PUBLIC_KEYS
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    routes_with_store_and_keys(store, keys)
+}
+
+/// Real `ServerStore`-backed `/api/supporter-key` routes with caller-supplied Ed25519 public keys.
+pub fn routes_with_store_and_keys(store: ServerStore, keys: BTreeMap<String, String>) -> Router {
+    Router::new()
+        .route("/api/supporter-key", any(handle_store))
+        .with_state(StoreState {
+            store,
+            keys: Arc::new(keys),
+        })
+}
+
+async fn handle_store(
+    State(state): State<StoreState>,
+    caller: Option<Extension<Caller>>,
+    request: Request,
+) -> Result<Response, Failure> {
+    let method = request.method().clone();
+    if !matches!(method, Method::GET | Method::PUT | Method::DELETE) {
+        return Ok((
+            StatusCode::METHOD_NOT_ALLOWED,
+            [(header::ALLOW, "GET")],
+            Json(json!({"detail": "Method Not Allowed"})),
+        )
+            .into_response());
+    }
+    owner(caller)?;
+    let key_refs: BTreeMap<&str, &str> = state
+        .keys
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+
+    match method {
+        Method::GET => {
+            let stored = state
+                .store
+                .get_supporter_key()
+                .map_err(|_| Failure(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"))?;
+            Ok(Json(verify::view_with_keys(stored.as_deref(), &key_refs)).into_response())
+        }
+        Method::PUT => {
+            let body = to_bytes(request.into_body(), 4096)
+                .await
+                .map_err(|_| INVALID)?;
+            if !body.trim_ascii_start().starts_with(b"{") {
+                return Err(INVALID);
+            }
+            let payload: SaveKey = serde_json::from_slice(&body).map_err(|_| INVALID)?;
+            if verify::verify_with_keys(&payload.key, &key_refs).is_none() {
+                return Err(INVALID);
+            }
+            let normalized = verify::normalize(&payload.key);
+            state
+                .store
+                .set_supporter_key(&normalized)
+                .map_err(|_| Failure(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"))?;
+            Ok(Json(verify::view_with_keys(Some(&normalized), &key_refs)).into_response())
+        }
+        Method::DELETE => {
+            let body = to_bytes(request.into_body(), 1024)
+                .await
+                .map_err(|_| INVALID)?;
+            if !body.is_empty() {
+                return Err(INVALID);
+            }
+            state
+                .store
+                .clear_supporter_key()
+                .map_err(|_| Failure(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"))?;
+            Ok(Json(View::default()).into_response())
+        }
+        _ => unreachable!(),
+    }
 }

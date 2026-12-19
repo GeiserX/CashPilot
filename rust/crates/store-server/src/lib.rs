@@ -5,8 +5,21 @@
 
 pub mod fernet;
 pub mod keys;
+pub mod ops;
 pub mod store;
 pub mod upgrade;
+
+pub use keys::{
+    KEY_BACKGROUND_LOCALE, KEY_DRIFT_IGNORED, KEY_SETUP_TOKEN, KEY_SUPPORTER_KEY,
+    PREFIX_REMOVED_DEPLOYMENT, SETUP_TOKEN_LOG_MARKER, drift_ignore_key,
+    format_setup_token_announcement, generate_setup_token,
+};
+pub use ops::{
+    ALERT_COOLDOWN_HOURS, AlertRow, ClaimStateRow, ClaimStateUpdate, DeploymentRow, DriftWarning,
+    EarningRow, IP_CHECK_KEEP_SECONDS, NewEarning, NodeTotals, ObligationRow,
+    PREFIX_IMPORT_WAITING, PayoutAccount, PendingDeviceLink, ProxyRow, RegisterOwnerOutcome,
+    WorkerRow,
+};
 
 pub use cashpilot_backup::{
     BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupRole, BackupSpec, EntryKind,

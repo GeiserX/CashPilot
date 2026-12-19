@@ -1,0 +1,1666 @@
+//! Real operational store queries and mutations on [`ServerStore`] for B17b part3:
+//! - Five-key runtime wiring (`_background_locale`, `_removed_deployment:*`, `_setup_token`,
+//!   `drift_ignored`, `supporter_key`)
+//! - Catalog-checked payout-account key writes (`set_config_for_payout_account`)
+//! - Durable scheduler stamps (`collection_status`, `last_vacuum_at`, `update_check_*`)
+//! - Readings, node readings, deployments, workers, alerts, pending device links,
+//!   obligations, proxies, claims, activity rollups, image updates, and vacuum.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use rusqlite::types::Value as SqlValue;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use subtle::ConstantTimeEq;
+
+use crate::fernet::is_secret_config_key;
+use crate::keys::{
+    KEY_DRIFT_IGNORED, KEY_SETUP_TOKEN, PREFIX_REMOVED_DEPLOYMENT, drift_ignore_key,
+};
+use crate::store::{try_value_ref_to_owned, value_ref_to_string};
+use crate::{ServerStore, StoreError};
+
+/// Config key prefix for imported logins waiting for a deploy or Settings save
+/// (`app/database.py:IMPORT_WAITING_PREFIX`).
+pub const PREFIX_IMPORT_WAITING: &str = "_import_waiting:";
+
+/// Retention window for IP-check cache answers (`app/ip_quality.py:KEEP_SECONDS = 30 * 86400`).
+pub const IP_CHECK_KEEP_SECONDS: f64 = 30.0 * 86_400.0;
+
+/// Snapshot of a payout-account config row (`app/database.py:PayoutAccount`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PayoutAccount {
+    pub key: String,
+    pub value: String,
+    pub updated_at: Option<String>,
+}
+
+/// Totals returned by [`ServerStore::record_node_figures`] (`app/database.py:record_node_figures`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NodeTotals {
+    pub balance: f64,
+    pub lifetime: f64,
+    pub earned: f64,
+}
+
+/// A stored earnings reading row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EarningRow {
+    pub id: i64,
+    pub platform: String,
+    pub balance: f64,
+    pub currency: String,
+    pub date: String,
+    pub fx_rate_usd: Option<f64>,
+    pub source: String,
+    pub account_id: String,
+    pub earned: Option<f64>,
+    pub payout_address: Option<String>,
+    pub daily_low: Option<f64>,
+}
+
+/// Input for recording a collected reading into `earnings` (`app/database.py:upsert_earnings`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewEarning<'a> {
+    pub platform: &'a str,
+    pub balance: f64,
+    pub currency: &'a str,
+    pub date: &'a str,
+    pub fx_rate_usd: Option<f64>,
+    pub source: &'a str,
+    pub earned: Option<f64>,
+    pub payout_address: Option<&'a str>,
+    pub account_id: Option<&'a str>,
+    pub collector: bool,
+    pub account: Option<&'a PayoutAccount>,
+}
+
+/// A stored deployment row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeploymentRow {
+    pub slug: String,
+    pub container_id: String,
+    pub status: String,
+    pub deployed_at: String,
+}
+
+/// A stored worker row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkerRow {
+    pub id: i64,
+    pub client_id: String,
+    pub name: String,
+    pub url: String,
+    pub status: String,
+    pub containers_json: String,
+    pub system_info_json: String,
+    pub last_heartbeat: Option<String>,
+}
+
+/// A pending device link registration row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingDeviceLink {
+    pub slug: String,
+    pub device_id: String,
+    pub name: String,
+    pub attempts: i64,
+    pub first_at: String,
+    pub next_at: String,
+    pub gave_up: bool,
+}
+
+/// An alert row persisted in `alerts`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlertRow {
+    pub id: i64,
+    pub kind: String,
+    pub subject: String,
+    pub message: String,
+    pub category: Option<String>,
+    pub push_pending: bool,
+    pub created_at: String,
+}
+
+/// A drift warning candidate checked against `drift_ignored`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriftWarning {
+    pub slug: String,
+    pub worker_id: i64,
+    pub catalog_fingerprint: String,
+}
+
+/// Default alert cooldown window in hours (`app/database.py:ALERT_COOLDOWN_HOURS = 24`).
+pub const ALERT_COOLDOWN_HOURS: i64 = 24;
+
+/// A stored claim state row (`app/database.py`, `claim_state` table).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClaimStateRow {
+    pub slug: String,
+    pub auto_enabled: bool,
+    pub paused: Option<String>,
+    pub failures: i64,
+    pub posts: i64,
+    pub posts_window: Option<String>,
+    pub next_attempt_at: Option<String>,
+    pub hold_until: Option<String>,
+    pub notify_pending: Option<String>,
+    pub login_fp: Option<String>,
+}
+
+/// Update fields for `claim_state` after a `claims_tick` attempt.
+#[derive(Debug, Clone, Default)]
+pub struct ClaimStateUpdate<'a> {
+    pub posts: i64,
+    pub posts_window: &'a str,
+    pub failures: i64,
+    pub paused: Option<&'a str>,
+    pub next_attempt_at: Option<&'a str>,
+    pub notify_pending: Option<&'a str>,
+}
+
+/// A stored obligation row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObligationRow {
+    pub slug: String,
+    pub rule: String,
+    pub anchor_at: Option<String>,
+    pub done_for: Option<String>,
+    pub snoozed_until: Option<String>,
+    pub muted: bool,
+}
+
+/// A stored proxy row (metadata + state JSON; definition remains encrypted).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProxyRow {
+    pub id: i64,
+    pub state_json: String,
+}
+
+/// Result of attempting first-owner registration gated by `_setup_token`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegisterOwnerOutcome {
+    Created { user_id: i64 },
+    AlreadyInitialized,
+    InvalidOrMissingToken,
+}
+
+impl ServerStore {
+    // ── Config & Five-Key Runtime Wiring ──────────────────────────────────
+
+    /// Port of `app/database.py:get_config()` (no key): read all config key/value pairs.
+    /// Only secret keys are decrypted; a secret that fails to decrypt reads as `""` with an
+    /// error log, so one unreadable credential never fails the other settings (3.x
+    /// `_decrypt_checked`). Non-text cells are stringified like [`Self::get_config`] (N7).
+    pub fn get_all_config(&self) -> Result<BTreeMap<String, String>, StoreError> {
+        let rows = self.list_config_prefix("")?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Write a service config key, passing `scoped_email = true` whenever `key` matches
+    /// the catalog's `payout_account_key(slug)` (e.g. `repocket_email`), so `updated_at`
+    /// is preserved on unchanged rewrites exactly as in 3.x. Plain config writes always
+    /// refresh `updated_at`.
+    pub fn set_config_for_service(
+        &self,
+        key: &str,
+        value: &str,
+        catalog_payout_account_key: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let is_payout_account_key = catalog_payout_account_key.is_some_and(|pk| pk == key);
+        self.set_config_with_scope(key, value, is_payout_account_key)
+    }
+
+    /// Read `_background_locale` at startup and resolve it against `supported_locales`,
+    /// falling back to `"en"` when unset or unsupported.
+    pub fn resolve_background_locale(
+        &self,
+        supported_locales: &[&str],
+    ) -> Result<String, StoreError> {
+        let stored = self.get_background_locale()?;
+        if let Some(raw) = stored {
+            let trimmed = raw.trim();
+            if let Some(&matched) = supported_locales
+                .iter()
+                .find(|loc| loc.eq_ignore_ascii_case(trimmed))
+            {
+                return Ok(matched.to_owned());
+            }
+        }
+        Ok("en".to_owned())
+    }
+
+    /// Check whether drift warning for `(slug, worker_id)` is muted for `catalog_fingerprint`
+    /// in the 3.x `{"<slug>|<worker_id>": fingerprint}` shape.
+    pub fn is_drift_ignored(
+        &self,
+        slug: &str,
+        worker_id: i64,
+        catalog_fingerprint: &str,
+    ) -> Result<bool, StoreError> {
+        let map = self.get_drift_ignored()?;
+        let key = drift_ignore_key(slug, worker_id);
+        Ok(map
+            .get(&key)
+            .is_some_and(|fp| !fp.is_empty() && fp == catalog_fingerprint))
+    }
+
+    /// Remove a muted drift entry for `(slug, worker_id)` inside a single transaction.
+    pub fn unignore_drift(&self, slug: &str, worker_id: i64) -> Result<bool, StoreError> {
+        let target = drift_ignore_key(slug, worker_id);
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [KEY_DRIFT_IGNORED],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let mut map = BTreeMap::new();
+        if let Some(raw) = raw
+            && let Ok(serde_json::Value::Object(obj)) =
+                serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            for (k, v) in obj {
+                let val = match v {
+                    serde_json::Value::String(s) => s,
+                    other => other.to_string(),
+                };
+                map.insert(k, val);
+            }
+        }
+        let existed = map.remove(&target).is_some();
+        if existed {
+            let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned());
+            let changed = tx.execute(
+                "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![KEY_DRIFT_IGNORED, json],
+            )?;
+            if changed == 0 {
+                return Err(StoreError::ConfigWriteSkipped);
+            }
+        }
+        tx.commit()?;
+        Ok(existed)
+    }
+
+    /// Filter a list of drift warnings, removing any entry muted in `drift_ignored`
+    /// for its current `catalog_fingerprint`.
+    pub fn filter_active_drift_warnings(
+        &self,
+        warnings: Vec<DriftWarning>,
+    ) -> Result<Vec<DriftWarning>, StoreError> {
+        let ignored = self.get_drift_ignored()?;
+        Ok(warnings
+            .into_iter()
+            .filter(|w| {
+                let key = drift_ignore_key(&w.slug, w.worker_id);
+                ignored.get(&key).map(String::as_str) != Some(w.catalog_fingerprint.as_str())
+            })
+            .collect())
+    }
+
+    /// Atomically verify `_setup_token`, consume it, and create the first `owner` user
+    /// when `users` is empty. Fails closed if users already exist or the token does not match.
+    pub fn register_first_owner_with_setup_token(
+        &self,
+        username: &str,
+        password_hash: &str,
+        candidate_token: &str,
+    ) -> Result<RegisterOwnerOutcome, StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let user_count: i64 = tx.query_row("SELECT count(*) FROM users", [], |row| row.get(0))?;
+        if user_count > 0 {
+            return Ok(RegisterOwnerOutcome::AlreadyInitialized);
+        }
+        let raw: Option<String> = tx
+            .query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [KEY_SETUP_TOKEN],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(raw) = raw else {
+            return Ok(RegisterOwnerOutcome::InvalidOrMissingToken);
+        };
+        let Ok(stored) = self.fernet().decrypt_value(&raw) else {
+            return Ok(RegisterOwnerOutcome::InvalidOrMissingToken);
+        };
+        if stored.is_empty()
+            || stored.len() != candidate_token.len()
+            || !bool::from(stored.as_bytes().ct_eq(candidate_token.as_bytes()))
+        {
+            return Ok(RegisterOwnerOutcome::InvalidOrMissingToken);
+        }
+        let deleted = tx.execute("DELETE FROM config WHERE key = ?1", [KEY_SETUP_TOKEN])?;
+        if deleted != 1 {
+            return Err(StoreError::ConfigWriteSkipped);
+        }
+        tx.execute(
+            "INSERT INTO users (username, password, role) VALUES (?1, ?2, 'owner')",
+            params![username, password_hash],
+        )?;
+        let user_id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(RegisterOwnerOutcome::Created { user_id })
+    }
+
+    /// Count total users in the `users` table.
+    pub fn user_count(&self) -> Result<i64, StoreError> {
+        let db = self.connection_lock();
+        Ok(db.query_row("SELECT count(*) FROM users", [], |row| row.get(0))?)
+    }
+
+    // ── Deployments & `_removed_deployment:*` Tombstone Reconciliation ────
+
+    /// List all rows from `deployments`.
+    pub fn list_deployments(&self) -> Result<Vec<DeploymentRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT slug, container_id, status, deployed_at FROM deployments ORDER BY slug",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(DeploymentRow {
+                slug: row.get(0)?,
+                container_id: row.get(1)?,
+                status: row.get(2)?,
+                deployed_at: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Save (upsert) a deployment row and clear any `_removed_deployment:{slug}` tombstone
+    /// when the owner explicitly deploys the service again.
+    pub fn save_deployment(
+        &self,
+        slug: &str,
+        container_id: &str,
+        status: &str,
+    ) -> Result<(), StoreError> {
+        let tombstone_key = format!("{PREFIX_REMOVED_DEPLOYMENT}{slug}");
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO deployments (slug, container_id, status, deployed_at)
+             VALUES (?1, ?2, ?3, datetime('now'))
+             ON CONFLICT(slug) DO UPDATE SET
+               container_id = excluded.container_id,
+               status = excluded.status,
+               deployed_at = excluded.deployed_at",
+            params![slug, container_id, status],
+        )?;
+        tx.execute("DELETE FROM config WHERE key = ?1", [tombstone_key])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Remove a deployment row and write its `_removed_deployment:{slug}` tombstone so
+    /// subsequent worker heartbeats do not silently re-register it.
+    pub fn remove_deployment(&self, slug: &str, removed_at_iso: &str) -> Result<bool, StoreError> {
+        let tombstone_key = format!("{PREFIX_REMOVED_DEPLOYMENT}{slug}");
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let deleted = tx.execute("DELETE FROM deployments WHERE slug = ?1", [slug])?;
+        let changed = tx.execute(
+            "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![tombstone_key, removed_at_iso],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::ConfigWriteSkipped);
+        }
+        tx.commit()?;
+        Ok(deleted > 0)
+    }
+
+    /// Reconcile slugs reported by a worker heartbeat against `deployments`, skipping any
+    /// slug that has a `_removed_deployment:{slug}` tombstone. Returns the newly added slugs.
+    pub fn sync_discovered_deployments(
+        &self,
+        reported_slugs: &[&str],
+    ) -> Result<Vec<String>, StoreError> {
+        let removed: BTreeSet<String> = self
+            .list_removed_deployments()?
+            .into_iter()
+            .map(|(slug, _)| slug)
+            .collect();
+        let existing: BTreeSet<String> = self
+            .list_deployments()?
+            .into_iter()
+            .map(|d| d.slug)
+            .collect();
+        let mut added = Vec::new();
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for &slug in reported_slugs {
+            if removed.contains(slug) || existing.contains(slug) {
+                continue;
+            }
+            let inserted = tx.execute(
+                "INSERT OR IGNORE INTO deployments (slug, container_id, status, deployed_at)
+                 VALUES (?1, '', 'external', datetime('now'))",
+                [slug],
+            )?;
+            if inserted > 0 {
+                added.push(slug.to_owned());
+            }
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    /// Port of `app/database.py:import_waiting_slugs`:
+    /// Services whose earnings login came from an import and waits for a deploy or a save in Settings.
+    pub fn import_waiting_slugs(&self) -> Result<BTreeSet<String>, StoreError> {
+        let db = self.connection_lock();
+        let pattern = format!("{PREFIX_IMPORT_WAITING}%");
+        let mut stmt = db.prepare("SELECT key FROM config WHERE key LIKE ?1")?;
+        let rows = stmt.query_map([pattern], |row| row.get::<_, String>(0))?;
+        let mut out = BTreeSet::new();
+        for row in rows {
+            let key = row?;
+            if let Some(slug) = key.strip_prefix(PREFIX_IMPORT_WAITING) {
+                out.insert(slug.to_owned());
+            }
+        }
+        Ok(out)
+    }
+
+    // ── Earnings & Readings ───────────────────────────────────────────────
+
+    /// Port of `app/database.py:payout_account`:
+    /// Read the raw `(value, updated_at)` snapshot for a payout-account config key.
+    pub fn payout_account(&self, key: &str) -> Result<Option<PayoutAccount>, StoreError> {
+        let db = self.connection_lock();
+        db.query_row(
+            "SELECT value, updated_at FROM config WHERE key = ?1",
+            [key],
+            |row| {
+                Ok(PayoutAccount {
+                    key: key.to_owned(),
+                    value: row.get(0)?,
+                    updated_at: row.get(1)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(StoreError::from)
+    }
+
+    /// Port of `app/database.py:collector_account`:
+    /// Resolve a random id for the current configuration, never derived from its value.
+    /// Returns `Ok(None)` if the stored config value for `setting` no longer matches `expected`.
+    pub fn collector_account(
+        &self,
+        platform: &str,
+        setting: &str,
+        expected: &str,
+    ) -> Result<Option<String>, StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Keep the stored SQLite value (BLOB stays BLOB) for the SQL guard below, and compare
+        // a separate string form, as 3.x binds the raw `row["value"]` back unchanged.
+        let (stored, stored_text): (SqlValue, String) = tx
+            .query_row(
+                "SELECT value FROM config WHERE key = ?1",
+                [setting],
+                |row| {
+                    let val = row.get_ref(0)?;
+                    Ok((
+                        try_value_ref_to_owned(val).unwrap_or(SqlValue::Null),
+                        value_ref_to_string(val),
+                    ))
+                },
+            )
+            .optional()?
+            .unwrap_or_else(|| (SqlValue::Text(String::new()), String::new()));
+        let plain = if is_secret_config_key(setting) {
+            self.decrypt_lossy(&stored_text)
+        } else {
+            stored_text
+        };
+        if plain != expected {
+            return Ok(None);
+        }
+        let candidate_id = generate_uuid_v4();
+        tx.execute(
+            "INSERT INTO collector_accounts(platform, account_id, setting)
+             SELECT ?1, ?2, ?3 WHERE COALESCE((SELECT value FROM config WHERE key = ?4), '') = ?5
+             ON CONFLICT(platform) DO NOTHING",
+            params![platform, candidate_id, setting, setting, stored],
+        )?;
+        let account_id: Option<String> = tx
+            .query_row(
+                "SELECT account_id FROM collector_accounts WHERE platform = ?1 AND setting = ?2",
+                params![platform, setting],
+                |row| row.get(0),
+            )
+            .optional()?;
+        tx.commit()?;
+        Ok(account_id)
+    }
+
+    /// Port of `app/database.py:upsert_earnings`:
+    /// Insert or update an earnings reading for `(platform, source, account_id, date)`.
+    /// Returns `Ok(false)` when an account-scoped or collector-scoped guard failed because
+    /// the account changed before the write; `Ok(true)` otherwise (including same-day no-ops).
+    pub fn save_earning(&self, item: &NewEarning<'_>) -> Result<bool, StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let acc_key = item.account.map(|a| a.key.as_str());
+        let acc_val = item.account.map(|a| a.value.as_str());
+        let acc_updated = item.account.and_then(|a| a.updated_at.as_deref());
+        let collector_flag = i32::from(item.collector);
+        let account_id_col = item.account_id.unwrap_or("");
+
+        let changed = tx.execute(
+            "INSERT INTO earnings
+                (platform, balance, currency, date, fx_rate_usd, source, account_id, earned, payout_address, daily_low, created_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                CASE WHEN ?11 IS NULL THEN datetime('now') ELSE strftime('%Y-%m-%d %H:%M:%f', 'now') END
+             WHERE (?12 IS NULL OR EXISTS (
+                    SELECT 1 FROM config WHERE key = ?13 AND value = ?14 AND updated_at IS ?15
+                )) AND (NOT ?16 OR EXISTS (
+                    SELECT 1 FROM collector_accounts WHERE platform = ?17 AND account_id = ?18
+                ))
+             ON CONFLICT(platform, source, account_id, date) DO UPDATE SET
+                balance = excluded.balance,
+                currency = excluded.currency,
+                earned = excluded.earned,
+                payout_address = CASE
+                    WHEN earnings.payout_address IS excluded.payout_address
+                     AND earnings.currency IS excluded.currency THEN earnings.payout_address
+                    ELSE '' END,
+                daily_low = CASE
+                    WHEN earnings.daily_low IS NULL THEN NULL
+                    WHEN excluded.balance < earnings.balance THEN NULL
+                    ELSE MIN(earnings.daily_low, excluded.balance) END,
+                fx_rate_usd = CASE
+                    WHEN earnings.currency IS excluded.currency
+                    THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd)
+                    ELSE excluded.fx_rate_usd END,
+                created_at = excluded.created_at
+             WHERE earnings.balance != excluded.balance
+                OR earnings.fx_rate_usd IS NULL
+                OR earnings.earned IS NOT excluded.earned
+                OR (earnings.payout_address IS NOT excluded.payout_address AND earnings.payout_address IS NOT '')
+                OR earnings.currency IS NOT excluded.currency
+                OR (?19 IS NOT NULL AND earnings.created_at <= (
+                    SELECT updated_at FROM config WHERE key = ?20
+                ))",
+            params![
+                item.platform,
+                item.balance,
+                item.currency,
+                item.date,
+                item.fx_rate_usd,
+                item.source,
+                account_id_col,
+                item.earned,
+                item.payout_address,
+                item.balance,
+                acc_key,
+                acc_key,
+                acc_key,
+                acc_val,
+                acc_updated,
+                collector_flag,
+                item.platform,
+                item.account_id,
+                acc_key,
+                acc_key,
+            ],
+        )?;
+
+        let mut accepted = true;
+        if changed == 0 && (item.account.is_some() || item.collector) {
+            let guard_ok: i64 = tx.query_row(
+                "SELECT (?1 IS NULL OR EXISTS (
+                    SELECT 1 FROM config WHERE key = ?2 AND value = ?3 AND updated_at IS ?4
+                )) AND (NOT ?5 OR EXISTS (
+                    SELECT 1 FROM collector_accounts WHERE platform = ?6 AND account_id = ?7
+                ))",
+                params![
+                    acc_key,
+                    acc_key,
+                    acc_val,
+                    acc_updated,
+                    collector_flag,
+                    item.platform,
+                    item.account_id,
+                ],
+                |row| row.get(0),
+            )?;
+            accepted = guard_ok != 0;
+        }
+        tx.commit()?;
+        Ok(accepted)
+    }
+
+    /// Return currencies from `currencies` that have at least one unpriced (`fx_rate_usd IS NULL`)
+    /// `earnings` or `payouts` row within the last `history_days - 1` days
+    /// (`app/database.py:currencies_missing_rates`).
+    pub fn currencies_missing_rates(
+        &self,
+        currencies: &[&str],
+        history_days: i64,
+    ) -> Result<Vec<String>, StoreError> {
+        let wanted: BTreeSet<String> = currencies
+            .iter()
+            .map(|c| c.trim().to_ascii_uppercase())
+            .filter(|c| !c.is_empty())
+            .collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let wanted_vec: Vec<String> = wanted.into_iter().collect();
+        let marks = vec!["?"; wanted_vec.len()].join(", ");
+        let window = format!("-{} days", (history_days - 1).max(0));
+        let sql = format!(
+            "SELECT UPPER(currency) FROM earnings
+             WHERE fx_rate_usd IS NULL AND UPPER(currency) IN ({marks}) AND date >= date('now', ?)
+             UNION
+             SELECT UPPER(currency) FROM payouts
+             WHERE fx_rate_usd IS NULL AND UPPER(currency) IN ({marks}) AND substr(detected_at, 1, 10) >= date('now', ?)"
+        );
+        let mut bind_vals: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(wanted_vec.len() * 2 + 2);
+        for c in &wanted_vec {
+            bind_vals.push(c);
+        }
+        bind_vals.push(&window);
+        for c in &wanted_vec {
+            bind_vals.push(c);
+        }
+        bind_vals.push(&window);
+
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(&sql)?;
+        let rows = stmt.query_map(bind_vals.as_slice(), |row| row.get::<_, String>(0))?;
+        let mut out = BTreeSet::new();
+        for row in rows {
+            out.insert(row?);
+        }
+        Ok(out.into_iter().collect())
+    }
+
+    /// Give each unpriced `currency` reading and payout the USD price of its own UTC day
+    /// (`app/database.py:fill_missing_rates`). Rows whose day is absent from `prices` remain NULL.
+    /// Zero, negative, and non-finite prices are rejected. Never overwrites a non-NULL rate.
+    pub fn fill_missing_rates(
+        &self,
+        currency: &str,
+        prices: &BTreeMap<String, f64>,
+    ) -> Result<usize, StoreError> {
+        let code = currency.trim().to_ascii_uppercase();
+        let valid: Vec<(&str, f64)> = prices
+            .iter()
+            .filter(|(_, p)| p.is_finite() && **p > 0.0)
+            .map(|(day, p)| (day.as_str(), *p))
+            .collect();
+        if valid.is_empty() {
+            return Ok(0);
+        }
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut updated = 0usize;
+        for (day, rate) in &valid {
+            updated += tx.execute(
+                "UPDATE earnings SET fx_rate_usd = ?1
+                 WHERE fx_rate_usd IS NULL AND UPPER(currency) = ?2 AND date = ?3",
+                params![rate, code, day],
+            )?;
+            updated += tx.execute(
+                "UPDATE payouts SET fx_rate_usd = ?1
+                 WHERE fx_rate_usd IS NULL AND UPPER(currency) = ?2 AND substr(detected_at, 1, 10) = ?3",
+                params![rate, code, day],
+            )?;
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    /// Port of `app/database.py:get_latest_balance`:
+    /// Return the most recent recorded balance for `platform`, scoped by `account_id` and
+    /// `account_key` when provided, and filtered by `currency` (case-insensitive) when provided.
+    ///
+    /// When both `account_key` and `account_id` are `None`, matches 3.x `_LATEST_BALANCES`:
+    /// sums the latest active balance per account stream grouped by `(platform, currency)`,
+    /// and returns `Some(balance)` only when there is exactly one matching currency row.
+    pub fn get_latest_balance(
+        &self,
+        platform: &str,
+        currency: Option<&str>,
+        account_key: Option<&str>,
+        account_id: Option<&str>,
+    ) -> Result<Option<f64>, StoreError> {
+        let db = self.connection_lock();
+        if account_key.is_none() && account_id.is_none() {
+            let mut stmt = db.prepare(
+                "SELECT SUM(balance) AS balance, currency
+                 FROM (
+                     WITH rules AS (
+                         SELECT stream, effective, canonical FROM account_rules
+                     ), intervals AS (
+                         SELECT *,
+                                LAG(canonical) OVER changes AS prior,
+                                LEAD(effective) OVER changes AS until
+                         FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective)
+                     ), splits AS (
+                         SELECT prior, json_group_array(DISTINCT effective) AS split_dates
+                         FROM intervals WHERE prior IS NOT NULL GROUP BY prior
+                     ), registered AS (
+                         SELECT e.*, a.id AS stream, r.canonical AS mapped, r.effective AS boundary, s.split_dates,
+                                COALESCE(r.canonical, CASE WHEN e.account_id = '' THEN 'legacy' ELSE a.id END) AS series,
+                                COALESCE(r.prior, CASE WHEN e.account_id = '' THEN 'legacy' ELSE a.id END) AS prior_series
+                         FROM earnings e
+                         JOIN source_accounts a USING(platform, source, account_id)
+                         LEFT JOIN intervals r
+                           ON r.stream = a.id AND r.effective <= date('now') AND (r.until IS NULL OR r.until > date('now'))
+                         LEFT JOIN splits s ON s.prior = r.canonical
+                         LEFT JOIN (
+                             SELECT platform, source, MAX(date) AS latest_tagged
+                             FROM earnings WHERE account_id <> ''
+                             GROUP BY platform, source
+                         ) t ON t.platform = e.platform AND t.source = e.source
+                         WHERE a.retired = 0
+                           AND (e.account_id <> '' OR t.latest_tagged IS NULL OR e.date > t.latest_tagged)
+                     ), ranked AS (
+                         SELECT *, ROW_NUMBER() OVER (
+                             PARTITION BY platform, series
+                             ORDER BY date DESC,
+                                      CASE WHEN series = 'legacy' THEN id END DESC,
+                                      (source = 'server') DESC,
+                                      (earned IS NOT NULL) DESC,
+                                      source, account_id, id DESC
+                         ) AS rn
+                         FROM registered
+                     )
+                     SELECT * FROM ranked WHERE rn = 1
+                 )
+                 WHERE platform = ?1
+                 GROUP BY platform, currency
+                 ORDER BY MAX(date) DESC, currency",
+            )?;
+            let rows: Vec<(f64, String)> = stmt
+                .query_map([platform], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            let matches: Vec<f64> = rows
+                .into_iter()
+                .filter(|(_, row_cur)| {
+                    currency.is_none_or(|wanted| row_cur.eq_ignore_ascii_case(wanted))
+                })
+                .map(|(bal, _)| bal)
+                .collect();
+            return Ok((matches.len() == 1).then(|| matches[0]));
+        }
+        let row: Option<(f64, String)> = db
+            .query_row(
+                "SELECT balance, currency FROM earnings WHERE platform = ?1
+                 AND source = 'server' AND (?2 IS NULL OR account_id = ?3)
+                 AND (?4 IS NULL OR (
+                     source = 'server' AND created_at > (
+                         SELECT COALESCE(updated_at, '') FROM config WHERE key = ?5 AND value <> ''
+                     )
+                 ))
+                 ORDER BY date DESC, (source = 'server') DESC, id DESC LIMIT 1",
+                params![platform, account_id, account_id, account_key, account_key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((balance, row_cur)) = row else {
+            return Ok(None);
+        };
+        if let Some(wanted) = currency
+            && !row_cur.eq_ignore_ascii_case(wanted)
+        {
+            return Ok(None);
+        }
+        Ok(Some(balance))
+    }
+
+    /// Most recent stored balance for `platform`, if any (unscoped convenience wrapper).
+    pub fn latest_balance(&self, platform: &str) -> Result<Option<f64>, StoreError> {
+        self.get_latest_balance(platform, None, None, None)
+    }
+
+    /// Deployed device IDs reported by workers for `slug` (used to populate `Context.device_ids`).
+    pub fn deployed_device_ids(&self, slug: &str) -> Result<BTreeSet<String>, StoreError> {
+        let workers = self.list_workers()?;
+        let mut ids = BTreeSet::new();
+        for worker in workers {
+            let Ok(serde_json::Value::Array(containers)) =
+                serde_json::from_str::<serde_json::Value>(&worker.containers_json)
+            else {
+                continue;
+            };
+            for c in containers {
+                if c.get("slug").and_then(|v| v.as_str()) != Some(slug) {
+                    continue;
+                }
+                if let Some(dev_id) = c
+                    .get("device_id")
+                    .or_else(|| c.get("uuid"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    ids.insert(dev_id.to_owned());
+                }
+            }
+        }
+        Ok(ids)
+    }
+
+    /// Read stored per-node readings from `node_earnings` for `platform`
+    /// (used to populate `Context.node_readings`, e.g. Mysterium).
+    pub fn list_node_readings(&self, platform: &str) -> Result<Vec<serde_json::Value>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT node, balance, lifetime, settled_net, settled_fees
+             FROM node_earnings WHERE platform = ?1 ORDER BY node",
+        )?;
+        let rows = stmt.query_map([platform], |row| {
+            let node: String = row.get(0)?;
+            let balance: f64 = row.get(1)?;
+            let lifetime: f64 = row.get(2)?;
+            let settled_net: Option<f64> = row.get(3)?;
+            let settled_fees: Option<f64> = row.get(4)?;
+            let mut obj = serde_json::Map::new();
+            obj.insert("node".into(), serde_json::json!(node));
+            obj.insert("balance".into(), serde_json::json!(balance));
+            obj.insert("lifetime".into(), serde_json::json!(lifetime));
+            if let Some(sn) = settled_net {
+                obj.insert("settled_net".into(), serde_json::json!(sn));
+            }
+            if let Some(sf) = settled_fees {
+                obj.insert("settled_fees".into(), serde_json::json!(sf));
+            }
+            Ok(serde_json::Value::Object(obj))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:record_node_figures`:
+    /// Store each node's latest figures in `node_earnings` (recording `baseline = lifetime`
+    /// on first sight and `node_sources` when `account_id` + `worker_id` are present) and
+    /// return `{ balance, lifetime, earned }` across EVERY node ever recorded for
+    /// `(platform, currency)`, rounded to 6 decimal places.
+    pub fn record_node_figures(
+        &self,
+        platform: &str,
+        nodes: &[serde_json::Value],
+        currency: &str,
+    ) -> Result<NodeTotals, StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for entry in nodes {
+            let Some(node_id) = entry.get("node").and_then(|v| match v {
+                serde_json::Value::String(s) if !s.is_empty() => Some(s.clone()),
+                serde_json::Value::Number(n) => Some(n.to_string()),
+                _ => None,
+            }) else {
+                continue;
+            };
+            let balance = entry.get("balance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let lifetime = entry
+                .get("lifetime")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(balance);
+            let settled_net = entry.get("settled_net").and_then(|v| v.as_f64());
+            let settled_fees = entry.get("settled_fees").and_then(|v| v.as_f64());
+            if !balance.is_finite() || !lifetime.is_finite() {
+                continue;
+            }
+            if let Some(account_id) = entry
+                .get("account_id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                && let Some(worker_val) = entry.get("worker_id").filter(|v| !v.is_null())
+            {
+                let worker_id_sql = match worker_val {
+                    serde_json::Value::Number(n) => n
+                        .as_i64()
+                        .map(rusqlite::types::Value::Integer)
+                        .unwrap_or_else(|| rusqlite::types::Value::Text(n.to_string())),
+                    serde_json::Value::String(s) => rusqlite::types::Value::Text(s.clone()),
+                    other => rusqlite::types::Value::Text(other.to_string()),
+                };
+                tx.execute(
+                    "INSERT OR IGNORE INTO node_sources(platform, worker_id, account_id, node)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![platform, worker_id_sql, account_id, node_id],
+                )?;
+            }
+            tx.execute(
+                "INSERT INTO node_earnings
+                 (platform, node, balance, lifetime, baseline, currency, settled_net, settled_fees)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(platform, node) DO UPDATE SET
+                   balance = excluded.balance,
+                   lifetime = MAX(node_earnings.lifetime, excluded.lifetime),
+                   currency = excluded.currency,
+                   settled_net = COALESCE(excluded.settled_net, node_earnings.settled_net),
+                   settled_fees = COALESCE(excluded.settled_fees, node_earnings.settled_fees),
+                   updated_at = datetime('now')",
+                params![
+                    platform,
+                    node_id,
+                    balance,
+                    lifetime,
+                    lifetime,
+                    currency,
+                    settled_net,
+                    settled_fees
+                ],
+            )?;
+        }
+        let (total_balance, total_lifetime, total_earned): (Option<f64>, Option<f64>, Option<f64>) =
+            tx.query_row(
+                "SELECT SUM(balance), SUM(lifetime), SUM(lifetime - baseline)
+             FROM node_earnings WHERE platform = ?1 AND currency = ?2",
+                params![platform, currency],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+        tx.commit()?;
+        Ok(NodeTotals {
+            balance: round6(total_balance.unwrap_or(0.0)),
+            lifetime: round6(total_lifetime.unwrap_or(0.0)),
+            earned: round6(total_earned.unwrap_or(0.0)),
+        })
+    }
+
+    /// Return rows in `earnings` that have a NULL `fx_rate_usd` and non-USD currency.
+    pub fn list_unpriced_earnings(&self, limit: usize) -> Result<Vec<EarningRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT id, platform, balance, currency, date, fx_rate_usd, source, account_id, earned, payout_address, daily_low
+             FROM earnings
+             WHERE fx_rate_usd IS NULL AND UPPER(currency) != 'USD'
+             ORDER BY date DESC, id DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit as i64], |row| {
+            Ok(EarningRow {
+                id: row.get(0)?,
+                platform: row.get(1)?,
+                balance: row.get(2)?,
+                currency: row.get(3)?,
+                date: row.get(4)?,
+                fx_rate_usd: row.get(5)?,
+                source: row.get(6)?,
+                account_id: row.get(7)?,
+                earned: row.get(8)?,
+                payout_address: row.get(9)?,
+                daily_low: row.get(10)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Backfill `fx_rate_usd` on a single `earnings` row where it is currently NULL.
+    pub fn backfill_earning_fx_rate(&self, id: i64, fx_rate_usd: f64) -> Result<bool, StoreError> {
+        let db = self.connection_lock();
+        let changed = db.execute(
+            "UPDATE earnings SET fx_rate_usd = ?1 WHERE id = ?2 AND fx_rate_usd IS NULL",
+            params![fx_rate_usd, id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    // ── Workers & Stale Worker Sweep ──────────────────────────────────────
+
+    /// List all workers ordered by id.
+    pub fn list_workers(&self) -> Result<Vec<WorkerRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT id, client_id, name, url, status, containers, system_info, last_heartbeat
+             FROM workers ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(WorkerRow {
+                id: row.get(0)?,
+                client_id: row.get(1)?,
+                name: row.get(2)?,
+                url: row.get(3)?,
+                status: row.get(4)?,
+                containers_json: row.get(5)?,
+                system_info_json: row.get(6)?,
+                last_heartbeat: row.get(7)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Mark online workers whose `last_heartbeat` is older than `cutoff_iso` as `offline`.
+    /// Returns the `(id, client_id, name)` of workers transitioned to offline.
+    pub fn mark_stale_workers_offline(
+        &self,
+        cutoff_iso: &str,
+    ) -> Result<Vec<(i64, String, String)>, StoreError> {
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let stale: Vec<(i64, String, String)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, client_id, name FROM workers
+                 WHERE status = 'online'
+                   AND last_heartbeat IS NOT NULL
+                   AND last_heartbeat < ?1",
+            )?;
+            let rows = stmt.query_map([cutoff_iso], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            out
+        };
+        for &(id, _, _) in &stale {
+            tx.execute("UPDATE workers SET status = 'offline' WHERE id = ?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(stale)
+    }
+
+    // ── Alerts, Pending Device Links, Obligations, Proxies, Claims ────────
+
+    /// Port of `app/database.py:record_alert`:
+    /// Persist an alert with per-`(kind, subject)` cooldown deduplication (`ALERT_COOLDOWN_HOURS = 24`).
+    /// Returns `Ok(Some(id))` when a new alert row was inserted or an existing row still has
+    /// `push_pending = 1`, and `Ok(None)` when suppressed by cooldown.
+    ///
+    /// While in cooldown, refreshes `category` and `message` on the existing row without
+    /// inserting a duplicate, keeping the `alerts` table bounded.
+    pub fn record_alert(
+        &self,
+        kind: &str,
+        subject: &str,
+        message: &str,
+        category: Option<&str>,
+        cooldown_hours: Option<i64>,
+    ) -> Result<Option<i64>, StoreError> {
+        let allowed = match kind {
+            "account_disabled" => matches!(category, Some("collector" | "log")),
+            _ => matches!(category, Some("auth" | "transient" | "shape")),
+        };
+        let clean_category = if allowed { category } else { None };
+        let hours = cooldown_hours.unwrap_or(ALERT_COOLDOWN_HOURS);
+        let window = format!("-{hours} hours");
+        let push_pending = i32::from(matches!(kind, "account_disabled" | "claim"));
+
+        let mut db = self.connection_lock();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let existing: Option<(i64, i64)> = tx
+            .query_row(
+                "SELECT id, push_pending FROM alerts
+                 WHERE kind = ?1 AND subject = ?2 AND created_at > datetime('now', ?3)
+                 ORDER BY id DESC LIMIT 1",
+                params![kind, subject, window],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, pending)) = existing {
+            tx.execute(
+                "UPDATE alerts
+                 SET category = ?1, message = ?2,
+                     created_at = CASE
+                         WHEN kind = 'account_disabled' AND category IS NOT ?1 AND ?1 = 'collector'
+                         THEN strftime('%Y-%m-%d %H:%M:%f', 'now')
+                         ELSE created_at END
+                 WHERE id = ?3",
+                params![clean_category, message, id],
+            )?;
+            tx.commit()?;
+            return Ok(if pending != 0 { Some(id) } else { None });
+        }
+        tx.execute(
+            "INSERT INTO alerts (kind, subject, message, category, push_pending, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN ?1 = 'account_disabled'
+                 THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END)",
+            params![kind, subject, message, clean_category, push_pending],
+        )?;
+        let row_id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(Some(row_id))
+    }
+
+    /// Port of `app/database.py:clear_alerts`:
+    /// Drop stored alerts (all, one `kind`, or one `subject` within a `kind`) on recovery.
+    pub fn clear_alerts(
+        &self,
+        kind: Option<&str>,
+        subject: Option<&str>,
+    ) -> Result<usize, StoreError> {
+        let db = self.connection_lock();
+        let deleted = match (kind, subject) {
+            (Some(k), Some(s)) => db.execute(
+                "DELETE FROM alerts WHERE kind = ?1 AND subject = ?2",
+                params![k, s],
+            )?,
+            (Some(k), None) => db.execute("DELETE FROM alerts WHERE kind = ?1", [k])?,
+            (None, Some(s)) => db.execute("DELETE FROM alerts WHERE subject = ?1", [s])?,
+            (None, None) => db.execute("DELETE FROM alerts", [])?,
+        };
+        Ok(deleted)
+    }
+
+    /// List alerts of a given `kind` (newest first).
+    pub fn list_alerts_by_kind(
+        &self,
+        kind: &str,
+        limit: usize,
+    ) -> Result<Vec<AlertRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT id, kind, subject, message, category, push_pending, created_at
+             FROM alerts WHERE kind = ?1 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![kind, limit as i64], |row| {
+            let pending: i64 = row.get(5)?;
+            Ok(AlertRow {
+                id: row.get(0)?,
+                kind: row.get(1)?,
+                subject: row.get(2)?,
+                message: row.get(3)?,
+                category: row.get(4)?,
+                push_pending: pending != 0,
+                created_at: row.get(6)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// List due pending device links (`gave_up = 0 AND next_at <= now_iso`).
+    pub fn list_due_device_links(
+        &self,
+        now_iso: &str,
+    ) -> Result<Vec<PendingDeviceLink>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT slug, device_id, name, attempts, first_at, next_at, gave_up
+             FROM pending_device_links
+             WHERE gave_up = 0 AND next_at <= ?1
+             ORDER BY next_at, slug, device_id",
+        )?;
+        let rows = stmt.query_map([now_iso], |row| {
+            let gave_up: i64 = row.get(6)?;
+            Ok(PendingDeviceLink {
+                slug: row.get(0)?,
+                device_id: row.get(1)?,
+                name: row.get(2)?,
+                attempts: row.get(3)?,
+                first_at: row.get(4)?,
+                next_at: row.get(5)?,
+                gave_up: gave_up != 0,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Port of `app/database.py:purge_activity_raw`:
+    /// Delete raw destinations older than 24h (`now_unix - 86400`), delete every activity
+    /// row belonging to removed workers, using `PRAGMA secure_delete = ON` (as 3.x
+    /// `_activity_connect` does), and fold the WAL back into the DB file.
+    pub fn purge_activity_raw(&self, now_unix: i64) -> Result<usize, StoreError> {
+        let cutoff = now_unix - 86_400;
+        let mut db = self.connection_lock();
+        let prev_secure: i64 = db
+            .query_row("PRAGMA secure_delete", [], |row| row.get(0))
+            .unwrap_or(0);
+        db.execute_batch("PRAGMA secure_delete = ON;")?;
+        let outcome = (|| -> Result<usize, StoreError> {
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mut total = tx.execute(
+                "DELETE FROM activity_dest_raw WHERE window_end < ?1",
+                [cutoff],
+            )?;
+            for table in ["activity_dest_raw", "activity_samples", "activity_hourly"] {
+                let sql =
+                    format!("DELETE FROM {table} WHERE worker_id NOT IN (SELECT id FROM workers)");
+                total += tx.execute(&sql, [])?;
+            }
+            tx.commit()?;
+            let _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+            Ok(total)
+        })();
+        let _ = db.execute_batch(&format!("PRAGMA secure_delete = {prev_secure};"));
+        outcome
+    }
+
+    /// Collect all currently active public fleet egress IPs (`app/routers/ip_checks.py:known_egresses`).
+    pub fn known_egress_ips(&self) -> Result<Vec<String>, StoreError> {
+        let mut seen = BTreeSet::new();
+        for worker in self.list_workers()? {
+            let Ok(serde_json::Value::Object(info)) =
+                serde_json::from_str::<serde_json::Value>(&worker.system_info_json)
+            else {
+                continue;
+            };
+            let is_phone = info.get("device_type").and_then(|v| v.as_str()) == Some("android")
+                || info
+                    .get("os")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| s.trim().eq_ignore_ascii_case("android"));
+            if is_phone {
+                continue;
+            }
+            if let Some(ip) = info
+                .get("egress_ip")
+                .and_then(|v| v.as_str())
+                .and_then(public_ip)
+            {
+                seen.insert(ip);
+            }
+        }
+        let proxy_rows: Vec<(String, String)> = {
+            let db = self.connection_lock();
+            let mut stmt =
+                db.prepare("SELECT definition_encrypted, state FROM proxies ORDER BY id")?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            out
+        };
+        for (def_enc, state_json) in proxy_rows {
+            let rotating = self
+                .fernet()
+                .decrypt_value(&def_enc)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .and_then(|v| v.get("rotating").and_then(|r| r.as_bool()))
+                .unwrap_or(false);
+            let Ok(state) = serde_json::from_str::<serde_json::Value>(&state_json) else {
+                continue;
+            };
+            let field = if rotating {
+                "last_test_exit_ip"
+            } else {
+                "last_exit_ip"
+            };
+            if let Some(ip) = state
+                .get(field)
+                .and_then(|v| v.as_str())
+                .and_then(public_ip)
+            {
+                seen.insert(ip);
+            }
+        }
+        Ok(seen.into_iter().collect())
+    }
+
+    /// Port of `app/ip_quality.py:purge` (the purge half of `ip_checks_hourly`):
+    /// Stamps currently active fleet egresses as seen, then deletes cached answers and `seen`
+    /// rows older than 30 days (`IP_CHECK_KEEP_SECONDS`) from `ipq-cache.sqlite` using
+    /// `PRAGMA secure_delete = ON`.
+    pub fn purge_ip_checks_cache(&self, now_unix: f64) -> Result<usize, StoreError> {
+        let Some(cache_path) = self
+            .db_path()
+            .and_then(|p| p.parent())
+            .map(|dir| dir.join("ipq-cache.sqlite"))
+        else {
+            return Ok(0);
+        };
+        if !cache_path.is_file() {
+            return Ok(0);
+        }
+        let live = self.known_egress_ips()?;
+        let mut conn = Connection::open(&cache_path)?;
+        let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
+        conn.execute_batch(
+            "PRAGMA secure_delete = ON;
+             CREATE TABLE IF NOT EXISTS answers (
+                 ip TEXT NOT NULL, source TEXT NOT NULL, data TEXT, at REAL NOT NULL,
+                 ok INTEGER NOT NULL, fails INTEGER NOT NULL DEFAULT 0, next_at REAL NOT NULL,
+                 PRIMARY KEY (ip, source)
+             );
+             CREATE TABLE IF NOT EXISTS seen (ip TEXT PRIMARY KEY, at REAL NOT NULL);
+             CREATE TABLE IF NOT EXISTS budget (
+                 source TEXT PRIMARY KEY, day TEXT NOT NULL, used INTEGER NOT NULL,
+                 paused_until REAL NOT NULL DEFAULT 0
+             );",
+        )?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for ip in &live {
+            tx.execute(
+                "INSERT OR REPLACE INTO seen(ip, at) VALUES (?1, ?2)",
+                params![ip, now_unix],
+            )?;
+        }
+        let cut = now_unix - IP_CHECK_KEEP_SECONDS;
+        let deleted = tx.execute(
+            "DELETE FROM answers
+             WHERE ip IN (SELECT ip FROM seen WHERE at < ?1)
+                OR (ip NOT IN (SELECT ip FROM seen) AND at < ?2)",
+            params![cut, cut],
+        )?;
+        tx.execute("DELETE FROM seen WHERE at < ?1", [cut])?;
+        tx.commit()?;
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        Ok(deleted)
+    }
+
+    /// List non-muted obligation rows.
+    pub fn list_active_obligations(&self) -> Result<Vec<ObligationRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT slug, rule, anchor_at, done_for, snoozed_until, muted
+             FROM obligation_state WHERE muted = 0 ORDER BY slug, rule",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let muted: i64 = row.get(5)?;
+            Ok(ObligationRow {
+                slug: row.get(0)?,
+                rule: row.get(1)?,
+                anchor_at: row.get(2)?,
+                done_for: row.get(3)?,
+                snoozed_until: row.get(4)?,
+                muted: muted != 0,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// List all proxies with their measured state JSON.
+    pub fn list_proxies(&self) -> Result<Vec<ProxyRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare("SELECT id, state FROM proxies ORDER BY id")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ProxyRow {
+                id: row.get(0)?,
+                state_json: row.get(1)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// List auto-claim enabled services from `claim_state`.
+    pub fn list_enabled_claims(&self) -> Result<Vec<ClaimStateRow>, StoreError> {
+        let db = self.connection_lock();
+        let mut stmt = db.prepare(
+            "SELECT slug, auto_enabled, paused, failures, posts, posts_window,
+                    next_attempt_at, hold_until, notify_pending, login_fp
+             FROM claim_state WHERE auto_enabled = 1 ORDER BY slug",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            let auto: i64 = row.get(1)?;
+            Ok(ClaimStateRow {
+                slug: row.get(0)?,
+                auto_enabled: auto != 0,
+                paused: row.get(2)?,
+                failures: row.get(3)?,
+                posts: row.get(4)?,
+                posts_window: row.get(5)?,
+                next_attempt_at: row.get(6)?,
+                hold_until: row.get(7)?,
+                notify_pending: row.get(8)?,
+                login_fp: row.get(9)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    }
+
+    /// Most recent `claim_log.at` where `result IN ('claimed', 'skipped')` for `slug`
+    /// (and matching `login_fp` when present).
+    pub fn last_claim_satisfied(
+        &self,
+        slug: &str,
+        login_fp: Option<&str>,
+    ) -> Result<Option<String>, StoreError> {
+        let db = self.connection_lock();
+        let val: Option<String> = db
+            .query_row(
+                "SELECT MAX(at) FROM claim_log
+                 WHERE slug = ?1 AND result IN ('claimed', 'skipped')
+                   AND (?2 IS NULL OR login_fp = ?2)",
+                params![slug, login_fp],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(val)
+    }
+
+    /// Persist `claim_state` updates after a `claims_tick` evaluation.
+    pub fn update_claim_state(
+        &self,
+        slug: &str,
+        update: &ClaimStateUpdate<'_>,
+    ) -> Result<(), StoreError> {
+        let db = self.connection_lock();
+        db.execute(
+            "UPDATE claim_state
+             SET posts = ?1,
+                 posts_window = ?2,
+                 failures = ?3,
+                 paused = ?4,
+                 next_attempt_at = ?5,
+                 notify_pending = COALESCE(?6, notify_pending),
+                 updated_at = datetime('now')
+             WHERE slug = ?7",
+            params![
+                update.posts,
+                update.posts_window,
+                update.failures,
+                update.paused,
+                update.next_attempt_at,
+                update.notify_pending,
+                slug,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Append one row to `claim_log`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_claim_log(
+        &self,
+        slug: &str,
+        at_iso: &str,
+        trigger: &str,
+        result: &str,
+        amount: Option<f64>,
+        currency: Option<&str>,
+        detail: &str,
+        login_fp: Option<&str>,
+    ) -> Result<i64, StoreError> {
+        let db = self.connection_lock();
+        db.execute(
+            "INSERT INTO claim_log (slug, at, trigger, result, amount, currency, detail, login_fp)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                slug, at_iso, trigger, result, amount, currency, detail, login_fp
+            ],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    // ── Durable Scheduler Stamps & Vacuum ─────────────────────────────────
+
+    /// Read `collection_status.succeeded` (`id = 1`), returning `None` if never recorded.
+    pub fn get_collection_succeeded(&self) -> Result<Option<bool>, StoreError> {
+        let db = self.connection_lock();
+        let val: Option<i64> = db
+            .query_row(
+                "SELECT succeeded FROM collection_status WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(val.map(|v| v != 0))
+    }
+
+    /// Persist `collection_status.succeeded` (`id = 1`).
+    pub fn set_collection_succeeded(&self, succeeded: bool) -> Result<(), StoreError> {
+        let db = self.connection_lock();
+        db.execute(
+            "INSERT INTO collection_status (id, succeeded) VALUES (1, ?1)
+             ON CONFLICT(id) DO UPDATE SET succeeded = excluded.succeeded",
+            [i32::from(succeeded)],
+        )?;
+        Ok(())
+    }
+
+    /// Port of `app/database.py:vacuum_database`:
+    /// Uses `PRAGMA incremental_vacuum` when `auto_vacuum = INCREMENTAL (2)`, otherwise
+    /// converts once via `PRAGMA cache_size = -2000; PRAGMA auto_vacuum = INCREMENTAL; VACUUM;`
+    /// (restoring the previous `cache_size` afterwards on the shared connection),
+    /// then runs `PRAGMA wal_checkpoint(TRUNCATE)`.
+    pub fn vacuum(&self) -> Result<(), StoreError> {
+        let db = self.connection_lock();
+        let mode: i64 = db
+            .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
+            .unwrap_or(0);
+        if mode == 2 {
+            let mut stmt = db.prepare("PRAGMA incremental_vacuum")?;
+            let mut rows = stmt.query([])?;
+            while rows.next()?.is_some() {}
+        } else {
+            let prev_cache: i64 = db
+                .query_row("PRAGMA cache_size", [], |row| row.get(0))
+                .unwrap_or(-2000);
+            let res = db.execute_batch(
+                "PRAGMA cache_size = -2000; PRAGMA auto_vacuum = INCREMENTAL; VACUUM;",
+            );
+            let _ = db.execute_batch(&format!("PRAGMA cache_size = {prev_cache};"));
+            res?;
+        }
+        let _ = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        Ok(())
+    }
+}
+
+fn generate_uuid_v4() -> String {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).expect("OS CSPRNG for collector account UUID");
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    )
+}
+
+fn round6(value: f64) -> f64 {
+    let rounded = (value * 1_000_000.0).round() / 1_000_000.0;
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+/// Port of `app/egress.py:public_ip`: unwrap IPv4-mapped/compatible IPv6 and keep only
+/// globally routable public egress addresses.
+fn public_ip(raw: &str) -> Option<String> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let addr: IpAddr = text.parse().ok()?;
+    let unwrapped = match addr {
+        IpAddr::V4(v4) => IpAddr::V4(v4),
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                IpAddr::V4(v4)
+            } else if let Some(v4) = v6.to_ipv4()
+                && !v6.is_loopback()
+                && !v6.is_unspecified()
+            {
+                IpAddr::V4(v4)
+            } else {
+                IpAddr::V6(v6)
+            }
+        }
+    };
+    let is_public = match unwrapped {
+        IpAddr::V4(v4) => is_public_v4(v4),
+        IpAddr::V6(v6) => is_public_v6(v6),
+    };
+    is_public.then(|| unwrapped.to_string())
+}
+
+fn is_public_v4(v4: Ipv4Addr) -> bool {
+    let [a, b, c, _] = v4.octets();
+    !(v4.is_private()
+        || v4.is_loopback()
+        || v4.is_link_local()
+        || v4.is_broadcast()
+        || v4.is_documentation()
+        || v4.is_unspecified()
+        || v4.is_multicast()
+        // Shared CGNAT 100.64.0.0/10
+        || (a == 100 && (64..=127).contains(&b))
+        // IETF protocol assignments 192.0.0.0/24
+        || (a == 192 && b == 0 && c == 0)
+        // Benchmarking 198.18.0.0/15
+        || (a == 198 && (b == 18 || b == 19))
+        // Reserved 240.0.0.0/4
+        || a >= 240
+        // "This network" 0.0.0.0/8
+        || a == 0)
+}
+
+fn is_public_v6(v6: Ipv6Addr) -> bool {
+    let segs = v6.segments();
+    !(v6.is_loopback()
+        || v6.is_unspecified()
+        || v6.is_multicast()
+        // Unique local fc00::/7
+        || (segs[0] & 0xfe00) == 0xfc00
+        // Link-local fe80::/10
+        || (segs[0] & 0xffc0) == 0xfe80
+        // Documentation 2001:db8::/32
+        || (segs[0] == 0x2001 && segs[1] == 0x0db8))
+}

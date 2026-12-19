@@ -70,6 +70,7 @@ impl<J: Jobs, S: Stamps> Tasks<J, S> {
             Action::BeginCollection(run) => self.enqueue(Stamp::Attempt(run)),
             Action::SaveCollectionSuccess => self.enqueue(Stamp::Success),
             Action::SaveVacuumStamp(at) => self.enqueue(Stamp::Vacuum(at)),
+            Action::SavePrivacyPurgeStamp(at) => self.enqueue(Stamp::PrivacyPurge(at)),
             Action::Missed { .. }
             | Action::Overlap(_)
             | Action::CollectionSkipped { .. }

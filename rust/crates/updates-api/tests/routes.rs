@@ -322,16 +322,35 @@ async fn environment_has_fixed_order_defaults_and_presence_only() {
     assert_eq!(env.as_array().unwrap().len(), 6);
     assert_eq!(env[0]["key"], "CASHPILOT_API_KEY");
     assert_eq!(env[0]["set_via_env"], true);
+    assert_eq!(env[0]["source"], "env");
+    assert_eq!(env[0]["read_only"], true);
     assert_eq!(env[1]["set_via_env"], false);
+    assert_eq!(env[1]["source"], "default");
     assert_eq!(env[1]["read_only"], true);
     for i in 0..2 {
         assert!(env[i].get("value").is_none());
         assert_eq!(env[i]["is_set"], true);
     }
     assert_eq!(env[2]["value"], "cashpilot");
+    assert_eq!(env[2]["source"], "default");
+    assert_eq!(env[2]["read_only"], false);
     assert_eq!(env[3]["value"], "60");
+    assert_eq!(env[3]["source"], "default");
+    assert_eq!(env[3]["read_only"], false);
     assert_eq!(env[4]["value"], "/data");
+    assert_eq!(env[4]["source"], "default");
+    assert_eq!(env[4]["read_only"], true);
     assert_eq!(env[5]["value"], "Europe/Madrid");
+    assert_eq!(env[5]["source"], "env");
+    assert_eq!(env[5]["read_only"], true);
+
+    let file_backed =
+        json!({"env":{"CASHPILOT_API_KEY":true,"sources":{"CASHPILOT_API_KEY":"file"}}});
+    let env2 = call(&routes(), OWNER, "GET", ENV, &file_backed, "", 200)
+        .await
+        .body;
+    assert_eq!(env2[0]["source"], "file");
+    assert_eq!(env2[0]["read_only"], true);
 }
 
 fn image_fixture() -> Value {

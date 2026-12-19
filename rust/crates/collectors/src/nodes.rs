@@ -58,7 +58,8 @@ fn anyone(input: &Input) -> Output {
 
     let mut total = 0.0_f64;
     for fingerprint in fingerprints {
-        let response = input.get("/as/rewards");
+        let response =
+            input.get("/pb-19qeB0qlobop3QHOCiR_rQLUR7phal0avuJQJLSs~process@1.0/as/rewards");
         match response.status {
             200..=299 => {}
             404 => return Output::unclassified("Anyone relay-rewards process not found (404)"),
