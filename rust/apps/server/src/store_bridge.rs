@@ -1,7 +1,7 @@
 //! Live `ServerStore`-backed bridges for earnings, config, workers, and verified Caller forwarding.
 use std::{
-    collections::{BTreeMap, HashSet},
-    sync::Arc,
+    collections::{BTreeMap, BTreeSet, HashSet},
+    sync::{Arc, Mutex, OnceLock, Weak},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -14,12 +14,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get},
 };
-use cashpilot_earnings::{Day, Reading, Stream};
+use cashpilot_earnings::{Day, Ledger, Reading, Stream};
 use cashpilot_earnings_api::{Context as EarningsContext, Snapshot as EarningsSnapshot};
 use cashpilot_pricing::Rates;
 use cashpilot_server_auth::{AuthMethod, Principal, Role};
-use cashpilot_store_server::{ServerStore, is_secret_config_key};
+use cashpilot_store_server::{PREFIX_REMOVED_DEPLOYMENT, ServerStore, is_secret_config_key};
 use chrono::{DateTime, NaiveDate, Utc};
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -74,12 +75,82 @@ pub(crate) fn now_unix_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Build an immutable `cashpilot_earnings_api::Snapshot` from the live SQLite `earnings` table.
+type StoreClockList = Vec<(Weak<ServerStore>, DateTime<Utc>)>;
+static FIXED_CLOCKS: OnceLock<Mutex<StoreClockList>> = OnceLock::new();
+
+fn fixed_clocks() -> &'static Mutex<StoreClockList> {
+    FIXED_CLOCKS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn register_store_clock(store: &Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) {
+    let mut map = fixed_clocks().lock().unwrap_or_else(|e| e.into_inner());
+    map.retain(|(w, _)| w.strong_count() > 0 && !std::ptr::eq(w.as_ptr(), Arc::as_ptr(store)));
+    if let Some(now) = fixed_now {
+        map.push((Arc::downgrade(store), now));
+    }
+}
+
+fn store_today_day(store: &ServerStore) -> Day {
+    let ptr = store as *const ServerStore;
+    let fixed = {
+        let mut map = fixed_clocks().lock().unwrap_or_else(|e| e.into_inner());
+        map.retain(|(w, _)| w.strong_count() > 0);
+        map.iter()
+            .find(|(w, _)| std::ptr::eq(w.as_ptr(), ptr))
+            .map(|(_, t)| *t)
+    };
+    fixed
+        .map_or_else(now_unix_secs, |t| t.timestamp())
+        .div_euclid(86_400)
+}
+
+fn parse_utc_day(date_str: &str) -> Option<Day> {
+    let naive = NaiveDate::parse_from_str(date_str, "%Y-%m-%d").ok()?;
+    Some(
+        naive
+            .and_hms_opt(0, 0, 0)?
+            .and_utc()
+            .timestamp()
+            .div_euclid(86_400),
+    )
+}
+
+fn stream_from_row(platform: &str, source: &str, account_id: &str) -> Option<Stream> {
+    if account_id.is_empty() {
+        return Stream::new(platform, source, None).ok();
+    }
+    if let Ok(stream) = Stream::new(platform, source, Some(account_id)) {
+        return Some(stream);
+    }
+    // Deterministically map non-UUID-v4 tagged IDs to a valid UUID v4 so `Ledger`
+    // preserves distinct account identity across `earnings`, `account_rules`, and `retired`.
+    let digest = ring::digest::digest(&ring::digest::SHA256, account_id.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest.as_ref()[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let synthetic = format!(
+        "{}-{}-{}-{}-{}",
+        hex::encode(&bytes[0..4]),
+        hex::encode(&bytes[4..6]),
+        hex::encode(&bytes[6..8]),
+        hex::encode(&bytes[8..10]),
+        hex::encode(&bytes[10..16]),
+    );
+    Stream::new(platform, source, Some(&synthetic)).ok()
+}
+
+/// Build an immutable `cashpilot_earnings_api::Snapshot` from the live SQLite `earnings` table,
+/// preserving tagged account identity and applying `account_rules` and `source_accounts.retired`.
 pub(crate) fn load_earnings_snapshot(store: &ServerStore) -> Option<Arc<EarningsSnapshot>> {
-    let (readings, active_services, rates, payout_rows) = store.with_connection(|conn| {
-        let mut readings: Vec<(Stream, Reading)> = Vec::new();
+    let through = store_today_day(store);
+    let (ledger, platforms, active_services, rates, payout_rows) = store.with_connection(|conn| {
+        let mut ledger = Ledger::account_mapping();
+        let mut platforms: BTreeSet<String> = BTreeSet::new();
+        let mut loaded_streams: BTreeSet<Stream> = BTreeSet::new();
         if let Ok(mut stmt) = conn.prepare(
-            "SELECT platform, date, balance, currency, fx_rate_usd, earned, COALESCE(source, 'server') \
+            "SELECT platform, date, balance, currency, fx_rate_usd, earned, \
+                    COALESCE(source, 'server'), COALESCE(account_id, '') \
              FROM earnings ORDER BY date, id",
         ) && let Ok(rows) = stmt.query_map([], |r| {
             Ok((
@@ -90,28 +161,78 @@ pub(crate) fn load_earnings_snapshot(store: &ServerStore) -> Option<Arc<Earnings
                 r.get::<_, Option<f64>>(4)?,
                 r.get::<_, Option<f64>>(5)?,
                 r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
             ))
         }) {
-            for (platform, date_str, balance, currency, fx_rate, earned, source) in rows.flatten() {
-                if let Ok(naive) = NaiveDate::parse_from_str(&date_str, "%Y-%m-%d")
-                    && let Ok(stream) = Stream::new(&platform, &source, None)
+            for (platform, date_str, balance, currency, fx_rate, earned, source, account_id) in
+                rows.flatten()
+            {
+                if let Some(day) = parse_utc_day(&date_str)
+                    && let Some(stream) = stream_from_row(&platform, &source, &account_id)
+                    && ledger
+                        .upsert(
+                            &stream,
+                            Reading {
+                                day,
+                                balance,
+                                currency,
+                                earned,
+                                fx_rate_usd: fx_rate,
+                            },
+                        )
+                        .is_ok()
                 {
-                    let day: Day = naive
-                        .and_hms_opt(0, 0, 0)
-                        .expect("midnight")
-                        .and_utc()
-                        .timestamp()
-                        .div_euclid(86_400);
-                    readings.push((
-                        stream,
-                        Reading {
-                            day,
-                            balance,
-                            currency,
-                            earned,
-                            fx_rate_usd: fx_rate,
-                        },
-                    ));
+                    platforms.insert(platform);
+                    loaded_streams.insert(stream);
+                }
+            }
+        }
+
+        // Apply persisted account reconciliation rules before retiring streams.
+        if let Ok(mut rstmt) = conn.prepare(
+            "SELECT a.platform, a.source, a.account_id, r.effective, r.canonical \
+             FROM account_rules r \
+             JOIN source_accounts a ON a.id = r.stream \
+             ORDER BY a.platform, r.effective, r.stream",
+        ) && let Ok(rrows) = rstmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        }) {
+            let mut rules: Vec<(Stream, Day, String)> = Vec::new();
+            for (platform, source, account_id, effective, canonical) in rrows.flatten() {
+                if let Some(day) = parse_utc_day(&effective)
+                    && let Some(stream) = stream_from_row(&platform, &source, &account_id)
+                    && loaded_streams.contains(&stream)
+                    && !canonical.trim().is_empty()
+                {
+                    rules.push((stream, day, canonical));
+                }
+            }
+            if ledger.restore_rules(rules).is_err() {
+                return None;
+            }
+        }
+
+        // Mark retired source accounts so they do not contribute to current balances.
+        if let Ok(mut ret_stmt) = conn.prepare(
+            "SELECT platform, source, account_id FROM source_accounts WHERE retired != 0",
+        ) && let Ok(ret_rows) = ret_stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        }) {
+            for (platform, source, account_id) in ret_rows.flatten() {
+                if let Some(stream) = stream_from_row(&platform, &source, &account_id)
+                    && loaded_streams.contains(&stream)
+                {
+                    let _ = ledger.retire(&stream);
                 }
             }
         }
@@ -171,16 +292,17 @@ pub(crate) fn load_earnings_snapshot(store: &ServerStore) -> Option<Arc<Earnings
             payout_rows.extend(prows.flatten());
         }
 
-        (
-            readings,
+        Some((
+            ledger,
+            platforms,
             active,
             Rates {
                 fiat: BTreeMap::new(),
                 crypto_usd: rate_map,
             },
             payout_rows,
-        )
-    });
+        ))
+    })?;
 
     let payouts: Vec<cashpilot_payouts::Payout<'_>> = payout_rows
         .iter()
@@ -200,7 +322,10 @@ pub(crate) fn load_earnings_snapshot(store: &ServerStore) -> Option<Arc<Earnings
         active_services: Some(active_services),
         payouts: Some(&payouts),
     };
-    EarningsSnapshot::new(&readings, ctx).ok().map(Arc::new)
+    let platform_refs: Vec<&str> = platforms.iter().map(String::as_str).collect();
+    EarningsSnapshot::from_mapped_ledger(&ledger, &platform_refs, through, ctx)
+        .ok()
+        .map(Arc::new)
 }
 
 /// Forward the verified `Principal` (set by `enforce_server_auth`) into the `Caller`
@@ -531,6 +656,137 @@ fn clean_ip_check_mode(raw: &str) -> Result<String, Response> {
     }
 }
 
+const ENC_PREFIX: &str = "enc:";
+
+fn import_waiting_key(slug: &str) -> String {
+    format!("_import_waiting:{slug}")
+}
+
+fn removed_deployment_key(slug: &str) -> String {
+    format!("{PREFIX_REMOVED_DEPLOYMENT}{slug}")
+}
+
+fn read_config_map(
+    conn: &rusqlite::Connection,
+    store: &ServerStore,
+    decrypt_secrets: bool,
+) -> rusqlite::Result<BTreeMap<String, String>> {
+    let mut stmt = conn.prepare("SELECT key, value FROM config")?;
+    let rows = stmt.query_map([], |r| {
+        let key: String = r.get(0)?;
+        let val = match r.get_ref(1)? {
+            rusqlite::types::ValueRef::Text(b) => String::from_utf8_lossy(b).into_owned(),
+            rusqlite::types::ValueRef::Blob(b) => String::from_utf8_lossy(b).into_owned(),
+            rusqlite::types::ValueRef::Integer(i) => i.to_string(),
+            rusqlite::types::ValueRef::Real(f) => f.to_string(),
+            rusqlite::types::ValueRef::Null => String::new(),
+        };
+        Ok((key, val))
+    })?;
+    let mut out = BTreeMap::new();
+    for row in rows {
+        let (k, v) = row?;
+        let final_v = if decrypt_secrets && is_secret_config_key(&k) && v.starts_with(ENC_PREFIX) {
+            store.fernet().decrypt_value(&v).unwrap_or(v)
+        } else {
+            v
+        };
+        out.insert(k, final_v);
+    }
+    Ok(out)
+}
+
+/// Upsert one config key inside an open transaction, matching `ServerStore::set_config`:
+/// - Fails closed (error + rollback) on ephemeral-key secret writes or encryption failure.
+/// - Preserves existing ciphertext when an unchanged mapped secret is re-saved so SQLite's
+///   `rotate_collector_UPDATE` trigger does not fire.
+fn upsert_config_in_tx(
+    conn: &rusqlite::Connection,
+    store: &ServerStore,
+    key: &str,
+    value: &str,
+) -> Result<(), String> {
+    use rusqlite::types::Value as SqlValue;
+
+    if store.is_ephemeral_key() && is_secret_config_key(key) {
+        return Err("ephemeral key refused for secret write".to_owned());
+    }
+    let stored: SqlValue = if !value.is_empty() && is_secret_config_key(key) {
+        let has_collector_accounts: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='collector_accounts')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let existing: Option<(SqlValue, String)> = if has_collector_accounts {
+            conn.query_row(
+                "SELECT config.value FROM config \
+                 JOIN collector_accounts ON collector_accounts.setting = config.key \
+                 WHERE config.key = ?1",
+                [key],
+                |row| {
+                    let val_ref = row.get_ref(0)?;
+                    let (raw, as_str) = match val_ref {
+                        rusqlite::types::ValueRef::Text(b) => {
+                            let s = String::from_utf8_lossy(b).into_owned();
+                            (Some(SqlValue::Text(s.clone())), Some(s))
+                        }
+                        rusqlite::types::ValueRef::Blob(b) => {
+                            let s = String::from_utf8_lossy(b).into_owned();
+                            (Some(SqlValue::Blob(b.to_vec())), Some(s))
+                        }
+                        _ => (None, None),
+                    };
+                    Ok(raw.zip(as_str))
+                },
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .flatten()
+        } else {
+            None
+        };
+        if let Some((old_raw, old_str)) = existing
+            && old_str.starts_with(ENC_PREFIX)
+            && store.fernet().decrypt_value(&old_str).ok().as_deref() == Some(value)
+        {
+            old_raw
+        } else {
+            SqlValue::Text(
+                store
+                    .fernet()
+                    .encrypt_value(value)
+                    .map_err(|e| e.to_string())?,
+            )
+        }
+    } else if is_secret_config_key(key) {
+        SqlValue::Text(
+            store
+                .fernet()
+                .encrypt_value(value)
+                .map_err(|e| e.to_string())?,
+        )
+    } else {
+        SqlValue::Text(value.to_owned())
+    };
+
+    conn.execute(
+        "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now')) \
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+        rusqlite::params![key, stored],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+enum ConfigTxOutcome {
+    Committed(Value),
+    Conflict(Value),
+    Rejected(Response),
+    InternalError,
+}
+
 /// Port of `app/main.py:api_set_config` (`app/main.py:15286-15383`).
 async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Response {
     let Ok(parsed) = serde_json::from_slice::<ConfigUpdate>(&body) else {
@@ -558,19 +814,6 @@ async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Resp
         }
     }
 
-    let before: BTreeMap<String, String> = store.with_connection(|conn| {
-        let mut out = BTreeMap::new();
-        if let Ok(mut stmt) = conn.prepare("SELECT key, value FROM config")
-            && let Ok(rows) =
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        {
-            for (k, v) in rows.flatten() {
-                out.insert(k, v);
-            }
-        }
-        out
-    });
-
     if let Err(resp) = pair_rent_currencies(&mut sanitized) {
         return resp;
     }
@@ -578,9 +821,6 @@ async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Resp
         return resp;
     }
     if let Err(resp) = check_upgrade_modes(&mut sanitized) {
-        return resp;
-    }
-    if let Err(resp) = refuse_heat_without_months(&sanitized, &before) {
         return resp;
     }
 
@@ -604,199 +844,162 @@ async fn post_config(State(store): State<Arc<ServerStore>>, body: Bytes) -> Resp
             sanitized.keys().any(|k| k.starts_with(&prefix))
         })
         .collect();
+    let known = known_catalog_slugs();
 
-    let mut response_json = json!({ "status": "saved" });
-    if clears_tariff || checks_tariff {
-        let tx_out = store.with_connection_mut(|conn| -> rusqlite::Result<Value> {
-            conn.execute_batch("BEGIN IMMEDIATE")?;
-            let inner = (|| -> rusqlite::Result<Value> {
-                let mut stored_tariff: BTreeMap<String, String> = BTreeMap::new();
-                let mut stmt = conn.prepare(
-                    "SELECT key, value FROM config WHERE key IN \
-                     ('power_price_per_kwh', 'electricity_price_per_kwh', 'power_currency')",
-                )?;
-                let rows =
-                    stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-                for row in rows.flatten() {
-                    stored_tariff.insert(row.0, row.1);
-                }
-                let price = stored_tariff
+    let outcome = store.with_connection_mut(|conn| -> ConfigTxOutcome {
+        if conn.execute_batch("BEGIN IMMEDIATE").is_err() {
+            return ConfigTxOutcome::InternalError;
+        }
+        let inner = (|| -> Result<ConfigTxOutcome, ()> {
+            let before = read_config_map(conn, &store, false).map_err(|_| ())?;
+            if let Err(resp) = refuse_heat_without_months(&sanitized, &before) {
+                return Ok(ConfigTxOutcome::Rejected(resp));
+            }
+
+            let response_json = if clears_tariff || checks_tariff {
+                let price = before
                     .get("power_price_per_kwh")
                     .filter(|s| !s.is_empty())
                     .or_else(|| {
-                        stored_tariff
+                        before
                             .get("electricity_price_per_kwh")
                             .filter(|s| !s.is_empty())
                     })
                     .cloned()
                     .unwrap_or_default();
-                let currency = stored_tariff
+                let currency = before
                     .get("power_currency")
                     .cloned()
                     .unwrap_or_default();
                 if let Some(ref exp) = parsed.expected_tariff
                     && (exp.price != price || exp.currency != currency)
                 {
-                    return Ok(json!({
+                    return Ok(ConfigTxOutcome::Conflict(json!({
                         "status": "conflict",
                         "power_price_per_kwh": price,
                         "power_currency": currency,
                         "saved": false,
-                    }));
+                    })));
                 }
+                if sanitized.is_empty() {
+                    return Ok(ConfigTxOutcome::Committed(json!({ "status": "saved" })));
+                }
+                let mut updated_tariff = before.clone();
                 for (k, v) in &sanitized {
-                    let stored_val = if is_secret_config_key(k) && !v.is_empty() {
-                        store
-                            .fernet()
-                            .encrypt_value(v)
-                            .unwrap_or_else(|_| v.clone())
-                    } else {
-                        v.clone()
-                    };
-                    conn.execute(
-                        "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now')) \
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
-                        rusqlite::params![k, stored_val],
-                    )?;
-                }
-                for slug in &end_wait_slugs {
-                    let removed_key = format!("_removed_{slug}");
-                    let wait_key = format!("_import_waiting:{slug}");
-                    conn.execute(
-                        "DELETE FROM config WHERE key = ?1 AND EXISTS (SELECT 1 FROM config WHERE key = ?2)",
-                        rusqlite::params![&removed_key, &wait_key],
-                    )?;
-                    conn.execute("DELETE FROM config WHERE key = ?1", [&wait_key])?;
-                }
-                let mut updated = stored_tariff;
-                for (k, v) in &sanitized {
-                    updated.insert(k.clone(), v.clone());
+                    updated_tariff.insert(k.clone(), v.clone());
                 }
                 let cleared = !price.is_empty()
-                    && updated
+                    && updated_tariff
                         .get("power_price_per_kwh")
                         .is_none_or(String::is_empty)
-                    && updated
+                    && updated_tariff
                         .get("electricity_price_per_kwh")
                         .is_none_or(String::is_empty);
-                Ok(json!({ "status": if cleared { "cleared" } else { "saved" } }))
-            })();
-            match inner {
-                Ok(val) => {
-                    if val.get("status").and_then(Value::as_str) == Some("conflict") {
-                        let _ = conn.execute_batch("ROLLBACK");
-                    } else {
-                        conn.execute_batch("COMMIT")?;
-                    }
-                    Ok(val)
-                }
-                Err(e) => {
-                    let _ = conn.execute_batch("ROLLBACK");
-                    Err(e)
-                }
+                json!({ "status": if cleared { "cleared" } else { "saved" } })
+            } else {
+                json!({ "status": "saved" })
+            };
+
+            for (k, v) in &sanitized {
+                upsert_config_in_tx(conn, &store, k, v).map_err(|_| ())?;
             }
-        });
-        match tx_out {
-            Ok(val) => {
-                if val.get("status").and_then(Value::as_str) == Some("conflict")
-                    || sanitized.is_empty()
+            for slug in &end_wait_slugs {
+                let removed_key = removed_deployment_key(slug);
+                let wait_key = import_waiting_key(slug);
+                conn.execute(
+                    "DELETE FROM config WHERE key = ?1 AND EXISTS (SELECT 1 FROM config WHERE key = ?2)",
+                    rusqlite::params![&removed_key, &wait_key],
+                )
+                .map_err(|_| ())?;
+                conn.execute("DELETE FROM config WHERE key = ?1", [&wait_key])
+                    .map_err(|_| ())?;
+            }
+
+            // Auto-create "external" deployment rows inside the same transaction so a
+            // lookup or insert failure rolls back the credential save instead of leaving
+            // an apparently configured service untracked (`app/main.py:15327-15377`).
+            let merged = read_config_map(conn, &store, true).map_err(|_| ())?;
+            let removed: HashSet<&str> = merged
+                .keys()
+                .filter_map(|k| k.strip_prefix(PREFIX_REMOVED_DEPLOYMENT))
+                .collect();
+            for (slug, args) in COLLECTOR_ARGS {
+                let prefix = format!("{slug}_");
+                if !sanitized.keys().any(|k| k.starts_with(&prefix)) {
+                    continue;
+                }
+                // Re-add a removed service only if one of its values changed or a secret was supplied.
+                if removed.contains(slug)
+                    && !sanitized.iter().any(|(k, v)| {
+                        k.starts_with(&prefix)
+                            && !v.is_empty()
+                            && (before.get(k) != Some(v) || is_secret_config_key(k))
+                    })
                 {
-                    return (StatusCode::OK, Json(val)).into_response();
+                    continue;
                 }
-                response_json = val;
-            }
-            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-        }
-    } else {
-        for (k, v) in &sanitized {
-            if store.set_config(k, v).is_err() {
-                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-            }
-        }
-        if !end_wait_slugs.is_empty() {
-            let _ = store.with_connection_mut(|conn| -> rusqlite::Result<()> {
-                for slug in &end_wait_slugs {
-                    let removed_key = format!("_removed_{slug}");
-                    let wait_key = format!("_import_waiting:{slug}");
-                    conn.execute(
-                        "DELETE FROM config WHERE key = ?1 AND EXISTS (SELECT 1 FROM config WHERE key = ?2)",
-                        rusqlite::params![&removed_key, &wait_key],
-                    )?;
-                    conn.execute("DELETE FROM config WHERE key = ?1", [&wait_key])?;
+                if !known.is_empty() && !known.contains(*slug) {
+                    continue;
                 }
-                Ok(())
-            });
-        }
-    }
+                let required: Vec<&str> = args
+                    .iter()
+                    .copied()
+                    .filter(|a| !a.starts_with('?'))
+                    .collect();
+                let complete = !required.is_empty()
+                    && required.iter().all(|arg| {
+                        let key = format!("{slug}_{arg}");
+                        merged.get(&key).is_some_and(|v| !v.trim().is_empty())
+                    });
+                if complete {
+                    let exists = conn
+                        .query_row(
+                            "SELECT EXISTS(SELECT 1 FROM deployments WHERE slug = ?1)",
+                            [slug],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .map_err(|_| ())?
+                        != 0;
+                    if !exists {
+                        conn.execute(
+                            "INSERT INTO deployments (slug, container_id, status) VALUES (?1, '', 'external')",
+                            [slug],
+                        )
+                        .map_err(|_| ())?;
+                    }
+                }
+            }
 
-    // Auto-create "external" deployment rows for touched services whose required collector
-    // credentials are now complete in the merged config (`app/main.py:15346-15377`).
-    let merged: BTreeMap<String, String> = store.with_connection(|conn| {
-        let mut out = BTreeMap::new();
-        if let Ok(mut stmt) = conn.prepare("SELECT key, value FROM config")
-            && let Ok(rows) =
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        {
-            for (k, v) in rows.flatten() {
-                out.insert(k, v);
+            Ok(ConfigTxOutcome::Committed(response_json))
+        })();
+
+        match inner {
+            Ok(ConfigTxOutcome::Committed(val)) => {
+                if conn.execute_batch("COMMIT").is_err() {
+                    let _ = conn.execute_batch("ROLLBACK");
+                    ConfigTxOutcome::InternalError
+                } else {
+                    ConfigTxOutcome::Committed(val)
+                }
+            }
+            Ok(other @ (ConfigTxOutcome::Conflict(_) | ConfigTxOutcome::Rejected(_))) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                other
+            }
+            Ok(ConfigTxOutcome::InternalError) | Err(()) => {
+                let _ = conn.execute_batch("ROLLBACK");
+                ConfigTxOutcome::InternalError
             }
         }
-        out
     });
-    let removed: HashSet<&str> = merged
-        .keys()
-        .filter_map(|k| k.strip_prefix("_removed_"))
-        .collect();
-    let known = known_catalog_slugs();
-    for (slug, args) in COLLECTOR_ARGS {
-        let prefix = format!("{slug}_");
-        if !sanitized.keys().any(|k| k.starts_with(&prefix)) {
-            continue;
-        }
-        // Re-add a removed service only if one of its values changed or a secret was supplied.
-        if removed.contains(slug)
-            && !sanitized.iter().any(|(k, v)| {
-                k.starts_with(&prefix)
-                    && !v.is_empty()
-                    && (before.get(k) != Some(v) || is_secret_config_key(k))
-            })
-        {
-            continue;
-        }
-        if !known.is_empty() && !known.contains(*slug) {
-            continue;
-        }
-        let required: Vec<&str> = args
-            .iter()
-            .copied()
-            .filter(|a| !a.starts_with('?'))
-            .collect();
-        let complete = !required.is_empty()
-            && required.iter().all(|arg| {
-                let key = format!("{slug}_{arg}");
-                merged.get(&key).is_some_and(|v| !v.trim().is_empty())
-            });
-        if complete {
-            store.with_connection(|conn| {
-                let exists = conn
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM deployments WHERE slug = ?1)",
-                        [slug],
-                        |r| r.get::<_, i64>(0),
-                    )
-                    .unwrap_or(0)
-                    != 0;
-                if !exists {
-                    let _ = conn.execute(
-                        "INSERT INTO deployments (slug, container_id, status) VALUES (?1, '', 'external')",
-                        [slug],
-                    );
-                }
-            });
-        }
-    }
 
-    (StatusCode::OK, Json(response_json)).into_response()
+    match outcome {
+        ConfigTxOutcome::Committed(val) | ConfigTxOutcome::Conflict(val) => {
+            (StatusCode::OK, Json(val)).into_response()
+        }
+        ConfigTxOutcome::Rejected(resp) => resp,
+        ConfigTxOutcome::InternalError => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 /// Port of `app/main.py:api_clear_service_config` (`app/main.py:15427-15480`).
@@ -865,6 +1068,7 @@ pub(crate) fn worker_directory_routes(
     store: Arc<ServerStore>,
     fixed_now: Option<DateTime<Utc>>,
 ) -> Router {
+    register_store_clock(&store, fixed_now);
     Router::new()
         .route("/api/workers", get(list_workers))
         .route(
@@ -1381,5 +1585,126 @@ async fn delete_worker(
             Json(json!({ "detail": "Database error" })),
         )
             .into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::header};
+    use cashpilot_store_server::{FernetKey, KeySource, OpenOptions};
+    use rusqlite::OptionalExtension;
+    use tower::ServiceExt;
+
+    fn make_ephemeral_store() -> (tempfile::TempDir, Arc<ServerStore>) {
+        let dir = tempfile::tempdir().unwrap();
+        let (init_store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let db_path = init_store.db_path().unwrap().to_path_buf();
+        drop(init_store);
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let fernet = FernetKey::generate().unwrap();
+        let store = ServerStore::from_connection(conn, fernet, KeySource::Generated, true).unwrap();
+        (dir, Arc::new(store))
+    }
+
+    fn synth_secret(prefix: &str) -> String {
+        format!("{prefix}-{}-val", 67890)
+    }
+
+    /// Major 2 (`store_bridge.rs:652`): tariff transaction must fail closed on ephemeral-key
+    /// secret writes with NO plaintext fallback and roll back the tariff update.
+    #[tokio::test]
+    async fn tariff_secret_save_fails_closed_on_ephemeral_key_without_plaintext() {
+        let (_dir, store) = make_ephemeral_store();
+        store.set_config("power_price_per_kwh", "0.20").unwrap();
+        store.set_config("power_currency", "USD").unwrap();
+        let app = config_routes(store.clone());
+        let pw = synth_secret("hg-eph");
+
+        let resp = app
+            .oneshot(
+                Request::post("/api/config")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "data": {
+                                "power_price_per_kwh": "0.25",
+                                "honeygain_password": pw,
+                            },
+                            "expected_tariff": { "price": "0.20", "currency": "USD" }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+        let (raw_pw, price): (Option<String>, Option<String>) = store.with_connection(|conn| {
+            let p = conn
+                .query_row(
+                    "SELECT value FROM config WHERE key = 'honeygain_password'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap();
+            let pr = conn
+                .query_row(
+                    "SELECT value FROM config WHERE key = 'power_price_per_kwh'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap();
+            (p, pr)
+        });
+        assert_eq!(
+            raw_pw, None,
+            "secret must never be written (plaintext or ciphertext) on ephemeral key"
+        );
+        assert_eq!(
+            price.as_deref(),
+            Some("0.20"),
+            "tariff update must roll back when secret write fails"
+        );
+    }
+
+    /// Major 4 (`store_bridge.rs:715`): ordinary config save must be atomic so a failed secret
+    /// write rolls back earlier non-secret updates in the same request.
+    #[tokio::test]
+    async fn ordinary_config_save_is_atomic_on_secret_write_failure() {
+        let (_dir, store) = make_ephemeral_store();
+        store
+            .set_config("honeygain_email", "old@example.com")
+            .unwrap();
+        let app = config_routes(store.clone());
+        let pw = synth_secret("hg-atom");
+
+        let resp = app
+            .oneshot(
+                Request::post("/api/config")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "data": {
+                                "honeygain_email": "new@example.com",
+                                "honeygain_password": pw,
+                            }
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            store.get_config("honeygain_email").unwrap().as_deref(),
+            Some("old@example.com"),
+            "non-secret update must roll back when secret write fails"
+        );
+        assert_eq!(store.get_config("honeygain_password").unwrap(), None);
     }
 }
