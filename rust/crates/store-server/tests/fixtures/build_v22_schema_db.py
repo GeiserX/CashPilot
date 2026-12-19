@@ -28,7 +28,9 @@ def load_3x_schema(database_py: pathlib.Path) -> tuple[str, int]:
             name = node.targets[0].id
             if name == "_SCHEMA" and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
                 schema = node.value.value
-            elif name == "SCHEMA_VERSION" and isinstance(node.value, ast.Constant) and isinstance(node.value.value, int):
+            elif (
+                name == "SCHEMA_VERSION" and isinstance(node.value, ast.Constant) and isinstance(node.value.value, int)
+            ):
                 version = node.value.value
     if schema is None or version is None:
         raise RuntimeError(f"Could not extract _SCHEMA and SCHEMA_VERSION from {database_py}")
