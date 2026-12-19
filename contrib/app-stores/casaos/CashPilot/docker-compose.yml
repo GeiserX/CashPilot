@@ -66,6 +66,8 @@ services:
   # Holds the host's Docker socket so the worker does not have to. Carries the
   # baked sockguard policy and writes policy.digest into /run/cashpilot-docker.
   # Literal values only (no parameter expansions: CasaOS interpolates twice).
+  # Installs from before 1.73 must step through a 3.x release first so
+  # cashpilot-migrate labels existing volumes (see UPGRADING.md).
   cashpilot-socket-proxy:
     image: drumsergio/cashpilot-socket-proxy:3.7.0
     container_name: cashpilot-socket-proxy
@@ -122,7 +124,7 @@ services:
       - CASHPILOT_UI_URL=http://cashpilot-ui:8080
       - CASHPILOT_WORKER_NAME=local
       - DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock
-      - CASHPILOT_ISOLATION=auto
+      - CASHPILOT_ISOLATION=
       - CASHPILOT_EARNER_SECRETS=env
       - CASHPILOT_COMPOSE_DIR=
       - CASHPILOT_PROXY_BIND_MOUNTS=
@@ -148,7 +150,7 @@ services:
             en_US: Name of this worker in the dashboard
         - container: CASHPILOT_ISOLATION
           description:
-            en_US: LAN isolation for earners (auto, on, or off)
+            en_US: Optional LAN isolation override (auto, on, or off). Leave empty to follow the dashboard setting (built-in default is auto); setting a value locks the control.
         - container: CASHPILOT_EARNER_SECRETS
           description:
             en_US: Hand earner credentials as files (file) or environment variables (env)

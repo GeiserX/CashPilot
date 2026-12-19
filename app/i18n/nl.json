@@ -5551,6 +5551,10 @@
     "text": "Het beleid van de socketproxy is ouder dan deze worker ({release}) nodig heeft, dus sommige Docker-aanroepen kunnen worden geweigerd. Voer elk blok apart uit in de Unraid-terminal. Als de eerste opdracht mislukt, stop dan. Bekijk de diff van de tweede opdracht voordat je de derde uitvoert. Als de derde opdracht is gelukt, zet je de vingerafdruk van de eerste opdracht in het veld Proxy policy fingerprint van de worker en pas je de wijziging toe.",
     "source": "a394441e9a0e"
   },
+  "app.update.proxy_policy_unraid_legacy": {
+    "text": "Het beleid van de socketproxy is ouder dan deze worker ({release}) nodig heeft, dus sommige Docker-aanroepen kunnen worden geweigerd. Voer elk blok apart uit in de Unraid-terminal. Als de eerste opdracht mislukt, stop dan. Bekijk de diff van de tweede opdracht voordat je de derde uitvoert. Als de derde opdracht is gelukt, zet je de vingerafdruk van de eerste opdracht in het veld Proxy policy fingerprint van de worker en pas je de wijziging toe.",
+    "source": "a394441e9a0e"
+  },
   "app.update.pull_patches": {
     "text": "Nieuwste patches ophalen",
     "source": "d8cc9bcb776a"

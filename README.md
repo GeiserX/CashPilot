@@ -105,7 +105,7 @@ if [[ ! -e docker-compose.yml && ! -L docker-compose.yml ]]; then
     curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
         --location --retry 3 "$url" --output "$tmp/docker-compose.yml"
     check_compose "$tmp/docker-compose.yml"
-    ln "$tmp/docker-compose.yml" . || mv -f "$tmp/docker-compose.yml" docker-compose.yml
+    ln "$tmp/docker-compose.yml" . || [[ -e docker-compose.yml || -L docker-compose.yml ]] || mv -n "$tmp/docker-compose.yml" docker-compose.yml
 fi
 if [[ ! -f docker-compose.yml || -L docker-compose.yml ]] || ! check_compose docker-compose.yml >/dev/null 2>&1; then
     backup_dir="backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)"
