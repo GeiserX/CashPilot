@@ -33,7 +33,14 @@ async def generate() -> dict:
 
         db.DB_DIR = pathlib.Path(tmp)
         db.DB_PATH = db.DB_DIR / "cashpilot.db"
-        await db.init_db()
+        try:
+            await db.init_db()
+            return await _generate_with_db(db)
+        finally:
+            await db.close_shared()
+
+
+async def _generate_with_db(db) -> dict:
 
         # ── 1. upsert_earnings + collector_account + payout_account ────────
         await db.set_config("honeygain_email", "alice@example.com")

@@ -58,6 +58,7 @@ pub enum Stamp {
     /// Persist true after a successful collection.
     Success,
     Vacuum(Duration),
+    PrivacyPurge(Duration),
 }
 
 /// Decode unreadable or missing fields as absent. Writes must be safe to cancel.
@@ -299,6 +300,10 @@ async fn serve(
                     (Stamp::Attempt(run), saved) => scheduler.collection_started(run, clock(), saved),
                     (Stamp::Vacuum(at), saved) => {
                         scheduler.vacuum_saved(at, saved);
+                        continue;
+                    }
+                    (Stamp::PrivacyPurge(at), saved) => {
+                        scheduler.privacy_purge_saved(at, saved);
                         continue;
                     }
                     (Stamp::Success, _) => continue,

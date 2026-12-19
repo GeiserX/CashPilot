@@ -868,3 +868,96 @@ fn purge_ip_checks_cache_keeps_active_egresses_and_deletes_expired_rows() {
         .collect();
     assert_eq!(remaining_ips, vec!["81.61.1.9"]);
 }
+
+#[test]
+fn unscoped_get_latest_balance_matches_3x_latest_balances() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+    // Two active accounts on the same platform in USD -> unscoped get_latest_balance sums them.
+    assert!(
+        store
+            .save_earning(&NewEarning {
+                platform: "honeygain",
+                balance: 10.0,
+                currency: "USD",
+                date: "2026-06-01",
+                fx_rate_usd: Some(1.0),
+                source: "server",
+                earned: None,
+                payout_address: None,
+                account_id: Some("11111111-1111-4111-8111-111111111111"),
+                collector: false,
+                account: None,
+            })
+            .unwrap()
+    );
+    assert!(
+        store
+            .save_earning(&NewEarning {
+                platform: "honeygain",
+                balance: 5.5,
+                currency: "USD",
+                date: "2026-06-02",
+                fx_rate_usd: Some(1.0),
+                source: "server",
+                earned: None,
+                payout_address: None,
+                account_id: Some("22222222-2222-4222-8222-222222222222"),
+                collector: false,
+                account: None,
+            })
+            .unwrap()
+    );
+    assert_eq!(
+        store
+            .get_latest_balance("honeygain", None, None, None)
+            .unwrap(),
+        Some(15.5)
+    );
+    assert_eq!(
+        store
+            .get_latest_balance("honeygain", Some("USD"), None, None)
+            .unwrap(),
+        Some(15.5)
+    );
+
+    // Add a second currency on the same platform -> unscoped with currency=None has 2 matches -> None,
+    // while specifying either currency returns the single matching sum.
+    assert!(
+        store
+            .save_earning(&NewEarning {
+                platform: "honeygain",
+                balance: 2.25,
+                currency: "EUR",
+                date: "2026-06-02",
+                fx_rate_usd: Some(1.1),
+                source: "server",
+                earned: None,
+                payout_address: None,
+                account_id: Some("33333333-3333-4333-8333-333333333333"),
+                collector: false,
+                account: None,
+            })
+            .unwrap()
+    );
+    assert_eq!(
+        store
+            .get_latest_balance("honeygain", None, None, None)
+            .unwrap(),
+        None,
+        "multiple currencies must return None when currency filter is omitted"
+    );
+    assert_eq!(
+        store
+            .get_latest_balance("honeygain", Some("USD"), None, None)
+            .unwrap(),
+        Some(15.5)
+    );
+    assert_eq!(
+        store
+            .get_latest_balance("honeygain", Some("EUR"), None, None)
+            .unwrap(),
+        Some(2.25)
+    );
+}

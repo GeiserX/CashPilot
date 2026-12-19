@@ -728,6 +728,10 @@ impl ServerStore {
     /// Port of `app/database.py:get_latest_balance`:
     /// Return the most recent recorded balance for `platform`, scoped by `account_id` and
     /// `account_key` when provided, and filtered by `currency` (case-insensitive) when provided.
+    ///
+    /// When both `account_key` and `account_id` are `None`, matches 3.x `_LATEST_BALANCES`:
+    /// sums the latest active balance per account stream grouped by `(platform, currency)`,
+    /// and returns `Some(balance)` only when there is exactly one matching currency row.
     pub fn get_latest_balance(
         &self,
         platform: &str,
@@ -738,22 +742,62 @@ impl ServerStore {
         let db = self.connection_lock();
         if account_key.is_none() && account_id.is_none() {
             let mut stmt = db.prepare(
-                "SELECT balance, currency FROM earnings
+                "SELECT SUM(balance) AS balance, currency
+                 FROM (
+                     WITH rules AS (
+                         SELECT stream, effective, canonical FROM account_rules
+                     ), intervals AS (
+                         SELECT *,
+                                LAG(canonical) OVER changes AS prior,
+                                LEAD(effective) OVER changes AS until
+                         FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective)
+                     ), splits AS (
+                         SELECT prior, json_group_array(DISTINCT effective) AS split_dates
+                         FROM intervals WHERE prior IS NOT NULL GROUP BY prior
+                     ), registered AS (
+                         SELECT e.*, a.id AS stream, r.canonical AS mapped, r.effective AS boundary, s.split_dates,
+                                COALESCE(r.canonical, CASE WHEN e.account_id = '' THEN 'legacy' ELSE a.id END) AS series,
+                                COALESCE(r.prior, CASE WHEN e.account_id = '' THEN 'legacy' ELSE a.id END) AS prior_series
+                         FROM earnings e
+                         JOIN source_accounts a USING(platform, source, account_id)
+                         LEFT JOIN intervals r
+                           ON r.stream = a.id AND r.effective <= date('now') AND (r.until IS NULL OR r.until > date('now'))
+                         LEFT JOIN splits s ON s.prior = r.canonical
+                         LEFT JOIN (
+                             SELECT platform, source, MAX(date) AS latest_tagged
+                             FROM earnings WHERE account_id <> ''
+                             GROUP BY platform, source
+                         ) t ON t.platform = e.platform AND t.source = e.source
+                         WHERE a.retired = 0
+                           AND (e.account_id <> '' OR t.latest_tagged IS NULL OR e.date > t.latest_tagged)
+                     ), ranked AS (
+                         SELECT *, ROW_NUMBER() OVER (
+                             PARTITION BY platform, series
+                             ORDER BY date DESC,
+                                      CASE WHEN series = 'legacy' THEN id END DESC,
+                                      (source = 'server') DESC,
+                                      (earned IS NOT NULL) DESC,
+                                      source, account_id, id DESC
+                         ) AS rn
+                         FROM registered
+                     )
+                     SELECT * FROM ranked WHERE rn = 1
+                 )
                  WHERE platform = ?1
-                 ORDER BY date DESC, (source = 'server') DESC, id DESC LIMIT 1",
+                 GROUP BY platform, currency
+                 ORDER BY MAX(date) DESC, currency",
             )?;
-            let row: Option<(f64, String)> = stmt
-                .query_row([platform], |r| Ok((r.get(0)?, r.get(1)?)))
-                .optional()?;
-            let Some((balance, row_cur)) = row else {
-                return Ok(None);
-            };
-            if let Some(wanted) = currency
-                && !row_cur.eq_ignore_ascii_case(wanted)
-            {
-                return Ok(None);
-            }
-            return Ok(Some(balance));
+            let rows: Vec<(f64, String)> = stmt
+                .query_map([platform], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            let matches: Vec<f64> = rows
+                .into_iter()
+                .filter(|(_, row_cur)| {
+                    currency.is_none_or(|wanted| row_cur.eq_ignore_ascii_case(wanted))
+                })
+                .map(|(bal, _)| bal)
+                .collect();
+            return Ok((matches.len() == 1).then(|| matches[0]));
         }
         let row: Option<(f64, String)> = db
             .query_row(

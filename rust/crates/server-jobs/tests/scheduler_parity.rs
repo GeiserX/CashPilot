@@ -455,7 +455,10 @@ async fn collect_builds_context_stores_node_figures_and_clears_alerts_on_recover
     store
         .save_deployment("mysterium", "cid-m", "running")
         .unwrap();
-    // Seed prior node reading (Context.node_readings) AND a prior collector alert to verify recovery clears it.
+    // Seed prior node_earnings AND a prior collector alert.
+    // Because worker `/api/node-earnings` reads (`_attach_node_readings` / `_read_node_figures`)
+    // are CARRIED, collect MUST pass `node_readings: None` and NOT feed stored `node_earnings`
+    // back as a live reading; Mysterium therefore returns Unread and keeps the collector alert.
     store
         .record_node_figures(
             "mysterium",
@@ -481,39 +484,20 @@ async fn collect_builds_context_stores_node_figures_and_clears_alerts_on_recover
         out,
         Outcome::Collection {
             configured: 1,
-            platforms_ok: 1
-        }
+            platforms_ok: 0
+        },
+        "mysterium must return Unread when no worker node readings are provided"
     );
-    // Collector alert cleared on recovery.
-    assert!(
-        store
-            .list_alerts_by_kind("collector", 5)
-            .unwrap()
-            .is_empty()
+    // Collector alert is kept (not cleared) because Mysterium returned an Unread error.
+    let alerts = store.list_alerts_by_kind("collector", 5).unwrap();
+    assert_eq!(alerts.len(), 1, "collector alert must be kept on Unread");
+    assert_eq!(alerts[0].subject, "mysterium");
+    assert_eq!(
+        alerts[0].category, None,
+        "Unread error refreshes alert category to None"
     );
-    // Context.node_readings was populated from store and saved to earnings with a real account_id.
-    assert_eq!(store.latest_balance("mysterium").unwrap(), Some(2.0));
-    store.with_connection(|conn| {
-        let (acc_id, earned): (String, Option<f64>) = conn
-            .query_row(
-                "SELECT account_id, earned FROM earnings WHERE platform = 'mysterium' LIMIT 1",
-                [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .unwrap();
-        assert!(
-            !acc_id.is_empty(),
-            "account-scoped collector must write collector_account() id, not ''"
-        );
-        assert_eq!(
-            earned,
-            Some(0.0),
-            "first-sight node baseline equals lifetime so initial earned is 0.0"
-        );
-    });
-    let nodes = store.list_node_readings("mysterium").unwrap();
-    assert_eq!(nodes.len(), 1);
-    assert_eq!(nodes[0]["balance"].as_f64(), Some(2.0));
+    // No earnings row written from stale stored node_earnings.
+    assert_eq!(store.latest_balance("mysterium").unwrap(), None);
 }
 
 #[tokio::test]
@@ -995,6 +979,30 @@ async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
             has_account_id, 1,
             "3.x v22 schema must include earnings.account_id"
         );
+        let has_idx: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_earnings_platform_source_date'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            has_idx, 1,
+            "3.x v22 schema must name the unique index idx_earnings_platform_source_date"
+        );
+        let has_trigger: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master
+                 WHERE type = 'trigger' AND name = 'register_earning_account'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            has_trigger, 1,
+            "3.x v22 schema must include earning_accounts.migrate triggers"
+        );
 
         let now_ts = Utc::now().timestamp();
         conn.execute(
@@ -1196,4 +1204,337 @@ async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
             .unwrap();
         assert_eq!(ns_count, 1);
     });
+}
+
+#[tokio::test]
+async fn collect_repocket_payout_account_guard_rejects_mid_collection_change_and_missing() {
+    // Case 1: payout account changed mid-collection -> guard skips post-processing (no alert, no write).
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+        let settings = ServerSettings::read(&env).into_result().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+        store
+            .set_config("repocket_email", "alice@example.com")
+            .unwrap();
+        store.set_config("repocket_password", "pw1").unwrap();
+        store
+            .save_deployment("repocket", "cid-rp", "running")
+            .unwrap();
+
+        let store_in_handler = store.clone();
+        let router = Router::new()
+            .route(
+                "/v1/accounts:signInWithPassword",
+                post(|| async { Json(json!({"idToken": "rp-id-1", "refreshToken": "rp-ref-1"})) }),
+            )
+            .route(
+                "/api/reports/current",
+                get(move || {
+                    let s = store_in_handler.clone();
+                    async move {
+                        s.set_config("repocket_email", "bob@example.com").unwrap();
+                        (
+                            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"error": "boom"})),
+                        )
+                    }
+                }),
+            );
+        let base = spawn_mock(router).await;
+        let overrides = EndpointOverrides::new().with_base("repocket", &base);
+        let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+        assert_eq!(
+            srv.payout_account_key("repocket").as_deref(),
+            Some("repocket_email")
+        );
+
+        let out = jobs::dispatch(&srv, Job::Collect).await;
+        assert_eq!(
+            out,
+            Outcome::Collection {
+                configured: 1,
+                platforms_ok: 0
+            }
+        );
+        assert!(
+            store
+                .list_alerts_by_kind("collector", 5)
+                .unwrap()
+                .is_empty(),
+            "payout-account guard must skip alert recording when payout account changed mid-collection"
+        );
+    }
+
+    // Case 2: payout account is missing (deleted mid-collection) -> guard skips post-processing.
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+        let settings = ServerSettings::read(&env).into_result().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+        store
+            .set_config("repocket_email", "alice@example.com")
+            .unwrap();
+        store.set_config("repocket_password", "pw1").unwrap();
+        store
+            .save_deployment("repocket", "cid-rp", "running")
+            .unwrap();
+
+        let store_in_handler = store.clone();
+        let router = Router::new()
+            .route(
+                "/v1/accounts:signInWithPassword",
+                post(|| async { Json(json!({"idToken": "rp-id-2", "refreshToken": "rp-ref-2"})) }),
+            )
+            .route(
+                "/api/reports/current",
+                get(move || {
+                    let s = store_in_handler.clone();
+                    async move {
+                        s.with_connection(|conn| {
+                            conn.execute("DELETE FROM config WHERE key = 'repocket_email'", [])
+                                .unwrap();
+                        });
+                        (
+                            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"error": "boom"})),
+                        )
+                    }
+                }),
+            );
+        let base = spawn_mock(router).await;
+        let overrides = EndpointOverrides::new().with_base("repocket", &base);
+        let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+
+        let out = jobs::dispatch(&srv, Job::Collect).await;
+        assert_eq!(
+            out,
+            Outcome::Collection {
+                configured: 1,
+                platforms_ok: 0
+            }
+        );
+        assert!(
+            store
+                .list_alerts_by_kind("collector", 5)
+                .unwrap()
+                .is_empty(),
+            "payout-account guard must skip alert recording when payout account is missing"
+        );
+    }
+}
+
+#[tokio::test]
+async fn collect_bytelixir_uses_previous_balance_for_withdrawable_fallback() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+    store
+        .set_config("bytelixir_session_cookie", "sess-123")
+        .unwrap();
+    store
+        .save_deployment("bytelixir", "cid-bl", "running")
+        .unwrap();
+
+    // Seed a prior reading of $10.00 on bytelixir's collector_account stream.
+    let stream = store
+        .collector_account("bytelixir", "bytelixir_session_cookie", "sess-123")
+        .unwrap()
+        .expect("bytelixir stream");
+    let today = Utc::now().format("%Y-%m-%d").to_string();
+    assert!(
+        store
+            .save_earning(&cashpilot_store_server::NewEarning {
+                platform: "bytelixir",
+                balance: 10.0,
+                currency: "USD",
+                date: &today,
+                fx_rate_usd: Some(1.0),
+                source: "server",
+                earned: None,
+                payout_address: None,
+                account_id: Some(&stream),
+                collector: true,
+                account: None,
+            })
+            .unwrap()
+    );
+
+    let withdrawable_cents = Arc::new(AtomicU64::new(500)); // $5.00 (< $10.00)
+    let cents_in_handler = withdrawable_cents.clone();
+    let router = Router::new()
+        .route(
+            "/",
+            get(|| async { "<html><body>no split span balance here</body></html>" }),
+        )
+        .route(
+            "/api/v1/user",
+            get(move || {
+                let cents = cents_in_handler.load(Ordering::SeqCst);
+                async move { Json(json!({"data": {"balance": (cents as f64) / 100.0}})) }
+            }),
+        );
+    let base = spawn_mock(router).await;
+    let overrides = EndpointOverrides::new().with_base("bytelixir", &base);
+    let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
+
+    // 1. Withdrawable balance ($5.00) < previous_balance ($10.00) -> Unread.
+    let out_low = jobs::dispatch(&srv, Job::Collect).await;
+    assert_eq!(
+        out_low,
+        Outcome::Collection {
+            configured: 1,
+            platforms_ok: 0
+        },
+        "withdrawable balance below previous_balance must return Unread"
+    );
+    assert_eq!(
+        store
+            .get_latest_balance("bytelixir", Some("USD"), None, Some(&stream))
+            .unwrap(),
+        Some(10.0)
+    );
+    assert_eq!(store.list_alerts_by_kind("collector", 5).unwrap().len(), 1);
+
+    // 2. Withdrawable balance ($12.00) >= previous_balance ($10.00) -> accepted Reading.
+    // Proves Context.previous_balance is wired: if previous_balance were None, this would return Unread.
+    withdrawable_cents.store(1200, Ordering::SeqCst);
+    let out_ok = jobs::dispatch(&srv, Job::Collect).await;
+    assert_eq!(
+        out_ok,
+        Outcome::Collection {
+            configured: 1,
+            platforms_ok: 1
+        },
+        "withdrawable balance >= previous_balance must succeed when previous_balance is wired"
+    );
+    assert_eq!(
+        store
+            .get_latest_balance("bytelixir", Some("USD"), None, Some(&stream))
+            .unwrap(),
+        Some(12.0)
+    );
+    assert!(
+        store
+            .list_alerts_by_kind("collector", 5)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn collect_surfaces_collector_account_error_as_failed_platform() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+
+    store
+        .set_config("honeygain_email", "alice@example.com")
+        .unwrap();
+    store.set_config("honeygain_password", "pw1").unwrap();
+    store
+        .save_deployment("honeygain", "cid-hg", "running")
+        .unwrap();
+
+    // Break collector_accounts so collector_account() returns Err.
+    store.with_connection(|conn| {
+        conn.execute("DROP TABLE collector_accounts", []).unwrap();
+    });
+
+    let srv = ServerJobs::new(
+        store.clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new(),
+    );
+    let out = jobs::dispatch(&srv, Job::Collect).await;
+    assert_eq!(
+        out,
+        Outcome::Collection {
+            configured: 1,
+            platforms_ok: 0
+        },
+        "collector_account error must surface as a failed platform, not be silently skipped"
+    );
+    let alerts = store.list_alerts_by_kind("collector", 5).unwrap();
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(alerts[0].subject, "honeygain");
+    assert!(
+        alerts[0].message.contains("collector_account failed"),
+        "unexpected alert message: {}",
+        alerts[0].message
+    );
+}
+
+#[tokio::test]
+async fn privacy_purge_honours_saved_stamp_at_startup() {
+    use cashpilot_scheduler::{Action, Clock, Origin, Restored, Scheduler};
+
+    let cfg = SchedulerConfig {
+        collection_interval_minutes: NonZeroU32::new(60).unwrap(),
+        collection_timeout: None,
+        updates_enabled: false,
+        enabled_jobs: Some(IMPLEMENTED_JOBS),
+    };
+    let now = Clock {
+        wall: Duration::from_secs(1_766_010_000),
+        monotonic: Duration::from_secs(10),
+    };
+
+    // 1. Recent stamp (30 min ago): does NOT run at start; next tick is at start + 30 min.
+    let recent = Restored {
+        last_privacy_purge_at: Some(now.wall - Duration::from_secs(1800)),
+        ..Restored::default()
+    };
+    let (sched_recent, actions_recent) = Scheduler::start(cfg, now, now, recent);
+    let ran_recent = actions_recent
+        .iter()
+        .any(|a| matches!(a, Action::Run(r) if r.job == Job::PrivacyPurge));
+    assert!(
+        !ran_recent,
+        "PrivacyPurge must not run at start when last purge is < 1 h old"
+    );
+    assert_eq!(
+        sched_recent.next_at(Job::PrivacyPurge),
+        Some(now.wall + Duration::from_secs(1800))
+    );
+
+    // 2. Stale stamp (61 min ago): runs immediately at start; next tick is at start + 1 h.
+    let stale = Restored {
+        last_privacy_purge_at: Some(now.wall - Duration::from_secs(3660)),
+        ..Restored::default()
+    };
+    let (mut sched_stale, actions_stale) = Scheduler::start(cfg, now, now, stale);
+    let startup_run = actions_stale.iter().find_map(|a| match a {
+        Action::Run(r) if r.job == Job::PrivacyPurge && r.origin == Origin::Startup => Some(*r),
+        _ => None,
+    });
+    let run = startup_run.expect("PrivacyPurge must run at start when last purge is > 1 h old");
+    assert_eq!(
+        sched_stale.next_at(Job::PrivacyPurge),
+        Some(now.wall + Duration::from_secs(3600))
+    );
+    let finish_actions = sched_stale.finish(run, now, Outcome::Success);
+    assert_eq!(
+        finish_actions,
+        vec![Action::SavePrivacyPurgeStamp(now.wall)]
+    );
+    sched_stale.privacy_purge_saved(now.wall, true);
+    assert_eq!(sched_stale.last_privacy_purge_at(), Some(now.wall));
+
+    // 3. ServerStoreStamps round-trips Stamp::PrivacyPurge durably.
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let stamps = ServerStoreStamps::new(store);
+    stamps.save(Stamp::PrivacyPurge(now.wall)).await.unwrap();
+    let restored = stamps.restore().await;
+    assert_eq!(restored.last_privacy_purge_at, Some(now.wall));
 }

@@ -8,6 +8,7 @@ use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, Datelike, SecondsFormat};
 
 const VACUUM_KEY: &str = "_last_vacuum_at";
+const PRIVACY_PURGE_KEY: &str = "_last_privacy_purge_at";
 
 #[derive(Clone)]
 pub struct ServerStoreStamps {
@@ -52,6 +53,12 @@ impl Stamps for ServerStoreStamps {
             .ok()
             .flatten()
             .and_then(|raw| parse_time(&raw));
+        let last_privacy_purge_at = self
+            .store
+            .get_config(PRIVACY_PURGE_KEY)
+            .ok()
+            .flatten()
+            .and_then(|raw| parse_time(&raw));
         let last_collection_attempt = self.store.get_collection_succeeded().ok().flatten();
         let has_alerts_or_earnings = self.store.with_connection(|conn| {
             let earnings: bool = conn
@@ -66,6 +73,7 @@ impl Stamps for ServerStoreStamps {
             last_collection_attempt,
             has_alerts_or_earnings,
             last_vacuum_at,
+            last_privacy_purge_at,
         }
     }
 
@@ -83,6 +91,12 @@ impl Stamps for ServerStoreStamps {
                 let value = format_time(at)?;
                 self.store
                     .set_config(VACUUM_KEY, &value)
+                    .map_err(|_| Failed)
+            }
+            Stamp::PrivacyPurge(at) => {
+                let value = format_time(at)?;
+                self.store
+                    .set_config(PRIVACY_PURGE_KEY, &value)
                     .map_err(|_| Failed)
             }
         }

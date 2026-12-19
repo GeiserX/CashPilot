@@ -1,19 +1,21 @@
 //! Job 1: `collect` — runs all configured live collectors with store-built `Context`
-//! (stored node readings, account-scoped previous balance), resolves `collector_account()`
+//! (account-scoped previous balance), resolves `collector_account()`
 //! and `payout_account()` guards before collecting, rejects stale readings if the account
 //! changed during collection, persists readings and per-node figures to `ServerStore`,
 //! clears collector alerts on recovery, records deduped alerts on failure, and notifies
 //! the scheduler `Gather` handle before post-processing.
 //!
-//! Remaining divergences from 3.x (`_detect_payout`, unlinked-device / warning notices
-//! including `device_ids` wiring, disabled-account alert suppression, `notify.redact`,
-//! `observed_on`, `fx_rate_usd` without the carried `exchange_rates` job, and concurrency)
-//! are recorded as CARRIED in `rust/docs/b17b-p3-t1-PLAN.md`.
+//! Remaining divergences from 3.x (`_read_node_figures` / `_attach_node_readings`,
+//! `_detect_payout`, unlinked-device / warning notices including `device_ids` wiring,
+//! disabled-account alert suppression, `notify.redact`, `observed_on`, `fx_rate_usd`
+//! without the carried `exchange_rates` job, and concurrency) are recorded as CARRIED
+//! in `rust/docs/b17b-p3-t1-PLAN.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use cashpilot_collectors_live::{
-    COLLECTOR_SLUGS, Context, ErrorKind, State, account_setting, collect_one, has_credentials,
+    COLLECTOR_SLUGS, Context, ErrorKind, Output, State, account_setting, collect_one,
+    has_credentials,
 };
 use cashpilot_scheduler::Outcome;
 use cashpilot_scheduler_runtime::Gather;
@@ -21,6 +23,11 @@ use cashpilot_store_server::{NewEarning, PayoutAccount};
 use chrono::Utc;
 
 use crate::ServerJobs;
+
+enum PlatformResult {
+    Collected(Output),
+    PreCheckFailed(String),
+}
 
 pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
     let Ok(config) = jobs.store.get_all_config() else {
@@ -42,7 +49,7 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
 
     let mut streams: BTreeMap<String, Option<String>> = BTreeMap::new();
     let mut payout_accounts: BTreeMap<String, PayoutAccount> = BTreeMap::new();
-    let mut results = Vec::new();
+    let mut results: Vec<(String, PlatformResult)> = Vec::new();
 
     for dep in &deployments {
         let slug = dep.slug.as_str();
@@ -52,12 +59,18 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
         let optional = jobs.account_setting_optional(slug);
         if let Some(setting) = account_setting(slug, &config, optional) {
             let expected = config.get(&setting).map(String::as_str).unwrap_or("");
-            let stream = jobs
-                .store
-                .collector_account(slug, &setting, expected)
-                .ok()
-                .flatten();
-            streams.insert(slug.to_owned(), stream);
+            match jobs.store.collector_account(slug, &setting, expected) {
+                Ok(stream) => {
+                    streams.insert(slug.to_owned(), stream);
+                }
+                Err(err) => {
+                    results.push((
+                        slug.to_owned(),
+                        PlatformResult::PreCheckFailed(format!("collector_account failed: {err}")),
+                    ));
+                    continue;
+                }
+            }
         }
         let payout_key = jobs.payout_account_key(slug);
         if let Some(ref key) = payout_key
@@ -67,12 +80,6 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
             payout_accounts.insert(slug.to_owned(), acc);
         }
 
-        let node_list = jobs.store.list_node_readings(slug).unwrap_or_default();
-        let node_readings = if node_list.is_empty() {
-            None
-        } else {
-            Some(node_list)
-        };
         let stream_id = streams.get(slug).and_then(|s| s.as_deref());
         let previous_balance = jobs
             .store
@@ -80,9 +87,11 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
             .ok()
             .flatten();
         let context = Context {
-            // Unlinked-device / warning notices are CARRIED in rust/docs/b17b-p3-PLAN.md.
+            // Unlinked-device / warning notices and worker node-earnings reads
+            // (`_attach_node_readings` / `_read_node_figures`) are CARRIED in
+            // rust/docs/b17b-p3-t1-PLAN.md.
             device_ids: BTreeSet::new(),
-            node_readings,
+            node_readings: None,
             previous_balance,
         };
         let out = collect_one(
@@ -94,7 +103,7 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
             &jobs.overrides,
         )
         .await;
-        results.push((slug.to_owned(), out));
+        results.push((slug.to_owned(), PlatformResult::Collected(out)));
     }
 
     if let Some(g) = gather {
@@ -103,7 +112,16 @@ pub async fn run_collect(jobs: &ServerJobs, gather: Option<Gather>) -> Outcome {
 
     let configured = results.len();
     let mut platforms_ok = 0usize;
-    for (slug, out) in results {
+    for (slug, result) in results {
+        let out = match result {
+            PlatformResult::Collected(out) => out,
+            PlatformResult::PreCheckFailed(msg) => {
+                let _ = jobs
+                    .store
+                    .record_alert("collector", &slug, &msg, None, None);
+                continue;
+            }
+        };
         let stream = streams.get(&slug).and_then(|s| s.as_deref());
         if streams.contains_key(&slug) && stream.is_none() {
             continue;

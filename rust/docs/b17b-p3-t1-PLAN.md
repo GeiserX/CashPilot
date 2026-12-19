@@ -121,6 +121,7 @@ Rule: any job or startup step that does not faithfully match Python 3.x is remov
 #### Remaining `collect` Divergences (CARRIED)
 
 The following 3.x `app/main.py:_collect_all` behaviours are not yet ported and are explicitly CARRIED:
+- `_read_node_figures` / `_attach_node_readings` (`app/main.py:14126`, `app/main.py:14219`): querying each online worker's `/api/node-earnings` on every run to populate `Context.node_readings` (currently passes `None` so Mysterium returns `Unread`, matching 3.x when no worker answers);
 - `_detect_payout` (automatic payout detection and payout-prompt alerts);
 - unlinked-device and warning notices (including `device_ids` / `_gave_up_device_ids` / `_retrying_device_ids` wiring and owner bell notice entries);
 - suppressing `"collector"` alerts for disabled accounts (`credential_test.ACCOUNT_DISABLED` / `_account_disabled`);
