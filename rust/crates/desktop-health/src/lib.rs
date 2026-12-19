@@ -1,0 +1,30 @@
+//! Desktop health producer (D10) and native runtime event recording (D11).
+//!
+//! Ported from Go `health_producer.go`, `internal/health/*`, `internal/runtime/native.go`
+//! (`SetEventRecorder`), and `internal/store/store.go` (`RecordEvent`, `HealthScores`).
+//! Reuses `cashpilot_reading_health::HealthCounts`.
+
+#![deny(unsafe_code)]
+
+pub mod events;
+pub mod producer;
+pub mod windowed;
+
+pub use events::{
+    AppEventRecorder, DETAIL_NATIVE_RESPAWN, DesktopHealthScore, EVENT_HEALTH_DOWN,
+    EVENT_HEALTH_UP, EVENT_PROCESS_ERROR, EVENT_RESTART_ERROR, EVENT_RESTARTED, EventRecorder,
+    NativeEventEmitter, RuntimeEvent, desktop_score_from_counts, exit_detail, health_scores,
+    list_runtime_events, record_runtime_event,
+};
+pub use producer::{
+    CONTAINER_RESTARTING, CONTAINER_RUNNING, HealthSignal, Hit, Input, MAX_LOG_CHARS,
+    NATIVE_RUNTIME, REFUSAL_CHARS, Report, SIGNAL_ACCOUNT_DISABLED, State, assess, collapse_space,
+    declares_refusal, match_refusal, match_signals, means_or_default, signal_state,
+};
+pub use windowed::{
+    CopyRestarter, CopyTarget, CopyWindowReader, Deployed, LOG_LINES, LOG_TIMEOUT, LogReader,
+    ProxiedCopyStatus, REFUSAL_LINES, RESTART_EVERY, RESTART_TIMEOUT, Restarter, RuntimeLogAdapter,
+    ServiceLookup, WINDOW_EVERY, WINDOW_TIMEOUT, WindowCache, WindowReader, check_copies, collect,
+    fill_vars, fill_vars_with, is_up, lan_address, may_be_refused, other_copies, remote_docker,
+    remote_docker_context, tunnel_name, window_filter, windowed_hit,
+};

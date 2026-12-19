@@ -1,0 +1,35 @@
+[package]
+name = "cashpilot-desktop-activity"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+fakes = ["cashpilot-desktop-app/fakes"]
+
+[dependencies]
+cashpilot-activity-api = { path = "../activity-api" }
+cashpilot-desktop-app = { path = "../desktop-app" }
+cashpilot-desktop-runtime = { path = "../desktop-runtime" }
+cashpilot-desktop-usage = { path = "../desktop-usage" }
+cashpilot-store-desktop = { path = "../store-desktop" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+flate2 = "1"
+fs2 = "0.4"
+hex = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+cashpilot-desktop-activity = { path = ".", features = ["fakes"] }
+cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }

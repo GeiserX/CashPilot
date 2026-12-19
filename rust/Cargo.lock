@@ -1247,6 +1247,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-activity"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cashpilot-activity-api",
+ "cashpilot-desktop-activity",
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "cashpilot-desktop-usage",
+ "cashpilot-store-desktop",
+ "chrono",
+ "flate2",
+ "fs2",
+ "hex",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "cashpilot-desktop-app"
 version = "0.1.0"
 dependencies = [
@@ -1344,6 +1369,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-desktop-health"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "cashpilot-reading-health",
+ "cashpilot-store-desktop",
+ "hex",
+ "if-addrs",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "cashpilot-desktop-periods"
 version = "0.1.0"
 dependencies = [
@@ -1408,6 +1452,20 @@ dependencies = [
  "tokio",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "cashpilot-desktop-usage"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "cashpilot-store-desktop",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
