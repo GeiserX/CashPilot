@@ -3780,3 +3780,40 @@ fn r20h_f_rows_added_after_migration_refuse_done() {
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert!(out.migrated, "{out:?}");
 }
+
+/// Re-check of round 20i: Step 9 holds SQLite's writer lock on an admitted-empty
+/// database from its row check until `Done` is written. A writer that tries to add a row
+/// in between is turned away (busy), so `Done` never covers a row the backup lacks. Once
+/// `Done` is written the lock is released and the database takes writes again.
+#[cfg(feature = "fault-injection")]
+#[test]
+fn r20h_g_a_writer_blocked_until_done() {
+    use cashpilot_desktop_runtime::takeover::TakeoverFault;
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let helper = FakeHelper::default();
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path();
+    r20c_legacy(app);
+    fs::create_dir_all(app.join("data")).unwrap();
+    let ctx = test_ctx(app, None, &env, &kc, &helper);
+    // An earlier run created the empty database and left the marker pending.
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbCreatedStopsAfterMark);
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+
+    let out = r20d_run(&ctx, TakeoverFault::AccountsDbWriteWhileDoneIsPublished);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(out.migrated, "{out:?}");
+    let db = rusqlite::Connection::open(app.join("data").join(DATABASE_NAME)).unwrap();
+    let rows: i64 = db
+        .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 0, "a write landed while Done was published");
+    // The lock is released after Done.
+    db.busy_timeout(std::time::Duration::ZERO).unwrap();
+    db.execute(
+        "INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then')",
+        [],
+    )
+    .unwrap();
+}

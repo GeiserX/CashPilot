@@ -411,6 +411,9 @@ pub enum TakeoverFault {
     /// A writer adds a row to the Accounts database Step 7 migrated, in place, after
     /// Step 8 and before Step 9 publishes `Done`.
     AccountsDbRowAddedBeforeDone,
+    /// A writer tries to add a row to an admitted-empty Accounts database after Step 9
+    /// checked it and before `Done` is written.
+    AccountsDbWriteWhileDoneIsPublished,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -3023,21 +3026,22 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         }
     }
     // A database admitted only because it was empty is checked again before Done, as
-    // under the writer lock in Step 7. Migrating an empty database writes schema only
-    // (the seed derives rows from existing rows), so any row is one a writer added after
-    // the migration, and the backup does not cover it.
-    if admitted_empty {
-        let err = match crate::upgrade::accounts_db_holds_no_rows(&accounts_db) {
-            Ok(true) => None,
-            Ok(false) => Some(format!(
-                "the Accounts database {} held no rows when the pre-3.0.0 backup was checked, but rows were added after Step 7 migrated it and the backup does not cover them; refusing to report the takeover done",
-                accounts_db.display()
-            )),
-            Err(e) => Some(e),
-        };
-        if let Some(err) = err {
-            return refuse_with(ctx, "corrupt_backup", err, stopped_pids, registration);
+    // under the writer lock in Step 7, and SQLite's writer lock is held from that check
+    // until `Done` is written. Migrating an empty database writes schema only (the seed
+    // derives rows from existing rows), so any row is one a writer added after the
+    // migration, and the backup does not cover it. A write committed after the lock is
+    // released follows `Done`: it is ordinary use of a database this takeover owns.
+    let done_writer_lock = if admitted_empty {
+        match hold_admitted_empty_db_for_done(&accounts_db, opened.borrow().as_ref()) {
+            Ok(conn) => Some(conn),
+            Err(err) => return refuse_with(ctx, "corrupt_backup", err, stopped_pids, registration),
         }
+    } else {
+        None
+    };
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::AccountsDbWriteWhileDoneIsPublished {
+        fault_try_add_accounts_row_without_waiting(&accounts_db);
     }
     let mut notes = Vec::new();
     if undecryptable_rows > 0 {
@@ -3060,6 +3064,11 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         undecryptable_rows,
     };
     write_takeover_record(ctx.app_dir, &done_rec)?;
+    // `Done` is durable: release the writer lock. Nothing was written to the database.
+    if let Some(conn) = done_writer_lock {
+        let _ = conn.execute_batch("ROLLBACK");
+        drop(conn);
+    }
     // Every old helper is stopped; a stale list would only widen a later Step 6.
     let _ = fs::remove_file(ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE));
 
@@ -6375,6 +6384,70 @@ fn observe_accounts_db(db: &Path) -> Result<Option<AccountsDbIdentity>, String> 
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("cannot stat {}: {e}", db.display())),
         Ok(_) => accounts_db_identity(db).map(Some),
+    }
+}
+
+/// How long Step 9 waits for SQLite's writer lock on an admitted-empty database: the
+/// budget Step 7's migration gives the same lock.
+const DONE_WRITER_LOCK_WAIT: Duration = Duration::from_secs(30);
+
+/// For a database admitted only because it was empty: take SQLite's writer lock on the
+/// file Step 7 migrated and prove, under that lock, that the path still names that file
+/// and that it holds no rows. The returned connection holds the lock (an open
+/// `BEGIN IMMEDIATE`) until the caller has written `Done`. `Err` holds the refusal text.
+fn hold_admitted_empty_db_for_done(
+    db: &Path,
+    migrated: Option<&AccountsDbIdentity>,
+) -> Result<rusqlite::Connection, String> {
+    let refuse = |why: String| {
+        format!(
+            "the Accounts database {} cannot be checked before Done ({why}); refusing to report the takeover done",
+            db.display()
+        )
+    };
+    let Some(migrated) = migrated else {
+        return Err(refuse("Step 7 checked no database".to_owned()));
+    };
+    let same_file = || match observe_accounts_db(db) {
+        Ok(Some(live)) if &live == migrated => Ok(()),
+        Ok(_) => Err(format!(
+            "the Accounts database {} changed after Step 7 migrated it; refusing to report the takeover done",
+            db.display()
+        )),
+        Err(e) => Err(e),
+    };
+    same_file()?;
+    let conn = rusqlite::Connection::open_with_flags(
+        db,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|e| refuse(format!("cannot open it: {e}")))?;
+    conn.busy_timeout(DONE_WRITER_LOCK_WAIT)
+        .map_err(|e| refuse(format!("cannot set its busy timeout: {e}")))?;
+    conn.execute_batch("BEGIN IMMEDIATE")
+        .map_err(|e| refuse(format!("cannot take its writer lock: {e}")))?;
+    // The path named the migrated file before the open and still names it under the
+    // lock, so the locked connection is on that file.
+    same_file()?;
+    if !connection_holds_no_rows(&conn, db)? {
+        return Err(format!(
+            "the Accounts database {} held no rows when the pre-3.0.0 backup was checked, but rows were added after Step 7 migrated it and the backup does not cover them; refusing to report the takeover done",
+            db.display()
+        ));
+    }
+    Ok(conn)
+}
+
+/// A writer tries to add a row, without waiting for the lock, while Step 9 publishes
+/// `Done`. Its result is ignored: the test reads the database afterwards.
+#[cfg(any(test, feature = "fault-injection"))]
+fn fault_try_add_accounts_row_without_waiting(db: &Path) {
+    if let Ok(conn) = rusqlite::Connection::open(db) {
+        let _ = conn.busy_timeout(Duration::ZERO);
+        let _ = conn.execute(
+            "INSERT INTO earnings(platform,balance,currency,created_at) VALUES ('p',2,'USD','then')",
+            [],
+        );
     }
 }
 
