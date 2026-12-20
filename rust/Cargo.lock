@@ -2120,6 +2120,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cashpilot-account-history",
+ "cashpilot-api-docs-api",
+ "cashpilot-assets-api",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-collectors-live",
@@ -2143,6 +2145,7 @@ dependencies = [
  "cashpilot-metrics-api",
  "cashpilot-net-earnings",
  "cashpilot-notification-api",
+ "cashpilot-pages-api",
  "cashpilot-payout-api",
  "cashpilot-payouts",
  "cashpilot-preferences-api",

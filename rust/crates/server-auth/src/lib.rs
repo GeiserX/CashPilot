@@ -430,7 +430,8 @@ fn not_found_api() -> Response {
 
 fn login_redirect(base_path: &str, path: &str, query: Option<&str>) -> Response {
     let mut target = format!("{base_path}/login");
-    if path != "/" && !path.starts_with("/login") && !path.starts_with("/logout") {
+    let has_query = query.is_some_and(|q| !q.is_empty());
+    if (path != "/" || has_query) && !path.starts_with("/login") && !path.starts_with("/logout") {
         let mut back = path.to_owned();
         if let Some(q) = query
             && !q.is_empty()
@@ -537,6 +538,22 @@ pub async fn enforce_server_auth(
         }
         AccessClass::Page => {
             let Some(p) = principal else {
+                if path == "/" {
+                    let has_users = auth.store.with_connection(|conn| {
+                        conn.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
+                            r.get::<_, i64>(0)
+                        })
+                        .unwrap_or(1)
+                            != 0
+                    });
+                    if !has_users {
+                        let mut resp = StatusCode::SEE_OTHER.into_response();
+                        if let Ok(val) = HeaderValue::from_str(&format!("{base_path}/onboarding")) {
+                            resp.headers_mut().insert(header::LOCATION, val);
+                        }
+                        return resp;
+                    }
+                }
                 return login_redirect(&base_path, &path, query.as_deref());
             };
             if p.role == Role::Fleet {

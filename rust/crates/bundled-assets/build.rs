@@ -181,4 +181,17 @@ fn main() {
     let mut static_files = BTreeMap::new();
     collect_static(&root.join("app/static"), Path::new(""), &mut static_files);
     write_bundle(&out_dir.join("static.bin.gz"), &static_files);
+
+    let openapi_src = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
+        .join("../../compat/http/openapi.json");
+    println!("cargo:rerun-if-changed={}", openapi_src.display());
+    let openapi_raw =
+        fs::read(&openapi_src).unwrap_or_else(|e| panic!("read {}: {e}", openapi_src.display()));
+    let mut openapi_gz = GzEncoder::new(Vec::new(), Compression::default());
+    openapi_gz.write_all(&openapi_raw).unwrap();
+    fs::write(
+        out_dir.join("openapi.json.gz"),
+        openapi_gz.finish().unwrap(),
+    )
+    .expect("write openapi.json.gz");
 }

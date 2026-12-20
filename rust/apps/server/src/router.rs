@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use crate::{
     auth_routes, base_path, fleet_admin_routes, fleet_bridge, live_routes, metadata_routes,
-    net_earnings_routes, store_bridge, users_routes,
+    net_earnings_routes, store_bridge, ui_routes, users_routes,
 };
 
 /// Configuration for building the authenticated production server routers.
@@ -322,6 +322,7 @@ pub fn build_routers_with_setup_token(
 
     let mut primary = Router::new()
         .merge(auth_routes::routes(auth.clone()))
+        .merge(ui_routes::routes(cfg.store.clone()))
         .merge(fleet_bridge::ui_worker_ingest_routes(auth.clone()))
         .merge(store_bridge::config_routes(cfg.store.clone()))
         .merge(store_bridge::worker_directory_routes(
@@ -360,9 +361,8 @@ pub fn build_routers_with_setup_token(
             }),
         )
         // Every unimplemented route (including /api/collector-alerts, /api/notifications,
-        // /api/compose, /api/services/deployed, carried mutations, Docker/collector runtime
-        // actions, and UI pages) returns explicit 501 after auth/CSRF/role enforcement —
-        // never fake success.
+        // /api/compose, /api/services/deployed, carried mutations, and Docker/collector runtime
+        // actions) returns explicit 501 after auth/CSRF/role enforcement — never fake success.
         .fallback(not_implemented);
     if cfg.metrics_enabled {
         // 3.x app/metrics.py:296-352: the HTTP middleware and GET /metrics exist only when enabled.

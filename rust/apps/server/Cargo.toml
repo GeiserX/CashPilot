@@ -23,6 +23,8 @@ test-endpoints = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+cashpilot-api-docs-api = { path = "../../crates/api-docs-api" }
+cashpilot-assets-api = { path = "../../crates/assets-api" }
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-collectors-live = { path = "../../crates/collectors-live" }
@@ -51,6 +53,7 @@ cashpilot-metrics-api = { path = "../../crates/metrics-api" }
 cashpilot-income-export = { path = "../../crates/income-export" }
 cashpilot-net-earnings = { path = "../../crates/net-earnings" }
 cashpilot-notification-api = { path = "../../crates/notification-api" }
+cashpilot-pages-api = { path = "../../crates/pages-api" }
 cashpilot-payout-api = { path = "../../crates/payout-api" }
 cashpilot-payouts = { path = "../../crates/payouts" }
 cashpilot-preferences-api = { path = "../../crates/preferences-api" }

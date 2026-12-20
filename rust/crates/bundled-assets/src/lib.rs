@@ -13,6 +13,7 @@ const CATALOG_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/catalog.bin.
 const LOCALES_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/locales.bin.gz"));
 const THEMES_JSON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/themes.json"));
 const STATIC_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/static.bin.gz"));
+const OPENAPI_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/openapi.json.gz"));
 
 fn unpack(compressed: &[u8]) -> BTreeMap<String, Vec<u8>> {
     let mut decoder = GzDecoder::new(compressed);
@@ -91,4 +92,18 @@ pub fn static_files() -> &'static BTreeMap<String, Vec<u8>> {
 /// Raw bytes for one static asset relative to `app/static/` (e.g. `"favicon.svg"`).
 pub fn static_file(rel_path: &str) -> Option<&'static [u8]> {
     STATIC.get(rel_path).map(Vec::as_slice)
+}
+
+static OPENAPI: LazyLock<Vec<u8>> = LazyLock::new(|| {
+    let mut decoder = GzDecoder::new(OPENAPI_GZ);
+    let mut raw = Vec::new();
+    decoder
+        .read_to_end(&mut raw)
+        .expect("decompress bundled openapi.json");
+    raw
+});
+
+/// Raw JSON bytes for the 3.x-generated OpenAPI schema (`rust/compat/http/openapi.json`).
+pub fn openapi_json() -> &'static [u8] {
+    &OPENAPI
 }

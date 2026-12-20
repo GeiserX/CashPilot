@@ -20,6 +20,7 @@ pub mod placement;
 pub mod pycompat;
 pub mod router;
 pub mod store_bridge;
+pub mod ui_routes;
 pub mod users_routes;
 
 /// Configure the disposable health/version/(optional demo) router used by `--disposable`.

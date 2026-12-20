@@ -75,8 +75,12 @@ pub fn classify_server_route(method: &Method, path: &str) -> AccessClass {
         return AccessClass::Public;
     }
     if (*method == Method::GET || *method == Method::HEAD)
-        && (trimmed.starts_with("/static/")
-            || (trimmed.starts_with("/i18n/") && trimmed.ends_with(".js")))
+        && (trimmed == "/static"
+            || trimmed.starts_with("/static/")
+            || trimmed == "/i18n"
+            || trimmed.starts_with("/i18n/")
+            || trimmed == "/docs"
+            || trimmed == "/openapi.json")
     {
         return AccessClass::Public;
     }

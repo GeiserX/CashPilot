@@ -1,0 +1,561 @@
+//! Car S5 parity tests for UI pages, static assets, i18n JS bundles, and API docs.
+//!
+//! Covers every route from `app/routers/pages.py`, `app/routers/api_docs.py`, and
+//! `app/main.py` (`/static/*`, `/i18n/{locale}.js`):
+//! - `/`, `/setup`, `/catalog`, `/settings`, `/import`, `/payouts`, `/activity`, `/fleet`
+//! - `/static/{*path}` (GET + HEAD + traversal refusal + missing 404 + versioned Cache-Control)
+//! - `/i18n/{locale}.js` (GET + HEAD + unknown locale 404 + ETag/304)
+//! - `/api/docs` and `/api/openapi.json` (owner-only + `Cache-Control: no-store`)
+//! - `/docs` and `/openapi.json` (disabled, 404 as in 3.x `app/main.py`)
+use std::sync::Arc;
+
+use axum::{
+    body::{Body, to_bytes},
+    http::{Method, Request, StatusCode, header},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_server::router::{ServerRouterConfig, build_routers};
+use cashpilot_server_auth::{BearerKeys, Role, SecureCookiePolicy, hash_password};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use serde_json::Value;
+use tower::ServiceExt;
+
+const READONLY_KEY: &str = "s5-ro-key-111111";
+const ADMIN_KEY: &str = "s5-adm-key-222222";
+const FLEET_KEY: &str = "s5-flt-key-333333";
+
+struct TestEnv {
+    _dir: tempfile::TempDir,
+    store: Arc<ServerStore>,
+    app: axum::Router,
+    owner_cookie: String,
+    writer_cookie: String,
+    viewer_cookie: String,
+}
+
+fn setup(seed_users: bool) -> TestEnv {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    if seed_users {
+        let pw = format!("{}{}{}", "Strong", "Pass", 1234);
+        let hash = hash_password(&pw).unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO users (username, password, role) VALUES ('owner', ?1, 'owner')",
+                rusqlite::params![hash],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO users (username, password, role) VALUES ('writer', ?1, 'writer')",
+                rusqlite::params![hash],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO users (username, password, role) VALUES ('viewer', ?1, 'viewer')",
+                rusqlite::params![hash],
+            )
+            .unwrap();
+        });
+    }
+
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new("s5-ui-pages-test-secret-key-0123456789abcdef"),
+        bearer: BearerKeys {
+            readonly: Some(Secret::new(READONLY_KEY)),
+            admin: Some(Secret::new(ADMIN_KEY)),
+            fleet: Some(Secret::new(FLEET_KEY)),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: false,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: None,
+        fixed_now: None,
+    })
+    .unwrap();
+
+    let owner_tok = routers.auth.sessions.create_token(1, "owner", Role::Owner);
+    let writer_tok = routers
+        .auth
+        .sessions
+        .create_token(2, "writer", Role::Writer);
+    let viewer_tok = routers
+        .auth
+        .sessions
+        .create_token(3, "viewer", Role::Viewer);
+
+    TestEnv {
+        _dir: dir,
+        store,
+        app: routers.ui,
+        owner_cookie: format!("cashpilot_session={owner_tok}"),
+        writer_cookie: format!("cashpilot_session={writer_tok}"),
+        viewer_cookie: format!("cashpilot_session={viewer_tok}"),
+    }
+}
+
+async fn send(
+    app: &axum::Router,
+    method: Method,
+    uri: &str,
+    cookie: Option<&str>,
+    auth: Option<&str>,
+    extra: &[(&str, &str)],
+) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::HOST, "localhost:8080");
+    if let Some(c) = cookie {
+        builder = builder.header(header::COOKIE, c);
+    }
+    if let Some(a) = auth {
+        builder = builder.header(header::AUTHORIZATION, a);
+    }
+    for &(k, v) in extra {
+        builder = builder.header(k, v);
+    }
+    let resp = app
+        .clone()
+        .oneshot(builder.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (parts, body) = resp.into_parts();
+    let bytes = to_bytes(body, 4 * 1024 * 1024).await.unwrap().to_vec();
+    (parts.status, parts.headers, bytes)
+}
+
+/// First-run: unauthenticated `GET /` with no users redirects 303 -> `/onboarding` (`app/routers/pages.py:86-87`).
+#[tokio::test]
+async fn root_redirects_to_onboarding_when_no_users_exist() {
+    let env = setup(false);
+    let (status, headers, _) = send(&env.app, Method::GET, "/", None, None, &[]).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(headers[header::LOCATION], "/onboarding");
+}
+
+/// Unauthenticated page requests redirect 303 to `/login` (bare `/` has no `?next=`;
+/// `/?view=week` and every other page carry `?next=...`), matching `app/deps.py:134-144`.
+#[tokio::test]
+async fn unauthenticated_pages_redirect_to_login_with_next() {
+    let env = setup(true);
+    let cases = [
+        ("/", "/login"),
+        ("/?view=week", "/login?next=%2F%3Fview%3Dweek"),
+        ("/setup", "/login?next=%2Fsetup"),
+        ("/catalog", "/login?next=%2Fcatalog"),
+        ("/settings", "/login?next=%2Fsettings"),
+        ("/import", "/login?next=%2Fimport"),
+        ("/payouts", "/login?next=%2Fpayouts"),
+        ("/activity", "/login?next=%2Factivity"),
+        ("/fleet", "/login?next=%2Ffleet"),
+        ("/api/docs", "/login?next=%2Fapi%2Fdocs"),
+    ];
+    for (path, expected_loc) in cases {
+        let (status, headers, _) = send(&env.app, Method::GET, path, None, None, &[]).await;
+        assert_eq!(status, StatusCode::SEE_OTHER, "anon {path}");
+        assert_eq!(
+            headers[header::LOCATION].to_str().unwrap(),
+            expected_loc,
+            "Location for anon {path}"
+        );
+    }
+}
+
+/// Every HTML page in `app/routers/pages.py` renders 200 HTML for an owner, with the
+/// expected `Content-Type`, `data-page` marker, and navigation/content markers.
+#[tokio::test]
+async fn owner_renders_all_html_pages_and_import_redirects() {
+    let env = setup(true);
+    // Seed a saved theme + language preference so we also verify theme/locale hydration.
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO user_preferences (user_id, setup_mode, selected_categories, timezone, setup_completed, theme, language) \
+             VALUES (1, 'fresh', '[\"bandwidth\"]', 'UTC', 1, 'dark', 'en')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let html_pages = [
+        ("/", r#"data-page="dashboard""#, "Dashboard"),
+        ("/setup", r#"data-page="setup""#, "Setup"),
+        ("/catalog", r#"data-page="catalog""#, "Catalog"),
+        ("/settings", r#"data-page="settings""#, r#"id="set-import""#),
+        ("/payouts", r#"data-page="payouts""#, "Payouts"),
+        ("/activity", r#"data-page="activity""#, "activity"),
+        ("/fleet", r#"data-page="fleet""#, "Fleet"),
+    ];
+
+    for (path, page_marker, content_marker) in html_pages {
+        let (status, headers, body) = send(
+            &env.app,
+            Method::GET,
+            path,
+            Some(&env.owner_cookie),
+            None,
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "owner GET {path}");
+        assert_eq!(
+            headers[header::CONTENT_TYPE],
+            "text/html; charset=utf-8",
+            "Content-Type for {path}"
+        );
+        let text = String::from_utf8(body).unwrap();
+        assert!(text.starts_with("<!doctype html>"), "doctype on {path}");
+        assert!(
+            text.contains(r#"data-theme="dark""#),
+            "saved theme on {path}"
+        );
+        assert!(
+            text.contains(page_marker),
+            "missing {page_marker} on {path}"
+        );
+        assert!(
+            text.to_lowercase().contains(&content_marker.to_lowercase()),
+            "missing {content_marker} on {path}"
+        );
+    }
+
+    // `/import` redirects 307 to `/settings#set-import` with `Cache-Control: no-store`.
+    let (status, headers, _) = send(
+        &env.app,
+        Method::GET,
+        "/import",
+        Some(&env.owner_cookie),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(headers[header::LOCATION], "/settings#set-import");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+}
+
+/// Role gates: non-owners (viewer, writer, reader) can view `/`, `/setup`, `/catalog`, `/fleet`,
+/// but are refused 403 on owner-only pages (`/settings`, `/import`, `/payouts`, `/activity`, `/api/docs`).
+/// Fleet key is refused 403 on all pages.
+#[tokio::test]
+async fn page_role_gates_match_3x() {
+    let env = setup(true);
+
+    // Viewer & writer can open general pages
+    for cookie in [&env.viewer_cookie, &env.writer_cookie] {
+        for path in ["/", "/setup", "/catalog", "/fleet"] {
+            let (status, headers, _) =
+                send(&env.app, Method::GET, path, Some(cookie), None, &[]).await;
+            assert_eq!(status, StatusCode::OK, "non-owner allowed on {path}");
+            assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
+        }
+    }
+
+    // Owner-only pages reject viewer, writer, and readonly bearer with 403
+    for path in ["/settings", "/import", "/payouts", "/activity", "/api/docs"] {
+        for (cookie, auth, label) in [
+            (Some(env.viewer_cookie.as_str()), None, "viewer"),
+            (Some(env.writer_cookie.as_str()), None, "writer"),
+            (None, Some(format!("Bearer {READONLY_KEY}")), "reader"),
+        ] {
+            let (status, _, body) =
+                send(&env.app, Method::GET, path, cookie, auth.as_deref(), &[]).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "{label} must get 403 on {path}"
+            );
+            let json: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(json["detail"], "Owner access required");
+        }
+    }
+
+    // Fleet key refused on every page
+    for path in [
+        "/",
+        "/setup",
+        "/catalog",
+        "/settings",
+        "/import",
+        "/payouts",
+        "/activity",
+        "/fleet",
+        "/api/docs",
+    ] {
+        let (status, _, _) = send(
+            &env.app,
+            Method::GET,
+            path,
+            None,
+            Some(&format!("Bearer {FLEET_KEY}")),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "fleet key on {path}");
+    }
+}
+
+/// Static files: `/static/*` serves bundled assets with 3.x Content-Type, ETag,
+/// `Accept-Ranges: bytes`, 304 on `If-None-Match`, `immutable` when `?v=` matches,
+/// HEAD support, 404 on missing files, and refuses path traversal.
+#[tokio::test]
+async fn static_files_headers_head_404_and_traversal_refusal() {
+    let env = setup(true);
+
+    // 1. SVG asset
+    let (status, headers, body) = send(
+        &env.app,
+        Method::GET,
+        "/static/favicon.svg",
+        None,
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml");
+    assert_eq!(headers[header::ACCEPT_RANGES], "bytes");
+    let etag = headers[header::ETAG].to_str().unwrap().to_owned();
+    assert!(etag.starts_with('"') && etag.ends_with('"'));
+    assert!(
+        String::from_utf8_lossy(&body).contains("<svg"),
+        "favicon.svg body marker"
+    );
+
+    // 2. Conditional 304
+    let (status, _, body) = send(
+        &env.app,
+        Method::GET,
+        "/static/favicon.svg",
+        None,
+        None,
+        &[("if-none-match", &etag)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    assert!(body.is_empty());
+
+    // 3. Versioned ?v=v<release> (matching 3.x version.display()) gets immutable Cache-Control
+    let ver = env!("CARGO_PKG_VERSION");
+    let (status, headers, _) = send(
+        &env.app,
+        Method::GET,
+        &format!("/static/favicon.svg?v=v{ver}"),
+        None,
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers[header::CACHE_CONTROL],
+        "public, max-age=31536000, immutable"
+    );
+
+    // 4. HEAD returns 200 with headers and empty body
+    let (status, headers, body) = send(
+        &env.app,
+        Method::HEAD,
+        "/static/favicon.svg",
+        None,
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/svg+xml");
+    assert!(body.is_empty());
+
+    // 5. Missing file -> 404
+    let (status, _, _) = send(
+        &env.app,
+        Method::GET,
+        "/static/does-not-exist.js",
+        None,
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // 6. Path traversal refused (404, never leaks files)
+    for traversal in [
+        "/static/../Cargo.toml",
+        "/static/%2e%2e/Cargo.toml",
+        "/static/css/../../Cargo.toml",
+        "/static/..%5cCargo.toml",
+    ] {
+        let (status, _, body) = send(&env.app, Method::GET, traversal, None, None, &[]).await;
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "traversal must be refused: {traversal}"
+        );
+        assert!(
+            !String::from_utf8_lossy(&body).contains("[package]"),
+            "must not leak Cargo.toml"
+        );
+    }
+
+    // 7. FastAPI's built-in /docs and /openapi.json remain disabled (404)
+    for disabled in ["/docs", "/openapi.json"] {
+        let (status, _, _) = send(&env.app, Method::GET, disabled, None, None, &[]).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{disabled} must be 404");
+    }
+}
+
+/// `/i18n/{locale}.js`: serves `window.CP_I18N=...` with `text/javascript; charset=utf-8`,
+/// `ETag`, `Cache-Control: no-cache`, 304 on `If-None-Match`, HEAD, and 404 `Unknown locale`
+/// for unknown locales.
+#[tokio::test]
+async fn i18n_js_bundles_and_unknown_locale_fallback() {
+    let env = setup(true);
+
+    // 1. Known locale (en)
+    let (status, headers, body) = send(&env.app, Method::GET, "/i18n/en.js", None, None, &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers[header::CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
+    assert_eq!(headers[header::CACHE_CONTROL], "no-cache");
+    let etag = headers[header::ETAG].to_str().unwrap().to_owned();
+    let text = String::from_utf8(body).unwrap();
+    assert!(text.starts_with("window.CP_I18N="));
+    assert!(text.contains(r#""lang":"en""#));
+
+    // 2. Second locale (es)
+    let (status, _, body) = send(&env.app, Method::GET, "/i18n/es.js", None, None, &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    let text = String::from_utf8(body).unwrap();
+    assert!(text.contains(r#""lang":"es""#));
+
+    // 3. 304 on If-None-Match
+    let (status, _, body) = send(
+        &env.app,
+        Method::GET,
+        "/i18n/en.js",
+        None,
+        None,
+        &[("if-none-match", &etag)],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_MODIFIED);
+    assert!(body.is_empty());
+
+    // 4. HEAD works
+    let (status, headers, body) =
+        send(&env.app, Method::HEAD, "/i18n/en.js", None, None, &[]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers[header::CONTENT_TYPE],
+        "text/javascript; charset=utf-8"
+    );
+    assert!(body.is_empty());
+
+    // 5. Unknown locale -> 404 plain text "Unknown locale"
+    let (status, _, body) = send(
+        &env.app,
+        Method::GET,
+        "/i18n/xx-INVALID.js",
+        None,
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(String::from_utf8_lossy(&body), "Unknown locale");
+}
+
+/// `/api/openapi.json` and `/api/docs`: owner-only, `Cache-Control: no-store`,
+/// OpenAPI 3.x JSON schema (excluding `/api/docs` and `/api/openapi.json`), and
+/// server-rendered HTML docs page.
+#[tokio::test]
+async fn api_openapi_json_and_api_docs_match_3x() {
+    let env = setup(true);
+
+    // 1. /api/openapi.json auth refusals
+    let (status, headers, _) =
+        send(&env.app, Method::GET, "/api/openapi.json", None, None, &[]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(headers[header::WWW_AUTHENTICATE], "Bearer");
+
+    for (cookie, auth, label) in [
+        (Some(env.viewer_cookie.as_str()), None, "viewer"),
+        (Some(env.writer_cookie.as_str()), None, "writer"),
+        (None, Some(format!("Bearer {READONLY_KEY}")), "reader"),
+        (None, Some(format!("Bearer {FLEET_KEY}")), "fleet"),
+    ] {
+        let (status, _, _) = send(
+            &env.app,
+            Method::GET,
+            "/api/openapi.json",
+            cookie,
+            auth.as_deref(),
+            &[],
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "{label} on /api/openapi.json"
+        );
+    }
+
+    // 2. /api/openapi.json succeeds for owner session AND admin Bearer
+    for (cookie, auth, label) in [
+        (Some(env.owner_cookie.as_str()), None, "owner-session"),
+        (None, Some(format!("Bearer {ADMIN_KEY}")), "admin-bearer"),
+    ] {
+        let (status, headers, body) = send(
+            &env.app,
+            Method::GET,
+            "/api/openapi.json",
+            cookie,
+            auth.as_deref(),
+            &[],
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{label} on /api/openapi.json");
+        assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        let schema: Value = serde_json::from_slice(&body).unwrap();
+        assert!(
+            schema["openapi"]
+                .as_str()
+                .is_some_and(|v| v.starts_with("3.")),
+            "OpenAPI 3.x version"
+        );
+        assert_eq!(schema["info"]["title"], "CashPilotClub");
+        let paths = schema["paths"].as_object().unwrap();
+        assert!(paths.len() > 100, "full 3.x OpenAPI path set");
+        assert!(!paths.contains_key("/api/docs"));
+        assert!(!paths.contains_key("/api/openapi.json"));
+    }
+
+    // 3. /api/docs succeeds for owner with Cache-Control: no-store and 3.x template markers
+    let (status, headers, body) = send(
+        &env.app,
+        Method::GET,
+        "/api/docs",
+        Some(&env.owner_cookie),
+        None,
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    let html = String::from_utf8(body).unwrap();
+    assert!(html.contains(r#"data-page="api-docs""#));
+    assert!(html.contains(r#"href="/api/openapi.json""#));
+    assert!(html.contains(r#"class="api-index""#));
+    assert!(html.contains(r#"class="s-card api-group""#));
+}

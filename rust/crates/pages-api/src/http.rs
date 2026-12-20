@@ -32,6 +32,21 @@ pub fn routes() -> Router {
     })
 }
 
+/// Protected page routes (`/`, `/setup`, `/catalog`, `/settings`, `/import`,
+/// `/payouts`, `/activity`, `/fleet`), excluding `/onboarding` which the live
+/// server owns in `auth_routes`.
+pub fn routes_protected() -> Router {
+    Page::ALL
+        .into_iter()
+        .filter(|&page| page != Page::Onboarding)
+        .fold(Router::new(), |router, page| {
+            router.route(
+                page.path(),
+                any(move |request: Request| async move { handle(page, request) }),
+            )
+        })
+}
+
 // The fixture supplies a trusted mount, never a client-supplied proxy header.
 fn base_path(raw: &str) -> &str {
     let path = raw.trim().trim_end_matches('/');
