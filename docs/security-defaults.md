@@ -388,7 +388,10 @@ labelled `cashpilot_worker_data_owned` and `cashpilot_fleet_owned` volumes. The
 migrate-owners`, and its `python -m app.owner_migrate` entry runs it. It reads
 and finishes the state a 3.x run left in `cashpilot-migrate-state`. An older
 pre-isolation install that runs the 3.7 compose file can therefore use the 4.0
-image for the migration step only:
+image for the migration step only. First do
+[Before you start](upgrading.md#before-you-start) in UPGRADING.md: check that
+you run 3.0.0 or later, back up your data and compose files, and stop the old
+containers. Then:
 
 1. In the 3.7 compose file, change the image of the `cashpilot-migrate`
    service only, to the 4.0 worker image. Leave every other service as it is:

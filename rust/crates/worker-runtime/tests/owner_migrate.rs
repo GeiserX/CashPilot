@@ -73,6 +73,8 @@ struct Inner {
     digests: Vec<String>,
     /// A container that hands its name to a stranger right after it is inspected by that name.
     rename_on_inspect: Option<String>,
+    /// A volume whose removal kills the run, before Docker removes it.
+    crash_on_remove_volume: Option<String>,
 }
 
 struct Fake {
@@ -691,6 +693,11 @@ impl Engine for Fake {
 
     fn remove_volume(&self, name: &str) -> Result<(), EngineError> {
         let mut i = self.i();
+        if i.crash_on_remove_volume.as_deref() == Some(name) {
+            i.crash_on_remove_volume = None;
+            drop(i);
+            panic!("killed removing {name}");
+        }
         if i.cs
             .iter()
             .any(|c| Inner::mount_names(c).iter().any(|n| n == name))
@@ -2463,6 +2470,206 @@ fn a_failed_backup_after_a_partial_removal_keeps_the_plan_of_the_removed_earner(
     assert_eq!(d.status("cashpilot-a"), "running");
     assert_eq!(d.status("cashpilot-b"), "running");
     assert_eq!(d.data("shared"), Some(files(&[("f", "1")])));
+}
+
+/// After the restore removed the original, an unlabelled volume took its name. A retry must
+/// keep the backup, the record and the plan and touch neither volume, whatever the creation
+/// times say, unless the record proves that volume is the original. `legacy` drops the record's
+/// `cut_over` mark, as a 3.x record never has one; `transient` makes the retry's first inspect
+/// of the volume fail, so the rollback decides about the record. Once that volume is moved
+/// away, the next run finishes from the backup.
+fn a_volume_that_took_the_name_after_the_cutover(
+    created: Option<&str>,
+    live: Option<&str>,
+    legacy: bool,
+    transient: bool,
+) {
+    let Install { d, .. } = install();
+    let vol = "mysterium-data";
+    let backup = backup_name(vol);
+    let dir = tmp();
+    let theirs = files(&[("photos", "the operator's own")]);
+    d.i().vols.get_mut(vol).unwrap().created = created.map(String::from);
+    d.i()
+        .squat_on_create
+        .insert(vol.into(), (json!({}), theirs.clone()));
+    assert_eq!(go(&d, dir.path()).code, 1);
+    let state = State::new(dir.path());
+    let mut record = state.get("volumes", vol).unwrap().unwrap();
+    assert_eq!(record["cut_over"], json!(true));
+    if legacy {
+        record.as_object_mut().unwrap().remove("cut_over");
+        state.put("volumes", vol, &record).unwrap();
+    }
+    d.i().vols.get_mut(vol).unwrap().created = live.map(String::from);
+    let copies = d.copies().len();
+    if transient {
+        d.i()
+            .volume_errors
+            .insert(vol.into(), vec!["daemon busy".into()]);
+        assert_eq!(go(&d, dir.path()).code, 1);
+        assert!(state.get("volumes", vol).unwrap().is_some());
+        assert_eq!(state.all("plans").unwrap().len(), 1);
+    }
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(&backup), Some(identity()));
+    assert_eq!(d.data(vol), Some(theirs));
+    let kept = state.get("volumes", vol).unwrap().unwrap();
+    assert_eq!(kept["digest"], fake_digest(&identity()));
+    assert_eq!(state.all("plans").unwrap().len(), 1);
+    assert!(d.get("cashpilot-mysterium").is_none());
+    Engine::remove_volume(&d, vol).unwrap();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.data(vol), Some(identity()));
+    assert_eq!(d.vol_labels(vol)[OWNER_LABEL], OWNER);
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+}
+
+#[test]
+fn a_3x_record_without_a_creation_time_never_takes_a_volume_that_took_the_name_for_the_original() {
+    a_volume_that_took_the_name_after_the_cutover(None, Some("2026-12-01T08:00:00Z"), true, false);
+}
+
+#[test]
+fn a_3x_record_never_takes_a_volume_without_a_creation_time_for_the_original() {
+    a_volume_that_took_the_name_after_the_cutover(Some("2024-03-01T10:00:00Z"), None, true, false);
+}
+
+#[test]
+fn a_3x_record_with_another_creation_time_keeps_the_backup() {
+    a_volume_that_took_the_name_after_the_cutover(
+        Some("2024-03-01T10:00:00Z"),
+        Some("2026-12-01T08:00:00Z"),
+        true,
+        false,
+    );
+}
+
+#[test]
+fn a_recorded_cutover_wins_over_equal_creation_times() {
+    a_volume_that_took_the_name_after_the_cutover(
+        Some("2026-12-01T08:00:00Z"),
+        Some("2026-12-01T08:00:00Z"),
+        false,
+        false,
+    );
+}
+
+#[test]
+fn a_rollback_after_a_failed_inspect_keeps_an_unproven_3x_record() {
+    a_volume_that_took_the_name_after_the_cutover(None, None, true, true);
+}
+
+#[test]
+fn a_restore_cut_short_after_its_copy_never_empties_the_volume_for_a_changed_backup() {
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    let vol = "mysterium-data";
+    let backup = backup_name(vol);
+    // The copy back finished, but the run was killed before it saved `restored`; the backup
+    // changed since.
+    let changed = files(&[("node.db", "changed since the copy")]);
+    d.i().data.insert(vol.into(), identity());
+    d.i().data.insert(backup.clone(), changed.clone());
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(vol), Some(identity()));
+    assert_eq!(d.data(&backup), Some(changed));
+    let state = State::new(dir.path());
+    let record = state.get("volumes", vol).unwrap().unwrap();
+    assert_eq!(record["restored"], json!(false));
+    assert_eq!(record["digest"], fake_digest(&identity()));
+    assert_eq!(state.all("plans").unwrap().len(), 1);
+}
+
+#[test]
+fn an_outsider_on_a_volume_past_the_cutover_stops_the_retry_before_any_copy() {
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    let vol = "mysterium-data";
+    let backup = backup_name(vol);
+    // No earner of the plan is left; another container mounts the half-restored volume and
+    // writes to it.
+    let outside = d.add("outside", json!({}), &[(vol, "/data")], &["bridge"], true);
+    let theirs = files(&[("new", "written by the other container")]);
+    d.i().data.insert(vol.into(), theirs.clone());
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(vol), Some(theirs));
+    assert_eq!(d.data(&backup), Some(identity()));
+    assert_eq!(d.status("outside"), "running");
+    let state = State::new(dir.path());
+    assert!(state.get("volumes", vol).unwrap().is_some());
+    assert_eq!(state.all("plans").unwrap().len(), 1);
+    // Once that container is gone, the next run finishes from the backup.
+    Engine::remove_container(&d, &outside).unwrap();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.data(vol), Some(identity()));
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+}
+
+#[test]
+fn a_removal_cut_short_after_the_mark_carries_on_when_both_trees_match() {
+    let Install { d, .. } = install();
+    let vol = "mysterium-data";
+    let backup = backup_name(vol);
+    let dir = tmp();
+    // Killed after the `cut_over` mark was saved, before Docker removed the original.
+    d.i().crash_on_remove_volume = Some(vol.into());
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    let state = State::new(dir.path());
+    assert_eq!(
+        state.get("volumes", vol).unwrap().unwrap()["cut_over"],
+        json!(true)
+    );
+    assert_eq!(d.vol_labels(vol), Value::Null);
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 0);
+    // Both trees were read, never written, before the original went: only the restore copied.
+    assert_eq!(d.copies()[copies..], [(backup.clone(), vol.to_owned())]);
+    assert_eq!(d.data(vol), Some(identity()));
+    assert_eq!(d.data(&backup), Some(identity()));
+    assert_eq!(d.vol_labels(vol)[OWNER_LABEL], OWNER);
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+}
+
+#[test]
+fn a_volume_made_again_by_hand_before_the_cutover_never_overwrites_the_backup() {
+    let Install { d, myst, .. } = install();
+    let vol = "mysterium-data";
+    let backup = backup_name(vol);
+    let dir = tmp();
+    save_plan(&d, dir.path(), &["cashpilot-mysterium"], &[vol]);
+    Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: vol})).unwrap();
+    d.i().data.insert(backup.clone(), identity());
+    State::new(dir.path())
+        .put(
+            "volumes",
+            vol,
+            &json!({"volume": vol, "backup": backup, "backed_up": true, "restored": false,
+                    "cut_over": false, "digest": fake_digest(&identity()), "labels": {},
+                    "created": "2024-03-01T10:00:00Z", "used_by": ["cashpilot-mysterium"]}),
+        )
+        .unwrap();
+    // The earner is gone and the original was replaced by hand before the restore marked it.
+    Engine::remove_container(&d, &myst).unwrap();
+    let theirs = files(&[("photos", "the operator's own")]);
+    {
+        let mut i = d.i();
+        i.vols.get_mut(vol).unwrap().created = Some("2026-12-01T08:00:00Z".into());
+        i.data.insert(vol.into(), theirs.clone());
+    }
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(d.copies().is_empty());
+    assert_eq!(d.data(&backup), Some(identity()));
+    assert_eq!(d.data(vol), Some(theirs));
+    assert_eq!(State::new(dir.path()).all("plans").unwrap().len(), 1);
 }
 
 /// The real [`Engine`] against a daemon on a Unix socket: it asks for the API version on

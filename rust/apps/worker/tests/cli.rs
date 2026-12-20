@@ -222,6 +222,20 @@ fn migrate_copy_refuses_an_argument_it_does_not_know() {
     assert!(out.stdout.is_empty());
 }
 
+/// `migrate-copy digest` takes nothing after it: a trailing argument is refused before the
+/// helper reads anything.
+#[test]
+fn migrate_copy_digest_refuses_a_trailing_argument() {
+    let out = Command::new(worker_bin())
+        .args(["migrate-copy", "digest", "/to"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("unknown argument \"/to\""), "{stderr}");
+    assert!(out.stdout.is_empty());
+}
+
 /// N5: A bare worker start prints usage and leaves `CASHPILOT_DATA_DIR` completely untouched.
 #[test]
 fn bare_start_prints_usage_and_leaves_data_dir_byte_equal() {
