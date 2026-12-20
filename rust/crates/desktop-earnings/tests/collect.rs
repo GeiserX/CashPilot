@@ -6,7 +6,7 @@ use cashpilot_desktop_app::AppEvent;
 use cashpilot_desktop_earnings::collect::{
     ERR_BALANCE_ACCOUNT_CHANGED, EVENT_EARNINGS_CHANGED, account_selector, redact_url_secrets,
 };
-use cashpilot_desktop_earnings::store::{self, StoredEarnings};
+use cashpilot_desktop_earnings::store::StoredEarnings;
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{Collected, ProviderError, ServiceMeta};
 use std::collections::BTreeMap;

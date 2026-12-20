@@ -1,7 +1,10 @@
 //! Every `Evaluate` and `Decide` call of Go `internal/obligations/obligations_test.go`
 //! at `9aeb83bc`, recorded with its inputs and Go's answer, replayed here.
 //! The fixture was written by that test suite with a recorder around both calls;
-//! a service's nil `Obligations` slice (Go `null`) is written as `[]`.
+//! a service's nil `Obligations` slice (Go `null`) is written as `[]`. That
+//! suite loads no translations, so Go wrote the bare `go.obligations.*` key
+//! where the app shows text; [`translated`] renders those keys in English with
+//! the same parameters Go passes (`obligations.go:614-615, 713-715`).
 
 use cashpilot_desktop_obligations::{
     Change, Evaluation, Facts, Key, Reading, Service, State, decide, evaluate, parse_day,
@@ -114,6 +117,31 @@ fn state(v: &VState) -> State {
     }
 }
 
+/// Go's answer with its untranslated keys rendered in English.
+fn translated(rows: Vec<Value>) -> Vec<Value> {
+    use cashpilot_desktop_app::i18n::t;
+    rows.into_iter()
+        .map(|mut row| {
+            let name = row["name"].as_str().unwrap_or_default().to_owned();
+            for field in ["title", "loss"] {
+                if let Some(key) = row[field]
+                    .as_str()
+                    .filter(|k| k.starts_with("go.obligations."))
+                {
+                    let key = key.to_owned();
+                    let params: &[(&str, &str)] = if key == "go.obligations.cashOut.title" {
+                        &[("name", &name)]
+                    } else {
+                        &[]
+                    };
+                    row[field] = Value::String(t("en", &key, params));
+                }
+            }
+            row
+        })
+        .collect()
+}
+
 /// Go's nil slice is `null`; an empty one `[]`. Both are no rows here.
 fn rows(v: &Value) -> Vec<Value> {
     v.as_array().cloned().unwrap_or_default()
@@ -161,13 +189,21 @@ fn evaluate_matches_every_go_vector() {
             .iter()
             .map(|it| serde_json::to_value(it).unwrap())
             .collect();
-        assert_eq!(items, rows(&v.items), "items, vector {i} ({name})");
+        assert_eq!(
+            items,
+            translated(rows(&v.items)),
+            "items, vector {i} ({name})"
+        );
         let muted: Vec<Value> = ev
             .muted
             .iter()
             .map(|m| serde_json::to_value(m).unwrap())
             .collect();
-        assert_eq!(muted, rows(&v.muted), "muted, vector {i} ({name})");
+        assert_eq!(
+            muted,
+            translated(rows(&v.muted)),
+            "muted, vector {i} ({name})"
+        );
         assert_eq!(
             anchors_json(&ev),
             rows(&v.anchors),
