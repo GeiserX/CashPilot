@@ -221,11 +221,21 @@ pub(crate) async fn inject_verified_callers(mut request: Request, next: Next) ->
     exts.remove::<cashpilot_income_api::Caller>();
     exts.remove::<cashpilot_notification_api::Caller>();
     exts.remove::<cashpilot_net_earnings::Caller>();
+    exts.remove::<cashpilot_supporter_api::Caller>();
+    exts.remove::<cashpilot_updates_api::Caller>();
 
     if let Some(principal) = request.extensions().get::<Principal>().cloned() {
         let role = principal.role.as_str().to_owned();
         let exts = request.extensions_mut();
         exts.insert(cashpilot_preferences_api::Caller {
+            uid: principal.uid,
+            role: role.clone(),
+        });
+        exts.insert(cashpilot_supporter_api::Caller {
+            uid: principal.uid,
+            role: role.clone(),
+        });
+        exts.insert(cashpilot_updates_api::Caller {
             uid: principal.uid,
             role,
         });

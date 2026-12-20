@@ -137,6 +137,33 @@ async fn supporter_key_round_trips_through_server_store_with_ed25519() {
         json!({"supporter": false, "name": null, "issued": null, "stored": false})
     );
     assert!(store.get_supporter_key().unwrap().is_none());
+
+    // Extra JSON keys on PUT are ignored as in 3.x (`body.get("key")`), and audit_events are recorded.
+    let saved_extra = send(
+        &app,
+        "PUT",
+        &json!({"key": raw_key, "extra": "ignored"}).to_string(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(saved_extra["supporter"], json!(true));
+    let audit_actions: Vec<String> = store.with_connection(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT action FROM audit_events WHERE target = 'supporter_key' ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    });
+    assert_eq!(
+        audit_actions,
+        vec![
+            "supporter_key_saved",
+            "supporter_key_removed",
+            "supporter_key_saved",
+        ]
+    );
 }
 
 #[test]

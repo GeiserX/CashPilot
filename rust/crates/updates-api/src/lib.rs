@@ -17,13 +17,14 @@ use axum::{
     Extension, Json, Router,
     body::to_bytes,
     extract::{Request, State},
-    http::{Method, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::any,
 };
 use images::{Settings, Target};
 use serde_json::{Value, json};
 
+pub use environment::{EnvLabels, live_info as env_info_live};
 pub use worker::upgrade_mode;
 
 /// Trusted request extensions for the fixture host.
@@ -129,6 +130,48 @@ pub fn routes() -> Router {
         .route(IMAGES, any(handle))
         .route(RUN, any(handle))
         .with_state(Shared::default())
+}
+
+type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+type EnvLabelResolver = Arc<dyn Fn(&HeaderMap) -> EnvLabels + Send + Sync>;
+
+#[derive(Clone)]
+struct EnvInfoState {
+    lookup: EnvLookup,
+    labels: EnvLabelResolver,
+}
+
+/// Real `GET /api/env-info` route matching 3.x `app/main.py:14991-15067`.
+pub fn env_info_routes<F, L>(lookup: F, labels: L) -> Router
+where
+    F: Fn(&str) -> Option<String> + Send + Sync + 'static,
+    L: Fn(&HeaderMap) -> EnvLabels + Send + Sync + 'static,
+{
+    Router::new()
+        .route(ENV, any(handle_env_info))
+        .with_state(EnvInfoState {
+            lookup: Arc::new(lookup),
+            labels: Arc::new(labels),
+        })
+}
+
+async fn handle_env_info(
+    State(state): State<EnvInfoState>,
+    caller: Option<Extension<Caller>>,
+    request: Request,
+) -> Result<Response, Failure> {
+    if request.method() != Method::GET {
+        return Ok((
+            StatusCode::METHOD_NOT_ALLOWED,
+            [(header::ALLOW, "GET")],
+            Json(json!({"detail": "Method Not Allowed"})),
+        )
+            .into_response());
+    }
+    authorize(caller, true)?;
+    let labels = (state.labels)(request.headers());
+    let payload = environment::live_info(|k| (state.lookup)(k), &labels);
+    Ok(Json(payload).into_response())
 }
 
 fn authorize(caller: Option<Extension<Caller>>, owner: bool) -> Result<(), Failure> {
