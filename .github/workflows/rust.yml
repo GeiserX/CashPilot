@@ -644,9 +644,13 @@ jobs:
               --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
               --entrypoint /usr/local/bin/cashpilot "cashpilot-rust-$role:disposable" check --json) || status=$?
             printf '%s\n' "$report"
-            if [ "$status" != 0 ]; then
-              echo "$role check exited $status; a default install must be ready" >&2
+            # The worker has no Docker here, so its check exits 2 with one `docker` warning:
+            # it cannot inspect volumes from before 3.0. Anything else is not a ready install.
+            want=0
+            [ "$role" = worker ] && want=2
+            if [ "$status" != "$want" ]; then
+              echo "$role check exited $status, expected $want; a default install must be ready" >&2
               exit 1
             fi
-            python3 -IB -c 'import json, sys; r = json.loads(sys.argv[1]); assert r["exit"] == 0 and not r["refusals"] and not r["warnings"], r' "$report"
+            python3 -IB -c 'import json, sys; r = json.loads(sys.argv[1]); want = int(sys.argv[2]); keys = [w["key"] for w in r["warnings"]]; assert r["exit"] == want and not r["refusals"] and keys == (["docker"] if want else []), r' "$report" "$want"
           done
