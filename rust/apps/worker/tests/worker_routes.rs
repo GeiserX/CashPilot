@@ -97,19 +97,19 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         "confirmed worker must reject shared fleet key"
     );
 
-    // Own key succeeds past auth (returns explicit 501, not 401).
+    // Own key succeeds past auth (does not return 401 or 501).
     let own_resp = confirmed
         .oneshot(
             Request::builder()
                 .method(Method::GET)
-                .uri("/api/containers")
+                .uri("/api/payout-addresses")
                 .header(header::AUTHORIZATION, "Bearer worker-own-key-8081")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(own_resp.status(), StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(own_resp.status(), StatusCode::OK);
 
     // 3. Enrolled & pending (key_pending = true): fleet key IS accepted during cutover window.
     let pending = build_worker_router(WorkerAuthConfig {
@@ -123,14 +123,14 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         .oneshot(
             Request::builder()
                 .method(Method::GET)
-                .uri("/api/containers")
+                .uri("/api/payout-addresses")
                 .header(header::AUTHORIZATION, "Bearer shared-fleet-key-8081")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(pending_resp.status(), StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(pending_resp.status(), StatusCode::OK);
 
     // 4. Pre-enrollment (worker_key = None, fleet_key = Some): fleet key IS accepted.
     let pre_enroll = build_worker_router(WorkerAuthConfig {
@@ -144,18 +144,18 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         .oneshot(
             Request::builder()
                 .method(Method::GET)
-                .uri("/api/containers")
+                .uri("/api/payout-addresses")
                 .header(header::AUTHORIZATION, "Bearer shared-fleet-key-8081")
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(pre_resp.status(), StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(pre_resp.status(), StatusCode::OK);
 }
 
 #[tokio::test]
-async fn all_45_worker_routes_from_compat_enforce_auth_and_never_return_fake_success() {
+async fn all_45_worker_routes_from_compat_enforce_auth_and_are_wired_live() {
     let routes = load_worker_routes_from_compat();
     let app = build_worker_router(WorkerAuthConfig {
         worker_key: Some(Secret::new("worker-own-key-8081")),
@@ -194,17 +194,22 @@ async fn all_45_worker_routes_from_compat_enforce_auth_and_never_return_fake_suc
                 Some("Bearer")
             );
         } else if method == Method::GET && path == "/api/health" {
-            // Real health route: honest degraded 503 until Docker runtime lands in B17b.
-            assert_eq!(anon_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+            // Freshly started worker with no UI_URL and no sustained Docker outage is 200 ok.
+            assert_eq!(anon_resp.status(), StatusCode::OK);
             let body = to_bytes(anon_resp.into_body(), 16 * 1024).await.unwrap();
             let json: Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(json["status"], "degraded");
+            assert_eq!(json["status"], "ok");
             assert_eq!(json["worker"], "box-1");
         } else {
-            assert_eq!(anon_resp.status(), StatusCode::NOT_IMPLEMENTED);
+            // Public docs routes (GET + HEAD) return 200 OK.
+            assert_eq!(
+                anon_resp.status(),
+                StatusCode::OK,
+                "public docs route {method} {path} must return 200"
+            );
         }
 
-        // Authenticated with own key: all 44 non-health routes return explicit 501 (never fake 200).
+        // Authenticated with own key: NO route returns 501 Not Implemented anymore.
         if !(method == Method::GET && path == "/api/health") {
             let auth_resp = app
                 .clone()
@@ -218,10 +223,15 @@ async fn all_45_worker_routes_from_compat_enforce_auth_and_never_return_fake_suc
                 )
                 .await
                 .unwrap();
-            assert_eq!(
+            assert_ne!(
                 auth_resp.status(),
                 StatusCode::NOT_IMPLEMENTED,
-                "unimplemented worker route {method} {path} must return 501, not fake success"
+                "wired worker route {method} {path} must not return 501"
+            );
+            assert_ne!(
+                auth_resp.status(),
+                StatusCode::METHOD_NOT_ALLOWED,
+                "wired worker route {method} {path} must be registered for its method"
             );
         }
     }

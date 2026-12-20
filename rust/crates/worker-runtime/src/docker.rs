@@ -390,16 +390,18 @@ impl DockerClient {
         all: bool,
         filters: Option<&Value>,
     ) -> Result<Vec<Value>, DockerError> {
-        let mut ser = url::form_urlencoded::Serializer::new(String::new());
-        if all {
-            ser.append_pair("all", "1");
-        }
-        if let Some(f) = filters {
-            let encoded = serde_json::to_string(f)
-                .map_err(|e| DockerError::Protocol(format!("failed to encode filters: {e}")))?;
-            ser.append_pair("filters", &encoded);
-        }
-        let query = ser.finish();
+        let query = {
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            if all {
+                ser.append_pair("all", "1");
+            }
+            if let Some(f) = filters {
+                let encoded = serde_json::to_string(f)
+                    .map_err(|e| DockerError::Protocol(format!("failed to encode filters: {e}")))?;
+                ser.append_pair("filters", &encoded);
+            }
+            ser.finish()
+        };
         let path = if query.is_empty() {
             "/containers/json".to_owned()
         } else {
@@ -807,6 +809,235 @@ impl DockerClient {
             network,
         )?;
         Ok(())
+    }
+
+    /// Fetch Docker daemon info (`GET /info`), used for available runtimes and daemon metadata.
+    pub async fn info(&self) -> Result<Value, DockerError> {
+        let resp = Self::check_status(self.request(Method::GET, "/info", None).await?, "info")?;
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from /info".into(),
+            ));
+        }
+        Ok(value)
+    }
+
+    /// Restart a container (`POST /containers/{id}/restart`).
+    pub async fn restart_container(
+        &self,
+        id_or_name: &str,
+        stop_seconds: Option<u64>,
+    ) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = match stop_seconds {
+            Some(secs) => format!("/containers/{seg}/restart?t={secs}"),
+            None => format!("/containers/{seg}/restart"),
+        };
+        let req_timeout = self.stop_request_timeout(stop_seconds);
+        let resp = self
+            .request_with_timeout(Method::POST, &path, None, req_timeout)
+            .await?;
+        if resp.status == 304 || (200..=299).contains(&resp.status) {
+            return Ok(());
+        }
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
+    /// Rename a container (`POST /containers/{id}/rename?name=...`).
+    pub async fn rename_container(
+        &self,
+        id_or_name: &str,
+        new_name: &str,
+    ) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let query: String = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("name", new_name)
+            .finish();
+        let path = format!("/containers/{seg}/rename?{query}");
+        let resp = self.request(Method::POST, &path, None).await?;
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
+    /// Read container stdout+stderr logs (`GET /containers/{id}/logs`).
+    /// Demultiplexes Docker's 8-byte framed stream format when present, falling back to
+    /// raw UTF-8 lossy text for TTY containers or plain mock responses.
+    pub async fn container_logs(
+        &self,
+        id_or_name: &str,
+        tail: Option<usize>,
+        since: Option<i64>,
+        timestamps: bool,
+    ) -> Result<String, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let query = {
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            ser.append_pair("stdout", "1");
+            ser.append_pair("stderr", "1");
+            if timestamps {
+                ser.append_pair("timestamps", "1");
+            }
+            if let Some(n) = tail {
+                ser.append_pair("tail", &n.to_string());
+            }
+            if let Some(ts) = since {
+                ser.append_pair("since", &ts.to_string());
+            }
+            ser.finish()
+        };
+        let path = format!("/containers/{seg}/logs?{query}");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, id_or_name)?;
+        Ok(demux_docker_stream(&resp.body))
+    }
+
+    /// Inspect an image by ref or ID (`GET /images/{ref}/json`).
+    pub async fn inspect_image(&self, image_ref: &str) -> Result<Value, DockerError> {
+        let seg = encode_path_segment(image_ref);
+        let path = format!("/images/{seg}/json");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, image_ref)?;
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from image inspect".into(),
+            ));
+        }
+        Ok(value)
+    }
+
+    /// Pull an image (`POST /images/create?fromImage=...&tag=...`).
+    pub async fn pull_image(&self, image_ref: &str) -> Result<(), DockerError> {
+        let query = {
+            let (from_image, tag) = split_image_ref(image_ref);
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            ser.append_pair("fromImage", from_image);
+            if let Some(t) = tag {
+                ser.append_pair("tag", t);
+            }
+            ser.finish()
+        };
+        let path = format!("/images/create?{query}");
+        let resp = Self::check_status(self.request(Method::POST, &path, None).await?, image_ref)?;
+        // Docker streams newline-delimited JSON status objects; check if the last object reports an error.
+        let text = resp.text();
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(obj) = serde_json::from_str::<Value>(trimmed)
+                && let Some(err) = obj.get("error").and_then(Value::as_str)
+            {
+                return Err(DockerError::Api {
+                    status: 500,
+                    message: err.to_owned(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Create an exec instance inside a running container (`POST /containers/{id}/exec`).
+    pub async fn exec_create(
+        &self,
+        id_or_name: &str,
+        cmd: &[String],
+    ) -> Result<String, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}/exec");
+        let body = serde_json::json!({
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Cmd": cmd,
+        });
+        let resp = Self::check_status(
+            self.request(Method::POST, &path, Some(&body)).await?,
+            id_or_name,
+        )?;
+        let value = resp.json()?;
+        let id = value
+            .get("Id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| DockerError::Protocol("missing or empty Id in /exec response".into()))?;
+        Ok(id.to_owned())
+    }
+
+    /// Start an exec instance and return its demultiplexed output (`POST /exec/{id}/start`).
+    pub async fn exec_start(&self, exec_id: &str) -> Result<String, DockerError> {
+        let seg = encode_path_segment(exec_id);
+        let path = format!("/exec/{seg}/start");
+        let body = serde_json::json!({
+            "Detach": false,
+            "Tty": false,
+        });
+        let resp = Self::check_status(
+            self.request(Method::POST, &path, Some(&body)).await?,
+            exec_id,
+        )?;
+        Ok(demux_docker_stream(&resp.body))
+    }
+
+    /// Inspect an exec instance (`GET /exec/{id}/json`).
+    pub async fn exec_inspect(&self, exec_id: &str) -> Result<Value, DockerError> {
+        let seg = encode_path_segment(exec_id);
+        let path = format!("/exec/{seg}/json");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, exec_id)?;
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from exec inspect".into(),
+            ));
+        }
+        Ok(value)
+    }
+}
+
+/// Split an image reference into `(fromImage, optional tag)` for `/images/create`.
+/// Preserves `@sha256:...` digests in `fromImage` and avoids splitting a registry port `:5000`.
+fn split_image_ref(image_ref: &str) -> (&str, Option<&str>) {
+    if image_ref.contains('@') {
+        return (image_ref, None);
+    }
+    let after_slash = image_ref.rfind('/').map_or(0, |i| i + 1);
+    if let Some(colon) = image_ref[after_slash..].rfind(':') {
+        let idx = after_slash + colon;
+        (&image_ref[..idx], Some(&image_ref[idx + 1..]))
+    } else {
+        (image_ref, None)
+    }
+}
+
+/// Demultiplex Docker's multiplexed stdout/stderr stream (8-byte header per frame:
+/// `[stream_type (1=stdout, 2=stderr), 0, 0, 0, be_u32_len]`).
+/// If the payload does not match valid framing, returns lossy UTF-8 of the raw bytes.
+pub fn demux_docker_stream(raw: &[u8]) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    let mut pos = 0;
+    let mut valid_frames = 0usize;
+    while pos + 8 <= raw.len() {
+        let stream_type = raw[pos];
+        if !matches!(stream_type, 0..=2) || raw[pos + 1..pos + 4] != [0, 0, 0] {
+            return String::from_utf8_lossy(raw).into_owned();
+        }
+        let len =
+            u32::from_be_bytes([raw[pos + 4], raw[pos + 5], raw[pos + 6], raw[pos + 7]]) as usize;
+        pos += 8;
+        if pos + len > raw.len() {
+            return String::from_utf8_lossy(raw).into_owned();
+        }
+        out.extend_from_slice(&raw[pos..pos + len]);
+        pos += len;
+        valid_frames += 1;
+    }
+    if pos == raw.len() && valid_frames > 0 {
+        String::from_utf8_lossy(&out).into_owned()
+    } else {
+        String::from_utf8_lossy(raw).into_owned()
     }
 }
 

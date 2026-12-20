@@ -6,7 +6,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+base64 = "0.22"
 cashpilot-backup = { path = "../../crates/backup" }
 cashpilot-config = { path = "../../crates/config" }
 cashpilot-health = { path = "../../crates/health" }
@@ -15,9 +16,15 @@ cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-store-worker = { path = "../../crates/store-worker" }
 cashpilot-worker-api = { path = "../../crates/worker-api" }
 cashpilot-worker-runtime = { path = "../../crates/worker-runtime" }
+hex = "0.4"
+regex = "1"
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "time"] }
+tower = { version = "0.5", features = ["util"] }
+url = "2"
 
 [dev-dependencies]
 tempfile = "3"
-tower = { version = "0.5", features = ["util"] }

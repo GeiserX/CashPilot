@@ -2,6 +2,16 @@
 //! 45 Python 3.x worker routes behind constant-time worker/fleet Bearer auth.
 #![forbid(unsafe_code)]
 
+pub mod container_routes;
+pub mod docs;
+pub mod health;
+pub mod isolation_routes;
+pub mod lenient;
+pub mod proxied_routes;
+pub mod read_routes;
+pub mod state;
+pub mod step_up;
+
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::Path,
@@ -20,8 +30,11 @@ use cashpilot_config::{
     secrets::{FileError, Secret, read_key_file},
 };
 use cashpilot_server_auth::{ct_eq_secret, parse_bearer};
+use cashpilot_worker_runtime::{DEFAULT_DOCKER_HOST, DockerClient, DockerEndpoint};
 use serde_json::json;
 use tokio::net::TcpListener;
+
+pub use state::{HealthTracker, IsolationState, WorkerState, classify_outside_earners};
 
 pub const DEFAULT_WORKER_PORT: u16 = 8081;
 
@@ -108,42 +121,48 @@ fn is_public_worker_route(method: &Method, path: &str) -> bool {
         )
 }
 
-/// Build the real authenticated 8081 worker router:
-/// - `GET /api/health` (public, honest worker health status)
-/// - All remaining 44 worker routes behind real worker/fleet Bearer auth, returning
-///   explicit `501 {"detail":"not_implemented_in_rust_yet"}` until B17b part3 wires
-///   the live Docker/collector/isolation runtime (never fake fixture success).
-pub fn build_worker_router(config: WorkerAuthConfig) -> Router {
-    let state = Arc::new(config);
-    let health_state = state.clone();
+fn is_docs_path(path: &str) -> bool {
+    matches!(
+        path,
+        "/docs" | "/docs/oauth2-redirect" | "/openapi.json" | "/redoc"
+    )
+}
+
+/// Build the real authenticated 8081 worker router with an explicit [`WorkerState`],
+/// mounting all 45 Python 3.x worker routes against the live `DockerClient`.
+pub fn build_worker_router_with_state(state: Arc<WorkerState>) -> Router {
+    let auth_state = state.clone();
     Router::new()
-        .route(
-            "/api/health",
-            axum::routing::get(move || {
-                let cfg = health_state.clone();
-                async move {
-                    (
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        Json(json!({
-                            "status": "degraded",
-                            "worker": cfg.worker_name,
-                            "problems": ["docker runtime not wired in rust worker yet"]
-                        })),
-                    )
-                }
-            }),
-        )
-        .fallback(|| async {
-            (
-                StatusCode::NOT_IMPLEMENTED,
-                Json(json!({ "detail": "not_implemented_in_rust_yet" })),
-            )
-        })
-        .layer(middleware::from_fn_with_state(state, authenticate_worker))
+        .merge(health::routes())
+        .merge(docs::routes())
+        .merge(read_routes::routes())
+        .merge(container_routes::routes())
+        .merge(proxied_routes::routes())
+        .merge(isolation_routes::routes())
+        .method_not_allowed_fallback(method_not_allowed)
+        .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"}))) })
+        .with_state(state)
+        .layer(middleware::from_fn_with_state(
+            auth_state,
+            authenticate_worker,
+        ))
+}
+
+/// Build the real authenticated 8081 worker router with the default Docker endpoint.
+pub fn build_worker_router(config: WorkerAuthConfig) -> Router {
+    build_worker_router_with_state(Arc::new(WorkerState::with_default_docker(config)))
+}
+
+async fn method_not_allowed() -> Response {
+    (
+        StatusCode::METHOD_NOT_ALLOWED,
+        Json(json!({"detail": "Method Not Allowed"})),
+    )
+        .into_response()
 }
 
 async fn authenticate_worker(
-    State(cfg): State<Arc<WorkerAuthConfig>>,
+    State(state): State<Arc<WorkerState>>,
     mut request: Request,
     next: Next,
 ) -> Response {
@@ -155,9 +174,15 @@ async fn authenticate_worker(
         .extensions_mut()
         .remove::<cashpilot_worker_api::Fixture>();
 
-    let public = is_public_worker_route(request.method(), request.uri().path());
+    let path = request.uri().path();
+    // Axum automatically dispatches HEAD to GET; FastAPI only enables HEAD on generated docs routes.
+    if request.method() == Method::HEAD && !is_docs_path(path) {
+        return method_not_allowed().await;
+    }
+
+    let public = is_public_worker_route(request.method(), path);
     if !public {
-        match cfg.authenticate(request.headers()) {
+        match state.auth.authenticate(request.headers()) {
             Ok(_kind) => {
                 request
                     .extensions_mut()
@@ -296,7 +321,8 @@ impl BoundWorker {
     }
 }
 
-/// Resolve the worker credentials and bind the 8081 socket.
+/// Resolve the worker credentials, wire the live Docker client and settings into [`WorkerState`],
+/// and bind the 8081 socket.
 pub async fn bind(
     env: &Env,
     settings: WorkerSettings,
@@ -306,7 +332,61 @@ pub async fn bind(
     let data_dir = settings.common.data_dir.clone();
     let fleet_dir = settings.common.fleet_dir.clone();
     let auth_cfg = resolve_worker_auth(env, &settings, &data_dir, &fleet_dir)?;
-    let router = build_worker_router(auth_cfg);
+    let docker_host = env
+        .raw("DOCKER_HOST")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_DOCKER_HOST);
+    let docker = DockerClient::from_host(docker_host).unwrap_or_else(|_| {
+        DockerClient::new(DockerEndpoint::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: 2375,
+        })
+    });
+    let mut state = WorkerState::new(auth_cfg, docker);
+    state.data_dir = data_dir.clone();
+    if let Ok(cid) = std::fs::read_to_string(data_dir.join(".worker_id")) {
+        let trimmed = cid.trim();
+        if !trimmed.is_empty() {
+            state.client_id = trimmed.to_owned();
+        }
+    }
+    if let Some(ui_url) = env.raw("CASHPILOT_UI_URL").map(str::trim) {
+        state.ui_url = ui_url.to_owned();
+    }
+    if let Some(raw) = env.raw("CASHPILOT_PROXIED_ONLY") {
+        let lower = raw.trim().to_ascii_lowercase();
+        state.proxied_only = matches!(lower.as_str(), "1" | "true" | "yes" | "on");
+    }
+    if let Some(rt) = env
+        .raw("CASHPILOT_CONTAINER_RUNTIME")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.container_runtime = Some(rt.to_owned());
+    }
+    if let Some(net) = env
+        .raw("CASHPILOT_CONTAINER_NETWORK")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.container_network = Some(net.to_owned());
+    }
+    if let Some(iso) = env
+        .raw("CASHPILOT_ISOLATION")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.isolation_env = iso.to_owned();
+    }
+    if let Some(vm) = env
+        .raw("CASHPILOT_SECURE_VM_OF")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        state.secure_vm_of = Some(vm.chars().take(64).collect());
+    }
+    let router = build_worker_router_with_state(Arc::new(state));
     let addr = SocketAddr::new(bind_ip, port);
     let tcp = TcpListener::bind(addr)
         .await
