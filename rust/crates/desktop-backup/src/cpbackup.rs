@@ -419,6 +419,9 @@ fn archive_output_path(out: &str, name: &str) -> Result<PathBuf, String> {
     if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':', '\0']) {
         return Err(format!("refusing unsafe archive name {name:?}"));
     }
+    if windows_reserved(name) {
+        return Err(format!("refusing unsafe archive name {name:?}"));
+    }
     let file = format!("{name}.tar");
     let mut parts = Path::new(&file).components();
     if !matches!(
@@ -428,6 +431,42 @@ fn archive_output_path(out: &str, name: &str) -> Result<PathBuf, String> {
         return Err(format!("refusing unsafe archive name {name:?}"));
     }
     Ok(join(out, &file))
+}
+
+/// A Windows device name (`CON`, `NUL`, `COM1`, ...) opens the device even with an
+/// extension, and a trailing dot or space is stripped by Windows, so both are
+/// refused on every platform: a backup made on one OS is unpacked on another.
+fn windows_reserved(name: &str) -> bool {
+    if name.ends_with(['.', ' ']) {
+        return true;
+    }
+    let stem = name.split('.').next().unwrap_or(name).trim_end_matches(' ');
+    let upper = stem.to_ascii_uppercase();
+    if matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    let (Some(head), Some(tail)) = (upper.get(..3), upper.get(3..)) else {
+        return false;
+    };
+    matches!(head, "COM" | "LPT")
+        && matches!(
+            tail,
+            "0" | "1"
+                | "2"
+                | "3"
+                | "4"
+                | "5"
+                | "6"
+                | "7"
+                | "8"
+                | "9"
+                | "\u{b9}"
+                | "\u{b2}"
+                | "\u{b3}"
+        )
 }
 
 #[cfg(test)]
@@ -479,8 +518,26 @@ mod tests {
         assert!(archive_output_path("out", "C:escape").is_err());
         assert!(archive_output_path("out", "node:stream").is_err());
         assert!(archive_output_path("out", "nul\0byte").is_err());
-        for bad in ["", ".", "..", "/abs", "a/b", r"a\b"] {
+        for bad in [
+            "",
+            ".",
+            "..",
+            "/abs",
+            "a/b",
+            r"a\b",
+            "CON",
+            "nul",
+            "Com1",
+            "lpt9",
+            "aux.x",
+            "COM\u{b9}",
+            "node.",
+            "node ",
+        ] {
             assert!(archive_output_path("out", bad).is_err(), "{bad:?}");
+        }
+        for good in ["node", "comet", "com", "lpt", "a\u{b9}x", "console"] {
+            assert!(archive_output_path("out", good).is_ok(), "{good:?}");
         }
         assert_eq!(
             archive_output_path("out", "node").unwrap(),
