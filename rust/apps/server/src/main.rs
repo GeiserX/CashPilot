@@ -237,6 +237,27 @@ fn check_scheduler_outcome(
     }
 }
 
+/// Endpoint overrides for the server's jobs. A release build has none: the quote jobs
+/// always reach the real CoinGecko and Frankfurter hosts, and no setting, flag or
+/// environment variable can redirect or disable them. Only a binary compiled with the
+/// `test-endpoints` feature, which this package's own integration tests enable through
+/// a dev-dependency on itself, reads `CASHPILOT_TEST_QUOTES_BASE` so a spawned test
+/// server talks to a local mock instead of the internet; it says so on stderr.
+fn quote_endpoints() -> EndpointOverrides {
+    #[cfg(feature = "test-endpoints")]
+    {
+        use cashpilot_server_jobs::jobs::exchange_rates::{OVERRIDE_CRYPTO_KEY, OVERRIDE_FIAT_KEY};
+        if let Some(base) = std::env::var_os("CASHPILOT_TEST_QUOTES_BASE") {
+            let base = base.to_string_lossy().into_owned();
+            eprintln!("cashpilot-server: test-endpoints build, quotes from {base}");
+            return EndpointOverrides::new()
+                .with_base(OVERRIDE_CRYPTO_KEY, &base)
+                .with_base(OVERRIDE_FIAT_KEY, &base);
+        }
+    }
+    EndpointOverrides::new()
+}
+
 /// `serve`: open the real `ServerStore` once (keeping the store and its process-lifetime lock
 /// alive for the entire process lifetime), install signal handlers, run `IMPLEMENTED_STARTUP_STEPS`
 /// and start the durable scheduler (`IMPLEMENTED_JOBS`), bind the authenticated HTTP UI and Fleet
@@ -308,7 +329,7 @@ fn run_serve(env: Env, settings: ServerSettings, bind_ip: IpAddr, ui_port: u16) 
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        quote_endpoints(),
     );
     let shared_settings = jobs.settings.clone();
     let shared_rates = jobs.rates.clone();

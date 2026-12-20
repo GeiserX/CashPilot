@@ -2112,6 +2112,7 @@ dependencies = [
  "cashpilot-reading-health",
  "cashpilot-scheduler",
  "cashpilot-scheduler-runtime",
+ "cashpilot-server",
  "cashpilot-server-auth",
  "cashpilot-server-jobs",
  "cashpilot-socket-policy",

@@ -4,6 +4,19 @@
 //! Fetches crypto-to-USD quotes from CoinGecko and USD-to-fiat rates from Frankfurter
 //! concurrently with a 15-second timeout and redirect following, keeping per-source
 //! staleness clocks and in-memory cache semantics identical to 3.x.
+//!
+//! Known differences from the 3.x `httpx.AsyncClient(timeout=15, follow_redirects=True)`
+//! request. None of them changes what a successful answer stores; each one either
+//! only changes the request or fails closed (the source's cache and clock stay as they were):
+//! - User-Agent is `transport::DEFAULT_USER_AGENT` (`Mozilla/5.0 (X11; Linux x86_64)
+//!   CashPilot/4.0`), not httpx's `python-httpx/<version>`.
+//! - At most 6 requests per fetch (5 redirects) instead of httpx's `max_redirects=20`;
+//!   a longer chain is an error.
+//! - The 15 s timeout bounds each request hop as a whole; httpx applies 15 s to each
+//!   phase (connect, write, read, pool) separately, so a slow-but-steady answer that
+//!   httpx accepts can time out here.
+//! - `NaN`/`Infinity`/`-Infinity` JSON literals are rejected by `serde_json` (Python's
+//!   `json` accepts them), so such a body is handled like any other invalid JSON.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -47,7 +60,8 @@ pub const DEFAULT_FRANKFURTER_BASE: &str = "https://api.frankfurter.dev";
 
 /// Override key for the CoinGecko base URL (shared with `rate_backfill`).
 pub const OVERRIDE_CRYPTO_KEY: &str = "exchange_rates";
-/// Override key for the Frankfurter base URL.
+/// Override key for the Frankfurter base URL. Independent of [`OVERRIDE_CRYPTO_KEY`]:
+/// without it, fiat always goes to [`DEFAULT_FRANKFURTER_BASE`].
 pub const OVERRIDE_FIAT_KEY: &str = "exchange_rates_fiat";
 
 /// Cache TTL in seconds (`app/exchange_rates.py:71`, 15 minutes).
@@ -191,12 +205,7 @@ impl LiveRates {
             client.clone()
         };
         let crypto_base = overrides.resolve(OVERRIDE_CRYPTO_KEY, DEFAULT_COINGECKO_BASE);
-        // When a test overrides only `exchange_rates`, route fiat to that same mock base
-        // so tests never reach the real Frankfurter endpoint.
-        let fiat_base = overrides
-            .get(OVERRIDE_FIAT_KEY)
-            .or_else(|| overrides.get(OVERRIDE_CRYPTO_KEY))
-            .unwrap_or(DEFAULT_FRANKFURTER_BASE);
+        let fiat_base = overrides.resolve(OVERRIDE_FIAT_KEY, DEFAULT_FRANKFURTER_BASE);
 
         let (crypto_res, fiat_res) = tokio::join!(
             fetch_crypto(&http, crypto_base),
@@ -204,10 +213,12 @@ impl LiveRates {
         );
 
         let mut cache = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(updates) = crypto_res {
-            for (token, price) in updates {
-                cache.crypto_usd.insert(token, price);
-            }
+        // 3.x writes each quote in place, so the coins written before a mid-batch
+        // exception stay even though the clock does not advance.
+        for (token, price) in crypto_res.written {
+            cache.crypto_usd.insert(token, price);
+        }
+        if crypto_res.completed {
             cache.crypto_last_fetch = now;
         }
         if let Some(new_fiat) = fiat_res {
@@ -218,51 +229,111 @@ impl LiveRates {
     }
 }
 
-fn parse_positive_f64(value: &Value) -> Option<f64> {
-    let n = value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|s| s.parse::<f64>().ok()))?;
-    (n.is_finite() && n > 0.0).then_some(n)
+/// Python truthiness of a JSON value, for 3.x's `(data.get(cg_id) or {})`.
+fn py_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
 }
 
-/// Port of `app/exchange_rates.py:_fetch_crypto` (`127-149`).
-/// Returns `Some(updates)` only on HTTP 200 with a valid JSON object; `None` leaves
-/// the cached crypto quotes and staleness clock untouched.
-async fn fetch_crypto(client: &HttpClient, base: &str) -> Option<Vec<(String, f64)>> {
+/// Python `float(value)` for a decoded JSON value. `None` where 3.x raises
+/// (`TypeError` for null/list/dict, `ValueError` for a string `float()` rejects).
+/// Every accepted value is returned as is, including `0`, negatives, `true -> 1.0`
+/// and the strings `"nan"`/`"inf"`.
+fn py_float(value: &Value) -> Option<f64> {
+    match value {
+        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => py_float_str(s),
+        Value::Null | Value::Array(_) | Value::Object(_) => None,
+    }
+}
+
+/// `float(str)`: surrounding whitespace is ignored and single underscores are
+/// allowed between digits (`"1_000"`); the rest follows Rust's `f64` grammar,
+/// which accepts the same signs, exponents and `inf`/`infinity`/`nan` spellings.
+fn py_float_str(raw: &str) -> Option<f64> {
+    let text = raw.trim();
+    let bytes = text.as_bytes();
+    let digit_at = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'_' && !(i > 0 && digit_at(i - 1) && digit_at(i + 1)) {
+            return None;
+        }
+    }
+    text.replace('_', "").parse().ok()
+}
+
+/// What one CoinGecko answer does to the crypto cache in 3.x.
+#[derive(Debug, Default)]
+struct CryptoFetch {
+    /// Quotes written in place, in `CRYPTO_IDS` order, before the loop ended.
+    written: Vec<(String, f64)>,
+    /// True when 3.x reaches `_crypto_last_fetch = time.time()`.
+    completed: bool,
+}
+
+/// Port of `app/exchange_rates.py:_fetch_crypto` (`127-149`), coin by coin:
+/// - non-200, transport error, invalid JSON or a non-object body: nothing written,
+///   clock unchanged (`data.get` raises before any write);
+/// - a falsy entry (missing, `null`, `false`, `0`, `""`, `[]`, `{}`) or a missing or
+///   `null` `usd`: that coin is skipped;
+/// - any value `float()` accepts is stored as is (`0`, negatives, `true -> 1.0`);
+/// - a truthy non-object entry or a `usd` that `float()` rejects raises in 3.x:
+///   the coins already written stay, the rest are untouched and the clock does not
+///   advance (`refresh` logs the exception and carries on).
+async fn fetch_crypto(client: &HttpClient, base: &str) -> CryptoFetch {
     let ids: Vec<&str> = CRYPTO_IDS.iter().map(|&(_, id)| id).collect();
     let url = format!(
         "{}/api/v3/simple/price?ids={}&vs_currencies=usd",
         base.trim_end_matches('/'),
         ids.join(","),
     );
-    let resp = client.get(&url, &[], None, true).await.ok()?;
+    let mut out = CryptoFetch::default();
+    let Ok(resp) = client.get(&url, &[], None, true).await else {
+        return out;
+    };
     if resp.status != 200 {
-        return None;
+        return out;
     }
-    let data: Value = serde_json::from_slice(&resp.body).ok()?;
-    let obj = data.as_object()?;
-    let mut updates = Vec::new();
+    let Ok(data) = serde_json::from_slice::<Value>(&resp.body) else {
+        return out;
+    };
+    let Some(obj) = data.as_object() else {
+        return out;
+    };
     for &(token, cg_id) in CRYPTO_IDS {
-        let Some(entry) = obj.get(cg_id) else {
+        let entry = obj.get(cg_id).unwrap_or(&Value::Null);
+        if !py_truthy(entry) {
             continue;
+        }
+        let Some(coin) = entry.as_object() else {
+            return out;
         };
-        if entry.is_null() {
+        let raw_price = coin.get("usd").unwrap_or(&Value::Null);
+        if raw_price.is_null() {
             continue;
         }
-        let coin = entry.as_object()?;
-        if let Some(raw_price) = coin.get("usd")
-            && !raw_price.is_null()
-        {
-            let price = parse_positive_f64(raw_price)?;
-            updates.push((token.to_owned(), price));
-        }
+        let Some(price) = py_float(raw_price) else {
+            return out;
+        };
+        out.written.push((token.to_owned(), price));
     }
-    Some(updates)
+    out.completed = true;
+    out
 }
 
 /// Port of `app/exchange_rates.py:_fetch_fiat` (`151-169`).
-/// Returns `Some(new_rates)` (always including `"USD": 1.0`) only on HTTP 200 with
-/// a valid JSON object; `None` leaves the cached fiat rates and staleness clock untouched.
+/// Returns `Some(new_rates)` (`"USD": 1.0` plus every Frankfurter rate as `float()`
+/// gives it, zeros and negatives included; `to_usd` ignores rates that are not
+/// positive) on HTTP 200. 3.x builds the new map locally, so anything that raises
+/// (invalid JSON, a non-object body or `rates`, a rate `float()` rejects) returns
+/// `None` and leaves the cached fiat rates and staleness clock untouched.
 async fn fetch_fiat(client: &HttpClient, base: &str) -> Option<BTreeMap<String, f64>> {
     let url = format!("{}/v1/latest?from=USD", base.trim_end_matches('/'));
     let resp = client.get(&url, &[], None, true).await.ok()?;
@@ -274,10 +345,8 @@ async fn fetch_fiat(client: &HttpClient, base: &str) -> Option<BTreeMap<String, 
     let mut new_rates = BTreeMap::new();
     new_rates.insert("USD".to_owned(), 1.0);
     if let Some(raw_rates) = obj.get("rates") {
-        let rates_obj = raw_rates.as_object()?;
-        for (code, raw_rate) in rates_obj {
-            let rate = parse_positive_f64(raw_rate)?;
-            new_rates.insert(code.clone(), rate);
+        for (code, raw_rate) in raw_rates.as_object()? {
+            new_rates.insert(code.clone(), py_float(raw_rate)?);
         }
     }
     Some(new_rates)

@@ -15,6 +15,10 @@ demo = [
     "axum/json",
     "tokio/sync",
 ]
+# Lets a spawned test server read its quote endpoints from CASHPILOT_TEST_QUOTES_BASE.
+# Enabled only by the self dev-dependency below, so `cargo build`/`--release` of this
+# package never compiles it in.
+test-endpoints = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
@@ -68,6 +72,7 @@ tower = { version = "0.5", features = ["util"] }
 url = "2"
 
 [dev-dependencies]
+cashpilot-server = { path = ".", features = ["test-endpoints"] }
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

@@ -2,6 +2,7 @@
 //! 3.x `_refresh_gauges` (app/metrics.py:388-486) and the HTTP middleware
 //! (app/metrics.py:309-340).
 use std::{
+    collections::BTreeMap,
     sync::{Arc, Mutex, OnceLock},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -154,6 +155,18 @@ fn health_scores(conn: &Connection) -> Vec<Value> {
         .collect()
 }
 
+/// The live cache keeps every quote 3.x `float()` accepts, `"nan"`/`"inf"` strings
+/// included. JSON has no NaN/infinity (they serialize as `null`), and one `null`
+/// would make metrics-api read the whole map as empty. `Rates::to_usd` never uses a
+/// non-finite quote, so dropping them here changes no conversion.
+fn finite_quotes(quotes: &BTreeMap<String, f64>) -> BTreeMap<&str, f64> {
+    quotes
+        .iter()
+        .filter(|(_, q)| q.is_finite())
+        .map(|(code, q)| (code.as_str(), *q))
+        .collect()
+}
+
 /// The database half of one scrape, as the metrics-api snapshot.
 /// Live quotes come from the in-memory `LiveRates` refreshed by `Job::ExchangeRates`,
 /// matching 3.x `exchange_rates.to_usd` (`app/metrics.py:473`), and fall back to each
@@ -166,8 +179,8 @@ pub fn snapshot(conn: &Connection, now: f64, rates: &Rates) -> Value {
         "now": now,
         "workers": query(conn, "SELECT * FROM workers ORDER BY name"),
         "earnings_summary": earnings_summary(conn),
-        "fiat": rates.fiat,
-        "crypto_usd": rates.crypto_usd,
+        "fiat": finite_quotes(&rates.fiat),
+        "crypto_usd": finite_quotes(&rates.crypto_usd),
         "deployments": deployments,
         "services_available_total": live_routes::load_catalog().services().len(),
         "health_scores": health_scores(conn),

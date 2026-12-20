@@ -61,7 +61,9 @@ async fn setup_token_generates_urlsafe_24_and_logs_marker_matching_3x() {
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
 
     assert!(
@@ -136,7 +138,9 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
 
     assert!(IMPLEMENTED_JOBS.contains(&Job::ExchangeRates));
@@ -267,7 +271,9 @@ async fn activity_purge_deletes_old_raw_and_orphans_without_double_counting_hour
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
     assert_eq!(
         jobs::dispatch(&srv, Job::ActivityPurge).await,
@@ -387,7 +393,9 @@ async fn rate_backfill_uses_each_days_midnight_price_and_never_todays_price() {
             .unwrap();
     }
 
-    let overrides = EndpointOverrides::new().with_base("exchange_rates", &base);
+    let overrides = EndpointOverrides::new()
+        .with_base("exchange_rates", &base)
+        .with_base("exchange_rates_fiat", &base);
     let srv = ServerJobs::new(store.clone(), settings, HttpClient::default(), overrides);
     assert_eq!(
         jobs::dispatch(&srv, Job::RateBackfill).await,
@@ -622,7 +630,9 @@ async fn hourly_privacy_purge_is_scheduled_and_purges_activity_and_ip_checks() {
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
     assert_eq!(
         jobs::network::run_privacy_purge_at(&srv, now_ts).await,
@@ -693,7 +703,9 @@ async fn track_configured_services_skips_import_waiting_and_unknown_slugs_and_su
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
     assert!(
         srv.step(Step::Startup(StartupStep::TrackConfiguredServices))
@@ -760,7 +772,9 @@ async fn retention_alert_uses_null_category_i18n_key_and_preserves_warning_on_bu
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
 
     // Seed an existing retention_warning, then trigger a 0-second budget failure (generic SQLITE_INTERRUPT).
@@ -902,7 +916,9 @@ async fn data_retention_purges_other_tables_node_earnings_clears_alert_and_resto
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
     assert_eq!(
         jobs::dispatch(&srv, Job::DataRetention).await,
@@ -1054,7 +1070,9 @@ async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
 
     // 1. Run retention on the upgraded 3.x v22 database.
@@ -1467,7 +1485,9 @@ async fn collect_aborts_run_on_collector_account_error_like_3x() {
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
     let out = jobs::dispatch(&srv, Job::Collect).await;
     assert_eq!(
@@ -1613,7 +1633,9 @@ async fn data_retention_interrupts_a_slow_statement_when_its_budget_expires() {
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &empty_mock)
+            .with_base("exchange_rates_fiat", &empty_mock),
     );
     store.with_connection(|conn| {
         conn.execute_batch(
@@ -1712,7 +1734,9 @@ async fn exchange_rates_fetches_coingecko_and_frankfurter_and_preserves_cache_se
     assert_eq!(before.to_usd(10.0, "USD"), Some(10.0));
     assert_eq!(before.to_usd(10.0, "MYST"), None);
 
-    rates.refresh_at(&HttpClient::default(), &overrides, t1).await;
+    rates
+        .refresh_at(&HttpClient::default(), &overrides, t1)
+        .await;
 
     let expected_ids = CRYPTO_IDS
         .iter()
@@ -1805,7 +1829,10 @@ async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_time
     let snap = rates.cache_snapshot();
     assert!(snap.crypto_rates_stale(t));
     assert!(!snap.fiat_rates_stale(t));
-    assert!(snap.rates_stale(t), "aggregate stale must reflect the worse source");
+    assert!(
+        snap.rates_stale(t),
+        "aggregate stale must reflect the worse source"
+    );
     assert_eq!(snap.fiat.get("EUR"), Some(&0.92));
 
     // 2. Frankfurter 503 leaves fiat stale while CoinGecko 200 marks crypto fresh.
@@ -1835,6 +1862,26 @@ async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_time
     assert!(snap2.rates_stale(t));
     assert_eq!(snap2.crypto_usd.get("MYST"), Some(&0.12));
 
+    // Seed a full fiat map (and a fiat clock) so step 3 would catch a wipe.
+    let ff_full = spawn_mock(Router::new().route(
+        "/v1/latest",
+        get(|| async { Json(json!({ "rates": { "EUR": 0.92, "GBP": 0.79, "JPY": 150.0 } })) }),
+    ))
+    .await;
+    rates2
+        .refresh_at(
+            &HttpClient::default(),
+            &EndpointOverrides::new()
+                .with_base(OVERRIDE_CRYPTO_KEY, &cg_500)
+                .with_base(OVERRIDE_FIAT_KEY, &ff_full),
+            t + 100.0,
+        )
+        .await;
+    let seeded = rates2.cache_snapshot();
+    assert_eq!(seeded.fiat.len(), 4);
+    assert_eq!(seeded.fiat_last_fetch, t + 100.0);
+    assert_eq!(seeded.crypto_last_fetch, t);
+
     // 3. Timeout and bad JSON leave previously cached values and clocks untouched.
     let slow_cg = spawn_mock(Router::new().route(
         "/api/v3/simple/price",
@@ -1844,10 +1891,9 @@ async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_time
         }),
     ))
     .await;
-    let bad_ff = spawn_mock(Router::new().route(
-        "/v1/latest",
-        get(|| async { (StatusCode::OK, "not-json") }),
-    ))
+    let bad_ff = spawn_mock(
+        Router::new().route("/v1/latest", get(|| async { (StatusCode::OK, "not-json") })),
+    )
     .await;
     let short_client = HttpClient::new(Duration::from_millis(80));
     rates2
@@ -1862,7 +1908,11 @@ async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_time
     let snap3 = rates2.cache_snapshot();
     assert_eq!(snap3.crypto_usd.get("MYST"), Some(&0.12));
     assert_eq!(snap3.crypto_last_fetch, t);
-    assert_eq!(snap3.fiat_last_fetch, 0.0);
+    assert_eq!(
+        snap3.fiat, seeded.fiat,
+        "bad JSON must not wipe the fiat map"
+    );
+    assert_eq!(snap3.fiat_last_fetch, t + 100.0);
 }
 
 #[tokio::test]
@@ -1890,7 +1940,9 @@ async fn exchange_rates_job_runs_at_startup_and_every_15_min_and_chains_collect(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new().with_base("exchange_rates", &mock),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &mock)
+            .with_base("exchange_rates_fiat", &mock),
     );
 
     // Direct dispatch populates LiveRates and RuntimeHealth.exchange_rates_usd.
@@ -1938,4 +1990,236 @@ async fn exchange_rates_job_runs_at_startup_and_every_15_min_and_chains_collect(
             .any(|a| matches!(a, Action::BeginCollection(r) if r.origin == Origin::Startup)),
         "startup Collect must run right after startup ExchangeRates finishes (app/main.py:4150-4152)"
     );
+}
+
+/// One CoinGecko + Frankfurter refresh at `now` against bodies served by a local mock.
+async fn refresh_quotes(
+    rates: &cashpilot_server_jobs::LiveRates,
+    crypto: serde_json::Value,
+    fiat: serde_json::Value,
+    now: f64,
+) {
+    use cashpilot_server_jobs::jobs::exchange_rates::{OVERRIDE_CRYPTO_KEY, OVERRIDE_FIAT_KEY};
+    let mock = spawn_mock(
+        Router::new()
+            .route(
+                "/api/v3/simple/price",
+                get(move || async move { Json(crypto) }),
+            )
+            .route("/v1/latest", get(move || async move { Json(fiat) })),
+    )
+    .await;
+    rates
+        .refresh_at(
+            &HttpClient::default(),
+            &EndpointOverrides::new()
+                .with_base(OVERRIDE_CRYPTO_KEY, &mock)
+                .with_base(OVERRIDE_FIAT_KEY, &mock),
+            now,
+        )
+        .await;
+}
+
+/// Every CoinGecko id quoted at `usd`.
+fn every_coin(usd: f64) -> serde_json::Value {
+    cashpilot_server_jobs::CRYPTO_IDS
+        .iter()
+        .map(|&(_, id)| (id.to_owned(), json!({ "usd": usd })))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+const QUOTE_T0: f64 = 1_766_020_000.0;
+const QUOTE_T1: f64 = QUOTE_T0 + 900.0;
+
+/// Seeds every coin at 1.0 (crypto clock at `QUOTE_T0`).
+async fn seeded_rates() -> cashpilot_server_jobs::LiveRates {
+    let rates = cashpilot_server_jobs::LiveRates::new();
+    refresh_quotes(&rates, every_coin(1.0), json!({ "rates": {} }), QUOTE_T0).await;
+    let seeded = rates.cache_snapshot();
+    assert_eq!(
+        seeded.crypto_usd.len(),
+        cashpilot_server_jobs::CRYPTO_IDS.len()
+    );
+    assert!(seeded.crypto_usd.values().all(|p| *p == 1.0));
+    assert_eq!(seeded.crypto_last_fetch, QUOTE_T0);
+    rates
+}
+
+/// `price = (data.get(cg_id) or {}).get("usd")`; `if price is not None` skips a null
+/// price for that coin only, and the clock still advances (app/exchange_rates.py:141-146).
+#[tokio::test]
+async fn exchange_rates_null_usd_price_skips_only_that_coin() {
+    let rates = seeded_rates().await;
+    refresh_quotes(
+        &rates,
+        json!({ "mysterium": { "usd": null }, "uprock": {}, "bitcoin": { "usd": 2.0 } }),
+        json!({ "rates": {} }),
+        QUOTE_T1,
+    )
+    .await;
+    let snap = rates.cache_snapshot();
+    assert_eq!(snap.crypto_usd.get("MYST"), Some(&1.0));
+    assert_eq!(snap.crypto_usd.get("UPT"), Some(&1.0));
+    assert_eq!(snap.crypto_usd.get("BTC"), Some(&2.0));
+    assert_eq!(snap.crypto_last_fetch, QUOTE_T1);
+}
+
+/// A price `float()` rejects raises inside the 3.x loop: the coins before it were
+/// already written in place, the rest stay as cached, and the clock does not advance.
+#[tokio::test]
+async fn exchange_rates_non_numeric_price_keeps_earlier_writes_and_freezes_the_clock() {
+    let rates = seeded_rates().await;
+    // CRYPTO_IDS order: MYST (mysterium), ANYONE (airtor-protocol), UPT (uprock), ...
+    refresh_quotes(
+        &rates,
+        json!({
+            "mysterium": { "usd": "5" },
+            "airtor-protocol": { "usd": "abc" },
+            "uprock": { "usd": 7.0 },
+        }),
+        json!({ "rates": {} }),
+        QUOTE_T1,
+    )
+    .await;
+    let snap = rates.cache_snapshot();
+    assert_eq!(
+        snap.crypto_usd.get("MYST"),
+        Some(&5.0),
+        "float(\"5\") was written first"
+    );
+    assert_eq!(snap.crypto_usd.get("ANYONE"), Some(&1.0));
+    assert_eq!(
+        snap.crypto_usd.get("UPT"),
+        Some(&1.0),
+        "the loop stopped before uprock"
+    );
+    assert_eq!(snap.crypto_last_fetch, QUOTE_T0);
+    assert_eq!(snap.fiat_last_fetch, QUOTE_T1, "fiat is independent");
+
+    // A list price raises TypeError the same way.
+    refresh_quotes(
+        &rates,
+        json!({ "mysterium": { "usd": 6.0 }, "airtor-protocol": { "usd": [1] } }),
+        json!({ "rates": {} }),
+        QUOTE_T1 + 900.0,
+    )
+    .await;
+    let snap = rates.cache_snapshot();
+    assert_eq!(snap.crypto_usd.get("MYST"), Some(&6.0));
+    assert_eq!(snap.crypto_usd.get("ANYONE"), Some(&1.0));
+    assert_eq!(snap.crypto_last_fetch, QUOTE_T0);
+}
+
+/// 3.x stores `float(price)` as is: zero, negatives, `true -> 1.0` and numeric strings
+/// (whitespace and digit underscores allowed) all land in the cache and the clock advances.
+#[tokio::test]
+async fn exchange_rates_zero_negative_and_bool_prices_are_stored_like_float() {
+    let rates = seeded_rates().await;
+    refresh_quotes(
+        &rates,
+        json!({
+            "mysterium": { "usd": 0 },
+            "airtor-protocol": { "usd": -1.5 },
+            "uprock": { "usd": true },
+            "tether": { "usd": " 1_000.5 " },
+            "usd-coin": { "usd": false },
+        }),
+        json!({ "rates": {} }),
+        QUOTE_T1,
+    )
+    .await;
+    let snap = rates.cache_snapshot();
+    assert_eq!(snap.crypto_usd.get("MYST"), Some(&0.0));
+    assert_eq!(snap.crypto_usd.get("ANYONE"), Some(&-1.5));
+    assert_eq!(snap.crypto_usd.get("UPT"), Some(&1.0));
+    assert_eq!(snap.crypto_usd.get("USDT"), Some(&1000.5));
+    assert_eq!(snap.crypto_usd.get("USDC"), Some(&0.0));
+    assert_eq!(snap.crypto_last_fetch, QUOTE_T1);
+}
+
+/// `(data.get(cg_id) or {})`: a falsy entry (`0`, `[]`, `""`, `false`) is skipped; a
+/// truthy non-object entry has no `.get` and raises, keeping earlier writes and the
+/// old clock.
+#[tokio::test]
+async fn exchange_rates_non_object_entry_skips_falsy_and_stops_at_truthy() {
+    let rates = seeded_rates().await;
+    // CRYPTO_IDS order: mysterium, airtor-protocol, uprock, tether, usd-coin, ...
+    refresh_quotes(
+        &rates,
+        json!({
+            "mysterium": 0,
+            "airtor-protocol": [],
+            "uprock": { "usd": 3.0 },
+            "tether": "x",
+            "usd-coin": { "usd": 9.0 },
+        }),
+        json!({ "rates": {} }),
+        QUOTE_T1,
+    )
+    .await;
+    let snap = rates.cache_snapshot();
+    assert_eq!(snap.crypto_usd.get("MYST"), Some(&1.0));
+    assert_eq!(snap.crypto_usd.get("ANYONE"), Some(&1.0));
+    assert_eq!(
+        snap.crypto_usd.get("UPT"),
+        Some(&3.0),
+        "written before the raise"
+    );
+    assert_eq!(snap.crypto_usd.get("USDT"), Some(&1.0));
+    assert_eq!(snap.crypto_usd.get("USDC"), Some(&1.0), "never reached");
+    assert_eq!(snap.crypto_last_fetch, QUOTE_T0);
+}
+
+/// One falsy entry among 20 must not cost the other 19 their update or the clock.
+#[tokio::test]
+async fn exchange_rates_mixed_batch_updates_the_good_coins_and_advances_the_clock() {
+    let rates = seeded_rates().await;
+    let mut body = every_coin(2.0);
+    body["pearl-2"] = json!(false);
+    refresh_quotes(&rates, body, json!({ "rates": {} }), QUOTE_T1).await;
+    let snap = rates.cache_snapshot();
+    let updated = snap.crypto_usd.values().filter(|p| **p == 2.0).count();
+    assert_eq!(updated, 19);
+    assert_eq!(snap.crypto_usd.get("PRL"), Some(&1.0));
+    assert_eq!(snap.crypto_last_fetch, QUOTE_T1);
+    assert!(!snap.crypto_rates_stale(QUOTE_T1 + 60.0));
+}
+
+/// Frankfurter rates are stored as `float()` gives them (plus `USD: 1.0`); `to_usd`'s
+/// positive-rate guard keeps a zero or negative rate from pricing anything. A rate
+/// `float()` rejects raises before `_fiat_rates` is replaced: map and clock stay.
+#[tokio::test]
+async fn exchange_rates_fiat_map_is_stored_as_given_and_to_usd_guards_it() {
+    let rates = cashpilot_server_jobs::LiveRates::new();
+    refresh_quotes(
+        &rates,
+        json!({}),
+        json!({ "rates": { "EUR": 0, "GBP": "0.8", "JPY": true, "CHF": -1 } }),
+        QUOTE_T0,
+    )
+    .await;
+    let snap = rates.cache_snapshot();
+    assert_eq!(snap.fiat.get("USD"), Some(&1.0));
+    assert_eq!(snap.fiat.get("EUR"), Some(&0.0));
+    assert_eq!(snap.fiat.get("GBP"), Some(&0.8));
+    assert_eq!(snap.fiat.get("JPY"), Some(&1.0));
+    assert_eq!(snap.fiat.get("CHF"), Some(&-1.0));
+    assert_eq!(snap.fiat_last_fetch, QUOTE_T0);
+    assert_eq!(snap.to_usd(10.0, "EUR"), None);
+    assert_eq!(snap.to_usd(10.0, "CHF"), None);
+    assert!((snap.to_usd(8.0, "GBP").unwrap() - 10.0).abs() < 1e-9);
+
+    for bad in [
+        json!({ "rates": { "EUR": "x", "GBP": 0.5 } }),
+        json!({ "rates": { "EUR": null } }),
+        json!({ "rates": null }),
+        json!({ "rates": [] }),
+        json!([1, 2]),
+    ] {
+        refresh_quotes(&rates, json!({}), bad, QUOTE_T1).await;
+        let after = rates.cache_snapshot();
+        assert_eq!(after.fiat, snap.fiat);
+        assert_eq!(after.fiat_last_fetch, QUOTE_T0);
+    }
 }

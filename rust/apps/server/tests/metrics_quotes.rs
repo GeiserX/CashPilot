@@ -180,7 +180,9 @@ async fn metrics_uses_live_quotes_and_falls_back_to_priced_usd_like_3x() {
     rates
         .refresh(
             &HttpClient::default(),
-            &EndpointOverrides::new().with_base("exchange_rates", &mock),
+            &EndpointOverrides::new()
+                .with_base("exchange_rates", &mock)
+                .with_base("exchange_rates_fiat", &mock),
         )
         .await;
 
@@ -229,5 +231,46 @@ async fn metrics_uses_live_quotes_and_falls_back_to_priced_usd_like_3x() {
     assert_eq!(
         metric_line(&text_after, "cashpilot_earnings_total_usd "),
         Some("cashpilot_earnings_total_usd 100105.0")
+    );
+}
+
+/// 3.x stores any quote `float()` accepts, so a CoinGecko `"usd": "nan"` lands in
+/// the live cache as NaN. JSON has no NaN, and one `null` in the snapshot's quote map
+/// must not blank every other conversion: EUR still values at its live rate.
+#[tokio::test]
+async fn metrics_keeps_finite_quotes_when_the_cache_holds_a_nan() {
+    let _guard = serial().await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    store
+        .save_earning(&NewEarning {
+            platform: "fiat-plat",
+            balance: 80.0,
+            currency: "EUR",
+            date: &today,
+            fx_rate_usd: None,
+            source: "server",
+            earned: None,
+            payout_address: None,
+            account_id: None,
+            collector: false,
+            account: None,
+        })
+        .unwrap();
+    let rates = LiveRates::from_rates(cashpilot_pricing::Rates {
+        fiat: [("EUR".to_owned(), 0.80), ("XAU".to_owned(), f64::INFINITY)].into(),
+        crypto_usd: [("MYST".to_owned(), f64::NAN), ("BTC".to_owned(), 50_000.0)].into(),
+    });
+    let app = build_metrics_app(Arc::new(store), rates);
+    let text = scrape_metrics(&app).await;
+    assert_eq!(
+        metric_line(
+            &text,
+            "cashpilot_earnings_balance_usd{platform=\"fiat-plat\"}"
+        ),
+        Some("cashpilot_earnings_balance_usd{platform=\"fiat-plat\"} 100.0"),
+        "a non-finite quote elsewhere must not drop the live EUR rate"
     );
 }

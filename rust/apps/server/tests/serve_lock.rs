@@ -5,6 +5,8 @@ use std::io::{BufRead, BufReader};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
@@ -118,11 +120,63 @@ impl Drop for Server {
     }
 }
 
+/// A local stand-in for CoinGecko and Frankfurter. Every `serve` here points the
+/// startup and 15-minute `exchange_rates` job at one (the binary is built with the
+/// `test-endpoints` feature through this package's self dev-dependency), so no test
+/// reaches the internet. It reads each full request head, then answers `200 {}`
+/// (no quotes) and counts the hits per source.
+struct QuotesMock {
+    base: String,
+    crypto_hits: Arc<AtomicUsize>,
+    fiat_hits: Arc<AtomicUsize>,
+}
+
+fn quotes_mock() -> QuotesMock {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let crypto_hits = Arc::new(AtomicUsize::new(0));
+    let fiat_hits = Arc::new(AtomicUsize::new(0));
+    let (crypto, fiat) = (Arc::clone(&crypto_hits), Arc::clone(&fiat_hits));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let (crypto, fiat) = (Arc::clone(&crypto), Arc::clone(&fiat));
+            std::thread::spawn(move || {
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match std::io::Read::read(&mut stream, &mut buf) {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&head);
+                let path = head.split_whitespace().nth(1).unwrap_or_default();
+                if path.starts_with("/api/v3/simple/price?") {
+                    crypto.fetch_add(1, Ordering::SeqCst);
+                } else if path.starts_with("/v1/latest?") {
+                    fiat.fetch_add(1, Ordering::SeqCst);
+                }
+                let _ = std::io::Write::write_all(
+                    &mut stream,
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                );
+            });
+        }
+    });
+    QuotesMock {
+        base,
+        crypto_hits,
+        fiat_hits,
+    }
+}
+
 fn serve_command(data_dir: &Path, fleet_dir: &Path, extra_args: &[&str]) -> Command {
     let mut cmd = Command::new(BIN);
     cmd.args(["serve", "--host", "127.0.0.1", "--port", "0"])
         .args(extra_args)
         .env_clear()
+        .env("CASHPILOT_TEST_QUOTES_BASE", quotes_mock().base)
         .env("CASHPILOT_DATA_DIR", data_dir)
         .env("CASHPILOT_FLEET_DIR", fleet_dir)
         .env("CASHPILOT_FLEET_PORT", "off")
@@ -429,6 +483,7 @@ fn serve_ready_after_bind_single_setup_token_and_clean_sigterm() {
         &busy_port.to_string(),
     ])
     .env_clear()
+    .env("CASHPILOT_TEST_QUOTES_BASE", quotes_mock().base)
     .env("CASHPILOT_DATA_DIR", &data_dir)
     .env("CASHPILOT_FLEET_DIR", &fleet_dir)
     .env("CASHPILOT_FLEET_PORT", "off")
@@ -641,5 +696,41 @@ fn serve_clean_scheduler_return_while_serving_exits_non_zero() {
     assert!(
         !status.success(),
         "unexpected clean scheduler return must fail: {status}"
+    );
+}
+
+/// Positive control for the quotes mock: a spawned `serve` fetches both quote sources
+/// from `CASHPILOT_TEST_QUOTES_BASE` (startup `exchange_rates`), so neither request
+/// went to api.coingecko.com or api.frankfurter.dev. Without the `test-endpoints`
+/// feature the binary ignores the variable and this test fails.
+#[cfg(unix)]
+#[test]
+fn serve_fetches_quotes_from_the_test_mock_not_the_internet() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+    let mock = quotes_mock();
+    let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
+    cmd.env("CASHPILOT_TEST_QUOTES_BASE", &mock.base);
+    let mut server = Server::start(cmd);
+    wait_for_ready(&mut server, Duration::from_secs(30));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while (mock.crypto_hits.load(Ordering::SeqCst) == 0
+        || mock.fiat_hits.load(Ordering::SeqCst) == 0)
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        mock.crypto_hits.load(Ordering::SeqCst) >= 1,
+        "startup exchange_rates never asked the mock for CoinGecko quotes\nstderr:\n{}",
+        server.seen
+    );
+    assert!(
+        mock.fiat_hits.load(Ordering::SeqCst) >= 1,
+        "startup exchange_rates never asked the mock for Frankfurter rates\nstderr:\n{}",
+        server.seen
     );
 }
