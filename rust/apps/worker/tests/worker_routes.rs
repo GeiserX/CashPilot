@@ -242,7 +242,8 @@ fn f10_worker_enroll_token_suppresses_fleet_key_fallback() {
     let env = cashpilot_config::Env::from_pairs([("CASHPILOT_ENROLL_TOKEN", "cpe_testtoken123")]);
     let loaded = cashpilot_config::WorkerSettings::read(&env, "box-1");
     let settings = loaded.settings.expect("valid worker settings");
-    let cfg = cashpilot_worker::resolve_worker_auth(&env, &settings, &data_dir, &fleet_dir);
+    let cfg =
+        cashpilot_worker::resolve_worker_auth(&env, &settings, &data_dir, &fleet_dir).unwrap();
     assert!(
         cfg.fleet_key.is_none(),
         "CASHPILOT_ENROLL_TOKEN without env key must not fall back to .fleet_key"
@@ -262,7 +263,7 @@ fn f10_worker_enroll_token_suppresses_fleet_key_fallback() {
         token_file_str.as_str(),
     )]);
     let cfg_file =
-        cashpilot_worker::resolve_worker_auth(&env_file, &settings, &data_dir, &fleet_dir);
+        cashpilot_worker::resolve_worker_auth(&env_file, &settings, &data_dir, &fleet_dir).unwrap();
     assert!(
         cfg_file.fleet_key.is_none(),
         "CASHPILOT_ENROLL_TOKEN_FILE without env key must not fall back to .fleet_key"
@@ -271,9 +272,97 @@ fn f10_worker_enroll_token_suppresses_fleet_key_fallback() {
     // Without CASHPILOT_ENROLL_TOKEN, `.fleet_key` fallback still works.
     let env_plain = cashpilot_config::Env::from_pairs([] as [(&str, &str); 0]);
     let cfg_plain =
-        cashpilot_worker::resolve_worker_auth(&env_plain, &settings, &data_dir, &fleet_dir);
+        cashpilot_worker::resolve_worker_auth(&env_plain, &settings, &data_dir, &fleet_dir)
+            .unwrap();
     assert_eq!(
         cfg_plain.fleet_key.as_ref().map(|s| s.expose()),
         Some("shared-disk-key")
+    );
+}
+
+/// An explicit `CASHPILOT_API_KEY_FILE` or `CASHPILOT_ENROLL_TOKEN_FILE` that cannot be read
+/// when the listener starts fails closed. Treating it as unset would serve with the stored
+/// `.fleet_key` instead of the key startup validation accepted.
+#[test]
+fn unreadable_explicit_key_files_fail_closed_instead_of_falling_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+    std::fs::write(fleet_dir.join(".fleet_key"), "shared-disk-key\n").unwrap();
+    let settings = cashpilot_config::WorkerSettings::read(
+        &cashpilot_config::Env::from_pairs([] as [(&str, &str); 0]),
+        "box-1",
+    )
+    .settings
+    .expect("valid worker settings");
+    let missing = dir.path().join("gone.txt");
+    let empty = dir.path().join("empty.txt");
+    std::fs::write(&empty, "  \n").unwrap();
+
+    for name in ["CASHPILOT_API_KEY_FILE", "CASHPILOT_ENROLL_TOKEN_FILE"] {
+        for path in [&missing, &empty] {
+            let env = cashpilot_config::Env::from_pairs([(name, path.to_str().unwrap())]);
+            let result =
+                cashpilot_worker::resolve_worker_auth(&env, &settings, &data_dir, &fleet_dir);
+            let Err(error) = result else {
+                panic!("{name} pointing at {} must fail closed", path.display());
+            };
+            assert!(error.starts_with(name), "unexpected error: {error}");
+        }
+    }
+}
+
+/// `.worker_key` is read only when it is a small regular file (app/worker_api.py:216-222).
+/// A FIFO with no writer must not block startup, and an oversized file is not a key.
+#[cfg(unix)]
+#[test]
+fn worker_key_fifo_or_oversized_file_never_blocks_and_is_not_a_key() {
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+    let key_path = data_dir.join(".worker_key");
+    let made = std::process::Command::new("mkfifo")
+        .arg(&key_path)
+        .status()
+        .unwrap();
+    assert!(made.success(), "mkfifo failed");
+    let env = cashpilot_config::Env::from_pairs([] as [(&str, &str); 0]);
+    let settings = cashpilot_config::WorkerSettings::read(&env, "box-1")
+        .settings
+        .expect("valid worker settings");
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (thread_data, thread_fleet) = (data_dir.clone(), fleet_dir.clone());
+    std::thread::spawn(move || {
+        let env = cashpilot_config::Env::from_pairs([] as [(&str, &str); 0]);
+        let settings = cashpilot_config::WorkerSettings::read(&env, "box-1")
+            .settings
+            .expect("valid worker settings");
+        let cfg =
+            cashpilot_worker::resolve_worker_auth(&env, &settings, &thread_data, &thread_fleet);
+        let _ = tx.send(cfg.map(|c| c.worker_key.is_none()));
+    });
+    match rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(result) => assert_eq!(result, Ok(true), "a FIFO is not a worker key"),
+        Err(_) => {
+            // Unblock the stuck reader before failing.
+            drop(std::fs::OpenOptions::new().write(true).open(&key_path));
+            panic!("reading a FIFO .worker_key blocked startup");
+        }
+    }
+
+    std::fs::remove_file(&key_path).unwrap();
+    std::fs::write(&key_path, "k".repeat(65 * 1024)).unwrap();
+    let cfg =
+        cashpilot_worker::resolve_worker_auth(&env, &settings, &data_dir, &fleet_dir).unwrap();
+    assert!(
+        cfg.worker_key.is_none(),
+        "an oversized file is not a worker key"
     );
 }

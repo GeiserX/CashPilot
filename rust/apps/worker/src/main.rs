@@ -109,7 +109,7 @@ fn main() -> ExitCode {
         move || WorkerRuntime::start(settings, &docker_host),
         &data_dir,
         proxy_digest_override.as_deref(),
-        cashpilot_worker::serve(&env, http_settings, bind_ip, port),
+        cashpilot_worker::bind(&env, http_settings, bind_ip, port),
     ))
 }
 
@@ -392,16 +392,17 @@ fn migrate_owners_command() -> Option<ExitCode> {
 
 /// `serve`: open the real `WorkerStore` (keeping the store and its process-lifetime lock alive
 /// for the entire serve loop — never dropped), ping Docker, verify `policy.digest` when proxied
-/// (warn only, never refuse), run initial container inventory, and exit cleanly on SIGTERM or Ctrl-C.
-async fn run_serve<F, H>(
+/// (warn only, never refuse), run initial container inventory, bind the HTTP socket, announce
+/// readiness, and exit cleanly on SIGTERM or Ctrl-C.
+async fn run_serve<F, B>(
     start_rt: F,
     data_dir: &Path,
     proxy_digest_override: Option<&str>,
-    http: H,
+    bind_http: B,
 ) -> ExitCode
 where
     F: FnOnce() -> Result<WorkerRuntime, WorkerRuntimeError>,
-    H: std::future::Future<Output = Result<(), String>>,
+    B: std::future::Future<Output = Result<cashpilot_worker::BoundWorker, String>>,
 {
     // Install the SIGTERM handler before `WorkerRuntime::start` so `docker stop` is caught
     // cleanly even if it arrives during store open or startup checks.
@@ -456,36 +457,91 @@ where
             return ExitCode::FAILURE;
         }
     };
-    match summary {
+    let ready = match summary {
         Some(summary) => {
             if let Some(path) = digest_path.as_deref()
                 && let Some(warning) = summary.policy.warning_message(path)
             {
                 eprintln!("{warning}");
             }
-            eprintln!(
+            format!(
                 "cashpilot-worker ready (managed containers: {})",
                 summary.managed_containers
-            );
+            )
         }
-        None => eprintln!("cashpilot-worker ready (Docker: monitor-only)"),
-    }
-    // Serve the worker HTTP API while the runtime (and its store lock) stays alive. The server
-    // drains on SIGTERM or Ctrl-C through its own handler; the SIGTERM stream above is a
-    // fallback for a signal that lands before that handler is registered.
-    tokio::pin!(http);
+        None => "cashpilot-worker ready (Docker: monitor-only)".to_owned(),
+    };
+    // Bind before announcing readiness, so a port already in use never prints "ready" first.
+    // A SIGTERM that lands first means the worker never starts listening.
     #[cfg(unix)]
+    let bound = tokio::select! {
+        biased;
+        _ = sigterm.recv() => {
+            drop(worker_rt);
+            return ExitCode::SUCCESS;
+        }
+        res = bind_http => res,
+    };
+    #[cfg(not(unix))]
+    let bound = bind_http.await;
+    let bound = match bound {
+        Ok(bound) => bound,
+        Err(error) => {
+            drop(worker_rt);
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // A SIGTERM that landed while the socket was being bound: close the listener and stop
+    // without announcing a readiness the worker will never serve.
+    #[cfg(unix)]
+    {
+        tokio::task::yield_now().await;
+        let pending = tokio::select! {
+            biased;
+            _ = sigterm.recv() => true,
+            () = std::future::ready(()) => false,
+        };
+        if pending {
+            drop(bound);
+            drop(worker_rt);
+            return ExitCode::SUCCESS;
+        }
+    }
+    eprintln!("{ready}");
+    // Serve the worker HTTP API while the runtime (and its store lock) stays alive. One latched
+    // shutdown request drives the drain: the SIGTERM stream installed before startup keeps a
+    // signal that arrived while nothing polled it, so a SIGTERM during the handoff from startup
+    // to HTTP is never lost. Ctrl-C stops it too.
+    let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+    let http = bound.serve(async move {
+        let _ = stop_rx.wait_for(|stop| *stop).await;
+    });
+    tokio::pin!(http);
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let requested = async {
+        tokio::select! {
+            _ = sigterm.recv() => {}
+            () = ctrl_c => {}
+        }
+    };
+    #[cfg(not(unix))]
+    let requested = ctrl_c;
     let served = tokio::select! {
         res = &mut http => res,
-        _ = sigterm.recv() => {
+        () = requested => {
+            let _ = stop_tx.send(true);
             match tokio::time::timeout(std::time::Duration::from_secs(15), &mut http).await {
                 Ok(res) => res,
                 Err(_) => Ok(()),
             }
         }
     };
-    #[cfg(not(unix))]
-    let served = http.await;
     drop(worker_rt);
     match served {
         Ok(()) => ExitCode::SUCCESS,
@@ -528,9 +584,9 @@ mod tests {
 
     // NOTE: This test sends SIGTERM to the entire test process (`std::process::id()`) and therefore
     // MUST remain the only unit test in this binary so it cannot kill sibling tests running in
-    // parallel.
+    // parallel. Both scenarios run in it, one after the other.
     #[test]
-    fn sigterm_handler_is_installed_before_worker_runtime_start() {
+    fn sigterm_is_never_lost_during_startup_or_the_http_handoff() {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().join("data");
         std::fs::create_dir_all(&data_dir).unwrap();
@@ -548,17 +604,59 @@ mod tests {
                 // Deliver SIGTERM while `WorkerRuntime::start` is running.
                 // If the signal handler was not installed before `start`, the default
                 // SIGTERM disposition terminates the test process with signal 15.
-                let status = Command::new("kill")
-                    .args(["-TERM", &std::process::id().to_string()])
-                    .status()
-                    .expect("send SIGTERM to self");
-                assert!(status.success());
+                send_sigterm_to_self();
                 WorkerRuntime::start(settings, "tcp://127.0.0.1:2375")
             },
             &data_dir,
             None,
-            async { Ok::<(), String>(()) },
+            async { Err::<cashpilot_worker::BoundWorker, String>("never bound".into()) },
         ));
         assert_eq!(code, ExitCode::SUCCESS);
+
+        // Second scenario: the SIGTERM lands right after the HTTP socket is bound, before the
+        // server is serving. The one latched shutdown must still stop the server at once; an
+        // HTTP-only handler installed later would miss it and wait for the 15 s fallback.
+        let data_dir = dir.path().join("data-handoff");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let env = Env::from_pairs([("CASHPILOT_DATA_DIR", data_dir.to_str().unwrap())]);
+        let read = || {
+            WorkerSettings::read(&env, "test-box")
+                .into_result()
+                .unwrap()
+        };
+        let (settings, http_settings) = (read(), read());
+        // A socket that does not exist, so Docker is down and the worker is monitor-only.
+        let docker_host = format!("unix://{}", dir.path().join("no-docker.sock").display());
+        let started = std::time::Instant::now();
+        let code = runtime.block_on(run_serve(
+            move || WorkerRuntime::start(settings, &docker_host),
+            &data_dir,
+            None,
+            async {
+                let bound = cashpilot_worker::bind(
+                    &env,
+                    http_settings,
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                    0,
+                )
+                .await;
+                send_sigterm_to_self();
+                bound
+            },
+        ));
+        let elapsed = started.elapsed();
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert!(
+            elapsed < std::time::Duration::from_secs(10),
+            "a SIGTERM during the HTTP handoff was lost: the worker stopped only after {elapsed:?}"
+        );
+    }
+
+    fn send_sigterm_to_self() {
+        let status = Command::new("kill")
+            .args(["-TERM", &std::process::id().to_string()])
+            .status()
+            .expect("send SIGTERM to self");
+        assert!(status.success());
     }
 }

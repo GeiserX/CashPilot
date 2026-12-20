@@ -2,7 +2,7 @@
 //! and latest earnings balances.
 use std::{
     borrow::Cow,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
 
@@ -28,21 +28,46 @@ fn catalog_dir() -> Option<PathBuf> {
     candidates.into_iter().flatten().find(|dir| dir.is_dir())
 }
 
-pub(crate) fn load_catalog() -> &'static Catalog {
-    static CATALOG: OnceLock<Catalog> = OnceLock::new();
+/// The catalog and the directory it was loaded from (`None` for the bundled services), so
+/// the translations come from the same source as the services (3.x reads both from
+/// `SERVICES_DIR`, `app/catalog.py:33` and `:1530`).
+fn loaded_catalog() -> &'static (Catalog, Option<PathBuf>) {
+    static CATALOG: OnceLock<(Catalog, Option<PathBuf>)> = OnceLock::new();
     CATALOG.get_or_init(|| {
         if let Some(dir) = catalog_dir()
             && let Ok(cat) = Catalog::load(&dir)
             && !cat.services().is_empty()
         {
-            return cat;
+            return (cat, Some(dir));
         }
-        Catalog::load_entries(
+        let cat = Catalog::load_entries(
             cashpilot_bundled_assets::service_entries().map(|(p, b)| (PathBuf::from(p), b)),
             cashpilot_bundled_assets::ratings_yml(),
         )
-        .unwrap_or_default()
+        .unwrap_or_default();
+        (cat, None)
     })
+}
+
+pub(crate) fn load_catalog() -> &'static Catalog {
+    &loaded_catalog().0
+}
+
+/// The translation overlay for `locale` from the catalog's own source.
+fn catalog_overlay(source: Option<&Path>, locale: &str) -> Overlay {
+    let bundled = || {
+        Overlay::from_bytes(
+            locale,
+            cashpilot_bundled_assets::catalog_overlay_yml(locale),
+        )
+    };
+    if locale == "en" {
+        Overlay::from_bytes("en", None)
+    } else if let Some(dir) = source {
+        Overlay::load(dir, locale).unwrap_or_else(|_| bundled())
+    } else {
+        bundled()
+    }
 }
 
 fn resolve_locale(headers: &HeaderMap) -> &'static str {
@@ -101,29 +126,28 @@ pub(crate) fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) 
 /// Returns `[catalog.localized_service(svc, locale) for svc in catalog.get_services()]`,
 /// stripping `earnings.monthly_low`, `monthly_high`, and `per`, and adding no extra fields.
 async fn list_services(headers: HeaderMap) -> Response {
-    let cat = load_catalog();
+    let (cat, source) = loaded_catalog();
     let locale = resolve_locale(&headers);
-    let overlay = if locale == "en" {
-        Overlay::from_bytes("en", None)
-    } else if let Some(dir) = catalog_dir() {
-        Overlay::load(&dir, locale).unwrap_or_else(|_| {
-            Overlay::from_bytes(
-                locale,
-                cashpilot_bundled_assets::catalog_overlay_yml(locale),
-            )
-        })
-    } else {
-        Overlay::from_bytes(
-            locale,
-            cashpilot_bundled_assets::catalog_overlay_yml(locale),
-        )
-    };
+    let overlay = catalog_overlay(source.as_deref(), locale);
     let items: Vec<Value> = cat
         .services()
         .iter()
         .map(|svc| overlay.localized(svc))
         .collect();
     (StatusCode::OK, Json(Value::Array(items))).into_response()
+}
+
+/// Python truthiness of a JSON value, as `if a.get("running")` reads it
+/// (`app/main.py:16656`): `false`, `null`, `0`, `""`, `[]` and `{}` are false.
+fn py_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
 }
 
 /// Port of `app/main.py:api_fleet_summary` (`GET /api/fleet/summary`).
@@ -166,9 +190,7 @@ async fn get_fleet_summary(State(state): State<LiveState>) -> Response {
                     let total = arr.map_or(0, Vec::len);
                     let running = arr.map_or(0, |a| {
                         a.iter()
-                            .filter(|item| {
-                                item.get("running").and_then(Value::as_bool) == Some(true)
-                            })
+                            .filter(|item| item.get("running").is_some_and(py_truthy))
                             .count()
                     });
                     (total, running)
@@ -281,5 +303,50 @@ async fn list_earnings(State(state): State<LiveState>) -> Response {
     match res {
         Ok(list) => (StatusCode::OK, Json(Value::Array(list))).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Catalog, Overlay, PathBuf, catalog_overlay, py_truthy};
+    use serde_json::json;
+
+    #[test]
+    fn bundled_catalog_uses_bundled_translations() {
+        let cat = Catalog::load_entries(
+            cashpilot_bundled_assets::service_entries().map(|(p, b)| (PathBuf::from(p), b)),
+            cashpilot_bundled_assets::ratings_yml(),
+        )
+        .unwrap();
+        // An empty services directory has no `_i18n/es.yml`, so reading it renders English.
+        let empty = tempfile::tempdir().unwrap();
+        let from_empty_dir = Overlay::load(empty.path(), "es").unwrap();
+        let chosen = catalog_overlay(None, "es");
+        let translated = cat
+            .services()
+            .iter()
+            .filter(|svc| chosen.localized(svc) != from_empty_dir.localized(svc))
+            .count();
+        assert!(
+            translated > 0,
+            "bundled services rendered without bundled Spanish"
+        );
+    }
+
+    #[test]
+    fn android_running_flag_counts_like_3x() {
+        for running in [json!(true), json!(1), json!(2.5), json!("yes"), json!([0])] {
+            assert!(py_truthy(&running), "{running}");
+        }
+        for idle in [
+            json!(false),
+            json!(null),
+            json!(0),
+            json!(0.0),
+            json!(""),
+            json!({}),
+        ] {
+            assert!(!py_truthy(&idle), "{idle}");
+        }
     }
 }

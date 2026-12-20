@@ -9,13 +9,15 @@ pub(crate) enum Kind {
     Histogram(&'static [f64]),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Registry(HashMap<&'static str, IndexMap<Vec<String>, Series>>);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Series {
     pub value: f64,
     buckets: Vec<u64>,
+    /// When a live recorder first made this child (prometheus_client `_created`).
+    pub created: Option<f64>,
 }
 
 impl Series {
@@ -72,12 +74,12 @@ impl Registry {
             if !matches!(kind, Kind::Gauge) {
                 let created_name = format!("{}_created", family.trim_end_matches("_total"));
                 metadata(&mut out, &created_name, help, "gauge");
-                for values in rows.keys() {
+                for (values, series) in rows {
                     writeln!(
                         out,
                         "{created_name}{} {}",
                         labels(keys, values, None),
-                        number(created)
+                        number(series.created.unwrap_or(created))
                     )
                     .unwrap();
                 }

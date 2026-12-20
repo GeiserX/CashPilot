@@ -45,8 +45,15 @@ pub fn routes(store: Arc<ServerStore>) -> Router {
 }
 
 async fn get_star_prompt(State(store): State<Arc<ServerStore>>) -> Response {
-    let show = store.get_config(STATE_KEY).ok().flatten().as_deref() == Some(ARMED);
-    (StatusCode::OK, Json(json!({ "show": show }))).into_response()
+    // A failed read is unknown state, not a hidden note: 3.x lets the error surface as a 500
+    // (`app/routers/star_prompt.py:api_star_prompt`).
+    match store.get_config(STATE_KEY) {
+        Ok(state) => {
+            let show = state.as_deref() == Some(ARMED);
+            (StatusCode::OK, Json(json!({ "show": show }))).into_response()
+        }
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 async fn post_star_prompt(State(store): State<Arc<ServerStore>>, body: Bytes) -> Response {

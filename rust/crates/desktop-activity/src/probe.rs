@@ -17,9 +17,11 @@ use tokio_util::sync::CancellationToken;
 /// Byte-for-byte copy of CashPilot's `app/procnet.py` (`internal/activity/docker.go:24-25`).
 pub const PROCNET_SCRIPT: &str = include_str!("../../../../app/procnet.py");
 
-/// Helper container image pinned by multi-arch digest (`internal/activity/docker.go:29`).
+/// Helper container image pinned by multi-arch digest. The same tag as Go
+/// (`internal/activity/docker.go:29`), aligned to the repo-wide pin that
+/// `tests/test_image_pins.py` keeps consistent across the Dockerfiles.
 pub const HELPER_IMAGE: &str =
-    "python:3.15-alpine@sha256:20a82dbc2783112ddb91d1534603f802d222a3e63e593cd002eb2ac534e70211";
+    "python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd";
 
 pub const WINDOW_SECONDS: i64 = 300;
 pub const PROBE_SNAPSHOTS: i32 = 5;

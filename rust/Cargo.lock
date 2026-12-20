@@ -1995,6 +1995,7 @@ name = "cashpilot-payout-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-account-history",
  "cashpilot-payout-store",
  "cashpilot-payouts",
  "cashpilot-pricing",
@@ -2231,6 +2232,7 @@ name = "cashpilot-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "cashpilot-account-history",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-collectors-live",
@@ -2249,6 +2251,7 @@ dependencies = [
  "cashpilot-i18n",
  "cashpilot-income-api",
  "cashpilot-income-export",
+ "cashpilot-metrics-api",
  "cashpilot-net-earnings",
  "cashpilot-notification-api",
  "cashpilot-payout-api",
