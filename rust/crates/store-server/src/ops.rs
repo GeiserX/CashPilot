@@ -301,95 +301,94 @@ impl ServerStore {
             .collect())
     }
 
-    /// Port of `app/database.py:get_deployment_spec(slug, worker_id=...)`.
-    /// Returns the decrypted JSON object for `(slug, worker_id)`, or `None` when absent
-    /// or unreadable.
+    /// Port of `app/database.py:get_deployment_spec(slug, worker_id=...)`
+    /// (`_worker_deployment_spec`, `app/database.py:3325-3351`): this worker's record, or
+    /// `None` when absent or unreadable. With no per-worker row, the fleet-wide
+    /// `deployments` row counts only when this worker's last heartbeat shows the container
+    /// it recorded (`_runs_container`).
     pub fn get_deployment_spec(
         &self,
         slug: &str,
         worker_id: i64,
     ) -> Result<Option<serde_json::Value>, StoreError> {
-        let raw: Option<String> = self
-            .connection_lock()
+        let db = self.connection_lock();
+        let own: Option<Option<String>> = db
             .query_row(
                 "SELECT spec_encrypted FROM deployment_specs WHERE slug = ?1 AND worker_id = ?2",
                 params![slug, worker_id],
                 |row| row.get(0),
             )
             .optional()?;
-        let Some(raw) = raw else {
+        if let Some(blob) = own {
+            drop(db);
+            return Ok(self.decode_spec(blob.as_deref().unwrap_or("")));
+        }
+        let legacy: Option<(Option<String>, Option<String>)> = db
+            .query_row(
+                "SELECT container_id, spec_encrypted FROM deployments WHERE slug = ?1",
+                [slug],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((container_id, legacy_blob)) = legacy else {
             return Ok(None);
         };
-        let plain = self.decrypt_lossy(&raw);
-        if plain.is_empty() {
+        let recorded_id = container_id.unwrap_or_default();
+        if recorded_id.is_empty() {
             return Ok(None);
         }
-        Ok(serde_json::from_str::<serde_json::Value>(&plain)
+        let containers: Option<Option<String>> = db
+            .query_row(
+                "SELECT containers FROM workers WHERE id = ?1",
+                [worker_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        drop(db);
+        if runs_container(containers.flatten().as_deref(), slug, &recorded_id) {
+            return Ok(self.decode_spec(legacy_blob.as_deref().unwrap_or("")));
+        }
+        Ok(None)
+    }
+
+    /// `app/database.py:_decode_spec`: the decrypted JSON object, or `None`.
+    fn decode_spec(&self, blob: &str) -> Option<serde_json::Value> {
+        if blob.is_empty() {
+            return None;
+        }
+        let plain = self.decrypt_lossy(blob);
+        if plain.is_empty() {
+            return None;
+        }
+        serde_json::from_str::<serde_json::Value>(&plain)
             .ok()
-            .filter(|v| v.is_object()))
+            .filter(serde_json::Value::is_object)
     }
 
     /// Port of `app/database.py:get_custom_images(slug)`.
-    /// Returns `{worker_id: custom_image}` for workers whose recorded spec overrides the image.
+    /// Returns `{worker_id: custom_image}` for workers whose recorded spec overrides the image,
+    /// the stored string as it is (3.x keeps any non-empty `str`).
     pub fn get_custom_images(&self, slug: &str) -> Result<BTreeMap<i64, String>, StoreError> {
         let db = self.connection_lock();
         let mut stmt =
             db.prepare("SELECT worker_id, spec_encrypted FROM deployment_specs WHERE slug = ?1")?;
-        let rows: Vec<(i64, String)> = stmt
+        let rows: Vec<(i64, Option<String>)> = stmt
             .query_map([slug], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         drop(stmt);
         drop(db);
         let mut out = BTreeMap::new();
-        for (worker_id, raw) in rows {
-            let plain = self.decrypt_lossy(&raw);
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&plain)
-                && let Some(img) = val
+        for (worker_id, blob) in rows {
+            if let Some(spec) = self.decode_spec(blob.as_deref().unwrap_or(""))
+                && let Some(img) = spec
                     .get("custom_image")
                     .and_then(serde_json::Value::as_str)
-                    .map(str::trim)
                     .filter(|s| !s.is_empty())
             {
                 out.insert(worker_id, img.to_owned());
             }
         }
         Ok(out)
-    }
-
-    /// Port of `app/database.py:list_custom_services()`.
-    /// Returns `{slug: definition}` decrypted from `custom_services`.
-    pub fn list_custom_services(&self) -> Result<BTreeMap<String, serde_json::Value>, StoreError> {
-        let db = self.connection_lock();
-        let mut stmt =
-            db.prepare("SELECT slug, definition_encrypted FROM custom_services ORDER BY slug")?;
-        let rows: Vec<(String, String)> = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        drop(stmt);
-        drop(db);
-        let mut out = BTreeMap::new();
-        for (slug, raw) in rows {
-            let plain = self.decrypt_lossy(&raw);
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&plain)
-                && val.is_object()
-            {
-                out.insert(slug, val);
-            }
-        }
-        Ok(out)
-    }
-
-    /// Port of `app/database.py:list_deployment_placements()`.
-    /// Returns `(slug, worker_id, deployed_at)` rows ordered by `slug, worker_id`.
-    pub fn list_deployment_placements(&self) -> Result<Vec<(String, i64, String)>, StoreError> {
-        let db = self.connection_lock();
-        let mut stmt = db.prepare(
-            "SELECT slug, worker_id, deployed_at FROM deployment_specs ORDER BY slug, worker_id",
-        )?;
-        let rows = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
     }
 
     /// Atomically verify `_setup_token`, consume it, and create the first `owner` user
@@ -1754,4 +1753,32 @@ fn is_public_v6(v6: Ipv6Addr) -> bool {
         || (segs[0] & 0xffc0) == 0xfe80
         // Documentation 2001:db8::/32
         || (segs[0] == 0x2001 && segs[1] == 0x0db8))
+}
+
+/// `app/database.py:_runs_container`: whether a worker's `containers` column shows it running
+/// `recorded_id` as `slug`, matched by a short id of at least 12 characters.
+fn runs_container(containers_json: Option<&str>, slug: &str, recorded_id: &str) -> bool {
+    if recorded_id.is_empty() {
+        return false;
+    }
+    let raw = containers_json.filter(|s| !s.is_empty()).unwrap_or("[]");
+    let Ok(serde_json::Value::Array(entries)) = serde_json::from_str::<serde_json::Value>(raw)
+    else {
+        return false;
+    };
+    entries.iter().any(|entry| {
+        let Some(obj) = entry.as_object() else {
+            return false;
+        };
+        if obj.get("slug").and_then(serde_json::Value::as_str) != Some(slug) {
+            return false;
+        }
+        // `str(entry.get("container_id") or "")`: a number reads as its digits.
+        let short_id = match obj.get("container_id") {
+            Some(serde_json::Value::String(s)) => s.clone(),
+            Some(serde_json::Value::Number(n)) if n.as_f64() != Some(0.0) => n.to_string(),
+            _ => String::new(),
+        };
+        short_id.chars().count() >= 12 && recorded_id.starts_with(&short_id)
+    })
 }
