@@ -12,7 +12,7 @@ Existing automation remains compatible with `CASHPILOT_*` environment variables,
 
 ## v4.0 — Unified Rust Server, Worker & Desktop
 
-**Status: in progress / final parity.** The 4.0.0 release is a lockstep release from one Rust workspace. `apps/server`, `apps/worker` and `apps/desktop` share a Leptos UI. It replaces the Python server and worker and the Go/Wails Desktop after the 3.x and 2.x feature set reaches parity. `.cpbackup` files remain service identity and volume bundles for service backup and restore. The pre-4.0.0 rollback uses the database snapshot and saved configuration described in [UPGRADING.md](../UPGRADING.md). Release images cover `amd64` and `arm64`, while the `:latest` tag remains frozen on 3.x during the transition. Docs, catalog entries and stores use the CashPilotClub name.
+**Status: in progress / final parity.** The 4.0.0 release is a lockstep release from one Rust workspace. `apps/server`, `apps/worker` and `apps/desktop` share a Leptos UI. It replaces the Python server and worker and the Go/Wails Desktop after the 3.x and 2.x feature set reaches parity. `.cpbackup` files remain service identity and volume bundles for service backup and restore. The pre-4.0.0 rollback uses the database snapshot and saved configuration described in [UPGRADING.md](upgrading.md). Release images cover `amd64` and `arm64`, while the `:latest` tag remains frozen on 3.x during the transition. Docs, catalog entries and stores use the CashPilotClub name.
 
 ## v4.1 — Fenced Browser Desktops, In-App VNC & Zero-Config Mesh
 
