@@ -2211,9 +2211,10 @@ fn c1a_f3_windows_1312_no_logon_session_returns_locked_or_denied_and_never_mints
 
     let tmp = TempDir::new().unwrap();
     let res_err = resolve_master_key(&SeamWin1312Backend, tmp.path(), false, true).unwrap_err();
+    // CARRIED E: 1312 is its own outcome, never a locked or unreadable keychain.
     assert!(
-        matches!(res_err, MasterKeyError::KeychainLocked(ref m) if m.contains("signed-in Windows session")),
-        "1312 must refuse with KeychainLocked naming signed-in Windows session, got: {res_err}"
+        matches!(res_err, MasterKeyError::NeedsSignedInSession(ref m) if m.contains("signed-in Windows session")),
+        "1312 must refuse with NeedsSignedInSession naming signed-in Windows session, got: {res_err}"
     );
     assert!(
         !tmp.path().join(".credential_key").exists(),
