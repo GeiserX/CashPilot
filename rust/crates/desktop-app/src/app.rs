@@ -4417,24 +4417,40 @@ fn staged_join_proven(
             .is_ok_and(|(cred, tag)| cred.revision == revision && tag == owner)
     };
     let (account, fallback) = pairing_slot(alternate);
-    match read_secret(&FallbackOnly, app_dir, account, fallback) {
+    let fallback_held = match read_secret(&FallbackOnly, app_dir, account, fallback) {
         Ok(Some(secret)) if proves(secret.expose()) => return Ok(true),
-        Ok(_) => {}
+        Ok(found) => found.is_some(),
         Err(e) => {
             return Err(format!(
                 "cannot check the staged pairing key in {fallback}: {e}"
             ));
         }
-    }
+    };
     match backend.get(KEYRING_SERVICE, account) {
         Ok(secret) => Ok(proves(secret.expose())),
         Err(KeychainError::NotFound) => Ok(false),
-        // An unreachable keychain (a Secret Service that is down) may still hold the
-        // staged key, so it proves nothing either way: report it and change nothing, so
-        // the next start retries. Go never rolls config.json back on a keychain read
-        // (`internal/config/pairing.go:215-234`, `pairing.go:328-338`); the fleet twin
-        // `PairingStore::repair_interrupted_publication` errors the same way.
-        Err(e) => Err(format!(
+        Err(e) => unreachable_keychain_slot(backend, &e, fallback_held, account),
+    }
+}
+
+/// What an unreadable shared keychain entry tells a staged-slot check. With no
+/// keychain on this computer (Linux without a Secret Service), `write_secret` stages
+/// into the fallback file, and a keychain write that works removes that file (Go
+/// `writeSecret`, `internal/config/config.go:767-773`). So a fallback file in the slot
+/// means the fallback is the store, and it was already read: nothing is staged in the
+/// keychain. With no fallback file, an unreachable keychain may still hold the staged
+/// key, so it proves nothing either way: report it and change nothing, so the next
+/// start retries. Go never rolls `config.json` back on a keychain read
+/// (`internal/config/pairing.go:215-234`, `pairing.go:328-338`).
+fn unreachable_keychain_slot(
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    err: &KeychainError,
+    fallback_held: bool,
+    account: &str,
+) -> Result<bool, String> {
+    match err {
+        KeychainError::Unavailable(_) if fallback_held && !backend.is_always_present() => Ok(false),
+        e => Err(format!(
             "cannot check the staged pairing key in {account}: {e}"
         )),
     }
@@ -4457,23 +4473,19 @@ fn staged_untagged_for_revision(
             .is_ok_and(|(cred, tag)| cred.revision == revision && tag.is_empty())
     };
     let (account, fallback) = pairing_slot(alternate);
-    match read_secret(&FallbackOnly, app_dir, account, fallback) {
+    let fallback_held = match read_secret(&FallbackOnly, app_dir, account, fallback) {
         Ok(Some(secret)) if untagged(secret.expose()) => return Ok(true),
-        Ok(_) => {}
+        Ok(found) => found.is_some(),
         Err(e) => {
             return Err(format!(
                 "cannot check the staged pairing key in {fallback}: {e}"
             ));
         }
-    }
+    };
     match backend.get(KEYRING_SERVICE, account) {
         Ok(secret) => Ok(untagged(secret.expose())),
         Err(KeychainError::NotFound) => Ok(false),
-        // No keychain on this computer (as `read_secret` reads it): nothing staged there.
-        Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => Ok(false),
-        Err(e) => Err(format!(
-            "cannot check the staged pairing key in {account}: {e}"
-        )),
+        Err(e) => unreachable_keychain_slot(backend, &e, fallback_held, account),
     }
 }
 
@@ -6923,6 +6935,65 @@ mod tests {
             read_pairing_file(dir.path()).unwrap().unwrap().revision,
             "rev-new"
         );
+    }
+
+    /// On a computer with no Secret Service the fallback file is the store, so a staged
+    /// credential there that does not prove the join (Go's untagged one, or another
+    /// folder's) rolls the join back on the first start, as before, instead of failing
+    /// every start on the keychain read.
+    #[test]
+    fn headless_interrupted_join_without_proof_rolls_back_on_first_start() {
+        use cashpilot_desktop_runtime::keychain::KeychainError;
+        struct NoSecretService;
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for NoSecretService {
+            fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+                Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+            }
+            fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+                Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+                Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+        }
+        const OLD: &str = "https://old-hub.example.test:8443";
+        const NEW: &str = "https://new-hub.example.test:8443";
+        let staged = [
+            // Go 2.x stages an untagged credential (`internal/config/pairing.go:97-106`).
+            r#"{"revision":"rev-new","enrolment":"enr-new"}"#.to_owned(),
+            // A folder moved since the join: the owner tag no longer matches.
+            serde_json::to_string(&OwnedPairingCredential {
+                revision: "rev-new",
+                worker: "",
+                enrolment: "enr-new",
+                owner: "someone-else@/elsewhere",
+            })
+            .unwrap(),
+        ];
+        for raw in staged {
+            let dir = tempfile::TempDir::new().unwrap();
+            let mut cfg = seed_pairing(dir.path(), "rev-old", OLD, false);
+            cfg.pairing_revision = "rev-new".to_owned();
+            cfg.upstream_url = NEW.to_owned();
+            write_config_atomic(dir.path(), &cfg).unwrap();
+            // A client ID, so the check reaches the keychain read.
+            assert!(!pairing_owner_id(dir.path()).is_empty());
+            let (_, fallback) = pairing_slot(true);
+            std::fs::write(dir.path().join(fallback), &raw).unwrap();
+
+            complete_interrupted_publication_locked(dir.path(), &NoSecretService, &Ok(None), false)
+                .map(|_| ())
+                .expect("a headless start must not fail on the keychain read");
+            let (cfg, _) = load_config(dir.path()).unwrap();
+            assert_eq!(
+                (cfg.pairing_revision.as_str(), cfg.upstream_url.as_str()),
+                ("rev-old", OLD),
+                "the unproven join rolls back"
+            );
+        }
     }
 
     /// A start adopts an interrupted join only when its staged credential proves it:
