@@ -848,3 +848,21 @@ fn activity_setting_survives_unreadable_config() {
     std::fs::write(&cfg_path, off).unwrap();
     assert!(!svc.activity_on());
 }
+
+#[test]
+fn set_activity_enabled_updates_settings_state() {
+    // Go `activity_app.go:226` saves through `cfg.Update`, which also changes the live
+    // config every reader shares, Settings included.
+    let (app, _events, dir) = build_app();
+    let svc = ActivityService::with_geo_url(
+        app.clone(),
+        dir.path(),
+        Arc::new(FakeActivityEngine::new()),
+        "",
+    );
+    assert!(!app.get_settings_state().unwrap().config.activity_enabled);
+    svc.set_activity_enabled(true).unwrap();
+    assert!(app.get_settings_state().unwrap().config.activity_enabled);
+    svc.set_activity_enabled(false).unwrap();
+    assert!(!app.get_settings_state().unwrap().config.activity_enabled);
+}

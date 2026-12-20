@@ -295,6 +295,9 @@ impl ActivityService {
             },
         )?;
         self.activity_last.store(on, Ordering::SeqCst);
+        // Go's `cfg.Update` changes the live config too (`activity_app.go:226`), so the
+        // Settings copy follows the switch. A failed reload keeps the saved file as written.
+        let _ = self.app.reload_config();
         Ok(())
     }
 
