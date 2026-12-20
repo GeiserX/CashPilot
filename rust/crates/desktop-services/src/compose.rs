@@ -6,6 +6,7 @@
 //! - Never writes literal secret values: secret env vars always emit `${KEY}` even if defaulted.
 //! - Applies `{hostname}` substitution on non-secret defaults, `pids_limit: 512`, `init: true`,
 //!   NVIDIA `count: 1` (or `all`), `mem_limit`, `command`, and `cashpilot.deployed-by: compose`.
+//! - Writes the catalog `runtime` when the entry declares one (Go `compose.go:347-349`).
 
 use crate::catalog_ops::{ServiceRecord, is_custom_slug};
 use cashpilot_docker_engine::{
@@ -186,6 +187,12 @@ where
                 "    network_mode: {}\n",
                 yaml_quote(&svc.docker.network_mode)
             ));
+        }
+        // Go `compose.go:347-349`: the runtime the entry requires, since the daemon's
+        // default (gVisor, say) may be one the service cannot run under.
+        let runtime = svc.docker.runtime.trim();
+        if !runtime.is_empty() {
+            out.push_str(&format!("    runtime: {}\n", yaml_quote(runtime)));
         }
         if !svc.docker.ports.is_empty() && svc.docker.network_mode != "host" {
             out.push_str("    ports:\n");
@@ -620,5 +627,19 @@ mod tests {
             yaml.contains("    command: \"--uuid $${UUID}\"\n"),
             "{yaml}"
         );
+    }
+
+    // Go `compose_test.go:743-755`: the required runtime is exported, and only when declared.
+    #[test]
+    fn exports_the_required_runtime_only_when_declared() {
+        let mut svc = command_service("", vec![]);
+        svc.docker.runtime = "runc".to_owned();
+        let yaml =
+            generate_compose(&[svc.clone()], &ComposeOptions::default(), |_| Ok(vec![])).unwrap();
+        assert!(yaml.contains("    runtime: \"runc\"\n"), "{yaml}");
+
+        svc.docker.runtime = String::new();
+        let yaml = generate_compose(&[svc], &ComposeOptions::default(), |_| Ok(vec![])).unwrap();
+        assert!(!yaml.contains("runtime:"), "{yaml}");
     }
 }
