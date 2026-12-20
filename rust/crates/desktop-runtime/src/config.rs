@@ -424,14 +424,25 @@ fn legacy_keychain_refuses(backend: &dyn KeychainBackend, err: &KeychainError) -
 }
 
 /// Go `LegacyEnrolmentKey` (`internal/config/config.go:712-725`): the file when it can
-/// be read, even empty, otherwise the `upstream-enrolment-key` keychain account.
+/// be read, even empty, otherwise the `upstream-enrolment-key` keychain account. A file
+/// that exists but cannot be read is an error, where Go falls through to the keychain:
+/// this check only decides a rollback, and a source it cannot read leaves everything as
+/// it is. Go never clears the server on this read; with no carry-over it returns and
+/// retries on a later start (`mode.go:433-436`, `mode.go:461-462`).
 fn legacy_enrolment_key(
     app_dir: &Path,
     backend: &dyn KeychainBackend,
     shared: bool,
 ) -> Result<String, String> {
-    if let Ok(raw) = fs::read(app_dir.join(LEGACY_1X_FILES[0])) {
-        return Ok(String::from_utf8_lossy(&raw).trim().to_owned());
+    match fs::read(app_dir.join(LEGACY_1X_FILES[0])) {
+        Ok(raw) => return Ok(String::from_utf8_lossy(&raw).trim().to_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(format!(
+                "cannot read the Desktop 1.x enrolment key file ({})",
+                e.kind()
+            ));
+        }
     }
     match legacy_keychain_get(backend, ACCOUNT_LEGACY_ENROL, shared) {
         Ok(secret) => Ok(secret.expose().trim().to_owned()),
@@ -1495,6 +1506,18 @@ mod pairing_shape {
             check(
                 &unreadable_fallback,
                 &kc(vec![(ACCOUNT_LEGACY_WORKER, Ok(value("worker")))], true)
+            )
+            .is_err()
+        );
+        // An enrolment file that exists but cannot be read fails closed too, even when
+        // the keychain holds a key: an inconclusive check must not clear the server.
+        let unreadable_enrol = files(&[]);
+        fs::create_dir(unreadable_enrol.path().join(enrol_file)).unwrap();
+        assert!(check(&unreadable_enrol, &kc(vec![], true)).is_err());
+        assert!(
+            check(
+                &unreadable_enrol,
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, Ok(value("enrol")))], true)
             )
             .is_err()
         );
