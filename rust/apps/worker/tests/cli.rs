@@ -421,134 +421,273 @@ fn restore_backup_names_the_restored_archive_folder() {
     let _ = fs::remove_dir_all(&root);
 }
 
-fn spawn_mock_docker_for_check(volume_labelled: bool) -> (String, std::thread::JoinHandle<()>) {
-    use std::io::{BufRead, BufReader, Read};
-    use std::net::TcpListener;
-
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock docker");
-    let addr = listener.local_addr().unwrap();
-    let handle = std::thread::spawn(move || {
-        for _ in 0..2 {
-            let Ok((mut stream, _)) = listener.accept() else {
-                break;
-            };
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let mut req_line = String::new();
-            let _ = reader.read_line(&mut req_line);
-            let mut content_len: usize = 0;
-            loop {
-                let mut line = String::new();
-                let n = reader.read_line(&mut line).unwrap_or(0);
-                if n == 0 || line == "\r\n" || line == "\n" {
-                    break;
-                }
-                if let Some((k, v)) = line.split_once(':')
-                    && k.trim().eq_ignore_ascii_case("content-length")
-                {
-                    content_len = v.trim().parse().unwrap_or(0);
-                }
-            }
-            if content_len > 0 {
-                let mut discard = vec![0u8; content_len];
-                let _ = reader.read_exact(&mut discard);
-            }
-            let path = req_line.split_whitespace().nth(1).unwrap_or("/");
-            let body = if path.starts_with("/containers/json") {
-                r#"[{"Id":"c1","Names":["/cashpilot-mysterium"],"Labels":{"cashpilot.deployed-by":"worker"},"Mounts":[{"Type":"volume","Name":"cashpilot-mysterium-data"}]}]"#
-            } else if path.starts_with("/volumes/cashpilot-mysterium-data") {
-                if volume_labelled {
-                    r#"{"Name":"cashpilot-mysterium-data","Labels":{"cashpilot.deployed-by":"worker"}}"#
-                } else {
-                    r#"{"Name":"cashpilot-mysterium-data","Labels":{}}"#
-                }
-            } else {
-                r#"{}"#
-            };
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-            let _ = stream.write_all(resp.as_bytes());
-            let _ = stream.flush();
-        }
-    });
-    (format!("tcp://{addr}"), handle)
+/// What the mock Docker answers for `check`'s owner-migration probe.
+#[derive(Clone, Copy)]
+enum Fleet {
+    /// One worker container mounting a volume without the owner label.
+    UnlabelledVolume,
+    /// The same, its volume already labelled.
+    LabelledVolume,
+    /// One `direct` container from before workers, mounting no volume.
+    DirectContainer,
 }
 
-#[test]
-fn check_warns_and_names_migrate_owners_when_pre_3_0_volume_lacks_owner_label() {
+/// A mock Docker Engine on a loopback port. It answers every connection until `stop` is set,
+/// polling a non-blocking listener, so a worker that never connects fails its assertions
+/// instead of hanging the join.
+struct MockDocker {
+    host: String,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl MockDocker {
+    fn start(fleet: Fleet) -> Self {
+        use std::io::{BufRead, BufReader, Read};
+        use std::net::TcpListener;
+        use std::sync::atomic::Ordering;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock docker");
+        listener
+            .set_nonblocking(true)
+            .expect("non-blocking listener");
+        let addr = listener.local_addr().unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = stop.clone();
+        let handle = std::thread::spawn(move || {
+            while !stopped.load(Ordering::SeqCst) {
+                let mut stream = match listener.accept() {
+                    Ok((stream, _)) => stream,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
+                    Err(_) => break,
+                };
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut req_line = String::new();
+                let _ = reader.read_line(&mut req_line);
+                let mut content_len: usize = 0;
+                loop {
+                    let mut line = String::new();
+                    let n = reader.read_line(&mut line).unwrap_or(0);
+                    if n == 0 || line == "\r\n" || line == "\n" {
+                        break;
+                    }
+                    if let Some((k, v)) = line.split_once(':')
+                        && k.trim().eq_ignore_ascii_case("content-length")
+                    {
+                        content_len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                if content_len > 0 {
+                    let mut discard = vec![0u8; content_len];
+                    let _ = reader.read_exact(&mut discard);
+                }
+                let path = req_line.split_whitespace().nth(1).unwrap_or("/");
+                let body = match (fleet, path) {
+                    (Fleet::DirectContainer, p) if p.starts_with("/containers/json") => {
+                        r#"[{"Id":"c2","Names":["/cashpilot-honeygain"],"Labels":{"cashpilot.deployed-by":"direct"},"Mounts":[]}]"#
+                    }
+                    (_, p) if p.starts_with("/containers/json") => {
+                        r#"[{"Id":"c1","Names":["/cashpilot-mysterium"],"Labels":{"cashpilot.deployed-by":"worker"},"Mounts":[{"Type":"volume","Name":"cashpilot-mysterium-data"}]}]"#
+                    }
+                    (Fleet::LabelledVolume, p)
+                        if p.starts_with("/volumes/cashpilot-mysterium-data") =>
+                    {
+                        r#"{"Name":"cashpilot-mysterium-data","Labels":{"cashpilot.deployed-by":"worker"}}"#
+                    }
+                    (_, p) if p.starts_with("/volumes/cashpilot-mysterium-data") => {
+                        r#"{"Name":"cashpilot-mysterium-data","Labels":{}}"#
+                    }
+                    _ => r#"{}"#,
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        Self {
+            host: format!("tcp://{addr}"),
+            stop,
+            handle: Some(handle),
+        }
+    }
+}
+
+impl Drop for MockDocker {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Run `cashpilot-worker check` against `docker_host` with a clean environment, killed after
+/// 60 s so a hang fails the test. Windows keeps `SystemRoot` (and its siblings), without
+/// which Winsock cannot start and no socket opens.
+fn run_check(
+    args: &[&str],
+    data_dir: &std::path::Path,
+    fleet_dir: &std::path::Path,
+    key: &str,
+    docker_host: &str,
+) -> std::process::Output {
+    use std::time::{Duration, Instant};
+
+    let mut cmd = Command::new(BIN);
+    cmd.args(args).env_clear();
+    for name in [
+        "SystemRoot",
+        "SYSTEMROOT",
+        "windir",
+        "SystemDrive",
+        "TEMP",
+        "TMP",
+    ] {
+        if cfg!(windows)
+            && let Some(value) = std::env::var_os(name)
+        {
+            cmd.env(name, value);
+        }
+    }
+    let mut child = cmd
+        .env("CASHPILOT_DATA_DIR", data_dir)
+        .env("CASHPILOT_FLEET_DIR", fleet_dir)
+        .env("CASHPILOT_API_KEY", key)
+        .env("DOCKER_HOST", docker_host)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("cashpilot-worker {args:?} did not finish within 60 s");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    child.wait_with_output().unwrap()
+}
+
+/// `check --json` and plain `check` against one mock fleet: (exit code, JSON, text).
+fn check_against(fleet: Fleet, tag: &str) -> (Option<i32>, serde_json::Value, String) {
     let dir = tempfile::tempdir().unwrap();
     let data_dir = dir.path().join("data");
     let fleet_dir = dir.path().join("fleet");
     fs::create_dir_all(&data_dir).unwrap();
     fs::create_dir_all(&fleet_dir).unwrap();
-    let runtime_key = format!("cp-worker-check-{}", std::process::id());
+    let runtime_key = format!("cp-worker-check-{tag}-{}", std::process::id());
 
-    let (docker_host, handle) = spawn_mock_docker_for_check(false);
-    let out = Command::new(BIN)
-        .args(["check"])
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_API_KEY", &runtime_key)
-        .env("DOCKER_HOST", &docker_host)
-        .output()
-        .unwrap();
-    let _ = handle.join();
-
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(2), "{stdout}");
-    assert!(
-        stdout.contains("migrate-owners"),
-        "expected migrate-owners in check output:\n{stdout}"
+    let docker = MockDocker::start(fleet);
+    let json_out = run_check(
+        &["check", "--json"],
+        &data_dir,
+        &fleet_dir,
+        &runtime_key,
+        &docker.host,
     );
-
-    let (docker_host_json, handle_json) = spawn_mock_docker_for_check(false);
-    let out_json = Command::new(BIN)
-        .args(["check", "--json"])
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_API_KEY", &runtime_key)
-        .env("DOCKER_HOST", &docker_host_json)
-        .output()
-        .unwrap();
-    let _ = handle_json.join();
-
-    let json_stdout = String::from_utf8_lossy(&out_json.stdout);
-    assert_eq!(out_json.status.code(), Some(2), "{json_stdout}");
-    assert!(
-        json_stdout.contains("migrate-owners"),
-        "expected migrate-owners in check --json output:\n{json_stdout}"
+    let text_out = run_check(
+        &["check"],
+        &data_dir,
+        &fleet_dir,
+        &runtime_key,
+        &docker.host,
     );
+    drop(docker);
+
+    let json_stdout = String::from_utf8_lossy(&json_out.stdout).into_owned();
+    let report: serde_json::Value = serde_json::from_str(&json_stdout)
+        .unwrap_or_else(|e| panic!("check --json printed no JSON ({e}):\n{json_stdout}"));
+    assert_eq!(
+        json_out.status.code(),
+        text_out.status.code(),
+        "check and check --json disagree"
+    );
+    let text = String::from_utf8_lossy(&text_out.stdout).into_owned();
+    (json_out.status.code(), report, text)
+}
+
+fn warnings_with_key<'a>(report: &'a serde_json::Value, key: &str) -> Vec<&'a str> {
+    report["warnings"]
+        .as_array()
+        .expect("warnings array")
+        .iter()
+        .filter(|w| w["key"] == key)
+        .map(|w| w["message"].as_str().unwrap())
+        .collect()
+}
+
+const VOLUME_WARNING: &str = "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to relabel it.";
+const DIRECT_WARNING: &str = "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to recreate it.";
+
+#[test]
+fn check_warns_and_names_migrate_owners_when_pre_3_0_volume_lacks_owner_label() {
+    let (code, report, text) = check_against(Fleet::UnlabelledVolume, "volume");
+    assert_eq!(code, Some(2), "{report:#}");
+    assert_eq!(report["exit"], 2);
+    assert_eq!(
+        warnings_with_key(&report, "volumes"),
+        [VOLUME_WARNING],
+        "{report:#}"
+    );
+    assert!(
+        warnings_with_key(&report, "containers").is_empty(),
+        "{report:#}"
+    );
+    for level in [
+        "refusals",
+        "meaning_changes",
+        "legacy",
+        "ignored",
+        "environment_owned",
+    ] {
+        let listed = serde_json::to_string(&report[level]).unwrap();
+        assert!(!listed.contains("migrate-owners"), "{level}: {listed}");
+    }
+    let warnings = text
+        .split("\nWarnings:\n")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no Warnings section:\n{text}"));
+    assert!(
+        warnings.contains(&format!("  - {VOLUME_WARNING}\n")),
+        "{text}"
+    );
+}
+
+#[test]
+fn check_warns_on_a_direct_container_with_no_unlabelled_volume() {
+    let (code, report, text) = check_against(Fleet::DirectContainer, "direct");
+    assert_eq!(code, Some(2), "{report:#}");
+    assert_eq!(
+        warnings_with_key(&report, "containers"),
+        [DIRECT_WARNING],
+        "{report:#}"
+    );
+    assert!(
+        warnings_with_key(&report, "volumes").is_empty(),
+        "{report:#}"
+    );
+    assert!(text.contains(&format!("  - {DIRECT_WARNING}\n")), "{text}");
 }
 
 #[test]
 fn check_stays_clean_when_owned_volume_is_already_labelled() {
-    let dir = tempfile::tempdir().unwrap();
-    let data_dir = dir.path().join("data");
-    let fleet_dir = dir.path().join("fleet");
-    fs::create_dir_all(&data_dir).unwrap();
-    fs::create_dir_all(&fleet_dir).unwrap();
-    let runtime_key = format!("cp-worker-check-clean-{}", std::process::id());
-
-    let (docker_host, handle) = spawn_mock_docker_for_check(true);
-    let out = Command::new(BIN)
-        .args(["check"])
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_API_KEY", &runtime_key)
-        .env("DOCKER_HOST", &docker_host)
-        .output()
-        .unwrap();
-    let _ = handle.join();
-
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(0), "{stdout}");
-    assert!(
-        !stdout.contains("migrate-owners"),
-        "unexpected migrate-owners warning:\n{stdout}"
-    );
+    let (code, report, text) = check_against(Fleet::LabelledVolume, "clean");
+    assert_eq!(code, Some(0), "{report:#}");
+    assert!(!text.contains("migrate-owners"), "{text}");
+    assert!(!report.to_string().contains("migrate-owners"), "{report:#}");
 }

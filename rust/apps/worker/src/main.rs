@@ -592,28 +592,12 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                     if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
                         .build()
-                        && let Ok(unlabelled) =
-                            rt.block_on(cashpilot_worker_runtime::unlabelled_owned_volumes(&client))
-                        && !unlabelled.is_empty()
+                        && let Ok(pending) =
+                            rt.block_on(cashpilot_worker_runtime::pending_owner_migration(&client))
                     {
-                        let count = unlabelled.len();
-                        let message = if count == 1 {
-                            cashpilot_config::shown!(
-                                "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to relabel it."
-                            )
-                        } else {
-                            cashpilot_config::shown!(
-                                "{} pre-3.0 Docker volumes need relabelling with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to relabel them.",
-                                count
-                            )
-                        };
-                        report.findings.push(cashpilot_config::Finding {
-                            key: "volumes".into(),
-                            level: cashpilot_config::Level::Warn,
-                            message,
-                        });
-                        report.findings.sort_by_key(|f| f.level);
-                        report.findings.dedup();
+                        // Appended after the settings findings: the report groups by level,
+                        // and the order within a level stays as found.
+                        report.findings.extend(owner_migration_findings(&pending));
                     }
                 }
             }
@@ -631,6 +615,50 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         }
     };
     Some(ExitCode::from(code))
+}
+
+/// The `check` warnings that name `cashpilot-worker migrate-owners`, which takes no options.
+fn owner_migration_findings(
+    pending: &cashpilot_worker_runtime::PendingOwnerMigration,
+) -> Vec<cashpilot_config::Finding> {
+    let mut findings = Vec::new();
+    let volumes = pending.volumes.len();
+    if volumes > 0 {
+        let message = if volumes == 1 {
+            cashpilot_config::shown!(
+                "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to relabel it."
+            )
+        } else {
+            cashpilot_config::shown!(
+                "{} pre-3.0 Docker volumes need relabelling with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to relabel them.",
+                volumes
+            )
+        };
+        findings.push(cashpilot_config::Finding {
+            key: "volumes".into(),
+            level: cashpilot_config::Level::Warn,
+            message,
+        });
+    }
+    let direct = pending.direct_containers.len();
+    if direct > 0 {
+        let message = if direct == 1 {
+            cashpilot_config::shown!(
+                "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to recreate it."
+            )
+        } else {
+            cashpilot_config::shown!(
+                "{} containers deployed before 3.0 carry cashpilot.deployed-by=direct and need recreating with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to recreate them.",
+                direct
+            )
+        };
+        findings.push(cashpilot_config::Finding {
+            key: "containers".into(),
+            level: cashpilot_config::Level::Warn,
+            message,
+        });
+    }
+    findings
 }
 
 #[cfg(all(test, unix))]
