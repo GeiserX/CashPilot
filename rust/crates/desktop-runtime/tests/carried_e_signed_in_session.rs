@@ -132,6 +132,14 @@ fn takeover_outcome(app_dir: &Path, kc: &dyn KeychainBackend) -> (TakeoverState,
     (out.state, out.reason, out.detail)
 }
 
+/// The key-check finding of the upgrade preflight. Other refusals of a bare
+/// `config.json` install (such as `backup_missing`) are left out.
+const KEY_FINDING_CODES: [&str; 3] = [
+    NEEDS_SIGNED_IN_SESSION,
+    "keychain_unavailable_or_locked",
+    "master_key_unreadable",
+];
+
 fn preflight_finding(app_dir: &Path, kc: &dyn KeychainBackend) -> (u8, String, String) {
     let env = BTreeMap::new();
     let ctx = UpgradeContext::new(
@@ -146,15 +154,17 @@ fn preflight_finding(app_dir: &Path, kc: &dyn KeychainBackend) -> (u8, String, S
         false,
     );
     let report = run_preflight(&ctx);
-    let refuse = report
+    let key: Vec<_> = report
         .findings
         .iter()
-        .find(|f| f.level == "refuse")
-        .unwrap_or_else(|| panic!("preflight must refuse: {:?}", report.findings));
+        .filter(|f| KEY_FINDING_CODES.contains(&f.code.as_str()))
+        .collect();
+    assert_eq!(key.len(), 1, "one key finding: {:?}", report.findings);
+    assert_eq!(key[0].level, "refuse", "{:?}", key[0]);
     (
         report.exit_code,
-        refuse.code.clone(),
-        refuse.message.clone(),
+        key[0].code.clone(),
+        key[0].message.clone(),
     )
 }
 
