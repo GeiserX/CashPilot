@@ -81,7 +81,7 @@ def referral_note(service: dict) -> str:
     ref = service.get("referral") or {}
     if not ref.get("code") or not ref.get("signup_url"):
         return ""
-    note = "Referral link: the CashPilot maintainer may earn a commission from it."
+    note = "Referral link: the CashPilotClub maintainer may earn a commission from it."
     return f"<small>{note}</small>"
 
 
