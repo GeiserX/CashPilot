@@ -62,6 +62,8 @@ cashpilot-reading-health = { path = "../../crates/reading-health" }
 cashpilot-server-auth = { path = "../../crates/server-auth" }
 cashpilot-star-prompt-api = { path = "../../crates/star-prompt-api" }
 cashpilot-store-server = { path = "../../crates/store-server" }
+cashpilot-supporter-api = { path = "../../crates/supporter-api" }
+cashpilot-updates-api = { path = "../../crates/updates-api" }
 cashpilot-web = { path = "../web", optional = true, default-features = false, features = ["ssr"] }
 chrono = "0.4"
 hex = "0.4"

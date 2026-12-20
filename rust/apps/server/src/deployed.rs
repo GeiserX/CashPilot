@@ -35,7 +35,7 @@ fn message_tables() -> &'static HashMap<&'static str, Value> {
     })
 }
 
-fn messages_for(locale: &'static str) -> Messages<'static> {
+pub(crate) fn messages_for(locale: &'static str) -> Messages<'static> {
     let tables = message_tables();
     let en = tables.get("en").unwrap_or(&Value::Null);
     let active = tables.get(locale).unwrap_or(&Value::Null);

@@ -23,7 +23,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::{
-    auth_routes, base_path, fleet_admin_routes, fleet_bridge, live_routes, metadata_routes,
+    auth_routes, base_path, deployed, fleet_admin_routes, fleet_bridge, live_routes, metadata_routes,
     net_earnings_routes, store_bridge, ui_routes, users_routes,
 };
 
@@ -199,6 +199,17 @@ fn catalog_reading_health_context() -> cashpilot_reading_health::Context {
     cashpilot_reading_health::Context { names, quiet_days }
 }
 
+fn env_info_labels(headers: &axum::http::HeaderMap) -> cashpilot_updates_api::EnvLabels {
+    let locale = live_routes::resolve_locale(headers);
+    let msgs = deployed::messages_for(locale);
+    cashpilot_updates_api::EnvLabels {
+        admin_key: msgs.t("api.env.admin_key", &Value::Null),
+        admin_key_desc: msgs.t("api.env.admin_key_desc", &Value::Null),
+        readonly_key: msgs.t("api.env.readonly_key", &Value::Null),
+        readonly_key_desc: msgs.t("api.env.readonly_key_desc", &Value::Null),
+    }
+}
+
 /// Build the real authenticated UI router (8080) and Fleet TLS router (8443).
 pub fn build_routers(cfg: ServerRouterConfig) -> Result<ServerRouters, String> {
     build_routers_with_setup_token(cfg, true)
@@ -347,6 +358,13 @@ pub fn build_routers_with_setup_token(
             fixed_now,
         ))
         .merge(metadata_routes::routes(cfg.store.clone()))
+        .merge(cashpilot_supporter_api::routes_with_store(
+            cfg.store.as_ref().clone(),
+        ))
+        .merge(cashpilot_updates_api::env_info_routes(
+            |key| std::env::var(key).ok(),
+            env_info_labels,
+        ))
         .merge(earnings_router)
         .merge(payout_router.reset_fallback())
         .merge(reading_health_router)
