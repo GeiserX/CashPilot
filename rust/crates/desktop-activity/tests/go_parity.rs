@@ -866,3 +866,38 @@ fn set_activity_enabled_updates_settings_state() {
     svc.set_activity_enabled(false).unwrap();
     assert!(!app.get_settings_state().unwrap().config.activity_enabled);
 }
+
+#[tokio::test]
+async fn ipgeo_download_does_not_share_a_fixed_temp_path() {
+    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+    gz.write_all(ipgeo_table(1200).as_bytes()).unwrap();
+    let gz_bytes = Arc::new(gz.finish().unwrap());
+    let router = Router::new().route(
+        "/ipgeo.tsv.gz",
+        get(move || {
+            let body = gz_bytes.clone();
+            async move { (*body).clone() }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    // Stands in for the old fixed path still held by a dropped earlier attempt.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("ipgeo.tsv.gz.tmp")).unwrap();
+    let g = IpGeo::new(dir.path(), format!("http://{addr}/ipgeo.tsv.gz"));
+    assert_eq!(g.download().await, Ok(1202));
+
+    let left: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("ipgeo.tsv.gz.") && n.ends_with(".tmp"))
+        .filter(|n| n != "ipgeo.tsv.gz.tmp")
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+
+    server.abort();
+}

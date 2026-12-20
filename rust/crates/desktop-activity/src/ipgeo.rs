@@ -13,11 +13,14 @@ use std::io::{BufRead, BufReader, Read};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Once;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 use tokio::io::AsyncWriteExt;
 
 static RUSTLS_PROVIDER_INIT: Once = Once::new();
+
+/// Numbers each download's temporary gzip so no two attempts share a path.
+static GZ_ATTEMPT: AtomicU64 = AtomicU64::new(0);
 
 fn ensure_rustls_provider() {
     RUSTLS_PROVIDER_INIT.call_once(|| {
@@ -301,11 +304,17 @@ impl IpGeo {
             return Err(format!("download: HTTP {}", resp.status().as_u16()));
         }
 
-        let gz_path = self.dir.join("ipgeo.tsv.gz.tmp");
+        // Each attempt gets its own file, so a dropped attempt's late open or write
+        // cannot touch a later one. Go uses one fixed name (`ipgeo.go:208-210`), but
+        // its download never leaves file I/O running past the lock.
+        let gz_path = self.dir.join(format!(
+            "ipgeo.tsv.gz.{}.{}.tmp",
+            std::process::id(),
+            GZ_ATTEMPT.fetch_add(1, Ordering::Relaxed)
+        ));
         let write_res = async {
             let mut file = tokio::fs::OpenOptions::new()
-                .create(true)
-                .truncate(true)
+                .create_new(true)
                 .write(true)
                 .open(&gz_path)
                 .await
