@@ -299,6 +299,55 @@ fn cpbackup_matches_the_go_command() {
     assert_eq!(files, want, "the archives left behind");
 }
 
+/// M4: when the new archive's access rules cannot be confirmed private, the command says
+/// so in Go's words (`main.go` `errArchivePermissions`), writes no plaintext and leaves no
+/// archive behind.
+#[test]
+fn an_unverifiable_private_archive_refuses_in_go_words() {
+    let v = vectors();
+    let bundles = tempfile::tempdir().unwrap();
+    let outs = tempfile::tempdir().unwrap();
+    let bundle = bundles.path().join("pass.cpbackup");
+    std::fs::write(&bundle, b64(v["passphraseBundle"].as_str().unwrap())).unwrap();
+    let out = outs.path().join("p");
+    let args: Vec<String> = vec![
+        "decrypt".into(),
+        bundle.to_string_lossy().into_owned(),
+        "--out".into(),
+        out.to_string_lossy().into_owned(),
+    ];
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let mut calls = 0;
+    let code = cpbackup::run(
+        &args,
+        &mut stdout,
+        &mut stderr,
+        &mut |_| Ok(passphrase()),
+        &mut |path: &Path| -> std::io::Result<std::fs::File> {
+            calls += 1;
+            Err(std::io::Error::other(cpbackup::ArchivePermissionsError(
+                format!(
+                    "secure create {}: could not verify private archive permissions\nexpected one private access rule",
+                    path.display()
+                ),
+            )))
+        },
+    );
+    let stderr = String::from_utf8(stderr).unwrap();
+    assert_eq!(code, 1, "{stderr}");
+    assert_eq!(calls, 1, "stops at the first archive");
+    assert!(stdout.is_empty());
+    let path = out.join("identity.tar");
+    assert_eq!(
+        stderr,
+        format!(
+            "error: secure create {}: could not verify private archive permissions\nexpected one private access rule. Choose an --out folder on a drive that supports Windows permissions.\n",
+            path.display()
+        )
+    );
+    assert!(!path.exists());
+}
+
 /// The secret each run typed. The fixture records "DERIVED" for anything longer than
 /// a few characters, so no working secret sits in the repo.
 fn derive_secret(run: &str, recorded: &str) -> String {

@@ -19,6 +19,8 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(windows)]
+mod archive_windows;
 pub mod cpbackup;
 pub mod host;
 pub mod income;

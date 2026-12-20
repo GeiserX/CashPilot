@@ -64,8 +64,22 @@ pub fn read_secret(prompt: &str) -> io::Result<String> {
     Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
+/// The new archive's access rules could not be confirmed private (Go
+/// `errArchivePermissions`). Its text is the whole error `run` prints.
+#[derive(Debug)]
+pub struct ArchivePermissionsError(pub String);
+
+impl std::fmt::Display for ArchivePermissionsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ArchivePermissionsError {}
+
 /// Create a private file without overwriting an earlier restore (Go `createArchive`,
-/// `archive_other.go`).
+/// `archive_other.go`): mode 0600 on Unix.
+#[cfg(not(windows))]
 pub fn create_archive(path: &Path) -> io::Result<File> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
@@ -77,6 +91,14 @@ pub fn create_archive(path: &Path) -> io::Result<File> {
     opts.open(path)
 }
 
+/// Create a private file without overwriting an earlier restore (Go `createArchive`,
+/// `archive_windows.go`): a protected DACL for the current user only, set at creation and
+/// read back before any plaintext is written.
+#[cfg(windows)]
+pub fn create_archive(path: &Path) -> io::Result<File> {
+    crate::archive_windows::create_archive(path)
+}
+
 fn or_unknown(v: Option<&Value>) -> String {
     match v {
         None | Some(Value::Null) => "?".to_owned(),
@@ -86,11 +108,17 @@ fn or_unknown(v: Option<&Value>) -> String {
     }
 }
 
-/// Go `filepath.Join(dir, name)` for the paths this command prints.
+/// Go `filepath.Join(dir, name)` for the paths this command prints. Trailing separators
+/// go, except the one a root needs: `/` stays `/` and `C:\` stays `C:\`, never the
+/// drive-relative `C:`.
 fn join(dir: &str, name: &str) -> PathBuf {
     let trimmed = dir.trim_end_matches(['/', std::path::MAIN_SEPARATOR]);
-    let base = if trimmed.is_empty() && !dir.is_empty() {
-        std::path::MAIN_SEPARATOR.to_string()
+    let base = if trimmed.len() < dir.len()
+        && Path::new(&dir[..=trimmed.len()]).has_root()
+        && !Path::new(trimmed).has_root()
+    {
+        // The separator just stripped is the root's own (`/`, `C:\`).
+        dir[..=trimmed.len()].to_owned()
     } else {
         trimmed.strip_prefix("./").unwrap_or(trimmed).to_owned()
     };
@@ -298,6 +326,16 @@ pub fn run(
             let path = join(&out, &format!("{name}.tar"));
             let mut f = match create(&path) {
                 Ok(f) => f,
+                Err(e)
+                    if e.get_ref()
+                        .is_some_and(|i| i.is::<ArchivePermissionsError>()) =>
+                {
+                    let _ = writeln!(
+                        stderr,
+                        "error: {e}. Choose an --out folder on a drive that supports Windows permissions."
+                    );
+                    return 1;
+                }
                 Err(e) => {
                     let _ = writeln!(
                         stderr,
@@ -358,4 +396,33 @@ fn create_out_dir(out: &str) -> io::Result<()> {
         b.mode(0o700);
     }
     b.create(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::join;
+    use std::path::Path;
+
+    /// Go `filepath.Join` keeps a root's separator: `/` and `C:\` stay roots.
+    #[test]
+    fn join_keeps_a_root_and_trims_other_trailing_separators() {
+        assert_eq!(join("/", "identity.tar"), Path::new("/identity.tar"));
+        assert_eq!(join("//", "identity.tar"), Path::new("/identity.tar"));
+        assert_eq!(join("out/", "identity.tar"), Path::new("out/identity.tar"));
+        assert_eq!(join("./out", "identity.tar"), Path::new("out/identity.tar"));
+        assert_eq!(join("", "identity.tar"), Path::new("identity.tar"));
+        #[cfg(windows)]
+        {
+            assert_eq!(join(r"C:\", "identity.tar"), Path::new(r"C:\identity.tar"));
+            assert_eq!(join(r"C:\\", "identity.tar"), Path::new(r"C:\identity.tar"));
+            assert_eq!(
+                join(r"D:\out\", "identity.tar"),
+                Path::new(r"D:\out\identity.tar")
+            );
+            assert!(
+                join(r"C:\", "identity.tar").has_root(),
+                "not drive-relative"
+            );
+        }
+    }
 }
