@@ -31,28 +31,8 @@ const PODMAN_DEFAULT_CAPS: &[&str] = &[
     "SYS_CHROOT",
 ];
 
-/// What a managed container was created with, on settings that decide whether it works.
-/// Names only, never values (env keys without values, mount targets without sources, no command).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContainerShape {
-    pub id: String,
-    pub slug: String,
-    pub instance: u32,
-    pub arch: String,
-    pub image: String,
-    pub cap_add: Vec<String>,
-    pub cap_drop: Vec<String>,
-    pub privileged: bool,
-    pub network_mode: String,
-    pub runtime: String,
-    pub devices: Vec<String>,
-    pub ports: Vec<String>,
-    pub mounts: Vec<String>,
-    pub env_keys: Vec<String>,
-    pub entrypoint: Vec<String>,
-    pub gpu: Vec<String>,
-}
+/// Defined beside the `ContainerRuntime` trait that reads it.
+pub use cashpilot_desktop_app::ContainerShape;
 
 /// Catalog environment variable metadata judged by drift detection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

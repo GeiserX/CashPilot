@@ -441,8 +441,45 @@ pub trait BoundContainerSession: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>>;
 }
 
+/// What a managed container was created with, on settings that decide whether it works.
+/// Names only, never values (env keys without values, mount targets without sources, no command).
+/// Go `runtime.ContainerShape`, read for drift and loose-folder checks.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerShape {
+    pub id: String,
+    pub slug: String,
+    pub instance: u32,
+    pub arch: String,
+    pub image: String,
+    pub cap_add: Vec<String>,
+    pub cap_drop: Vec<String>,
+    pub privileged: bool,
+    pub network_mode: String,
+    pub runtime: String,
+    pub devices: Vec<String>,
+    pub ports: Vec<String>,
+    pub mounts: Vec<String>,
+    pub env_keys: Vec<String>,
+    pub entrypoint: Vec<String>,
+    pub gpu: Vec<String>,
+}
+
 /// Async, cancellable engine trait for Docker / Podman / native earner providers.
 pub trait ContainerRuntime: Send + Sync {
+    /// Go `shapeReader.ContainerShapes` (`internal/services/container_drift.go:20-60`):
+    /// how every managed container was created. A runtime that cannot say returns an
+    /// error, which is the default.
+    fn container_shapes(
+        &self,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerShape>, ContainerError>> {
+        Box::pin(async {
+            Err(ContainerError::Unavailable(
+                "this runtime cannot say how its containers were created".to_owned(),
+            ))
+        })
+    }
     fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus>;
     fn list(
         &self,
@@ -737,6 +774,8 @@ mod fake {
         next_session: u64,
         fail_with: Option<ContainerError>,
         calls: Vec<String>,
+        /// `None`: the shapes cannot be read.
+        shapes: Option<Vec<ContainerShape>>,
     }
 
     /// In-memory fake implementation of [`ContainerRuntime`] for tests and Wave 1 crates.
@@ -773,6 +812,11 @@ mod fake {
 
         pub fn set_failure(&self, err: Option<ContainerError>) {
             self.inner.lock().unwrap().fail_with = err;
+        }
+
+        /// What `container_shapes` answers; `None` makes it fail.
+        pub fn set_shapes(&self, shapes: Option<Vec<ContainerShape>>) {
+            self.inner.lock().unwrap().shapes = shapes;
         }
 
         pub fn set_digests(&self, image: &str, local: Option<String>, remote: Option<String>) {
@@ -825,6 +869,16 @@ mod fake {
     }
 
     impl ContainerRuntime for FakeContainerRuntime {
+        fn container_shapes(
+            &self,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<Vec<ContainerShape>, ContainerError>> {
+            let shapes = self.inner.lock().unwrap().shapes.clone();
+            Box::pin(async move {
+                shapes.ok_or_else(|| ContainerError::Unavailable("shapes not readable".to_owned()))
+            })
+        }
+
         fn status(&self, _cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus> {
             let status = self.inner.lock().unwrap().status.clone();
             Box::pin(async move { status })

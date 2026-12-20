@@ -323,29 +323,38 @@ impl IpGeo {
         }
         .await;
 
-        let build_res = match write_res {
+        // The blocking builder owns the file lock and the download's cleanup: if this
+        // future is dropped while it builds, the detached builder still holds the lock
+        // until it is done, so no second refresh can take it and remove the temporary
+        // table under it.
+        match write_res {
             Ok(()) => {
                 let dir = self.dir.clone();
                 let gz_for_build = gz_path.clone();
                 tokio::task::spawn_blocking(move || {
-                    let f = File::open(&gz_for_build).map_err(|e| e.to_string())?;
-                    let gz = GzDecoder::new(f);
-                    build_table_at(
-                        &dir,
-                        gz.take(IPGEO_MAX_TABLE + 1),
-                        IPGEO_MIN_ROWS,
-                        IPGEO_MAX_ROWS,
-                    )
+                    let res = File::open(&gz_for_build)
+                        .map_err(|e| e.to_string())
+                        .and_then(|f| {
+                            build_table_at(
+                                &dir,
+                                GzDecoder::new(f).take(IPGEO_MAX_TABLE + 1),
+                                IPGEO_MIN_ROWS,
+                                IPGEO_MAX_ROWS,
+                            )
+                        });
+                    let _ = fs::remove_file(&gz_for_build);
+                    let _ = lock_file.unlock();
+                    res
                 })
                 .await
                 .map_err(|e| e.to_string())?
             }
-            Err(e) => Err(e),
-        };
-
-        let _ = tokio::fs::remove_file(&gz_path).await;
-        let _ = lock_file.unlock();
-        build_res
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&gz_path).await;
+                let _ = lock_file.unlock();
+                Err(e)
+            }
+        }
     }
 }
 
@@ -357,7 +366,11 @@ fn build_table_at<R: Read>(
 ) -> Result<usize, String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let target = dir.join(IPGEO_FILE_NAME);
-    let tmp = PathBuf::from(format!("{}.tmp", target.display()));
+    // Appended to the native path, so a non-UTF-8 data directory keeps its bytes
+    // (Go `ipgeo.go`: `path + ".tmp"`).
+    let mut tmp = target.clone().into_os_string();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
     let _ = fs::remove_file(&tmp);
 
     let build_res = (|| -> Result<usize, String> {

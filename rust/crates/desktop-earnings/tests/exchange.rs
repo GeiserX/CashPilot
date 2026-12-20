@@ -15,6 +15,8 @@ const FRANKFURTER_BODY: &str = r#"{"amount":1,"base":"USD","rates":{"EUR":0.9,"G
 struct Toggle {
     cg_fail: AtomicBool,
     fr_fail: AtomicBool,
+    /// Frankfurter answers 200 with a JSON array instead of an object.
+    fr_array: AtomicBool,
     down: AtomicBool,
     hits: AtomicUsize,
 }
@@ -33,6 +35,8 @@ impl RateSource for Toggle {
         } else {
             Ok(if self.fr_fail.load(Ordering::SeqCst) {
                 (500, vec![])
+            } else if self.fr_array.load(Ordering::SeqCst) {
+                (200, b"[]".to_vec())
             } else {
                 (200, FRANKFURTER_BODY.as_bytes().to_vec())
             })
@@ -175,4 +179,17 @@ fn convertible_requires_a_positive_rate() {
         assert_eq!(ex.to_usd(1.0, c), None, "{c}");
     }
     assert!(!ex.convertible("DOGE"));
+}
+
+/// Go decodes Frankfurter into a struct, so a 200 with an array is an error
+/// and the rates it held stay (`exchange.go:383-398`).
+#[tokio::test]
+async fn a_frankfurter_array_keeps_the_held_rates() {
+    let (ex, src, clock) = service();
+    ex.refresh().await.unwrap();
+    clock.advance_ms(31 * 60 * 1000);
+    src.fr_array.store(true, Ordering::SeqCst);
+    assert!(ex.refresh().await.is_err());
+    assert_cache_preserved(&ex);
+    assert!(ex.stale(), "a failed fiat read must not look fresh");
 }

@@ -349,7 +349,9 @@ pub fn parse_host_uri(raw: &str, tls: Option<TlsPaths>) -> Result<EndpointTarget
             "{trimmed} requires TLS configuration (DOCKER_CERT_PATH or context TLS)"
         ))),
         "tcp" | "http" | "https" => {
-            let parsed = Url::parse(&format!("http://{rest}"))
+            // `tcp://`, as Go hostTarget parses it (enginesession/target.go:212): under
+            // `http://` the url crate drops an explicit `:80` as the scheme default.
+            let parsed = Url::parse(&format!("tcp://{rest}"))
                 .map_err(|e| HostError::Unsupported(format!("{trimmed}: {e}")))?;
             let host = parsed
                 .host_str()
@@ -580,18 +582,26 @@ fn is_tcp_scheme(host: &str) -> bool {
 }
 
 fn env_tls(env: &ResolveEnv) -> Result<Option<TlsPaths>, HostError> {
+    let verify = env
+        .get("DOCKER_TLS_VERIFY")
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
     let Some(cert_dir) = env
         .get("DOCKER_CERT_PATH")
         .map(str::trim)
         .filter(|s| !s.is_empty())
     else {
-        return Ok(None);
+        // A deliberate, safer break from Go: its envTLS (enginesession/target.go:163-167)
+        // speaks plain TCP when DOCKER_CERT_PATH is unset, even with DOCKER_TLS_VERIFY.
+        // Here TLS verify takes the Docker CLI's default cert folder (DOCKER_CONFIG, else
+        // ~/.docker) and refuses when its files are missing; never plain TCP.
+        return if verify {
+            default_verify_tls(env).map(Some)
+        } else {
+            Ok(None)
+        };
     };
     let dir = PathBuf::from(cert_dir);
-    let verify = env
-        .get("DOCKER_TLS_VERIFY")
-        .map(str::trim)
-        .is_some_and(|s| !s.is_empty());
     let ca = dir.join("ca.pem");
     let cert = dir.join("cert.pem");
     let key = dir.join("key.pem");
@@ -612,6 +622,38 @@ fn env_tls(env: &ResolveEnv) -> Result<Option<TlsPaths>, HostError> {
         key: key.exists().then_some(key),
         skip_verify: !verify,
     }))
+}
+
+/// TLS for DOCKER_TLS_VERIFY with no DOCKER_CERT_PATH: ca.pem, cert.pem and key.pem in
+/// the Docker CLI's config folder, each readable, with the engine's certificate checked.
+fn default_verify_tls(env: &ResolveEnv) -> Result<TlsPaths, HostError> {
+    let dir = env
+        .get("DOCKER_CONFIG")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env.home.as_ref().map(|h| h.join(".docker")))
+        .ok_or_else(|| {
+            HostError::InvalidTls(
+                "DOCKER_TLS_VERIFY is set, but DOCKER_CERT_PATH is not and there is no home folder to read ~/.docker from".to_owned(),
+            )
+        })?;
+    let file = |base: &str| -> Result<PathBuf, HostError> {
+        let path = dir.join(base);
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_file() && std::fs::File::open(&path).is_ok() => Ok(path),
+            _ => Err(HostError::InvalidTls(format!(
+                "DOCKER_TLS_VERIFY is set, but DOCKER_CERT_PATH is not and {} is missing or unreadable; set DOCKER_CERT_PATH or unset DOCKER_TLS_VERIFY",
+                path.display()
+            ))),
+        }
+    };
+    Ok(TlsPaths {
+        ca: Some(file("ca.pem")?),
+        cert: Some(file("cert.pem")?),
+        key: Some(file("key.pem")?),
+        skip_verify: false,
+    })
 }
 
 fn current_context(env: &ResolveEnv, config_dir: Option<&Path>) -> String {
@@ -815,6 +857,89 @@ mod tests {
                 let dbg = format!("{t:?}");
                 assert!(!dbg.contains("ca.pem"), "debug leaked path: {dbg}");
                 assert!(!dbg.contains("key.pem"), "debug leaked path: {dbg}");
+            }
+            other => panic!("expected Tcp, got {other:?}"),
+        }
+    }
+
+    /// Go hostTarget keeps the port as written (enginesession/target.go:212-216), port 80
+    /// included; only a missing port takes the default.
+    #[test]
+    fn tcp_endpoint_keeps_an_explicit_port_80() {
+        for raw in ["tcp://10.0.0.5:80", "http://10.0.0.5:80"] {
+            match parse_host_uri(raw, None).unwrap() {
+                EndpointTarget::Tcp { host, port, .. } => {
+                    assert_eq!(host, "10.0.0.5", "{raw}");
+                    assert_eq!(port, 80, "{raw}");
+                }
+                other => panic!("expected Tcp, got {other:?}"),
+            }
+        }
+        match parse_host_uri("tcp://[::1]:80/base/", None).unwrap() {
+            EndpointTarget::Tcp {
+                host,
+                port,
+                base_path,
+                ..
+            } => {
+                assert_eq!(host, "::1");
+                assert_eq!(port, 80);
+                assert_eq!(base_path, "/base");
+            }
+            other => panic!("expected Tcp, got {other:?}"),
+        }
+        match parse_host_uri("tcp://10.0.0.5", None).unwrap() {
+            EndpointTarget::Tcp { port, .. } => assert_eq!(port, 2375),
+            other => panic!("expected Tcp, got {other:?}"),
+        }
+    }
+
+    /// DOCKER_TLS_VERIFY without DOCKER_CERT_PATH never speaks plain TCP (a deliberate break
+    /// from Go envTLS, enginesession/target.go:163-167): it takes ~/.docker's files, or refuses.
+    #[test]
+    fn tls_verify_without_cert_path_uses_docker_dir_or_refuses() {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_dir = tmp.path().join(".docker");
+        std::fs::create_dir_all(&docker_dir).unwrap();
+        let mut env = ResolveEnv {
+            default_socket: tmp.path().join("missing.sock"),
+            home: Some(tmp.path().to_path_buf()),
+            ..ResolveEnv::default()
+        };
+        env.vars
+            .insert("DOCKER_HOST".to_owned(), "tcp://10.0.0.5:2376".to_owned());
+        env.vars
+            .insert("DOCKER_TLS_VERIFY".to_owned(), "1".to_owned());
+
+        // Files missing: refused, not plain TCP.
+        let err = resolve_endpoint_with(&env).unwrap_err();
+        assert!(matches!(err, HostError::InvalidTls(_)), "{err}");
+        assert!(err.to_string().contains("ca.pem"), "{err}");
+
+        // Only some files: still refused.
+        let material = |tag: &str| format!("placeholder {tag} {}", std::process::id());
+        std::fs::write(docker_dir.join("ca.pem"), material("ca")).unwrap();
+        std::fs::write(docker_dir.join("cert.pem"), material("cert")).unwrap();
+        let err = resolve_endpoint_with(&env).unwrap_err();
+        assert!(err.to_string().contains("key.pem"), "{err}");
+
+        // All three present: TLS with verification, from ~/.docker.
+        std::fs::write(docker_dir.join("key.pem"), material("key")).unwrap();
+        match resolve_endpoint_with(&env).unwrap().target {
+            EndpointTarget::Tcp { tls: Some(t), .. } => {
+                assert!(!t.skip_verify);
+                assert_eq!(t.ca.as_deref(), Some(docker_dir.join("ca.pem").as_path()));
+                assert_eq!(t.key.as_deref(), Some(docker_dir.join("key.pem").as_path()));
+            }
+            other => panic!("expected Tcp with TLS, got {other:?}"),
+        }
+
+        // DOCKER_TLS_VERIFY unset: Go's behaviour stays, plain TCP with no TLS.
+        env.vars.remove("DOCKER_TLS_VERIFY");
+        match resolve_endpoint_with(&env).unwrap().target {
+            EndpointTarget::Tcp { tls, port, .. } => {
+                assert!(tls.is_none());
+                assert_eq!(port, 2376);
             }
             other => panic!("expected Tcp, got {other:?}"),
         }

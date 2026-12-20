@@ -205,6 +205,7 @@ impl BoundContainerSession for DockerBoundSession {
             if stop_timeout_secs > 0 {
                 let _ = api::stop_container_by_name(&self.session, &name, stop_timeout_secs).await;
             }
+            check_cancel(&cancel)?;
             // Its set-aside leftover first, as a removal does (Go copies.go:279-282).
             api::remove_set_aside(&self.session, &name, false).await?;
             api::remove_container_by_name(&self.session, &name, true, false).await?;
@@ -233,6 +234,13 @@ impl BoundContainerSession for DockerBoundSession {
 }
 
 impl ContainerRuntime for DockerEngine {
+    fn container_shapes(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerShape>, ContainerError>> {
+        Box::pin(DockerEngine::container_shapes(self, cancel))
+    }
+
     fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus> {
         Box::pin(async move {
             if cancel.is_cancelled() {
@@ -328,6 +336,7 @@ impl ContainerRuntime for DockerEngine {
             let ctx = DeployContext {
                 settling: &self.settling,
                 timing: &self.timing,
+                cancel: &cancel,
             };
             let res = api::deploy_container(&session, spec, progress, ctx).await;
             session.close().await;
@@ -371,7 +380,12 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
-            let res = api::pull_image(&session, image).await;
+            // Go ImagePull takes the caller's ctx (runtime.go:1530-1531).
+            let res = tokio::select! {
+                biased;
+                () = cancel.cancelled() => Err(ContainerError::Cancelled),
+                res = api::pull_image(&session, image) => res,
+            };
             session.close().await;
             res
         })
@@ -607,6 +621,9 @@ mod tests {
         /// The daemon's message for a refused create, or start.
         create_error: Option<String>,
         start_error: Option<String>,
+        /// A pull is held this long before its answer.
+        pull_hold: Option<std::time::Duration>,
+        pulls_started: usize,
     }
 
     fn mock_image_id(g: &MockDaemonState) -> String {
@@ -644,6 +661,16 @@ mod tests {
                                     let query = req.uri().query().unwrap_or("").to_owned();
                                     let body_bytes =
                                         req.into_body().collect().await.unwrap().to_bytes();
+                                    if path.ends_with("/images/create") {
+                                        let hold = {
+                                            let mut g = st.lock().unwrap();
+                                            g.pulls_started += 1;
+                                            g.pull_hold
+                                        };
+                                        if let Some(hold) = hold {
+                                            tokio::time::sleep(hold).await;
+                                        }
+                                    }
 
                                     let resp = handle_mock(&st, method, &path, &query, &body_bytes);
                                     Ok::<_, hyper::Error>(resp)
@@ -1316,6 +1343,56 @@ mod tests {
         handle.abort();
     }
 
+    /// A cancel that arrives while the pull is in flight aborts it, and the running node is
+    /// not touched: Go pulls with the deploy's ctx (runtime.go:423, 1530-1531).
+    #[tokio::test]
+    async fn cancel_during_the_pull_leaves_the_running_container_alone() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+        }
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        state.lock().unwrap().pull_hold = Some(std::time::Duration::from_secs(30));
+        let cancel = CancellationToken::new();
+        // Cancel once the daemon holds the pull in flight.
+        let canceller = {
+            let cancel = cancel.clone();
+            let state = Arc::clone(&state);
+            tokio::spawn(async move {
+                while state.lock().unwrap().pulls_started == 0 {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+                cancel.cancel();
+            })
+        };
+        let err = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            engine.deploy(&held, &update_spec(), &|_| {}, cancel.clone()),
+        )
+        .await
+        .expect("a cancel must abort the held pull")
+        .unwrap_err();
+        canceller.await.unwrap();
+        assert!(matches!(err, ContainerError::Cancelled), "{err}");
+        let g = state.lock().unwrap();
+        assert_eq!(g.pulls_started, 1);
+        assert_eq!(g.containers.len(), 1);
+        let still = g.containers.get("cashpilot-sia-hostd").unwrap();
+        assert_eq!(still["Id"], json!("old-1"));
+        assert_eq!(still["Status"], json!("running"));
+        drop(g);
+        handle.abort();
+    }
+
     /// R5-m1. The real rollback's error reads its reason once: Go's `ImageUpdateUndone`
     /// wraps the check's own error (imageupdate.go:171-176) and `rollBack` adds what was
     /// put back (runtime.go:629-646). `update_service` records the text after the prefix
@@ -1679,6 +1756,45 @@ mod tests {
             assert_eq!(g.containers.len(), 1);
             assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("new-1"));
         }
+        session.close().await;
+        handle.abort();
+    }
+
+    /// Go List and copiesWith drop a set-aside copy while its own copy exists
+    /// (runtime.go:1257, copies.go:130, setaside.go:249-262); left alone it is the service.
+    #[tokio::test]
+    async fn listing_hides_a_set_aside_copy_while_its_own_copy_exists() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.clear();
+            g.containers.insert(
+                "cashpilot-sia-hostd-replaced".to_owned(),
+                desktop_container(
+                    "old-1",
+                    "cashpilot-sia-hostd-replaced",
+                    "sha256:old",
+                    "exited",
+                ),
+            );
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("new-1", "cashpilot-sia-hostd", "sha256:new", "running"),
+            );
+        }
+        let session = engine.open_engine_session().await.unwrap();
+        let listed = api::list_managed_containers(&session).await.unwrap();
+        let ids: Vec<&str> = listed.iter().map(|c| c.container_id.as_str()).collect();
+        assert_eq!(ids, vec!["new-1"]);
+
+        state
+            .lock()
+            .unwrap()
+            .containers
+            .remove("cashpilot-sia-hostd");
+        let listed = api::list_managed_containers(&session).await.unwrap();
+        let ids: Vec<&str> = listed.iter().map(|c| c.container_id.as_str()).collect();
+        assert_eq!(ids, vec!["old-1"]);
         session.close().await;
         handle.abort();
     }

@@ -21,9 +21,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+/// Behaves like `DockerEngine`: `list` returns container metadata with every
+/// reading unknown, and the readings come only from `stats`
+/// (`docker-engine/src/api.rs`, `fetch_container_stats`).
 struct StatsRuntime {
     inner: FakeContainerRuntime,
     infos: Mutex<Vec<ContainerInfo>>,
+    stats_fail: AtomicBool,
 }
 
 impl StatsRuntime {
@@ -31,6 +35,7 @@ impl StatsRuntime {
         Self {
             inner: FakeContainerRuntime::default(),
             infos: Mutex::new(Vec::new()),
+            stats_fail: AtomicBool::new(false),
         }
     }
 
@@ -47,7 +52,21 @@ impl ContainerRuntime for StatsRuntime {
         &self,
         _cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<Vec<ContainerInfo>, ContainerError>> {
-        let out = self.infos.lock().unwrap().clone();
+        let out: Vec<ContainerInfo> = self
+            .infos
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|i| ContainerInfo {
+                cpu_percent: 0.0,
+                memory_mb: 0.0,
+                cpu_known: false,
+                memory_known: false,
+                net_rx_bytes: None,
+                net_tx_bytes: None,
+                ..i.clone()
+            })
+            .collect();
         Box::pin(async move { Ok(out) })
     }
     fn deploy<'a>(
@@ -69,9 +88,31 @@ impl ContainerRuntime for StatsRuntime {
     }
     fn stats(
         &self,
-        cancel: CancellationToken,
+        _cancel: CancellationToken,
     ) -> BoxFuture<'_, Result<Vec<ContainerStats>, ContainerError>> {
-        self.inner.stats(cancel)
+        if self.stats_fail.load(Ordering::SeqCst) {
+            return Box::pin(async {
+                Err(ContainerError::Unavailable("stats unavailable".to_owned()))
+            });
+        }
+        let out: Vec<ContainerStats> = self
+            .infos
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|i| ContainerStats {
+                slug: i.slug.clone(),
+                container_id: i.container_id.clone(),
+                instance: i.instance,
+                cpu_percent: i.cpu_percent,
+                cpu_known: i.cpu_known,
+                memory_mb: i.memory_mb,
+                memory_known: i.memory_known,
+                net_rx_bytes: i.net_rx_bytes,
+                net_tx_bytes: i.net_tx_bytes,
+            })
+            .collect();
+        Box::pin(async move { Ok(out) })
     }
     fn pull<'a>(
         &'a self,
@@ -687,4 +728,44 @@ async fn clock_is_read_after_list_and_extra_units() {
         },
     )
     .await;
+}
+
+#[tokio::test]
+async fn sampler_reads_stats_and_keeps_unknown_when_stats_fail() {
+    // Go `runtime.go:1233-1266`: the Docker listing carries every container's CPU,
+    // memory and network reading. The Rust runtime lists metadata only, so the
+    // sampler must merge `stats` by container id; a failed stats read leaves the
+    // readings unknown (cpu_n/mem_n 0, no counters), never zero.
+    let runtime = Arc::new(StatsRuntime::new());
+    runtime.set_infos(vec![running(
+        "cashpilot-honeygain",
+        "c1",
+        15.0,
+        120.5,
+        1000,
+        200,
+    )]);
+    let (app, _events, _dir) = build_app(runtime.clone(), vec![]);
+    let cancel = CancellationToken::new();
+
+    sample_usage_once(&app, None, None, cancel.clone(), T0 as f64).await;
+    let rows = app.with_store(|s| usage_hours(s, 0)).unwrap().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].cpu_n, 1);
+    assert_eq!(rows[0].cpu_sum, 15.0);
+    assert_eq!(rows[0].mem_n, 1);
+    assert_eq!(rows[0].mem_sum, 120.5);
+    assert_eq!(rows[0].no_counters, 0);
+
+    runtime.stats_fail.store(true, Ordering::SeqCst);
+    sample_usage_once(&app, None, None, cancel.clone(), (T0 + 300) as f64).await;
+    let rows = app.with_store(|s| usage_hours(s, 0)).unwrap().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].beats, 2);
+    assert_eq!(rows[0].cpu_n, 1, "unknown CPU is not averaged in");
+    assert_eq!(rows[0].mem_n, 1, "unknown memory is not averaged in");
+    assert_eq!(
+        rows[0].no_counters, 1,
+        "unread counters are not recorded as zero"
+    );
 }

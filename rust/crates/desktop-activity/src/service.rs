@@ -323,7 +323,9 @@ impl ActivityService {
             last_window,
             round,
             networks: self.geo.status(),
-            networks_enabled: true,
+            // Go sets this true (`activity_app.go:167`) because its download URL is a
+            // constant; here the URL is configurable, so an empty one reports off.
+            networks_enabled: !self.geo.url.is_empty(),
             containers: build_activity_rows(&latest, &series, &dims, &alerts),
             alerts,
         })

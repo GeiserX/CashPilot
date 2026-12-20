@@ -186,26 +186,33 @@ impl PinnedConnection {
             .body(Full::new(body.unwrap_or_default()))
             .map_err(|e| TransportError::Http(format!("build request: {e}")))?;
 
-        let mut guard = self.sender.lock().await;
+        // One deadline for the whole request: waiting for the connection, the headers and
+        // the body share it, as Go's per-call context does.
+        let deadline = tokio::time::Instant::now() + timeout;
+        let mut guard = tokio::time::timeout_at(deadline, self.sender.lock())
+            .await
+            .map_err(|_| {
+                TransportError::Timeout(format!("waiting for connection on {full_path}"))
+            })?;
         let Some(sender) = guard.as_mut() else {
             return Err(TransportError::ConnectionLost(
                 "connection already closed".to_owned(),
             ));
         };
 
-        tokio::time::timeout(timeout, sender.ready())
+        tokio::time::timeout_at(deadline, sender.ready())
             .await
             .map_err(|_| TransportError::Timeout(format!("waiting for connection on {full_path}")))?
             .map_err(|e| TransportError::ConnectionLost(format!("connection closed: {e}")))?;
 
-        let resp = tokio::time::timeout(timeout, sender.send_request(req))
+        let resp = tokio::time::timeout_at(deadline, sender.send_request(req))
             .await
             .map_err(|_| TransportError::Timeout(format!("request {full_path} timed out")))?
             .map_err(|e| TransportError::ConnectionLost(format!("send_request failed: {e}")))?;
 
         let status = resp.status();
         let headers = resp.headers().clone();
-        let collected = tokio::time::timeout(timeout, resp.into_body().collect())
+        let collected = tokio::time::timeout_at(deadline, resp.into_body().collect())
             .await
             .map_err(|_| TransportError::Timeout(format!("reading body for {full_path}")))?
             .map_err(|e| TransportError::Http(format!("read response body: {e}")))?;
@@ -548,6 +555,58 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, TransportError::ConnectionLost(_)));
+        server.abort();
+    }
+
+    /// One deadline covers headers and body together, as Go's per-call context does:
+    /// headers at ~0.7 s and the body ~0.7 s later miss a 1 s request deadline.
+    #[tokio::test]
+    async fn request_deadline_covers_headers_and_body_together() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            // Read the whole request (a GET has no body) before answering.
+            let mut req = Vec::new();
+            let mut buf = [0u8; 1024];
+            while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = stream.read(&mut buf).await.unwrap();
+                if n == 0 {
+                    return;
+                }
+                req.extend_from_slice(&buf[..n]);
+            }
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n")
+                .await;
+            let _ = stream.flush().await;
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let _ = stream.write_all(b"OK").await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let conn = PinnedConnection::connect(&target).await.unwrap();
+        let err = conn
+            .request(
+                Method::GET,
+                "/_ping",
+                None,
+                None,
+                &[],
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, TransportError::Timeout(_)), "{err}");
+        conn.close().await;
         server.abort();
     }
 

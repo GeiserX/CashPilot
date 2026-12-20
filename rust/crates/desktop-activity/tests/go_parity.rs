@@ -416,6 +416,7 @@ async fn activity_bindings_and_sampler_and_refresh_end_to_end() {
     let after_refresh = svc.refresh_activity_networks().await.unwrap();
     assert!(after_refresh.networks.present);
     assert_eq!(after_refresh.networks.rows, Some(1202));
+    assert!(after_refresh.networks_enabled);
 
     // D06: Enable activity
     let enabled_view = svc.set_activity_enabled(true).unwrap();
@@ -503,6 +504,79 @@ async fn m1_hung_engine_is_bounded_by_round_and_sweep_timeouts() {
         .sweep(CancellationToken::new(), SystemTime::now())
         .await;
     assert!(left.is_empty());
+}
+
+#[test]
+fn networks_enabled_follows_the_download_url() {
+    // Go reports true (`activity_app.go:167`) because its URL is a constant; an empty
+    // configured URL disables the download (`IpGeo::download` answers "disabled").
+    let (app, _events, dir) = build_app();
+    let engine = Arc::new(FakeActivityEngine::new());
+    let off = ActivityService::with_geo_url(app.clone(), dir.path(), engine.clone(), "");
+    assert!(
+        !off.get_activity_at(1, 1_790_000_100)
+            .unwrap()
+            .networks_enabled
+    );
+    let on = ActivityService::with_geo_url(app, dir.path(), engine, "http://unused");
+    assert!(
+        on.get_activity_at(1, 1_790_000_100)
+            .unwrap()
+            .networks_enabled
+    );
+}
+
+#[tokio::test]
+async fn sweep_timeout_keeps_known_failed_removals() {
+    // Go `round.go:39-58`: the sweep runs on under the expired context, so a failed
+    // removal (a), the stalled one (b) and the one never tried (c) all come back.
+    let engine = Arc::new(FakeActivityEngine::new());
+    let mine = |id: &str| ProbeRef {
+        id: id.to_owned(),
+        name: format!("probe-{id}"),
+        labels: BTreeMap::from([
+            (PROBE_LABEL.to_owned(), PROBE_KIND.to_owned()),
+            (WORKER_LABEL.to_owned(), "desktop-test".to_owned()),
+        ]),
+        state: "exited".to_owned(),
+        ..ProbeRef::default()
+    };
+    engine.set_probes(vec![mine("a"), mine("b"), mine("c")]);
+    engine.set_fail_remove("a");
+    engine.set_hang_remove("b");
+    let runner = ActivityRunner::new(
+        engine.clone(),
+        "desktop-test".to_owned(),
+        Arc::new(Deltas::new()),
+    )
+    .with_timeouts(Duration::from_millis(500), Duration::from_millis(60));
+    let left = runner
+        .sweep(CancellationToken::new(), SystemTime::now())
+        .await;
+    assert_eq!(left, vec!["probe-a", "probe-b", "probe-c"]);
+    assert!(engine.removed_ids().is_empty());
+}
+
+#[tokio::test]
+async fn round_timeout_waits_for_its_probe_tasks() {
+    // Go `round.go:153`: the round waits for every probe goroutine (`wg.Wait()`)
+    // before it returns and releases the round lock, so no old probe still runs.
+    let engine = Arc::new(FakeActivityEngine::new());
+    engine.set_earners(vec![earner("c1", "cashpilot-honeygain", "bridge")]);
+    engine.set_hang_run_probe(true);
+    let runner = ActivityRunner::new(
+        engine.clone(),
+        "desktop-test".to_owned(),
+        Arc::new(Deltas::new()),
+    )
+    .with_timeouts(Duration::from_millis(80), Duration::from_millis(2000));
+    let res = runner.round(CancellationToken::new(), 1_790_000_100).await;
+    assert_eq!(res.unwrap_err(), "timeout");
+    assert_eq!(
+        engine.probes_finished(),
+        1,
+        "the probe task finished before round returned"
+    );
 }
 
 #[test]

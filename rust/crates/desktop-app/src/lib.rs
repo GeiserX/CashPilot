@@ -55,8 +55,8 @@ pub use state::{
 };
 pub use traits::{
     BoundContainerSession, BoxFuture, CatalogProvider, ContainerDetails, ContainerError,
-    ContainerEvent, ContainerInfo, ContainerRuntime, ContainerStats, DataMount, DeploySpec,
-    EmptyCatalogProvider, FenceStatus, Firewall, FirewallError, FirewallRuleGuard,
+    ContainerEvent, ContainerInfo, ContainerRuntime, ContainerShape, ContainerStats, DataMount,
+    DeploySpec, EmptyCatalogProvider, FenceStatus, Firewall, FirewallError, FirewallRuleGuard,
     FirewallRuleSpec, FirewallRuleState, HeldSlug, JoinRequest, JoinResult, Keychain,
     KeychainBackendAdapter, KeychainError, LanFence, MountSpec, NoopSchedulerProvider,
     NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError, PortMapping,

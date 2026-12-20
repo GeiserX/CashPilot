@@ -159,7 +159,14 @@ pub fn assess(input: PreflightInput) -> PreflightReport {
             .as_array()
             .map(|a| {
                 a.iter()
-                    .filter_map(|v| v.as_str().map(|s| normalize_arch_family(s).to_owned()))
+                    // An OCI platform is `os/arch[/variant]` (`linux/arm/v7`): its
+                    // architecture is the second part. A bare name is the architecture.
+                    .filter_map(|v| {
+                        v.as_str().map(|s| {
+                            let arch = s.split('/').nth(1).unwrap_or(s);
+                            normalize_arch_family(arch).to_owned()
+                        })
+                    })
                     .filter(|s| !s.is_empty())
                     .collect()
             })
@@ -419,6 +426,42 @@ mod tests {
         assert_eq!(report.findings.len(), 1);
         assert!(report.findings[0].message.contains("would make 3"));
         assert!(report.findings[0].message.contains("raspberrypi"));
+    }
+
+    /// Catalog platforms are OCI `os/arch[/variant]` names: each counts by its
+    /// architecture, so a listed build is found and a missing one is reported.
+    #[test]
+    fn oci_platforms_count_by_their_architecture() {
+        let report_for = |daemon_arch: &str| {
+            assess(PreflightInput {
+                service: ServiceRecord {
+                    slug: "onocoy".to_owned(),
+                    name: "Onocoy".to_owned(),
+                    category: "depin".to_owned(),
+                    status: "active".to_owned(),
+                    description: String::new(),
+                    short_description: String::new(),
+                    custom: false,
+                    docker: CatalogDockerSpec {
+                        image: "example/receiver:1".to_owned(),
+                        ..CatalogDockerSpec::default()
+                    },
+                    raw: json!({ "docker": { "platforms": ["linux/amd64", "linux/arm/v7"] } }),
+                },
+                fleet: Vec::new(),
+                daemon_arch: daemon_arch.to_owned(),
+                runtime_gap: String::new(),
+                line: None,
+            })
+        };
+        let no_build = |r: &PreflightReport| {
+            r.findings
+                .iter()
+                .any(|f| f.message.contains("has no published build"))
+        };
+        assert!(!no_build(&report_for("x86_64")));
+        assert!(!no_build(&report_for("armv7l")));
+        assert!(no_build(&report_for("aarch64")));
     }
 
     #[test]

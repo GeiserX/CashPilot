@@ -348,9 +348,27 @@ pub fn write_compose_file(path: &Path, body: &str) -> Result<String, String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// A YAML double-quoted scalar that reads back as exactly `s`: backslash, quote, and
+/// every line break or control character are escaped, so a multiline entrypoint script
+/// keeps its bytes, as Go's `yaml.v3` encoder keeps them (`internal/compose/compose.go`).
 fn yaml_quote(s: &str) -> String {
-    let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");
-    format!("\"{escaped}\"")
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() || c == '\u{2028}' || c == '\u{2029}' || c == '\u{feff}' => {
+                out.push_str(&format!("\\u{:04X}", c as u32));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 #[cfg(test)]
@@ -359,6 +377,18 @@ mod tests {
     use cashpilot_docker_engine::{CatalogDockerSpec, CatalogEnvField};
     use serde_json::json;
     use std::collections::BTreeMap;
+
+    /// Line breaks and control characters are escaped, so a multiline script survives
+    /// YAML's line folding byte for byte.
+    #[test]
+    fn yaml_quote_escapes_line_breaks_and_controls() {
+        let script = "set -e\n# comment\r\n\tdo \"x\" \\ y\u{7}\u{2028}";
+        assert_eq!(
+            yaml_quote(script),
+            r#""set -e\n# comment\r\n\tdo \"x\" \\ y\u0007\u2028""#
+        );
+        assert!(!yaml_quote(script).contains('\n'));
+    }
 
     #[test]
     fn generates_compose_with_arch_override_hardening_and_secret_masking() {

@@ -1165,33 +1165,35 @@ impl ActivityRunner {
     /// Remove leftover probe helpers, bounded by `sweep_timeout` (`internal/activity/round.go:39-58`).
     pub async fn sweep(&self, cancel: CancellationToken, now: SystemTime) -> Vec<String> {
         let sweep_cancel = cancel.child_token();
+        // Kept outside the timed future, so a sweep that times out still reports what
+        // it knows. Go's sweep runs on under an expired context (`round.go:39-58`):
+        // every remove it has not finished fails and its helper lands in `left`, so
+        // a timeout returns the failed removals plus every helper not yet removed.
+        let mut left: Vec<String> = Vec::new();
+        let mut targets: Vec<(String, String)> = Vec::new();
+        let mut done: usize = 0;
         let fut = async {
-            let mut left = Vec::new();
             let Ok(probes) = self.engine.probes(sweep_cancel.clone()).await else {
-                return left;
+                return;
             };
-            for p in probes {
-                if !should_sweep(&p, &self.worker, now) {
-                    continue;
+            targets = probes
+                .into_iter()
+                .filter(|p| should_sweep(p, &self.worker, now))
+                .map(|p| (p.id, p.name))
+                .collect();
+            while done < targets.len() {
+                let (id, name) = targets[done].clone();
+                if self.engine.remove(&id, sweep_cancel.clone()).await.is_err() {
+                    left.push(name);
                 }
-                if self
-                    .engine
-                    .remove(&p.id, sweep_cancel.clone())
-                    .await
-                    .is_err()
-                {
-                    left.push(p.name);
-                }
+                done += 1;
             }
-            left
         };
-        match tokio::time::timeout(self.sweep_timeout, fut).await {
-            Ok(left) => left,
-            Err(_) => {
-                sweep_cancel.cancel();
-                Vec::new()
-            }
+        if tokio::time::timeout(self.sweep_timeout, fut).await.is_err() {
+            sweep_cancel.cancel();
+            left.extend(targets.drain(done..).map(|(_, name)| name));
         }
+        left
     }
 
     /// Run one sampling round, bounded by `round_timeout` (`internal/activity/round.go:62-163`).
@@ -1204,15 +1206,31 @@ impl ActivityRunner {
             return Err("a round is already running");
         };
         let round_cancel = cancel.child_token();
+        // The probe tasks live in a set owned here, not by `round_inner`, so a round
+        // that times out still owns them: it cancels them and waits for them before
+        // the round lock is released (Go `round.go:153`, `wg.Wait()` under the
+        // expired context). No task of an old round can still use the engine or
+        // write `Deltas` once the next round may start.
+        let mut tasks: tokio::task::JoinSet<Sample> = tokio::task::JoinSet::new();
         let res = tokio::time::timeout(
             self.round_timeout,
-            self.round_inner(round_cancel.clone(), now_unix),
+            self.round_inner(round_cancel.clone(), now_unix, &mut tasks),
         )
         .await;
         match res {
             Ok(inner) => inner,
             Err(_) => {
                 round_cancel.cancel();
+                // Cancelled probes clean up their helper; give them the sweep bound,
+                // then abort what is still running and wait for the aborts.
+                let drained = tokio::time::timeout(self.sweep_timeout, async {
+                    while tasks.join_next().await.is_some() {}
+                })
+                .await;
+                if drained.is_err() {
+                    tasks.abort_all();
+                    while tasks.join_next().await.is_some() {}
+                }
                 Err("timeout")
             }
         }
@@ -1222,6 +1240,7 @@ impl ActivityRunner {
         &self,
         cancel: CancellationToken,
         now_unix: i64,
+        tasks: &mut tokio::task::JoinSet<Sample>,
     ) -> Result<Window, &'static str> {
         let now_sys = UNIX_EPOCH + Duration::from_secs(now_unix.max(0) as u64);
         let mut w = Window {
@@ -1285,7 +1304,6 @@ impl ActivityRunner {
         let sem = Arc::new(Semaphore::new(MAX_PARALLEL));
 
         let ids: Vec<String> = groups.keys().cloned().collect();
-        let mut handles = Vec::with_capacity(ids.len());
 
         for id in &ids {
             let permit = sem.clone().acquire_owned().await.map_err(|_| "cancelled")?;
@@ -1299,7 +1317,7 @@ impl ActivityRunner {
             let names = names.clone();
             let cancel_c = cancel.clone();
 
-            handles.push(tokio::spawn(async move {
+            tasks.spawn(async move {
                 let _permit = permit;
                 let name = if !g.owner.name.is_empty() {
                     g.owner.name.clone()
@@ -1355,11 +1373,11 @@ impl ActivityRunner {
                         base_sample(&name, &g.members, &g.mode, "probe_failed", "bad_output")
                     }
                 }
-            }));
+            });
         }
 
-        for h in handles {
-            if let Ok(sample) = h.await {
+        while let Some(res) = tasks.join_next().await {
+            if let Ok(sample) = res {
                 w.samples.push(sample);
             }
         }
@@ -1390,6 +1408,10 @@ mod fake {
         fail_image: bool,
         hang_ensure_image: bool,
         hang_probes: bool,
+        fail_remove: BTreeSet<String>,
+        hang_remove: BTreeSet<String>,
+        hang_run_probe: bool,
+        probes_finished: usize,
         probe_outputs: HashMap<String, (Vec<u8>, bool, Option<ProbeError>)>,
         specs_seen: Vec<ProbeSpec>,
     }
@@ -1440,6 +1462,26 @@ mod fake {
 
         pub fn set_hang_probes(&self, hang: bool) {
             self.state.lock().unwrap().hang_probes = hang;
+        }
+
+        /// `remove` of this probe id fails.
+        pub fn set_fail_remove(&self, id: &str) {
+            self.state.lock().unwrap().fail_remove.insert(id.to_owned());
+        }
+
+        /// `remove` of this probe id stalls until cancelled.
+        pub fn set_hang_remove(&self, id: &str) {
+            self.state.lock().unwrap().hang_remove.insert(id.to_owned());
+        }
+
+        /// `run_probe` stalls until cancelled, then takes a short cleanup step.
+        pub fn set_hang_run_probe(&self, hang: bool) {
+            self.state.lock().unwrap().hang_run_probe = hang;
+        }
+
+        /// How many stalled `run_probe` calls finished their cleanup.
+        pub fn probes_finished(&self) -> usize {
+            self.state.lock().unwrap().probes_finished
         }
 
         pub fn removed_ids(&self) -> Vec<String> {
@@ -1521,9 +1563,20 @@ mod fake {
         fn remove<'a>(
             &'a self,
             id: &'a str,
-            _cancel: CancellationToken,
+            cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), String>> {
             Box::pin(async move {
+                let (fail, hang) = {
+                    let st = self.state.lock().unwrap();
+                    (st.fail_remove.contains(id), st.hang_remove.contains(id))
+                };
+                if hang {
+                    cancel.cancelled().await;
+                    return Err("cancelled".to_owned());
+                }
+                if fail {
+                    return Err("remove failed".to_owned());
+                }
                 self.state.lock().unwrap().removed.push(id.to_owned());
                 Ok(())
             })
@@ -1549,9 +1602,17 @@ mod fake {
         fn run_probe<'a>(
             &'a self,
             spec: &'a ProbeSpec,
-            _cancel: CancellationToken,
+            cancel: CancellationToken,
         ) -> BoxFuture<'a, (Vec<u8>, bool, Option<ProbeError>)> {
             Box::pin(async move {
+                let hang = self.state.lock().unwrap().hang_run_probe;
+                if hang {
+                    cancel.cancelled().await;
+                    // The helper's removal after a cancel takes a moment.
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                    self.state.lock().unwrap().probes_finished += 1;
+                    return (Vec::new(), false, Some(ProbeError::new("cancelled")));
+                }
                 let mut st = self.state.lock().unwrap();
                 st.specs_seen.push(spec.clone());
                 st.probe_outputs

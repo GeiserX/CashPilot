@@ -197,6 +197,16 @@ impl EngineSession {
             let ping2 = conn
                 .request(Method::GET, "/_ping", None, None, &[], PING_TIMEOUT)
                 .await;
+            // The SDK's Ping fails on a non-2xx answer too (Go enginesession/session.go:257).
+            if let Ok(resp) = &ping2
+                && !resp.status.is_success()
+            {
+                conn.close().await;
+                return Err(SessionError::PingFailed(format!(
+                    "/_ping after /info was refused returned {}",
+                    resp.status
+                )));
+            }
             if ping2.is_err() {
                 conn.close().await;
                 conn = PinnedConnection::connect(target).await?;
@@ -509,6 +519,72 @@ mod tests {
             .unwrap();
         assert!(sess.engine_ref().daemon_id.is_empty());
         assert!(!sess.engine_ref().is_verifiable());
+        server.abort();
+    }
+
+    /// Go's ping after a refused /info goes through the SDK's Ping, which fails on a
+    /// non-2xx answer (enginesession/session.go:255-259): a 500 opens no session.
+    #[tokio::test]
+    async fn session_fails_when_the_ping_after_a_refused_info_is_an_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let pings = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let server_pings = pings.clone();
+
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let pings = server_pings.clone();
+                tokio::spawn(async move {
+                    let io = TokioIo::new(stream);
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(
+                            io,
+                            service_fn(move |req| {
+                                let pings = pings.clone();
+                                async move {
+                                    let resp = if req.uri().path() == "/_ping" {
+                                        let n =
+                                            pings.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                        let status = if n == 0 {
+                                            StatusCode::OK
+                                        } else {
+                                            StatusCode::INTERNAL_SERVER_ERROR
+                                        };
+                                        hyper::Response::builder()
+                                            .status(status)
+                                            .header("API-Version", "1.45")
+                                            .body(Full::new(Bytes::from_static(b"OK")))
+                                            .unwrap()
+                                    } else {
+                                        hyper::Response::builder()
+                                            .status(StatusCode::FORBIDDEN)
+                                            .body(Full::new(Bytes::from_static(
+                                                br#"{"message":"forbidden"}"#,
+                                            )))
+                                            .unwrap()
+                                    };
+                                    Ok::<_, hyper::Error>(resp)
+                                }
+                            }),
+                        )
+                        .await;
+                });
+            }
+        });
+
+        let target = EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        };
+        let Err(err) = EngineSession::open(&target, "", &ResolveEnv::default()).await else {
+            panic!("a 500 ping must not open a session");
+        };
+        assert!(matches!(err, SessionError::PingFailed(_)), "{err}");
         server.abort();
     }
 

@@ -13,7 +13,6 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -262,46 +261,11 @@ pub fn update_config_locked<T>(
     result
 }
 
+/// `config.json` through the runtime's private writer: 0600 on Unix and a protected
+/// owner-only DACL on Windows, so a data folder with a wider inherited ACL never
+/// passes it to the saved config (`config::write_config_unlocked` writes the same way).
 fn write_config_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = path.with_extension(format!("json.tmp.{}.{seq}", std::process::id()));
-    let mut opts = OpenOptions::new();
-    opts.create_new(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let mut file = opts.open(&tmp)?;
-    file.write_all(data)?;
-    file.sync_all()?;
-    drop(file);
-    // std::fs::rename uses rename(2) on Unix and MoveFileExW(MOVEFILE_REPLACE_EXISTING) on Windows
-    // so there is no delete-before-rename window. On Windows, retry up to 50 × 10 ms to ride out
-    // transient sharing violations when another process reads config.json (Go internal/config/config.go:557-564).
-    let mut last_err = None;
-    let attempts = if cfg!(windows) { 50 } else { 1 };
-    for i in 0..attempts {
-        match std::fs::rename(&tmp, path) {
-            Ok(()) => {
-                last_err = None;
-                break;
-            }
-            Err(err) => {
-                last_err = Some(err);
-                if i + 1 < attempts {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-            }
-        }
-    }
-    if let Some(err) = last_err {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err);
-    }
-    Ok(())
+    cashpilot_desktop_runtime::crypto::write_private_atomic(path, data)
 }
 
 /// Record one row in `image_updates`.
