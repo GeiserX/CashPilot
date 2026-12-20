@@ -1702,19 +1702,19 @@ pub fn extract_artifact(
     }
 }
 
-/// Go `extractTarGz` (native.go:1212-1250).
+/// Go `extractTarGz` (native.go:1212-1250): gzip (every member, as Go's reader reads
+/// a multistream) into a tar reader, each file copied to disk as it is read.
 fn extract_tar_gz(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), NativeError> {
-    let mut gz = flate2::read::GzDecoder::new(data);
-    let mut raw = Vec::new();
-    // The tar stream is read whole; the extraction cap bounds what is written, and the
-    // compressed input is already bounded by the download cap.
-    gz.by_ref()
-        .take(max_extract.saturating_mul(2).saturating_add(1 << 20))
-        .read_to_end(&mut raw)
-        .map_err(|e| NativeError::Text(e.to_string()))?;
+    extract_tar_stream(flate2::read::MultiGzDecoder::new(data), dest, max_extract)
+}
+
+/// The loop of Go `extractTarGz` over a tar stream. Nothing is held whole: a header
+/// block and one copy buffer at a time, and no file reads past the shared cap, so
+/// memory stays flat whatever the archive expands to.
+fn extract_tar_stream(r: impl Read, dest: &Path, max_extract: u64) -> Result<(), NativeError> {
     let mut remaining = max_extract as i64;
-    let mut r = crate::tar::Reader::new(&raw);
-    while let Some((hdr, body)) = r.next_entry().map_err(NativeError::Text)? {
+    let mut tr = crate::tar::StreamReader::new(r);
+    while let Some(hdr) = tr.next_entry().map_err(NativeError::Text)? {
         let Some(target) = sanitize_extract_path(dest, &hdr.name) else {
             continue;
         };
@@ -1722,8 +1722,9 @@ fn extract_tar_gz(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), Nati
             crate::tar::TYPE_DIR => create_dir_all_mode(&target).map_err(|e| io_text(&e))?,
             crate::tar::TYPE_REG => {
                 let mode = if hdr.mode & 0o111 != 0 { 0o700 } else { 0o600 };
-                write_extracted_file(&target, body, mode, &mut remaining, max_extract)?;
+                write_extracted_file(&target, &mut tr, mode, &mut remaining, max_extract)?;
             }
+            // Symlinks, hard links and devices are skipped (no link escapes).
             _ => {}
         }
     }
@@ -1744,18 +1745,19 @@ fn extract_zip(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), NativeE
         if f.is_symlink {
             continue;
         }
-        let body = crate::zip::read(data, &f, (remaining.max(0) as u64).saturating_add(1))
-            .map_err(NativeError::Text)?;
+        let mut body = crate::zip::open(data, &f).map_err(NativeError::Text)?;
         let mode = if f.mode & 0o111 != 0 { 0o700 } else { 0o600 };
-        write_extracted_file(&target, &body, mode, &mut remaining, max_extract)?;
+        write_extracted_file(&target, &mut body, mode, &mut remaining, max_extract)?;
     }
     Ok(())
 }
 
-/// Go `writeExtractedFile` (native.go:1291-1312).
+/// Go `writeExtractedFile` (native.go:1291-1312): the entry is copied from `src`
+/// through a limit of the budget left plus one byte, so a file past the cap is
+/// refused after one byte too many, never read whole.
 fn write_extracted_file(
     target: &Path,
-    src: &[u8],
+    src: &mut dyn Read,
     mode: u32,
     remaining: &mut i64,
     max_extract: u64,
@@ -1768,9 +1770,19 @@ fn write_extracted_file(
     if let Some(parent) = target.parent() {
         create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
     }
-    let n = (src.len() as i64).min(*remaining + 1);
-    write_mode(target, &src[..n as usize], mode).map_err(|e| io_text(&e))?;
-    *remaining -= n;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(mode);
+    }
+    let mut f = opts.open(target).map_err(|e| io_text(&e))?;
+    let limit = u64::try_from(*remaining).unwrap_or(0).saturating_add(1);
+    let n = io::copy(&mut src.take(limit), &mut f).map_err(|e| NativeError::Text(e.to_string()))?;
+    *remaining -= i64::try_from(n).unwrap_or(i64::MAX);
+    drop(f);
+    set_mode(target, mode).map_err(|e| io_text(&e))?;
     if *remaining < 0 {
         return Err(NativeError::Text(format!(
             "archive exceeds the {max_extract}-byte extraction cap"
@@ -2359,6 +2371,167 @@ mod tests {
             p.deploy(&held, &spec, None).await.unwrap_err().to_string(),
             format!("X has no native binary for {os}/{arch}")
         );
+    }
+
+    fn targz(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
+        let mut w = crate::tar::Writer::new();
+        w.dir("bin/", 0o755, 0);
+        for (name, data, mode) in files {
+            w.file(name, data, *mode, 0, 0);
+        }
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&w.finish()).unwrap();
+        gz.finish().unwrap()
+    }
+
+    const CAP_TEXT: &str = "archive exceeds the 1048576-byte extraction cap";
+
+    // Go extractTarGz, extractZip and writeExtractedFile (native.go:1212-1312): files
+    // land in the service folder at 0700 or 0600, and an archive that expands past
+    // the cap is refused after one byte too many, with that much on disk.
+    #[test]
+    fn archives_extract_within_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let cap = 1u64 << 20;
+        let dest = dir.path().join("svc");
+        let ok = targz(&[
+            ("bin/earner", b"#!/bin/sh\n", 0o755),
+            ("README", b"hi", 0o644),
+        ]);
+        extract_artifact("tar.gz", &ok, &dest, &dest.join("bin/earner"), cap).unwrap();
+        assert_eq!(
+            std::fs::read(dest.join("bin/earner")).unwrap(),
+            b"#!/bin/sh\n"
+        );
+        assert_eq!(std::fs::read(dest.join("README")).unwrap(), b"hi");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &str| {
+                std::fs::metadata(dest.join(p))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777
+            };
+            assert_eq!((mode("bin/earner"), mode("README")), (0o700, 0o600));
+        }
+
+        // A bomb: 4 MiB of zeros, a few KiB compressed, against a 1 MiB cap.
+        let zeros = vec![0u8; 4 << 20];
+        let bomb = targz(&[("bin/earner", &zeros, 0o755)]);
+        assert!(bomb.len() < 64 << 10, "{}", bomb.len());
+        let bomb_dest = dir.path().join("bomb");
+        assert_eq!(
+            extract_artifact("tar.gz", &bomb, &bomb_dest, &bomb_dest.join("x"), cap)
+                .unwrap_err()
+                .to_string(),
+            CAP_TEXT
+        );
+        assert_eq!(
+            std::fs::metadata(bomb_dest.join("bin/earner"))
+                .unwrap()
+                .len(),
+            cap + 1
+        );
+
+        use crate::zip::build::{Entry, zip};
+        let zbomb = zip(&[Entry {
+            name: "bin/earner",
+            data: &zeros,
+            unix_mode: 0o100_755,
+            deflate: true,
+        }]);
+        assert!(zbomb.len() < 64 << 10, "{}", zbomb.len());
+        let zip_dest = dir.path().join("zbomb");
+        assert_eq!(
+            extract_artifact("zip", &zbomb, &zip_dest, &zip_dest.join("x"), cap)
+                .unwrap_err()
+                .to_string(),
+            CAP_TEXT
+        );
+        assert_eq!(
+            std::fs::metadata(zip_dest.join("bin/earner"))
+                .unwrap()
+                .len(),
+            cap + 1
+        );
+        // Two files that fit alone share one budget.
+        let half = vec![7u8; (cap / 2 + 1) as usize];
+        let two = zip(&[
+            Entry {
+                name: "a",
+                data: &half,
+                unix_mode: 0o100_644,
+                deflate: false,
+            },
+            Entry {
+                name: "b",
+                data: &half,
+                unix_mode: 0o100_644,
+                deflate: true,
+            },
+        ]);
+        let two_dest = dir.path().join("two");
+        assert_eq!(
+            extract_artifact("zip", &two, &two_dest, &two_dest.join("x"), cap)
+                .unwrap_err()
+                .to_string(),
+            CAP_TEXT
+        );
+        let small = zip(&[Entry {
+            name: "bin/earner",
+            data: b"ok",
+            unix_mode: 0o100_755,
+            deflate: true,
+        }]);
+        let small_dest = dir.path().join("small");
+        extract_artifact("zip", &small, &small_dest, &small_dest.join("x"), cap).unwrap();
+        assert_eq!(std::fs::read(small_dest.join("bin/earner")).unwrap(), b"ok");
+    }
+
+    /// A tar stream of one entry that claims 1 GiB, made up as it is read and
+    /// counting what the extraction pulls from it.
+    struct Endless {
+        header: Vec<u8>,
+        sent: u64,
+    }
+
+    impl Read for Endless {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let at = usize::try_from(self.sent).unwrap();
+            let n = if at < self.header.len() {
+                let n = buf.len().min(self.header.len() - at);
+                buf[..n].copy_from_slice(&self.header[at..at + n]);
+                n
+            } else {
+                buf.fill(0);
+                buf.len()
+            };
+            self.sent += n as u64;
+            Ok(n)
+        }
+    }
+
+    // Go streams the gzip reader into tar.Reader and copies each file through a limit
+    // of the budget left plus one: nothing past the cap is read, so memory stays one
+    // copy buffer however far the archive would expand.
+    #[test]
+    fn a_huge_entry_is_read_only_up_to_the_cap() {
+        let mut w = crate::tar::Writer::new();
+        w.file("bin/earner", b"", 0o755, 0, 0);
+        let mut header = w.finish()[..512].to_vec();
+        header[124..136].copy_from_slice(b"10000000000\0");
+        let mut src = Endless { header, sent: 0 };
+        let dir = tempfile::tempdir().unwrap();
+        let cap = 1u64 << 20;
+        assert_eq!(
+            extract_tar_stream(&mut src, dir.path(), cap)
+                .unwrap_err()
+                .to_string(),
+            CAP_TEXT
+        );
+        assert_eq!(src.sent, 512 + cap + 1, "nothing past the cap is read");
     }
 
     #[test]

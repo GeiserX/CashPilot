@@ -97,11 +97,19 @@ impl IpQuality {
         let loop_cancel = cancel.clone();
         let handle = tokio::spawn(async move {
             let mut wait = first;
+            // A kick channel whose sender is gone (a later start replaced it) only
+            // stops kicking: it must not read as a kick on every turn of the loop.
+            let mut kicks = true;
             loop {
                 tokio::select! {
                     _ = loop_cancel.cancelled() => return,
                     _ = tokio::time::sleep(wait) => {}
-                    _ = rx.recv() => {}
+                    kick = rx.recv(), if kicks => {
+                        if kick.is_none() {
+                            kicks = false;
+                            continue;
+                        }
+                    }
                 }
                 me.check(&loop_cancel).await;
                 wait = every;
@@ -271,6 +279,44 @@ mod tests {
             3,
             "a stopped job runs nothing"
         );
+    }
+
+    // Go keeps the kick channel with the running job (app_ipquality.go:85-117): a
+    // sender that is gone is no kick, so the loop waits for its timer instead of
+    // running a check on every turn. Each check reads the mode once while off.
+    #[tokio::test(start_paused = true)]
+    async fn a_closed_kick_channel_is_not_a_kick() {
+        let dir = tempfile::tempdir().unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let r = reads.clone();
+        let mut job = IpQuality::new(dir.path().to_path_buf(), move || {
+            r.fetch_add(1, Ordering::SeqCst);
+            MODE_OFF.to_owned()
+        });
+        job.engine = Some(Arc::new(Engine {
+            refreshes: AtomicUsize::new(0),
+            due: Vec::new(),
+        }));
+        let job = Arc::new(job);
+        job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY);
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        *job.kick.lock().unwrap() = None;
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            0,
+            "a dropped sender runs no check"
+        );
+        tokio::time::advance(IPQ_FIRST_CHECK).await;
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        job.stop().await;
     }
 
     #[test]

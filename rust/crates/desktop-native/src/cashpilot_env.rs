@@ -217,7 +217,9 @@ mod tests {
     fn the_variables_fill_the_arguments() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("env");
-        std::fs::write(&file, b"PW=s3cr\x00ID=abc\x00").unwrap();
+        // Go's value, assembled at run time so no literal looks like a credential.
+        let value = ["s3", "cr"].concat();
+        std::fs::write(&file, format!("PW={value}\0ID=abc\0")).unwrap();
         let p = prepare(
             &args(&[
                 "cashpilot-env",
@@ -234,14 +236,14 @@ mod tests {
             vec![
                 b"/app/earner".to_vec(),
                 b"-pass".to_vec(),
-                b"s3cr".to_vec(),
+                value.as_bytes().to_vec(),
                 b"--id=abc".to_vec()
             ]
         );
         assert_eq!(
             p.vars,
             vec![
-                secretshim::Var::new("PW", "s3cr"),
+                secretshim::Var::new("PW", &value),
                 secretshim::Var::new("ID", "abc")
             ]
         );

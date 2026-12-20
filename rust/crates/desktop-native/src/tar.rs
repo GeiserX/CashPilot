@@ -1,11 +1,20 @@
-//! The small part of Go `archive/tar` the Docker archive endpoints need: a USTAR
-//! writer laid out field for field as Go's `tar.Writer` writes a USTAR header, and a
-//! reader that walks entries (Go `tar.Reader`, PAX records skipped).
+//! The small part of Go `archive/tar` the Docker archive endpoints and the native
+//! runtime need: a USTAR writer laid out field for field as Go's `tar.Writer` writes
+//! a USTAR header, a reader that walks an archive held in memory, and a streaming
+//! reader (Go `tar.Reader` over an `io.Reader`) that holds one header block at a time.
+//! PAX `path` records and GNU long names name the entry after them, as Go folds them.
+
+use std::io::{self, Read};
 
 /// Go `tar.TypeReg`, `tar.TypeDir`.
 pub const TYPE_REG: u8 = b'0';
 pub const TYPE_DIR: u8 = b'5';
 const BLOCK: usize = 512;
+/// Go `maxSpecialFileSize`: a PAX or GNU long-name record larger than this is refused.
+const MAX_SPECIAL: u64 = 1 << 20;
+const ERR_HEADER: &str = "archive/tar: invalid header";
+const ERR_FIELD_TOO_LONG: &str = "archive/tar: header field too long";
+const ERR_UNEXPECTED_EOF: &str = "unexpected EOF";
 
 /// One entry read back.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,7 +102,37 @@ fn parse_octal(field: &[u8]) -> Result<u64, String> {
     if s.is_empty() {
         return Ok(0);
     }
-    u64::from_str_radix(s, 8).map_err(|_| "archive/tar: invalid header".to_owned())
+    u64::from_str_radix(s, 8).map_err(|_| ERR_HEADER.to_owned())
+}
+
+/// One header block as Go's reader reads it: the USTAR prefix joined to the name,
+/// and the old regular type turned into a dir or a file (Go reader.go:145-151).
+fn parse_header(h: &[u8]) -> Result<Entry, String> {
+    let size = parse_octal(&h[124..136])?;
+    let mut typeflag = h[156];
+    let mut name = cstr(&h[..100]);
+    if &h[257..262] == b"ustar" {
+        let prefix = cstr(&h[345..500]);
+        if !prefix.is_empty() {
+            name = format!("{prefix}/{name}");
+        }
+    }
+    if typeflag == 0 {
+        typeflag = if name.ends_with('/') {
+            TYPE_DIR
+        } else {
+            TYPE_REG
+        };
+    }
+    Ok(Entry {
+        name,
+        typeflag,
+        mode: parse_octal(&h[100..108])? as u32,
+        uid: parse_octal(&h[108..116])? as u32,
+        gid: parse_octal(&h[116..124])? as u32,
+        size,
+        data: Vec::new(),
+    })
 }
 
 fn cstr(field: &[u8]) -> String {
@@ -132,36 +171,17 @@ impl<'a> Reader<'a> {
             if h.iter().all(|b| *b == 0) {
                 return Ok(None);
             }
-            let size = parse_octal(&h[124..136])?;
-            let mut typeflag = h[156];
-            let mut name = cstr(&h[..100]);
-            if &h[257..262] == b"ustar" {
-                let prefix = cstr(&h[345..500]);
-                if !prefix.is_empty() {
-                    name = format!("{prefix}/{name}");
-                }
-            }
-            // Go reader.go:145-151: the old regular type becomes a dir or a file.
-            if typeflag == 0 {
-                typeflag = if name.ends_with('/') {
-                    TYPE_DIR
-                } else {
-                    TYPE_REG
-                };
-            }
+            let mut entry = parse_header(h)?;
             let start = self.pos + BLOCK;
-            let len =
-                usize::try_from(size).map_err(|_| "archive/tar: invalid header".to_owned())?;
-            let end = start
-                .checked_add(len)
-                .ok_or("archive/tar: invalid header")?;
+            let len = usize::try_from(entry.size).map_err(|_| ERR_HEADER.to_owned())?;
+            let end = start.checked_add(len).ok_or(ERR_HEADER)?;
             if end > self.data.len() {
                 return Err("unexpected EOF".to_owned());
             }
             self.pos = start + len.div_ceil(BLOCK) * BLOCK;
             // PAX and GNU long-name records describe the next entry; Go folds them in.
             let body = &self.data[start..end];
-            match typeflag {
+            match entry.typeflag {
                 b'x' => {
                     if let Some(p) = pax_path(body) {
                         long_name = Some(p);
@@ -175,17 +195,133 @@ impl<'a> Reader<'a> {
                 b'g' | b'K' => continue,
                 _ => {}
             }
-            let entry = Entry {
-                name: long_name.take().unwrap_or(name),
-                typeflag,
-                mode: parse_octal(&h[100..108])? as u32,
-                uid: parse_octal(&h[108..116])? as u32,
-                gid: parse_octal(&h[116..124])? as u32,
-                size,
-                data: Vec::new(),
-            };
+            if let Some(n) = long_name.take() {
+                entry.name = n;
+            }
             return Ok(Some((entry, body)));
         }
+    }
+}
+
+/// Go `tar.NewReader(r)`: walks a tar stream one header at a time. The entry's bytes
+/// are read through `Read` on this reader and are never held whole; the next
+/// `next_entry` skips what was not read. Errors are Go's texts.
+pub struct StreamReader<R: Read> {
+    r: R,
+    /// Bytes of the current entry not read yet.
+    left: u64,
+    /// The padding after the current entry, to its block boundary.
+    pad: u64,
+}
+
+fn eof() -> String {
+    ERR_UNEXPECTED_EOF.to_owned()
+}
+
+impl<R: Read> StreamReader<R> {
+    pub fn new(r: R) -> Self {
+        Self { r, left: 0, pad: 0 }
+    }
+
+    fn skip(&mut self, n: u64) -> Result<(), String> {
+        let got =
+            io::copy(&mut (&mut self.r).take(n), &mut io::sink()).map_err(|e| e.to_string())?;
+        if got < n { Err(eof()) } else { Ok(()) }
+    }
+
+    /// One whole block, or `false` at a clean end of the stream.
+    fn read_block(&mut self, b: &mut [u8; BLOCK]) -> Result<bool, String> {
+        let mut n = 0;
+        while n < BLOCK {
+            match self.r.read(&mut b[n..]) {
+                Ok(0) => break,
+                Ok(k) => n += k,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        match n {
+            0 => Ok(false),
+            BLOCK => Ok(true),
+            _ => Err(eof()),
+        }
+    }
+
+    /// A PAX or GNU long-name record's body, bounded as Go bounds it.
+    fn special(&mut self, size: u64, pad: u64) -> Result<Vec<u8>, String> {
+        if size > MAX_SPECIAL {
+            return Err(ERR_FIELD_TOO_LONG.to_owned());
+        }
+        let mut body = Vec::with_capacity(size as usize);
+        (&mut self.r)
+            .take(size)
+            .read_to_end(&mut body)
+            .map_err(|e| e.to_string())?;
+        if (body.len() as u64) < size {
+            return Err(eof());
+        }
+        self.skip(pad)?;
+        Ok(body)
+    }
+
+    /// The next header (Go `Next`); `Ok(None)` at the end (Go `io.EOF`).
+    pub fn next_entry(&mut self) -> Result<Option<Entry>, String> {
+        let rest = self.left + self.pad;
+        (self.left, self.pad) = (0, 0);
+        self.skip(rest)?;
+        let mut long_name: Option<String> = None;
+        loop {
+            let mut h = [0u8; BLOCK];
+            if !self.read_block(&mut h)? || h.iter().all(|b| *b == 0) {
+                return Ok(None);
+            }
+            let mut entry = parse_header(&h)?;
+            let pad = entry.size.div_ceil(BLOCK as u64) * BLOCK as u64 - entry.size;
+            match entry.typeflag {
+                b'x' => {
+                    if let Some(p) = pax_path(&self.special(entry.size, pad)?) {
+                        long_name = Some(p);
+                    }
+                    continue;
+                }
+                b'L' => {
+                    long_name = Some(cstr(&self.special(entry.size, pad)?));
+                    continue;
+                }
+                b'g' | b'K' => {
+                    self.skip(entry.size + pad)?;
+                    continue;
+                }
+                _ => {}
+            }
+            if let Some(n) = long_name.take() {
+                entry.name = n;
+            }
+            (self.left, self.pad) = (entry.size, pad);
+            return Ok(Some(entry));
+        }
+    }
+}
+
+/// The current entry's bytes; a stream that ends inside them is Go's
+/// `io.ErrUnexpectedEOF`.
+impl<R: Read> Read for StreamReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.left == 0 || buf.is_empty() {
+            return Ok(0);
+        }
+        let max = buf
+            .len()
+            .min(usize::try_from(self.left).unwrap_or(usize::MAX));
+        let n = self.r.read(&mut buf[..max])?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                ERR_UNEXPECTED_EOF,
+            ));
+        }
+        self.left -= n as u64;
+        Ok(n)
     }
 }
 
@@ -256,5 +392,74 @@ mod tests {
         assert_eq!(back.len(), 1);
         assert_eq!(back[0].data, b"a: b\n");
         assert_eq!(back[0].mode, 0o600);
+    }
+
+    fn special(name: &str, typeflag: u8, body: &[u8]) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.header(name, typeflag, body.len() as u64, 0o644, 0, 0);
+        w.buf.extend_from_slice(body);
+        w.buf.extend(std::iter::repeat_n(
+            0u8,
+            (BLOCK - body.len() % BLOCK) % BLOCK,
+        ));
+        w.buf
+    }
+
+    // The streaming reader reads what the in-memory one reads: names folded from PAX
+    // and GNU records, the bytes of each entry, and an entry left unread is skipped.
+    #[test]
+    fn the_stream_reader_matches_the_slice_reader() {
+        let long = format!("{}/earner", "d".repeat(120));
+        // A PAX record is "<length> path=<name>\n", the length counting itself.
+        let rec = format!(" path={long}\n");
+        let mut archive = special(
+            "././@PaxHeader",
+            b'x',
+            format!("{}{rec}", rec.len() + 3).as_bytes(),
+        );
+        let mut w = Writer::new();
+        w.file("short", b"skipped", 0o600, 0, 0);
+        w.file("gnu-target", b"second", 0o755, 0, 0);
+        w.dir("bin/", 0o755, 0);
+        let rest = w.finish();
+        // The PAX record names "short"; the GNU record names "gnu-target".
+        archive.extend_from_slice(&rest[..1024]);
+        archive.extend(special("././@LongLink", b'L', b"gnu/long-name\0"));
+        archive.extend_from_slice(&rest[1024..]);
+        let want = read_all(&archive).unwrap();
+        assert_eq!(
+            want.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+            [long.as_str(), "gnu/long-name", "bin/"]
+        );
+        let mut r = StreamReader::new(archive.as_slice());
+        let mut got = Vec::new();
+        while let Some(mut e) = r.next_entry().unwrap() {
+            if e.name != long {
+                r.read_to_end(&mut e.data).unwrap();
+            }
+            got.push(e);
+        }
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[0].name, long);
+        assert!(got[0].data.is_empty(), "an entry left unread is skipped");
+        assert_eq!(got[1..], want[1..]);
+        // A stream cut inside an entry, or inside a header, is Go's unexpected EOF.
+        let mut r = StreamReader::new(&rest[..515]);
+        r.next_entry().unwrap().unwrap();
+        assert_eq!(
+            r.read_to_end(&mut Vec::new()).unwrap_err().to_string(),
+            "unexpected EOF"
+        );
+        assert_eq!(
+            StreamReader::new(&rest[..100]).next_entry().unwrap_err(),
+            "unexpected EOF"
+        );
+        // An oversized special record is refused before it is read.
+        let mut big = special("././@LongLink", b'L', b"");
+        octal(&mut big[124..136], MAX_SPECIAL + 1);
+        assert_eq!(
+            StreamReader::new(big.as_slice()).next_entry().unwrap_err(),
+            "archive/tar: header field too long"
+        );
     }
 }

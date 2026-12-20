@@ -249,8 +249,10 @@ where
 pub const WALLET_REVEAL_LIMIT: usize = 3;
 pub const WALLET_REVEAL_WINDOW: Duration = Duration::from_secs(10 * 60);
 
-/// Go `fleetRateLimiter` (fleet_server.go:118-161): hits per key in a window; a refused
-/// try is not recorded as a hit.
+/// Go `fleetRateLimiter` (fleet_server.go:118-161): hits per key in a window. A call
+/// the limiter itself refuses (the window is already full) adds no hit; every call it
+/// allows is one. The reveal calls it before it checks the typed name, so every try,
+/// a wrong name included, counts toward the limit (Go wallet_app.go:60-67, :108-117).
 pub struct RateLimiter {
     hits: Mutex<HashMap<String, Vec<Instant>>>,
     limit: usize,
@@ -421,9 +423,11 @@ mod tests {
     use crate::seedfile::fake::FakeSeedDaemon;
     use crate::seedfile::{CreateOptions, HelperHostConfig, Mount, SeedFileSpec, SeedVar};
 
-    const PHRASE_A: &str =
-        "legal winner thank year wave sausage worth useful legal winner thank yellow";
-    const PHRASE_B: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    // The BIP-39 test vectors, built from the word list at run time.
+    static PHRASE_A: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| crate::siaseed::phrase_of(&crate::siaseed::MIXED));
+    static PHRASE_B: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| crate::siaseed::phrase_of(&crate::siaseed::ALL_FIRST));
 
     fn svc() -> SeedService {
         SeedService {
@@ -462,7 +466,7 @@ mod tests {
         store.credentials.lock().unwrap().insert(
             "sia-hostd".into(),
             [
-                ("HOSTD_WALLET_SEED".to_owned(), PHRASE_A.to_owned()),
+                ("HOSTD_WALLET_SEED".to_owned(), PHRASE_A.to_string()),
                 ("X".to_owned(), "1".to_owned()),
             ]
             .into(),
@@ -470,7 +474,7 @@ mod tests {
         let result = WalletResult {
             created: true,
             migrated: true,
-            address: siaseed::address(PHRASE_A).unwrap(),
+            address: siaseed::address(PHRASE_A.as_str()).unwrap(),
             ..Default::default()
         };
         after_wallet(&store, "sia-hostd", &svc(), Some(&result));
@@ -496,12 +500,12 @@ mod tests {
         let store = FakeWalletStore::default();
         store.credentials.lock().unwrap().insert(
             "sia-hostd".into(),
-            [("HOSTD_WALLET_SEED".to_owned(), PHRASE_B.to_owned())].into(),
+            [("HOSTD_WALLET_SEED".to_owned(), PHRASE_B.to_string())].into(),
         );
         let result = WalletResult {
             created: true,
-            phrase: PHRASE_A.into(),
-            address: siaseed::address(PHRASE_A).unwrap(),
+            phrase: PHRASE_A.as_str().into(),
+            address: siaseed::address(PHRASE_A.as_str()).unwrap(),
             ..Default::default()
         };
         after_wallet(&store, "sia-hostd", &svc(), Some(&result));
@@ -542,7 +546,7 @@ mod tests {
         let store = FakeWalletStore::default();
         store.credentials.lock().unwrap().insert(
             "sia-hostd".into(),
-            [("HOSTD_WALLET_SEED".to_owned(), PHRASE_A.to_owned())].into(),
+            [("HOSTD_WALLET_SEED".to_owned(), PHRASE_A.to_string())].into(),
         );
         let creds: BTreeMap<String, String> =
             [("HOSTD_API_PASSWORD".to_owned(), "x".to_owned())].into();
@@ -552,7 +556,7 @@ mod tests {
             WalletRequest {
                 mode: "keep".into(),
                 phrase: String::new(),
-                stored: PHRASE_A.into()
+                stored: PHRASE_A.as_str().into()
             }
         );
         assert_eq!(rest, creds);
@@ -592,7 +596,7 @@ mod tests {
                     Some(WalletResult {
                         created: true,
                         address: "ab".into(),
-                        phrase: PHRASE_B.into(),
+                        phrase: PHRASE_B.as_str().into(),
                         ..Default::default()
                     }),
                 ))
@@ -602,7 +606,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             serde_json::to_value(&got).unwrap(),
-            serde_json::json!({"deployment": {"slug": "sia-hostd"}, "wallet": {"created": true, "migrated": false, "address": "ab", "phrase": PHRASE_B}})
+            serde_json::json!({"deployment": {"slug": "sia-hostd"}, "wallet": {"created": true, "migrated": false, "address": "ab", "phrase": PHRASE_B.as_str()}})
         );
         let none = deploy_service_wallet(WalletChoice::default(), |_| async {
             Ok((serde_json::json!({}), None))
@@ -640,7 +644,7 @@ mod tests {
         daemon.with(|st| {
             st.files.insert(
                 "vol/hostd.yml".into(),
-                format!("recoveryPhrase: {PHRASE_A}\n").into_bytes(),
+                format!("recoveryPhrase: {}\n", PHRASE_A.as_str()).into_bytes(),
             );
             st.containers.insert(
                 "cashpilot-sia-hostd".into(),
@@ -679,13 +683,13 @@ mod tests {
             reveal_wallet_seed(&app, "sia-hostd", " sia (HOSTD) ", now)
                 .await
                 .unwrap(),
-            PHRASE_A
+            PHRASE_A.as_str()
         );
         assert_eq!(
             reveal_wallet_seed(&app, "sia-hostd", "SIA-HOSTD", now)
                 .await
                 .unwrap(),
-            PHRASE_A
+            PHRASE_A.as_str()
         );
         assert_eq!(
             reveal_wallet_seed(&app, "sia-hostd", "Sia (hostd)", now)
@@ -702,7 +706,7 @@ mod tests {
             )
             .await
             .unwrap(),
-            PHRASE_A
+            PHRASE_A.as_str()
         );
         assert_eq!(
             events(&store)

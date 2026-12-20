@@ -7,7 +7,7 @@ use crate::docker::{
     Summary, copy_name, desktop_owned, first_name, instance_of, is_desktop_container, is_proxied,
     only_on_fence, refuse_other_cashpilot,
 };
-use cashpilot_desktop_app::{HeldSlug, SlugLocker, SlugReleaseGuard};
+use cashpilot_desktop_app::{ContainerError, HeldSlug, SlugLocker, SlugReleaseGuard};
 use cashpilot_desktop_native::i18n::ts;
 use std::collections::HashMap;
 use std::future::Future;
@@ -60,21 +60,28 @@ impl FenceLocks {
     }
 }
 
-/// Go `Locker.LockWithin`: waits for slug's lock until `deadline`.
+/// Go `Locker.LockWithin` (slughold.go:212-229): waits for slug's lock until
+/// `deadline`. A deadline already past is refused before the lock is tried, and a
+/// wait that reaches it ends with Go's `"{slug}: context deadline exceeded"`. The
+/// time left is read once per turn, saturating at zero, so a deadline that passes
+/// between two reads is an error, never a panic.
 pub async fn lock_within(
     locks: &SlugLocker,
     slug: &str,
     deadline: Instant,
 ) -> Result<(HeldSlug, SlugReleaseGuard), String> {
+    let expired = || format!("{slug}: {DEADLINE_EXCEEDED}");
     loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(expired());
+        }
         match locks.try_lock(slug.to_owned()) {
             Ok(pair) => return Ok(pair),
-            Err(e) => {
-                if Instant::now() >= deadline {
-                    return Err(format!("{e}: {DEADLINE_EXCEEDED}"));
-                }
-                tokio::time::sleep(Duration::from_millis(10).min(deadline - Instant::now())).await;
+            Err(ContainerError::Busy(_)) => {
+                tokio::time::sleep(Duration::from_millis(10).min(left)).await;
             }
+            Err(e) => return Err(format!("{slug}: {e}")),
         }
     }
 }
@@ -214,6 +221,10 @@ impl<D: Docker> SetAside<D> {
         name: &str,
     ) -> Result<String, String> {
         held.verify(slug).map_err(|e| e.to_string())?;
+        // Go ctxMutex.LockCtx: a context already done is refused before the lock.
+        if Instant::now() >= deadline {
+            return Err(DEADLINE_EXCEEDED.to_owned());
+        }
         let _reconcile = tokio::time::timeout_at(deadline, self.locks.reconcile.lock())
             .await
             .map_err(|_| DEADLINE_EXCEEDED.to_owned())?;
@@ -637,6 +648,41 @@ mod tests {
                 .await
                 .unwrap_err(),
             "could not check cashpilot-x-replaced: daemon down"
+        );
+    }
+
+    // Go slughold take (slughold.go:212-229) and ctxMutex.LockCtx: a budget already
+    // spent is refused before any lock or Docker call, and a wait that outlives it
+    // ends with Go's deadline error. Neither panics.
+    #[tokio::test]
+    async fn an_expired_budget_is_a_deadline_error_not_a_panic() {
+        let locks = SlugLocker::default();
+        let spent = Instant::now();
+        assert_eq!(
+            lock_within(&locks, "pawns", spent).await.unwrap_err(),
+            "pawns: context deadline exceeded",
+            "a free lock is not taken past the budget"
+        );
+        let (_h, _g) = locks.try_lock("pawns").unwrap();
+        let soon = Instant::now() + Duration::from_millis(15);
+        assert_eq!(
+            lock_within(&locks, "pawns", soon).await.unwrap_err(),
+            "pawns: context deadline exceeded",
+            "a held lock is waited for until the budget ends"
+        );
+        let d = FakeDocker::default();
+        d.add(aside("pawns"));
+        let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()));
+        let (held, _release) = s.locks.slugs.try_lock("pawns").unwrap();
+        assert_eq!(
+            s.settle(Instant::now(), &held, "pawns", "cashpilot-pawns")
+                .await
+                .unwrap_err(),
+            "context deadline exceeded"
+        );
+        assert!(
+            d.calls.lock().unwrap().is_empty(),
+            "no Docker call past the budget"
         );
     }
 

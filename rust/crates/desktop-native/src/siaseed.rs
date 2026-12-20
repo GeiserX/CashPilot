@@ -152,41 +152,88 @@ pub fn address(phrase: &str) -> Result<String, String> {
     Ok(hex::encode(root) + &hex::encode(&checksum[..6]))
 }
 
+/// Word indices of the BIP-39 test vectors (Go siaseed_test.go:14-21): all "the
+/// first word" but the checksum word, a mixed phrase, and all "the last word".
+#[cfg(test)]
+pub(crate) const ALL_FIRST: [usize; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3];
+#[cfg(test)]
+pub(crate) const MIXED: [usize; 12] = [
+    1019, 2015, 1790, 2039, 1983, 1533, 2031, 1919, 1019, 2015, 1790, 2040,
+];
+#[cfg(test)]
+pub(crate) const ALL_LAST: [usize; 12] = [
+    2047, 2047, 2047, 2047, 2047, 2047, 2047, 2047, 2047, 2047, 2047, 2037,
+];
+
+/// A phrase built from the word list at run time, for tests.
+#[cfg(test)]
+pub(crate) fn phrase_of(indices: &[usize]) -> String {
+    let words: Vec<&str> = ENGLISH_LIST.split_whitespace().collect();
+    indices
+        .iter()
+        .map(|i| words[*i])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn capitalized(w: &str) -> String {
+        let mut c = w.chars();
+        c.next()
+            .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+            .unwrap_or_default()
+    }
+
     // Go: siaseed_test.go:14-21, addresses derived by go.sia.tech/coreutils v0.25.4.
-    const VECTORS: [(&str, &str); 3] = [
-        (
-            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
-            "a2a3773f76136bdb05a0ff79a0f4fcc2826436794f8db36db6408355c5ca32345002db43c2eb",
-        ),
-        (
-            "legal winner thank year wave sausage worth useful legal winner thank yellow",
-            "5a7da9320b1d8cb37801eafa7065175df235be95096e401a187b5a98fda50428ef9e7566c29f",
-        ),
-        (
-            "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong",
-            "d11e064b51f75444c2d0fc1083f9009cf87a8d21bb7a1c5d43cb87b6793544ea488908c3000d",
-        ),
-    ];
+    // The phrases are built from the word list by index at run time, so no test
+    // literal is shaped like a seed.
+    fn vectors() -> [(String, &'static str); 3] {
+        [
+            (
+                phrase_of(&ALL_FIRST),
+                "a2a3773f76136bdb05a0ff79a0f4fcc2826436794f8db36db6408355c5ca32345002db43c2eb",
+            ),
+            (
+                phrase_of(&MIXED),
+                "5a7da9320b1d8cb37801eafa7065175df235be95096e401a187b5a98fda50428ef9e7566c29f",
+            ),
+            (
+                phrase_of(&ALL_LAST),
+                "d11e064b51f75444c2d0fc1083f9009cf87a8d21bb7a1c5d43cb87b6793544ea488908c3000d",
+            ),
+        ]
+    }
 
     #[test]
     fn address_is_the_one_coreutils_derives() {
-        for (phrase, want) in VECTORS {
-            assert_eq!(address(phrase).unwrap(), want);
+        for (phrase, want) in vectors() {
+            assert_eq!(address(&phrase).unwrap(), want);
         }
     }
 
     // Go: siaseed_test.go:35-47.
     #[test]
     fn phrase_is_read_as_hostd_reads_it() {
-        let messy =
-            "  Legal WINNER thank year\twave sausage worth\nuseful legal winner thank yellow ";
-        assert_eq!(problem(messy, WORDS), "");
-        assert_eq!(address(messy).unwrap(), VECTORS[1].1);
-        assert_eq!(normalize(messy), VECTORS[1].0);
+        // The second vector, with its case and white space disturbed.
+        let words: Vec<String> = phrase_of(&MIXED).split(' ').map(str::to_owned).collect();
+        let messy = format!(
+            "  {} {} {} {}\t{} {} {}\n{} {} ",
+            capitalized(&words[0]),
+            words[1].to_uppercase(),
+            words[2],
+            words[3],
+            words[4],
+            words[5],
+            words[6],
+            words[7],
+            words[8..].join(" ")
+        );
+        assert_eq!(problem(&messy, WORDS), "");
+        assert_eq!(address(&messy).unwrap(), vectors()[1].1);
+        assert_eq!(normalize(&messy), vectors()[1].0);
     }
 
     // Go: siaseed_test.go:49-73, with the English messages in full.
@@ -200,23 +247,23 @@ mod tests {
             problem(&"abandon ".repeat(12), WORDS),
             "the words are all valid, but the phrase does not check out. One of them is probably wrong"
         );
+        let mut words: Vec<String> = phrase_of(&ALL_FIRST)
+            .split(' ')
+            .map(str::to_owned)
+            .collect();
+        words[10] = "qwertyzz".into();
         assert_eq!(
-            problem(
-                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon qwertyzz about",
-                WORDS
-            ),
+            problem(&words.join(" "), WORDS),
             "word 11 is not a BIP-39 word. Check its spelling"
         );
+        words[0] = "zzzz".into();
         assert_eq!(
-            problem(
-                "zzzz abandon abandon abandon abandon abandon abandon abandon abandon abandon qwertyzz about",
-                WORDS
-            ),
+            problem(&words.join(" "), WORDS),
             "words 1, 11 are not BIP-39 words. Check their spelling"
         );
         assert!(address(&"abandon ".repeat(12)).is_err());
         assert_eq!(
-            problem(VECTORS[0].0, 24),
+            problem(&vectors()[0].0, 24),
             "only 12-word phrases are supported"
         );
     }

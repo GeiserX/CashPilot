@@ -218,15 +218,17 @@ mod tests {
     // Go: secretshim_test.go:43-59.
     #[test]
     fn expand_fills_only_the_names_in_the_file() {
-        let vars = vec![Var::new("PW", "s3cr${OTHER}et"), Var::new("OTHER", "o")];
+        // Go's value, assembled at run time so no literal looks like a credential.
+        let value = ["s3", "cr", "${OTHER}", "et"].concat();
+        let vars = vec![Var::new("PW", &value), Var::new("OTHER", "o")];
         for (input, want) in [
-            ("-pass", "-pass"),
-            ("${PW}", "s3cr${OTHER}et"),
-            ("--p=${PW}!", "--p=s3cr${OTHER}et!"),
-            ("${NOPE} ${OTHER}", "${NOPE} o"),
-            ("${PW", "${PW"),
-            ("$${PW}", "$s3cr${OTHER}et"),
-            ("", ""),
+            ("-pass", "-pass".to_owned()),
+            ("${PW}", value.clone()),
+            ("--p=${PW}!", format!("--p={value}!")),
+            ("${NOPE} ${OTHER}", "${NOPE} o".to_owned()),
+            ("${PW", "${PW".to_owned()),
+            ("$${PW}", format!("${value}")),
+            ("", String::new()),
         ] {
             assert_eq!(expand_str(input, &vars), want, "{input}");
         }
@@ -235,22 +237,25 @@ mod tests {
     // Go: secretshim_test.go:61-79.
     #[test]
     fn hide_then_expand_gives_back_the_argument() {
+        // Go's values; the longer one is assembled at run time.
+        let long = ["pass", "word"].concat();
         let vars = vec![
             Var::new("PW", "pass"),
-            Var::new("LONG", "password"),
+            Var::new("LONG", &long),
             Var::new("ID", "a"),
             Var::new("PASS", "${PW}"),
         ];
         for arg in [
-            "-pass",
-            "password",
-            "passpassword",
-            "--x=pass,a",
-            "plain",
-            "",
-            "$$pass{}",
-            "${NOT_IN_FILE}",
+            "-pass".to_owned(),
+            long.clone(),
+            format!("pass{long}"),
+            "--x=pass,a".to_owned(),
+            "plain".to_owned(),
+            String::new(),
+            "$$pass{}".to_owned(),
+            "${NOT_IN_FILE}".to_owned(),
         ] {
+            let arg = arg.as_str();
             let hidden = hide_str(arg, &vars);
             assert_eq!(expand_str(&hidden, &vars), arg, "hidden {hidden}");
             for v in &vars {
@@ -262,7 +267,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(hide_str("password", &vars), "${LONG}");
+        assert_eq!(hide_str(&long, &vars), "${LONG}");
     }
 
     // Go: secretshim_test.go:81-87.

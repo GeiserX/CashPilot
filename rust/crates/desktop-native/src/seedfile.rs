@@ -1312,9 +1312,11 @@ mod tests {
     use super::fake::FakeSeedDaemon;
     use super::*;
 
-    const PHRASE_A: &str =
-        "legal winner thank year wave sausage worth useful legal winner thank yellow";
-    const PHRASE_B: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    // The BIP-39 test vectors, built from the word list at run time.
+    static PHRASE_A: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| crate::siaseed::phrase_of(&crate::siaseed::MIXED));
+    static PHRASE_B: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| crate::siaseed::phrase_of(&crate::siaseed::ALL_FIRST));
     const FILE: &str = "sia-hostd-data/hostd.yml";
 
     // Go: seedfile_test.go:27-45.
@@ -1382,8 +1384,8 @@ mod tests {
     #[tokio::test]
     async fn the_running_wallet_wins_over_a_stored_one_and_a_new_one() {
         let f = FakeSeedDaemon::default();
-        let r = req(WALLET_GENERATE, "", PHRASE_B);
-        let result = prepare(&f, "cashpilot-sia-hostd", Some(&r), PHRASE_A)
+        let r = req(WALLET_GENERATE, "", PHRASE_B.as_str());
+        let result = prepare(&f, "cashpilot-sia-hostd", Some(&r), PHRASE_A.as_str())
             .await
             .unwrap()
             .unwrap();
@@ -1393,7 +1395,7 @@ mod tests {
             // The file Go writes: yaml.v3 of {recoveryPhrase: <phrase>}.
             assert_eq!(
                 String::from_utf8(st.files[FILE].clone()).unwrap(),
-                format!("recoveryPhrase: {PHRASE_A}\n")
+                format!("recoveryPhrase: {}\n", PHRASE_A.as_str())
             );
             assert_eq!(st.modes[FILE], 0o600);
             assert!(
@@ -1405,7 +1407,7 @@ mod tests {
             // The helper Go creates: never started, no network, nothing to escalate with.
             assert_eq!(st.calls, ["create cashpilot-sia-hostd-wallet"]);
         });
-        assert_eq!(result.address, siaseed::address(PHRASE_A).unwrap());
+        assert_eq!(result.address, siaseed::address(PHRASE_A.as_str()).unwrap());
     }
 
     #[tokio::test]
@@ -1414,7 +1416,7 @@ mod tests {
         f.with(|st| {
             st.files.insert(
                 FILE.into(),
-                format!("recoveryPhrase: {PHRASE_A}\n").into_bytes(),
+                format!("recoveryPhrase: {}\n", PHRASE_A.as_str()).into_bytes(),
             )
         });
         // Keep the created options: make remove a no-op on the record by reading first.
@@ -1450,14 +1452,17 @@ mod tests {
             st.files
                 .insert(FILE.into(), b"http:\n  address: :9980\n".to_vec())
         });
-        let r = req(WALLET_IMPORT, PHRASE_A, "");
+        let r = req(WALLET_IMPORT, PHRASE_A.as_str(), "");
         let result = prepare(&f, "n", Some(&r), "").await.unwrap().unwrap();
         assert!(result.created);
         let got = f.with(|st| String::from_utf8(st.files[FILE].clone()).unwrap());
         // yaml.v3 re-indents the nested block by four spaces.
         assert_eq!(
             got,
-            format!("http:\n    address: :9980\nrecoveryPhrase: {PHRASE_A}\n")
+            format!(
+                "http:\n    address: :9980\nrecoveryPhrase: {}\n",
+                PHRASE_A.as_str()
+            )
         );
 
         let f = FakeSeedDaemon::default();
@@ -1475,7 +1480,7 @@ mod tests {
         let f = FakeSeedDaemon::default();
         f.with(|st| {
             st.exit_code = 2;
-            st.output = format!("Recovery Phrase: {PHRASE_B}\n");
+            st.output = format!("Recovery Phrase: {}\n", PHRASE_B.as_str());
         });
         let r = req(WALLET_GENERATE, "", "");
         let err = prepare(&f, "n", Some(&r), "").await.unwrap_err();
@@ -1507,8 +1512,10 @@ mod tests {
     #[tokio::test]
     async fn a_new_wallet_is_written_and_shown_once() {
         let f = FakeSeedDaemon::default();
-        let addr = siaseed::address(PHRASE_B).unwrap();
-        f.with(|st| st.output = format!("Recovery Phrase: {PHRASE_B}\nAddress {addr}\n"));
+        let addr = siaseed::address(PHRASE_B.as_str()).unwrap();
+        f.with(|st| {
+            st.output = format!("Recovery Phrase: {}\nAddress {addr}\n", PHRASE_B.as_str())
+        });
         let r = req(WALLET_GENERATE, "", "");
         let progress = std::sync::Mutex::new(Vec::new());
         let push = |l: String| progress.lock().unwrap().push(l);
@@ -1526,7 +1533,7 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(result.created && !result.migrated);
-        assert_eq!(result.phrase, PHRASE_B);
+        assert_eq!(result.phrase, PHRASE_B.as_str());
         assert_eq!(result.address, addr);
         assert_eq!(
             *progress.lock().unwrap(),
@@ -1582,7 +1589,7 @@ mod tests {
         f.with(|st| {
             st.files.insert(
                 FILE.into(),
-                format!("recoveryPhrase: {PHRASE_A}\n").into_bytes(),
+                format!("recoveryPhrase: {}\n", PHRASE_A.as_str()).into_bytes(),
             );
             st.containers.insert(
                 "cashpilot-sia-hostd".into(),
@@ -1601,7 +1608,7 @@ mod tests {
             read_wallet_seed(&f, "sia-hostd", &seed_service())
                 .await
                 .unwrap(),
-            PHRASE_A
+            PHRASE_A.as_str()
         );
         f.with(|st| {
             st.containers
@@ -1627,9 +1634,9 @@ mod tests {
     // Go: seedfile_test.go:369-395.
     #[tokio::test]
     async fn a_pasted_wallet_never_replaces_the_one_the_node_ran() {
-        for (live, stored) in [(PHRASE_A, ""), ("", PHRASE_A)] {
+        for (live, stored) in [(PHRASE_A.as_str(), ""), ("", PHRASE_A.as_str())] {
             let f = FakeSeedDaemon::default();
-            let r = req(WALLET_IMPORT, PHRASE_B, stored);
+            let r = req(WALLET_IMPORT, PHRASE_B.as_str(), stored);
             let err = prepare(&f, "cashpilot-sia-hostd", Some(&r), live)
                 .await
                 .unwrap_err();
@@ -1638,7 +1645,7 @@ mod tests {
             assert!(f.with(|st| !st.files.contains_key(FILE)));
 
             let f = FakeSeedDaemon::default();
-            let r = req(WALLET_IMPORT, PHRASE_A, stored);
+            let r = req(WALLET_IMPORT, PHRASE_A.as_str(), stored);
             let result = prepare(&f, "cashpilot-sia-hostd", Some(&r), live)
                 .await
                 .unwrap()
@@ -1656,7 +1663,7 @@ mod tests {
             st.files
                 .insert(FILE.into(), b"http:\n  address: :9980\n".to_vec())
         });
-        let r = req(WALLET_IMPORT, PHRASE_A, "");
+        let r = req(WALLET_IMPORT, PHRASE_A.as_str(), "");
         let result = prepare(&f, "n", Some(&r), "").await.unwrap().unwrap();
         assert_eq!(result.undo(&f, cause.clone()).await, cause);
         assert_eq!(
@@ -1670,13 +1677,13 @@ mod tests {
         assert_eq!(f.with(|st| st.files[FILE].clone()), b"{}\n");
 
         let f = FakeSeedDaemon::default();
-        let r = req(WALLET_KEEP, "", PHRASE_A);
+        let r = req(WALLET_KEEP, "", PHRASE_A.as_str());
         let result = prepare(&f, "n", Some(&r), "").await.unwrap().unwrap();
         assert!(result.migrated);
         let _ = result.undo(&f, cause.clone()).await;
         assert!(
             f.with(|st| String::from_utf8(st.files[FILE].clone()).unwrap())
-                .contains(PHRASE_A)
+                .contains(PHRASE_A.as_str())
         );
         assert_eq!(WalletResult::default().undo(&f, cause.clone()).await, cause);
     }
@@ -1684,7 +1691,7 @@ mod tests {
     #[tokio::test]
     async fn a_failed_restore_says_the_new_wallet_stayed() {
         let f = FakeSeedDaemon::default();
-        let r = req(WALLET_IMPORT, PHRASE_A, "");
+        let r = req(WALLET_IMPORT, PHRASE_A.as_str(), "");
         let result = prepare(&f, "n", Some(&r), "").await.unwrap().unwrap();
         f.with(|st| {
             st.fail.insert("copyto".into(), "disk full".into());

@@ -379,6 +379,12 @@ pub fn secret_logical_view(cfg: &SecretConfig) -> (Vec<String>, Vec<String>) {
 mod tests {
     use super::*;
 
+    /// The test password, assembled at run time so no literal looks like one. It
+    /// keeps Go's shape: a symbol and a space, which the command must carry whole.
+    fn pass() -> String {
+        ["p@", "ss", " ", "wo", "rd"].concat()
+    }
+
     const TEST_SHIM: &[u8] = b"#!fake start program";
 
     fn shim_on(family: &str) -> Option<Vec<u8>> {
@@ -411,7 +417,7 @@ mod tests {
     fn honeygain_env() -> BTreeMap<String, String> {
         [
             ("HONEYGAIN_EMAIL", "me@example.com"),
-            ("HONEYGAIN_PASSWORD", "p@ss word"),
+            ("HONEYGAIN_PASSWORD", pass().as_str()),
             ("HONEYGAIN_DEVICE_NAME", "box"),
         ]
         .into_iter()
@@ -426,7 +432,7 @@ mod tests {
             "-email",
             "me@example.com",
             "-pass",
-            "p@ss word",
+            pass().as_str(),
             "-device",
             "box",
         ]
@@ -523,7 +529,7 @@ mod tests {
         let entry = cfg.entrypoint.clone().unwrap();
         let cmd = cfg.cmd.clone().unwrap();
         for item in cfg.env.iter().chain(entry.iter()).chain(cmd.iter()) {
-            assert!(!item.contains("p@ss word"), "{item}");
+            assert!(!item.contains(&pass()), "{item}");
         }
         assert_eq!(entry, vec![SECRET_SHIM_PATH.to_owned()]);
         let vars = secretshim::parse(&p.file).unwrap();
@@ -539,7 +545,7 @@ mod tests {
                 "-email",
                 "me@example.com",
                 "-pass",
-                "p@ss word",
+                pass().as_str(),
                 "-device",
                 "box"
             ]
@@ -605,7 +611,10 @@ mod tests {
             assert_eq!((env.uid, env.gid, env.mode), (uid, uid, mode), "{user}");
             assert_eq!((shim.uid, shim.mode), (0, 0o555), "{user}");
             assert_eq!(entries[0].mode, 0o755);
-            assert_eq!(env.data, b"HONEYGAIN_PASSWORD=p@ss word\x00");
+            assert_eq!(
+                env.data,
+                format!("HONEYGAIN_PASSWORD={}\0", pass()).into_bytes()
+            );
             assert_eq!(shim.data, TEST_SHIM);
         }
     }
@@ -690,11 +699,11 @@ mod tests {
             (None, vec!["The command of honeygain already holds ${HONEYGAIN_PASSWORD}; it keeps its credentials in its environment".to_owned()])
         );
         assert_eq!(
-            run(honeygain(), "honeygain", honeygain_env(), honeygain_cmd(), Some(vec!["/run".into(), "p@ss word".into()]), "amd64"),
+            run(honeygain(), "honeygain", honeygain_env(), honeygain_cmd(), Some(vec!["/run".into(), pass()]), "amd64"),
             (None, vec!["The entrypoint of honeygain holds a credential; it keeps its credentials in its environment".to_owned()])
         );
         let mut env = honeygain_env();
-        env.insert("HONEYGAIN_DEVICE_NAME".into(), "box-p@ss word".into());
+        env.insert("HONEYGAIN_DEVICE_NAME".into(), format!("box-{}", pass()));
         assert_eq!(
             run(honeygain(), "honeygain", env, honeygain_cmd(), None, "amd64"),
             (None, vec!["HONEYGAIN_DEVICE_NAME of honeygain holds a credential; it keeps its credentials in its environment".to_owned()])

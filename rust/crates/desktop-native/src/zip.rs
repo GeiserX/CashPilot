@@ -158,10 +158,10 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
     Ok(out)
 }
 
-/// The body of `f`, at most `limit` bytes of it (Go `File.Open` read through a
-/// `LimitReader`). The CRC is checked only when the whole body was read, as Go checks
-/// it at EOF.
-pub fn read(data: &[u8], f: &File, limit: u64) -> Result<Vec<u8>, String> {
+/// Go `File.Open`: the body of `f` as a reader, decompressed as it is read. At its
+/// end the size and the CRC-32 are checked, as Go's `checksumReader` checks them at
+/// EOF; a read cut short by a limit checks nothing.
+pub fn open<'a>(data: &'a [u8], f: &File) -> Result<Box<dyn Read + 'a>, String> {
     let at = usize::try_from(f.header_offset).map_err(|_| ERR_FORMAT)?;
     if at + 30 > data.len() || u32_at(data, at) != 0x0403_4b50 {
         return Err(ERR_FORMAT.into());
@@ -174,28 +174,60 @@ pub fn read(data: &[u8], f: &File, limit: u64) -> Result<Vec<u8>, String> {
         return Err("unexpected EOF".into());
     }
     let raw = &data[body..end];
-    let mut out = Vec::new();
-    match f.method {
-        0 => out
-            .extend_from_slice(&raw[..raw.len().min(usize::try_from(limit).unwrap_or(usize::MAX))]),
-        8 => {
-            flate2::read::DeflateDecoder::new(raw)
-                .take(limit)
-                .read_to_end(&mut out)
-                .map_err(|e| e.to_string())?;
-        }
+    let inner: Box<dyn Read + 'a> = match f.method {
+        0 => Box::new(raw),
+        8 => Box::new(flate2::read::DeflateDecoder::new(raw)),
         _ => return Err(ERR_ALGORITHM.into()),
-    }
-    if (out.len() as u64) < limit {
-        if out.len() as u64 != f.uncompressed {
-            return Err("unexpected EOF".into());
+    };
+    Ok(Box::new(Checked {
+        inner,
+        crc: flate2::Crc::new(),
+        read: 0,
+        size: f.uncompressed,
+        want: f.crc32,
+    }))
+}
+
+/// Go `checksumReader` (archive/zip/reader.go).
+struct Checked<'a> {
+    inner: Box<dyn Read + 'a>,
+    crc: flate2::Crc,
+    read: u64,
+    size: u64,
+    want: u32,
+}
+
+impl Read for Checked<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.crc.update(&buf[..n]);
+        self.read += n as u64;
+        if self.read > self.size {
+            return Err(std::io::Error::other(ERR_FORMAT));
         }
-        let mut crc = flate2::Crc::new();
-        crc.update(&out);
-        if crc.sum() != f.crc32 {
-            return Err(ERR_CHECKSUM.into());
+        if n == 0 && !buf.is_empty() {
+            if self.read != self.size {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "unexpected EOF",
+                ));
+            }
+            if self.crc.sum() != self.want {
+                return Err(std::io::Error::other(ERR_CHECKSUM));
+            }
         }
+        Ok(n)
     }
+}
+
+/// The body of `f`, at most `limit` bytes of it (Go `File.Open` read through a
+/// `LimitReader`).
+pub fn read(data: &[u8], f: &File, limit: u64) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    open(data, f)?
+        .take(limit)
+        .read_to_end(&mut out)
+        .map_err(|e| e.to_string())?;
     Ok(out)
 }
 

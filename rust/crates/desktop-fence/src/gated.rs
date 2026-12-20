@@ -15,8 +15,8 @@ use cashpilot_desktop_native::i18n::ts;
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Go fence_gated_start.go:53.
@@ -140,12 +140,10 @@ pub enum StartWaiting {
     Failed(String),
 }
 
-/// What the guard found (Go `GuardFenceGated`): the waiting list for the status, and
-/// whether a reconcile should run now.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GuardCall {
-    pub waiting: Vec<String>,
-    pub reconcile: bool,
+/// Go `FenceStatus.Waiting` as `serviceLabels` leaves it: no waiting earner is a nil
+/// slice, written as JSON null.
+fn waiting_field(labels: Vec<String>) -> Option<Vec<String>> {
+    (!labels.is_empty()).then_some(labels)
 }
 
 /// The fence-gated starts of one Docker provider.
@@ -157,6 +155,8 @@ pub struct GatedStarts<D: Docker> {
     refused: Mutex<BTreeSet<String>>,
     /// Go `f.gated(slug)`: the catalog marks the service fence-gated.
     gated_slug: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    /// Go `fence.status`, the status the dashboard reads; the reconcile shares it.
+    pub status: Arc<Mutex<FenceStatus>>,
 }
 
 async fn bounded<T>(f: impl Future<Output = Result<T, DockerError>>) -> Result<T, DockerError> {
@@ -177,7 +177,17 @@ impl<D: Docker> GatedStarts<D> {
             stopped: StopRecord::default(),
             refused: Mutex::new(BTreeSet::new()),
             gated_slug: Box::new(gated_slug),
+            status: Arc::new(Mutex::new(FenceStatus::default())),
         }
+    }
+
+    /// The fence status, as the dashboard reads it.
+    pub fn status(&self) -> FenceStatus {
+        self.status.lock().unwrap().clone()
+    }
+
+    fn set_waiting(&self, labels: Vec<String>) {
+        self.status.lock().unwrap().waiting = waiting_field(labels);
     }
 
     /// Go `refusedStarts`.
@@ -229,25 +239,35 @@ impl<D: Docker> GatedStarts<D> {
             .collect())
     }
 
-    /// Go `waiting` / `refreshWaiting`: the waiting earners by service.
+    /// Go `waiting` (fence_gated_start.go:253-260): the waiting earners by service.
     pub async fn waiting(&self) -> Result<Vec<String>, String> {
         Ok(service_labels(&self.waiting_nodes().await?))
     }
 
+    /// Go `refreshWaiting` (fence_gated_start.go:284-290), which the reconcile runs
+    /// at its end (lanfence.go:1141): the waiting earners into the status. A failed
+    /// read leaves the last list.
+    pub async fn refresh_waiting(&self) {
+        if let Ok(waiting) = self.waiting().await {
+            self.set_waiting(waiting);
+        }
+    }
+
     /// Go `GuardFenceGated` (fence_gated_start.go:65-85): nothing unless isolation is
     /// on and the last check applied the fence, or when Docker cannot be read; else
-    /// the waiting list, and a reconcile when one waiting node's start was not
-    /// refused.
-    pub async fn guard(&self, status: &FenceStatus) -> Option<GuardCall> {
-        if status.mode != FENCE_MODE_ON || status.state != "applied" {
-            return None;
+    /// the waiting list goes into the status, and the answer is whether a reconcile
+    /// should run now: one waiting node's start was not refused.
+    pub async fn guard(&self) -> bool {
+        let st = self.status();
+        if st.mode != FENCE_MODE_ON || st.state != "applied" {
+            return false;
         }
-        let nodes = self.waiting_nodes().await.ok()?;
+        let Ok(nodes) = self.waiting_nodes().await else {
+            return false;
+        };
+        self.set_waiting(service_labels(&nodes));
         let refused = self.refused_starts();
-        Some(GuardCall {
-            waiting: service_labels(&nodes),
-            reconcile: nodes.iter().any(|c| !refused.contains(&container_label(c))),
-        })
+        nodes.iter().any(|c| !refused.contains(&container_label(c)))
     }
 
     /// Go `tryHold`: only if nobody holds the service's lock now.
@@ -440,6 +460,48 @@ mod tests {
         d.container(NODE).unwrap().state
     }
 
+    fn applied(g: &GatedStarts<FakeDocker>) {
+        let mut st = g.status.lock().unwrap();
+        st.mode = FENCE_MODE_ON.into();
+        st.state = "applied".into();
+    }
+
+    // Go GuardFenceGated sets the status's waiting list (fence_gated_start.go:79-80)
+    // and the reconcile's refreshWaiting (lanfence.go:1141) puts it back to null once
+    // the node runs. TestTheGuardStartsACrashedNode, with the status it publishes.
+    #[tokio::test]
+    async fn the_guard_publishes_the_waiting_earners() {
+        let d = FakeDocker::default();
+        d.add(node("exited"));
+        let g = gated(&d, None);
+        // Not applied: no status change and no reconcile.
+        assert!(!g.guard().await);
+        assert_eq!(g.status().waiting, None);
+        applied(&g);
+        assert!(g.guard().await, "a crashed node asks for a reconcile");
+        assert_eq!(g.status().waiting, Some(vec!["mysterium".to_owned()]));
+        assert_eq!(
+            serde_json::to_value(g.status()).unwrap()["waiting"],
+            serde_json::json!(["mysterium"])
+        );
+        // The reconcile starts it, then refreshes the list.
+        g.start_gated().await.unwrap();
+        g.refresh_waiting().await;
+        assert_eq!(g.status().waiting, None);
+        assert_eq!(
+            serde_json::to_value(g.status()).unwrap()["waiting"],
+            serde_json::Value::Null
+        );
+        assert!(!g.guard().await, "a running node needs nothing");
+        // A Docker that cannot be read leaves the last list.
+        d.containers.lock().unwrap()[0].state = "exited".into();
+        g.refresh_waiting().await;
+        d.fail_call("GET /containers/json", "daemon down");
+        g.refresh_waiting().await;
+        assert!(!g.guard().await);
+        assert_eq!(g.status().waiting, Some(vec!["mysterium".to_owned()]));
+    }
+
     // Go TestStartWaitingRereadsUnderTheLock.
     #[tokio::test]
     async fn start_waiting_rereads_under_the_lock() {
@@ -562,36 +624,21 @@ mod tests {
             g.start_gated().await.unwrap_err(),
             "could not start cashpilot-mysterium (port is already allocated) behind the LAN fence"
         );
-        let applied = FenceStatus {
-            mode: FENCE_MODE_ON.into(),
-            state: "applied".into(),
-            ..Default::default()
-        };
+        applied(&g);
+        assert!(!g.guard().await, "the guard does not retry a refused start");
         assert_eq!(
-            g.guard(&applied).await,
-            Some(GuardCall {
-                waiting: vec!["mysterium".into()],
-                reconcile: false
-            }),
-            "the guard does not retry a refused start"
+            g.status().waiting,
+            Some(vec!["mysterium".to_owned()]),
+            "a refused start stays waiting (Go TestTheGuardDoesNotRetryARefusedStart)"
         );
         g.started_by_user(NODE);
-        assert_eq!(
-            g.guard(&applied).await,
-            Some(GuardCall {
-                waiting: vec!["mysterium".into()],
-                reconcile: true
-            })
-        );
+        assert!(g.guard().await);
         d.fail.lock().unwrap().clear();
         g.start_gated().await.unwrap();
         assert!(g.refused_starts().is_empty());
         // Nothing unless isolation is on and the fence applied.
-        let failed = FenceStatus {
-            state: "failed".into(),
-            ..applied.clone()
-        };
-        assert_eq!(g.guard(&failed).await, None);
+        g.status.lock().unwrap().state = "failed".into();
+        assert!(!g.guard().await);
         // A service whose lock another change holds is left to the next reconcile.
         d.containers.lock().unwrap()[0].state = "exited".into();
         let (_h, _r) = g.slugs.try_lock("mysterium").unwrap();
