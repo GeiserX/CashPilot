@@ -538,13 +538,32 @@ fn matches_no_proxy(host: &str, port: u16, no_proxy: &str) -> bool {
             return true;
         }
         let entry_lower = entry.to_ascii_lowercase();
-        let (entry_host, entry_port) = match entry_lower.rsplit_once(':') {
-            Some((h, p)) if p.parse::<u16>().is_ok() => (h, p.parse::<u16>().ok()),
-            _ => (entry_lower.as_str(), None),
+        // Go's httpproxy splits "[v6]:port" and keeps a bare IP whole (net.SplitHostPort
+        // in config.init, x/net/http/httpproxy/proxy.go:227-250).
+        let bracketed = entry_lower
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once("]:"))
+            .and_then(|(h, p)| p.parse::<u16>().ok().map(|p| (h, Some(p))));
+        let (entry_host, entry_port) = if let Some(split) = bracketed {
+            split
+        } else if entry_lower.parse::<std::net::IpAddr>().is_ok() {
+            (entry_lower.as_str(), None)
+        } else {
+            match entry_lower.rsplit_once(':') {
+                Some((h, p)) if p.parse::<u16>().is_ok() => (h, p.parse::<u16>().ok()),
+                _ => (entry_lower.as_str(), None),
+            }
         };
         if let Some(ep) = entry_port
             && ep != port
         {
+            continue;
+        }
+        // An IP entry matches the host's IP by value only (Go ipMatch.match, proxy.go:351-355).
+        if let Ok(entry_ip) = entry_host.parse::<std::net::IpAddr>() {
+            if host_ip == Some(entry_ip) {
+                return true;
+            }
             continue;
         }
         let clean = entry_host.trim_start_matches('.');
@@ -1050,5 +1069,34 @@ mod tests {
             "http://proxy.local:3128".to_owned(),
         );
         assert!(check_not_proxied(&loopback, &env_lb).is_ok());
+    }
+
+    /// Go's httpproxy reads bare and bracketed IPv6 NO_PROXY entries as IP matchers,
+    /// compared by value with an optional port (x/net/http/httpproxy/proxy.go:227-250,
+    /// :351-355).
+    #[test]
+    fn no_proxy_matches_bare_and_bracketed_ipv6() {
+        let target = parse_host_uri("tcp://[fd00::5]:2375", None).unwrap();
+        let with_no_proxy = |no_proxy: &str| {
+            let mut env = ResolveEnv::default();
+            env.vars.insert(
+                "HTTP_PROXY".to_owned(),
+                "http://proxy.local:3128".to_owned(),
+            );
+            env.vars.insert("NO_PROXY".to_owned(), no_proxy.to_owned());
+            check_not_proxied(&target, &env)
+        };
+        for entry in ["fd00::5", "[fd00::5]:2375", "fd00:0::5", "FD00::5"] {
+            assert!(with_no_proxy(entry).is_ok(), "{entry}");
+        }
+        for entry in ["[fd00::5]:2376", "fd00::6"] {
+            assert!(
+                matches!(with_no_proxy(entry), Err(HostError::Proxied(_))),
+                "{entry}"
+            );
+        }
+        assert!(matches_no_proxy("10.0.0.5", 2375, "10.0.0.5:2375"));
+        assert!(!matches_no_proxy("10.0.0.5", 2375, "10.0.0.5:2376"));
+        assert!(matches_no_proxy("10.0.0.5", 2375, "10.0.0.5"));
     }
 }
