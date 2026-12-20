@@ -273,6 +273,7 @@ impl IpGeo {
             return Err(ERR_DOWNLOAD_BUSY.to_owned());
         }
 
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let source_https = self.url.to_ascii_lowercase().starts_with("https://");
         let policy = reqwest::redirect::Policy::custom(move |attempt| {
