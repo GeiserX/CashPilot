@@ -188,11 +188,13 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
         .unwrap();
     assert_eq!(macvm.status.code(), Some(2));
     assert!(macvm.stdout.is_empty());
-    let stderr = String::from_utf8(macvm.stderr).unwrap();
-    assert!(
-        stderr.contains("root") || stderr.contains("not implemented"),
-        "{stderr}"
-    );
+    // Go's runMacVMMain: the root check on macOS, the platform refusal elsewhere.
+    let want = if cfg!(target_os = "macos") {
+        "the Secure VM's admin step must run as root\n"
+    } else {
+        "--macvm runs only on macOS\n"
+    };
+    assert_eq!(String::from_utf8(macvm.stderr).unwrap(), want);
 
     // Single-dash `-data-dir` must register the process in that custom directory,
     // using the exact same CLI parser as command dispatch.

@@ -3160,9 +3160,24 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
     // 1. Preflight + takeover migration succeed on the real Go 2.4.0 fixture.
     let out = takeover::run(&ctx).unwrap();
     // The Go 2.4.0 file already carries the whole account layout, so takeover's
-    // migration leaves the schema as it was. Prove it read-only, and validate the
-    // migrated file read-only too, before any second schema writer opens it.
-    assert_eq!(schema_ro(&db_path), fixture_schema);
+    // migration leaves the schema as it was, apart from the Rust-only Secure VM
+    // instance column it appends to securevm_placements. Prove it read-only, and
+    // validate the migrated file read-only too, before any second schema writer
+    // opens it.
+    let migrated_schema: std::collections::BTreeSet<(String, String, String)> = fixture_schema
+        .iter()
+        .map(|(kind, name, sql)| {
+            let sql = if kind == "table" && name == "securevm_placements" {
+                let (head, tail) = sql.rsplit_once(')').unwrap();
+                format!("{head}, instance_id TEXT NOT NULL DEFAULT 'default'){tail}")
+            } else {
+                sql.clone()
+            };
+            (kind.clone(), name.clone(), sql)
+        })
+        .collect();
+    assert_ne!(migrated_schema, fixture_schema);
+    assert_eq!(schema_ro(&db_path), migrated_schema);
     {
         let conn = rusqlite::Connection::open_with_flags(
             &db_path,
