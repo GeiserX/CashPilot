@@ -140,7 +140,25 @@ const KEY_FINDING_CODES: [&str; 3] = [
     "master_key_unreadable",
 ];
 
-fn preflight_finding(app_dir: &Path, kc: &dyn KeychainBackend) -> (u8, String, String) {
+/// A 3.x install (`config.json` and a valid `data/.client_id`). It is not a legacy
+/// install, so the preflight needs no pre-3.0.0 backup and reaches the key check.
+fn install_3x() -> TempDir {
+    let tmp = config_only_install();
+    fs::create_dir_all(tmp.path().join("data")).unwrap();
+    let id = format!("{:08x}-0000-4000-8000-{:012x}", 1, 1);
+    fs::write(
+        tmp.path().join("data").join(".client_id"),
+        format!(r#"{{"id":"{id}","merged":true}}"#),
+    )
+    .unwrap();
+    tmp
+}
+
+/// Run the upgrade preflight on a fresh 3.x install; returns the exit code, the key
+/// finding's code and message, and the install (to check no key was written).
+fn preflight_finding(kc: &dyn KeychainBackend) -> (u8, String, String, TempDir) {
+    let tmp = install_3x();
+    let app_dir = tmp.path();
     let env = BTreeMap::new();
     let ctx = UpgradeContext::new(
         app_dir,
@@ -161,11 +179,8 @@ fn preflight_finding(app_dir: &Path, kc: &dyn KeychainBackend) -> (u8, String, S
         .collect();
     assert_eq!(key.len(), 1, "one key finding: {:?}", report.findings);
     assert_eq!(key[0].level, "refuse", "{:?}", key[0]);
-    (
-        report.exit_code,
-        key[0].code.clone(),
-        key[0].message.clone(),
-    )
+    let (code, message) = (key[0].code.clone(), key[0].message.clone());
+    (report.exit_code, code, message, tmp)
 }
 
 #[test]
@@ -183,7 +198,7 @@ fn credential_manager_1312_is_needs_a_signed_in_session_in_takeover_and_upgrade(
     );
     assert!(!detail.contains("unreadable"), "{detail}");
 
-    let (exit_code, code, message) = preflight_finding(tmp.path(), &kc);
+    let (exit_code, code, message, pre) = preflight_finding(&kc);
     assert_eq!(exit_code, 1);
     assert_eq!(code, "needs_signed_in_session");
     assert!(
@@ -195,6 +210,7 @@ fn credential_manager_1312_is_needs_a_signed_in_session_in_takeover_and_upgrade(
     // Never a new key: nothing written to the keychain or the fallback file.
     assert_eq!(kc.sets.load(Ordering::SeqCst), 0);
     assert!(!tmp.path().join(FALLBACK_MASTER_KEY).exists());
+    assert!(!pre.path().join(FALLBACK_MASTER_KEY).exists());
 }
 
 #[test]
@@ -206,11 +222,12 @@ fn other_credential_manager_errors_keep_their_existing_outcomes() {
         let (state, reason, _) = takeover_outcome(tmp.path(), &kc);
         assert_eq!(state, TakeoverState::Refused, "code {code}");
         assert_eq!(reason, "key_unreadable", "code {code}");
-        let (exit_code, finding, _) = preflight_finding(tmp.path(), &kc);
+        let (exit_code, finding, _, pre) = preflight_finding(&kc);
         assert_eq!(exit_code, 1);
         assert_eq!(finding, "keychain_unavailable_or_locked", "code {code}");
         assert_eq!(kc.sets.load(Ordering::SeqCst), 0);
         assert!(!tmp.path().join(FALLBACK_MASTER_KEY).exists());
+        assert!(!pre.path().join(FALLBACK_MASTER_KEY).exists());
     }
 }
 
