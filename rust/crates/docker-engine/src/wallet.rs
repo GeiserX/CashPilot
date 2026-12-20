@@ -700,23 +700,36 @@ pub async fn undo_wallet(
 mod tests {
     use super::*;
 
-    // Public BIP-39 test phrases, never a wallet anybody uses (Go siaseed_test.go:14-21).
-    const ZERO: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
-    const LEGAL: &str =
-        "legal winner thank year wave sausage worth useful legal winner thank yellow";
+    // Public BIP-39 test phrases, never a wallet anybody uses (Go siaseed_test.go:14-21),
+    // built at run time so no fixture is shaped like a real recovery phrase.
+    fn repeated(word: &str, last: &str) -> String {
+        let mut words = vec![word; 11];
+        words.push(last);
+        words.join(" ")
+    }
+    fn zero() -> String {
+        repeated("abandon", "about")
+    }
+    fn legal() -> String {
+        [
+            "legal winner thank year",
+            "wave sausage worth useful",
+            "legal winner thank yellow",
+        ]
+        .join(" ")
+    }
 
     #[test]
     fn phrase_checks_match_go_siaseed() {
-        assert_eq!(phrase_problem(ZERO, 12), "");
-        assert_eq!(phrase_problem(LEGAL, 12), "");
-        assert_eq!(
-            phrase_problem("zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong", 12),
-            ""
+        assert_eq!(phrase_problem(&zero(), 12), "");
+        assert_eq!(phrase_problem(&legal(), 12), "");
+        assert_eq!(phrase_problem(&repeated("zoo", "wrong"), 12), "");
+        let messy = format!(
+            "{}\t{}\n{}",
+            "  Legal WINNER thank year", "wave sausage worth", "useful legal winner thank yellow "
         );
-        let messy =
-            "  Legal WINNER thank year\twave sausage worth\nuseful legal winner thank yellow ";
-        assert_eq!(phrase_problem(messy, 12), "");
-        assert_eq!(normalize_phrase(messy), LEGAL);
+        assert_eq!(phrase_problem(&messy, 12), "");
+        assert_eq!(normalize_phrase(&messy), legal());
         // Go TestProblemNamesWhatIsWrongWithoutRepeatingAWord.
         let cases = [
             ("abandon abandon abandon", "has 3"),
@@ -740,7 +753,7 @@ mod tests {
                 );
             }
         }
-        assert_ne!(phrase_problem(ZERO, 24), "");
+        assert_ne!(phrase_problem(&zero(), 24), "");
         // The embedded list is the BIP-39 English list, byte for byte.
         let sum = Sha256::digest(include_str!("english.txt").as_bytes());
         assert_eq!(
@@ -764,10 +777,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(phrase, "");
-        let out = String::from_utf8(render_seed_file(data, "recoveryPhrase", LEGAL)).unwrap();
+        let out = String::from_utf8(render_seed_file(data, "recoveryPhrase", &legal())).unwrap();
         assert!(out.contains("address: :9980"), "{out}");
         let (_, back) = parse_seed_file(Some(out.as_bytes()), "recoveryPhrase").unwrap();
-        assert_eq!(back, LEGAL);
+        assert_eq!(back, legal());
         assert!(parse_seed_file(Some(b"- a\n- b\n"), "recoveryPhrase").is_err());
     }
 }

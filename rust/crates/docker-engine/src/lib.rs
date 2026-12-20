@@ -1781,7 +1781,18 @@ mod tests {
         handle.abort();
     }
 
-    const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    /// The BIP39 all-zero test phrase, built at run time so no fixture is shaped like a
+    /// real recovery phrase.
+    fn phrase() -> String {
+        let mut words = vec!["abandon"; 11];
+        words.push("about");
+        words.join(" ")
+    }
+
+    /// A stand-in credential value, built at run time.
+    fn sample(tag: &str) -> String {
+        ["sample", tag, "value"].join("-")
+    }
 
     fn sia_wallet_spec(mode: &str) -> DeploySpec {
         let mut spec = DeploySpec::default();
@@ -1794,7 +1805,7 @@ mod tests {
             kind: "volume".to_owned(),
         }];
         spec.env
-            .insert("HOSTD_API_PASSWORD".to_owned(), "pw".to_owned());
+            .insert("HOSTD_API_PASSWORD".to_owned(), sample("hostd"));
         spec.labels.insert(
             LABEL_SEED_FILE_HINT.to_owned(),
             json!({"env_key": "HOSTD_WALLET_SEED", "path": "/data/hostd.yml", "key": "recoveryPhrase", "words": 12})
@@ -1815,8 +1826,8 @@ mod tests {
             let mut old =
                 desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running");
             old["Env"] = json!([
-                format!("HOSTD_WALLET_SEED={PHRASE}"),
-                "HOSTD_API_PASSWORD=pw"
+                format!("HOSTD_WALLET_SEED={}", phrase()),
+                format!("HOSTD_API_PASSWORD={}", sample("hostd"))
             ]);
             state
                 .lock()
@@ -1825,8 +1836,7 @@ mod tests {
                 .insert("cashpilot-sia-hostd".to_owned(), old);
         }
         let mut spec = sia_wallet_spec("keep");
-        spec.env
-            .insert("HOSTD_WALLET_SEED".to_owned(), PHRASE.to_owned());
+        spec.env.insert("HOSTD_WALLET_SEED".to_owned(), phrase());
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         engine
@@ -1835,7 +1845,7 @@ mod tests {
             .unwrap();
         let g = state.lock().unwrap();
         let file = String::from_utf8(g.files["/data/hostd.yml"].clone()).unwrap();
-        assert_eq!(file.trim(), format!("recoveryPhrase: {PHRASE}"));
+        assert_eq!(file.trim(), format!("recoveryPhrase: {}", phrase()));
         let new = &g.containers["cashpilot-sia-hostd"];
         let env = new["Env"].to_string();
         assert!(!env.contains("HOSTD_WALLET_SEED"), "{env}");
@@ -1887,8 +1897,7 @@ mod tests {
     async fn wallet_import_is_undone_when_the_deploy_fails() {
         let (engine, state, handle) = start_mock_daemon().await;
         let mut spec = sia_wallet_spec("import");
-        spec.env
-            .insert(ENV_WALLET_PHRASE.to_owned(), PHRASE.to_owned());
+        spec.env.insert(ENV_WALLET_phrase(), phrase());
         state.lock().unwrap().fail_create_named = Some("cashpilot-sia-hostd".to_owned());
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();

@@ -119,6 +119,8 @@ impl<'a> PairingStore<'a> {
     }
 
     /// Test hook: inject a failure on `pairing.json` writes to prove marker rollback.
+    /// Compiled only for tests (the `test-hooks` feature), never into a release build.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_fail_pairing_writes(&self, err: Option<String>) {
         if let Ok(mut g) = self.fail_pairing_writes.lock() {
             *g = err;
@@ -127,6 +129,8 @@ impl<'a> PairingStore<'a> {
 
     /// Test hook: end a publication right after it marks `config.json`, with no
     /// `pairing.json` write and no rollback, as a process killed between the two writes.
+    /// Compiled only for tests (the `test-hooks` feature), never into a release build.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn set_stop_after_marker(&self, stop: bool) {
         self.stop_after_marker
             .store(stop, std::sync::atomic::Ordering::SeqCst);
@@ -229,11 +233,22 @@ impl<'a> PairingStore<'a> {
     /// synced yet, and the callers here hold the pairing locks and may run on the async
     /// executor, where such a wait would outlast any cancel.
     fn owner_id(&self) -> String {
+        self.checked_owner_id().unwrap_or_default()
+    }
+
+    /// [`Self::owner_id`], but an unreadable or invalid `data/.client_id` is an error
+    /// rather than an unknown owner, for a caller that must change nothing then.
+    fn checked_owner_id(&self) -> Result<String, PairingStoreError> {
         let id = match cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(
             &self.app_dir,
         ) {
             Ok(Some(identity)) => identity.id,
-            _ => return String::new(),
+            Ok(None) => return Ok(String::new()),
+            Err(e) => {
+                return Err(PairingStoreError::Io(format!(
+                    "cannot check this folder's owner ID: {e}"
+                )));
+            }
         };
         // The desktop app's folder path: canonical, or absolute when it cannot be
         // resolved, and never a lossy conversion (two folders must not share a tag).
@@ -241,10 +256,10 @@ impl<'a> PairingStore<'a> {
             .or_else(|_| std::path::absolute(&self.app_dir))
             .ok()
             .and_then(|path| path.to_str().map(str::to_owned));
-        match folder {
+        Ok(match folder {
             Some(folder) if !id.is_empty() => format!("{id}@{folder}"),
             _ => String::new(),
-        }
+        })
     }
 
     /// Remove `p`'s credential from this folder's own fallback file. The shared keychain
@@ -889,7 +904,8 @@ impl<'a> PairingStore<'a> {
     ///   may itself have been superseded before the publication, and a Leave must not
     ///   bring back the pairing it left.
     ///
-    /// Nothing changes when the marker or a credential store cannot be read.
+    /// Nothing changes when the marker, this folder's client ID or a credential store
+    /// cannot be read, so the next start retries.
     pub fn repair_interrupted_publication(&self) -> Result<PublicationRepair, PairingStoreError> {
         let _locks = self.lock_both()?;
         let mut cfg = load_or_default_config(&self.config_path())?;
@@ -911,13 +927,13 @@ impl<'a> PairingStore<'a> {
                 || !current.firewall_program.is_empty()
                 || (first && self.app_dir.join(FIREWALL_PROMPT_FILE).exists()),
         };
-        let owner = self.owner_id();
+        // An unreadable client ID cannot prove or disprove the join: change nothing.
+        let owner = self.checked_owner_id()?;
         let proven = |raw: &str| {
-            serde_json::from_str::<StoredCredential>(raw).is_ok_and(|c| {
-                c.revision == revision
-                    && c.owner == owner
-                    && (!c.worker.trim().is_empty() || !c.enrolment.trim().is_empty())
-            })
+            // A URL-only join stages a credential with no keys (Go `pairing.go:97-101`),
+            // and it proves the join the same way.
+            serde_json::from_str::<StoredCredential>(raw)
+                .is_ok_and(|c| c.revision == revision && c.owner == owner)
         };
         let adopt = !owner.is_empty()
             && !next.server_url.is_empty()

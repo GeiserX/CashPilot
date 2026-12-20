@@ -74,13 +74,11 @@ fn a_join_stopped_between_its_two_writes_is_adopted_at_the_next_start() {
         panic!("the proven join was not adopted: {repaired:?}");
     };
     assert_eq!(p.revision, new_rev);
-    // The revision Go's PublishPairing builds (pairing.go:83-88), in the bytes this
-    // store's own publication writes.
+    // The revision Go's PublishPairing builds (pairing.go:83-88), in the bytes Go's
+    // savePairing writes (compact, omitempty).
     assert_eq!(
         fs::read_to_string(dir.path().join(PAIRING_FILE)).unwrap(),
-        format!(
-            r#"{{"revision":"{new_rev}","serverUrl":"{NEW}","suspended":false,"alternate":false,"firewallProgram":"","removeFirewall":false}}"#
-        )
+        format!(r#"{{"revision":"{new_rev}","serverUrl":"{NEW}"}}"#)
     );
     let (live, key) = store.read_pairing_credential(false).unwrap();
     assert_eq!(
@@ -122,9 +120,7 @@ fn a_first_join_stopped_after_its_marker_is_adopted() {
     ));
     assert_eq!(
         fs::read_to_string(dir.path().join(PAIRING_FILE)).unwrap(),
-        format!(
-            r#"{{"revision":"{rev}","serverUrl":"{NEW}","suspended":false,"alternate":true,"firewallProgram":"","removeFirewall":false}}"#
-        )
+        format!(r#"{{"revision":"{rev}","serverUrl":"{NEW}","alternate":true}}"#)
     );
     assert_eq!(
         store.read_pairing_credential(false).unwrap().1.worker,
@@ -260,6 +256,75 @@ fn a_tagged_shared_entry_proves_the_join_and_a_locked_keychain_changes_nothing()
     assert!(matches!(
         store.repair_interrupted_publication().unwrap(),
         PublicationRepair::Adopted(ref p) if p.revision == new_rev
+    ));
+}
+
+/// An unreadable or invalid client ID can neither prove nor disprove the join: the
+/// repair fails and changes nothing, and the next start, with the ID readable again,
+/// adopts the join.
+#[test]
+fn an_unreadable_client_id_changes_nothing_and_the_next_start_retries() {
+    for broken in ["a folder", "not JSON"] {
+        let dir = TempDir::new().unwrap();
+        let kc = FakeKeychain::new(true);
+        let (_, new_rev) = stopped_join(&kc, dir.path());
+        let id_file = dir.path().join("data").join(".client_id");
+        let id_bytes = fs::read(&id_file).unwrap();
+        fs::remove_file(&id_file).unwrap();
+        if broken == "a folder" {
+            fs::create_dir(&id_file).unwrap();
+        } else {
+            fs::write(&id_file, "{not json").unwrap();
+        }
+        let config_before = fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+        let pairing_before = fs::read(dir.path().join(PAIRING_FILE)).unwrap();
+        let store = PairingStore::new(dir.path(), &kc);
+        assert!(
+            store.repair_interrupted_publication().is_err(),
+            "{broken}: must fail closed"
+        );
+        assert_eq!(
+            fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
+            config_before,
+            "{broken}"
+        );
+        assert_eq!(
+            fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
+            pairing_before,
+            "{broken}"
+        );
+        assert!(dir.path().join(FALLBACK_PAIRING).exists(), "{broken}");
+
+        if broken == "a folder" {
+            fs::remove_dir(&id_file).unwrap();
+        }
+        fs::write(&id_file, &id_bytes).unwrap();
+        assert!(matches!(
+            store.repair_interrupted_publication().unwrap(),
+            PublicationRepair::Adopted(ref p) if p.revision == new_rev
+        ));
+    }
+}
+
+/// A URL-only join stages a credential with no keys (Go `pairing.go:97-101`); with its
+/// revision and this folder's tag it proves the join like any other.
+#[test]
+fn a_url_only_join_is_adopted() {
+    let dir = TempDir::new().unwrap();
+    ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+    let kc = FakeKeychain::new(true);
+    let store = PairingStore::new(dir.path(), &kc);
+    store.set_stop_after_marker(true);
+    let empty = PairingCredential {
+        revision: String::new(),
+        worker: String::new(),
+        enrolment: String::new(),
+    };
+    assert!(store.publish_pairing("", NEW, false, empty).is_err());
+    let rev = marker(dir.path());
+    assert!(matches!(
+        PairingStore::new(dir.path(), &kc).repair_interrupted_publication().unwrap(),
+        PublicationRepair::Adopted(ref p) if p.revision == rev && p.server_url == NEW
     ));
 }
 

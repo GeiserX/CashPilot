@@ -4306,6 +4306,54 @@ fn slot_holds_revision(
     in_keychain || in_fallback
 }
 
+/// Whether `alternate`'s slot holds the staged credential of an interrupted join to
+/// `revision`, tagged with this folder's exact owner ID, in this folder's fallback file
+/// or the shared keychain entry. The same proof as the fleet's
+/// `PairingStore::repair_interrupted_publication`. A folder with no client ID, or a
+/// path that is not UTF-8, proves nothing; an unreadable or invalid client ID, or a
+/// store that cannot be read, is an error.
+fn staged_join_proven(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    alternate: bool,
+    revision: &str,
+) -> Result<bool, String> {
+    let id = cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(app_dir)
+        .map_err(|e| {
+            format!(
+                "cannot check the interrupted pairing change: {e} ({})",
+                unreadable_owner_remediation(app_dir)
+            )
+        })?;
+    let owner = match (id, folder_path(app_dir)) {
+        (Some(id), Some(folder)) if !id.id.is_empty() => format!("{}@{folder}", id.id),
+        _ => return Ok(false),
+    };
+    let proves = |raw: &str| {
+        parse_stored_pairing_credential(raw)
+            .is_ok_and(|(cred, tag)| cred.revision == revision && tag == owner)
+    };
+    let (account, fallback) = pairing_slot(alternate);
+    match read_secret(&FallbackOnly, app_dir, account, fallback) {
+        Ok(Some(secret)) if proves(secret.expose()) => return Ok(true),
+        Ok(_) => {}
+        Err(e) => {
+            return Err(format!(
+                "cannot check the staged pairing key in {fallback}: {e}"
+            ));
+        }
+    }
+    match backend.get(KEYRING_SERVICE, account) {
+        Ok(secret) => Ok(proves(secret.expose())),
+        Err(KeychainError::NotFound) => Ok(false),
+        // No keychain on this computer (as `read_secret` reads it): nothing staged there.
+        Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => Ok(false),
+        Err(e) => Err(format!(
+            "cannot check the staged pairing key in {account}: {e}"
+        )),
+    }
+}
+
 /// A publication finished by [`complete_interrupted_publication_locked`].
 struct RecoveredPublication {
     revision: String,
@@ -4482,12 +4530,32 @@ fn complete_interrupted_publication_locked(
         }));
     }
 
+    // A join goes live only when its staged credential proves it: the slot the
+    // publication used holds the marker's revision, tagged with this folder's exact
+    // owner ID. Otherwise the marker is cleared, the revision reads as superseded as
+    // after a 1.x save, and the start decides from config.json (Go `mode.go:411-470`).
+    // A Leave stages no credential and completes. Nothing changes when the owner ID or
+    // a credential store cannot be read, so the next start retries.
+    let alternate = !prev.as_ref().is_some_and(|p| p.alternate);
+    if !cfg.upstream_url.is_empty()
+        && !staged_join_proven(app_dir, backend, alternate, &cfg.pairing_revision)?
+    {
+        let mut cfg = cfg;
+        cfg.pairing_revision.clear();
+        write_config_atomic(app_dir, &cfg)?;
+        return complete_interrupted_publication_locked(
+            app_dir,
+            backend,
+            keychain_lock,
+            firewall_needed,
+        );
+    }
+
     // Read any pending staged-slot / retirement markers before advancing pairing.json so
     // an unreadable marker fails closed instead of being ignored.
     let staged_record = read_staged_marker(app_dir)?;
     let owned_records = read_owned_retire_markers(app_dir)?;
 
-    let alternate = !prev.as_ref().is_some_and(|p| p.alternate);
     let left =
         cfg.upstream_url.is_empty() && prev.as_ref().is_some_and(|p| !p.server_url.is_empty());
     let prev_remove_firewall = prev
@@ -6574,6 +6642,112 @@ mod tests {
         );
     }
 
+    /// A start adopts an interrupted join only when its staged credential proves it:
+    /// the marker's revision, in the slot the publication used, tagged with this
+    /// folder's exact owner ID. Anything else clears the marker and keeps the old
+    /// pairing.json. An unreadable client ID fails the start and changes no file.
+    #[test]
+    fn interrupted_join_is_adopted_at_startup_only_with_its_proof() {
+        use crate::traits::Keychain;
+        const OLD: &str = "https://old-hub.example.test:8443";
+        const NEW: &str = "https://new-hub.example.test:8443";
+        let start = |dir: &Path, staged: Option<String>| {
+            let kc = Arc::new(FakeKeychain::default());
+            if let Some(raw) = staged {
+                kc.set(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT, &Secret::new(raw))
+                    .unwrap();
+            }
+            let mut engines = engines_with(
+                Arc::new(crate::traits::FakeLanFence::default()),
+                Arc::new(crate::traits::FakeFirewall::new(true)),
+            );
+            engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
+            let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+            (app.startup(StartupOptions::new(dir)).map(|_| ()), kc)
+        };
+        // pairing.json at rev-old (slot ACCOUNT_PAIRING); config.json marks the join to
+        // rev-new, which the publication staged in the alternate slot.
+        let stopped_join = || {
+            let dir = tempfile::TempDir::new().unwrap();
+            let mut cfg = seed_pairing(dir.path(), "rev-old", OLD, false);
+            cfg.pairing_revision = "rev-new".to_owned();
+            cfg.upstream_url = NEW.to_owned();
+            write_config_atomic(dir.path(), &cfg).unwrap();
+            let owner = pairing_owner_id(dir.path());
+            (dir, owner)
+        };
+        let staged = |revision: &str, owner: &str| {
+            serde_json::to_string(&OwnedPairingCredential {
+                revision,
+                worker: "",
+                enrolment: "enr-new",
+                owner,
+            })
+            .unwrap()
+        };
+
+        // Proven: adopted.
+        let (dir, owner) = stopped_join();
+        let (res, _) = start(dir.path(), Some(staged("rev-new", &owner)));
+        res.unwrap();
+        let live = read_pairing_file(dir.path()).unwrap().unwrap();
+        assert_eq!(
+            (
+                live.revision.as_str(),
+                live.server_url.as_str(),
+                live.alternate
+            ),
+            ("rev-new", NEW, true)
+        );
+
+        // Another folder's tag, a stale revision, or no staged credential: rolled back.
+        for case in ["foreign", "stale", "missing"] {
+            let (dir, owner) = stopped_join();
+            let cred = match case {
+                "foreign" => Some(staged("rev-new", "other-id@/other/folder")),
+                "stale" => Some(staged("rev-older", &owner)),
+                _ => None,
+            };
+            let foreign = cred.clone();
+            let (res, kc) = start(dir.path(), cred);
+            res.unwrap_or_else(|e| panic!("{case}: {e}"));
+            let pairing = read_pairing_file(dir.path()).unwrap().unwrap();
+            assert_eq!(pairing.revision, "rev-old", "{case}: never adopted");
+            let (cfg, _) = load_config(dir.path()).unwrap();
+            assert_ne!(
+                cfg.pairing_revision, "rev-new",
+                "{case}: the marker is cleared"
+            );
+            if case == "foreign" {
+                assert_eq!(
+                    kc.get(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT)
+                        .ok()
+                        .map(|s| s.expose().to_owned()),
+                    foreign,
+                    "another folder's entry is left alone"
+                );
+            }
+        }
+
+        // An unreadable client ID: the start fails and both files are left as they were.
+        let (dir, owner) = stopped_join();
+        let id_file = dir.path().join("data").join(".client_id");
+        std::fs::remove_file(&id_file).unwrap();
+        std::fs::create_dir(&id_file).unwrap();
+        let config_before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+        let pairing_before = std::fs::read(dir.path().join(PAIRING_FILE)).unwrap();
+        let (res, _) = start(dir.path(), Some(staged("rev-new", &owner)));
+        assert!(res.is_err(), "an unreadable client ID must fail closed");
+        assert_eq!(
+            std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
+            config_before
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
+            pairing_before
+        );
+    }
+
     /// An enroller that commits a pairing (as a real one will), then makes the data
     /// folder refuse new files, so the remaining settings cannot be saved.
     #[cfg(unix)]
@@ -7678,10 +7852,14 @@ mod tests {
 
         let recovered =
             complete_interrupted_publication_locked(dir_b.path(), &kc, &Ok(None), false).unwrap();
-        assert!(
-            recovered.is_some(),
-            "expected interrupted-publication recovery branch"
+        // The only staged credential is A's, so nothing proves B's join: B rolls its
+        // marker back instead of making rev-b-new live.
+        assert!(recovered.is_none(), "an unproven join is not completed");
+        assert_eq!(
+            read_pairing_file(dir_b.path()).unwrap().unwrap().revision,
+            "rev-b-old"
         );
+        assert_eq!(load_config(dir_b.path()).unwrap().0.pairing_revision, "");
         assert_eq!(
             kc.entry(ACCOUNT_PAIRING_ALT),
             Some(a_entry),
@@ -10058,7 +10236,16 @@ mod tests {
         cfg.mode = "follower".to_owned();
         write_config_atomic(dir.path(), &cfg).unwrap();
 
-        let kc_empty = SharedSlots::default();
+        // A URL-only publication stages a keyless credential for its revision, tagged
+        // with this folder (Go `pairing.go:97-101`), which proves it to the recovery.
+        let url_only_cred = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-url",
+            worker: "",
+            enrolment: "",
+            owner: &pairing_owner_id(dir.path()),
+        })
+        .unwrap();
+        let kc_empty = SharedSlots::with(ACCOUNT_PAIRING_ALT, &url_only_cred);
         let rec = complete_interrupted_publication_locked(dir.path(), &kc_empty, &Ok(None), true)
             .expect("interrupted URL-only publication must complete")
             .expect("interrupted URL-only publication must return recovery");
@@ -10409,6 +10596,19 @@ mod tests {
         cfg.upstream_url = "https://hub.example.test:8443".to_owned();
         cfg.mode = "follower".to_owned();
         write_config_atomic(dir.path(), &cfg).unwrap();
+        // The publication staged its keyless credential in this folder's file, which
+        // proves it; the keychain still cannot say whether a worker exists.
+        std::fs::write(
+            dir.path().join(FALLBACK_PAIRING_ALT),
+            serde_json::to_string(&OwnedPairingCredential {
+                revision: "rev-3",
+                worker: "",
+                enrolment: "",
+                owner: &pairing_owner_id(dir.path()),
+            })
+            .unwrap(),
+        )
+        .unwrap();
 
         let rec2 =
             complete_interrupted_publication_locked(dir.path(), &FallbackOnly, &Ok(None), true)

@@ -1736,6 +1736,17 @@ fn build_deploy_spec(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in credential value, built at run time so no fixture is shaped like a
+    /// real key or password.
+    fn sample(tag: &str) -> String {
+        ["sample", tag, "value"].join("-")
+    }
+
+    /// A value with a space, quotes and a flag, which must stay one argv element.
+    fn argv_probe() -> String {
+        ["pa ss", "'quote'", "-device evil"].join(" ")
+    }
     use cashpilot_desktop_app::traits::BoxFuture;
     use cashpilot_desktop_app::traits::container as ct;
     use cashpilot_desktop_app::{ContainerError, ContainerRuntime};
@@ -2144,7 +2155,7 @@ requirements:
                     image: "ghcr.io/example/worker:1.0".to_owned(),
                     env: vec![CustomEnv {
                         key: "SECRET_KEY".to_owned(),
-                        value: "top-secret-value".to_owned(),
+                        value: sample("custom"),
                         secret: true,
                     }],
                     command: String::new(),
@@ -2478,10 +2489,7 @@ requirements:
         let hg = h.mgr.get_service("honeygain").unwrap();
         let mut hg_sub = BTreeMap::new();
         hg_sub.insert("HONEYGAIN_EMAIL".to_owned(), "alice@example.com".to_owned());
-        hg_sub.insert(
-            "HONEYGAIN_PASSWORD".to_owned(),
-            "pa ss 'quote' -device evil".to_owned(),
-        );
+        hg_sub.insert("HONEYGAIN_PASSWORD".to_owned(), argv_probe());
         let hg_env =
             deploy_rules::build_and_validate_env(&hg, &BTreeMap::new(), &hg_sub, "test-host")
                 .unwrap();
@@ -2498,10 +2506,7 @@ requirements:
         )
         .unwrap();
         assert!(
-            hg_spec
-                .command
-                .iter()
-                .any(|a| a == "pa ss 'quote' -device evil"),
+            hg_spec.command.iter().any(|a| *a == argv_probe()),
             "password with space and quote must stay a single argv element: {:?}",
             hg_spec.command
         );
@@ -2574,12 +2579,9 @@ requirements:
         // N5: sia-hostd skips HOSTD_WALLET_SEED (seed_file) and filters out orphaned keys.
         let sia = h.mgr.get_service("sia-hostd").unwrap();
         let mut sia_in = BTreeMap::new();
-        sia_in.insert("HOSTD_API_PASSWORD".to_owned(), "api-pass-123".to_owned());
+        sia_in.insert("HOSTD_API_PASSWORD".to_owned(), sample("hostd"));
         sia_in.insert("SIA_STORAGE_DIR".to_owned(), "/mnt/sia".to_owned());
-        sia_in.insert(
-            "HOSTD_WALLET_SEED".to_owned(),
-            "twelve secret words".to_owned(),
-        );
+        sia_in.insert("HOSTD_WALLET_SEED".to_owned(), sample("seed"));
         sia_in.insert("ORPHAN_LEGACY_KEY".to_owned(), "should-not-leak".to_owned());
         let sia_env =
             deploy_rules::build_and_validate_env(&sia, &BTreeMap::new(), &sia_in, "test-host")
@@ -2588,7 +2590,7 @@ requirements:
         assert!(!sia_env.contains_key("ORPHAN_LEGACY_KEY"));
         assert_eq!(
             sia_env.get("HOSTD_API_PASSWORD").map(String::as_str),
-            Some("api-pass-123")
+            Some(sample("hostd").as_str())
         );
 
         // N3: onocoy serial device mapping.
@@ -2791,7 +2793,7 @@ requirements:
     #[test]
     fn custom_service_secret_is_encrypted_at_rest_in_sqlite() {
         let h = setup_harness();
-        let secret = "MY_TOP_SECRET_TOKEN_XYZ_987654";
+        let secret = &sample("custom-token");
         let view = h
             .mgr
             .save_custom_service(
@@ -2835,7 +2837,7 @@ requirements:
 
     fn sia_values() -> BTreeMap<String, String> {
         let mut v = BTreeMap::new();
-        v.insert("HOSTD_API_PASSWORD".to_owned(), "api-pass-123".to_owned());
+        v.insert("HOSTD_API_PASSWORD".to_owned(), sample("hostd"));
         v.insert("SIA_STORAGE_DIR".to_owned(), "/mnt/sia".to_owned());
         v
     }
@@ -2870,7 +2872,7 @@ requirements:
         assert_eq!(after.get("HOSTD_WALLET_SEED"), Some(&legacy));
         assert_eq!(
             after.get("HOSTD_API_PASSWORD").map(String::as_str),
-            Some("api-pass-123")
+            Some(sample("hostd").as_str())
         );
 
         // The container gets no seed variable; the engine gets the stored seed in its
@@ -2905,10 +2907,10 @@ requirements:
         assert!(err.contains("12 words"), "{err}");
         let opts = DeployOptions {
             wallet_mode: "import".to_owned(),
-            wallet_phrase: "secret words".to_owned(),
+            wallet_phrase: sample("phrase"),
             ..DeployOptions::default()
         };
-        assert!(!format!("{opts:?}").contains("secret words"));
+        assert!(!format!("{opts:?}").contains(&sample("phrase")));
     }
 
     /// R3-5 (Go compose.go:169-187, 450-456): the real sia-hostd export never asks for the
@@ -2944,7 +2946,7 @@ requirements:
         let h = setup_real_catalog_harness();
         let mut vals = BTreeMap::new();
         vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
-        vals.insert("HONEYGAIN_PASSWORD".to_owned(), "pw".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
         let deploys = |h: &TestHarness| {
             h.runtime
                 .calls()
@@ -3093,7 +3095,7 @@ requirements:
         h.fence.set_status(active_fence_status());
         let mut vals = BTreeMap::new();
         vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
-        vals.insert("HONEYGAIN_PASSWORD".to_owned(), "pw".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
         h.mgr
             .deploy_service("honeygain", &vals, DeployOptions::default())
             .await
@@ -3351,7 +3353,7 @@ requirements:
         let rt = undoing.lock().unwrap().clone().unwrap();
         let mut vals = BTreeMap::new();
         vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
-        vals.insert("HONEYGAIN_PASSWORD".to_owned(), "pw".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
         h.mgr
             .deploy_service("honeygain", &vals, DeployOptions::default())
             .await

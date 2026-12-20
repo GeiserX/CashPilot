@@ -338,20 +338,21 @@ fn is_zero_i32(v: &i32) -> bool {
     *v == 0
 }
 
-/// 2.x `pairing.json` (1.x carriers dropped per D5).
+/// 2.x `pairing.json` (1.x carriers dropped per D5). The zero values of the last four
+/// fields are left out, as Go's `omitempty` writes them (`internal/config/pairing.go:17-23`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pairing {
     pub revision: String,
     #[serde(default)]
     pub server_url: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub suspended: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub alternate: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub firewall_program: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub remove_firewall: bool,
 }
 
@@ -907,5 +908,51 @@ mod r18_config_sync {
         assert_eq!(res, Ok(None));
         assert!(!called.get());
         assert!(!app.join(CONFIG_FILE).exists());
+    }
+}
+
+#[cfg(test)]
+mod pairing_shape {
+    use super::*;
+
+    /// `pairing.json` bytes as Go's `json.Marshal` writes them (`pairing.go:17-23`,
+    /// `:278`): struct order, compact, zero `omitempty` fields left out.
+    #[test]
+    fn pairing_json_matches_go_omitempty_bytes() {
+        let join = Pairing {
+            revision: "a1b2c3d4e5f60718".to_owned(),
+            server_url: "http://192.168.1.20:8080".to_owned(),
+            ..Pairing::default()
+        };
+        let all = Pairing {
+            revision: "0f1e2d3c4b5a6978".to_owned(),
+            server_url: String::new(),
+            suspended: true,
+            alternate: true,
+            firewall_program: r"C:\Program Files\CashPilotClub\cashpilot.exe".to_owned(),
+            remove_firewall: true,
+        };
+        let vectors = [
+            (Pairing::default(), r#"{"revision":"","serverUrl":""}"#),
+            (
+                join.clone(),
+                r#"{"revision":"a1b2c3d4e5f60718","serverUrl":"http://192.168.1.20:8080"}"#,
+            ),
+            (
+                Pairing {
+                    alternate: true,
+                    ..join
+                },
+                r#"{"revision":"a1b2c3d4e5f60718","serverUrl":"http://192.168.1.20:8080","alternate":true}"#,
+            ),
+            (
+                all,
+                r#"{"revision":"0f1e2d3c4b5a6978","serverUrl":"","suspended":true,"alternate":true,"firewallProgram":"C:\\Program Files\\CashPilotClub\\cashpilot.exe","removeFirewall":true}"#,
+            ),
+        ];
+        for (pairing, go) in vectors {
+            assert_eq!(serde_json::to_string(&pairing).unwrap(), go);
+            assert_eq!(serde_json::from_str::<Pairing>(go).unwrap(), pairing);
+        }
     }
 }
