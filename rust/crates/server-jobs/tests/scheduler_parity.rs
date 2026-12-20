@@ -2223,3 +2223,28 @@ async fn exchange_rates_fiat_map_is_stored_as_given_and_to_usd_guards_it() {
         assert_eq!(after.fiat_last_fetch, QUOTE_T0);
     }
 }
+
+/// Known difference: Python's `float()` reads fullwidth digits (`float("１２３") == 123.0`);
+/// Rust rejects them. The rejection must fail closed exactly like a 3.x `ValueError`:
+/// the batch stops, earlier coins stay written, later coins and the clock are untouched.
+#[tokio::test]
+async fn exchange_rates_fullwidth_digit_price_stops_the_batch_and_freezes_the_clock() {
+    let rates = seeded_rates().await;
+    // CRYPTO_IDS order: mysterium, airtor-protocol, uprock, ...
+    refresh_quotes(
+        &rates,
+        json!({
+            "mysterium": { "usd": 4.0 },
+            "airtor-protocol": { "usd": "１２３" },
+            "uprock": { "usd": 7.0 },
+        }),
+        json!({ "rates": {} }),
+        QUOTE_T1,
+    )
+    .await;
+    let snap = rates.cache_snapshot();
+    assert_eq!(snap.crypto_usd.get("MYST"), Some(&4.0));
+    assert_eq!(snap.crypto_usd.get("ANYONE"), Some(&1.0));
+    assert_eq!(snap.crypto_usd.get("UPT"), Some(&1.0));
+    assert_eq!(snap.crypto_last_fetch, QUOTE_T0);
+}

@@ -702,8 +702,8 @@ fn serve_clean_scheduler_return_while_serving_exits_non_zero() {
 /// Positive control for the quotes mock: a spawned `serve` fetches both quote sources
 /// from `CASHPILOT_TEST_QUOTES_BASE` (startup `exchange_rates`), so neither request
 /// went to api.coingecko.com or api.frankfurter.dev. Without the `test-endpoints`
-/// feature the binary ignores the variable and this test fails.
-#[cfg(unix)]
+/// feature the binary ignores the variable and this test fails. Runs on every
+/// platform: it needs no signal and no ready line, and dropping `Server` kills it.
 #[test]
 fn serve_fetches_quotes_from_the_test_mock_not_the_internet() {
     let dir = tempfile::tempdir().unwrap();
@@ -715,13 +715,14 @@ fn serve_fetches_quotes_from_the_test_mock_not_the_internet() {
     let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
     cmd.env("CASHPILOT_TEST_QUOTES_BASE", &mock.base);
     let mut server = Server::start(cmd);
-    wait_for_ready(&mut server, Duration::from_secs(30));
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while (mock.crypto_hits.load(Ordering::SeqCst) == 0
         || mock.fiat_hits.load(Ordering::SeqCst) == 0)
         && Instant::now() < deadline
+        && server.exited().is_none()
     {
-        std::thread::sleep(Duration::from_millis(50));
+        // Keep collecting stderr for the failure message.
+        let _ = server.wait_for_line(Duration::from_millis(50), |_| false);
     }
     assert!(
         mock.crypto_hits.load(Ordering::SeqCst) >= 1,

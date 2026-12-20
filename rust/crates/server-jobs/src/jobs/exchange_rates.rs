@@ -17,6 +17,10 @@
 //!   httpx accepts can time out here.
 //! - `NaN`/`Infinity`/`-Infinity` JSON literals are rejected by `serde_json` (Python's
 //!   `json` accepts them), so such a body is handled like any other invalid JSON.
+//! - A price string with non-ASCII decimal digits (fullwidth `"１２３"`, Arabic-Indic, ...)
+//!   is rejected; Python's `float()` accepts those. The rejection stops the coin loop
+//!   the way a 3.x `ValueError` does: earlier coins stay, the clock does not advance.
+//!   CoinGecko sends JSON numbers, not such strings.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -204,8 +208,7 @@ impl LiveRates {
         } else {
             client.clone()
         };
-        let crypto_base = overrides.resolve(OVERRIDE_CRYPTO_KEY, DEFAULT_COINGECKO_BASE);
-        let fiat_base = overrides.resolve(OVERRIDE_FIAT_KEY, DEFAULT_FRANKFURTER_BASE);
+        let (crypto_base, fiat_base) = quote_bases(overrides);
 
         let (crypto_res, fiat_res) = tokio::join!(
             fetch_crypto(&http, crypto_base),
@@ -227,6 +230,14 @@ impl LiveRates {
         }
         cache.last_fetch = cache.crypto_last_fetch.min(cache.fiat_last_fetch);
     }
+}
+
+/// CoinGecko and Frankfurter base URLs. Each source reads only its own override key.
+fn quote_bases(overrides: &EndpointOverrides) -> (&str, &str) {
+    (
+        overrides.resolve(OVERRIDE_CRYPTO_KEY, DEFAULT_COINGECKO_BASE),
+        overrides.resolve(OVERRIDE_FIAT_KEY, DEFAULT_FRANKFURTER_BASE),
+    )
 }
 
 /// Python truthiness of a JSON value, for 3.x's `(data.get(cg_id) or {})`.
@@ -257,6 +268,7 @@ fn py_float(value: &Value) -> Option<f64> {
 /// `float(str)`: surrounding whitespace is ignored and single underscores are
 /// allowed between digits (`"1_000"`); the rest follows Rust's `f64` grammar,
 /// which accepts the same signs, exponents and `inf`/`infinity`/`nan` spellings.
+/// Non-ASCII decimal digits are rejected (a known difference, see the module doc).
 fn py_float_str(raw: &str) -> Option<f64> {
     let text = raw.trim();
     let bytes = text.as_bytes();
@@ -373,4 +385,61 @@ pub async fn run_exchange_rates(jobs: &ServerJobs) -> Outcome {
         }
     }
     Outcome::Success
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Expected values are CPython 3.15.0 `float(s)` output.
+    #[test]
+    fn py_float_str_matches_python_float() {
+        let accepted: &[(&str, f64)] = &[
+            ("inf", f64::INFINITY),
+            ("-inf", f64::NEG_INFINITY),
+            ("+Inf", f64::INFINITY),
+            ("INFINITY", f64::INFINITY),
+            ("-Infinity", f64::NEG_INFINITY),
+            ("iNfInItY", f64::INFINITY),
+            ("+1.5", 1.5),
+            ("-2.5", -2.5),
+            ("1e3", 1000.0),
+            ("1E-2", 0.01),
+            ("-1.5e+2", -150.0),
+            (".5", 0.5),
+            ("5.", 5.0),
+            ("  7  ", 7.0),
+            ("1_000.5", 1000.5),
+        ];
+        for &(text, want) in accepted {
+            assert_eq!(py_float_str(text), Some(want), "float({text:?})");
+        }
+        // float("nan") / "NaN" / "-nan" / "+NAN" -> nan
+        for text in ["nan", "NaN", "-nan", "+NAN"] {
+            assert!(
+                py_float_str(text).is_some_and(f64::is_nan),
+                "float({text:?})"
+            );
+        }
+        // ValueError in Python.
+        for text in ["0x10", "1__0", "_1", "1_", "1e", "infinit", ""] {
+            assert_eq!(py_float_str(text), None, "float({text:?}) raises");
+        }
+        // Known difference: Python gives 123.0; rejected here (fails closed).
+        assert_eq!(py_float_str("１２３"), None);
+    }
+
+    #[test]
+    fn fiat_base_never_falls_back_to_the_crypto_override() {
+        let only_crypto = EndpointOverrides::new().with_base(OVERRIDE_CRYPTO_KEY, "http://mock");
+        assert_eq!(
+            quote_bases(&only_crypto),
+            ("http://mock", DEFAULT_FRANKFURTER_BASE)
+        );
+        let only_fiat = EndpointOverrides::new().with_base(OVERRIDE_FIAT_KEY, "http://fiat");
+        assert_eq!(
+            quote_bases(&only_fiat),
+            (DEFAULT_COINGECKO_BASE, "http://fiat")
+        );
+    }
 }

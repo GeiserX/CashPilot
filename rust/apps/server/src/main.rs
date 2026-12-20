@@ -237,14 +237,21 @@ fn check_scheduler_outcome(
     }
 }
 
+// A release artifact must never carry the quote redirect, even when someone builds
+// with `--features test-endpoints` or `--all-features`.
+#[cfg(all(feature = "test-endpoints", not(debug_assertions)))]
+compile_error!(
+    "the `test-endpoints` feature lets an env var redirect live quotes; it is for debug test builds only"
+);
+
 /// Endpoint overrides for the server's jobs. A release build has none: the quote jobs
 /// always reach the real CoinGecko and Frankfurter hosts, and no setting, flag or
 /// environment variable can redirect or disable them. Only a binary compiled with the
-/// `test-endpoints` feature, which this package's own integration tests enable through
-/// a dev-dependency on itself, reads `CASHPILOT_TEST_QUOTES_BASE` so a spawned test
+/// `test-endpoints` feature (debug builds only; a release build with it does not compile),
+/// which this package's own integration tests enable through a dev-dependency on itself, reads `CASHPILOT_TEST_QUOTES_BASE` so a spawned test
 /// server talks to a local mock instead of the internet; it says so on stderr.
 fn quote_endpoints() -> EndpointOverrides {
-    #[cfg(feature = "test-endpoints")]
+    #[cfg(all(feature = "test-endpoints", debug_assertions))]
     {
         use cashpilot_server_jobs::jobs::exchange_rates::{OVERRIDE_CRYPTO_KEY, OVERRIDE_FIAT_KEY};
         if let Some(base) = std::env::var_os("CASHPILOT_TEST_QUOTES_BASE") {
