@@ -5,6 +5,54 @@ use cashpilot_securevm_core::{InstancePaths, RoleResult, SecureVmStatus, VmInsta
 use serde::{Deserialize, Serialize};
 use std::{net::IpAddr, path::PathBuf};
 
+/// Commands are kept as argv vectors so tests can compare them with the Go
+/// runner at `internal/macvm/engine.go:731-785` without invoking a hypervisor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Command {
+    pub program: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+pub trait CommandRunner {
+    type Error: std::fmt::Display;
+    fn run(&mut self, command: Command) -> Result<Vec<u8>, Self::Error>;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UndoPlan {
+    pub earners: Vec<String>,
+    pub kept: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MacInstallPlan {
+    pub commands: Vec<Command>,
+    pub files: Vec<PathBuf>,
+}
+
+/// The file picker in `app_securevm.go` accepts one local Apple IPSW. The
+/// validation is kept separate from the UI so the same error is returned by
+/// CLI and desktop callers.
+pub fn securevm_pick_iso(path: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(path.trim());
+    if !p.is_absolute() || !p.is_file() {
+        return Err("the Secure VM IPSW must be an existing absolute file".into());
+    }
+    if p.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("ipsw"))
+        != Some(true)
+    {
+        return Err("the Secure VM image must have an .ipsw extension".into());
+    }
+    Ok(p)
+}
+
+pub fn securevm_set_media(path: &str) -> Result<PathBuf, String> {
+    securevm_pick_iso(path)
+}
+
 /// Go `internal/macvm/names.go:37`.
 pub const GO_VM_NAME: &str = "CashPilot-VM";
 /// Go `internal/macvm/names.go:33`.
@@ -50,6 +98,19 @@ impl MacVmNames {
     pub fn default_instance() -> Self {
         Self::for_instance(VmInstanceId::default())
     }
+}
+
+pub fn launch_daemon_plist(definition: &LaunchDaemonDefinition) -> String {
+    let args = definition
+        .args
+        .iter()
+        .map(|arg| format!("<string>{arg}</string>"))
+        .collect::<Vec<_>>()
+        .join("");
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>Label</key><string>{}</string><key>ProgramArguments</key><array><string>{}</string>{}</array><key>RunAtLoad</key><true/><key>KeepAlive</key><true/></dict></plist>",
+        definition.label, definition.executable, args
+    )
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -264,6 +325,72 @@ pub fn macvm_remove(is_root: bool, role: &MacVmRole, id: VmInstanceId) -> RoleRe
     }
 }
 
+pub fn run_macvm_install<R: CommandRunner>(
+    runner: &mut R,
+    names: &MacVmNames,
+    tart: &str,
+    tart_home: &str,
+    owner: &str,
+    tools: &str,
+    app_version: &str,
+) -> RoleResult {
+    let plan = install_plan(names, tart, tart_home, owner, tools, app_version);
+    for command in &plan.commands {
+        if let Err(error) = runner.run(command.clone()) {
+            return RoleResult {
+                exit_code: 1,
+                stdout: String::new(),
+                stderr: error.to_string(),
+            };
+        }
+    }
+    let record = serde_json::json!({
+        "instanceId": names.instance_id,
+        "vm": names.vm_name,
+        "label": names.label,
+        "owner": owner,
+        "appVersion": app_version,
+    });
+    if let Err(error) = cashpilot_securevm_core::write_json(&names.paths.install, &record) {
+        return RoleResult {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: error,
+        };
+    }
+    RoleResult {
+        exit_code: 0,
+        stdout: serde_json::to_string(&record).unwrap_or_default(),
+        stderr: String::new(),
+    }
+}
+
+pub fn run_macvm_remove<R: CommandRunner>(
+    runner: &mut R,
+    names: &MacVmNames,
+    tart: &str,
+    tart_home: &str,
+    owner: &str,
+    tools: &str,
+) -> RoleResult {
+    for command in undo_commands(names, tart, tart_home, owner, tools) {
+        if let Err(error) = runner.run(command) {
+            return RoleResult {
+                exit_code: 1,
+                stdout: String::new(),
+                stderr: error.to_string(),
+            };
+        }
+    }
+    let report = serde_json::json!({ "instanceId": names.instance_id, "removed": true });
+    let _ = std::fs::remove_file(&names.paths.install);
+    RoleResult {
+        exit_code: 0,
+        stdout: serde_json::to_string(&report).unwrap_or_default(),
+        stderr: String::new(),
+    }
+}
+
 pub fn read_status(paths: &InstancePaths) -> Result<SecureVmStatus, String> {
     cashpilot_securevm_core::read_json(&paths.status)
 }
@@ -275,6 +402,146 @@ pub fn write_request(paths: &InstancePaths, request: &str) -> Result<PathBuf, St
     let p = paths.request.join(request);
     std::fs::write(&p, []).map_err(|e| e.to_string())?;
     Ok(p)
+}
+
+/// The exact user-side stop command used by Go. `Start` and `Verify` write
+/// request files because launchd owns the fenced start and proof.
+pub fn stop_command(
+    names: &MacVmNames,
+    tart: impl Into<String>,
+    tart_home: impl Into<String>,
+) -> Command {
+    Command {
+        program: tart.into(),
+        args: vec!["stop".into(), names.vm_name.clone()],
+        env: vec![("TART_HOME".into(), tart_home.into())],
+    }
+}
+
+pub fn open_screen_command(url: impl Into<String>) -> Command {
+    Command {
+        program: "/usr/bin/open".into(),
+        args: vec![url.into()],
+        env: Vec::new(),
+    }
+}
+
+/// Deterministic command/file sequence corresponding to the Go install
+/// worker. The caller executes these through B19a's command runner and writes
+/// the returned state files only after each command succeeds.
+pub fn install_plan(
+    names: &MacVmNames,
+    tart: &str,
+    tart_home: &str,
+    owner: &str,
+    tools: &str,
+    app_version: &str,
+) -> MacInstallPlan {
+    let env = vec![("TART_HOME".into(), tart_home.into())];
+    let admin = vec![
+        "install".into(),
+        "--owner".into(),
+        owner.into(),
+        "--tart-home".into(),
+        tart_home.into(),
+        "--tools".into(),
+        tools.into(),
+        "--app-version".into(),
+        app_version.into(),
+        "--instance".into(),
+        names.instance_id.to_string(),
+    ];
+    MacInstallPlan {
+        commands: vec![
+            Command {
+                program: tart.into(),
+                args: vec!["create".into(), "--name".into(), names.vm_name.clone()],
+                env: env.clone(),
+            },
+            Command {
+                program: tart.into(),
+                args: vec!["run".into(), names.vm_name.clone()],
+                env: env.clone(),
+            },
+            Command {
+                program: "/usr/bin/osascript".into(),
+                args: admin,
+                env: Vec::new(),
+            },
+        ],
+        files: vec![names.paths.install.clone(), names.paths.status.clone()],
+    }
+}
+
+/// Exact elevated removal command and post-removal probes from the Go undo
+/// path. Probe commands are represented in order so a fake runner can assert
+/// the complete vector.
+pub fn undo_commands(
+    names: &MacVmNames,
+    tart: &str,
+    tart_home: &str,
+    owner: &str,
+    tools: &str,
+) -> Vec<Command> {
+    vec![
+        Command {
+            program: "/usr/bin/osascript".into(),
+            args: vec![
+                "remove".into(),
+                "--owner".into(),
+                owner.into(),
+                "--tart-home".into(),
+                tart_home.into(),
+                "--tools".into(),
+                tools.into(),
+                "--instance".into(),
+                names.instance_id.to_string(),
+            ],
+            env: Vec::new(),
+        },
+        Command {
+            program: tart.into(),
+            args: vec!["stop".into(), names.vm_name.clone()],
+            env: vec![("TART_HOME".into(), tart_home.into())],
+        },
+        Command {
+            program: "/bin/launchctl".into(),
+            args: vec!["print".into(), format!("system/{}", names.label)],
+            env: Vec::new(),
+        },
+        Command {
+            program: "/bin/ps".into(),
+            args: vec!["-axo".into(), "pid=,command=".into()],
+            env: Vec::new(),
+        },
+    ]
+}
+
+/// The app-side part of `SecureVMOpenScreen`: only loopback VNC URLs are
+/// accepted, matching `engine.go:731-760`.
+pub fn validate_vnc_url(raw: &str) -> Result<String, String> {
+    let value = raw.trim();
+    if value.starts_with("vnc://127.0.0.1:")
+        && value[value.len().saturating_sub(1)..]
+            .chars()
+            .all(|c| c.is_ascii_digit())
+    {
+        return Ok(value.to_owned());
+    }
+    Err("the Secure VM's screen address is invalid".into())
+}
+
+pub fn undo_plan(paths: &InstancePaths) -> Result<UndoPlan, String> {
+    let mut earners = Vec::new();
+    if paths.install.exists() {
+        earners.push("Secure VM guest".into());
+    }
+    let kept = [paths.root.join("bin"), paths.root.join("state")]
+        .into_iter()
+        .filter(|p| p.exists())
+        .map(|p| p.display().to_string())
+        .collect();
+    Ok(UndoPlan { earners, kept })
 }
 
 #[cfg(test)]
@@ -296,5 +563,35 @@ mod tests {
         assert_ne!(a.label, b.label);
         assert_ne!(a.paths.root, b.paths.root);
         assert_ne!(a.vm_name, b.vm_name);
+    }
+
+    #[test]
+    fn command_vectors_match_default_go_names() {
+        let n = MacVmNames::default_instance();
+        let plan = install_plan(
+            &n,
+            "/usr/local/bin/tart",
+            "/var/lib/tart",
+            "alice",
+            "/opt/tools",
+            "2.3.0",
+        );
+        assert_eq!(plan.commands[0].args, vec!["create", "--name", GO_VM_NAME]);
+        assert_eq!(plan.commands[1].args, vec!["run", GO_VM_NAME]);
+        assert_eq!(plan.commands[2].program, "/usr/bin/osascript");
+        assert_eq!(plan.commands[2].args[0], "install");
+        assert_eq!(
+            undo_commands(&n, "tart", "/var/lib/tart", "alice", "/opt/tools")[2].args,
+            vec!["print", format!("system/{GO_LABEL}")]
+        );
+    }
+
+    #[test]
+    fn pick_iso_rejects_bad_extension_and_accepts_existing_ipsw() {
+        let path = std::env::temp_dir().join(format!("cashpilot-{}.ipsw", std::process::id()));
+        std::fs::write(&path, b"fixture").unwrap();
+        assert_eq!(securevm_pick_iso(path.to_str().unwrap()).unwrap(), path);
+        assert!(securevm_pick_iso("/tmp/not-an-iso.img").is_err());
+        let _ = std::fs::remove_file(path);
     }
 }

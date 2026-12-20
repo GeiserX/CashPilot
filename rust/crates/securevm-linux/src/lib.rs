@@ -22,6 +22,17 @@ pub const GUEST_RAM_MB: u32 = 2048;
 pub const GUEST_CPUS: u32 = 2;
 pub const GUEST_DISK_GB: u32 = 20;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Command {
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+pub trait CommandRunner {
+    type Error: fmt::Display;
+    fn run(&mut self, command: Command) -> Result<Vec<u8>, Self::Error>;
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct LinuxVmPaths {
     pub instance_id: VmInstanceId,
@@ -86,6 +97,14 @@ pub fn wrapper_argv(paths: &LinuxVmPaths, verb: RootVerb) -> Vec<String> {
         paths.wrapper.to_string_lossy().into_owned(),
         v.into(),
     ]
+}
+
+pub fn wrapper_command(paths: &LinuxVmPaths, verb: RootVerb) -> Command {
+    let argv = wrapper_argv(paths, verb);
+    Command {
+        program: argv[0].clone(),
+        args: argv[1..].to_vec(),
+    }
 }
 pub fn sudo_command(paths: &LinuxVmPaths, verb: RootVerb) -> String {
     format!(
@@ -187,6 +206,23 @@ pub struct SweepRecord {
     pub removed: Vec<String>,
     pub skipped: Vec<String>,
 }
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UndoPlan {
+    pub commands: Vec<Command>,
+    pub remove_paths: Vec<PathBuf>,
+}
+
+pub fn undo_plan(paths: &LinuxVmPaths) -> UndoPlan {
+    UndoPlan {
+        commands: vec![wrapper_command(paths, RootVerb::Remove)],
+        remove_paths: vec![
+            paths.desktop_dir.clone(),
+            paths.status_dir.clone(),
+            paths.key.clone(),
+        ],
+    }
+}
 pub fn sweep_host_copies(paths: &LinuxVmPaths, copies: &[PathBuf]) -> SweepRecord {
     let root = &paths.desktop_dir;
     let mut out = SweepRecord {
@@ -249,12 +285,29 @@ mod tests {
         assert!(
             install_command(Path::new("/tmp/x"), 1000, &"a".repeat(64), &"b".repeat(40)).is_ok()
         );
-        assert!(install_command(
-            Path::new("relative"),
-            1000,
-            &"a".repeat(64),
-            &"b".repeat(40)
-        )
-        .is_err());
+        assert!(
+            install_command(
+                Path::new("relative"),
+                1000,
+                &"a".repeat(64),
+                &"b".repeat(40)
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn wrapper_and_undo_vectors_are_exact() {
+        let p = LinuxVmPaths::for_instance(VmInstanceId::default());
+        assert_eq!(
+            wrapper_command(&p, RootVerb::Start),
+            Command {
+                program: "pkexec".into(),
+                args: vec![GO_WRAPPER.into(), "start".into()],
+            }
+        );
+        let plan = undo_plan(&p);
+        assert_eq!(plan.commands[0].args, vec![GO_WRAPPER, "remove"]);
+        assert_eq!(plan.remove_paths[0], PathBuf::from(GO_DESKTOP_DIR));
     }
 }

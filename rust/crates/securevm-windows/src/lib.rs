@@ -1,8 +1,8 @@
 //! Windows Hyper-V Secure VM bindings and SYSTEM guard roles.
 #![deny(unsafe_code)]
 use cashpilot_securevm_core::{
-    keychain_account, InstancePaths, RoleResult, SecureVmPasswords, SecureVmStatus, VmInstanceId,
-    KEYCHAIN_SERVICE,
+    InstancePaths, KEYCHAIN_SERVICE, RoleResult, SecureVmPasswords, SecureVmStatus, VmInstanceId,
+    keychain_account,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -17,6 +17,166 @@ pub const GO_GUARD_TASK: &str = r"\CashPilot\VMGuard";
 /// Go `internal/winvm/names.go:22`.
 pub const GO_DATA_DIR: &str = r"C:\ProgramData\CashPilot";
 pub const MAX_LAB_INSTANCE: usize = 9;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Command {
+    pub program: String,
+    pub args: Vec<String>,
+}
+pub trait CommandRunner {
+    type Error: fmt::Display;
+    fn run(&mut self, command: Command) -> Result<Vec<u8>, Self::Error>;
+}
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct MediaSelection {
+    pub iso: String,
+    pub edition: String,
+    pub product_key: String,
+    pub image_index: u32,
+}
+pub trait IsoInspector {
+    type Error: fmt::Display;
+    fn image_editions(&mut self, iso: &str) -> Result<Vec<String>, Self::Error>;
+}
+
+/// The elevated bootstrap fields emitted by Go `internal/winvm/engine.go`.
+/// Keeping this as data makes the exact sequence testable without Hyper-V.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SetupBootstrap {
+    pub exe: String,
+    pub exe_hash: String,
+    pub data_dir: String,
+    pub task_path: String,
+    pub task_name: String,
+    pub params: String,
+    pub params_hash: String,
+    pub log: String,
+}
+
+pub fn setup_bootstrap(
+    names: &WindowsVmNames,
+    exe: &str,
+    exe_hash: &str,
+    params: &str,
+    params_hash: &str,
+) -> SetupBootstrap {
+    SetupBootstrap {
+        exe: exe.into(),
+        exe_hash: exe_hash.into(),
+        data_dir: names.data_dir.clone(),
+        task_path: names.guard_task.clone(),
+        task_name: names.vm.clone(),
+        params: params.into(),
+        params_hash: params_hash.into(),
+        log: format!(r"{}\setup.log", names.data_dir),
+    }
+}
+
+pub fn remove_bootstrap(names: &WindowsVmNames, exe: &str, exe_hash: &str) -> SetupBootstrap {
+    SetupBootstrap {
+        exe: exe.into(),
+        exe_hash: exe_hash.into(),
+        data_dir: names.data_dir.clone(),
+        task_path: names.guard_task.clone(),
+        task_name: names.vm.clone(),
+        params: String::new(),
+        params_hash: String::new(),
+        log: format!(r"{}\remove.log", names.data_dir),
+    }
+}
+
+/// Go `internal/winvm/engine.go:131-183` validation and image lookup.
+pub fn set_media<I: IsoInspector>(
+    inspector: &mut I,
+    iso: &str,
+    edition: &str,
+    key: &str,
+) -> Result<MediaSelection, String> {
+    let iso = iso.trim();
+    let key = key.trim().to_ascii_uppercase();
+    if iso.is_empty()
+        || iso.contains("..")
+        || !iso.to_ascii_lowercase().ends_with(".iso")
+        || iso.chars().any(|c| c.is_control())
+    {
+        return Err("the Windows ISO path is invalid".into());
+    }
+    if key.len() != 29
+        || !key
+            .chars()
+            .enumerate()
+            .all(|(i, c)| c.is_ascii_alphanumeric() && (i + 1) % 6 != 0)
+    {
+        return Err("the Windows product key is invalid".into());
+    }
+    if !matches!(edition, "home" | "pro") {
+        return Err("the Windows ISO has no requested edition".into());
+    }
+    let editions = inspector
+        .image_editions(iso)
+        .map_err(|e| format!("could not read the Windows ISO: {e}"))?;
+    let image_index = editions
+        .iter()
+        .position(|e| e.eq_ignore_ascii_case(edition))
+        .map(|i| i as u32 + 1)
+        .ok_or_else(|| "the Windows ISO has no requested edition".to_owned())?;
+    Ok(MediaSelection {
+        iso: iso.to_owned(),
+        edition: edition.to_owned(),
+        product_key: key,
+        image_index,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GuardMode {
+    Boot,
+    Pass,
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardOutcome {
+    pub network: String,
+    pub fence: String,
+    pub reason: String,
+}
+pub trait GuardBackend {
+    type Error: fmt::Display;
+    fn disconnect(&mut self) -> Result<(), Self::Error>;
+    fn compare(&mut self) -> Result<bool, Self::Error>;
+    fn connect(&mut self) -> Result<(), Self::Error>;
+    fn start(&mut self) -> Result<(), Self::Error>;
+    fn cut(&mut self) -> Result<(), Self::Error>;
+}
+
+/// One-shot Boot/Pass sequence from `internal/winvm/guard.go:90-115`.
+pub fn guard_once<B: GuardBackend>(
+    backend: &mut B,
+    mode: GuardMode,
+) -> Result<GuardOutcome, String> {
+    backend.disconnect().map_err(|e| e.to_string())?;
+    if !backend.compare().map_err(|e| e.to_string())? {
+        backend.cut().map_err(|e| e.to_string())?;
+        return Ok(GuardOutcome {
+            network: "disconnected".into(),
+            fence: "cut".into(),
+            reason: "the live fence differs from the proven fence".into(),
+        });
+    }
+    if mode == GuardMode::Boot {
+        backend.connect().map_err(|e| e.to_string())?;
+        backend.start().map_err(|e| e.to_string())?;
+        return Ok(GuardOutcome {
+            network: "connected".into(),
+            fence: "held".into(),
+            reason: "the proven fence is held".into(),
+        });
+    }
+    Ok(GuardOutcome {
+        network: "disconnected".into(),
+        fence: "held".into(),
+        reason: "the periodic pass leaves the VM disconnected".into(),
+    })
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct WindowsVmNames {
@@ -286,6 +446,51 @@ pub fn vm_guard(dir: &str, once: Option<&str>, id: &VmInstanceId) -> RoleResult 
         Ok(GuardOnce::Loop | GuardOnce::Boot | GuardOnce::Pass) => RoleResult::ok(),
     }
 }
+
+pub fn run_vm_guard_once<B: GuardBackend>(
+    backend: &mut B,
+    dir: &Path,
+    mode: GuardMode,
+    id: &VmInstanceId,
+) -> RoleResult {
+    if dir
+        .to_string_lossy()
+        .eq_ignore_ascii_case(&guard_dir_for(id))
+        == false
+    {
+        return RoleResult::usage(format!(
+            "{:?} is not the Secure VM's data folder",
+            dir.display()
+        ));
+    }
+    match guard_once(backend, mode) {
+        Ok(outcome) => {
+            let record = serde_json::json!({
+                "instanceId": id,
+                "network": outcome.network,
+                "fence": outcome.fence,
+                "reason": outcome.reason,
+            });
+            if let Err(error) = append_guard_log(dir, &record.to_string()) {
+                return RoleResult {
+                    exit_code: 1,
+                    stdout: String::new(),
+                    stderr: error,
+                };
+            }
+            RoleResult {
+                exit_code: 0,
+                stdout: serde_json::to_string(&record).unwrap_or_default(),
+                stderr: String::new(),
+            }
+        }
+        Err(error) => RoleResult {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: error,
+        },
+    }
+}
 pub fn vm_setup(params: &Path, id: &VmInstanceId) -> RoleResult {
     match read_setup_params(params) {
         Err(e) => RoleResult::usage(format!("vm-setup: {e}")),
@@ -297,6 +502,76 @@ pub fn vm_setup(params: &Path, id: &VmInstanceId) -> RoleResult {
             }
         }
     }
+}
+
+pub fn setup_commands(
+    names: &WindowsVmNames,
+    params: &SetupParams,
+    executable: &str,
+) -> Vec<Command> {
+    let encoded = serde_json::to_string(params).unwrap_or_default();
+    vec![
+        Command {
+            program: "powershell.exe".into(),
+            args: vec![
+                "-NoProfile".into(),
+                "-NonInteractive".into(),
+                "-Command".into(),
+                format!("New-VM -Name '{}'", names.vm),
+            ],
+        },
+        Command {
+            program: "powershell.exe".into(),
+            args: vec![
+                "-NoProfile".into(),
+                "-NonInteractive".into(),
+                "-Command".into(),
+                format!("Set-VM -Name '{}' -Path '{}'", names.vm, names.data_dir),
+            ],
+        },
+        Command {
+            program: "schtasks.exe".into(),
+            args: vec![
+                "/Create".into(),
+                "/TN".into(),
+                names.guard_task.clone(),
+                "/TR".into(),
+                format!("\"{}\" --vm-guard \"{}\"", executable, names.data_dir),
+                "/SC".into(),
+                "ONSTART".into(),
+                "/RU".into(),
+                "SYSTEM".into(),
+                "/F".into(),
+            ],
+        },
+        Command {
+            program: "cashpilot-desktop.exe".into(),
+            args: vec!["--vm-setup".into(), encoded],
+        },
+    ]
+}
+
+pub fn remove_commands(names: &WindowsVmNames) -> Vec<Command> {
+    vec![
+        Command {
+            program: "schtasks.exe".into(),
+            args: vec![
+                "/Delete".into(),
+                "/TN".into(),
+                names.guard_task.clone(),
+                "/F".into(),
+            ],
+        },
+        Command {
+            program: "powershell.exe".into(),
+            args: vec![
+                "-NoProfile".into(),
+                "-NonInteractive".into(),
+                "-Command".into(),
+                format!("Remove-VM -Name '{}' -Force", names.vm),
+            ],
+        },
+    ]
 }
 pub fn vm_remove(dir: &str, id: &VmInstanceId) -> RoleResult {
     match validate_guard_dir(dir) {
@@ -334,6 +609,36 @@ pub fn read_earner_password<S: PasswordStore>(
         return Err("no Secure VM earner password is saved in this Windows account".into());
     }
     Ok(passwords.earner)
+}
+
+/// Port of `vmEarnerPasswordMain` and `writeVMEarnerPassword` in
+/// `vm_setup.go`. `is_windows` is supplied by the desktop dispatcher so the
+/// library remains deterministic on all three host platforms.
+pub fn vm_earner_password_role<S: PasswordStore>(
+    store: &S,
+    id: &VmInstanceId,
+    is_windows: bool,
+    bad_args: bool,
+) -> RoleResult {
+    if bad_args || !is_windows {
+        return RoleResult {
+            exit_code: 2,
+            stdout: String::new(),
+            stderr: "Use --vm-earner-password on Windows with no arguments.".into(),
+        };
+    }
+    match read_earner_password(store, id) {
+        Ok(password) => RoleResult {
+            exit_code: 0,
+            stdout: format!("{password}\n"),
+            stderr: String::new(),
+        },
+        Err(error) => RoleResult {
+            exit_code: 1,
+            stdout: String::new(),
+            stderr: error,
+        },
+    }
 }
 
 pub fn vm_earner_password<S: PasswordStore>(
@@ -387,6 +692,42 @@ mod tests {
         assert_eq!(GuardOnce::parse(Some("boot")), Ok(GuardOnce::Boot));
         assert!(GuardOnce::parse(Some("bad")).is_err());
     }
+
+    #[test]
+    fn setup_and_remove_bootstrap_vectors_are_stable() {
+        let names = WindowsVmNames::default_instance();
+        assert_eq!(
+            setup_bootstrap(&names, "cashpilot.exe", "abc", "params", "def"),
+            SetupBootstrap {
+                exe: "cashpilot.exe".into(),
+                exe_hash: "abc".into(),
+                data_dir: GO_DATA_DIR.into(),
+                task_path: GO_GUARD_TASK.into(),
+                task_name: GO_VM_NAME.into(),
+                params: "params".into(),
+                params_hash: "def".into(),
+                log: r"C:\ProgramData\CashPilot\setup.log".into(),
+            }
+        );
+        assert_eq!(
+            remove_bootstrap(&names, "cashpilot.exe", "abc").log,
+            r"C:\ProgramData\CashPilot\remove.log"
+        );
+        let setup = setup_commands(
+            &names,
+            &SetupParams {
+                instance_id: VmInstanceId::default(),
+                media: None,
+                values: serde_json::json!({}),
+            },
+            "cashpilot.exe",
+        );
+        assert_eq!(setup[0].program, "powershell.exe");
+        assert!(setup[0].args[3].contains("New-VM -Name 'CashPilot-VM'"));
+        assert_eq!(setup[2].program, "schtasks.exe");
+        assert!(setup[2].args.contains(&"SYSTEM".into()));
+        assert_eq!(remove_commands(&names)[0].args[0], "/Delete");
+    }
 }
 
 #[cfg(test)]
@@ -423,5 +764,31 @@ mod password_tests {
         set_passwords(&mut f, &d, &p).unwrap();
         assert_eq!(read_earner_password(&f, &d).unwrap(), p.earner);
         assert!(get_passwords(&f, &s).unwrap().is_none());
+    }
+
+    #[test]
+    fn earner_role_matches_go_exit_and_output_vectors() {
+        let id = VmInstanceId::default();
+        let mut f = Fake::default();
+        let p = SecureVmPasswords {
+            admin: "aaaaaaaaaaaa".into(),
+            earner: "bbbbbbbbbbbb".into(),
+        };
+        set_passwords(&mut f, &id, &p).unwrap();
+        let ok = vm_earner_password_role(&f, &id, true, false);
+        assert_eq!(ok.exit_code, 0);
+        assert_eq!(ok.stdout, "bbbbbbbbbbbb\n");
+        let missing = vm_earner_password_role(&Fake::default(), &id, true, false);
+        assert_eq!(missing.exit_code, 1);
+        assert_eq!(
+            missing.stderr,
+            "no Secure VM earner password is saved in this Windows account"
+        );
+        let usage = vm_earner_password_role(&f, &id, false, false);
+        assert_eq!(usage.exit_code, 2);
+        assert_eq!(
+            usage.stderr,
+            "Use --vm-earner-password on Windows with no arguments."
+        );
     }
 }
