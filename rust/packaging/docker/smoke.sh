@@ -5,6 +5,7 @@ set -euo pipefail
 umask 077
 scratch=$(mktemp -d /tmp/cashpilot-smoke.XXXXXXXXXX)
 proxy_vol=""
+mig_state=""
 
 # Use only the default local engine. Ignore host contexts, proxies and credentials.
 docker_local() {
@@ -43,6 +44,9 @@ cleanup() {
     fi
     if [[ -n $proxy_vol ]]; then
         docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    fi
+    if [[ -n $mig_state ]]; then
+        docker_local volume rm -f "$mig_state" >/dev/null 2>&1 || true
     fi
     rm -rf -- "$scratch"
     exit "$result"
@@ -175,16 +179,36 @@ proxy_sock_ok=$(docker_local run --rm --pull=never --network=none \
 }
 
 # Matrix row 9 (D8, Q2, Q4): compatibility `python` entry on worker image.
-# -m app.owner_migrate forwards exact argv, exit code, and stderr (exit-0 leg closes in b17b/part3 train2b).
+# -m app.owner_migrate forwards exact argv, exit code, and stderr: a DOCKER_HOST that is not a
+# Unix socket is refused with exit 1, before any Docker call.
 mig_rc=0
 mig_err=$(docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
-    --cap-drop=ALL --security-opt=no-new-privileges \
+    --cap-drop=ALL --security-opt=no-new-privileges -e DOCKER_HOST=tcp://docker.invalid:2375 \
     --entrypoint /usr/local/bin/python cashpilot-rust-worker:disposable \
-    -m app.owner_migrate --check 2>&1) || mig_rc=$?
-[[ $mig_rc -ne 0 && $mig_err == *"not implemented in this build yet; your volumes were not changed"* ]] || {
+    -m app.owner_migrate 2>&1) || mig_rc=$?
+[[ $mig_rc -eq 1 && $mig_err == *"DOCKER_HOST must name a Unix socket"* ]] || {
     echo "compat python -m app.owner_migrate unexpected result (rc=$mig_rc): $mig_err" >&2
     exit 1
 }
+# The exit-0 leg: the 3.7 compose service's `cashpilot-migrate` shape after a tag swap (root, the
+# host's socket, a state folder, the compose volume list) runs the migration to the end, twice.
+mig_state="cashpilot-smoke-migrate-${$}"
+docker_local volume create --label "cashpilot.smoke-run=$scratch" "$mig_state" >/dev/null
+for pass in 1 2; do
+    mig_rc=0
+    mig_out=$(env -i PATH="$PATH" HOME="$scratch" DOCKER_CONFIG="$scratch" \
+        timeout --kill-after=2s 120s docker run --rm --pull=never --network=none --user 0:0 \
+        --cap-drop=ALL --security-opt=no-new-privileges \
+        -v /var/run/docker.sock:/var/run/docker.sock -v "${mig_state}:/state" \
+        -e CASHPILOT_MIGRATE_COMPOSE_VOLUMES='cashpilot_worker_data=cashpilot_worker_data_owned,cashpilot_fleet=cashpilot_fleet_owned' \
+        --entrypoint python cashpilot-rust-worker:disposable -m app.owner_migrate 2>&1) || mig_rc=$?
+    [[ $mig_rc -eq 0 && $mig_out =~ Migration\ (complete|done) ]] || {
+        docker_local volume rm -f "$mig_state" >/dev/null 2>&1 || true
+        echo "compat python -m app.owner_migrate pass $pass did not finish (rc=$mig_rc): $mig_out" >&2
+        exit 1
+    }
+done
+docker_local volume rm -f "$mig_state" >/dev/null
 
 unraid_cmd="import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)"
 unraid_err="$scratch/unraid.stderr"

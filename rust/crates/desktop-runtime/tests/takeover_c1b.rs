@@ -584,6 +584,8 @@ fn add_complete_backup(app_dir: &Path) {
 fn is_excluded_takeover_rel_path(rel: &Path) -> bool {
     let takeover_state_path = Path::new("data").join("takeover.json");
     rel == Path::new(TAKEOVER_LOCK_FILE)
+        // `.migrate.lock`: the shared lock every takeover takes before Step 5 (c2, M1).
+        || rel == Path::new(".migrate.lock")
         || rel == Path::new(TAKEOVER_RUN_DIR)
         || rel.starts_with(Path::new(TAKEOVER_RUN_DIR))
         || rel == takeover_state_path
@@ -599,7 +601,8 @@ fn snapshot_user_files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         for entry in entries.flatten() {
             let p = entry.path();
             let rel = p.strip_prefix(base).unwrap().to_path_buf();
-            // Exclude takeover runtime metadata files (.takeover.lock, .takeover.run/*, data/takeover.json).
+            // Exclude takeover runtime metadata files (.takeover.lock, .migrate.lock,
+            // .takeover.run/*, data/takeover.json).
             if is_excluded_takeover_rel_path(&rel) {
                 continue;
             }
@@ -870,18 +873,25 @@ fn t04_1x_install_refused_desktop_1x_and_app_dir_unchanged() {
     );
 }
 
+/// c2 (#1462, `DESKTOP.md` B12): a stock 2.3 install with no pre-3.0.0 backup. The
+/// takeover stops the old helper, then writes the final snapshot with the shared
+/// `cashpilot-backup` module, admits it with the same check as a snapshot made earlier,
+/// proves it restores, and completes. The snapshot holds the folder as 2.x left it.
 #[test]
-fn t05_backup_missing_refused_with_zero_writes_besides_state_file() {
+fn t05_backup_missing_is_written_after_the_stop_and_the_takeover_completes() {
     let tmp = TempDir::new().unwrap();
     let key = generate_master_key();
     create_go_2x_fixture(tmp.path(), false, Some(&key));
-    let before = snapshot_user_files(tmp.path());
+    let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
+    let rows_before = credential_rows(&tmp.path().join("data").join(DATABASE_NAME));
+    assert!(!rows_before.is_empty());
 
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let env = BTreeMap::new();
-    let procs = FakeProcessTable::default();
+    // The old helper's environment names this folder, so the takeover may stop it.
+    let procs = FakeProcessTable::serving(tmp.path());
     procs.insert_alive(500, exe, 5000);
-    procs.insert_alive(501, exe, 1000); // old helper running, must NOT be stopped when backup missing
+    procs.insert_alive(501, exe, 1000); // the old helper: stopped before the snapshot
     let reg = FakeRegistrar::with_2x(exe);
     let kc = FakeKeychain::with_master_key(&key);
     let clock = FakeClock::instant();
@@ -903,17 +913,377 @@ fn t05_backup_missing_refused_with_zero_writes_besides_state_file() {
     );
 
     let out = takeover::run(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Refused);
-    assert_eq!(out.reason, "backup_missing");
-    assert!(!out.migrated);
-    assert!(procs.signalled_pids().is_empty(), "nothing stopped");
-    assert_eq!(reg.write_count(), 0);
+    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert!(out.migrated);
+    assert_eq!(out.stopped_pids, vec![501]);
 
-    let after = snapshot_user_files(tmp.path());
-    assert_eq!(before, after, "zero writes besides state file");
-    let rec = read_takeover_record(tmp.path()).unwrap();
-    assert_eq!(rec.state, TakeoverState::Refused);
-    assert_eq!(rec.reason, "backup_missing");
+    // The snapshot passes the admission check and holds 2.x's own files.
+    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
+    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    assert_eq!(
+        fs::read(backup_dir.join("config.json")).unwrap(),
+        cfg_before
+    );
+    assert_eq!(
+        credential_rows(&backup_dir.join("data").join(DATABASE_NAME)),
+        rows_before
+    );
+    let manifest: cashpilot_desktop_runtime::upgrade::BackupManifest =
+        serde_json::from_slice(&fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap()).unwrap();
+    assert_eq!(
+        manifest.role,
+        Some(cashpilot_desktop_runtime::upgrade::BackupRole::Desktop)
+    );
+    assert_eq!(manifest.source_app_version.as_deref(), Some("2.3.0"));
+    assert_eq!(manifest.sqlite_files, vec![format!("data/{DATABASE_NAME}")]);
+    for key in manifest.files.keys() {
+        assert!(
+            !key.starts_with(TAKEOVER_RUN_DIR) && !key.starts_with("backups"),
+            "{key} must not be in the snapshot"
+        );
+    }
+    // The restore check cleaned up after itself.
+    assert!(
+        !tmp.path()
+            .join(TAKEOVER_RUN_DIR)
+            .join("restore-check")
+            .exists()
+    );
+
+    // A second and third start find the snapshot and never rewrite it.
+    let manifest_bytes = fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap();
+    for _ in 0..2 {
+        let again = takeover::run(&ctx).unwrap();
+        assert_eq!(again.state, TakeoverState::Done, "{again:?}");
+        assert_eq!(
+            fs::read(backup_dir.join(BACKUP_MANIFEST_FILE)).unwrap(),
+            manifest_bytes
+        );
+    }
+}
+
+/// The `credentials` rows of a Desktop database, in order.
+fn credential_rows(db: &Path) -> Vec<(String, Vec<u8>)> {
+    let conn =
+        rusqlite::Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
+    let mut stmt = conn
+        .prepare("SELECT slug, CAST(value AS BLOB) FROM credentials ORDER BY slug")
+        .unwrap();
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// c2: the process dies while the snapshot is copied, before its manifest. No final
+/// snapshot is published (the folder has no manifest), nothing is migrated, and the next
+/// start redoes the snapshot and completes.
+#[test]
+fn c2_a_crash_before_the_manifest_leaves_no_final_snapshot() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let db = tmp.path().join("data").join(DATABASE_NAME);
+    let db_before = fs::read(&db).unwrap();
+    let cfg_before = fs::read(tmp.path().join("config.json")).unwrap();
+    let exe = "/usr/local/bin/cashpilot-desktop";
+
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1100, exe, 11000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1100,
+            Some(1),
+            exe,
+            11000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    let crashed =
+        takeover::run(&mk().with_fault(TakeoverFault::SnapshotCrashBeforeManifest)).unwrap();
+    assert_eq!(crashed.state, TakeoverState::Refused, "{crashed:?}");
+    assert_eq!(crashed.reason, "backup_failed", "{crashed:?}");
+    assert!(!crashed.migrated);
+    assert!(
+        !tmp.path()
+            .join("backups")
+            .join(BACKUP_DIR_NAME)
+            .join(BACKUP_MANIFEST_FILE)
+            .exists(),
+        "no manifest: no final snapshot"
+    );
+    assert!(matches!(
+        inspect_pre_300_backup(tmp.path()),
+        BackupState::IncompleteNoManifest | BackupState::Absent
+    ));
+    assert_eq!(fs::read(&db).unwrap(), db_before, "nothing migrated");
+    assert_eq!(
+        fs::read(tmp.path().join("config.json")).unwrap(),
+        cfg_before
+    );
+
+    let second = takeover::run(&mk()).unwrap();
+    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
+    assert!(second.migrated);
+    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
+}
+
+/// c2: a snapshot damaged on disk between its write and its check refuses the takeover
+/// with `corrupt_backup` before anything migrates. The failed snapshot is unpublished so
+/// the next start writes and verifies a fresh one.
+#[test]
+fn c2_a_corrupt_final_snapshot_refuses() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let db = tmp.path().join("data").join(DATABASE_NAME);
+    let db_before = fs::read(&db).unwrap();
+    let exe = "/usr/local/bin/cashpilot-desktop";
+
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1100, exe, 11000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1100,
+            Some(1),
+            exe,
+            11000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    let out = takeover::run(&mk().with_fault(TakeoverFault::SnapshotDamagedAfterWrite)).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(!out.migrated);
+    assert_eq!(fs::read(&db).unwrap(), db_before, "nothing migrated");
+    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    assert!(!backup_dir.exists(), "failed snapshot remained published");
+
+    let again = takeover::run(&mk()).unwrap();
+    assert_eq!(again.state, TakeoverState::Done, "{again:?}");
+    assert!(again.migrated, "{again:?}");
+    assert!(backup_dir.join(BACKUP_MANIFEST_FILE).is_file());
+}
+
+/// A cleanup failure cannot leave a rejected complete snapshot trusted on the next launch.
+#[test]
+fn c2_rejected_snapshot_cleanup_failure_fails_closed_on_retry() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1200, exe, 12000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1200,
+            Some(1),
+            exe,
+            12000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    let first = takeover::run(&mk().with_fault(TakeoverFault::SnapshotCleanupFailure)).unwrap();
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert_eq!(first.reason, "corrupt_backup", "{first:?}");
+    let marker = tmp.path().join("backups").join("pre-3.0.0.unverified");
+    assert!(
+        marker.is_file(),
+        "rejected snapshot marker must survive cleanup failure"
+    );
+    assert!(
+        !tmp.path()
+            .join("backups")
+            .join(BACKUP_DIR_NAME)
+            .join(BACKUP_MANIFEST_FILE)
+            .is_file(),
+        "the manifest is unpublished before cleanup"
+    );
+
+    let second = takeover::run(&mk()).unwrap();
+    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
+    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
+    assert!(second.detail.contains("no completed restore verification"));
+}
+
+/// A complete snapshot remains untrusted while its restore verification is in progress.
+#[test]
+fn c2_snapshot_manifest_survives_fault_but_retry_refuses_unverified_snapshot() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1300, exe, 13000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1300,
+            Some(1),
+            exe,
+            13000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    let first = takeover::run(&mk().with_fault(TakeoverFault::SnapshotCrashAfterManifest)).unwrap();
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert_eq!(first.reason, "backup_failed", "{first:?}");
+    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    assert!(backup_dir.join(BACKUP_MANIFEST_FILE).is_file());
+    assert!(
+        tmp.path()
+            .join("backups")
+            .join("pre-3.0.0.unverified")
+            .is_file(),
+        "the unverified marker must accompany the published manifest"
+    );
+
+    let second = takeover::run(&mk()).unwrap();
+    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
+    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
+    assert!(second.detail.contains("no completed restore verification"));
+}
+
+/// A marker write failure must stop before the snapshot writer can publish a manifest.
+#[test]
+fn c2_snapshot_marker_write_failure_publishes_no_manifest() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1400, exe, 14000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        1400,
+        Some(1),
+        exe,
+        14000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+
+    let out = takeover::run(&ctx.with_fault(TakeoverFault::SnapshotMarkerWriteFailure)).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "backup_failed", "{out:?}");
+    assert!(
+        !tmp.path()
+            .join("backups")
+            .join(BACKUP_DIR_NAME)
+            .join(BACKUP_MANIFEST_FILE)
+            .is_file(),
+        "marker failure must happen before manifest publication"
+    );
+}
+
+/// A discard marker write failure still unpublishes the manifest and removes the payload.
+#[test]
+fn c2_discard_marker_write_failure_still_unpublishes_snapshot() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1500, exe, 15000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        1500,
+        Some(1),
+        exe,
+        15000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+
+    let out =
+        takeover::run(&ctx.with_fault(TakeoverFault::SnapshotDiscardMarkerWriteFailure)).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(out.detail.contains("could not mark the failed"));
+    assert!(
+        !tmp.path()
+            .join("backups")
+            .join(BACKUP_DIR_NAME)
+            .join(BACKUP_MANIFEST_FILE)
+            .is_file(),
+        "discard must remove the manifest even when marker refresh fails"
+    );
+    assert!(
+        !tmp.path().join("backups").join(BACKUP_DIR_NAME).exists(),
+        "discard must remove the payload directory even when marker refresh fails"
+    );
 }
 
 #[test]
@@ -1283,6 +1653,9 @@ fn t10_done_three_more_starts_zero_stops_writes_migrations() {
     assert!(procs.signalled_pids().is_empty());
 }
 
+/// T11 under c2: a refusal is retried and succeeds once its cause is gone. The first
+/// start is refused for want of disk space for the snapshot; with room, the next start
+/// writes the snapshot and completes.
 #[test]
 fn t11_refused_backup_missing_retried_after_backup_added_succeeds() {
     let tmp = TempDir::new().unwrap();
@@ -1297,32 +1670,167 @@ fn t11_refused_backup_missing_retried_after_backup_added_succeeds() {
     let kc = FakeKeychain::with_master_key(&key);
     let clock = FakeClock::instant();
 
-    let ctx = TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::Linux,
-        tmp.path(),
-        None,
-        &env,
-        1100,
-        Some(1),
-        exe,
-        11000,
-        &procs,
-        &reg,
-        &kc,
-        &clock,
-    );
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1100,
+            Some(1),
+            exe,
+            11000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
 
-    let first = takeover::run(&ctx).unwrap();
-    assert_eq!(first.state, TakeoverState::Refused);
-    assert_eq!(first.reason, "backup_missing");
+    // Room for the migration alone, not for the snapshot and its restore check.
+    let tight = takeover::required_takeover_disk_bytes(tmp.path());
+    let first = takeover::run(&mk().with_free_disk_bytes(Ok(tight))).unwrap();
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert_eq!(first.reason, "insufficient_disk_space", "{first:?}");
+    assert!(first.stopped_pids.is_empty(), "nothing stopped");
+    assert!(!tmp.path().join("backups").exists(), "nothing written");
 
-    // Now add the complete backup and retry.
-    add_complete_backup(tmp.path());
-    let second = takeover::run(&ctx).unwrap();
-    assert_eq!(second.state, TakeoverState::Done);
+    let second = takeover::run(&mk()).unwrap();
+    assert_eq!(second.state, TakeoverState::Done, "{second:?}");
     assert_eq!(second.registration, RegistrationStatus::Rewritten);
     assert!(second.migrated);
+}
+
+/// M2: the free-space check budgets the snapshot's peak, three copies (the snapshot, the
+/// restore check's scratch copy and its `*.restore.tmp` staging), and counts a large file
+/// outside `data/`. One byte short refuses before any stop; exactly enough completes.
+#[test]
+fn t11b_free_space_boundary_counts_three_copies_of_a_large_root_file() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    const BIG: u64 = 4 * 1024 * 1024;
+    fs::write(
+        tmp.path().join("big-root-state.bin"),
+        vec![7u8; BIG as usize],
+    )
+    .unwrap();
+    let exe = "/usr/local/bin/cashpilot-desktop";
+
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1150, exe, 11500);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1150,
+            Some(1),
+            exe,
+            11500,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+    let required = || {
+        cashpilot_desktop_runtime::final_backup::required_snapshot_bytes(tmp.path()).unwrap()
+            + takeover::required_takeover_disk_bytes(tmp.path())
+    };
+
+    let snapshot =
+        cashpilot_desktop_runtime::final_backup::required_snapshot_bytes(tmp.path()).unwrap();
+    assert!(
+        snapshot >= 3 * BIG,
+        "the root file counts three times: {snapshot}"
+    );
+
+    let short = takeover::run(&mk().with_free_disk_bytes(Ok(required() - 1))).unwrap();
+    assert_eq!(short.state, TakeoverState::Refused, "{short:?}");
+    assert_eq!(short.reason, "insufficient_disk_space", "{short:?}");
+    assert!(short.stopped_pids.is_empty(), "nothing stopped");
+    assert!(procs.signalled_pids().is_empty());
+    assert_eq!(reg.write_count(), 0);
+    assert!(!tmp.path().join("backups").exists(), "nothing written");
+
+    let exact = takeover::run(&mk().with_free_disk_bytes(Ok(required()))).unwrap();
+    assert_eq!(exact.state, TakeoverState::Done, "{exact:?}");
+    assert!(exact.migrated);
+    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
+}
+
+/// M1: a takeover over an install that already has a complete pre-3.0.0 snapshot still
+/// contends on `.migrate.lock`. While a restore holds it, the takeover refuses before it
+/// stops, migrates or rewrites anything; once the restore releases it, the takeover runs.
+#[test]
+fn t11c_existing_snapshot_takeover_waits_for_a_restore_holding_migrate_lock() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1160, exe, 11600);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1160,
+            Some(1),
+            exe,
+            11600,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+    let db = tmp.path().join("data").join(DATABASE_NAME);
+    let db_before = fs::read(&db).unwrap();
+
+    // A restore on another thread holds the lock while the takeover runs.
+    let root = tmp.path().to_path_buf();
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let restore = std::thread::spawn(move || {
+        let lock = cashpilot_backup::MigrateLock::try_acquire(&root).unwrap();
+        held_tx.send(()).unwrap();
+        release_rx.recv().unwrap();
+        drop(lock);
+    });
+    held_rx.recv().unwrap();
+
+    let blocked = takeover::run(&mk()).unwrap();
+    assert_eq!(blocked.state, TakeoverState::Refused, "{blocked:?}");
+    assert_eq!(blocked.reason, "restore_in_progress", "{blocked:?}");
+    assert!(!blocked.migrated);
+    assert!(blocked.stopped_pids.is_empty(), "nothing stopped");
+    assert!(procs.signalled_pids().is_empty());
+    assert_eq!(reg.write_count(), 0, "registration untouched");
+    assert_eq!(fs::read(&db).unwrap(), db_before, "data root untouched");
+
+    release_tx.send(()).unwrap();
+    restore.join().unwrap();
+
+    let done = takeover::run(&mk()).unwrap();
+    assert_eq!(done.state, TakeoverState::Done, "{done:?}");
+    assert!(done.migrated);
+    assert_eq!(done.registration, RegistrationStatus::Rewritten);
 }
 
 #[test]
