@@ -1,0 +1,27 @@
+# Maintainer: GeiserX <9169332+GeiserX@users.noreply.github.com>
+# Template. packaging/desktop/manifests/render.sh writes the rendered PKGBUILD and .SRCINFO.
+pkgname=cashpilot-desktop-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Deploy and track bandwidth sharing, DePIN, mining, GPU and storage earners in Docker or Podman'
+arch=('x86_64')
+url='https://github.com/GeiserX/CashPilot'
+license=('GPL-3.0-or-later')
+depends=('gdk-pixbuf2' 'glib2' 'glibc' 'gtk3' 'libayatana-appindicator' 'libsoup3' 'webkit2gtk-4.1')
+optdepends=('docker: run the earning services as containers'
+            'podman: run the earning services as containers')
+provides=('cashpilot-desktop')
+conflicts=('cashpilot-desktop')
+options=('!debug' '!strip')
+source=("cashpilot-desktop-${pkgver}.tar.gz::https://github.com/GeiserX/CashPilot/releases/download/v${pkgver}/CashPilot-Desktop-linux-amd64.tar.gz"
+        "cashpilot-desktop-${pkgver}.png::https://raw.githubusercontent.com/GeiserX/CashPilot/v${pkgver}/rust/apps/desktop/icons/icon.png"
+        'cashpilot-desktop.desktop')
+sha256sums=('@SHA_LINUX_AMD64@'
+            '@SHA_ICON@'
+            '@SHA_DESKTOP_ENTRY@')
+
+package() {
+  install -Dm755 "CashPilot Desktop" "${pkgdir}/usr/bin/cashpilot-desktop"
+  install -Dm644 "cashpilot-desktop-${pkgver}.png" "${pkgdir}/usr/share/pixmaps/cashpilot-desktop.png"
+  install -Dm644 cashpilot-desktop.desktop "${pkgdir}/usr/share/applications/cashpilot-desktop.desktop"
+}

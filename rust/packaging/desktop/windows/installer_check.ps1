@@ -1,0 +1,183 @@
+<#
+.SYNOPSIS
+Installs CashPilotClub Desktop from its setup, uninstalls it twice, and checks that
+every piece the install and the app put on the PC is gone, or kept when the user
+asked to keep it (ledger L27).
+
+.DESCRIPTION
+Ported from CashPilot-Desktop scripts/windows-installer-check.ps1 at 9aeb83bc.
+
+Round 1 is the default uninstall. Before it, the script seeds what the app itself
+creates: the background helper's Scheduled Task with its process running from the
+install folder, the RunOnce value of a guided Docker setup, and the data folder.
+After it, the app, the shortcuts, the Apps & Features entry, the task, its process
+and the RunOnce value must be gone, and the data must still be there.
+
+Round 2 installs again and uninstalls with /REMOVEEARNERS /DELETEDATA. Then the
+data folder must be gone too.
+
+The Go check also seeds Docker containers and a native earner's firewall rule.
+They are left out here until the Rust container engine (B19b) and native earners
+(B19c) land; the uninstall cleanup's own tests cover their rules meanwhile.
+
+It changes this user's profile, so it is for a throwaway CI runner. It exits 1
+when any check fails.
+
+.EXAMPLE
+pwsh -File packaging/desktop/windows/installer_check.ps1 -Installer dist/CashPilot-Desktop-windows-amd64-setup.exe
+#>
+param(
+    [Parameter(Mandatory = $true)] [string] $Installer
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$script:failures = @()
+
+function Check([bool] $ok, [string] $what) {
+    if ($ok) { Write-Host "ok    $what" } else { Write-Host "FAIL  $what"; $script:failures += $what }
+}
+
+if ($env:CI -ne 'true') { throw 'installer_check.ps1 changes this profile; run it on a throwaway CI runner only' }
+
+$Installer = (Resolve-Path $Installer).Path
+$installDir = Join-Path $env:LOCALAPPDATA 'Programs\CashPilot Desktop'
+$exe = Join-Path $installDir 'CashPilot Desktop.exe'
+$uninstaller = Join-Path $installDir 'uninstall.exe'
+$startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilotClub Desktop.lnk'
+$desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilotClub Desktop.lnk'
+# Installs before the rename named the shortcuts CashPilot Desktop.
+$oldStartMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilot Desktop.lnk'
+$oldDesktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilot Desktop.lnk'
+$uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
+$machineKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
+$dataDir = Join-Path $env:APPDATA 'CashPilot Desktop'
+$runOnceKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
+$runOnceValue = '!CashPilotResumeSetup'
+$taskPath = '\CashPilot\'
+$taskName = 'Helper'
+
+function Test-Task { $null -ne (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction SilentlyContinue) }
+function Test-RunOnce { $null -ne (Get-ItemProperty -Path $runOnceKey -Name $runOnceValue -ErrorAction SilentlyContinue) }
+function Get-AppProcess { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $exe }) }
+
+function Install-App {
+    $p = Start-Process -FilePath $Installer -ArgumentList '/S' -Wait -PassThru
+    Check ($p.ExitCode -eq 0) "the installer exits 0 (got $($p.ExitCode))"
+}
+
+# The uninstaller copies itself to %TEMP% and runs from there, so the process
+# started here ends at once. Wait for the copy's work: the entry goes last.
+function Uninstall-App([string[]] $flags) {
+    Start-Process -FilePath $uninstaller -ArgumentList (@('/S') + $flags) -Wait | Out-Null
+    $deadline = (Get-Date).AddMinutes(4)
+    while (((Test-Path $uninstKey) -or (Test-Path $installDir)) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+}
+
+# An install from before the rename left shortcuts named CashPilot Desktop. Make
+# them first, so the check that they are gone after the install can fail.
+function Seed-OldShortcuts {
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($link in @($oldStartMenuLink, $oldDesktopLink)) {
+        $s = $shell.CreateShortcut($link)
+        $s.TargetPath = $exe
+        $s.Save()
+    }
+    Check ((Test-Path $oldStartMenuLink) -and (Test-Path $oldDesktopLink)) 'the two shortcuts with the old name exist before the install'
+}
+
+function Check-Installed {
+    Check (Test-Path $exe) "the app is in $installDir"
+    Check (Test-Path $uninstaller) 'uninstall.exe is next to it'
+    Check (Test-Path $startMenuLink) 'the Start menu shortcut exists'
+    Check (Test-Path $desktopLink) 'the desktop shortcut exists'
+    Check (-not (Test-Path $oldStartMenuLink)) 'no Start menu shortcut with the old name'
+    Check (-not (Test-Path $oldDesktopLink)) 'no desktop shortcut with the old name'
+    if (Test-Path $startMenuLink) {
+        $target = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenuLink).TargetPath
+        Check ($target -ieq $exe) "the Start menu shortcut opens the installed app (got $target)"
+    }
+    Check (Test-Path $uninstKey) 'the Apps & Features entry exists, for this user'
+    if (Test-Path $uninstKey) {
+        $entry = Get-ItemProperty $uninstKey
+        Check ($entry.DisplayName -eq 'CashPilotClub Desktop') "the entry is named CashPilotClub Desktop (got $($entry.DisplayName))"
+        Check ($entry.UninstallString -eq "`"$uninstaller`"") "the entry runs uninstall.exe (got $($entry.UninstallString))"
+        Check ($entry.QuietUninstallString -eq "`"$uninstaller`" /S") 'the entry has a silent uninstall command'
+        Check ($entry.DisplayVersion -match '^\d+\.\d+\.\d+$') "the entry has a version (got $($entry.DisplayVersion))"
+        Check ($entry.Publisher -eq 'GeiserX') "the entry's publisher is GeiserX (got $($entry.Publisher))"
+    }
+    Check (-not (Test-Path $machineKey)) 'nothing is written for all users (HKLM)'
+}
+
+function Check-AppGone {
+    Check (-not (Test-Path $installDir)) 'the install folder is gone'
+    Check (-not (Test-Path $startMenuLink)) 'the Start menu shortcut is gone'
+    Check (-not (Test-Path $desktopLink)) 'the desktop shortcut is gone'
+    Check (-not (Test-Path $uninstKey)) 'the Apps & Features entry is gone'
+    Check (-not (Test-Task)) 'the background helper task is gone'
+    Check ((Get-AppProcess).Count -eq 0) 'no process runs from the install folder'
+    Check (-not (Test-RunOnce)) "the RunOnce value $runOnceValue is gone"
+}
+
+# The installer asks for no admin rights: its manifest says asInvoker.
+$manifest = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Installer))
+Check ($manifest -match 'requestedExecutionLevel\s+level="asInvoker"') 'the installer asks for no admin rights (asInvoker)'
+
+try {
+    Write-Host '--- round 1: install, then the default uninstall (keep earners and data)'
+    Check (-not (Test-Path $uninstKey)) 'nothing is installed before the test'
+    Seed-OldShortcuts
+    Install-App
+    Check-Installed
+
+    New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'data') | Out-Null
+    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{"firstRunComplete":true}'
+    Set-Content -Path (Join-Path $dataDir 'data\keep-me.txt') -Value 'user data'
+    # A fresh profile may have no RunOnce key yet; the app creates it the same way.
+    if (-not (Test-Path $runOnceKey)) { New-Item -Path $runOnceKey -Force | Out-Null }
+    Set-ItemProperty -Path $runOnceKey -Name $runOnceValue -Value "`"$exe`" --resume-setup"
+    $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon'
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
+    Start-ScheduledTask -TaskPath $taskPath -TaskName $taskName
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-AppProcess).Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    if ((Get-AppProcess).Count -eq 0) {
+        # A logon task may not start in a CI session with no desktop. What the
+        # uninstaller must deal with is the helper process itself, so start it the
+        # way the task would.
+        Write-Host 'note  the task did not start here; starting the helper directly'
+        Start-Process -FilePath $exe -ArgumentList '--daemon' | Out-Null
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Get-AppProcess).Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    }
+    Check (Test-Task) 'seeded: the background helper task'
+    Check ((Get-AppProcess).Count -gt 0) 'seeded: the helper runs from the install folder'
+    Check (Test-RunOnce) "seeded: the RunOnce value $runOnceValue"
+
+    Uninstall-App @()
+    Check-AppGone
+    Check (Test-Path (Join-Path $dataDir 'config.json')) 'the settings stay (the default keeps the data)'
+    Check (Test-Path (Join-Path $dataDir 'data\keep-me.txt')) 'the data folder stays'
+
+    Write-Host '--- round 2: install again, then uninstall with /REMOVEEARNERS /DELETEDATA'
+    Seed-OldShortcuts
+    Install-App
+    Check-Installed
+
+    Uninstall-App @('/REMOVEEARNERS', '/DELETEDATA')
+    Check-AppGone
+    Check (-not (Test-Path $dataDir)) 'the data folder is gone (asked to delete the data)'
+}
+finally {
+    Unregister-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+}
+
+if ($script:failures.Count -gt 0) {
+    Write-Host ''
+    Write-Host "$($script:failures.Count) check(s) failed:"
+    $script:failures | ForEach-Object { Write-Host "  - $_" }
+    exit 1
+}
+Write-Host ''
+Write-Host 'Every installer check passed.'

@@ -193,6 +193,30 @@ pub(crate) enum TakeoverView {
     Refused { reason: String, detail: String },
 }
 
+/// The note that a newer Desktop release is out (Go `ReleaseNotice`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReleaseNotice {
+    pub(crate) version: String,
+    pub(crate) url: String,
+}
+
+/// The note in a `get_app_state` answer. A note with no version or no link shows
+/// nothing (Go `renderReleaseNotice`).
+pub(crate) fn release_notice(app_state: &serde_json::Value) -> Option<ReleaseNotice> {
+    let note = app_state.get("releaseNotice")?;
+    let field = |name| {
+        note.get(name)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    Some(ReleaseNotice {
+        version: field("version")?,
+        url: field("url")?,
+    })
+}
+
 pub(crate) fn takeover_view(status: Option<&TakeoverBanner>) -> TakeoverView {
     match status {
         Some(s) if s.state == "done" => TakeoverView::Done {
@@ -243,6 +267,26 @@ mod tests {
 
     fn render(state: RwSignal<State>) -> String {
         content(state, || {}).to_html()
+    }
+
+    #[test]
+    fn the_release_notice_is_read_from_the_app_state_as_go_shows_it() {
+        let url = "https://github.com/GeiserX/CashPilot/releases/tag/v4.1.0";
+        assert_eq!(
+            release_notice(&json!({"releaseNotice": {"version": "4.1.0", "url": url}})),
+            Some(ReleaseNotice {
+                version: "4.1.0".to_owned(),
+                url: url.to_owned(),
+            })
+        );
+        for state in [
+            json!({}),
+            json!({"releaseNotice": null}),
+            json!({"releaseNotice": {"version": "", "url": url}}),
+            json!({"releaseNotice": {"version": "4.1.0"}}),
+        ] {
+            assert_eq!(release_notice(&state), None, "{state}");
+        }
     }
 
     #[test]

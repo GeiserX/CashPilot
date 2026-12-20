@@ -589,3 +589,66 @@ async fn verified_worker_reports_its_result_only_after_authorization() {
     assert_eq!(result, json!({"status":"started"}));
     assert_eq!(intent.unwrap().worker_id, 1);
 }
+
+/// L33 (proposal §7 #33): Desktop 2.3.0 has no release check, so the Fleet row of a
+/// 4.0 server carries the notice. Before 4.0 the row stays as 2.x had it.
+#[tokio::test]
+async fn a_desktop_older_than_the_lockstep_release_gets_the_notice() {
+    let app = routes();
+    let desk = |f: &Value| {
+        let f = f.clone();
+        let app = app.clone();
+        async move {
+            let (status, list, _) = send(&app, &f, "viewer", 1, "GET", "", Value::Null).await;
+            assert_eq!(status, 200);
+            list.as_array()
+                .unwrap()
+                .iter()
+                .find(|w| w["id"] == 1)
+                .cloned()
+                .unwrap()
+        }
+    };
+
+    // Pre-4.0 latest: no Desktop reference and no card, as in 2.x.
+    let mut f = fixture();
+    let old = desk(&f).await;
+    assert!(old["latest_version"].is_null());
+    assert!(old["reference_version"].is_null());
+    assert_eq!(old["update_available"], false);
+    assert_eq!(old["version_skew"], false);
+    assert!(old.get("desktop_update").is_none());
+
+    // 4.0 is out and the Desktop reports 2.3.0.
+    f["latest"] = json!("v4.0.0");
+    f["workers"][0]["system_info"]["version"] = json!("2.3.0");
+    let row = desk(&f).await;
+    assert_eq!(row["latest_version"], "v4.0.0");
+    assert!(row["reference_version"].is_null());
+    assert_eq!(row["version_skew"], false);
+    assert_eq!(row["update_available"], true);
+    let card = &row["desktop_update"];
+    assert_eq!(card["current"], "2.3.0");
+    assert_eq!(card["latest"], "v4.0.0");
+    assert_eq!(card["update_available"], true);
+    assert_eq!(
+        card["download_url"],
+        "https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0"
+    );
+    let notice = card["notice"].as_str().unwrap();
+    assert!(notice.contains("Desktop 4.0.0 is out"), "{notice}");
+    assert!(notice.contains("does not update itself"), "{notice}");
+
+    // A Desktop already on 4.0 gets the card without a notice.
+    f["workers"][0]["system_info"]["version"] = json!("v4.0.0");
+    let current = desk(&f).await;
+    assert_eq!(current["update_available"], false);
+    assert_eq!(current["desktop_update"]["update_available"], false);
+    assert!(current["desktop_update"]["notice"].is_null());
+
+    // A server-only worker is not touched by the Desktop card.
+    let (_, list, _) = send(&app, &f, "viewer", 1, "GET", "", Value::Null).await;
+    for w in list.as_array().unwrap().iter().filter(|w| w["id"] != 1) {
+        assert!(w.get("desktop_update").is_none());
+    }
+}

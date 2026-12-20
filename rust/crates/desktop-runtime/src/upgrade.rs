@@ -32,6 +32,9 @@ use std::time::Duration;
 
 pub const BACKUP_DIR_NAME: &str = "pre-3.0.0";
 pub const BACKUP_MANIFEST_FILE: &str = "manifest.json";
+/// Marker present while a snapshot still lacks completed restore verification.
+/// Its presence makes the snapshot fail closed on retry.
+pub const BACKUP_VERIFICATION_MARKER: &str = "pre-3.0.0.unverified";
 
 /// Fault-injection hook compiled ONLY into test / `fault-injection` builds (Minor 4, M8).
 #[cfg(any(test, feature = "fault-injection"))]
@@ -207,14 +210,30 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
 pub fn inspect_pre_300_backup_with_manifest(
     app_dir: &Path,
 ) -> (BackupState, Option<BackupManifest>) {
+    inspect_pre_300_backup_with_marker_policy(app_dir, true)
+}
+
+/// Inspect a snapshot while its takeover-owned verification marker is present.
+/// This is only for the writer that is actively verifying the snapshot. Startup
+/// admission must use [`inspect_pre_300_backup_with_manifest`] so an unverified
+/// snapshot is never reused.
+pub fn inspect_pre_300_backup_with_marker(app_dir: &Path) -> (BackupState, Option<BackupManifest>) {
+    inspect_pre_300_backup_with_marker_policy(app_dir, false)
+}
+
+fn inspect_pre_300_backup_with_marker_policy(
+    app_dir: &Path,
+    reject_marker: bool,
+) -> (BackupState, Option<BackupManifest>) {
     let mut verified = None;
-    let state = inspect_pre_300_backup_into(app_dir, &mut verified);
+    let state = inspect_pre_300_backup_into(app_dir, &mut verified, reject_marker);
     (state, verified)
 }
 
 fn inspect_pre_300_backup_into(
     app_dir: &Path,
     verified: &mut Option<BackupManifest>,
+    reject_marker: bool,
 ) -> BackupState {
     let backups_root = app_dir.join("backups");
     match fs::symlink_metadata(&backups_root) {
@@ -237,6 +256,25 @@ fn inspect_pre_300_backup_into(
                 "backups directory {} is unreadable: {e}",
                 backups_root.display()
             ));
+        }
+    }
+
+    if reject_marker {
+        let rejected_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
+        match fs::symlink_metadata(&rejected_marker) {
+            Ok(_) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup {} has no completed restore verification; refusing to trust it",
+                    rejected_marker.display()
+                ));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 rejection marker {} is unreadable: {e}",
+                    rejected_marker.display()
+                ));
+            }
         }
     }
 
@@ -936,8 +974,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     let mut warned = false;
 
     // 1. Check backup state (M1: fail closed on corrupt manifest; never overwrite).
-    //    Align `--check` with daemon takeover: refuse `backup_missing` on legacy installs
-    //    that lack a complete pre-3.0.0 backup (until c2 wires backup creation).
+    //    Align `--check` with daemon takeover: a legacy install without a complete
+    //    pre-3.0.0 backup plans the snapshot the takeover writes (c2) and checks its room.
     //    The legacy test is takeover's own, so a folder holding only a 2.x
     //    `native/state.json` needs the backup here too.
     let has_legacy = crate::takeover::has_legacy_install(ctx.app_dir);
@@ -962,25 +1000,34 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 message: msg.clone(),
             });
         }
-        BackupState::IncompleteNoManifest if is_legacy => {
-            refused = true;
-            findings.push(CheckFinding {
-                level: "refuse".to_owned(),
-                code: "backup_missing".to_owned(),
-                message:
-                    "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
-                        .to_owned(),
+        BackupState::IncompleteNoManifest | BackupState::Absent if is_legacy => {
+            // c2: the takeover writes the snapshot itself once the old helper is stopped
+            // (Step 6b), so the check plans it and asks only for the room it needs.
+            planned_steps.push(
+                "write backups/pre-3.0.0/ (manifest last) after the old helper stops, and verify it restores"
+                    .to_owned(),
+            );
+            let room = crate::final_backup::required_snapshot_bytes(ctx.app_dir).and_then(|snap| {
+                let required = snap.saturating_add(
+                    crate::takeover::required_takeover_disk_bytes(ctx.app_dir),
+                );
+                let avail = crate::takeover::available_disk_space(ctx.app_dir)?;
+                if avail < required {
+                    Err(format!(
+                        "insufficient free disk space for the pre-3.0.0 backup ({avail} bytes available, {required} bytes required)"
+                    ))
+                } else {
+                    Ok(())
+                }
             });
-        }
-        BackupState::Absent if is_legacy => {
-            refused = true;
-            findings.push(CheckFinding {
-                level: "refuse".to_owned(),
-                code: "backup_missing".to_owned(),
-                message:
-                    "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
-                        .to_owned(),
-            });
+            if let Err(msg) = room {
+                refused = true;
+                findings.push(CheckFinding {
+                    level: "refuse".to_owned(),
+                    code: "insufficient_disk_space".to_owned(),
+                    message: msg,
+                });
+            }
         }
         BackupState::Complete if is_legacy => {
             // Only a takeover still to come migrates the live database; once the install

@@ -7,7 +7,7 @@ publish.workspace = true
 
 [features]
 default = []
-fault-injection = []
+fault-injection = ["cashpilot-backup/fault-injection"]
 
 [dependencies]
 aes-gcm = "0.10"

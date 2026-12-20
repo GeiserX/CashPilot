@@ -4,7 +4,8 @@ use super::{
     desktop_accounts::{self, Request, Review},
     desktop_pages::{Route, navigation, settings_navigation},
     desktop_state::{
-        Failure, State, TakeoverBanner, TakeoverView, merge_takeover_status, takeover_view,
+        Failure, ReleaseNotice, State, TakeoverBanner, TakeoverView, merge_takeover_status,
+        release_notice, takeover_view,
     },
 };
 use cashpilot_account_ui::ReviewResult;
@@ -185,6 +186,70 @@ fn watch_takeover(banner: RwSignal<Option<TakeoverBanner>>) {
             Err(_) => {}
         }
     });
+}
+
+// The release note (Go `release:changed` in main.ts and `renderReleaseNotice`): read
+// it from the app state, again on each event, and close it through the host.
+fn read_release_notice(notice: RwSignal<Option<ReleaseNotice>>) {
+    spawn_local(async move {
+        let Ok(value) = invoke_command("get_app_state").await else {
+            return;
+        };
+        let Some(json) = JSON::stringify(&value).ok().and_then(|v| v.as_string()) else {
+            return;
+        };
+        if let Ok(state) = serde_json::from_str::<serde_json::Value>(&json) {
+            let _ = notice.try_set(release_notice(&state));
+        }
+    });
+}
+
+fn watch_release_notice(notice: RwSignal<Option<ReleaseNotice>>) {
+    let holder = Rc::new(TakeoverListeners {
+        stops: RefCell::new(Vec::new()),
+    });
+    let weak = Rc::downgrade(&holder);
+    let _guard = StoredValue::new_local(holder);
+    let alive = weak.clone();
+    let callback = Closure::<dyn Fn()>::new(move || {
+        if alive.upgrade().is_some() {
+            read_release_notice(notice);
+        }
+    });
+    spawn_local(async move {
+        let stop = register_event("release:changed", callback.into_js_value())
+            .await
+            .ok();
+        match (weak.upgrade(), stop) {
+            (Some(active), Some(stop)) => {
+                active.stops.borrow_mut().push(stop);
+                // Registration must complete before the initial read so an event
+                // cannot land in the gap and leave the notice stale.
+                read_release_notice(notice);
+            }
+            (None, Some(stop)) => detach(stop),
+            _ => {}
+        }
+    });
+}
+
+fn dismiss_release_notice(notice: RwSignal<Option<ReleaseNotice>>, version: String) {
+    // Only the note goes; the page stays as it is.
+    notice.set(None);
+    let Ok((core, invoke)) = bridge() else { return };
+    let args = Object::new();
+    if Reflect::set(&args, &"version".into(), &version.as_str().into()).is_err() {
+        return;
+    }
+    if let Ok(promise) = invoke
+        .call2(&core, &"dismiss_release_notice".into(), &args)
+        .and_then(|value| value.dyn_into::<Promise>())
+    {
+        spawn_local(async move {
+            let _ = JsFuture::from(promise).await;
+            read_release_notice(notice);
+        });
+    }
 }
 
 async fn register(callback: JsValue) -> Result<Function, JsValue> {
@@ -396,8 +461,19 @@ pub(super) fn app() -> impl IntoView {
     // Dashboard completions must not reset a different page's local controls.
     let locale = Memo::new(move |_| state.with(State::locale));
     let heading = Memo::new(move |_| route.with(|r| r.heading(locale.get())));
+    let release = RwSignal::new(None::<ReleaseNotice>);
     watch_takeover(takeover);
     watch_setup_resume(route);
+    watch_release_notice(release);
+    // The host answers the app state once startup is done.
+    Effect::new(move |_| {
+        if matches!(
+            takeover_view(takeover.get().as_ref()),
+            TakeoverView::Done { .. }
+        ) {
+            read_release_notice(release);
+        }
+    });
     load(state);
     Effect::new(move |previous: Option<Route>| {
         let doc = document();
@@ -442,6 +518,20 @@ pub(super) fn app() -> impl IntoView {
             TakeoverView::Done { notice } => view! {
                 {(!notice.is_empty()).then(|| view! {
                     <p class="cp-warning" role="status" lang="en">{notice}</p>
+                })}
+                {move || release.get().map(|note| {
+                    let version = note.version.clone();
+                    view! {
+                        <p class="cp-release-notice" role="status" lang="en">
+                            {format!("CashPilotClub Desktop {} is out. What's new: ", note.version)}
+                            <span class="cp-release-url">{note.url}</span>
+                            " "
+                            <button type="button" aria-label="Dismiss" title="Dismiss"
+                                on:click=move |_| dismiss_release_notice(release, version.clone())>
+                                "×"
+                            </button>
+                        </p>
+                    }
                 })}
                 {move || navigation(locale.get(), route)}
                 <div id="cp-screen" role="group" tabindex="-1" aria-label=move || heading.get()
