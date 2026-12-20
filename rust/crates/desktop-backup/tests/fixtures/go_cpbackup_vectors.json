@@ -1,0 +1,246 @@
+{
+ "files": [
+  "p/identity.tar",
+  "p/mysterium-node.tar",
+  "q/identity.tar",
+  "q/mysterium-node.tar",
+  "r/identity.tar",
+  "r/mysterium-node.tar"
+ ],
+ "runs": [
+  {
+   "name": "no args",
+   "args": null,
+   "secret": "",
+   "code": 2,
+   "stdout": "",
+   "stderr": "usage: cpbackup decrypt FILE --out DIR | cpbackup keygen\n"
+  },
+  {
+   "name": "unknown command",
+   "args": [
+    "open"
+   ],
+   "secret": "",
+   "code": 2,
+   "stdout": "",
+   "stderr": "usage: cpbackup decrypt FILE --out DIR | cpbackup keygen\n"
+  },
+  {
+   "name": "no out",
+   "args": [
+    "decrypt",
+    "BUNDLES/pass.cpbackup"
+   ],
+   "secret": "",
+   "code": 2,
+   "stdout": "",
+   "stderr": "usage: cpbackup decrypt FILE --out DIR | cpbackup keygen\n"
+  },
+  {
+   "name": "no file",
+   "args": [
+    "decrypt",
+    "--out",
+    "OUT/a"
+   ],
+   "secret": "",
+   "code": 2,
+   "stdout": "",
+   "stderr": "usage: cpbackup decrypt FILE --out DIR | cpbackup keygen\n"
+  },
+  {
+   "name": "unknown flag",
+   "args": [
+    "decrypt",
+    "BUNDLES/pass.cpbackup",
+    "--nope"
+   ],
+   "secret": "",
+   "code": 2,
+   "stdout": "",
+   "stderr": "flag provided but not defined: -nope\nUsage of decrypt:\n  -out string\n    \tfolder to write the tar files into (created if missing)\n"
+  },
+  {
+   "name": "out missing its value",
+   "args": [
+    "decrypt",
+    "BUNDLES/pass.cpbackup",
+    "--out"
+   ],
+   "secret": "",
+   "code": 2,
+   "stdout": "",
+   "stderr": "flag needs an argument: -out\nUsage of decrypt:\n  -out string\n    \tfolder to write the tar files into (created if missing)\n"
+  },
+  {
+   "name": "missing file",
+   "args": [
+    "decrypt",
+    "BUNDLES/none.cpbackup",
+    "--out",
+    "OUT/a"
+   ],
+   "secret": "",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: could not open the backup file: open BUNDLES/none.cpbackup: no such file or directory\n"
+  },
+  {
+   "name": "unsupported version",
+   "args": [
+    "decrypt",
+    "BUNDLES/v9.cpbackup",
+    "--out",
+    "OUT/a"
+   ],
+   "secret": "",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: backup: unsupported backup version 9\n"
+  },
+  {
+   "name": "not a bundle",
+   "args": [
+    "decrypt",
+    "BUNDLES/junk.cpbackup",
+    "--out",
+    "OUT/a"
+   ],
+   "secret": "",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: backup: not a CashPilotClub backup file\n"
+  },
+  {
+   "name": "passphrase",
+   "args": [
+    "decrypt",
+    "BUNDLES/pass.cpbackup",
+    "--out",
+    "OUT/p"
+   ],
+   "secret": "DERIVED",
+   "code": 0,
+   "stdout": "mysterium from vector-box, checksum verified.\n  OUT/p/identity.tar  -\u003e  restores /identity\n  OUT/p/mysterium-node.tar  -\u003e  restores /var/lib/mysterium-node\n",
+   "stderr": ""
+  },
+  {
+   "name": "again into the same folder",
+   "args": [
+    "decrypt",
+    "BUNDLES/pass.cpbackup",
+    "--out",
+    "OUT/p"
+   ],
+   "secret": "DERIVED",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: OUT/p/identity.tar already exists or cannot be written (open OUT/p/identity.tar: file exists). Use an empty --out folder.\n"
+  },
+  {
+   "name": "out first",
+   "args": [
+    "decrypt",
+    "--out=OUT/q",
+    "BUNDLES/pass.cpbackup"
+   ],
+   "secret": "DERIVED",
+   "code": 0,
+   "stdout": "mysterium from vector-box, checksum verified.\n  OUT/q/identity.tar  -\u003e  restores /identity\n  OUT/q/mysterium-node.tar  -\u003e  restores /var/lib/mysterium-node\n",
+   "stderr": ""
+  },
+  {
+   "name": "wrong passphrase",
+   "args": [
+    "decrypt",
+    "BUNDLES/pass.cpbackup",
+    "--out",
+    "OUT/w"
+   ],
+   "secret": "DERIVED",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: backup: could not decrypt this backup: the passphrase or key is wrong, or the file was altered. There is no recovery path\n"
+  },
+  {
+   "name": "empty passphrase",
+   "args": [
+    "decrypt",
+    "BUNDLES/pass.cpbackup",
+    "--out",
+    "OUT/e"
+   ],
+   "secret": "",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: backup: this backup needs the passphrase it was made with\n"
+  },
+  {
+   "name": "recipient",
+   "args": [
+    "decrypt",
+    "BUNDLES/recip.cpbackup",
+    "-out",
+    "OUT/r"
+   ],
+   "secret": "DERIVED",
+   "code": 0,
+   "stdout": "mysterium from vector-box, checksum verified.\n  OUT/r/identity.tar  -\u003e  restores /identity\n  OUT/r/mysterium-node.tar  -\u003e  restores /var/lib/mysterium-node\n",
+   "stderr": ""
+  },
+  {
+   "name": "empty key",
+   "args": [
+    "decrypt",
+    "BUNDLES/recip.cpbackup",
+    "--out",
+    "OUT/k"
+   ],
+   "secret": " ",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: backup: this backup needs the private key matching the public key it was made for\n"
+  },
+  {
+   "name": "key not hex",
+   "args": [
+    "decrypt",
+    "BUNDLES/recip.cpbackup",
+    "--out",
+    "OUT/k"
+   ],
+   "secret": "zz",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: backup: the backup's header is malformed, or the private key is not valid X25519\n"
+  },
+  {
+   "name": "key too short",
+   "args": [
+    "decrypt",
+    "BUNDLES/recip.cpbackup",
+    "--out",
+    "OUT/k"
+   ],
+   "secret": "DERIVED",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: backup: the backup's header is malformed, or the private key is not valid X25519\n"
+  },
+  {
+   "name": "wrong key",
+   "args": [
+    "decrypt",
+    "BUNDLES/recip.cpbackup",
+    "--out",
+    "OUT/k"
+   ],
+   "secret": "DERIVED",
+   "code": 1,
+   "stdout": "",
+   "stderr": "error: backup: could not decrypt this backup: the passphrase or key is wrong, or the file was altered. There is no recovery path\n"
+  }
+ ],
+ "source": "CashPilot-Desktop 9aeb83bc cmd/cpbackup"
+}
