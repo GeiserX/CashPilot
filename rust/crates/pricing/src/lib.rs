@@ -162,7 +162,7 @@ impl Rates {
             .iter()
             .filter(|(unit, _)| !is_points(unit))
             .filter_map(|(unit, &balance)| {
-                self.to_usd(balance, unit)
+                self.server_to_usd(balance, unit)
                     .or_else(|| report.recorded_value(unit)?.priced_usd.and_then(finite))
             })
             .reduce(|sum, value| sum + value)?;
@@ -207,12 +207,13 @@ impl Rates {
                         continue;
                     }
                     Host::Server { recorded_usd, .. } => {
-                        if let Some(usd) = self.to_usd(amount, unit) {
-                            rates_stale |= if price(&self.crypto_usd, unit).is_some() {
-                                age.crypto
-                            } else {
-                                age.fiat
-                            };
+                        if let Some(usd) = self.server_to_usd(amount, unit) {
+                            rates_stale |=
+                                if self.crypto_usd.get(unit).is_some_and(|q| q.is_finite()) {
+                                    age.crypto
+                                } else {
+                                    age.fiat
+                                };
                             Some(usd)
                         } else if let Some(recorded) = report.recorded_value(unit) {
                             missing |= recorded.missing_quote;

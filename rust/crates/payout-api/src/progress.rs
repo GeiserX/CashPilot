@@ -209,7 +209,7 @@ pub(super) async fn show(
     let lifetime = lifetime_earned(balance, &unit, policy, &ledger, service.node_lifetime);
     let quotes =
         |(code, rate): (&String, &f64)| !is_points(code) && rate.is_finite() && *rate > 0.0;
-    let rates = &app.context.rates;
+    let rates = (app.rates)();
     let fiat = rates
         .fiat
         .iter()

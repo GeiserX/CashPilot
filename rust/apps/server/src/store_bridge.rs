@@ -16,8 +16,8 @@ use axum::{
 };
 use cashpilot_earnings::Day;
 use cashpilot_earnings_api::{Context as EarningsContext, Snapshot as EarningsSnapshot};
-use cashpilot_pricing::Rates;
 use cashpilot_server_auth::{AuthMethod, Principal, Role};
+use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::{PREFIX_REMOVED_DEPLOYMENT, ServerStore, is_secret_config_key};
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -82,10 +82,11 @@ pub(crate) fn now_unix_secs() -> i64 {
 /// loader.
 pub(crate) fn load_earnings_snapshot_at(
     store: &ServerStore,
+    live_rates: &LiveRates,
     now: i64,
 ) -> Option<Arc<EarningsSnapshot>> {
     let through: Day = now.div_euclid(86_400);
-    let (ledger, platforms, active_services, rates, payout_rows, bonuses) = store.with_connection(|conn| {
+    let (ledger, platforms, active_services, payout_rows, bonuses) = store.with_connection(|conn| {
         // One read snapshot for the history and its platform list. `load` reuses this
         // transaction because the connection is no longer in autocommit mode.
         let snapshot =
@@ -133,17 +134,6 @@ pub(crate) fn load_earnings_snapshot_at(
             }
         }
 
-        let mut rate_map: BTreeMap<String, f64> = BTreeMap::new();
-        if let Ok(mut stmt) = conn.prepare("SELECT currency, usd_rate FROM exchange_rates")
-            && let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)))
-        {
-            for (cur, val) in rows.flatten() {
-                if val.is_finite() && val > 0.0 {
-                    rate_map.insert(cur, val);
-                }
-            }
-        }
-
         let mut payout_rows: Vec<(f64, String, Option<f64>, bool)> = Vec::new();
         if let Ok(mut pstmt) = conn.prepare(
             "SELECT amount, currency, fx_rate_usd, COALESCE(confirmed, 0) FROM payouts WHERE confirmed = 1",
@@ -180,18 +170,10 @@ pub(crate) fn load_earnings_snapshot_at(
         };
 
         snapshot.commit().ok()?;
-        Some((
-            ledger,
-            platforms,
-            active,
-            Rates {
-                fiat: BTreeMap::new(),
-                crypto_usd: rate_map,
-            },
-            payout_rows,
-            bonuses,
-        ))
+        Some((ledger, platforms, active, payout_rows, bonuses))
     })?;
+
+    let rates = live_rates.snapshot();
 
     let payouts: Vec<cashpilot_payouts::Payout<'_>> = payout_rows
         .iter()

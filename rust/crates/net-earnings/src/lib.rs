@@ -159,7 +159,7 @@ impl Snapshot {
         let converted = if price == 0.0 {
             Some(0.0)
         } else {
-            self.rates.to_usd(price, currency)
+            self.rates.server_to_usd(price, currency)
         };
         let fx_unavailable = converted.is_none();
         let watts_unavailable = self.inventory.is_none();
