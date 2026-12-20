@@ -160,7 +160,7 @@ impl EarningsApp {
         };
 
         // The daily closes and pool histories inside the window, read once.
-        let (closes, accounts, pool_rows, pool_creds) = self
+        let (closes, accounts, pool_rows) = self
             .app
             .with_store(|s| {
                 let closes = cashpilot_readings::load_desktop(s).unwrap_or_default();
@@ -181,10 +181,9 @@ impl EarningsApp {
                         .collect();
                     pools.insert(slug.to_owned(), rows);
                 }
-                (closes, accounts, pools, ())
+                (closes, accounts, pools)
             })
             .unwrap_or_default();
-        let _ = pool_creds;
 
         // Per-series day -> close, and the platforms with an account in window.
         type Series = (String, String);

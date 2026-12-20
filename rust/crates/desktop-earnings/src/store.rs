@@ -374,7 +374,8 @@ pub struct FleetDeviceRow {
 
 /// Go `readFleetDevices(strict=true)` (`store.go:1227-1260`).
 pub fn fleet_devices(conn: &Connection) -> Result<Vec<FleetDeviceRow>, String> {
-    let read = || -> rusqlite::Result<Vec<(String, String, String, String, String)>> {
+    type Raw = (String, String, String, String, String);
+    let read = || -> rusqlite::Result<Vec<Raw>> {
         let mut stmt = conn.prepare(
             "SELECT name, kind, status, services, last_seen FROM fleet_devices ORDER BY kind, name",
         )?;
