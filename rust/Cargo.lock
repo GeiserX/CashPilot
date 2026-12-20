@@ -2034,6 +2034,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-securevm-core"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-securevm-macos"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-securevm-core",
+ "chrono",
+ "hex",
+ "if-addrs",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "cashpilot-securevm-windows"
+version = "0.1.0"
+dependencies = [
+ "cashpilot-desktop-app",
+ "cashpilot-desktop-runtime",
+ "cashpilot-securevm-core",
+ "chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cashpilot-server"
 version = "0.1.0"
 dependencies = [
