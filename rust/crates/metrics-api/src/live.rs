@@ -86,8 +86,8 @@ fn method_label(method: &str) -> &str {
     }
 }
 
-/// Every 3.x route path with no parameter (`@app`/`@router` decorators in
-/// app/), plus the `/static/{file}` label 3.x gives its static files.
+/// Every 3.x route path as its decorator spells it (`@app`/`@router` in app/),
+/// the `{id}` spelling `normalize` gives worker routes, and `/static/{file}`.
 const ROUTES_3X: &[&str] = &[
     "/",
     "/activity",
@@ -98,14 +98,40 @@ const ROUTES_3X: &[&str] = &[
     "/api/activity/summary",
     "/api/audit",
     "/api/claims",
+    "/api/claims/{slug}/auto",
+    "/api/claims/{slug}/check",
+    "/api/claims/{slug}/claim",
+    "/api/claims/{slug}/log",
+    "/api/claims/{slug}/mark",
+    "/api/claims/{slug}/resume",
     "/api/collect",
     "/api/collector-alerts",
     "/api/collectors/meta",
     "/api/compose",
+    "/api/compose/{slug}",
     "/api/config",
+    "/api/config/{slug}",
     "/api/containers",
+    "/api/containers/{slug}",
+    "/api/containers/{slug}/backup",
+    "/api/containers/{slug}/backup/verify",
+    "/api/containers/{slug}/deploy",
+    "/api/containers/{slug}/deploy-checked",
+    "/api/containers/{slug}/image-check",
+    "/api/containers/{slug}/instances/{instance}",
+    "/api/containers/{slug}/logs",
+    "/api/containers/{slug}/restart",
+    "/api/containers/{slug}/restore",
+    "/api/containers/{slug}/start",
+    "/api/containers/{slug}/stop",
+    "/api/containers/{slug}/wallet-seed",
     "/api/credentials/health",
     "/api/custom-services",
+    "/api/custom-services/{slug}",
+    "/api/deploy/{slug}",
+    "/api/deploy/{slug}/device-names",
+    "/api/deploy/{slug}/device-names/copies",
+    "/api/deployments/{slug}",
     "/api/disclosure/coverage",
     "/api/docs",
     "/api/earnings",
@@ -116,6 +142,9 @@ const ROUTES_3X: &[&str] = &[
     "/api/earnings/income.csv",
     "/api/earnings/net",
     "/api/earnings/payouts",
+    "/api/earnings/payouts/{payout_id}",
+    "/api/earnings/payouts/{payout_id}/confirm",
+    "/api/earnings/payouts/{payout_id}/reject",
     "/api/earnings/summary",
     "/api/env-info",
     "/api/exchange-rates",
@@ -124,6 +153,7 @@ const ROUTES_3X: &[&str] = &[
     "/api/fleet/economics",
     "/api/fleet/egress-groups",
     "/api/fleet/enrollment-tokens",
+    "/api/fleet/enrollment-tokens/{token_id}",
     "/api/fleet/isolation-guide",
     "/api/fleet/summary",
     "/api/health",
@@ -131,10 +161,16 @@ const ROUTES_3X: &[&str] = &[
     "/api/health/scores",
     "/api/identities",
     "/api/identities/export",
+    "/api/identities/reuse/{slug}",
+    "/api/identities/{identity_id}",
+    "/api/identities/{identity_id}/change",
+    "/api/identities/{identity_id}/reveal",
     "/api/image-updates",
     "/api/image-updates/run",
     "/api/import/apply",
     "/api/import/drafts",
+    "/api/import/drafts/{slug}",
+    "/api/import/drafts/{slug}/deploy",
     "/api/import/preview",
     "/api/ip-checks",
     "/api/ip-scores",
@@ -147,16 +183,35 @@ const ROUTES_3X: &[&str] = &[
     "/api/node-earnings",
     "/api/notifications",
     "/api/obligations",
+    "/api/obligations/{slug}/{rule}",
     "/api/openapi.json",
     "/api/payout-addresses",
     "/api/payout-balances",
     "/api/payout-receipts",
     "/api/payout-registry",
+    "/api/payout-registry/{slug}/backup-confirm",
+    "/api/payout-registry/{slug}/backup-export",
     "/api/preferences",
+    "/api/proxied/{slug}/{proxy_id}",
+    "/api/proxied/{slug}/{proxy_id}/deploy",
+    "/api/proxied/{slug}/{proxy_id}/logs",
+    "/api/proxied/{slug}/{proxy_id}/restart",
+    "/api/proxied/{slug}/{proxy_id}/start",
+    "/api/proxied/{slug}/{proxy_id}/start-checked",
+    "/api/proxied/{slug}/{proxy_id}/stop",
     "/api/proxies",
     "/api/proxies/import",
+    "/api/proxies/{proxy_id}",
+    "/api/proxies/{proxy_id}/copies",
+    "/api/proxies/{proxy_id}/copies/needs",
+    "/api/proxies/{proxy_id}/copies/{worker_id}/{slug}",
+    "/api/proxies/{proxy_id}/copies/{worker_id}/{slug}/{command}",
+    "/api/proxies/{proxy_id}/reset-usage",
+    "/api/proxies/{proxy_id}/test",
     "/api/proxy-test",
     "/api/reminders/tax-export/done",
+    "/api/remove/{slug}",
+    "/api/restart/{slug}",
     "/api/restore",
     "/api/restore/upload",
     "/api/runtimes",
@@ -164,12 +219,27 @@ const ROUTES_3X: &[&str] = &[
     "/api/services",
     "/api/services/available",
     "/api/services/deployed",
+    "/api/services/{slug}",
+    "/api/services/{slug}/deploy-risk",
+    "/api/services/{slug}/disclosure",
+    "/api/services/{slug}/drift/ignore",
+    "/api/services/{slug}/logs",
+    "/api/services/{slug}/payout-progress",
+    "/api/services/{slug}/per-node-earnings",
+    "/api/services/{slug}/preflight",
+    "/api/services/{slug}/producer-state",
+    "/api/services/{slug}/restart",
+    "/api/services/{slug}/start",
+    "/api/services/{slug}/stop",
+    "/api/services/{slug}/test-credentials",
+    "/api/services/{slug}/wallet-seed/reveal",
     "/api/settings/earner-secrets",
     "/api/settings/encryption-key",
     "/api/settings/encryption-key/remove-data-copy",
     "/api/settings/encryption-key/reveal",
     "/api/star-prompt",
     "/api/status",
+    "/api/stop/{slug}",
     "/api/supporter-key",
     "/api/update",
     "/api/update-info",
@@ -179,10 +249,28 @@ const ROUTES_3X: &[&str] = &[
     "/api/usage",
     "/api/users",
     "/api/users/me/password",
+    "/api/users/{user_id}",
+    "/api/users/{user_id}/password",
     "/api/workers",
     "/api/workers/earnings-import",
     "/api/workers/heartbeat",
     "/api/workers/retire",
+    "/api/workers/{id}",
+    "/api/workers/{id}/command",
+    "/api/workers/{id}/gvisor-check",
+    "/api/workers/{id}/isolation",
+    "/api/workers/{id}/isolation-check",
+    "/api/workers/{id}/runtime-choice",
+    "/api/workers/{id}/secure-vm/commands",
+    "/api/workers/{id}/secure-vm/selftest",
+    "/api/workers/{worker_id}",
+    "/api/workers/{worker_id}/command",
+    "/api/workers/{worker_id}/gvisor-check",
+    "/api/workers/{worker_id}/isolation",
+    "/api/workers/{worker_id}/isolation-check",
+    "/api/workers/{worker_id}/runtime-choice",
+    "/api/workers/{worker_id}/secure-vm/commands",
+    "/api/workers/{worker_id}/secure-vm/selftest",
     "/apply",
     "/catalog",
     "/fleet",
@@ -200,13 +288,12 @@ const ROUTES_3X: &[&str] = &[
 ];
 
 /// The path label of a finished request. Routed requests keep the 3.x label
-/// (app/metrics.py:362-373). 3.x answers 401 and 403 only from a matched
-/// route, but the Rust auth layer refuses before routing, and 404 and 405
-/// mean no route took the request. So for these four statuses the label
-/// keeps the path only when it is a parameterless 3.x route or exactly a 3.x
-/// template (a missing worker or service). Any other path shares the
-/// `/{other}` label 3.x gives probe noise, so no client can add a permanent
-/// child per path.
+/// (app/metrics.py:362-373). An error answer (400 and above) can come before
+/// routing (the Rust auth layer refuses unknown paths with 401) or from a
+/// handler that rejects a made-up id, so its path may be the client's own
+/// text. It keeps the path only when the folded path is exactly a 3.x route
+/// or a 3.x template; any other path shares the `/{other}` label 3.x gives
+/// probe noise, so no client can add a permanent child per path.
 fn path_label(path: &str, status: u16) -> String {
     static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
@@ -215,10 +302,7 @@ fn path_label(path: &str, status: u16) -> String {
         .unwrap()
     });
     let path = normalize(path);
-    if matches!(status, 401 | 403 | 404 | 405)
-        && !TEMPLATE.is_match(&path)
-        && !ROUTES_3X.contains(&path.as_str())
-    {
+    if status >= 400 && !TEMPLATE.is_match(&path) && !ROUTES_3X.contains(&path.as_str()) {
         return "/{other}".into();
     }
     path
@@ -340,6 +424,17 @@ mod tests {
         for (i, status) in [401u16, 403, 405].into_iter().cycle().take(60).enumerate() {
             http_finished("GET", &format!("/api/secret-{i}/x"), status, 0.01, 5.0);
         }
+        // A handler error on a made-up id, and a 501 on a made-up path.
+        for i in 0..30 {
+            http_finished(
+                "POST",
+                &format!("/api/earnings/payouts/p-{i}/confirm"),
+                422,
+                0.01,
+                5.0,
+            );
+            http_finished("GET", &format!("/api/probe-{i}"), 501, 0.01, 5.0);
+        }
         // A refusal on a real 3.x route keeps its path.
         http_finished("GET", "/api/identities", 401, 0.01, 5.0);
         let text = exposition(&json!({"created_at": 1.0}));
@@ -347,7 +442,7 @@ mod tests {
             .lines()
             .filter(|l| l.starts_with("cashpilot_http_requests_total{"))
             .collect();
-        assert_eq!(totals.len(), 8, "{totals:#?}");
+        assert_eq!(totals.len(), 10, "{totals:#?}");
         for line in [
             "cashpilot_http_requests_total{method=\"OTHER\",path=\"/{other}\",status=\"404\"} 200.0\n",
             "cashpilot_http_requests_total{method=\"GET\",path=\"/api/workers/{id}\",status=\"404\"} 1.0\n",
@@ -359,6 +454,7 @@ mod tests {
         }
         assert!(!text.contains("probe-"));
         assert!(!text.contains("secret-"));
+        assert!(!text.contains("p-1") && !text.contains("probe-1"));
         assert!(text.contains(
             "cashpilot_http_requests_total{method=\"GET\",path=\"/api/identities\",status=\"401\"} 1.0\n"
         ));
