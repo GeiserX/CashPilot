@@ -94,6 +94,7 @@ pub fn set_media<I: IsoInspector>(
 ) -> Result<MediaSelection, String> {
     let iso = iso.trim();
     let key = key.trim().to_ascii_uppercase();
+    let edition = edition.trim().to_ascii_lowercase();
     if iso.is_empty()
         || iso.contains("..")
         || !iso.to_ascii_lowercase().ends_with(".iso")
@@ -102,14 +103,17 @@ pub fn set_media<I: IsoInspector>(
         return Err("the Windows ISO path is invalid".into());
     }
     if key.len() != 29
-        || !key
-            .chars()
-            .enumerate()
-            .all(|(i, c)| c.is_ascii_alphanumeric() && (i + 1) % 6 != 0)
+        || !key.chars().enumerate().all(|(i, c)| {
+            if matches!(i, 5 | 11 | 17 | 23) {
+                c == '-'
+            } else {
+                c.is_ascii_alphanumeric()
+            }
+        })
     {
         return Err("the Windows product key is invalid".into());
     }
-    if !matches!(edition, "home" | "pro") {
+    if !matches!(edition.as_str(), "home" | "pro") {
         return Err("the Windows ISO has no requested edition".into());
     }
     let editions = inspector
@@ -117,12 +121,12 @@ pub fn set_media<I: IsoInspector>(
         .map_err(|e| format!("could not read the Windows ISO: {e}"))?;
     let image_index = editions
         .iter()
-        .position(|e| e.eq_ignore_ascii_case(edition))
+        .position(|e| e.eq_ignore_ascii_case(&edition))
         .map(|i| i as u32 + 1)
         .ok_or_else(|| "the Windows ISO has no requested edition".to_owned())?;
     Ok(MediaSelection {
         iso: iso.to_owned(),
-        edition: edition.to_owned(),
+        edition,
         product_key: key,
         image_index,
     })
@@ -659,6 +663,14 @@ pub fn vm_earner_password<S: PasswordStore>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Images;
+    impl IsoInspector for Images {
+        type Error = String;
+        fn image_editions(&mut self, _iso: &str) -> Result<Vec<String>, Self::Error> {
+            Ok(vec!["Home".into(), "Pro".into()])
+        }
+    }
     #[test]
     fn go_default_vectors() {
         let n = WindowsVmNames::default_instance();
@@ -691,6 +703,30 @@ mod tests {
     fn once_values() {
         assert_eq!(GuardOnce::parse(Some("boot")), Ok(GuardOnce::Boot));
         assert!(GuardOnce::parse(Some("bad")).is_err());
+    }
+
+    #[test]
+    fn set_media_matches_go_iso_and_product_key_vectors() {
+        let mut images = Images;
+        let selected = set_media(
+            &mut images,
+            "/tmp/windows.iso",
+            " PRO ",
+            "aaaaa-aaaaa-aaaaa-aaaaa-aaaaa",
+        )
+        .unwrap();
+        assert_eq!(selected.image_index, 2);
+        assert_eq!(selected.edition, "pro");
+        assert_eq!(selected.product_key, "AAAAA-AAAAA-AAAAA-AAAAA-AAAAA");
+        assert!(
+            set_media(
+                &mut images,
+                "/tmp/windows.img",
+                "pro",
+                "AAAAA-AAAAA-AAAAA-AAAAA-AAAAA"
+            )
+            .is_err()
+        );
     }
 
     #[test]
