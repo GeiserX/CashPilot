@@ -170,7 +170,7 @@ struct StartupStateStore(Mutex<StartupUiStatus>);
 
 struct StartupThreadHandle(Mutex<Option<std::thread::JoinHandle<()>>>);
 
-struct DesktopAppState(Arc<DesktopApp>);
+pub(crate) struct DesktopAppState(pub(crate) Arc<DesktopApp>);
 
 /// The variables startup carries into config.json, read one by one the way Go's
 /// `os.Getenv` reads its own keys: no other variable is looked at, and a value that is
@@ -212,8 +212,13 @@ fn startup_status(store: State<'_, StartupStateStore>) -> StartupUiStatus {
 }
 
 #[tauri::command]
-async fn get_app_state(app_state: State<'_, DesktopAppState>) -> Result<AppState, String> {
-    app_state.0.get_app_state().await
+async fn get_app_state(
+    app_state: State<'_, DesktopAppState>,
+    shell: State<'_, crate::shell::ShellState>,
+) -> Result<AppState, String> {
+    let mut state = app_state.0.get_app_state().await?;
+    state.release_notice = shell.release_notice();
+    Ok(state)
 }
 
 #[tauri::command]
@@ -357,6 +362,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         .manage(TakeoverStateStore(Mutex::new(TakeoverUiStatus::default())))
         .manage(StartupStateStore(Mutex::new(StartupUiStatus::default())))
         .manage(StartupThreadHandle(Mutex::new(None)))
+        .manage(crate::shell::ShellState::default())
         .plugin(
             tauri_plugin_single_instance::Builder::new()
                 .dbus_id(INSTANCE_ID)
@@ -401,7 +407,11 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             get_settings_state,
             save_settings,
             complete_onboarding,
-            get_notifications
+            get_notifications,
+            crate::shell::install_background_helper,
+            crate::shell::remove_background_helper,
+            crate::shell::background_helper_status,
+            crate::shell::dismiss_release_notice
         ])
         .setup(move |app| {
             install_tray(app.handle())?;
@@ -519,6 +529,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                                 Ok(()) => {
                                     // P1 #11: relabel tray in the active language after startup.
                                     relabel_tray(&handle, Arc::clone(&desktop_app));
+                                    crate::shell::after_startup(&handle, cli_data_dir.as_deref());
                                     // Deliver the effects of a pairing change that startup
                                     // completed (a Leave's firewall removal included).
                                     let effects_app = Arc::clone(&desktop_app);
