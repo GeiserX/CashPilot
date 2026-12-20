@@ -5,12 +5,19 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+fakes = []
+
 [dependencies]
 cashpilot-desktop-app = { path = "../desktop-app" }
+cashpilot-desktop-native = { path = "../desktop-native" }
+cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["sync", "time"] }
-tokio-util = "0.7"
+tokio = { version = "1", features = ["sync", "time", "rt", "macros"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }

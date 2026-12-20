@@ -1,0 +1,279 @@
+//! The part of Go `archive/zip` the native runtime reads: the central directory, the
+//! entry mode Go's `FileHeader.Mode` answers, and stored or deflated bodies checked
+//! against their CRC-32. Error texts are Go's.
+
+use std::io::Read;
+
+const ERR_FORMAT: &str = "zip: not a valid zip file";
+const ERR_ALGORITHM: &str = "zip: unsupported compression algorithm";
+const ERR_CHECKSUM: &str = "zip: checksum error";
+
+/// Go `fs.ModeDir`-style flags as this port needs them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct File {
+    pub name: String,
+    pub method: u16,
+    pub crc32: u32,
+    pub compressed: u64,
+    pub uncompressed: u64,
+    pub header_offset: u64,
+    /// Permission bits (Go `Mode().Perm()`).
+    pub mode: u32,
+    pub is_dir: bool,
+    pub is_symlink: bool,
+}
+
+fn u16_at(b: &[u8], i: usize) -> u16 {
+    u16::from_le_bytes([b[i], b[i + 1]])
+}
+
+fn u32_at(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
+}
+
+fn u64_at(b: &[u8], i: usize) -> u64 {
+    let mut a = [0u8; 8];
+    a.copy_from_slice(&b[i..i + 8]);
+    u64::from_le_bytes(a)
+}
+
+/// Go `FileHeader.Mode` (archive/zip/struct.go): Unix and macOS creators carry Unix
+/// mode bits; FAT and NTFS creators carry MS-DOS attributes; a trailing slash is a dir.
+fn mode_of(creator: u16, external: u32, name: &str) -> (u32, bool, bool) {
+    let (mut perm, mut dir, mut link) = (0u32, false, false);
+    match creator >> 8 {
+        3 | 19 => {
+            let m = external >> 16;
+            perm = m & 0o777;
+            match m & 0xF000 {
+                0x4000 => dir = true,
+                0xA000 => link = true,
+                _ => {}
+            }
+        }
+        0 | 11 | 14 => {
+            if external & 0x10 != 0 {
+                dir = true;
+                perm = 0o777;
+            } else {
+                perm = 0o666;
+            }
+            if external & 0x01 != 0 {
+                perm &= !0o222;
+            }
+        }
+        _ => {}
+    }
+    if name.ends_with('/') {
+        dir = true;
+    }
+    (perm, dir, link)
+}
+
+/// Every entry in the central directory (Go `zip.NewReader(...).File`).
+pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
+    if data.len() < 22 {
+        return Err(ERR_FORMAT.into());
+    }
+    let lowest = data.len().saturating_sub(22 + 65_535);
+    let eocd = (lowest..=data.len() - 22)
+        .rev()
+        .find(|&i| u32_at(data, i) == 0x0605_4b50)
+        .ok_or(ERR_FORMAT)?;
+    let mut count = u64::from(u16_at(data, eocd + 10));
+    let mut size = u64::from(u32_at(data, eocd + 12));
+    let mut offset = u64::from(u32_at(data, eocd + 16));
+    // Zip64 end of central directory, through its locator just before the record.
+    if eocd >= 20 && u32_at(data, eocd - 20) == 0x0706_4b50 {
+        let at = usize::try_from(u64_at(data, eocd - 12)).map_err(|_| ERR_FORMAT)?;
+        if at + 56 > data.len() || u32_at(data, at) != 0x0606_4b50 {
+            return Err(ERR_FORMAT.into());
+        }
+        count = u64_at(data, at + 32);
+        size = u64_at(data, at + 40);
+        offset = u64_at(data, at + 48);
+    }
+    let start = usize::try_from(offset).map_err(|_| ERR_FORMAT)?;
+    let end = start.checked_add(usize::try_from(size).map_err(|_| ERR_FORMAT)?).ok_or(ERR_FORMAT)?;
+    if end > data.len() {
+        return Err(ERR_FORMAT.into());
+    }
+    let mut out = Vec::new();
+    let mut p = start;
+    while out.len() < usize::try_from(count).unwrap_or(usize::MAX) {
+        if p + 46 > data.len() || u32_at(data, p) != 0x0201_4b50 {
+            return Err(ERR_FORMAT.into());
+        }
+        let creator = u16_at(data, p + 4);
+        let method = u16_at(data, p + 10);
+        let crc32 = u32_at(data, p + 16);
+        let mut compressed = u64::from(u32_at(data, p + 20));
+        let mut uncompressed = u64::from(u32_at(data, p + 24));
+        let (nl, el, cl) = (usize::from(u16_at(data, p + 28)), usize::from(u16_at(data, p + 30)), usize::from(u16_at(data, p + 32)));
+        let external = u32_at(data, p + 38);
+        let mut header_offset = u64::from(u32_at(data, p + 42));
+        let rec_end = p + 46 + nl + el + cl;
+        if rec_end > data.len() {
+            return Err(ERR_FORMAT.into());
+        }
+        let name = String::from_utf8_lossy(&data[p + 46..p + 46 + nl]).into_owned();
+        // Zip64 extra field: the sizes and offset that overflowed 32 bits, in order.
+        let mut extra = &data[p + 46 + nl..p + 46 + nl + el];
+        while extra.len() >= 4 {
+            let (tag, len) = (u16_at(extra, 0), usize::from(u16_at(extra, 2)));
+            if 4 + len > extra.len() {
+                break;
+            }
+            if tag == 0x0001 {
+                let mut f = &extra[4..4 + len];
+                for v in [&mut uncompressed, &mut compressed, &mut header_offset] {
+                    if *v == 0xFFFF_FFFF && f.len() >= 8 {
+                        *v = u64_at(f, 0);
+                        f = &f[8..];
+                    }
+                }
+            }
+            extra = &extra[4 + len..];
+        }
+        let (mode, is_dir, is_symlink) = mode_of(creator, external, &name);
+        out.push(File { name, method, crc32, compressed, uncompressed, header_offset, mode, is_dir, is_symlink });
+        p = rec_end;
+    }
+    Ok(out)
+}
+
+/// The body of `f`, at most `limit` bytes of it (Go `File.Open` read through a
+/// `LimitReader`). The CRC is checked only when the whole body was read, as Go checks
+/// it at EOF.
+pub fn read(data: &[u8], f: &File, limit: u64) -> Result<Vec<u8>, String> {
+    let at = usize::try_from(f.header_offset).map_err(|_| ERR_FORMAT)?;
+    if at + 30 > data.len() || u32_at(data, at) != 0x0403_4b50 {
+        return Err(ERR_FORMAT.into());
+    }
+    let body = at + 30 + usize::from(u16_at(data, at + 26)) + usize::from(u16_at(data, at + 28));
+    let end = body.checked_add(usize::try_from(f.compressed).map_err(|_| ERR_FORMAT)?).ok_or(ERR_FORMAT)?;
+    if end > data.len() {
+        return Err("unexpected EOF".into());
+    }
+    let raw = &data[body..end];
+    let mut out = Vec::new();
+    match f.method {
+        0 => out.extend_from_slice(&raw[..raw.len().min(usize::try_from(limit).unwrap_or(usize::MAX))]),
+        8 => {
+            flate2::read::DeflateDecoder::new(raw)
+                .take(limit)
+                .read_to_end(&mut out)
+                .map_err(|e| e.to_string())?;
+        }
+        _ => return Err(ERR_ALGORITHM.into()),
+    }
+    if (out.len() as u64) < limit {
+        if out.len() as u64 != f.uncompressed {
+            return Err("unexpected EOF".into());
+        }
+        let mut crc = flate2::Crc::new();
+        crc.update(&out);
+        if crc.sum() != f.crc32 {
+            return Err(ERR_CHECKSUM.into());
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+pub mod build {
+    //! A zip writer for tests, laid out as Go's `zip.Writer` lays out a Unix entry.
+
+    pub struct Entry<'a> {
+        pub name: &'a str,
+        pub data: &'a [u8],
+        pub unix_mode: u32,
+        pub deflate: bool,
+    }
+
+    pub fn zip(entries: &[Entry<'_>]) -> Vec<u8> {
+        use std::io::Write;
+        let mut out = Vec::new();
+        let mut central = Vec::new();
+        for e in entries {
+            let mut crc = flate2::Crc::new();
+            crc.update(e.data);
+            let body = if e.deflate {
+                let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+                enc.write_all(e.data).unwrap();
+                enc.finish().unwrap()
+            } else {
+                e.data.to_vec()
+            };
+            let method: u16 = if e.deflate { 8 } else { 0 };
+            let offset = out.len() as u32;
+            out.extend(0x0403_4b50u32.to_le_bytes());
+            out.extend(20u16.to_le_bytes());
+            out.extend(0u16.to_le_bytes());
+            out.extend(method.to_le_bytes());
+            out.extend([0u8; 4]);
+            out.extend(crc.sum().to_le_bytes());
+            out.extend((body.len() as u32).to_le_bytes());
+            out.extend((e.data.len() as u32).to_le_bytes());
+            out.extend((e.name.len() as u16).to_le_bytes());
+            out.extend(0u16.to_le_bytes());
+            out.extend(e.name.as_bytes());
+            out.extend(&body);
+            central.extend(0x0201_4b50u32.to_le_bytes());
+            central.extend(((3u16 << 8) | 20).to_le_bytes());
+            central.extend(20u16.to_le_bytes());
+            central.extend(0u16.to_le_bytes());
+            central.extend(method.to_le_bytes());
+            central.extend([0u8; 4]);
+            central.extend(crc.sum().to_le_bytes());
+            central.extend((body.len() as u32).to_le_bytes());
+            central.extend((e.data.len() as u32).to_le_bytes());
+            central.extend((e.name.len() as u16).to_le_bytes());
+            central.extend([0u8; 8]);
+            central.extend((e.unix_mode << 16).to_le_bytes());
+            central.extend(offset.to_le_bytes());
+            central.extend(e.name.as_bytes());
+        }
+        let cd_offset = out.len() as u32;
+        out.extend(&central);
+        out.extend(0x0605_4b50u32.to_le_bytes());
+        out.extend([0u8; 4]);
+        out.extend((entries.len() as u16).to_le_bytes());
+        out.extend((entries.len() as u16).to_le_bytes());
+        out.extend((central.len() as u32).to_le_bytes());
+        out.extend(cd_offset.to_le_bytes());
+        out.extend(0u16.to_le_bytes());
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build::{Entry, zip};
+    use super::*;
+
+    #[test]
+    fn reads_go_shaped_entries() {
+        let data = zip(&[
+            Entry { name: "bin/", data: b"", unix_mode: 0o040_755, deflate: false },
+            Entry { name: "bin/earner", data: b"#!/bin/sh\necho hi\n", unix_mode: 0o100_755, deflate: true },
+            Entry { name: "README", data: b"plain", unix_mode: 0o100_644, deflate: false },
+            Entry { name: "link", data: b"/etc/passwd", unix_mode: 0o120_777, deflate: false },
+        ]);
+        let files = entries(&data).unwrap();
+        assert_eq!(files.iter().map(|f| (f.name.as_str(), f.mode, f.is_dir, f.is_symlink)).collect::<Vec<_>>(), [
+            ("bin/", 0o755, true, false),
+            ("bin/earner", 0o755, false, false),
+            ("README", 0o644, false, false),
+            ("link", 0o777, false, true),
+        ]);
+        assert_eq!(read(&data, &files[1], 1 << 20).unwrap(), b"#!/bin/sh\necho hi\n");
+        assert_eq!(read(&data, &files[2], 3).unwrap(), b"pla", "the limit cuts the read short");
+        let mut bad = data.clone();
+        let at = files[2].header_offset as usize + 30 + "README".len();
+        bad[at] ^= 0xff;
+        assert_eq!(read(&bad, &files[2], 1 << 20).unwrap_err(), ERR_CHECKSUM);
+        assert_eq!(entries(b"not a zip at all, clearly").unwrap_err(), ERR_FORMAT);
+        assert_eq!(mode_of(0, 0x01, "A.EXE"), (0o444, false, false));
+    }
+}
