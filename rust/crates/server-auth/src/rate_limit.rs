@@ -95,15 +95,20 @@ impl LoginRateLimiter {
                 Ip(String),
             }
             let mut evictable: Vec<(Instant, BucketRef)> = Vec::new();
+            // 3.x `_is_locked` locks every bucket at MAX_ATTEMPTS = 5
+            // (`app/login_rate_limit.py:61-62,77`). A bucket that already refuses at a lower
+            // configured limit is locked too: evicting it would reset its owner's budget.
+            let account_locked_at = LOCKED_ATTEMPTS.min(self.max_per_account);
+            let ip_locked_at = LOCKED_ATTEMPTS.min(self.max_per_ip);
             for (k, v) in &guard.per_account {
-                if v.len() < LOCKED_ATTEMPTS
+                if v.len() < account_locked_at
                     && let Some(&last) = v.back()
                 {
                     evictable.push((last, BucketRef::Account(k.clone())));
                 }
             }
             for (k, v) in &guard.per_ip {
-                if v.len() < LOCKED_ATTEMPTS
+                if v.len() < ip_locked_at
                     && let Some(&last) = v.back()
                 {
                     evictable.push((last, BucketRef::Ip(k.clone())));

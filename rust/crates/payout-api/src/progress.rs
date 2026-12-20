@@ -143,6 +143,19 @@ fn legacy_progress(db: &Connection, slug: &str, today: NaiveDate) -> rusqlite::R
     })
 }
 
+/// Progress from the account-mapped history, as the 3.x endpoint reads it
+/// (`app/database.py:7309-7381`, `app/main.py:13467-13487`): the current balance sums the
+/// current accounts, and the 30-day window (`get_balance_history`) supplies unit and rate.
+fn mapped_progress(db: &Connection, slug: &str, today: NaiveDate) -> Option<Progress> {
+    let day = today
+        .and_hms_opt(0, 0, 0)?
+        .and_utc()
+        .timestamp()
+        .div_euclid(86_400);
+    let ledger = cashpilot_account_history::load(db).ok()?;
+    Some(Progress::from_report(&ledger.report(slug, day), day - 30))
+}
+
 pub(super) async fn show(
     State(app): State<Arc<App>>,
     caller: Role,
@@ -153,9 +166,12 @@ pub(super) async fn show(
     let policy = service.cashout;
     let today = (app.clock)().date_naive();
     let db = app.db()?;
-    let mapped = app.progress.get(&slug);
-    let progress = match mapped {
+    let supplied = app.progress.get(&slug);
+    let progress = match supplied {
         Some(snapshot) => snapshot.clone(),
+        None if app.live => {
+            mapped_progress(&db, &slug, today).ok_or_else(super::Failure::unavailable)?
+        }
         None => legacy_progress(&db, &slug, today)?,
     };
     let balance = progress.current_balance;
@@ -214,7 +230,7 @@ pub(super) async fn show(
     let estimate = progress.project(policy, tier, rates);
     let rounded = |b: f64| format!("{b:.12}").parse::<f64>().unwrap_or(b);
     let current = balance.map(rounded);
-    let mut response = json!({
+    let response = json!({
         "slug":slug, "current_balance":current, "balance_known":balance.is_some(),
         "balance_currency":currency,
         "record_currency":if policy.prefer_payout_currency { declared } else { None },
@@ -223,10 +239,10 @@ pub(super) async fn show(
         "comparable":progress.largest_balance.is_none()
             && (minimum.is_some() || policy.min_payout(Tier::FirstOrUnknown).is_none()),
         "lifetime_earned":lifetime.earned,"confirmed_payout_count":lifetime.confirmed_count,
+        // 3.x app/main.py:13470-13474 always sends it: the largest account balance when the
+        // service is pooled, otherwise the current balance, and null when nothing was read.
+        "projection_balance":progress.projection_balance().map(rounded),
         "projection":projection(estimate, service.notes)
     });
-    if mapped.is_some() {
-        response["projection_balance"] = json!(progress.projection_balance().map(rounded));
-    }
     Ok(Json(response))
 }

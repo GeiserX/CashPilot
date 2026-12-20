@@ -106,6 +106,40 @@ pub enum PyJson {
     Object(Vec<(PyString, PyJson)>),
 }
 
+/// Drop nested JSON iteratively. A response can be much deeper than the
+/// parser's ordinary test fixtures, and recursively dropping each `Vec` would
+/// overflow the native stack even though parsing itself is iterative.
+impl Drop for PyJson {
+    fn drop(&mut self) {
+        // Take only the children. Moving `self` itself into the work list
+        // would drop an emptied container here, which re-enters this impl
+        // without end. Each emptied node below drops with no children, so
+        // its own drop returns at once.
+        let mut pending: Vec<Self> = match self {
+            Self::Array(items) => std::mem::take(items),
+            Self::Object(entries) => std::mem::take(entries)
+                .into_iter()
+                .map(|(_, value)| value)
+                .collect(),
+            _ => return,
+        };
+        while let Some(mut value) = pending.pop() {
+            match &mut value {
+                Self::Array(items) => pending.extend(std::mem::take(items)),
+                Self::Object(entries) => {
+                    pending.extend(std::mem::take(entries).into_iter().map(|(_, value)| value));
+                }
+                Self::Null
+                | Self::Bool(_)
+                | Self::Int(_)
+                | Self::Float(_)
+                | Self::NonFinite(_)
+                | Self::String(_) => {}
+            }
+        }
+    }
+}
+
 impl PyJson {
     pub fn is_non_finite(&self) -> bool {
         matches!(self, Self::NonFinite(_))
@@ -189,24 +223,60 @@ impl PyJson {
 /// scientific notation with explicit sign and at least 2 exponent digits (`1e+16`, `1e-07`,
 /// `1.5e+300`, `-0.0`).
 fn write_py_float(value: f64, out: &mut String) {
-    let shortest = format!("{value:e}");
-    let (mantissa, exponent) = shortest.split_once('e').expect("LowerExp has an exponent");
-    let (sign, mantissa) = mantissa
+    if value == 0.0 {
+        if value.is_sign_negative() {
+            out.push_str("-0.0");
+        } else {
+            out.push_str("0.0");
+        }
+        return;
+    }
+    // CPython repr takes the fewest significant digits that read back to the
+    // same float, rounded half to even. Rust's Display shortest form can round
+    // an exact tie the other way (1658206780088562.25 gives ...562.3, CPython
+    // ...562.2). Rust's fixed-precision mode rounds half to even, so take the
+    // first precision that round-trips. Reformat to Python's notation below.
+    let shortest = (0..=16)
+        .map(|precision| format!("{value:.precision$e}"))
+        .find(|text| text.parse::<f64>().ok() == Some(value))
+        .unwrap_or_else(|| format!("{value:e}"));
+    let (sign, shortest) = shortest
         .strip_prefix('-')
-        .map_or(("", mantissa), |rest| ("-", rest));
-    let digits = mantissa.replace('.', "");
-    let point = exponent.parse::<i32>().expect("LowerExp exponent") + 1;
-    if point <= -4 || point > 16 {
+        .map_or(("", shortest.as_str()), |rest| ("-", rest));
+    let (mantissa, exponent) =
+        shortest
+            .split_once(['e', 'E'])
+            .map_or((shortest, 0), |(mantissa, exponent)| {
+                (
+                    mantissa,
+                    exponent.parse::<i32>().expect("valid float exponent"),
+                )
+            });
+    let decimal_point = mantissa.find('.').unwrap_or(mantissa.len());
+    let mut digits = mantissa.replace('.', "");
+    let mut point = decimal_point as i32 + exponent;
+    let leading_zeroes = digits.bytes().take_while(|&byte| byte == b'0').count();
+    if leading_zeroes == digits.len() {
+        out.push_str(sign);
+        out.push_str("0.0");
+        return;
+    }
+    digits.drain(..leading_zeroes);
+    point -= leading_zeroes as i32;
+    let scientific_exponent = point - 1;
+    if !(-4..16).contains(&scientific_exponent) {
+        // A fixed-form shortest string such as Rust's `123000000000000000000`
+        // has insignificant zeroes that CPython omits in `1.23e+20`.
+        let digits = digits.trim_end_matches('0');
         let (first, rest) = digits.split_at(1);
-        let exp = point - 1;
-        let mark = if exp < 0 { '-' } else { '+' };
+        let mark = if scientific_exponent < 0 { '-' } else { '+' };
         out.push_str(sign);
         out.push_str(first);
         if !rest.is_empty() {
             out.push('.');
             out.push_str(rest);
         }
-        let _ = write!(out, "e{mark}{:02}", exp.abs());
+        let _ = write!(out, "e{mark}{:02}", scientific_exponent.abs());
     } else if point <= 0 {
         out.push_str(sign);
         out.push_str("0.");

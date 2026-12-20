@@ -196,8 +196,12 @@ impl SessionManager {
     }
 
     pub fn set_user_pwd_epoch(&self, uid: i64, changed_at: f64) {
+        // Monotonic: a stale or overlapping update must never lower a revocation cutoff.
         if let Ok(mut guard) = self.user_pwd_epochs.write() {
-            guard.insert(uid, changed_at);
+            let slot = guard.entry(uid).or_insert(changed_at);
+            if changed_at > *slot {
+                *slot = changed_at;
+            }
         }
     }
 
@@ -257,11 +261,13 @@ impl SessionManager {
         }
     }
 
+    /// The exact prefix, or `/` when there is none (`app/base_path.py:213-215`).
     pub fn cookie_path(base_path: &str) -> String {
-        if base_path.is_empty() {
+        let trimmed = base_path.trim_end_matches('/');
+        if trimmed.is_empty() {
             "/".to_owned()
         } else {
-            format!("{}/", base_path.trim_end_matches('/'))
+            trimmed.to_owned()
         }
     }
 
@@ -321,6 +327,25 @@ impl SessionManager {
             .max_age(cookie::time::Duration::ZERO)
             .build();
         HeaderValue::from_str(&c.to_string()).expect("valid clear Set-Cookie header")
+    }
+
+    /// Expire the same-name cookie that earlier Rust builds set at the
+    /// trailing-slash path (`/ingress/`). A browser sends that more specific
+    /// cookie first, so a stale one would shadow the session set at the exact
+    /// prefix. 3.x always used the exact prefix (`app/base_path.py:213-215`),
+    /// so no cookie exists there to clear when there is no prefix.
+    pub fn build_legacy_clear_cookie_header(&self, base_path: &str) -> Option<HeaderValue> {
+        let path = Self::cookie_path(base_path);
+        if path == "/" {
+            return None;
+        }
+        let c = cookie::Cookie::build((Self::session_cookie_name(base_path), ""))
+            .path(format!("{path}/"))
+            .http_only(true)
+            .same_site(cookie::SameSite::Lax)
+            .max_age(cookie::time::Duration::ZERO)
+            .build();
+        Some(HeaderValue::from_str(&c.to_string()).expect("valid clear Set-Cookie header"))
     }
 }
 

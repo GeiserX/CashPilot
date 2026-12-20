@@ -194,7 +194,7 @@ impl Report {
 }
 
 pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
-    let loaded = ServerSettings::read(env);
+    let mut loaded = ServerSettings::read(env);
     let mut findings = loaded.findings;
     let parsed_secrets = loaded.resolved;
     let rejected = loaded.rejected;
@@ -221,7 +221,7 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
         );
     }
     resolved.extend(parsed_secrets);
-    if let Some(s) = &loaded.settings
+    if let Some(s) = &mut loaded.settings
         && s.captcha_provider.is_some()
     {
         if s.captcha_site_key.is_none() {
@@ -239,6 +239,30 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
             // Its own refusal, on the variable or on its _FILE name.
             .any(|f| f.key.starts_with(CAPTCHA_SECRET) && f.level == Level::Refuse);
         let missing = captcha.secret.is_none();
+        // 3.x `load_config` (app/captcha.py:166-181): an example key cannot
+        // work, so it is a startup error, naming the variable, never the value.
+        if s.captcha_site_key
+            .as_deref()
+            .is_some_and(is_captcha_placeholder)
+        {
+            refuse(
+                &mut findings,
+                "CASHPILOT_CAPTCHA_SITE_KEY",
+                "CASHPILOT_CAPTCHA_SITE_KEY: still an example value; set the provider's real site key",
+            );
+        }
+        if captcha
+            .secret
+            .as_ref()
+            .is_some_and(|k| is_captcha_placeholder(k.expose()))
+        {
+            refuse(
+                &mut findings,
+                "CASHPILOT_CAPTCHA_SECRET_KEY",
+                "CASHPILOT_CAPTCHA_SECRET_KEY: still an example value; set the provider's real secret key",
+            );
+        }
+        s.captcha_secret_key = captcha.secret.clone();
         // Read once, so a refusal of its own is not reported twice.
         resolved.push((CAPTCHA_SECRET, captcha));
         if missing && !refused {
@@ -268,7 +292,10 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
         let host = s.containers.docker_host.trim();
         let host_lower = host.to_ascii_lowercase();
         let is_tcp = host_lower.starts_with("tcp://") || host_lower.starts_with("http://");
-        if host_lower.starts_with("https://") {
+        if host.is_empty() {
+            // The worker runtime substitutes its Unix-socket default for an
+            // unset DOCKER_HOST.
+        } else if host_lower.starts_with("https://") {
             refuse(
                 &mut findings,
                 "DOCKER_HOST",
@@ -298,23 +325,42 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
                 "DOCKER_HOST",
                 "DOCKER_HOST: invalid bind address format: port is required for tcp:// and http:// Docker hosts",
             );
-        } else if !host_lower.starts_with("unix://") && !host.contains("://") && host.contains(':')
-        {
-            refuse(
-                &mut findings,
-                "DOCKER_HOST",
-                "DOCKER_HOST: unsupported Docker scheme (bare host:port requires tcp:// or http://)",
-            );
+        } else if is_tcp {
+            // tcp:// or http:// with a port and no extra URL parts: accepted,
+            // as docker-py `parse_host` accepts it (a user name is ignored).
+        } else if host_lower.starts_with("unix://") {
+            if !host[7..].starts_with('/') {
+                refuse(
+                    &mut findings,
+                    "DOCKER_HOST",
+                    "DOCKER_HOST: unix socket path must be absolute",
+                );
+            }
+        } else {
+            let message = if !host.contains("://")
+                && host.contains(':')
+                && !host_lower.starts_with("unix:")
+            {
+                "DOCKER_HOST: unsupported Docker scheme (bare host:port requires tcp:// or http://)"
+            } else {
+                "DOCKER_HOST: unsupported Docker scheme"
+            };
+            refuse(&mut findings, "DOCKER_HOST", message);
         }
         // Match docker-py: TLS env vars apply only to tcp:// and http:// endpoints (ignored for unix://).
-        if is_tcp && s.containers.docker_tls_verify.is_some() {
+        if is_tcp
+            && (s.containers.docker_tls_verify.is_some()
+                || s.containers.docker_tls_verify_unreadable)
+        {
             refuse(
                 &mut findings,
                 "DOCKER_TLS_VERIFY",
                 "DOCKER_TLS_VERIFY: TLS Docker hosts are not supported in 4.0 yet",
             );
         }
-        if is_tcp && s.containers.docker_cert_path.is_some() {
+        if is_tcp
+            && (s.containers.docker_cert_path.is_some() || s.containers.docker_cert_path_unreadable)
+        {
             refuse(
                 &mut findings,
                 "DOCKER_CERT_PATH",
@@ -366,6 +412,37 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
     }
     let ready = report.exit_code() != 1;
     (report, loaded.settings.filter(|_| ready))
+}
+
+/// 3.x `app/captcha.py:_is_placeholder`: a value with `<` or `>`, the example
+/// keys of docs/security-defaults.md, the variables' own names, or a whole
+/// unexpanded `$NAME` / `${...}` reference.
+pub fn is_captcha_placeholder(value: &str) -> bool {
+    if value.contains(['<', '>']) {
+        return true;
+    }
+    let bare = value.trim().trim_matches(['"', '\'']).trim().to_lowercase();
+    if matches!(
+        bare.as_str(),
+        "your site key"
+            | "your secret key"
+            | "cashpilot_captcha_site_key"
+            | "cashpilot_captcha_secret_key"
+    ) {
+        return true;
+    }
+    let Some(rest) = bare.strip_prefix('$') else {
+        return false;
+    };
+    if let Some(inner) = rest.strip_prefix('{') {
+        // `\{[^}]*\}` as the whole rest.
+        return inner.find('}').is_some_and(|i| i + 1 == inner.len());
+    }
+    let mut chars = rest.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 fn refuse(findings: &mut Vec<Finding>, key: &'static str, message: &'static str) {
