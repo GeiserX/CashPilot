@@ -15,7 +15,8 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use cashpilot_fleet::worker::{Account, Registry};
+use cashpilot_earnings::{Day, Ledger, Reading, Stream};
+use cashpilot_fleet::worker::{Account, Heartbeat, Registry};
 use cashpilot_heartbeat_api::{ActivityMode, AuthKeyKind, Caller as HeartbeatCaller};
 use cashpilot_server_auth::{
     AuthState, WorkerPrincipal, authenticate_worker_headers, parse_utc_timestamp,
@@ -23,6 +24,7 @@ use cashpilot_server_auth::{
 use cashpilot_store_server::{MoveWorkerOutcome, ServerStore};
 use chrono::{DateTime, NaiveDate, Utc};
 use ring::rand::{SecureRandom, SystemRandom};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -636,7 +638,12 @@ fn authenticate_heartbeat_for_cid(
             worker_row_id,
             client_id,
         } => {
-            if client_id == cid {
+            // A concurrent move can rename the authenticated row to `cid` after the key
+            // was checked under its old client_id; 3.x looks the key up by the body's
+            // client_id (app/main.py _authenticate_worker_heartbeat), so it accepts that
+            // request. A `cid` held by another row stays refused.
+            let row_now_holds_cid = row.as_ref().is_some_and(|r| r.0 == *worker_row_id);
+            if client_id == cid || row_now_holds_cid {
                 Ok(HeartbeatAuthDecision::Ok {
                     row_id: *worker_row_id,
                 })
@@ -1100,9 +1107,241 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
             map.insert("worker_key".to_owned(), json!(key));
         }
         apply_fleet_exits_to_reply(map, fleet_exits);
+        // The earnings of the platforms this worker runs, read after this heartbeat was
+        // stored, as 3.x does (`app/main.py:16279`). Unknown stays `null`, never zero, and
+        // when the figures cannot be read at all the key is left out.
+        let today = Utc::now().timestamp().div_euclid(86_400);
+        let earnings = serde_json::from_value::<Heartbeat>(payload.clone())
+            .ok()
+            .and_then(|report| {
+                heartbeat_account(&auth.store, today)?
+                    .earnings(&report)
+                    .and_then(|e| serde_json::to_value(e).ok())
+            });
+        match earnings {
+            Some(earnings) => {
+                map.insert("earnings".to_owned(), earnings);
+            }
+            None => {
+                map.remove("earnings");
+            }
+        }
     }
 
     (StatusCode::OK, Json(reply_json)).into_response()
+}
+
+/// The trailing window of the heartbeat earnings (`app/main.py:15759`, `days: int = 30`).
+const HEARTBEAT_EARNINGS_DAYS: Day = 30;
+
+fn parse_earnings_day(date: &str) -> Option<Day> {
+    let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    Some(
+        day.and_hms_opt(0, 0, 0)?
+            .and_utc()
+            .timestamp()
+            .div_euclid(86_400),
+    )
+}
+
+/// Same stream mapping as `store_bridge::stream_from_row`: a tagged account id that is not
+/// a UUID v4 maps to a stable synthetic UUID v4, so rules and retirements still match it.
+fn earnings_stream(platform: &str, source: &str, account_id: &str) -> Option<Stream> {
+    if account_id.is_empty() {
+        return Stream::new(platform, source, None).ok();
+    }
+    if let Ok(stream) = Stream::new(platform, source, Some(account_id)) {
+        return Some(stream);
+    }
+    let digest = ring::digest::digest(&ring::digest::SHA256, account_id.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest.as_ref()[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let synthetic = format!(
+        "{}-{}-{}-{}-{}",
+        hex::encode(&bytes[0..4]),
+        hex::encode(&bytes[4..6]),
+        hex::encode(&bytes[6..8]),
+        hex::encode(&bytes[8..10]),
+        hex::encode(&bytes[10..16]),
+    );
+    Stream::new(platform, source, Some(&synthetic)).ok()
+}
+
+/// Port of the data half of `_earnings_for_worker` (`app/main.py:15788-15835`).
+///
+/// `measured_usd[slug]` is the USD the platform earned over the trailing 30 days
+/// (`database.get_earned_by_platform`, `app/database.py:5589`): priced native deltas between
+/// two readings that are both inside the window, clamped per source. A platform with no
+/// priced delta in the window is `None` (unknown), never `0.0`. `shared` holds the slugs
+/// that more than one worker reports in its apps or containers. `None` when the store
+/// cannot be read, so the reply leaves `earnings` out as 3.x does.
+fn heartbeat_account(store: &ServerStore, today: Day) -> Option<Account> {
+    store.with_connection(|conn| {
+        let mut ledger = Ledger::account_mapping();
+        let mut platforms: BTreeSet<String> = BTreeSet::new();
+        let mut loaded: BTreeSet<Stream> = BTreeSet::new();
+        let mut stmt = conn
+            .prepare(
+                "SELECT platform, date, balance, currency, fx_rate_usd, earned, \
+                        COALESCE(source, 'server'), COALESCE(account_id, '') \
+                 FROM earnings ORDER BY date, id",
+            )
+            .ok()?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, f64>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<f64>>(4)?,
+                    r.get::<_, Option<f64>>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, String>(7)?,
+                ))
+            })
+            .ok()?;
+        for row in rows {
+            let (platform, date, balance, currency, fx_rate_usd, earned, source, account_id) =
+                row.ok()?;
+            if let Some(day) = parse_earnings_day(&date)
+                && let Some(stream) = earnings_stream(&platform, &source, &account_id)
+                && ledger
+                    .upsert(
+                        &stream,
+                        Reading {
+                            day,
+                            balance,
+                            currency,
+                            earned,
+                            fx_rate_usd,
+                        },
+                    )
+                    .is_ok()
+            {
+                platforms.insert(platform);
+                loaded.insert(stream);
+            }
+        }
+
+        let mut rules: Vec<(Stream, Day, String)> = Vec::new();
+        let mut rstmt = conn
+            .prepare(
+                "SELECT a.platform, a.source, a.account_id, r.effective, r.canonical \
+                 FROM account_rules r \
+                 JOIN source_accounts a ON a.id = r.stream \
+                 ORDER BY a.platform, r.effective, r.stream",
+            )
+            .ok()?;
+        let rrows = rstmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })
+            .ok()?;
+        for row in rrows {
+            let (platform, source, account_id, effective, canonical) = row.ok()?;
+            if let Some(day) = parse_earnings_day(&effective)
+                && let Some(stream) = earnings_stream(&platform, &source, &account_id)
+                && loaded.contains(&stream)
+                && !canonical.trim().is_empty()
+            {
+                rules.push((stream, day, canonical));
+            }
+        }
+        ledger.restore_rules(rules).ok()?;
+
+        let mut ret_stmt = conn
+            .prepare("SELECT platform, source, account_id FROM source_accounts WHERE retired != 0")
+            .ok()?;
+        let ret_rows = ret_stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .ok()?;
+        for row in ret_rows {
+            let (platform, source, account_id) = row.ok()?;
+            if let Some(stream) = earnings_stream(&platform, &source, &account_id)
+                && loaded.contains(&stream)
+            {
+                let _ = ledger.retire(&stream);
+            }
+        }
+
+        // Which platforms run on more than one worker, counted across the fleet
+        // (`app/main.py:15806-15815`): each worker counts a slug once.
+        let mut running_on: BTreeMap<String, usize> = BTreeMap::new();
+        let mut wstmt = conn
+            .prepare("SELECT COALESCE(apps, '[]'), COALESCE(containers, '[]') FROM workers")
+            .ok()?;
+        let wrows = wstmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .ok()?;
+        for row in wrows {
+            let (apps, containers) = row.ok()?;
+            let mut seen: BTreeSet<String> = BTreeSet::new();
+            for raw in [apps, containers] {
+                let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(&raw) else {
+                    continue;
+                };
+                for entry in entries {
+                    let slug = entry
+                        .get("slug")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .unwrap_or("");
+                    if !slug.is_empty() && seen.insert(slug.to_owned()) {
+                        *running_on.entry(slug.to_owned()).or_default() += 1;
+                    }
+                }
+            }
+        }
+
+        let cutoff = today - HEARTBEAT_EARNINGS_DAYS;
+        let mut measured_usd: BTreeMap<String, Option<f64>> = BTreeMap::new();
+        for slug in platforms {
+            let report = ledger.report(&slug, today);
+            let mut measured = false;
+            let mut usd = 0.0;
+            for figures in report.days.range(cutoff..).map(|(_, f)| f) {
+                if let Some(amount) = figures.accrued_usd {
+                    measured = true;
+                    usd += amount;
+                }
+            }
+            // 3.x selects only readings inside the window, so a delta whose opening
+            // reading predates the window earns nothing there.
+            for step in &report.steps {
+                if step.day >= cutoff
+                    && step.since < cutoff
+                    && let Some(amount) = step.usd
+                {
+                    usd -= amount;
+                }
+            }
+            measured_usd.insert(slug, measured.then_some(usd.max(0.0)));
+        }
+        let shared = running_on
+            .into_iter()
+            .filter(|(_, workers)| *workers > 1)
+            .map(|(slug, _)| slug)
+            .collect();
+        Some(Account {
+            measured_usd,
+            shared,
+        })
+    })
 }
 
 #[derive(Default)]
@@ -1148,6 +1387,91 @@ struct EarningsImportInput {
 
 /// Authenticated `POST /api/workers/earnings-import` (mounted on both 8080 and 8443 TLS).
 /// Port of `app/main.py:15886-15970`.
+struct ImportRow {
+    platform: String,
+    balance: f64,
+    currency: String,
+    date: String,
+    fx_rate_usd: Option<f64>,
+    source: String,
+    account_id: String,
+}
+
+/// Write one earnings-import batch in a single `BEGIN IMMEDIATE` transaction.
+/// `Ok(false)`: the authenticated worker row no longer holds `cid` (a concurrent
+/// move), so nothing is written. Any failure, `COMMIT` included, rolls back so
+/// the shared connection never stays inside an open transaction.
+fn write_import_rows(
+    conn: &mut rusqlite::Connection,
+    auth_row_id: i64,
+    cid: &str,
+    rows: &[ImportRow],
+) -> rusqlite::Result<bool> {
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let exec_res = (|| -> rusqlite::Result<bool> {
+        let current: Option<String> = conn
+            .query_row(
+                "SELECT client_id FROM workers WHERE id = ?1",
+                [auth_row_id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+        if current.as_deref() != Some(cid) {
+            return Ok(false);
+        }
+        let mut stmt = conn.prepare(
+                "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source, account_id) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                 ON CONFLICT(platform, source, account_id, date) DO UPDATE SET \
+                     balance = excluded.balance, \
+                     currency = excluded.currency, \
+                     fx_rate_usd = CASE \
+                         WHEN earnings.currency IS excluded.currency \
+                         THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd) \
+                         ELSE excluded.fx_rate_usd END, \
+                     payout_address = CASE WHEN earnings.payout_address IS NULL THEN NULL ELSE '' END, \
+                     daily_low = NULL, \
+                     created_at = datetime('now') \
+                 WHERE earnings.balance != excluded.balance \
+                    OR earnings.fx_rate_usd IS NULL \
+                    OR earnings.currency IS NOT excluded.currency",
+            )?;
+        for row in rows {
+            stmt.execute(rusqlite::params![
+                &row.platform,
+                row.balance,
+                &row.currency,
+                &row.date,
+                row.fx_rate_usd,
+                &row.source,
+                &row.account_id,
+            ])?;
+        }
+        Ok(true)
+    })();
+    match exec_res {
+        Ok(true) => match conn.execute_batch("COMMIT") {
+            Ok(()) => Ok(true),
+            Err(e) => {
+                // A failed COMMIT can leave the transaction open on the shared
+                // connection; roll it back so the next BEGIN IMMEDIATE works
+                // (3.x app/database.py rolls back on commit failure too).
+                let _ = conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        },
+        Ok(false) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Ok(false)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
 async fn handle_earnings_import(
     State(auth): State<Arc<AuthState>>,
     worker: Option<axum::Extension<WorkerPrincipal>>,
@@ -1253,15 +1577,6 @@ async fn handle_earnings_import(
         }
     }
 
-    struct ImportRow {
-        platform: String,
-        balance: f64,
-        currency: String,
-        date: String,
-        fx_rate_usd: Option<f64>,
-        source: String,
-        account_id: String,
-    }
     let known = known_catalog_slugs();
     let mut skipped: BTreeSet<String> = BTreeSet::new();
     let mut rows: Vec<ImportRow> = Vec::new();
@@ -1297,51 +1612,22 @@ async fn handle_earnings_import(
         });
     }
 
+    // The row this key authenticated; the import re-reads its client_id inside the
+    // write transaction, so a concurrent move to a new client_id cannot leave
+    // readings under the old source after a 200.
+    let auth_row_id = match &principal {
+        WorkerPrincipal::OwnKey { worker_row_id, .. } => *worker_row_id,
+        _ => return unauthorized("Invalid or missing per-worker API key"),
+    };
     let written = rows.len();
     if written > 0 {
-        let res = auth.store.with_connection_mut(|conn| -> rusqlite::Result<()> {
-            conn.execute_batch("BEGIN IMMEDIATE")?;
-            let exec_res = (|| -> rusqlite::Result<()> {
-                let mut stmt = conn.prepare(
-                    "INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source, account_id) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-                     ON CONFLICT(platform, source, account_id, date) DO UPDATE SET \
-                         balance = excluded.balance, \
-                         currency = excluded.currency, \
-                         fx_rate_usd = CASE \
-                             WHEN earnings.currency IS excluded.currency \
-                             THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd) \
-                             ELSE excluded.fx_rate_usd END, \
-                         payout_address = CASE WHEN earnings.payout_address IS NULL THEN NULL ELSE '' END, \
-                         daily_low = NULL, \
-                         created_at = datetime('now') \
-                     WHERE earnings.balance != excluded.balance \
-                        OR earnings.fx_rate_usd IS NULL \
-                        OR earnings.currency IS NOT excluded.currency",
-                )?;
-                for row in &rows {
-                    stmt.execute(rusqlite::params![
-                        &row.platform,
-                        row.balance,
-                        &row.currency,
-                        &row.date,
-                        row.fx_rate_usd,
-                        &row.source,
-                        &row.account_id,
-                    ])?;
-                }
-                Ok(())
-            })();
-            match exec_res {
-                Ok(()) => conn.execute_batch("COMMIT"),
-                Err(e) => {
-                    let _ = conn.execute_batch("ROLLBACK");
-                    Err(e)
-                }
-            }
-        });
-        if res.is_err() {
-            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        let res = auth
+            .store
+            .with_connection_mut(|conn| write_import_rows(conn, auth_row_id, cid, &rows));
+        match res {
+            Ok(true) => {}
+            Ok(false) => return unauthorized("Invalid or missing per-worker API key"),
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         }
     }
 
@@ -1683,5 +1969,144 @@ mod tests {
                 "expected {bad:?} to be rejected"
             );
         }
+    }
+
+    fn import_test_conn(deferred_fk: bool) -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        conn.execute_batch(
+            "CREATE TABLE workers (id INTEGER PRIMARY KEY, client_id TEXT); \
+             CREATE TABLE platforms (slug TEXT PRIMARY KEY); \
+             INSERT INTO workers (id, client_id) VALUES (7, 'vm-new');",
+        )
+        .unwrap();
+        let fk = if deferred_fk {
+            " REFERENCES platforms(slug) DEFERRABLE INITIALLY DEFERRED"
+        } else {
+            ""
+        };
+        conn.execute_batch(&format!(
+            "CREATE TABLE earnings (platform TEXT{fk}, balance REAL, currency TEXT, \
+             date TEXT, fx_rate_usd REAL, source TEXT, account_id TEXT DEFAULT '', \
+             payout_address TEXT, daily_low REAL, created_at TEXT, \
+             UNIQUE(platform, source, account_id, date));"
+        ))
+        .unwrap();
+        conn
+    }
+
+    fn import_row(source: &str) -> ImportRow {
+        ImportRow {
+            platform: "honeygain".to_owned(),
+            balance: 1.5,
+            currency: "USD".to_owned(),
+            date: "2026-04-01".to_owned(),
+            fx_rate_usd: None,
+            source: source.to_owned(),
+            account_id: String::new(),
+        }
+    }
+
+    #[test]
+    fn import_refuses_a_client_id_the_authenticated_row_no_longer_holds() {
+        let mut conn = import_test_conn(false);
+        // Row 7 moved from vm-old to vm-new after the key was checked.
+        let res = write_import_rows(&mut conn, 7, "vm-old", &[import_row("vm-old")]);
+        assert!(matches!(res, Ok(false)), "{res:?}");
+        assert!(conn.is_autocommit());
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM earnings", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+        // The current id still imports.
+        let res = write_import_rows(&mut conn, 7, "vm-new", &[import_row("vm-new")]);
+        assert!(matches!(res, Ok(true)), "{res:?}");
+    }
+
+    #[test]
+    fn import_rolls_back_a_failed_commit() {
+        let mut conn = import_test_conn(true);
+        // The deferred foreign key fails only at COMMIT.
+        let res = write_import_rows(&mut conn, 7, "vm-new", &[import_row("vm-new")]);
+        assert!(res.is_err());
+        assert!(
+            conn.is_autocommit(),
+            "transaction left open after COMMIT failed"
+        );
+        conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK;").unwrap();
+    }
+
+    #[test]
+    fn heartbeat_earnings_read_the_store_window_and_shared_platforms() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "PRAGMA user_version = 23; \
+             CREATE TABLE workers (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, \
+                 client_id TEXT UNIQUE, containers TEXT DEFAULT '[]', apps TEXT DEFAULT '[]'); \
+             CREATE TABLE earnings (id INTEGER PRIMARY KEY AUTOINCREMENT, platform TEXT, \
+                 date TEXT, balance REAL, currency TEXT, fx_rate_usd REAL, earned REAL, \
+                 source TEXT, account_id TEXT DEFAULT ''); \
+             CREATE TABLE source_accounts (id TEXT PRIMARY KEY, platform TEXT, source TEXT, \
+                 account_id TEXT, retired INTEGER DEFAULT 0); \
+             CREATE TABLE account_rules (stream TEXT, effective TEXT, canonical TEXT);",
+        )
+        .unwrap();
+        let today: Day = 20_000;
+        let date = |day: Day| {
+            (NaiveDate::from_ymd_opt(1970, 1, 1).unwrap() + chrono::Days::new(day as u64))
+                .to_string()
+        };
+        for (platform, day, balance) in [
+            // Opening reading before the window: its delta into the window does not count.
+            ("honeygain", today - 40, 0.0),
+            ("honeygain", today - 5, 1.0),
+            ("honeygain", today - 1, 3.5),
+            // One reading only: no priced delta, so unknown rather than zero.
+            ("earnapp", today - 2, 4.0),
+        ] {
+            conn.execute(
+                "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source) \
+                 VALUES (?1, ?2, ?3, 'USD', 1.0, 'server')",
+                rusqlite::params![platform, date(day), balance],
+            )
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO workers (name, client_id, apps, containers) \
+                 VALUES ('a', 'a', '[{\"slug\":\"honeygain\"}]', '[]'); \
+             INSERT INTO workers (name, client_id, apps, containers) \
+                 VALUES ('b', 'b', '[]', '[{\"slug\":\"honeygain\"},{\"slug\":\"earnapp\"},{\"slug\":\"earnapp\"}]');",
+        )
+        .unwrap();
+        let store = ServerStore::from_connection(
+            conn,
+            cashpilot_store_server::FernetKey::generate().unwrap(),
+            cashpilot_store_server::KeySource::Generated,
+            true,
+        )
+        .unwrap();
+
+        let account = heartbeat_account(&store, today).expect("store is readable");
+        assert_eq!(account.measured_usd.get("honeygain"), Some(&Some(2.5)));
+        assert_eq!(account.measured_usd.get("earnapp"), Some(&None));
+        assert!(account.shared.contains("honeygain"));
+        assert!(!account.shared.contains("earnapp"));
+
+        let report: Heartbeat = serde_json::from_value(json!({
+            "name": "b",
+            "client_id": "b",
+            "containers": [{"slug": "honeygain"}, {"slug": "earnapp"}, {"slug": "peer2profit"}],
+        }))
+        .unwrap();
+        let reply = serde_json::to_value(account.earnings(&report).unwrap()).unwrap();
+        assert_eq!(reply["total_usd"], json!(2.5));
+        assert_eq!(
+            reply["platforms_without_readings"],
+            json!(["earnapp", "peer2profit"])
+        );
+        assert_eq!(reply["platforms"][1]["slug"], "honeygain");
+        assert_eq!(reply["platforms"][1]["usd"], json!(2.5));
+        assert_eq!(reply["platforms"][1]["shared_with_other_workers"], true);
+        assert_eq!(reply["platforms"][0]["usd"], Value::Null);
     }
 }

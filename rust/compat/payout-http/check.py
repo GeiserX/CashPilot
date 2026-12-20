@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve().parent
 SERVER = runpy.run_path(str(HERE.parent / "server-http/check.py"))
-PIN = "c3c833f44ac80b9286c31cd9650ce6cd307e5ebf"
+PIN = "c6eef498f8992372a1fd7d544fd7b52e05a6845d"
 NOW = "2024-03-01T19:05:47Z"
 STAMP = "2024-03-01 19:05:47"
 BASE = "/api/earnings/payouts"

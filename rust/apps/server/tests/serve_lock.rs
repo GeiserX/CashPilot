@@ -4,35 +4,121 @@ use std::io::{BufRead, BufReader};
 #[cfg(unix)]
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use cashpilot_store_server::{OpenOptions, SETUP_TOKEN_LOG_MARKER, ServerStore};
 
 const BIN: &str = env!("CARGO_BIN_EXE_cashpilot-server");
 
-/// Wait for a child to exit, killing it and failing the test after `timeout`.
-#[cfg(unix)]
-fn wait_with_deadline(
-    child: &mut std::process::Child,
-    timeout: Duration,
-    context: &str,
-) -> std::process::ExitStatus {
-    let deadline = Instant::now() + timeout;
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            return status;
+/// A spawned server whose stderr a background thread reads, so every wait in this file is
+/// bounded by its deadline even while the child stays silent. Dropping it (a failed
+/// assertion included) kills and reaps the child.
+struct Server {
+    child: Child,
+    lines: Receiver<String>,
+    seen: String,
+}
+
+impl Server {
+    fn start(mut cmd: Command) -> Self {
+        let mut child = cmd.stderr(Stdio::piped()).spawn().unwrap();
+        let pipe = child.stderr.take().expect("stderr piped");
+        let (tx, lines) = channel();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(pipe);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(n) if n > 0 => {
+                        if tx.send(line.clone()).is_err() {
+                            break;
+                        }
+                    }
+                    _ => break,
+                }
+            }
+        });
+        Self {
+            child,
+            lines,
+            seen: String::new(),
         }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("{context}");
+    }
+
+    #[cfg(unix)]
+    fn pid(&self) -> String {
+        self.child.id().to_string()
+    }
+
+    fn exited(&mut self) -> Option<ExitStatus> {
+        self.child.try_wait().unwrap()
+    }
+
+    /// Wait until a stderr line matches `pred`, the child exits, or `timeout` passes.
+    fn wait_for_line(&mut self, timeout: Duration, pred: impl Fn(&str) -> bool) -> Option<String> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                return None;
+            }
+            match self
+                .lines
+                .recv_timeout((deadline - now).min(Duration::from_millis(50)))
+            {
+                Ok(line) => {
+                    self.seen.push_str(&line);
+                    if pred(&line) {
+                        return Some(line);
+                    }
+                }
+                // The pipe closed: the child is gone and every line is read.
+                Err(RecvTimeoutError::Disconnected) => return None,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
         }
-        std::thread::sleep(Duration::from_millis(25));
+    }
+
+    /// Collect what is left on stderr after the child exited, bounded by `timeout`.
+    fn drain(&mut self, timeout: Duration) -> &str {
+        let _ = self.wait_for_line(timeout, |_| false);
+        &self.seen
+    }
+
+    /// Wait for the child to exit; on timeout kill and reap it and fail with its stderr.
+    fn wait_exit(&mut self, timeout: Duration, context: &str) -> ExitStatus {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(status) = self.exited() {
+                return status;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                let seen = self.drain(Duration::from_secs(2)).to_owned();
+                panic!("{context}\nstderr:\n{seen}");
+            }
+            // Keep reading so a full pipe can never stall the child, but never past the deadline.
+            let step = (deadline - now).min(Duration::from_millis(25));
+            let _ = self.wait_for_line(step, |_| false);
+        }
     }
 }
 
-fn spawn_serve(data_dir: &Path, fleet_dir: &Path, extra_args: &[&str]) -> std::process::Child {
+impl Drop for Server {
+    fn drop(&mut self) {
+        if self.child.try_wait().ok().flatten().is_none() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn serve_command(data_dir: &Path, fleet_dir: &Path, extra_args: &[&str]) -> Command {
     let mut cmd = Command::new(BIN);
     cmd.args(["serve", "--host", "127.0.0.1", "--port", "0"])
         .args(extra_args)
@@ -41,9 +127,40 @@ fn spawn_serve(data_dir: &Path, fleet_dir: &Path, extra_args: &[&str]) -> std::p
         .env("CASHPILOT_FLEET_DIR", fleet_dir)
         .env("CASHPILOT_FLEET_PORT", "off")
         .env("CASHPILOT_UPDATE_CHECK", "false")
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    cmd.spawn().unwrap()
+        .stdout(Stdio::null());
+    cmd
+}
+
+fn spawn_serve(data_dir: &Path, fleet_dir: &Path, extra_args: &[&str]) -> Server {
+    Server::start(serve_command(data_dir, fleet_dir, extra_args))
+}
+
+#[cfg(unix)]
+fn sigterm(server: &Server) {
+    let status = Command::new("kill")
+        .args(["-TERM", &server.pid()])
+        .status()
+        .unwrap();
+    assert!(status.success(), "failed to send SIGTERM");
+}
+
+#[cfg(unix)]
+fn wait_for_ready(server: &mut Server, timeout: Duration) -> SocketAddr {
+    let Some(line) = server.wait_for_line(timeout, |l| l.contains("cashpilot-server ready on "))
+    else {
+        let status = server.exited();
+        panic!(
+            "cashpilot-server serve did not print ready within {timeout:?} (exit: {status:?})\nstderr:\n{}",
+            server.seen
+        );
+    };
+    let addr_str = line
+        .trim()
+        .strip_prefix("cashpilot-server ready on ")
+        .unwrap_or_default();
+    addr_str
+        .parse::<SocketAddr>()
+        .unwrap_or_else(|e| panic!("invalid ready addr {addr_str:?}: {e}"))
 }
 
 /// Proves that `cashpilot-server serve` opens `ServerStore` and keeps its process-lifetime
@@ -56,28 +173,19 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    let mut child = spawn_serve(&data_dir, &fleet_dir, &[]);
+    let mut server = spawn_serve(&data_dir, &fleet_dir, &[]);
 
     // Wait for `serve` to register its signal handler and emit the setup-token announcement line.
-    let stderr_pipe = child.stderr.take().expect("stderr piped");
-    let mut reader = BufReader::new(stderr_pipe);
-    let mut saw_marker = false;
-    let mut line = String::new();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        line.clear();
-        if reader.read_line(&mut line).unwrap_or(0) > 0 && line.contains(SETUP_TOKEN_LOG_MARKER) {
-            saw_marker = true;
-            break;
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            panic!("cashpilot-server serve exited early: {status}");
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
+    let saw_marker = server
+        .wait_for_line(Duration::from_secs(20), |l| {
+            l.contains(SETUP_TOKEN_LOG_MARKER)
+        })
+        .is_some();
     assert!(
         saw_marker,
-        "serve did not emit SETUP_TOKEN_LOG_MARKER before timeout"
+        "serve did not emit SETUP_TOKEN_LOG_MARKER before timeout (exit: {:?})\nstderr:\n{}",
+        server.exited(),
+        server.seen
     );
     let db_path = data_dir.join("cashpilot.db");
     assert!(db_path.exists(), "serve did not initialize cashpilot.db");
@@ -92,13 +200,8 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
     // Stop the child process cleanly via SIGTERM (on Unix) and verify clean exit + lock release.
     #[cfg(unix)]
     {
-        let status = Command::new("kill")
-            .args(["-TERM", &child.id().to_string()])
-            .status()
-            .unwrap();
-        assert!(status.success(), "failed to send SIGTERM");
-        let exit = wait_with_deadline(
-            &mut child,
+        sigterm(&server);
+        let exit = server.wait_exit(
             Duration::from_secs(30),
             "serve did not exit within 30s of SIGTERM",
         );
@@ -108,10 +211,7 @@ fn serve_keeps_server_store_and_process_lifetime_lock() {
         );
     }
     #[cfg(not(unix))]
-    {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
+    drop(server);
     let reopened = ServerStore::open(&data_dir, OpenOptions::default());
     assert!(
         reopened.is_ok(),
@@ -146,26 +246,11 @@ fn serve_exits_non_zero_when_startup_step_fails() {
         });
     }
 
-    let mut child = spawn_serve(&data_dir, &fleet_dir, &[]);
-
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            let mut stderr = String::new();
-            if let Some(mut pipe) = child.stderr.take() {
-                let _ = std::io::Read::read_to_string(&mut pipe, &mut stderr);
-            }
-            panic!(
-                "cashpilot-server serve idled instead of exiting when a startup step failed\nstderr:\n{stderr}"
-            );
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let mut server = spawn_serve(&data_dir, &fleet_dir, &[]);
+    let status = server.wait_exit(
+        Duration::from_secs(20),
+        "cashpilot-server serve idled instead of exiting when a startup step failed",
+    );
     assert!(
         !status.success(),
         "serve must exit non-zero when a startup step fails, got: {status}"
@@ -198,41 +283,18 @@ fn serve_opens_store_with_the_external_encryption_key_file() {
         "the key must stay outside the data directory for this test"
     );
 
-    let mut child = Command::new(BIN)
-        .args(["serve", "--host", "127.0.0.1", "--port", "0"])
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_FLEET_PORT", "off")
-        .env("CASHPILOT_ENCRYPTION_KEY_FILE", &key_file)
-        .env("CASHPILOT_UPDATE_CHECK", "false")
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut reader = BufReader::new(child.stderr.take().expect("stderr piped"));
-    let mut seen = String::new();
-    let mut saw_marker = false;
-    let mut line = String::new();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        line.clear();
-        if reader.read_line(&mut line).unwrap_or(0) > 0 {
-            seen.push_str(&line);
-            if line.contains(SETUP_TOKEN_LOG_MARKER) {
-                saw_marker = true;
-                break;
-            }
-        } else if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    let _ = child.kill();
-    let _ = child.wait();
+    let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
+    cmd.env("CASHPILOT_ENCRYPTION_KEY_FILE", &key_file);
+    let mut server = Server::start(cmd);
+    let saw_marker = server
+        .wait_for_line(Duration::from_secs(20), |l| {
+            l.contains(SETUP_TOKEN_LOG_MARKER)
+        })
+        .is_some();
     assert!(
         saw_marker,
-        "serve did not start with the external key file; stderr:\n{seen}"
+        "serve did not start with the external key file; stderr:\n{}",
+        server.seen
     );
 }
 
@@ -246,46 +308,24 @@ fn serve_sigterm_during_store_open_exits_zero_and_releases_lock() {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    let mut child = Command::new(BIN)
-        .args(["serve", "--host", "127.0.0.1", "--port", "0"])
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_FLEET_PORT", "off")
-        .env("CASHPILOT_UPDATE_CHECK", "false")
-        .env("_TEST_STORE_OPEN_DELAY_MS", "1500")
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-
-    let stderr_pipe = child.stderr.take().expect("stderr piped");
-    let mut reader = BufReader::new(stderr_pipe);
-    let mut line = String::new();
-    let mut saw_opening = false;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        line.clear();
-        if reader.read_line(&mut line).unwrap_or(0) > 0 && line.contains("test: opening store") {
-            saw_opening = true;
-            break;
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            panic!("serve exited before store-open delay marker: {status}");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    assert!(saw_opening, "did not observe store-open delay marker");
+    let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
+    cmd.env("_TEST_STORE_OPEN_DELAY_MS", "1500");
+    let mut server = Server::start(cmd);
+    let saw_opening = server
+        .wait_for_line(Duration::from_secs(20), |l| {
+            l.contains("test: opening store")
+        })
+        .is_some();
+    assert!(
+        saw_opening,
+        "did not observe store-open delay marker (exit: {:?})\nstderr:\n{}",
+        server.exited(),
+        server.seen
+    );
 
     // Deliver SIGTERM while ServerStore::open is in progress.
-    let kill_status = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(kill_status.success(), "failed to send SIGTERM");
-
-    let exit = wait_with_deadline(
-        &mut child,
+    sigterm(&server);
+    let exit = server.wait_exit(
         Duration::from_secs(30),
         "serve did not exit within 30s of SIGTERM",
     );
@@ -310,11 +350,8 @@ fn serve_stalled_partial_header_client_closes_promptly_on_sigterm() {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    let mut child = spawn_serve(&data_dir, &fleet_dir, &[]);
-    let stderr_pipe = child.stderr.take().expect("stderr piped");
-    let mut reader = BufReader::new(stderr_pipe);
-
-    let ready_addr = wait_for_ready(&mut child, &mut reader, Duration::from_secs(30));
+    let mut server = spawn_serve(&data_dir, &fleet_dir, &[]);
+    let ready_addr = wait_for_ready(&mut server, Duration::from_secs(30));
 
     // Open a TCP socket and send half an HTTP/1.1 request header (no \r\n\r\n terminator),
     // keeping the socket open across SIGTERM.
@@ -325,26 +362,11 @@ fn serve_stalled_partial_header_client_closes_promptly_on_sigterm() {
     stalled.flush().unwrap();
 
     let sigterm_at = Instant::now();
-    let kill_status = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(kill_status.success(), "failed to send SIGTERM");
-
-    let wait_deadline = Instant::now() + Duration::from_secs(4);
-    let exit = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() >= wait_deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!(
-                "serve hung > 4s on SIGTERM with a stalled partial-header client (must close well under 10s)"
-            );
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    sigterm(&server);
+    let exit = server.wait_exit(
+        Duration::from_secs(4),
+        "serve hung > 4s on SIGTERM with a stalled partial-header client (must close well under 10s)",
+    );
     let elapsed = sigterm_at.elapsed();
     drop(stalled);
     assert!(
@@ -398,27 +420,31 @@ fn serve_ready_after_bind_single_setup_token_and_clean_sigterm() {
     // 1. Pre-bind a port and confirm `serve` fails without emitting "ready".
     let occupied = TcpListener::bind("127.0.0.1:0").unwrap();
     let busy_port = occupied.local_addr().unwrap().port();
-    let busy_out = Command::new(BIN)
-        .args([
-            "serve",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            &busy_port.to_string(),
-        ])
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_FLEET_PORT", "off")
-        .env("CASHPILOT_UPDATE_CHECK", "false")
-        .output()
-        .unwrap();
+    let mut cmd = Command::new(BIN);
+    cmd.args([
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        &busy_port.to_string(),
+    ])
+    .env_clear()
+    .env("CASHPILOT_DATA_DIR", &data_dir)
+    .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+    .env("CASHPILOT_FLEET_PORT", "off")
+    .env("CASHPILOT_UPDATE_CHECK", "false")
+    .stdout(Stdio::null());
+    let mut busy = Server::start(cmd);
+    let busy_status = busy.wait_exit(
+        Duration::from_secs(30),
+        "serve did not exit within 30s on an occupied UI port",
+    );
     drop(occupied);
+    let busy_stderr = busy.drain(Duration::from_secs(5)).to_owned();
     assert!(
-        !busy_out.status.success(),
+        !busy_status.success(),
         "serve must fail when UI port is already bound"
     );
-    let busy_stderr = String::from_utf8_lossy(&busy_out.stderr);
     assert!(
         !busy_stderr.contains("cashpilot-server ready on "),
         "serve must not print ready when bind fails; stderr:\n{busy_stderr}"
@@ -432,17 +458,8 @@ fn serve_ready_after_bind_single_setup_token_and_clean_sigterm() {
     std::fs::create_dir_all(&data_dir2).unwrap();
     std::fs::create_dir_all(&fleet_dir2).unwrap();
 
-    let mut child = spawn_serve(&data_dir2, &fleet_dir2, &[]);
-    let stderr_pipe = child.stderr.take().expect("stderr piped");
-    let mut reader = BufReader::new(stderr_pipe);
-
-    let mut collected = String::new();
-    let ready_addr = wait_for_ready_collecting(
-        &mut child,
-        &mut reader,
-        Duration::from_secs(30),
-        &mut collected,
-    );
+    let mut server = spawn_serve(&data_dir2, &fleet_dir2, &[]);
+    let ready_addr = wait_for_ready(&mut server, Duration::from_secs(30));
 
     // Connecting immediately after "ready" must succeed (socket was bound before printing ready).
     let stream = TcpStream::connect_timeout(&ready_addr, Duration::from_secs(2))
@@ -450,20 +467,12 @@ fn serve_ready_after_bind_single_setup_token_and_clean_sigterm() {
     drop(stream);
 
     // Send SIGTERM after ready and drain remaining stderr.
-    let kill_status = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(kill_status.success(), "failed to send SIGTERM");
-
-    let exit = wait_with_deadline(
-        &mut child,
+    sigterm(&server);
+    let exit = server.wait_exit(
         Duration::from_secs(30),
         "serve did not exit within 30s of SIGTERM",
     );
-    let mut rest = String::new();
-    let _ = std::io::Read::read_to_string(&mut reader, &mut rest);
-    collected.push_str(&rest);
+    let collected = server.drain(Duration::from_secs(5)).to_owned();
 
     assert!(
         exit.success(),
@@ -497,11 +506,10 @@ fn serve_second_sigterm_during_in_flight_drain_forces_exit() {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    let mut child = spawn_serve(&data_dir, &fleet_dir, &[]);
-    let stderr_pipe = child.stderr.take().expect("stderr piped");
-    let mut reader = BufReader::new(stderr_pipe);
-
-    let ready_addr = wait_for_ready(&mut child, &mut reader, Duration::from_secs(30));
+    let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
+    cmd.env("_TEST_LOG_REQUEST_START", "1");
+    let mut server = Server::start(cmd);
+    let ready_addr = wait_for_ready(&mut server, Duration::from_secs(30));
 
     // Send a complete HTTP/1.1 request header to an auth-exempt body-reading endpoint
     // (`POST /login`) with Content-Length: 100, withholding the body so the request stays
@@ -513,54 +521,39 @@ fn serve_second_sigterm_during_in_flight_drain_forces_exit() {
         )
         .expect("write in-flight request");
     in_flight.flush().unwrap();
-    std::thread::sleep(Duration::from_millis(150));
+    // `connect` returns once the kernel queues the connection, not once the server
+    // accepted it. Signal only after the server has parsed the request.
+    assert!(
+        server
+            .wait_for_line(Duration::from_secs(10), |l| l
+                .contains("test: request started"))
+            .is_some(),
+        "the in-flight request never reached the server; stderr:\n{}",
+        server.seen
+    );
 
     // First SIGTERM initiates bounded graceful drain (10 s).
-    let first = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(first.success(), "failed to send first SIGTERM");
-    let drain_deadline = Instant::now() + Duration::from_secs(5);
-    let mut line = String::new();
-    let saw_draining = loop {
-        line.clear();
-        if reader.read_line(&mut line).unwrap_or(0) > 0 && line.contains("shutdown: draining") {
-            break true;
-        }
-        if Instant::now() >= drain_deadline || child.try_wait().unwrap().is_some() {
-            break false;
-        }
-    };
+    sigterm(&server);
+    let saw_draining = server
+        .wait_for_line(Duration::from_secs(5), |l| l.contains("shutdown: draining"))
+        .is_some();
     assert!(
         saw_draining,
-        "server did not report the start of graceful drain"
+        "server did not report the start of graceful drain\nstderr:\n{}",
+        server.seen
     );
     assert!(
-        child.try_wait().unwrap().is_none(),
+        server.exited().is_none(),
         "server should still be draining the in-flight request before second SIGTERM"
     );
 
     // Second SIGTERM during drain must force immediate exit (well under 10 s).
     let second_at = Instant::now();
-    let second = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    assert!(second.success(), "failed to send second SIGTERM");
-
-    let wait_deadline = Instant::now() + Duration::from_secs(3);
-    let exit = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() >= wait_deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("second SIGTERM during drain did not force exit within 3 s");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    sigterm(&server);
+    let exit = server.wait_exit(
+        Duration::from_secs(3),
+        "second SIGTERM during drain did not force exit within 3 s",
+    );
     let elapsed = second_at.elapsed();
     drop(in_flight);
     assert!(
@@ -589,10 +582,10 @@ fn serve_single_sigterm_drains_withheld_body_and_releases_lock() {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    let mut child = spawn_serve(&data_dir, &fleet_dir, &[]);
-    let stderr_pipe = child.stderr.take().expect("stderr piped");
-    let mut reader = BufReader::new(stderr_pipe);
-    let ready_addr = wait_for_ready(&mut child, &mut reader, Duration::from_secs(30));
+    let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
+    cmd.env("_TEST_LOG_REQUEST_START", "1");
+    let mut server = Server::start(cmd);
+    let ready_addr = wait_for_ready(&mut server, Duration::from_secs(30));
     let mut request = TcpStream::connect(ready_addr).expect("connect to ready server");
     request
         .write_all(
@@ -600,23 +593,23 @@ fn serve_single_sigterm_drains_withheld_body_and_releases_lock() {
         )
         .unwrap();
     request.flush().unwrap();
+    // `connect` returns once the kernel queues the connection, not once the server
+    // accepted it. Signal only after the server has parsed the request.
+    assert!(
+        server
+            .wait_for_line(Duration::from_secs(10), |l| l
+                .contains("test: request started"))
+            .is_some(),
+        "the withheld-body request never reached the server; stderr:\n{}",
+        server.seen
+    );
 
     let started = Instant::now();
-    Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
-        .status()
-        .unwrap();
-    let deadline = started + Duration::from_secs(15);
-    let exit = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "single-signal drain exceeded 15 seconds"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    };
+    sigterm(&server);
+    let exit = server.wait_exit(
+        Duration::from_secs(15),
+        "single-signal drain exceeded 15 seconds",
+    );
     let elapsed = started.elapsed();
     assert!(exit.success(), "single-signal drain must exit 0: {exit:?}");
     assert!(
@@ -638,70 +631,15 @@ fn serve_clean_scheduler_return_while_serving_exits_non_zero() {
     std::fs::create_dir_all(&data_dir).unwrap();
     std::fs::create_dir_all(&fleet_dir).unwrap();
 
-    let mut child = Command::new(BIN)
-        .args(["serve", "--host", "127.0.0.1", "--port", "0"])
-        .env_clear()
-        .env("CASHPILOT_DATA_DIR", &data_dir)
-        .env("CASHPILOT_FLEET_DIR", &fleet_dir)
-        .env("CASHPILOT_FLEET_PORT", "off")
-        .env("CASHPILOT_UPDATE_CHECK", "false")
-        .env("_TEST_SCHEDULER_END_WHILE_SERVING", "1")
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "scheduler-stop hook left serve running"
-        );
-        std::thread::sleep(Duration::from_millis(25));
-    };
+    let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
+    cmd.env("_TEST_SCHEDULER_END_WHILE_SERVING", "1");
+    let mut server = Server::start(cmd);
+    let status = server.wait_exit(
+        Duration::from_secs(15),
+        "scheduler-stop hook left serve running",
+    );
     assert!(
         !status.success(),
         "unexpected clean scheduler return must fail: {status}"
     );
-}
-
-#[cfg(unix)]
-fn wait_for_ready(
-    child: &mut std::process::Child,
-    reader: &mut BufReader<std::process::ChildStderr>,
-    timeout: Duration,
-) -> SocketAddr {
-    let mut buf = String::new();
-    wait_for_ready_collecting(child, reader, timeout, &mut buf)
-}
-
-#[cfg(unix)]
-fn wait_for_ready_collecting(
-    child: &mut std::process::Child,
-    reader: &mut BufReader<std::process::ChildStderr>,
-    timeout: Duration,
-    collected: &mut String,
-) -> SocketAddr {
-    let mut line = String::new();
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        line.clear();
-        if reader.read_line(&mut line).unwrap_or(0) > 0 {
-            collected.push_str(&line);
-            if let Some(addr_str) = line.trim().strip_prefix("cashpilot-server ready on ") {
-                return addr_str
-                    .parse::<SocketAddr>()
-                    .unwrap_or_else(|e| panic!("invalid ready addr {addr_str:?}: {e}"));
-            }
-        }
-        if let Some(status) = child.try_wait().unwrap() {
-            panic!("cashpilot-server serve exited before ready: {status}\nstderr:\n{collected}");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    panic!("cashpilot-server serve did not print ready within {timeout:?}\nstderr:\n{collected}");
 }

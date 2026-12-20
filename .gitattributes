@@ -1,0 +1,3 @@
+
+# Golden Prometheus text from 3.x, compared byte for byte (no CRLF on Windows).
+rust/crates/metrics-api/tests/*.prom -text

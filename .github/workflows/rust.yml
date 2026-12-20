@@ -276,7 +276,9 @@ jobs:
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         shell: bash
         run: |
-          export CASHPILOT_SERVER_REFERENCE="$GITHUB_WORKSPACE/reference"
+          # The metrics golden follows this tree's own app/metrics.py; the script
+          # pins its hash, so a 3.x change there fails here until the golden is regenerated.
+          export CASHPILOT_SERVER_REFERENCE="$GITHUB_WORKSPACE"
           export PYTHON="$GITHUB_WORKSPACE/reference/.venv/bin/python"
           cargo test --locked -p cashpilot-metrics-api --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/metrics-api.txt"
 
@@ -301,11 +303,23 @@ jobs:
         run: |
           ../reference/.venv/bin/python -IB compat/notifications-http/check.py --source ../reference --candidate target/debug/cashpilot-notifications-http-replay | tee "$RUNNER_TEMP/http-results/notifications-http.txt"
 
-      - name: Compare 37 payout responses through ASGI and Tower
+      # Payout confirmation arms the star note since 3.x #1395, after the shared
+      # pin, so payouts compare with a newer pinned 3.x. pyproject.toml and
+      # uv.lock are unchanged between the two pins, so the reference venv serves both.
+      - name: Check out the pinned Python application for payouts
+        id: payout-reference
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: c6eef498f8992372a1fd7d544fd7b52e05a6845d
+          path: payout-reference
+
+      - name: Compare 37 payout responses through ASGI and Tower
+        if: runner.os == 'Linux' && !cancelled() && steps.payout-reference.outcome == 'success'
         shell: bash
         run: |
-          ../reference/.venv/bin/python -IB compat/payout-http/check.py --source ../reference --candidate target/debug/cashpilot-payout-http-replay | tee "$RUNNER_TEMP/http-results/payout-http.txt"
+          ../reference/.venv/bin/python -IB compat/payout-http/check.py --source ../payout-reference --candidate target/debug/cashpilot-payout-http-replay | tee "$RUNNER_TEMP/http-results/payout-http.txt"
 
       - name: Compare page decisions separately from localized markup
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
