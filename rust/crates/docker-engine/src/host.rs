@@ -349,7 +349,9 @@ pub fn parse_host_uri(raw: &str, tls: Option<TlsPaths>) -> Result<EndpointTarget
             "{trimmed} requires TLS configuration (DOCKER_CERT_PATH or context TLS)"
         ))),
         "tcp" | "http" | "https" => {
-            let parsed = Url::parse(&format!("http://{rest}"))
+            // `tcp://`, as Go hostTarget parses it (enginesession/target.go:212): under
+            // `http://` the url crate drops an explicit `:80` as the scheme default.
+            let parsed = Url::parse(&format!("tcp://{rest}"))
                 .map_err(|e| HostError::Unsupported(format!("{trimmed}: {e}")))?;
             let host = parsed
                 .host_str()
@@ -816,6 +818,38 @@ mod tests {
                 assert!(!dbg.contains("ca.pem"), "debug leaked path: {dbg}");
                 assert!(!dbg.contains("key.pem"), "debug leaked path: {dbg}");
             }
+            other => panic!("expected Tcp, got {other:?}"),
+        }
+    }
+
+    /// Go hostTarget keeps the port as written (enginesession/target.go:212-216), port 80
+    /// included; only a missing port takes the default.
+    #[test]
+    fn tcp_endpoint_keeps_an_explicit_port_80() {
+        for raw in ["tcp://10.0.0.5:80", "http://10.0.0.5:80"] {
+            match parse_host_uri(raw, None).unwrap() {
+                EndpointTarget::Tcp { host, port, .. } => {
+                    assert_eq!(host, "10.0.0.5", "{raw}");
+                    assert_eq!(port, 80, "{raw}");
+                }
+                other => panic!("expected Tcp, got {other:?}"),
+            }
+        }
+        match parse_host_uri("tcp://[::1]:80/base/", None).unwrap() {
+            EndpointTarget::Tcp {
+                host,
+                port,
+                base_path,
+                ..
+            } => {
+                assert_eq!(host, "::1");
+                assert_eq!(port, 80);
+                assert_eq!(base_path, "/base");
+            }
+            other => panic!("expected Tcp, got {other:?}"),
+        }
+        match parse_host_uri("tcp://10.0.0.5", None).unwrap() {
+            EndpointTarget::Tcp { port, .. } => assert_eq!(port, 2375),
             other => panic!("expected Tcp, got {other:?}"),
         }
     }

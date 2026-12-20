@@ -88,6 +88,32 @@ pub fn is_other_cashpilot_container(labels: &BTreeMap<String, String>) -> bool {
     labels.get(LABEL_MANAGED).map(String::as_str) == Some("true") && !is_desktop_container(labels)
 }
 
+fn summary_name(names: &[String]) -> String {
+    names
+        .first()
+        .map(|n| n.trim_start_matches('/').to_owned())
+        .unwrap_or_default()
+}
+
+/// The name of the copy a container set aside by a deploy had, when it is one: a
+/// Desktop container, not proxied, with a service, named that copy's name plus
+/// `-replaced` (Go `internal/runtime/setaside.go:30-36`).
+pub fn set_aside_base(name: &str, labels: &BTreeMap<String, String>) -> Option<String> {
+    let base = name
+        .trim_start_matches('/')
+        .strip_suffix(SET_ASIDE_SUFFIX)?;
+    let slug = labels.get(LABEL_SERVICE).map(String::as_str).unwrap_or("");
+    if slug.is_empty() || !is_desktop_container(labels) || is_proxied(labels) {
+        return None;
+    }
+    let instance = labels
+        .get(LABEL_INSTANCE)
+        .and_then(|s| s.parse::<i64>().ok())
+        .filter(|n| *n >= 1)
+        .map_or(1, |n| u32::try_from(n).unwrap_or(u32::MAX));
+    (base == container_name(slug, instance)).then(|| base.to_owned())
+}
+
 /// Normalize container instance index (`0` -> `1`).
 pub fn normalize_instance(instance: u32) -> u32 {
     if instance == 0 { 1 } else { instance }
@@ -452,9 +478,19 @@ pub async fn list_managed_containers(
     let items: Vec<ApiContainerSummary> = serde_json::from_slice(&resp.body)
         .map_err(|e| ContainerError::Failed(format!("invalid container list JSON: {e}")))?;
 
+    let items: Vec<ApiContainerSummary> = items
+        .into_iter()
+        .filter(|item| is_desktop_container(&item.labels) && !is_proxied(&item.labels))
+        .collect();
+    // A copy a deploy set aside (`<name>-replaced`) is not listed while its own copy
+    // exists: it keeps the copy's labels, and would read as a second, stopped copy
+    // (Go runtime.go:1257, setaside.go:249-262). Left alone it is the service.
+    let live: BTreeSet<String> = items.iter().map(|i| summary_name(&i.names)).collect();
     let mut out = Vec::with_capacity(items.len());
     for item in items {
-        if !is_desktop_container(&item.labels) || is_proxied(&item.labels) {
+        if set_aside_base(&summary_name(&item.names), &item.labels)
+            .is_some_and(|base| live.contains(&base))
+        {
             continue;
         }
         let slug = item.labels.get(LABEL_SERVICE).cloned().unwrap_or_default();
@@ -1173,6 +1209,21 @@ pub async fn remove_set_aside(
 pub struct DeployContext<'a> {
     pub settling: &'a SettlingMarks,
     pub timing: &'a SettleTiming,
+    /// The caller's cancellation. Checked before each step that changes the running
+    /// service (the wallet write, setting the old container aside); once the old
+    /// container is set aside the deploy runs to its end, so the roll-back still runs
+    /// (Go passes ctx to every call and rolls back on a detached one, runtime.go:576-692).
+    pub cancel: &'a tokio_util::sync::CancellationToken,
+}
+
+impl DeployContext<'_> {
+    fn check_cancel(&self) -> Result<(), ContainerError> {
+        if self.cancel.is_cancelled() {
+            Err(ContainerError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 /// The container a deploy set aside, and how to put it back.
@@ -1493,6 +1544,7 @@ pub async fn deploy_container(
     }
     let own_init = disable_init || brings_own_init(&img_ep, &img_cmd, &entrypoint, &spec.command);
 
+    ctx.check_cancel()?;
     // 6. Settle a leftover `<name>-replaced` from a deploy that did not finish, an image
     //    update cut off in its check period included (N7; Go runtime.go:497-506, setaside.go).
     let note = recover_set_aside(session, &name, ctx.settling.pending(&name)).await?;
@@ -1558,6 +1610,7 @@ pub async fn deploy_container(
         }
     }
 
+    ctx.check_cancel()?;
     // 8. The wallet goes into the volume the replacement will mount, before the running node
     //    is stopped: a wallet that cannot be settled costs nothing (Go runtime.go:568-575,
     //    647-652, 776-790).
@@ -1819,6 +1872,7 @@ async fn replace_container(
     let payload = serde_json::to_vec(&body)
         .map_err(|e| ContainerError::Failed(format!("serialize create payload: {e}")))?;
 
+    ctx.check_cancel()?;
     // 10. Set the existing container aside as `<name>-replaced` (M5, N7; Go runtime.go:576-627).
     let aside_name = format!("{name}{SET_ASIDE_SUFFIX}");
     let set_aside = if let Some(ex) = existing {
