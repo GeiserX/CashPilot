@@ -64,6 +64,7 @@ fn setup_env() -> TestEnv {
         collect_interval_minutes: 30,
         trusted_proxy: false,
         scheduler: None,
+        rates: None,
         fixed_now: Some(Utc.with_ymd_and_hms(2026, 12, 20, 12, 0, 0).unwrap()),
     })
     .unwrap();
