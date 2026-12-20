@@ -1,6 +1,9 @@
 use cashpilot_contracts::{VersionComparison, compare_versions};
 use cashpilot_fleet_summary_api::Snapshot;
-use cashpilot_updates_api::{release::is_newer, upgrade_mode};
+use cashpilot_updates_api::{
+    release::{desktop_card, desktop_latest, is_newer},
+    upgrade_mode,
+};
 use chrono::{DateTime, NaiveDateTime, TimeDelta, Utc};
 use serde_json::{Value, json};
 use std::{
@@ -306,10 +309,18 @@ pub fn list(f: &Value, owner: bool) -> Value {
             let latest = f["android_latest"].as_str();
             (latest, latest)
         } else if info["device_type"] == "desktop" {
-            (None, None)
+            // L33: from the lockstep 4.0 release the server's newest release is
+            // Desktop's too. Desktop 2.3.0 has no release check of its own, so the
+            // Fleet row tells its owner (proposal §7 #33). Before 4.0 there is no
+            // Desktop reference, as in 2.x. No skew reference: Desktop is updated by
+            // its own installer, never from the dashboard.
+            (None, desktop_latest(&f["latest"]))
         } else {
             (Some(ui), f["latest"].as_str())
         };
+        let desktop_update = (info["device_type"] == "desktop"
+            && desktop_latest(&f["latest"]).is_some())
+        .then(|| desktop_card(&info["version"], &f["latest"]));
         let lock = info["upgrade_lock"]
             .as_bool()
             .filter(|_| array(&info["features"]).iter().any(|s| s == "upgrade_lock"));
@@ -329,6 +340,9 @@ pub fn list(f: &Value, owner: bool) -> Value {
         row["upgrade_mode"] = json!(upgrade_mode(&f["config"], text(&row["client_id"])));
         row["egress_score"] = json!(score);
         row["url_refused"] = json!(url_refused(text(&row["url"])));
+        if let Some(card) = desktop_update {
+            row["desktop_update"] = card;
+        }
         billing(row, &f["config"]);
     }
     Value::Array(rows)
