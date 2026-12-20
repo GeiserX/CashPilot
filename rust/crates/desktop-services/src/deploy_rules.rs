@@ -536,7 +536,13 @@ pub fn build_and_validate_env(
             continue;
         }
         if !v.is_empty() {
-            env.insert(k.clone(), v.clone());
+            // Go expands `{hostname}` in every value, saved ones too (`runtime.go:1679-1685`).
+            let val = if !hostname.is_empty() && v.contains("{hostname}") {
+                v.replace("{hostname}", hostname)
+            } else {
+                v.clone()
+            };
+            env.insert(k.clone(), val);
         }
     }
 
@@ -823,6 +829,36 @@ fn keccak_f1600(a: &mut [u64; 25]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A saved `{hostname}` template resolves like a submitted one, as Go expands every
+    /// value (`runtime.go:1679-1685`), so a deploy with no new value keeps `rack-node1`.
+    #[test]
+    fn saved_hostname_templates_expand_like_submitted_ones() {
+        let svc = ServiceRecord {
+            slug: "example".to_owned(),
+            name: "Example".to_owned(),
+            category: "bandwidth".to_owned(),
+            status: "active".to_owned(),
+            description: String::new(),
+            short_description: String::new(),
+            custom: false,
+            docker: cashpilot_docker_engine::CatalogDockerSpec {
+                image: "example/app:1".to_owned(),
+                env: vec![cashpilot_docker_engine::CatalogEnvField {
+                    key: "DEVICE_NAME".to_owned(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            raw: serde_json::Value::Null,
+        };
+        let saved = BTreeMap::from([("DEVICE_NAME".to_owned(), "rack-{hostname}".to_owned())]);
+        let env = build_and_validate_env(&svc, &saved, &BTreeMap::new(), "node1").unwrap();
+        assert_eq!(env["DEVICE_NAME"], "rack-node1");
+        let submitted = BTreeMap::from([("DEVICE_NAME".to_owned(), "fixed".to_owned())]);
+        let env = build_and_validate_env(&svc, &saved, &submitted, "node1").unwrap();
+        assert_eq!(env["DEVICE_NAME"], "fixed");
+    }
 
     /// Fixed vectors from Go `copyDeviceID` (`internal/runtime/deviceid.go:27-44`), generated
     /// by Go itself (see `tests/fixtures/README.md`). They cover lower, upper, digits-only and

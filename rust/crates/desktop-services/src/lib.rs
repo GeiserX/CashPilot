@@ -487,23 +487,28 @@ impl ServiceManager {
         }
 
         // M9 / M13: Scale down extra copies with their own per-copy volumes (Go manager.go:704).
+        // Copies that cannot be listed fail the deploy before its record is written, as Go
+        // returns the `Copies` error (manager.go:614-617): a recorded lower count with a
+        // copy still running would be undone by the next refresh.
         let stop_secs = svc.docker.stop_timeout_seconds();
-        if let Ok(session) = self
+        let session = self
             .app
             .engines()
             .runtime
             .open_session(cancel.clone())
             .await
-            && let Ok(copies) = session.copies(slug, cancel.clone()).await
-        {
-            for idx in copies {
-                if idx > instances {
-                    let own_vols = svc.docker.own_copy_volumes(idx);
-                    session
-                        .remove_copy(&held, slug, idx, stop_secs, &own_vols, cancel.clone())
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
+            .map_err(|e| e.to_string())?;
+        let copies = session
+            .copies(slug, cancel.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+        for idx in copies {
+            if idx > instances {
+                let own_vols = svc.docker.own_copy_volumes(idx);
+                session
+                    .remove_copy(&held, slug, idx, stop_secs, &own_vols, cancel.clone())
+                    .await
+                    .map_err(|e| e.to_string())?;
             }
         }
 
@@ -1186,6 +1191,19 @@ impl ServiceManager {
     /// When `force` is false (daily job S31), skips unless `is_due`, and stamps `last_run`
     /// once the run ends without being cancelled.
     pub async fn run_image_updates(&self, force: bool) -> Result<BTreeMap<String, String>, String> {
+        self.run_image_updates_until(force, &CancellationToken::new())
+            .await
+    }
+
+    /// [`Self::run_image_updates`], also stopped by `stop` (the daily ticker's token): no
+    /// further app is checked and no update gap is waited out once either token is
+    /// cancelled. An update already running keeps the app's own token, so the engine
+    /// still finishes or rolls back that replacement.
+    async fn run_image_updates_until(
+        &self,
+        force: bool,
+        stop: &CancellationToken,
+    ) -> Result<BTreeMap<String, String>, String> {
         self.app.ready()?;
         let app_dir = image_updates::app_dir_of(&self.app)?;
         let Some(_active) = self.update_guard.try_acquire(&app_dir)? else {
@@ -1206,9 +1224,10 @@ impl ServiceManager {
             .collect();
         slugs.sort();
         let cancel = self.app.cancellation_token();
+        let stopped = || cancel.is_cancelled() || stop.is_cancelled();
         let mut outcomes = BTreeMap::new();
         for slug in slugs {
-            if cancel.is_cancelled() {
+            if stopped() {
                 break;
             }
             let mode = effective_mode(&settings, &slug).to_owned();
@@ -1237,12 +1256,13 @@ impl ServiceManager {
                 let gap = self.update_gap.lock().map(|g| *g).unwrap_or(UPDATE_GAP);
                 tokio::select! {
                     _ = cancel.cancelled() => {}
+                    _ = stop.cancelled() => {}
                     _ = tokio::time::sleep(gap) => {}
                 }
             }
         }
 
-        if !force && !cancel.is_cancelled() {
+        if !force && !stopped() {
             let today = today_str(now);
             let _ = image_updates::update_config_locked(&app_dir, |c| {
                 let mut norm = normalize(c.image_updates.as_ref());
@@ -1479,7 +1499,7 @@ impl ServiceManager {
                 tokio::select! {
                     _ = cancel.cancelled() => return,
                     _ = ticker.tick() => {
-                        let _ = mgr.run_image_updates(false).await;
+                        let _ = mgr.run_image_updates_until(false, &cancel).await;
                     }
                 }
             }

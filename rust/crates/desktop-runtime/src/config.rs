@@ -367,17 +367,50 @@ pub fn pairing_json(p: &Pairing) -> Vec<u8> {
 /// the 1.x files and the two 1.x keychain accounts. `server_url` is the server
 /// `config.json` names, which a versioned worker key must match.
 ///
+/// The two keychain accounts count only while this folder has no live `pairing.json`.
+/// They are shared by every folder of the OS account, and this build's publication
+/// leaves them in place (`desktop-fleet` `finish_publication`), where Go deletes them
+/// on every publication (`pairing.go:118-123`). Next to a live pairing they are no
+/// evidence that this folder's interrupted publication was a carry-over, so only this
+/// folder's own 1.x files are.
+///
 /// An error means the carry-over cannot be told apart from no carry-over (an
-/// unreadable keychain or file, or a malformed worker key generation), where Go waits
-/// for a later start. A caller then changes nothing.
+/// unreadable keychain, `pairing.json` or file, or a malformed worker key generation),
+/// where Go waits for a later start. A caller then changes nothing.
 pub fn legacy_1x_carry_over_present(
     app_dir: &Path,
     backend: &dyn KeychainBackend,
     server_url: &str,
 ) -> Result<bool, String> {
-    let enrol = legacy_enrolment_key(app_dir, backend)?;
-    let worker = legacy_worker_key_present(app_dir, backend, server_url)?;
+    let shared = !live_pairing_file(app_dir)?;
+    let enrol = legacy_enrolment_key(app_dir, backend, shared)?;
+    let worker = legacy_worker_key_present(app_dir, backend, server_url, shared)?;
     Ok(!enrol.is_empty() || worker)
+}
+
+/// Whether `pairing.json` holds a revision. One that cannot be read or parsed is an
+/// error.
+fn live_pairing_file(app_dir: &Path) -> Result<bool, String> {
+    match crate::crypto::read_regular_file_nonblocking(&app_dir.join(PAIRING_FILE)) {
+        Ok(raw) => serde_json::from_str::<Pairing>(&raw)
+            .map(|p| !p.revision.is_empty())
+            .map_err(|e| format!("invalid pairing.json: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("failed to read pairing.json: {e}")),
+    }
+}
+
+/// One legacy keychain account, or `NotFound` when the shared accounts do not count.
+fn legacy_keychain_get(
+    backend: &dyn KeychainBackend,
+    account: &str,
+    shared: bool,
+) -> Result<Secret, KeychainError> {
+    if shared {
+        backend.get(KEYRING_SERVICE, account)
+    } else {
+        Err(KeychainError::NotFound)
+    }
 }
 
 /// Whether a keychain error hides an entry, as `read_secret` decides it: anything but
@@ -392,11 +425,15 @@ fn legacy_keychain_refuses(backend: &dyn KeychainBackend, err: &KeychainError) -
 
 /// Go `LegacyEnrolmentKey` (`internal/config/config.go:712-725`): the file when it can
 /// be read, even empty, otherwise the `upstream-enrolment-key` keychain account.
-fn legacy_enrolment_key(app_dir: &Path, backend: &dyn KeychainBackend) -> Result<String, String> {
+fn legacy_enrolment_key(
+    app_dir: &Path,
+    backend: &dyn KeychainBackend,
+    shared: bool,
+) -> Result<String, String> {
     if let Ok(raw) = fs::read(app_dir.join(LEGACY_1X_FILES[0])) {
         return Ok(String::from_utf8_lossy(&raw).trim().to_owned());
     }
-    match backend.get(KEYRING_SERVICE, ACCOUNT_LEGACY_ENROL) {
+    match legacy_keychain_get(backend, ACCOUNT_LEGACY_ENROL, shared) {
         Ok(secret) => Ok(secret.expose().trim().to_owned()),
         Err(err) if !legacy_keychain_refuses(backend, &err) => Ok(String::new()),
         Err(err) => Err(format!(
@@ -408,11 +445,14 @@ fn legacy_enrolment_key(app_dir: &Path, backend: &dyn KeychainBackend) -> Result
 /// Go `LegacyWorkerKey` (`internal/config/worker_key.go:16-50`), reduced to whether it
 /// returns a key: a generation file pins the versioned `v1:` key that matches it and
 /// the server; without one, a plain key counts. A generation with no matching key, a
-/// generation that is not a number, or a store that cannot be read is an error.
+/// generation that is not a number, or a store that cannot be read is an error, even
+/// when the other store holds a key: this check only decides a rollback, and a source
+/// it cannot read leaves everything as it is.
 fn legacy_worker_key_present(
     app_dir: &Path,
     backend: &dyn KeychainBackend,
     server_url: &str,
+    shared: bool,
 ) -> Result<bool, String> {
     const UNAVAILABLE: &str = "the saved Desktop 1.x worker key is unavailable";
     let generation: u64 = match fs::read(app_dir.join(LEGACY_1X_FILES[2])) {
@@ -432,7 +472,8 @@ fn legacy_worker_key_present(
             ));
         }
     };
-    let (stored, store_refused) = match backend.get(KEYRING_SERVICE, ACCOUNT_LEGACY_WORKER) {
+    let (stored, store_refused) = match legacy_keychain_get(backend, ACCOUNT_LEGACY_WORKER, shared)
+    {
         Ok(secret) => (secret.expose().to_owned(), false),
         Err(err) => (String::new(), legacy_keychain_refuses(backend, &err)),
     };
@@ -440,6 +481,9 @@ fn legacy_worker_key_present(
         Ok(raw) => (String::from_utf8_lossy(&raw).into_owned(), false),
         Err(e) => (String::new(), e.kind() != std::io::ErrorKind::NotFound),
     };
+    if store_refused || file_failed {
+        return Err(UNAVAILABLE.to_owned());
+    }
     #[derive(Deserialize)]
     struct VersionedKey {
         #[serde(default)]
@@ -466,7 +510,7 @@ fn legacy_worker_key_present(
             return Ok(true);
         }
     }
-    if generation != 0 || store_refused || file_failed {
+    if generation != 0 {
         return Err(UNAVAILABLE.to_owned());
     }
     Ok(false)
@@ -1437,6 +1481,61 @@ mod pairing_shape {
             )
             .is_err()
         );
+        // A store that cannot be read fails closed even when the other holds a key.
+        assert!(
+            check(
+                &files(&[(worker_file, value("worker").as_str())]),
+                &kc(vec![(ACCOUNT_LEGACY_WORKER, locked())], false)
+            )
+            .is_err()
+        );
+        let unreadable_fallback = files(&[]);
+        fs::create_dir(unreadable_fallback.path().join(worker_file)).unwrap();
+        assert!(
+            check(
+                &unreadable_fallback,
+                &kc(vec![(ACCOUNT_LEGACY_WORKER, Ok(value("worker")))], true)
+            )
+            .is_err()
+        );
+        // Next to a live pairing.json the shared accounts are no evidence: this build
+        // leaves them after its own publications. The folder's files still are, and an
+        // unreadable pairing.json fails closed.
+        let live = |extra: &[(&str, &str)]| {
+            let dir = files(extra);
+            fs::write(
+                dir.path().join(PAIRING_FILE),
+                br#"{"revision":"rev-live","serverUrl":"http://192.168.1.10:8080"}"#,
+            )
+            .unwrap();
+            dir
+        };
+        let shared_only = || {
+            kc(
+                vec![
+                    (ACCOUNT_LEGACY_ENROL, Ok(value("enrol"))),
+                    (ACCOUNT_LEGACY_WORKER, Ok(value("worker"))),
+                ],
+                true,
+            )
+        };
+        assert_eq!(check(&live(&[]), &shared_only()), Ok(false));
+        assert_eq!(
+            check(
+                &live(&[]),
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, locked())], true)
+            ),
+            Ok(false)
+        );
+        assert_eq!(
+            check(
+                &live(&[(enrol_file, value("enrol").as_str())]),
+                &shared_only()
+            ),
+            Ok(true)
+        );
+        assert_eq!(check(&files(&[]), &shared_only()), Ok(true));
+        assert!(check(&files(&[(PAIRING_FILE, "{")]), &shared_only()).is_err());
         // Where the store may be absent (headless Linux), no store is no key.
         assert_eq!(
             check(
