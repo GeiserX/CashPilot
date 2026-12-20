@@ -92,6 +92,7 @@ fn move_advice_matches_3x_oracle_and_ephemeral_warning() {
         Some("on"),
         &messages,
     )
+    .expect("3.x does not raise")
     .expect("fence-gated host container gets move advice");
     assert_eq!(
         on,
@@ -109,6 +110,7 @@ fn move_advice_matches_3x_oracle_and_ephemeral_warning() {
         Some("legacy"),
         &messages,
     )
+    .unwrap()
     .unwrap();
     assert_eq!(legacy["redeploy"], json!(false));
     assert!(
@@ -127,6 +129,7 @@ fn move_advice_matches_3x_oracle_and_ephemeral_warning() {
         Some("on"),
         &messages,
     )
+    .unwrap()
     .unwrap();
     assert!(
         with_warn["warning"]
