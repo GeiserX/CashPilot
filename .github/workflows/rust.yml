@@ -276,7 +276,9 @@ jobs:
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         shell: bash
         run: |
-          export CASHPILOT_SERVER_REFERENCE="$GITHUB_WORKSPACE/reference"
+          # The metrics golden follows this tree's own app/metrics.py; the script
+          # pins its hash, so a 3.x change there fails here until the golden is regenerated.
+          export CASHPILOT_SERVER_REFERENCE="$GITHUB_WORKSPACE"
           export PYTHON="$GITHUB_WORKSPACE/reference/.venv/bin/python"
           cargo test --locked -p cashpilot-metrics-api --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/metrics-api.txt"
 

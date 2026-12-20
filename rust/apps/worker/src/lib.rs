@@ -17,7 +17,7 @@ use axum::{
 };
 use cashpilot_config::{
     Env, WorkerSettings,
-    secrets::{Secret, read_key_file},
+    secrets::{FileError, Secret, read_key_file},
 };
 use cashpilot_server_auth::{ct_eq_secret, parse_bearer};
 use serde_json::json;
@@ -184,48 +184,69 @@ async fn authenticate_worker(
     next.run(request).await
 }
 
+/// Read `<data_dir>/.worker_key` the way 3.x did (`app/worker_api.py:216-222`): only a
+/// regular file is read, so a FIFO or a folder there means "not enrolled yet" instead of a
+/// read that blocks startup. A missing file is the normal pre-enrolment state. Any other read
+/// failure is reported and the worker runs as not enrolled, as 3.x logged
+/// "Could not read per-worker key" and returned `None`. The shared reader also caps the size.
+fn load_worker_key(data_dir: &Path) -> Option<Secret> {
+    match read_key_file(&data_dir.join(".worker_key")) {
+        Ok(text) => {
+            let text = text.trim();
+            (!text.is_empty()).then(|| Secret::new(text))
+        }
+        Err(FileError::NotRegular | FileError::Io(std::io::ErrorKind::NotFound)) => None,
+        Err(error) => {
+            eprintln!("Could not read per-worker key: {error}");
+            None
+        }
+    }
+}
+
+/// An explicit `<NAME>_FILE`, read as startup validation reads it
+/// (`cashpilot_config::secrets::Reader::direct`): unset is `Ok(None)`, and an
+/// unreadable or empty file is an error, never "unset". Treating it as unset would
+/// let the listener pick a different key than the one validation accepted.
+fn explicit_file(env: &Env, name: &str) -> Result<Option<String>, String> {
+    let Some(path) = env.raw(name).map(str::trim).filter(|p| !p.is_empty()) else {
+        return Ok(None);
+    };
+    match read_key_file(Path::new(path)) {
+        Ok(text) if !text.trim().is_empty() => Ok(Some(text.trim().to_owned())),
+        Ok(_) => Err(format!("{name}: the file holds no value")),
+        Err(error) => Err(format!("{name}: the file cannot be read ({error})")),
+    }
+}
+
 /// Resolve worker credentials from `<data_dir>/.worker_key` and `CASHPILOT_API_KEY` / `<fleet_dir>/.fleet_key`.
 ///
 /// Honours `CASHPILOT_ENROLL_TOKEN` matching `app/worker_api.py:107-111`: when an enrollment
 /// token is set and no `CASHPILOT_API_KEY` / `CASHPILOT_API_KEY_FILE` env key is provided,
 /// never fall back to `<fleet_dir>/.fleet_key`. A key loaded from disk is never pending
 /// (`app/worker_api.py:290`).
+///
+/// An explicit `CASHPILOT_API_KEY_FILE` or `CASHPILOT_ENROLL_TOKEN_FILE` that cannot be read
+/// fails closed with an error. Startup validation refused the same file
+/// (`cashpilot_config::check::worker`), so the listener never falls back to another key when
+/// the file goes away between validation and bind.
 pub fn resolve_worker_auth(
     env: &Env,
     settings: &WorkerSettings,
     data_dir: &Path,
     fleet_dir: &Path,
-) -> WorkerAuthConfig {
-    let worker_key = std::fs::read_to_string(data_dir.join(".worker_key"))
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .map(Secret::new);
-    let has_enroll_token = env
-        .raw("CASHPILOT_ENROLL_TOKEN_FILE")
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .and_then(|p| read_key_file(Path::new(p)).ok())
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .is_some()
+) -> Result<WorkerAuthConfig, String> {
+    let worker_key = load_worker_key(data_dir);
+    let has_enroll_token = explicit_file(env, "CASHPILOT_ENROLL_TOKEN_FILE")?.is_some()
         || env
             .raw("CASHPILOT_ENROLL_TOKEN")
             .map(str::trim)
             .is_some_and(|s| !s.is_empty());
-    let env_fleet_key = env
-        .raw("CASHPILOT_API_KEY_FILE")
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .and_then(|p| read_key_file(Path::new(p)).ok())
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            env.raw("CASHPILOT_API_KEY")
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-        });
+    let env_fleet_key = explicit_file(env, "CASHPILOT_API_KEY_FILE")?.or_else(|| {
+        env.raw("CASHPILOT_API_KEY")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    });
     let fleet_key = if has_enroll_token && env_fleet_key.is_none() {
         None
     } else {
@@ -238,7 +259,7 @@ pub fn resolve_worker_auth(
             })
             .map(Secret::new)
     };
-    WorkerAuthConfig {
+    Ok(WorkerAuthConfig {
         worker_key,
         fleet_key,
         key_pending: false,
@@ -247,52 +268,48 @@ pub fn resolve_worker_auth(
             .worker_url
             .clone()
             .unwrap_or_else(|| format!("http://127.0.0.1:{DEFAULT_WORKER_PORT}")),
-    }
+    })
 }
 
 pub fn default_bind_ip() -> IpAddr {
     IpAddr::V4(Ipv4Addr::UNSPECIFIED)
 }
 
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        let _ = tokio::signal::ctrl_c().await;
-    };
-    #[cfg(unix)]
-    let terminate = async {
-        if let Ok(mut sig) =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-        {
-            sig.recv().await;
-        } else {
-            std::future::pending::<()>().await;
-        }
-    };
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
+/// The worker HTTP listener with its socket bound and its credentials resolved, not yet
+/// serving. Binding first lets the caller announce readiness only once the port is really
+/// open, and refuse to start listening when shutdown was already requested.
+pub struct BoundWorker {
+    tcp: TcpListener,
+    router: Router,
+}
+
+impl BoundWorker {
+    /// Serve until `shutdown` resolves, then drain the open connections.
+    pub async fn serve<S>(self, shutdown: S) -> Result<(), String>
+    where
+        S: std::future::Future<Output = ()> + Send + 'static,
+    {
+        axum::serve(self.tcp, self.router)
+            .with_graceful_shutdown(shutdown)
+            .await
+            .map_err(|e| format!("worker server error: {e}"))
     }
 }
 
-/// Start the real authenticated 8081 worker HTTP listener.
-pub async fn serve(
+/// Resolve the worker credentials and bind the 8081 socket.
+pub async fn bind(
     env: &Env,
     settings: WorkerSettings,
     bind_ip: IpAddr,
     port: u16,
-) -> Result<(), String> {
+) -> Result<BoundWorker, String> {
     let data_dir = settings.common.data_dir.clone();
     let fleet_dir = settings.common.fleet_dir.clone();
-    let auth_cfg = resolve_worker_auth(env, &settings, &data_dir, &fleet_dir);
+    let auth_cfg = resolve_worker_auth(env, &settings, &data_dir, &fleet_dir)?;
     let router = build_worker_router(auth_cfg);
     let addr = SocketAddr::new(bind_ip, port);
     let tcp = TcpListener::bind(addr)
         .await
         .map_err(|e| format!("bind {addr}: {e}"))?;
-    axum::serve(tcp, router)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .map_err(|e| format!("worker server error: {e}"))
+    Ok(BoundWorker { tcp, router })
 }
