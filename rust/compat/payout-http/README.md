@@ -1,7 +1,8 @@
 # Payout HTTP replay
 
 Compare the six English payout operations on a disposable Ubuntu runner. The
-reference is CashPilot `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf`. The Rust
+reference is CashPilot `c6eef498f8992372a1fd7d544fd7b52e05a6845d`, newer than
+the shared pin because confirmation arms the star note since 3.x #1395. The Rust
 adapter targets `cashpilot-payout-api` at
 `238042e727c6d6301afe2c29cf3363b3306b4dec` and builds the integrated candidate
 through a path dependency. Record the candidate revision with the CI result.

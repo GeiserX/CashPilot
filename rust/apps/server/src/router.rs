@@ -9,12 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{
-    Json, Router,
-    http::StatusCode,
-    middleware,
-    response::{IntoResponse, Response},
-};
+use axum::{Json, Router, http::StatusCode, middleware, response::IntoResponse};
 use cashpilot_config::secrets::Secret;
 use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server as HealthServer, version_routes};
@@ -76,14 +71,6 @@ async fn not_implemented() -> impl IntoResponse {
         StatusCode::NOT_IMPLEMENTED,
         Json(json!({ "detail": "not_implemented_in_rust_yet" })),
     )
-}
-
-async fn prometheus_metrics() -> Response {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({ "detail": "metrics_snapshot_not_available_in_rust" })),
-    )
-        .into_response()
 }
 
 /// Build `payout_api::Context` from the static `Catalog` so every real service resolves
@@ -205,7 +192,12 @@ pub fn build_routers_with_setup_token(
     // Live ServerStore-backed earnings views (summary, breakdown, daily, history).
     let earnings_store = cfg.store.clone();
     let earnings_router = cashpilot_earnings_api::demo_router(
-        move || store_bridge::load_earnings_snapshot(&earnings_store),
+        move || {
+            store_bridge::load_earnings_snapshot_at(
+                &earnings_store,
+                fixed_now.map_or_else(store_bridge::now_unix_secs, |t| t.timestamp()),
+            )
+        },
         move || fixed_now.map_or_else(store_bridge::now_unix_secs, |t| t.timestamp()),
     );
 
@@ -306,20 +298,46 @@ pub fn build_routers_with_setup_token(
         // auth/CSRF/role enforcement — never fake success.
         .fallback(not_implemented);
     if cfg.metrics_enabled {
-        primary = primary.route("/metrics", axum::routing::get(prometheus_metrics));
+        // 3.x app/metrics.py:296-352: the HTTP middleware and GET /metrics exist only when enabled.
+        crate::metrics_bridge::init();
+        let metrics_store = cfg.store.clone();
+        let cache = crate::metrics_bridge::Cache::default();
+        primary = primary.route(
+            "/metrics",
+            axum::routing::get(move || {
+                crate::metrics_bridge::scrape(metrics_store.clone(), cache.clone())
+            }),
+        );
     }
 
     // Layer order (outermost runs first):
     // 1. base_path::apply (strips trusted proxy prefix & inserts RequestBasePath)
     // 2. enforce_server_auth (CSRF, Bearer/Session/Worker/Metrics auth, role guards)
     // 3. inject_verified_callers (bridges verified Principal -> crate Caller types)
-    let authenticated_ui = primary
+    let mut authenticated_ui = primary
         .layer(middleware::from_fn(store_bridge::inject_verified_callers))
         .layer(middleware::from_fn_with_state(
             auth.clone(),
             enforce_server_auth,
         ));
+    if cfg.metrics_enabled {
+        // Outside the auth layer, so route-level 401/403 answers are counted as in 3.x.
+        authenticated_ui =
+            authenticated_ui.layer(middleware::from_fn(crate::metrics_bridge::track));
+    }
     let ui = base_path::apply(authenticated_ui, cfg.base_path_proxies, cfg.metrics_enabled);
+    // Test hook: shutdown tests wait for this line, so the signal never races the accept.
+    #[cfg(debug_assertions)]
+    let ui = if std::env::var_os("_TEST_LOG_REQUEST_START").is_some() {
+        ui.layer(middleware::from_fn(
+            |req: axum::extract::Request, next: middleware::Next| async move {
+                eprintln!("test: request started {}", req.uri().path());
+                next.run(req).await
+            },
+        ))
+    } else {
+        ui
+    };
 
     let fleet = fleet_bridge::fleet_tls_router(auth.clone());
 

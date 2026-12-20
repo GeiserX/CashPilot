@@ -74,7 +74,7 @@ async fn empty_registry_keeps_metadata_and_unlabelled_defaults() {
         headers[header::CONTENT_TYPE],
         "text/plain; version=1.0.0; charset=utf-8"
     );
-    assert!(body.starts_with("# HELP cashpilot_info CashPilot build information\n# TYPE cashpilot_info gauge\ncashpilot_info{title=\"CashPilot\",version=\"dev\"} 1.0\n"));
+    assert!(body.starts_with("# HELP cashpilot_info CashPilotClub build information\n# TYPE cashpilot_info gauge\ncashpilot_info{title=\"CashPilotClub\",version=\"dev\"} 1.0\n"));
     assert!(body.contains("# TYPE cashpilot_http_requests_total counter\n"));
     assert!(!body.contains("cashpilot_http_requests_total{"));
     assert!(body.contains("cashpilot_collection_duration_seconds_bucket{le=\"+Inf\"} 0.0\n"));
