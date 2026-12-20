@@ -16,6 +16,10 @@ on:
       release_build:
         type: boolean
         default: false
+      use_rust_images:
+        description: 'Build Rust 4.0 server and worker images (B18 default flip: set default to true)'
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       build_ui:
@@ -26,6 +30,10 @@ on:
         description: 'Build Worker image'
         type: boolean
         default: true
+      use_rust_images:
+        description: 'Build Rust 4.0 server and worker images (B18 default flip: set default to true)'
+        type: boolean
+        default: false
       version:
         description: 'Deprecated. Manual builds publish a run-specific tag.'
         type: string
@@ -165,18 +173,46 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Stage Rust server binaries and assets for amd64 and arm64
+        if: inputs.use_rust_images
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu wasm32-unknown-unknown
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-server --target x86_64-unknown-linux-gnu
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+            cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-server --target aarch64-unknown-linux-gnu
+          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("rust/Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "=$version" --locked
+          (
+            cd rust
+            cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
+            sh apps/web/build.sh csr
+            sh apps/web/build.sh hydrate
+          )
+          mkdir -p rust/packaging/docker/bin/amd64 rust/packaging/docker/bin/arm64 rust/packaging/docker/app/i18n rust/packaging/docker/web
+          install -m 0755 rust/target/x86_64-unknown-linux-gnu/release/cashpilot-server rust/packaging/docker/bin/amd64/cashpilot-server
+          install -m 0755 rust/target/aarch64-unknown-linux-gnu/release/cashpilot-server rust/packaging/docker/bin/arm64/cashpilot-server
+          cp -R services rust/packaging/docker/services
+          cp app/i18n/*.json rust/packaging/docker/app/i18n/
+          install -m 0644 app/themes.json rust/packaging/docker/app/themes.json
+          cp -R app/static rust/packaging/docker/app/static
+          cp -R rust/apps/web/dist-csr rust/packaging/docker/web/dist-csr
+          cp -R rust/apps/web/dist-hydrate rust/packaging/docker/web/dist-hydrate
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
-          file: Dockerfile
+          context: ${{ inputs.use_rust_images && 'rust/packaging/docker' || '.' }}
+          file: ${{ inputs.use_rust_images && 'rust/packaging/docker/Dockerfile' || 'Dockerfile' }}
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
+            ${{ inputs.use_rust_images && 'BIN_LAYOUT=multiarch' || '' }}
           labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
           outputs: type=image,name=drumsergio/cashpilot,push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=ui
-          cache-to: type=gha,mode=max,scope=ui
+          cache-from: type=gha,scope=${{ inputs.use_rust_images && 'ui-rust' || 'ui' }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.use_rust_images && 'ui-rust' || 'ui' }}
           # BuildKit's SBOM and full SLSA provenance, stored in the index next
           # to each platform. The only build arg is the version.
           sbom: true
@@ -221,18 +257,32 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Stage Rust worker binaries for amd64 and arm64
+        if: inputs.use_rust_images
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-worker --target x86_64-unknown-linux-gnu
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+            cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-worker --target aarch64-unknown-linux-gnu
+          mkdir -p rust/packaging/docker/bin/amd64 rust/packaging/docker/bin/arm64
+          install -m 0755 rust/target/x86_64-unknown-linux-gnu/release/cashpilot-worker rust/packaging/docker/bin/amd64/cashpilot-worker
+          install -m 0755 rust/target/aarch64-unknown-linux-gnu/release/cashpilot-worker rust/packaging/docker/bin/arm64/cashpilot-worker
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
-          file: Dockerfile.worker
+          context: ${{ inputs.use_rust_images && 'rust/packaging/docker' || '.' }}
+          file: ${{ inputs.use_rust_images && 'rust/packaging/docker/Dockerfile.worker' || 'Dockerfile.worker' }}
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
+            ${{ inputs.use_rust_images && 'BIN_LAYOUT=multiarch' || '' }}
           labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
           outputs: type=image,name=drumsergio/cashpilot-worker,push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=worker
-          cache-to: type=gha,mode=max,scope=worker
+          cache-from: type=gha,scope=${{ inputs.use_rust_images && 'worker-rust' || 'worker' }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.use_rust_images && 'worker-rust' || 'worker' }}
           # BuildKit's SBOM and full SLSA provenance, stored in the index next
           # to each platform. The only build arg is the version.
           sbom: true
