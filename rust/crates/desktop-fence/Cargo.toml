@@ -10,6 +10,12 @@ default = []
 fakes = []
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tempfile = "3"
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-native = { path = "../desktop-native" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
@@ -20,5 +26,4 @@ tokio-util = "0.7"
 
 [dev-dependencies]
 cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
-tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }

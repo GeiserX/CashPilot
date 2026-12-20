@@ -105,7 +105,7 @@ impl IpQuality {
     }
 
     fn mode(&self) -> String {
-        (self.mode)()
+        crate::ipquality::mode(&(self.mode)()).into()
     }
 
     fn logf(&self, line: String) {

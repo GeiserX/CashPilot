@@ -1,0 +1,251 @@
+//! Go internal/store/proxies.go. All read/modify/write sequences run under
+//! SQLite's writer lock, including duplicate detection for bulk adds.
+use crate::{
+    bindings::{ProxyBindings, Values},
+    import::{Paste, ProxyImportAdded, ProxyImportResult},
+    ledger::*,
+};
+use cashpilot_desktop_app::{HeldSlug, decrypt_field, encrypt_field};
+use cashpilot_desktop_native::i18n::ts;
+use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
+use cashpilot_store_desktop::{Error, Result};
+use rusqlite::{Connection, OptionalExtension, params};
+
+pub(crate) const MISSING: &str = "no such proxy";
+pub(crate) type Row = (i64, Definition, State);
+pub(crate) struct CopyRecord {
+    pub id: i64,
+    pub slug: String,
+    pub capped: bool,
+    pub owner: bool,
+    pub tripped: bool,
+    pub acknowledged: Vec<String>,
+}
+
+pub(crate) fn err(e: impl ToString) -> Error {
+    Error::Io(std::io::Error::other(e.to_string()))
+}
+fn json<T: serde::Serialize>(data: &T) -> Result<String> {
+    serde_json::to_string(data).map_err(err)
+}
+
+pub(crate) struct Db<'a> {
+    conn: &'a Connection,
+    key: &'a MasterKey,
+}
+impl Db<'_> {
+    fn decode(&self, id: i64, value: String, state: String) -> Result<Row> {
+        let raw = decrypt_field(self.key, EncryptedColumn::ProxiesValue, &value).map_err(err)?;
+        // Never format serde's offending value into a binding error.
+        let def = serde_json::from_slice(&raw)
+            .map_err(|_| err(format!("proxy {id}: unreadable definition")))?;
+        let state = if state.is_empty() {
+            State::default()
+        } else {
+            serde_json::from_str(&state)
+                .map_err(|_| err(format!("proxy {id}: unreadable state")))?
+        };
+        Ok((id, def, state))
+    }
+    fn encrypt(&self, d: &Definition) -> Result<String> {
+        if d.cap_gb.is_some_and(|n| n.is_nan()) {
+            return Err(err("json: unsupported value: NaN"));
+        }
+        encrypt_field(self.key, EncryptedColumn::ProxiesValue, json(d)?.as_bytes()).map_err(err)
+    }
+    pub fn ids(&self) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare("SELECT id FROM proxies ORDER BY id")?;
+        Ok(stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn all(&self) -> Result<Vec<Row>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id,value,state FROM proxies ORDER BY id")?;
+        let mut rows = stmt.query([])?;
+        let mut out = vec![];
+        while let Some(r) = rows.next()? {
+            out.push(self.decode(r.get(0)?, r.get(1)?, r.get(2)?)?)
+        }
+        Ok(out)
+    }
+    pub fn load(&self, id: i64) -> Result<(Definition, State)> {
+        let (v, s) = self
+            .conn
+            .query_row("SELECT value,state FROM proxies WHERE id=?", [id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?
+            .ok_or_else(|| err(MISSING))?;
+        self.decode(id, v, s).map(|(_, d, s)| (d, s))
+    }
+    fn insert(&self, d: &Definition, today: Date) -> Result<i64> {
+        let state = if d.reset_day.unwrap_or(0) > 0 {
+            json(&reset_state(&State::default(), today))?
+        } else {
+            "{}".into()
+        };
+        self.conn.execute(
+            "INSERT INTO proxies(value,state,created_at,updated_at) VALUES(?,?,datetime('now'),datetime('now'))",
+            params![self.encrypt(d)?,state],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+    pub fn save(&self, id: i64, values: &Values, today: Date) -> Result<(i64, bool)> {
+        if id == 0 {
+            let d = clean(values, None).map_err(err)?;
+            return Ok((self.insert(&d, today)?, false));
+        }
+        let (old, s) = self.load(id)?;
+        let d = clean(values, Some(&old)).map_err(err)?;
+        let (next, release) = cap_change(&old, &d, &s, today);
+        self.conn.execute(
+            "UPDATE proxies SET value=?,state=?,updated_at=datetime('now') WHERE id=?",
+            params![self.encrypt(&d)?, json(&next)?, id],
+        )?;
+        Ok((id, release))
+    }
+    pub fn save_state(&self, id: i64, s: &State) -> Result<()> {
+        if self.conn.execute(
+            "UPDATE proxies SET state=?,updated_at=datetime('now') WHERE id=?",
+            params![json(s)?, id],
+        )? == 0
+        {
+            return Err(err(MISSING));
+        }
+        Ok(())
+    }
+    pub fn import(&self, paste: &Paste, today: Date, apply: bool) -> Result<ProxyImportResult> {
+        let stored = self
+            .all()?
+            .into_iter()
+            .map(|(id, d, _)| (id, d))
+            .collect::<Vec<_>>();
+        let (mut out, ready) = paste.prepare(&stored);
+        if apply {
+            for (line, d) in ready {
+                out.added.push(ProxyImportAdded {
+                    line,
+                    id: self.insert(&d, today)?,
+                });
+            }
+            out.counts.added = out.added.len();
+        }
+        Ok(out)
+    }
+    pub fn delete(&self, id: i64) -> Result<()> {
+        self.load(id)?;
+        let deleted=self.conn.execute(
+            "DELETE FROM proxies WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM proxied_copies WHERE proxy_id=?1)",
+            [id],
+        )?;
+        if deleted == 0 {
+            return Err(err(ts("go.services.proxy.removeCopiesFirst", &[])));
+        }
+        Ok(())
+    }
+    pub fn records(&self, id: i64) -> Result<Vec<CopyRecord>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT proxy_id,slug,stopped_by_cap,stopped_by_owner,tripped,acknowledged \
+             FROM proxied_copies WHERE ?1=0 OR proxy_id=?1 ORDER BY proxy_id,slug",
+        )?;
+        Ok(stmt
+            .query_map([id], |r| {
+                Ok(CopyRecord {
+                    id: r.get(0)?,
+                    slug: r.get(1)?,
+                    capped: r.get(2)?,
+                    owner: r.get(3)?,
+                    tripped: r.get(4)?,
+                    acknowledged: r
+                        .get::<_, String>(5)?
+                        .split(',')
+                        .filter(|x| !x.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn reserve(&self, h: &HeldSlug, id: i64, needs: &[String]) -> Result<bool> {
+        h.verify(h.slug()).map_err(err)?;
+        let had = self.records(id)?.iter().any(|c| c.slug == h.slug());
+        let changed = self.conn.execute(
+            "INSERT INTO proxied_copies(proxy_id,slug,created_at,acknowledged) \
+             SELECT ?1,?2,datetime('now'),?3 WHERE EXISTS (SELECT 1 FROM proxies WHERE id=?1) \
+             ON CONFLICT(proxy_id,slug) DO UPDATE SET stopped_by_cap=0,stopped_by_owner=0, \
+             tripped=0,acknowledged=excluded.acknowledged",
+            params![id, h.slug(), needs.join(",")],
+        )?;
+        if changed == 0 {
+            return Err(err(MISSING));
+        }
+        Ok(had)
+    }
+    pub fn mark(&self, h: &HeldSlug, id: i64, change: Mark) -> Result<()> {
+        h.verify(h.slug()).map_err(err)?;
+        let sql = match change {
+            Mark::Owner => "UPDATE proxied_copies SET stopped_by_owner=1",
+            Mark::Cap => "UPDATE proxied_copies SET stopped_by_cap=1",
+            Mark::Uncap => "UPDATE proxied_copies SET stopped_by_cap=0",
+            Mark::Trip => "UPDATE proxied_copies SET tripped=1,stopped_by_cap=0",
+            Mark::Clear => {
+                "UPDATE proxied_copies SET stopped_by_owner=0,stopped_by_cap=0,tripped=0"
+            }
+            Mark::Remove => "DELETE FROM proxied_copies",
+        };
+        self.conn.execute(
+            &format!("{sql} WHERE proxy_id=? AND slug=?"),
+            params![id, h.slug()],
+        )?;
+        Ok(())
+    }
+    pub fn clear_removed(&self, slug: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM removed_services WHERE slug=?", [slug])?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Mark {
+    Owner,
+    Cap,
+    Uncap,
+    Trip,
+    Clear,
+    Remove,
+}
+
+impl ProxyBindings {
+    pub(crate) fn read<T>(
+        &self,
+        f: impl FnOnce(Db<'_>) -> Result<T>,
+    ) -> std::result::Result<T, String> {
+        self.app
+            .with_store_and_key(|store, key| {
+                f(Db {
+                    conn: store.connection(),
+                    key,
+                })
+            })?
+            .map_err(|e| e.to_string())
+    }
+    pub(crate) fn write<T>(
+        &self,
+        mut f: impl FnMut(Db<'_>) -> Result<T>,
+    ) -> std::result::Result<T, String> {
+        self.app
+            .with_store_and_key_mut(|store, key| store.write(|tx| f(Db { conn: tx, key })))?
+            .map_err(|e| e.to_string())
+    }
+    pub(crate) fn mark(
+        &self,
+        h: &HeldSlug,
+        id: i64,
+        mark: Mark,
+    ) -> std::result::Result<(), String> {
+        self.write(|db| db.mark(h, id, mark))
+    }
+}

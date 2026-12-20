@@ -20,7 +20,8 @@ pub const MIN_CAP_GB: f64 = 0.001;
 /// Go proxies.go:657, 31 days in seconds.
 pub const BASELINE_KEEP_SECS: i64 = 31 * 24 * 3600;
 
-static HOST_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9.-]{1,253}$").unwrap());
+pub(crate) static HOST_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9.-]{1,253}$").unwrap());
 static EXIT_NODE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9._:-]{1,253}$").unwrap());
 static LOGIN_SERVER_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -28,7 +29,7 @@ static LOGIN_SERVER_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Go `Definition` (proxies.go:70-84): the stored (encrypted) proxy.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Definition {
     #[serde(default)]
     pub name: String,
@@ -56,6 +57,15 @@ pub struct Definition {
     pub cap_threshold_pct: i64,
     #[serde(default)]
     pub reset_day: Option<i64>,
+}
+
+impl std::fmt::Debug for Definition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Definition")
+            .field("kind", &self.kind)
+            .field("port", &self.port)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Go `Counter` (proxies.go:87-92).

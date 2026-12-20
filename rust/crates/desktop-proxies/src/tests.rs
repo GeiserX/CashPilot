@@ -1,0 +1,546 @@
+//! Go vectors from app_proxies_test.go, internal/services/{proxies,
+//! proxy_import,proxies_trip}_test.go. Only the provider is simulated.
+use crate::{
+    bindings::*,
+    ledger::{Definition, Traffic},
+    tunnel_image,
+};
+use cashpilot_catalog::Catalog;
+use cashpilot_desktop_app::{
+    AppEvent, BoxFuture, DesktopApp, Engines, FakeCatalogProvider, FakeContainerRuntime,
+    FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller, FakeSchedulerProvider,
+    FakeServiceRegistrar, FakeUpstreamProvider, RecordingEventSink, StartupOptions,
+};
+use cashpilot_desktop_services::{ServiceManager, ServiceRecord, parse_catalog_docker};
+use serde_json::json;
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::SeqCst},
+    },
+    time::Duration,
+};
+use tokio_util::sync::CancellationToken;
+
+#[derive(Default)]
+struct Provider {
+    live: Mutex<Vec<LiveCopy>>,
+    calls: Mutex<Vec<String>>,
+    fail: AtomicBool,
+}
+fn answer<'a, T: Send + 'a>(v: T) -> BoxFuture<'a, T> {
+    Box::pin(async move { v })
+}
+impl Provider {
+    fn exit(&self, d: &Definition) -> Result<ProxyTestResult, ProxyError> {
+        if self.fail.load(SeqCst) {
+            return Err(ProxyError::Failed(format!(
+                "refused {} {}",
+                d.password, d.username
+            )));
+        }
+        Ok(ProxyTestResult {
+            exit_ip: "203.0.113.9".into(),
+            country: "DE".into(),
+            ms: 123,
+        })
+    }
+    fn note(&self, s: &str) {
+        self.calls.lock().unwrap().push(s.into())
+    }
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+impl ProxyProvider for Provider {
+    fn own_ip(&self) -> BoxFuture<'_, String> {
+        answer("203.0.113.9".into())
+    }
+    fn probe(&self) -> &dyn crate::probe::ProbeHost {
+        panic!("test provider overrides the probe")
+    }
+    fn test_proxy<'a>(&'a self, d: &'a Definition, own: &'a str) -> Operation<'a, ProxyTestResult> {
+        assert_eq!(own, "203.0.113.9");
+        self.note("test");
+        answer(self.exit(d))
+    }
+    fn deploy<'a>(&'a self, req: Deploy<'a>) -> Operation<'a, ProxyTestResult> {
+        req.start.copy.held.verify("sample").unwrap();
+        assert_eq!(req.acknowledged, ["account_risk"]);
+        assert_eq!(req.service.docker.image, "example/image:2");
+        self.note("deploy");
+        answer(self.exit(req.start.definition))
+    }
+    fn start<'a>(&'a self, req: Start<'a>) -> Operation<'a, ()> {
+        req.copy.held.verify("sample").unwrap();
+        self.note(if req.unless_tripped { "auto" } else { "start" });
+        if self.fail.load(SeqCst) {
+            return answer(Err(ProxyError::Tripped("trip".into())));
+        }
+        for c in self.live.lock().unwrap().iter_mut() {
+            c.status = "running".into();
+            c.tunnel_status = "running".into();
+            c.tripped = false
+        }
+        answer(Ok(()))
+    }
+    fn stop<'a>(&'a self, req: Copy<'a>) -> Operation<'a, bool> {
+        req.held.verify("sample").unwrap();
+        self.note("stop");
+        if self.fail.load(SeqCst) {
+            return answer(Err(ProxyError::Failed("busy".into())));
+        }
+        for c in self.live.lock().unwrap().iter_mut() {
+            c.status = "exited".into();
+            c.tunnel_status = "exited".into()
+        }
+        answer(Ok(true))
+    }
+    fn remove<'a>(&'a self, req: Copy<'a>) -> Operation<'a, ()> {
+        req.held.verify("sample").unwrap();
+        self.note("remove");
+        if self.fail.load(SeqCst) {
+            return answer(Err(ProxyError::Failed("busy".into())));
+        }
+        self.live.lock().unwrap().clear();
+        answer(Ok(()))
+    }
+    fn status(&self, counters: bool) -> Operation<'_, Vec<LiveCopy>> {
+        self.note(if counters { "tick" } else { "reread" });
+        answer(Ok(self.live.lock().unwrap().clone()))
+    }
+}
+
+struct Harness {
+    _temp: tempfile::TempDir,
+    b: ProxyBindings,
+    p: Arc<Provider>,
+    sink: Arc<RecordingEventSink>,
+}
+fn service() -> ServiceRecord {
+    let raw = json!({"docker":{"image":"example/image:1"},"requirements":{"proxy_risk":{},"devices_per_ip":1}});
+    ServiceRecord {
+        slug: "sample".into(),
+        name: "Alpha".into(),
+        category: String::new(),
+        status: "live".into(),
+        description: String::new(),
+        short_description: String::new(),
+        custom: false,
+        docker: parse_catalog_docker(&raw),
+        raw,
+    }
+}
+fn fixture() -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let engines = Engines {
+        runtime: Arc::new(FakeContainerRuntime::default()),
+        lan_fence: Arc::new(FakeLanFence::default()),
+        keychain: Arc::new(FakeKeychain::default()),
+        registrar: Arc::new(FakeServiceRegistrar::default()),
+        firewall: Arc::new(FakeFirewall::default()),
+        pairing: Arc::new(FakePairingEnroller::default()),
+        catalog: Arc::new(FakeCatalogProvider::default()),
+        scheduler: Arc::new(FakeSchedulerProvider::default()),
+        upstream: Arc::new(FakeUpstreamProvider::default()),
+    };
+    let sink = Arc::new(RecordingEventSink::new());
+    let app = Arc::new(DesktopApp::new(engines, sink.clone()));
+    app.startup(StartupOptions::new(dir.path())).unwrap();
+    let catalog = Catalog::load_entries([], None).unwrap();
+    let services = ServiceManager::new(app.clone(), Arc::new(catalog));
+    services.catalog_provider().set_custom(vec![service()]);
+    let p = Arc::new(Provider::default());
+    let mut b = ProxyBindings::new(app, &services, Some(p.clone()));
+    b.now = || 1_704_067_200;
+    b.app.with_store_mut(|s|s.write(|tx|{
+        tx.execute("INSERT INTO deployments(slug,container_id,name,image,status,runtime,custom_image,created_at,updated_at) VALUES ('sample','','','','running','existing-docker','example/image:2','','')",[])?;
+        Ok(())
+    })).unwrap().unwrap();
+    Harness {
+        _temp: dir,
+        b,
+        p,
+        sink,
+    }
+}
+
+fn values() -> Values {
+    let user = format!("row-{}", std::process::id());
+    let pass = format!("{user}-{}", user.len());
+    [
+        ("name", "Work"),
+        ("kind", "http"),
+        ("host", "example.net"),
+        ("port", "8080"),
+        ("username", &user),
+        ("password", &pass),
+        ("reset_day", "7"),
+        ("cap_gb", "0.001"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.into(), v.to_string()))
+    .collect()
+}
+
+async fn deployed() -> Harness {
+    let h = fixture();
+    h.b.save_proxy(0, &values()).await.unwrap();
+    h.b.deploy_proxied_copy("sample", 1, &["account_risk".into()])
+        .await
+        .unwrap();
+    h.p.live.lock().unwrap().push(LiveCopy {
+        id: 1,
+        slug: "sample".into(),
+        status: "running".into(),
+        tunnel_status: "running".into(),
+        app_starts: true,
+        traffic: Traffic {
+            tunnel_id: "t1".into(),
+            rx: Some(1),
+            tx: Some(0),
+            exit_ip: "203.0.113.9".into(),
+            exit_country: "DE".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    h.p.calls.lock().unwrap().clear();
+    h
+}
+
+#[tokio::test]
+async fn s32_go_candidates_and_scored_copy_json() {
+    let mut h = deployed().await;
+    h.b.exit_scorer = Some(Arc::new(|ips| {
+        assert_eq!(ips, ["203.0.113.9"]);
+        [(ips[0].clone(), json!({"score":63}))].into()
+    }));
+    h.b.tick_once().await;
+    let v = serde_json::to_value(h.b.get_proxies_state().unwrap()).unwrap();
+    assert_eq!(
+        v["candidates"],
+        json!([{"slug":"sample","name":"Alpha","refusal":"","needs":["account_risk"],"udp":false}])
+    );
+    assert_eq!(
+        v["proxies"][0]["copies"],
+        json!([{"slug":"sample","name":"Alpha","status":"running","tunnelStatus":"running","exitIp":"203.0.113.9","exitCountry":"DE","stoppedByCap":false,"tripped":false,"reduced":[],"exitScore":{"score":63}}])
+    );
+    assert_eq!(v["proxies"][0]["lastExitScore"], json!({"score":63}));
+    assert!(tunnel_image("example/image:latest").is_err());
+    assert_eq!(tunnel_image("example/image:2").unwrap(), "example/image:2");
+    assert!(tunnel_image("").unwrap().contains("@sha256:"));
+}
+
+#[tokio::test]
+async fn s33_go_encrypted_save_keep_clear_and_retarget() {
+    let h = fixture();
+    let v = values();
+    let created = h.b.save_proxy(0, &v).await.unwrap();
+    assert_eq!(created.cap.period_start, "2024-01-01");
+    let view = serde_json::to_value(created).unwrap();
+    assert_eq!(
+        view["secrets"],
+        json!({"username":true,"password":true,"auth_key":false})
+    );
+    let stored =
+        h.b.app
+            .with_store(|s| {
+                s.connection()
+                    .query_row("SELECT value FROM proxies", [], |r| r.get::<_, String>(0))
+            })
+            .unwrap()
+            .unwrap();
+    for field in ["username", "password"] {
+        assert!(!stored.contains(&v[field]));
+        assert!(!view.to_string().contains(&v[field]));
+    }
+    assert!(
+        h.b.save_proxy(1, &[("host".into(), "other.net".into())].into())
+            .await
+            .is_err()
+    );
+    let edit =
+        h.b.save_proxy(
+            1,
+            &[
+                ("username".into(), String::new()),
+                ("clear_password".into(), "true".into()),
+            ]
+            .into(),
+        )
+        .await
+        .unwrap();
+    assert!(edit.secrets["username"] && !edit.secrets["password"]);
+}
+
+#[test]
+fn s34_go_preview_is_read_only_and_refused_lines_are_blank() {
+    let h = fixture();
+    let v = values();
+    let text = format!(
+        "# ignore\r\n\u{feff}socks5h://{}:{}@Example.net:80/\nexample.net:80:{}:{}\u{2028}a.net:23:b.net:80\nhttps://unused:1",
+        v["username"], v["password"], v["username"], v["password"]
+    );
+    let out = serde_json::to_value(h.b.check_proxy_list(&text, &Values::new()).unwrap()).unwrap();
+    assert_eq!(
+        out["counts"],
+        json!({"ok":1,"duplicate":1,"error":2,"added":0})
+    );
+    assert_eq!(
+        out["lines"][0],
+        json!({"line":2,"kind":"socks5","host":"Example.net","port":80,"hasUser":true,"hasPassword":true,"ok":true,"error":"","duplicateOfLine":0,"duplicateOfProxy":0})
+    );
+    assert_eq!(out["lines"][1]["duplicateOfLine"], 2);
+    assert_eq!(out["lines"][2]["host"], "");
+    assert!(!out.to_string().contains(&v["username"]));
+    assert!(h.b.get_proxies_state().unwrap().proxies.is_empty());
+    assert!(
+        h.b.check_proxy_list(&"a.net:80\n".repeat(501), &Values::new())
+            .is_err()
+    );
+}
+
+#[test]
+fn s35_go_add_rechecks_duplicates_and_rolls_back_whole_batch() {
+    let h = fixture();
+    let text = "a.net, 80\nb.net 8080";
+    let opts = [("name_prefix".into(), "Pool".into())].into();
+    h.b.app.with_store(|s|s.connection().execute_batch("CREATE TRIGGER fail_second BEFORE INSERT ON proxies WHEN (SELECT count(*) FROM proxies)=1 BEGIN SELECT RAISE(ABORT,'blocked'); END;")).unwrap().unwrap();
+    assert!(h.b.add_proxy_list(text, &opts).is_err());
+    assert!(h.b.get_proxies_state().unwrap().proxies.is_empty());
+    h.b.app
+        .with_store(|s| s.connection().execute_batch("DROP TRIGGER fail_second"))
+        .unwrap()
+        .unwrap();
+    let out = h.b.add_proxy_list(text, &opts).unwrap();
+    assert_eq!(
+        serde_json::to_value(out.added).unwrap(),
+        json!([{"line":1,"id":1},{"line":2,"id":2}])
+    );
+    let again =
+        h.b.add_proxy_list("http://A.NET:80\nc.net:99", &opts)
+            .unwrap();
+    assert_eq!(again.lines[0].duplicate_of_proxy, 1);
+    assert_eq!(again.counts.added, 1);
+    assert_eq!(h.b.get_proxies_state().unwrap().proxies[2].name, "Pool 3");
+}
+
+#[tokio::test]
+async fn s36_go_delete_refuses_live_records() {
+    let h = deployed().await;
+    assert!(h.b.delete_proxy(1).is_err());
+    h.b.remove_proxied_copy("sample", 1).await.unwrap();
+    h.b.delete_proxy(1).unwrap();
+    assert_eq!(h.b.delete_proxy(1).unwrap_err(), "no such proxy");
+}
+
+#[tokio::test]
+async fn s37_go_test_redacts_and_preserves_last_good_exit() {
+    let h = fixture();
+    h.b.save_proxy(0, &values()).await.unwrap();
+    let result = h.b.test_proxy(1).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        json!({"exitIp":"203.0.113.9","country":"DE","ms":123})
+    );
+    h.p.fail.store(true, SeqCst);
+    assert_eq!(h.b.test_proxy(1).await.unwrap_err(), "refused *** ***");
+    let v = serde_json::to_value(h.b.get_proxies_state().unwrap()).unwrap();
+    assert_eq!(v["proxies"][0]["lastExitIp"], "203.0.113.9");
+    assert_eq!(
+        v["proxies"][0]["lastTest"],
+        json!({"ok":false,"at":"2024-01-01T00:00:00Z","error":"refused *** ***"})
+    );
+}
+
+#[tokio::test]
+async fn s38_go_refusal_reservation_and_rollback() {
+    let h = fixture();
+    h.b.save_proxy(0, &values()).await.unwrap();
+    assert!(h.b.deploy_proxied_copy("sample", 1, &[]).await.is_err());
+    assert!(h.p.calls().is_empty());
+    h.p.fail.store(true, SeqCst);
+    let ack = ["account_risk".into()];
+    assert_eq!(
+        h.b.deploy_proxied_copy("sample", 1, &ack)
+            .await
+            .unwrap_err(),
+        "refused *** ***"
+    );
+    assert!(h.b.read(|db| db.records(1)).unwrap().is_empty());
+    h.p.fail.store(false, SeqCst);
+    let result = h.b.deploy_proxied_copy("sample", 1, &ack).await.unwrap();
+    assert!(result.warning.contains("203.0.113.9"));
+    assert_eq!(h.p.calls(), ["deploy", "deploy", "tick"]);
+    h.p.fail.store(true, SeqCst);
+    assert!(h.b.deploy_proxied_copy("sample", 1, &ack).await.is_err());
+    assert_eq!(h.b.read(|db| db.records(1)).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn s39_go_owner_mark_precedes_stop_and_blocks_recovery() {
+    let h = deployed().await;
+    h.p.fail.store(true, SeqCst);
+    assert!(h.b.stop_proxied_copy("sample", 1).await.is_err());
+    assert!(h.b.read(|db| db.records(1)).unwrap()[0].owner);
+    h.p.fail.store(false, SeqCst);
+    h.b.stop_proxied_copy("sample", 1).await.unwrap();
+    assert_eq!(h.p.calls(), ["stop", "stop", "tick"]);
+}
+
+#[tokio::test]
+async fn s40_go_owner_start_clears_trip_only_after_success() {
+    let h = deployed().await;
+    h.p.live.lock().unwrap()[0].tripped = true;
+    h.b.tick_once().await;
+    assert!(h.b.read(|db| db.records(1)).unwrap()[0].tripped);
+    h.p.fail.store(true, SeqCst);
+    assert!(h.b.start_proxied_copy("sample", 1).await.is_err());
+    assert!(h.b.read(|db| db.records(1)).unwrap()[0].tripped);
+    h.p.fail.store(false, SeqCst);
+    h.b.start_proxied_copy("sample", 1).await.unwrap();
+    assert!(!h.b.read(|db| db.records(1)).unwrap()[0].tripped);
+    assert_eq!(h.p.calls(), ["tick", "reread", "start", "start", "tick"]);
+}
+
+#[tokio::test]
+async fn s41_go_remove_keeps_record_on_provider_failure() {
+    let h = deployed().await;
+    h.p.fail.store(true, SeqCst);
+    assert!(h.b.remove_proxied_copy("sample", 1).await.is_err());
+    assert_eq!(h.b.read(|db| db.records(1)).unwrap().len(), 1);
+    h.p.fail.store(false, SeqCst);
+    h.b.remove_proxied_copy("sample", 1).await.unwrap();
+    assert!(h.b.read(|db| db.records(1)).unwrap().is_empty());
+    assert_eq!(h.p.calls(), ["remove", "remove", "tick"]);
+}
+
+#[tokio::test]
+async fn s42_go_reset_releases_cap_once_and_keeps_baseline() {
+    let h = deployed().await;
+    h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+    h.b.tick_once().await;
+    assert!(h.b.start_proxied_copy("sample", 1).await.is_err());
+    assert_eq!(h.b.reset_proxy_usage(1).await.unwrap(), ["sample"]);
+    assert_eq!(
+        h.b.get_proxies_state().unwrap().proxies[0].cap.used_bytes,
+        0
+    );
+    assert_eq!(
+        serde_json::to_value(h.b.reset_proxy_usage(1).await.unwrap()).unwrap(),
+        json!([])
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn s43_go_startup_minute_recovery_and_single_cap_notice() {
+    let h = deployed().await;
+    h.p.live.lock().unwrap()[0].tunnel_status = "exited".into();
+    let b = Arc::new(h.b);
+    let cancel = CancellationToken::new();
+    let job = tokio::spawn({
+        let b = b.clone();
+        let c = cancel.clone();
+        async move { b.run_ticker(c).await }
+    });
+    tokio::task::yield_now().await;
+    assert_eq!(h.p.calls(), ["tick", "reread", "auto"]);
+    h.p.live.lock().unwrap()[0].traffic.rx = Some(900_000);
+    tokio::time::advance(Duration::from_secs(59)).await;
+    assert!(b.proxy_notifications().is_empty());
+    for seconds in [1, 60] {
+        tokio::time::advance(Duration::from_secs(seconds)).await;
+        tokio::task::yield_now().await;
+    }
+    cancel.cancel();
+    job.await.unwrap();
+    assert_eq!(
+        h.p.calls(),
+        ["tick", "reread", "auto", "tick", "stop", "tick"]
+    );
+    let notices = b.proxy_notifications();
+    assert_eq!(notices.len(), 1);
+    assert!(
+        notices[0]
+            .message
+            .starts_with("Stopped: Work reached 90% of its 0.001 GB cap")
+    );
+    assert_eq!(
+        h.sink
+            .events()
+            .iter()
+            .filter(|e| matches!(e,AppEvent::Notice{scope,..} if scope=="proxy-cap"))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn s38_go_admission_order_udp_and_required_fields() {
+    let h = fixture();
+    h.b.save_proxy(0, &values()).await.unwrap();
+    let mut s = service();
+    s.docker.cap_add = vec!["CAP_NET_ADMIN".into(), "net_raw".into()];
+    s.docker.devices = vec!["/dev/net/tun:/dev/net/tun:rwm".into()];
+    s.docker.udp_port_range = Some(Default::default());
+    s.raw["docker"]["env"] =
+        json!([{"key":"PORTS","label":"Range","port_range":true,"required":true}]);
+    h.b.catalog.set_custom(vec![s.clone()]);
+    let row = h.b.get_proxies_state().unwrap().candidates.remove(0);
+    assert!(row.udp);
+    assert_eq!(
+        row.needs,
+        [
+            "net_admin",
+            "net_raw",
+            "tun_device",
+            "no_inbound",
+            "account_risk"
+        ]
+    );
+    assert!(
+        h.b.deploy_proxied_copy("sample", 1, &row.needs)
+            .await
+            .unwrap_err()
+            .contains("Range")
+    );
+    s.raw["docker"]["env"] = json!([]);
+    h.b.catalog.set_custom(vec![s.clone()]);
+    assert!(
+        h.b.deploy_proxied_copy("sample", 1, &row.needs)
+            .await
+            .unwrap_err()
+            .contains("Tailscale")
+    );
+    s.docker.cap_add.push("SYS_ADMIN".into());
+    h.b.catalog.set_custom(vec![s]);
+    assert!(
+        h.b.get_proxies_state().unwrap().candidates[0]
+            .refusal
+            .contains("SYS_ADMIN")
+    );
+    assert!(h.p.calls().is_empty());
+}
+
+#[tokio::test]
+async fn s43_go_busy_stop_retries_and_trip_blocks_automatic_start() {
+    let h = deployed().await;
+    let hold = h.b.slugs.try_lock("sample").unwrap();
+    h.p.live.lock().unwrap()[0].traffic.rx = Some(900_001);
+    h.b.tick_once().await;
+    assert!(
+        h.b.proxy_notifications()[0]
+            .message
+            .contains("another change of the service is running")
+    );
+    drop(hold);
+    h.b.tick_once().await;
+    assert!(h.b.read(|db| db.records(1)).unwrap()[0].capped);
+    h.p.fail.store(true, SeqCst);
+    assert!(h.b.reset_proxy_usage(1).await.unwrap().is_empty());
+    let rows = h.b.read(|db| db.records(1)).unwrap();
+    assert!(rows[0].tripped && !rows[0].capped);
+    h.b.tick_once().await;
+    assert_eq!(h.p.calls().iter().filter(|s| *s == "auto").count(), 1);
+}

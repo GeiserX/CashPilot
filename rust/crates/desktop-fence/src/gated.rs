@@ -154,7 +154,7 @@ pub struct GatedStarts<D: Docker> {
     /// Go `startRefused`, under `stateMu`.
     refused: Mutex<BTreeSet<String>>,
     /// Go `f.gated(slug)`: the catalog marks the service fence-gated.
-    gated_slug: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    pub(crate) gated_slug: Box<dyn Fn(&str) -> bool + Send + Sync>,
     /// Go `fence.status`, the status the dashboard reads; the reconcile shares it.
     pub status: Arc<Mutex<FenceStatus>>,
 }

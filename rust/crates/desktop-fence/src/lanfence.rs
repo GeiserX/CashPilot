@@ -1,8 +1,7 @@
 //! Port of the decision layer of Go `internal/runtime/lanfence.go` and
 //! `lanfence_exits.go` (R37): the fence mode, which earners are outside or behind
 //! it, the network Docker must hold, the helper container that writes the table,
-//! its result, and the exits the table drops. The reconcile loop that drives
-//! Docker's network and helper calls is not in this port (see the crate report).
+//! its result, and the exits the table drops. See [`crate::reconcile`].
 
 use crate::docker::{FENCE_NETWORK, LABEL_ROLE, LABEL_SERVICE, Labels};
 use serde::{Deserialize, Serialize};
