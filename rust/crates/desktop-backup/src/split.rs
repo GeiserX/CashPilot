@@ -85,9 +85,9 @@ fn is_zero_block(b: &[u8]) -> bool {
     b.iter().all(|&c| c == 0)
 }
 
-fn cstr(field: &[u8]) -> String {
+fn cstr(field: &[u8]) -> Result<String, String> {
     let end = field.iter().position(|&c| c == 0).unwrap_or(field.len());
-    String::from_utf8_lossy(&field[..end]).into_owned()
+    String::from_utf8(field[..end].to_vec()).map_err(|_| "invalid UTF-8 field".to_owned())
 }
 
 /// A numeric header field: octal text, or GNU base-256 when the top bit is set.
@@ -116,7 +116,7 @@ fn parse_numeric(field: &[u8]) -> Result<i64, String> {
         let v = v as i64;
         return Ok(if negative { -v - 1 } else { v });
     }
-    let text = cstr(field);
+    let text = cstr(field)?;
     let text = text.trim_matches(|c| c == ' ' || c == '\0');
     if text.is_empty() {
         return Ok(0);
@@ -144,8 +144,10 @@ fn parse_pax(body: &[u8]) -> Result<BTreeMap<String, String>, String> {
             .iter()
             .position(|&c| c == b'=')
             .ok_or("invalid PAX record")?;
-        let key = String::from_utf8_lossy(&rec[..eq]).into_owned();
-        let value = String::from_utf8_lossy(&rec[eq + 1..]).into_owned();
+        let key = String::from_utf8(rec[..eq].to_vec())
+            .map_err(|_| "invalid UTF-8 PAX record".to_owned())?;
+        let value = String::from_utf8(rec[eq + 1..].to_vec())
+            .map_err(|_| "invalid UTF-8 PAX record".to_owned())?;
         out.insert(key, value);
         rest = &rest[len..];
     }
@@ -172,7 +174,11 @@ fn each_member(
             off += 512;
         }
         if payload.len() - off < 512 {
-            return Ok(());
+            return if off == payload.len() {
+                Ok(())
+            } else {
+                Err(damaged("unexpected EOF"))
+            };
         }
         let mut seen = false;
         let mut pax: BTreeMap<String, String> = BTreeMap::new();
@@ -180,7 +186,7 @@ fn each_member(
         let mut long_link: Option<String> = None;
         loop {
             if payload.len() - off < 512 {
-                if seen {
+                if seen && off == payload.len() {
                     break;
                 }
                 return Err(damaged("unexpected EOF"));
@@ -245,26 +251,26 @@ fn each_member(
                     continue;
                 }
                 TYPE_GNU_LONGNAME => {
-                    long_name = Some(cstr(data));
+                    long_name = Some(cstr(data).map_err(|e| damaged(&e))?);
                     continue;
                 }
                 TYPE_GNU_LONGLINK => {
-                    long_link = Some(cstr(data));
+                    long_link = Some(cstr(data).map_err(|e| damaged(&e))?);
                     continue;
                 }
                 _ => {}
             }
             let ustar = &block[257..263] == b"ustar\0";
-            let mut name = cstr(&block[0..100]);
+            let mut name = cstr(&block[0..100]).map_err(|e| damaged(&e))?;
             if ustar {
-                let prefix = cstr(&block[345..500]);
+                let prefix = cstr(&block[345..500]).map_err(|e| damaged(&e))?;
                 if !prefix.is_empty() {
                     name = format!("{prefix}/{name}");
                 }
             }
             let mut hdr = Header {
                 name,
-                linkname: cstr(&block[157..257]),
+                linkname: cstr(&block[157..257]).map_err(|e| damaged(&e))?,
                 typeflag,
                 mode: parse_numeric(&block[100..108]).map_err(|e| damaged(&e))?,
                 uid: parse_numeric(&block[108..116]).map_err(|e| damaged(&e))?,
@@ -293,6 +299,11 @@ fn each_member(
                     }
                 }
                 hdr.pax = local;
+            }
+            // Go's archive/tar treats a legacy NUL type flag with a trailing slash
+            // as a directory, preserving archives made by older tar writers.
+            if hdr.typeflag == TYPE_REG_A && hdr.name.ends_with('/') {
+                hdr.typeflag = TYPE_DIR;
             }
             seen = true;
             let body = if matches!(typeflag, TYPE_REG | TYPE_REG_A | TYPE_CONT) {
@@ -687,4 +698,52 @@ pub fn read_entries(archive: &[u8]) -> Result<Vec<Entry>, String> {
         Ok(())
     })?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_entries, split_archives};
+
+    fn tar_header(name: &[u8], typeflag: u8) -> Vec<u8> {
+        let mut block = [0u8; 512];
+        block[..name.len().min(100)].copy_from_slice(&name[..name.len().min(100)]);
+        block[100..108].copy_from_slice(b"0000755\0");
+        block[108..116].copy_from_slice(b"0000000\0");
+        block[116..124].copy_from_slice(b"0000000\0");
+        block[124..136].copy_from_slice(b"00000000000\0");
+        block[136..148].copy_from_slice(b"00000000000\0");
+        block[156] = typeflag;
+        block[257..263].copy_from_slice(b"ustar\0");
+        block[263..265].copy_from_slice(b"00");
+        block[148..156].copy_from_slice(b"        ");
+        let sum: u32 = block.iter().map(|byte| u32::from(*byte)).sum();
+        block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        block.to_vec()
+    }
+
+    #[test]
+    fn rejects_partial_payload_and_truncated_following_header() {
+        assert!(split_archives(&[1]).is_err());
+        let mut payload = tar_header(b"node/", b'5');
+        payload.push(1);
+        assert!(split_archives(&payload).is_err());
+    }
+
+    #[test]
+    fn rejects_non_utf8_tar_names_instead_of_replacing_bytes() {
+        let mut payload = tar_header(b"node/\xff", b'0');
+        payload.extend_from_slice(&[0u8; 1024]);
+        let err = split_archives(&payload).unwrap_err();
+        assert!(err.contains("invalid UTF-8"), "{err}");
+    }
+
+    #[test]
+    fn treats_legacy_nul_directory_flag_as_a_directory() {
+        let mut payload = tar_header(b"node/", 0);
+        payload.extend_from_slice(&[0u8; 1024]);
+        let archives = split_archives(&payload).unwrap();
+        let entries = read_entries(&archives["node"]).unwrap();
+        assert_eq!(entries[0].kind, '5');
+        assert_eq!(entries[0].name, "node/");
+    }
 }

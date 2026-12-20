@@ -94,6 +94,9 @@ UninstPage custom un.OptionsPage un.OptionsPageLeave
 Name "${DISPLAY_NAME}"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
+# An upgrade goes to the folder the last install recorded, so a custom folder is
+# updated in place and keeps its Apps & Features entry. The page can still change it.
+InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 ShowInstDetails show
 ShowUninstDetails show
 BrandingText "${DISPLAY_NAME} ${INFO_PRODUCTVERSION}"
@@ -114,6 +117,17 @@ Var DeleteDataBox
     System::Call 'Kernel32::SetEnvironmentVariable(t "CPD_SETUP_INSTDIR", t "$INSTDIR")'
     ${DisableX64FSRedirection}
     nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$p = Join-Path $$env:CPD_SETUP_INSTDIR '${PRODUCT_EXECUTABLE}'; Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath -ieq $$p } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $$_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }"`
+    Pop $0
+    ${EnableX64FSRedirection}
+!macroend
+
+# Removes the helper task when it starts the exe the uninstaller is about to delete.
+# Cleanup keeps a task that serves another data folder, but with its exe gone it
+# could start nothing. A task that starts another copy (the portable exe) stays.
+!macro RemoveTaskOnThisCopy
+    System::Call 'Kernel32::SetEnvironmentVariable(t "CPD_SETUP_INSTDIR", t "$INSTDIR")'
+    ${DisableX64FSRedirection}
+    nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$p = Join-Path $$env:CPD_SETUP_INSTDIR '${PRODUCT_EXECUTABLE}'; $$t = Get-ScheduledTask -TaskPath '\CashPilot\' -TaskName 'Helper' -ErrorAction SilentlyContinue; if ($$t -and @($$t.Actions | Where-Object { $$_.Execute -and $$_.Execute.Trim([char]34) -ieq $$p }).Count -gt 0) { Unregister-ScheduledTask -TaskPath '\CashPilot\' -TaskName 'Helper' -Confirm:$$false }"`
     Pop $0
     ${EnableX64FSRedirection}
 !macroend
@@ -249,8 +263,10 @@ Section "uninstall"
     # What only the app knows about: the background helper, the RunOnce value, and
     # the earners and data when asked.
     StrCpy $1 '"$INSTDIR\${PRODUCT_EXECUTABLE}" --uninstall-cleanup'
+    # The box promises the containers Desktop made go too. Their labels name no data
+    # folder, so that is the daemon-wide choice, as Go's --remove-earners was.
     ${If} $RemoveEarners == 1
-        StrCpy $1 "$1 --remove-earners"
+        StrCpy $1 "$1 --remove-earners --remove-all-desktop-containers"
     ${EndIf}
     ${If} $DeleteData == 1
         StrCpy $1 "$1 --delete-data"
@@ -269,6 +285,7 @@ Section "uninstall"
         ${EndIf}
     ${EndIf}
 
+    !insertmacro RemoveTaskOnThisCopy
     Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
     Delete "$INSTDIR\uninstall.exe"
     # Not /r: the folder can be one the user picked, with other files in it.

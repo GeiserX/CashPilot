@@ -29,6 +29,11 @@ repo="GeiserX/CashPilot"
 base="https://github.com/$repo/releases/download/$tag"
 out="${2:-$(mktemp -d "${TMPDIR:-/tmp}/cashpilot-manifests.XXXXXX")}"
 mkdir -p "$out"
+# Rendering never rewrites a template: OUT must not be the templates folder.
+if [ "$(cd "$out" && pwd -P)" = "$(cd "$here" && pwd -P)" ]; then
+  echo "OUT $out is the templates folder; rendering there would overwrite the templates" >&2
+  exit 2
+fi
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -102,6 +107,11 @@ done
 # fill SRC DEST: copy a template with every placeholder replaced; refuse a leftover.
 fill() {
   mkdir -p "$(dirname "$2")"
+  # The redirection below truncates DEST before perl reads SRC: never the same file.
+  if [ -e "$2" ] && [ "$1" -ef "$2" ]; then
+    echo "$2 is the template $1; refusing to overwrite it" >&2
+    exit 1
+  fi
   V="$ver" A="$mac_sha" I="$mac_intel_sha" L="$linux_sha" W="$win_sha" P="$icon_sha" D="$desktop_sha" perl -pe '
     s/\@VERSION\@/$ENV{V}/g; s/\@SHA_DARWIN_ARM64\@/$ENV{A}/g; s/\@SHA_DARWIN_AMD64\@/$ENV{I}/g;
     s/\@SHA_LINUX_AMD64\@/$ENV{L}/g; s/\@SHA_WINDOWS_SETUP\@/$ENV{W}/g; s/\@SHA_ICON\@/$ENV{P}/g;

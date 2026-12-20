@@ -128,6 +128,16 @@ pub fn subjects(text: &str) -> Result<BTreeMap<String, String>, String> {
         if env.signatures.is_empty() {
             return Err(format!("line {n} is not signed"));
         }
+        // Each entry must carry a signature: `[null]` or `[{}]` signs nothing. Go
+        // checked only that the list was not empty (`cmd/provenancecheck/main.go:111`).
+        let signed = |sig: &serde_json::Value| {
+            sig.get("sig")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty())
+        };
+        if !env.signatures.iter().all(signed) {
+            return Err(format!("line {n} has a signature entry with no signature"));
+        }
         // Go's base64 decoder skips line breaks inside the text.
         let compact: String = env
             .payload

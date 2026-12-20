@@ -6,12 +6,14 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus, RegistrationLock};
+use cashpilot_desktop_runtime::helper::{
+    HelperManager, HelperStatus, RegistrationBinding, RegistrationLock,
+};
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_shell::helper::{
-    BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, ReplaceOps,
+    BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, LAUNCH_AGENT_MODE, ReplaceOps,
     background_helper_status, helper_is_current, install_background_helper,
-    remove_background_helper, replace_older_helper, replace_with, same_path,
+    remove_background_helper, replace_older_helper, replace_with, same_path, write_atomic,
     write_helper_run_record,
 };
 
@@ -20,6 +22,7 @@ struct FakeManager {
     status: Mutex<HelperStatus>,
     calls: Mutex<Vec<String>>,
     lock_busy: bool,
+    binding: Option<RegistrationBinding>,
 }
 
 impl FakeManager {
@@ -32,13 +35,22 @@ impl FakeManager {
         };
         m
     }
+    /// The registration changes, without the lock and status reads.
     fn calls(&self) -> Vec<String> {
+        self.trace()
+            .into_iter()
+            .filter(|c| c != "lock" && c != "status")
+            .collect()
+    }
+    /// Every call in order, the lock and status reads included.
+    fn trace(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
     }
 }
 
 impl HelperManager for FakeManager {
     fn status(&self) -> Result<HelperStatus, String> {
+        self.calls.lock().unwrap().push("status".into());
         Ok(self.status.lock().unwrap().clone())
     }
     fn stop(&self) -> Result<(), String> {
@@ -63,7 +75,11 @@ impl HelperManager for FakeManager {
         st.running = true;
         Ok(())
     }
+    fn registration_binding(&self, _: &Path) -> Result<Option<RegistrationBinding>, String> {
+        Ok(self.binding.clone())
+    }
     fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+        self.calls.lock().unwrap().push("lock".into());
         if self.lock_busy {
             Ok(None)
         } else {
@@ -296,6 +312,9 @@ impl ReplaceOps for Ops {
     fn load(&self) -> Result<(), String> {
         self.step("load")
     }
+    fn restore_registration(&self) -> Result<(), String> {
+        self.step("restore")
+    }
     fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
         self.step("install")
     }
@@ -335,6 +354,23 @@ fn macos_replace_writes_first_then_unloads_and_loads() {
     let ops = Ops::default();
     ops.fail.borrow_mut().push("unload");
     replace(TargetOs::MacOs, &ops).unwrap();
+    // A failed load puts the old plist back and loads the previous helper again.
+    let ops = Ops::default();
+    ops.fail.borrow_mut().push("load");
+    let err = replace(TargetOs::MacOs, &ops).unwrap_err();
+    assert_eq!(
+        *ops.log.borrow(),
+        ["write", "unload", "load", "restore", "load"]
+    );
+    assert!(err.starts_with("load failed"), "{err}");
+    let ops = Ops::default();
+    ops.fail.borrow_mut().push("restore");
+    ops.fail.borrow_mut().push("load");
+    let err = replace(TargetOs::MacOs, &ops).unwrap_err();
+    assert!(
+        err.contains("could not load the previous helper again: restore failed"),
+        "{err}"
+    );
     // A failed write leaves the running helper loaded.
     let ops = Ops::default();
     ops.fail.borrow_mut().push("write");
@@ -383,4 +419,102 @@ fn windows_replace_stops_waits_installs_and_always_runs() {
     let err = replace(TargetOs::Windows, &ops).unwrap_err();
     assert!(err.contains("did not stop"), "{err}");
     assert!(!ops.log.borrow().contains(&"install"));
+}
+
+#[test]
+fn the_follow_takes_the_lock_before_it_reads_whether_a_helper_is_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let m = FakeManager::installed(true);
+    let replace = |_: &str, _: &[String]| Ok(());
+    let alive = |_: i64| None;
+    assert!(
+        replace_older_helper(
+            &m,
+            &replace,
+            EXE,
+            dir.path(),
+            None,
+            "4.0.0",
+            TargetOs::MacOs,
+            &alive
+        )
+        .unwrap()
+    );
+    // A removal that finished before the lock is seen: the lock comes first.
+    assert_eq!(m.trace()[..2], ["lock".to_owned(), "status".to_owned()]);
+    let busy = FakeManager {
+        lock_busy: true,
+        ..FakeManager::installed(true)
+    };
+    assert!(
+        !replace_older_helper(
+            &busy,
+            &replace,
+            EXE,
+            dir.path(),
+            None,
+            "4.0.0",
+            TargetOs::MacOs,
+            &alive
+        )
+        .unwrap()
+    );
+    assert_eq!(busy.trace(), ["lock"]);
+}
+
+#[test]
+fn the_follow_never_moves_a_helper_that_serves_another_data_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let replaced = Cell::new(0);
+    let replace = |_: &str, _: &[String]| {
+        replaced.set(replaced.get() + 1);
+        Ok(())
+    };
+    let alive = |_: i64| None;
+    let with = |binding| FakeManager {
+        binding: Some(binding),
+        ..FakeManager::installed(true)
+    };
+    let run = |m: &FakeManager| {
+        replace_older_helper(
+            m,
+            &replace,
+            EXE,
+            dir.path(),
+            None,
+            "4.0.0",
+            TargetOs::MacOs,
+            &alive,
+        )
+    };
+    assert!(!run(&with(RegistrationBinding::AnotherFolder("/a".into()))).unwrap());
+    assert!(!run(&with(RegistrationBinding::NotRegistered)).unwrap());
+    let err = run(&with(RegistrationBinding::Unknown("unreadable".into()))).unwrap_err();
+    assert!(err.contains("unreadable"), "{err}");
+    assert_eq!(replaced.get(), 0);
+    assert!(run(&with(RegistrationBinding::ThisFolder)).unwrap());
+    assert_eq!(replaced.get(), 1);
+}
+
+#[test]
+fn the_launch_agent_plist_is_written_private() {
+    assert_eq!(LAUNCH_AGENT_MODE, 0o600);
+}
+
+#[cfg(unix)]
+#[test]
+fn write_atomic_never_keeps_the_mode_of_a_stale_temporary_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent.plist");
+    let tmp = dir
+        .path()
+        .join(format!("agent.plist.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, "stale").unwrap();
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
+    write_atomic(&path, b"new", 0o600).unwrap();
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    assert!(!tmp.exists());
 }

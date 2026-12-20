@@ -52,6 +52,24 @@ impl std::fmt::Display for BindingError {
 
 impl std::error::Error for BindingError {}
 
+#[derive(Debug)]
+struct WriteStateBackupError {
+    source: std::io::Error,
+    committed: bool,
+}
+
+impl std::fmt::Display for WriteStateBackupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.source.fmt(f)
+    }
+}
+
+impl std::error::Error for WriteStateBackupError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
 fn db<T>(r: Result<rusqlite::Result<T>, String>) -> Result<T, BindingError> {
     r.map_err(BindingError::msg)?
         .map_err(|e| BindingError::msg(e.to_string()))
@@ -183,14 +201,26 @@ pub fn exported_state_id(read: &str, now: Result<&str, ()>) -> (String, bool) {
 /// The file and then its folder entry are synced before this returns (Go
 /// `writeStateBackupFile`).
 pub fn write_state_backup_file(path: &Path, bundle: &[u8]) -> std::io::Result<()> {
+    write_state_backup_file_with(path, bundle, sync_dir).map_err(std::io::Error::other)
+}
+
+fn write_state_backup_file_with(
+    path: &Path,
+    bundle: &[u8],
+    sync: impl Fn(&Path) -> std::io::Result<()>,
+) -> Result<(), WriteStateBackupError> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let mut suffix = [0u8; 8];
-    getrandom::fill(&mut suffix).map_err(|e| std::io::Error::other(e.to_string()))?;
+    getrandom::fill(&mut suffix).map_err(|e| WriteStateBackupError {
+        source: std::io::Error::other(e.to_string()),
+        committed: false,
+    })?;
     let tmp = dir.join(format!(".cashpilot-backup-{}", hex(&suffix)));
-    let result = (|| {
+    let mut committed = false;
+    let result = (|| -> std::io::Result<()> {
         let mut f = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -199,10 +229,11 @@ pub fn write_state_backup_file(path: &Path, bundle: &[u8]) -> std::io::Result<()
         f.sync_all()?;
         drop(f);
         fs::rename(&tmp, path)?;
-        sync_dir(dir)
+        committed = true;
+        sync(dir)
     })();
     let _ = fs::remove_file(&tmp);
-    result
+    result.map_err(|source| WriteStateBackupError { source, committed })
 }
 
 #[cfg(unix)]
@@ -304,10 +335,19 @@ pub fn export_state_backup(
     let bundle = cashpilot_backup::seal(&read.payload, target, metadata)
         .map_err(|e| BindingError::msg(format!("backup: {e}")))?;
     if let Err(err) = write_state_backup_file(Path::new(&path), &bundle) {
-        return Err(BindingError::msg(format!(
+        let path_error = err
+            .get_ref()
+            .and_then(|source| source.downcast_ref::<WriteStateBackupError>())
+            .is_some_and(|source| source.committed);
+        let error = format!(
             "{}: {err}",
             t(&locale, "go.app.backup.error.saveFailed", &[])
-        )));
+        );
+        return Err(if path_error {
+            BindingError::at(&path, error)
+        } else {
+            BindingError::msg(error)
+        });
     }
     // A restore of this exact file needs no typed service name: this app made it.
     let sum = hex(&Sha256::digest(&bundle));
@@ -354,4 +394,22 @@ pub fn export_state_backup(
         ));
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_state_backup_file_with;
+    use std::io;
+
+    #[test]
+    fn post_rename_sync_failure_reports_a_committed_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("backup.cpbackup");
+        let result = write_state_backup_file_with(&path, b"bundle", |_| {
+            Err(io::Error::other("directory sync failed"))
+        });
+        let err = result.unwrap_err();
+        assert!(err.committed);
+        assert_eq!(std::fs::read(&path).unwrap(), b"bundle");
+    }
 }

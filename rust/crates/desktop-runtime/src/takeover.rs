@@ -6489,19 +6489,41 @@ fn write_and_check_final_snapshot(
     }
     let manifest = match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
         (BackupState::Complete, Some(manifest)) => manifest,
-        (BackupState::CorruptManifest(msg), _) => return Err(("corrupt_backup", msg)),
+        (BackupState::CorruptManifest(msg), _) => {
+            return Err(("corrupt_backup", discard_failed_snapshot(ctx.app_dir, msg)));
+        }
         (state, _) => {
             return Err((
                 "corrupt_backup",
-                format!("the pre-3.0.0 backup just written is not complete ({state:?})"),
+                discard_failed_snapshot(
+                    ctx.app_dir,
+                    format!("the pre-3.0.0 backup just written is not complete ({state:?})"),
+                ),
             ));
         }
     };
-    verify_snapshot_restores(ctx.app_dir, &manifest).map_err(|e| ("corrupt_backup", e))?;
+    if let Err(err) = verify_snapshot_restores(ctx.app_dir, &manifest) {
+        return Err(("corrupt_backup", discard_failed_snapshot(ctx.app_dir, err)));
+    }
     let coverage = check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest)
         .map_err(|e| ("corrupt_backup", e))?;
     let seen = observe_accounts_db(accounts_db).map_err(|e| ("corrupt_backup", e))?;
     Ok((seen, coverage))
+}
+
+/// Remove a snapshot that this handoff just wrote but could not admit. Leaving its
+/// manifest published would make the next launch treat a rejected snapshot as complete.
+fn discard_failed_snapshot(app_dir: &Path, detail: String) -> String {
+    let backup_dir = app_dir
+        .join("backups")
+        .join(crate::upgrade::BACKUP_DIR_NAME);
+    match fs::remove_dir_all(&backup_dir) {
+        Ok(()) => detail,
+        Err(cleanup) => format!(
+            "{detail}; could not discard the failed pre-3.0.0 backup {}: {cleanup}",
+            backup_dir.display()
+        ),
+    }
 }
 
 /// Flip one byte of the snapshot's copy of the Accounts database, as disk damage would.

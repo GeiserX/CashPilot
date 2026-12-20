@@ -458,3 +458,35 @@ async fn cancelling_stops_the_request_in_flight() {
     assert_eq!(done, Some(true));
     assert_eq!(stub.hits(), 1);
 }
+
+#[tokio::test]
+async fn cancelling_is_seen_while_another_process_holds_the_config_lock() {
+    let dir = app_dir();
+    std::fs::create_dir_all(dir.path()).unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.path().join("config.json.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    // The holder lets go after 3 s; a blocking wait would return only then.
+    let holder = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        drop(lock);
+    });
+    let checker = ReleaseChecker::new(dir.path());
+    let stub = Stub::new("v2.4.0");
+    let started = std::time::Instant::now();
+    let cancelled = tokio::time::sleep(std::time::Duration::from_millis(100));
+    let done = checker.run_now_until(&stub, &noop, cancelled).await;
+    assert_eq!(done, None);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "cancelling waited for the lock: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(stub.hits(), 0);
+    holder.join().unwrap();
+}

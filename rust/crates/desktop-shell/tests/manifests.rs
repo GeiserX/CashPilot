@@ -83,3 +83,24 @@ fn every_placeholder_is_one_render_sh_fills() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn render_refuses_to_write_over_its_templates() {
+    let dir = manifests();
+    let before = std::fs::read(dir.join("homebrew/cashpilot-desktop.rb")).unwrap();
+    let out = std::process::Command::new("bash")
+        .arg(dir.join("render.sh"))
+        .arg("v4.0.0")
+        .arg(&dir)
+        .env("DESKTOP_RENDER_ASSETS", dir.join("no-such-assets"))
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("is the templates folder"), "{stderr}");
+    assert_eq!(
+        std::fs::read(dir.join("homebrew/cashpilot-desktop.rb")).unwrap(),
+        before
+    );
+}

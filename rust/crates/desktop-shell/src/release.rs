@@ -320,6 +320,35 @@ fn wait_for_lock(file: &std::fs::File) -> Result<bool, String> {
         .map_err(|e| format!("failed to lock config.json.lock: {e}"))
 }
 
+/// Take the lock only when it is free: `Ok(false)` while another process holds it.
+fn try_lock_now(file: &std::fs::File) -> Result<bool, String> {
+    match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
+        Err(std::fs::TryLockError::Error(e)) => {
+            Err(format!("failed to lock config.json.lock: {e}"))
+        }
+    }
+}
+
+/// How long the checker waits between two tries of a busy `config.json.lock`.
+const LOCK_RETRY: Duration = Duration::from_millis(25);
+
+/// [`update_config`] for the checker: it waits for a busy `config.json.lock` by
+/// trying again, never inside a blocking lock call, so the window's cancellation is
+/// seen while another process holds the lock.
+async fn update_config_cancellable(
+    app_dir: &Path,
+    mut change: impl FnMut(&mut DesktopConfig) -> bool,
+) -> Result<bool, String> {
+    loop {
+        if let Some(done) = update_config(app_dir, &try_lock_now, |cfg, _| change(cfg))? {
+            return Ok(done);
+        }
+        tokio::time::sleep(LOCK_RETRY).await;
+    }
+}
+
 /// The note to show, or `None`: the check is off, this build does not know its
 /// version, the newest release is not newer, or the user closed the note for that
 /// release (Go `releaseNotice`).
@@ -378,6 +407,9 @@ pub fn dismiss_release_notice(app_dir: &Path, version: &str) -> Result<(), Strin
 struct Pending {
     claimed_at: String,
     release: Release,
+    /// A write that may have stored this release failed: announce it once a write
+    /// succeeds, even when the stored release already matches by then.
+    announce: bool,
 }
 
 /// The window's release check (Go `App.runReleaseCheck` and its mutex).
@@ -406,12 +438,12 @@ impl ReleaseChecker {
     ) -> bool {
         let mut pending = self.pending.lock().await;
         if pending.is_some() {
-            self.save_result(&mut pending, announce);
+            self.save_result(&mut pending, announce).await;
             return false;
         }
         let claimed_at = stamp(now);
         let mut claimed = false;
-        let res = update_config(&self.app_dir, &wait_for_lock, |cfg, _| {
+        let res = update_config_cancellable(&self.app_dir, |cfg| {
             if check_off(cfg) {
                 return false;
             }
@@ -427,7 +459,8 @@ impl ReleaseChecker {
             }
             claimed = true;
             true
-        });
+        })
+        .await;
         if res.is_err() || !claimed {
             return false;
         }
@@ -438,8 +471,9 @@ impl ReleaseChecker {
         *pending = Some(Pending {
             claimed_at,
             release,
+            announce: false,
         });
-        self.save_result(&mut pending, announce);
+        self.save_result(&mut pending, announce).await;
         true
     }
 
@@ -475,29 +509,82 @@ impl ReleaseChecker {
 
     /// Called with the pending lock held. A failed write is retried on the next tick;
     /// a later claim by another process supersedes this result (Go `saveReleaseResult`).
-    fn save_result(&self, pending: &mut Option<Pending>, announce: &(dyn Fn() + Send + Sync)) {
-        let Some(p) = pending.as_ref() else {
+    /// A failed write may still have stored the release (the file renamed in, then the
+    /// folder sync failed), so the duty to announce it is kept with the result until a
+    /// write succeeds. Go dropped it there (`app_release_check.go:111-118`).
+    async fn save_result(
+        &self,
+        pending: &mut Option<Pending>,
+        announce: &(dyn Fn() + Send + Sync),
+    ) {
+        let Some(p) = pending.as_mut() else {
             return;
         };
         let mut changed = false;
-        let res = update_config(&self.app_dir, &wait_for_lock, |cfg, _| {
+        let (claimed_at, release) = (p.claimed_at.clone(), p.release.clone());
+        let res = update_config_cancellable(&self.app_dir, |cfg| {
+            changed = false;
             let Ok(mut state) = read_state(cfg) else {
                 return false;
             };
-            if state.last_check != p.claimed_at {
+            if state.last_check != claimed_at {
                 return false;
             }
-            changed = state.latest != p.release.tag || state.url != p.release.url;
-            state.latest = p.release.tag.clone();
-            state.url = p.release.url.clone();
+            changed = state.latest != release.tag || state.url != release.url;
+            state.latest = release.tag.clone();
+            state.url = release.url.clone();
             write_state(cfg, &state).is_ok()
-        });
+        })
+        .await;
+        let owed = p.announce || changed;
         if res.is_err() {
+            p.announce = owed;
             return;
         }
         *pending = None;
-        if changed {
+        if owed {
             announce();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn a_release_a_failed_write_stored_is_still_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        let claimed_at = "2026-12-20T10:00:00Z";
+        let release = Release {
+            tag: "v4.1.0".to_owned(),
+            url: format!("{RELEASES_PREFIX}tag/v4.1.0"),
+        };
+        // The failed write stored the release; only its folder sync failed.
+        update_config(dir.path(), &wait_for_lock, |cfg, _| {
+            let state = UpdateCheck {
+                last_check: claimed_at.to_owned(),
+                latest: release.tag.clone(),
+                url: release.url.clone(),
+                ..UpdateCheck::default()
+            };
+            write_state(cfg, &state).is_ok()
+        })
+        .unwrap();
+        let checker = ReleaseChecker::new(dir.path());
+        *checker.pending.lock().await = Some(Pending {
+            claimed_at: claimed_at.to_owned(),
+            release,
+            announce: true,
+        });
+        let calls = AtomicUsize::new(0);
+        let announce = || {
+            calls.fetch_add(1, Ordering::SeqCst);
+        };
+        let mut pending = checker.pending.lock().await;
+        checker.save_result(&mut pending, &announce).await;
+        assert!(pending.is_none());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 }

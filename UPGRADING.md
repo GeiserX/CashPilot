@@ -313,7 +313,7 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 
 **What changes.**
 - Desktop 4.0 ships in the CashPilotClub release itself, with the same version as the server. Its downloads are on the [CashPilotClub releases page](https://github.com/GeiserX/CashPilot/releases): `CashPilot-Desktop-darwin-arm64.zip`, `CashPilot-Desktop-darwin-amd64.zip`, `CashPilot-Desktop-linux-amd64.tar.gz`, `CashPilot-Desktop-windows-amd64-setup.exe` and the portable `CashPilot-Desktop-windows-amd64.exe`. The release's one `SHA256SUMS` lists them with the compose files. The CashPilot-Desktop repository gets no new releases.
-- Desktop 2.3.0 has no release check, so it cannot learn that 4.0 exists. A 4.0 server shows it instead: on the **Fleet** page, a Desktop that reports an older version gets the newest release and its download link.
+- Desktop 2.3.0 has no release check, so it cannot learn that 4.0 exists, and the 4.0 server's **Fleet** page does not tell it yet. Get 4.0 from the releases page yourself.
 - Desktop 4.0 checks once a day whether a newer CashPilotClub release with Desktop downloads is out, and shows a note you can close. It never downloads or installs anything. **Settings** turns the check off.
 - Desktop still does not update itself. Download the new version and install it over the old one.
 

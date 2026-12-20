@@ -23,7 +23,9 @@
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use cashpilot_desktop_runtime::helper::{HelperManager, RegistrationLock, helper_args};
+use cashpilot_desktop_runtime::helper::{
+    HelperManager, RegistrationBinding, RegistrationLock, helper_args,
+};
 use cashpilot_desktop_runtime::paths::TargetOs;
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +36,11 @@ pub const HELPER_RUN_RECORD: &str = "helper-run.json";
 pub const WINDOWS_STOP_WAIT: Duration = Duration::from_secs(15);
 /// How often it looks (Go `agent_windows.go:113`).
 pub const WINDOWS_STOP_POLL: Duration = Duration::from_millis(500);
+
+/// The mode of the LaunchAgent plist the follow writes. A preserved
+/// `EnvironmentVariables` block can hold credentials, and launchd loads a LaunchAgent
+/// the user owns at 0600. Go wrote 0644 (`agent_darwin.go:63`).
+pub const LAUNCH_AGENT_MODE: u32 = 0o600;
 
 /// Replaces the running helper with `exe` and its arguments (see [`replace_with`]).
 pub type ReplaceFn<'a> = &'a dyn Fn(&str, &[String]) -> Result<(), String>;
@@ -119,7 +126,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()>
     let tmp = path.with_file_name(tmp_name);
     let res = (|| {
         let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
+        opts.write(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -127,7 +134,15 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()>
         }
         #[cfg(not(unix))]
         let _ = mode;
+        // A stale temporary file would keep its old, possibly wider, mode.
+        let _ = std::fs::remove_file(&tmp);
+        opts.create_new(true);
         let mut f = opts.open(&tmp)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            f.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        }
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
@@ -224,6 +239,9 @@ pub trait ReplaceOps {
     fn unload(&self) -> Result<(), String>;
     /// macOS: `launchctl bootstrap`, falling back to `load -w`.
     fn load(&self) -> Result<(), String>;
+    /// macOS: put back the plist [`ReplaceOps::write_registration`] replaced (or remove
+    /// the new one when there was none), after the new job failed to load.
+    fn restore_registration(&self) -> Result<(), String>;
     /// Linux and Windows: register `exe` (unit plus enable, or the task XML).
     fn install(&self, exe: &str, args: &[String]) -> Result<(), String>;
     /// Linux: `systemctl --user restart`.
@@ -241,6 +259,8 @@ pub trait ReplaceOps {
 /// - macOS (`agent_darwin.go` `Replace`): write the plist first, so a failed write
 ///   leaves the running helper loaded; unload, which stops the old process (launchd
 ///   keeps the program of a loaded job); load again, and RunAtLoad starts the new file.
+///   When that load fails, the old plist goes back and is loaded again, so the
+///   previous helper keeps running. Go returned the load error with no helper loaded.
 /// - Linux (`agent_linux.go` `Replace`): install, then restart the unit.
 /// - Windows (`agent_windows.go` `Replace`): stop the task and wait up to 15 s for it
 ///   to stop; install; run it again even when the install failed, so the helper is
@@ -257,7 +277,15 @@ pub fn replace_with(
         TargetOs::MacOs => {
             ops.write_registration(exe, args)?;
             let _ = ops.unload();
-            ops.load()
+            let Err(load_err) = ops.load() else {
+                return Ok(());
+            };
+            match ops.restore_registration().and_then(|()| ops.load()) {
+                Ok(()) => Err(format!("{load_err}; the previous helper was loaded again")),
+                Err(back) => Err(format!(
+                    "{load_err}; could not load the previous helper again: {back}"
+                )),
+            }
         }
         TargetOs::Linux => {
             ops.install(exe, args)?;
@@ -325,16 +353,31 @@ pub fn replace_older_helper(
     if exe.is_empty() {
         return Ok(false);
     }
+    // The lock comes first: a removal that finished while this open was looking must
+    // be seen, or the follow would register the removed helper again.
+    let Some(_lock) = manager.try_lock_registration()? else {
+        return Ok(false);
+    };
     let st = manager.status()?;
     if !st.installed {
         return Ok(false);
     }
+    // One registration serves the whole OS account. A window for another data folder
+    // never moves it: that stays an explicit choice (takeover or Settings).
+    match manager.registration_binding(app_dir)? {
+        Some(RegistrationBinding::AnotherFolder(_) | RegistrationBinding::NotRegistered) => {
+            return Ok(false);
+        }
+        Some(RegistrationBinding::Unknown(why)) => {
+            return Err(format!(
+                "could not tell which data folder the helper serves: {why}"
+            ));
+        }
+        Some(RegistrationBinding::ThisFolder) | None => {}
+    }
     if helper_is_current(app_dir, exe, version, os, process_start)? {
         return Ok(false);
     }
-    let Some(_lock) = manager.try_lock_registration()? else {
-        return Ok(false);
-    };
     replace(exe, &helper_args(custom_data_dir))?;
     Ok(true)
 }
@@ -361,6 +404,18 @@ pub fn no_console(mut cmd: std::process::Command) -> std::process::Command {
 pub struct OsReplaceOps<'a> {
     pub manager: &'a dyn HelperManager,
     pub app_dir: PathBuf,
+    /// The plist the last write replaced: `Some(None)` when there was none.
+    previous: std::cell::RefCell<Option<Option<String>>>,
+}
+
+impl<'a> OsReplaceOps<'a> {
+    pub fn new(manager: &'a dyn HelperManager, app_dir: PathBuf) -> Self {
+        Self {
+            manager,
+            app_dir,
+            previous: std::cell::RefCell::new(None),
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -422,7 +477,9 @@ impl ReplaceOps for OsReplaceOps<'_> {
                 &logs.join("helper.err.log").to_string_lossy(),
                 existing.as_deref(),
             )?;
-            write_atomic(&plist, content.as_bytes(), 0o644).map_err(|e| format!("write plist: {e}"))
+            *self.previous.borrow_mut() = Some(existing);
+            write_atomic(&plist, content.as_bytes(), LAUNCH_AGENT_MODE)
+                .map_err(|e| format!("write plist: {e}"))
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -465,6 +522,29 @@ impl ReplaceOps for OsReplaceOps<'_> {
         #[cfg(not(target_os = "macos"))]
         {
             Err("launchctl exists only on macOS".to_owned())
+        }
+    }
+
+    fn restore_registration(&self) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        {
+            let plist = Self::plist_path()?;
+            match self.previous.borrow().as_ref() {
+                None => Ok(()),
+                Some(Some(old)) => write_atomic(&plist, old.as_bytes(), LAUNCH_AGENT_MODE)
+                    .map_err(|e| format!("put back the plist: {e}")),
+                Some(None) => match std::fs::remove_file(&plist) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        Err(format!("remove the new plist: {e}"))
+                    }
+                    _ => Ok(()),
+                },
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = &self.previous;
+            Err("a LaunchAgent exists only on macOS".to_owned())
         }
     }
 
@@ -527,10 +607,7 @@ pub fn keep_helper_on_this_copy(
 ) -> Option<String> {
     let exe = std::env::current_exe().ok()?.display().to_string();
     let os = TargetOs::current();
-    let ops = OsReplaceOps {
-        manager,
-        app_dir: app_dir.to_path_buf(),
-    };
+    let ops = OsReplaceOps::new(manager, app_dir.to_path_buf());
     let replace = |exe: &str, args: &[String]| {
         replace_with(os, &ops, exe, args, &std::thread::sleep, &Instant::now)
     };

@@ -142,16 +142,22 @@ pub fn run(
         "keygen" => {
             return match cashpilot_backup::generate_recipient_keypair() {
                 Ok((private, public)) => {
-                    let _ = writeln!(
+                    if writeln!(
                         stdout,
                         "private key (keep this, offline; it opens your backups): {}",
                         private.to_hex()
-                    );
-                    let _ = writeln!(
-                        stdout,
-                        "public key (paste this into CashPilotClub): {public}"
-                    );
-                    0
+                    )
+                    .is_err()
+                        || writeln!(
+                            stdout,
+                            "public key (paste this into CashPilotClub): {public}"
+                        )
+                        .is_err()
+                    {
+                        1
+                    } else {
+                        0
+                    }
                 }
                 Err(e) => {
                     let _ = writeln!(stderr, "error: {e}");
@@ -323,7 +329,13 @@ pub fn run(
     let mut written: Vec<PathBuf> = Vec::new();
     let code = (|| {
         for (name, data) in &archives {
-            let path = join(&out, &format!("{name}.tar"));
+            let path = match archive_output_path(&out, name) {
+                Ok(path) => path,
+                Err(e) => {
+                    let _ = writeln!(stderr, "error: {e}");
+                    return 1;
+                }
+            };
             let mut f = match create(&path) {
                 Ok(f) => f,
                 Err(e)
@@ -398,10 +410,32 @@ fn create_out_dir(out: &str) -> io::Result<()> {
     b.create(out)
 }
 
+/// Archive group names come from untrusted backup bytes. They must remain one
+/// filename component on every platform before being joined to `--out`.
+fn archive_output_path(out: &str, name: &str) -> Result<PathBuf, String> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+        return Err(format!("refusing unsafe archive name {name:?}"));
+    }
+    Ok(join(out, &format!("{name}.tar")))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::join;
+    use super::{archive_output_path, join};
+    use std::io;
     use std::path::Path;
+
+    struct FailingWriter;
+
+    impl io::Write for FailingWriter {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::other("output failed"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
 
     /// Go `filepath.Join` keeps a root's separator: `/` and `C:\` stay roots.
     #[test]
@@ -424,5 +458,36 @@ mod tests {
                 "not drive-relative"
             );
         }
+    }
+
+    #[test]
+    fn archive_output_rejects_path_components() {
+        assert!(archive_output_path("out", "../escape").is_err());
+        assert!(archive_output_path("out", r"..\escape").is_err());
+        assert!(archive_output_path("out", "node").is_ok());
+    }
+
+    #[test]
+    fn keygen_reports_output_failure() {
+        let mut out = FailingWriter;
+        let mut err = Vec::new();
+        fn secret(_: &str) -> io::Result<String> {
+            Ok(String::new())
+        }
+        fn create(_: &Path) -> io::Result<std::fs::File> {
+            Err(io::Error::other("not used"))
+        }
+        let mut secret = secret;
+        let mut create = create;
+        assert_eq!(
+            super::run(
+                &["keygen".to_owned()],
+                &mut out,
+                &mut err,
+                &mut secret,
+                &mut create
+            ),
+            1
+        );
     }
 }

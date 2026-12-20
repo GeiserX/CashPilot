@@ -145,6 +145,22 @@ fn provenance_that_would_not_prove_the_release_fails() {
             "not signed",
         ),
         (
+            "a signature entry that is null",
+            mutate(d, |b, _| {
+                b["dsseEnvelope"]["signatures"] = serde_json::json!([null])
+            }),
+            None,
+            "signature entry with no signature",
+        ),
+        (
+            "a signature entry with an empty signature",
+            mutate(d, |b, _| {
+                b["dsseEnvelope"]["signatures"] = serde_json::json!([{"sig": "", "keyid": ""}])
+            }),
+            None,
+            "signature entry with no signature",
+        ),
+        (
             "no verification material",
             mutate(d, |b, _| {
                 b.as_object_mut().unwrap().remove("verificationMaterial");

@@ -565,7 +565,7 @@ pub fn launch_agent_install_with(
     let mut tmp_name = plist.file_name().unwrap_or_default().to_os_string();
     tmp_name.push(".tmp");
     let tmp = plist.with_file_name(tmp_name);
-    if let Err(e) = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, plist)) {
+    if let Err(e) = write_private(&tmp, content.as_bytes()).and_then(|()| fs::rename(&tmp, plist)) {
         let _ = fs::remove_file(&tmp);
         return Err(format!("write plist: {e}"));
     }
@@ -584,6 +584,29 @@ pub fn launch_agent_install_with(
         out.trim(),
         out2.trim()
     ))
+}
+
+/// Create `path` readable by its owner only (0600 on Unix) and write `bytes`. A stale
+/// file of that name is removed first, so it never lends its wider mode: a preserved
+/// `EnvironmentVariables` block can hold credentials.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let _ = fs::remove_file(path);
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(fs::Permissions::from_mode(0o600))?;
+    }
+    f.write_all(bytes)?;
+    f.sync_all()
 }
 
 /// Who owns the LaunchAgent job that launchd has loaded right now.
@@ -2285,6 +2308,32 @@ mod b19j_install_tests {
         assert!(logs.is_dir());
         let tmp = plist.with_file_name(format!("{DEFAULT_LABEL}.plist.tmp"));
         assert!(!tmp.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_launch_agent_plist_is_private_even_over_a_stale_temporary_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (plist, logs) = plist_paths(dir.path());
+        std::fs::create_dir_all(plist.parent().unwrap()).unwrap();
+        // A world-readable plist and a stale temporary file must not lend their mode.
+        std::fs::write(&plist, "old").unwrap();
+        std::fs::set_permissions(&plist, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let tmp = plist.with_file_name(format!("{DEFAULT_LABEL}.plist.tmp"));
+        std::fs::write(&tmp, "stale").unwrap();
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
+        launch_agent_install_with(
+            &plist,
+            &logs,
+            "501",
+            |_| Ok("<plist/>".to_owned()),
+            |_| Ok((true, String::new())),
+        )
+        .unwrap();
+        let mode = std::fs::metadata(&plist).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(std::fs::read_to_string(&plist).unwrap(), "<plist/>");
     }
 
     #[test]

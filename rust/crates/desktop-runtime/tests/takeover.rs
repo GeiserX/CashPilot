@@ -2607,6 +2607,15 @@ fn r17b_a_changed_fresh_install_keeps_its_config_untouched() {
         // one: it may finish `Done`, but only as a migration, after the final pre-3.0.0
         // snapshot kept config.json exactly as it was.
         match run_takeover_ctx(&ctx) {
+            Ok(out) if change == "desktop_db" => {
+                assert_eq!(out.state, TakeoverState::Refused, "{change}: {out:?}");
+                assert_eq!(out.reason, "desktop_1x", "{change}: {out:?}");
+                assert_eq!(
+                    std::fs::read(app.join("config.json")).unwrap(),
+                    before,
+                    "{change}: config.json was rewritten before the folder was confirmed"
+                );
+            }
             Ok(out) if out.state == TakeoverState::Done => {
                 assert!(out.migrated, "{change}: {out:?}");
                 assert_ne!(out.reason, "fresh_install", "{change}: {out:?}");
@@ -2620,11 +2629,8 @@ fn r17b_a_changed_fresh_install_keeps_its_config_untouched() {
                     "{change}: the snapshot does not hold the config as it was"
                 );
             }
-            _ => assert_eq!(
-                std::fs::read(app.join("config.json")).unwrap(),
-                before,
-                "{change}: config.json was rewritten before the folder was confirmed"
-            ),
+            Ok(out) => panic!("{change}: unexpected outcome {out:?}"),
+            Err(err) => panic!("{change}: takeover errored: {err}"),
         }
     }
 }

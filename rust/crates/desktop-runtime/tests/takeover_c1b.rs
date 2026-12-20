@@ -1043,8 +1043,8 @@ fn c2_a_crash_before_the_manifest_leaves_no_final_snapshot() {
 }
 
 /// c2: a snapshot damaged on disk between its write and its check refuses the takeover
-/// with `corrupt_backup` before anything migrates, and the damaged snapshot is never
-/// overwritten by a later start.
+/// with `corrupt_backup` before anything migrates. The failed snapshot is unpublished so
+/// the next start writes and verifies a fresh one.
 #[test]
 fn c2_a_corrupt_final_snapshot_refuses() {
     let tmp = TempDir::new().unwrap();
@@ -1083,22 +1083,13 @@ fn c2_a_corrupt_final_snapshot_refuses() {
     assert_eq!(out.reason, "corrupt_backup", "{out:?}");
     assert!(!out.migrated);
     assert_eq!(fs::read(&db).unwrap(), db_before, "nothing migrated");
-    let manifest_path = tmp
-        .path()
-        .join("backups")
-        .join(BACKUP_DIR_NAME)
-        .join(BACKUP_MANIFEST_FILE);
-    let manifest_bytes = fs::read(&manifest_path).unwrap();
+    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    assert!(!backup_dir.exists(), "failed snapshot remained published");
 
     let again = takeover::run(&mk()).unwrap();
-    assert_eq!(again.state, TakeoverState::Refused, "{again:?}");
-    assert_eq!(again.reason, "corrupt_backup", "{again:?}");
-    assert_eq!(
-        fs::read(&manifest_path).unwrap(),
-        manifest_bytes,
-        "never overwritten"
-    );
-    assert_eq!(fs::read(&db).unwrap(), db_before, "nothing migrated");
+    assert_eq!(again.state, TakeoverState::Done, "{again:?}");
+    assert!(again.migrated, "{again:?}");
+    assert!(backup_dir.join(BACKUP_MANIFEST_FILE).is_file());
 }
 
 #[test]

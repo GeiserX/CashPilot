@@ -70,8 +70,9 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   There is no machine-wide entry.
 - Uninstall calls the installed executable with `--uninstall-cleanup` to stop
   and remove the helper and clear the `!CashPilotResumeSetup` RunOnce value.
-  Default removal keeps earners and data. `/REMOVEEARNERS` adds
-  `--remove-earners`. `/DELETEDATA` adds `--delete-data` for settings,
+  Default removal keeps earners and data. `/REMOVEEARNERS` (or its box) adds
+  `--remove-earners --remove-all-desktop-containers`, so the containers
+  Desktop made go too. `/DELETEDATA` adds `--delete-data` for settings,
   stored app secrets and data. Either option removes the folder's native
   earners and their firewall rules. Secure VM data stays.
 - On cleanup failure the uninstaller sets exit code 2 and continues removing
@@ -91,6 +92,9 @@ from the reference.
   serve a sibling data folder. Plain cleanup keeps that task. An installer
   that adopts this contract must keep or rebind the task, or remove it on
   purpose with `--remove-account-helper`, before it deletes the executable.
+  The uninstaller removes the task when its action starts the executable it
+  deletes, and keeps a task that starts another copy.
+- An upgrade installs into the folder the entry's `InstallLocation` names.
 - `--delete-data` removes the selected folder, with the file-backed secrets
   in it. It keeps the shared OS keychain entries, because another data folder
   of the same Windows user can use them. To remove those entries, pass
