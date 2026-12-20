@@ -190,16 +190,21 @@ pub(crate) mod win_job {
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_BASIC_LIMIT_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
 
-    /// An unnamed job holding one child and every process it starts.
+    /// An unnamed job holding one child and every process it starts. The job is
+    /// created with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so closing its last handle
+    /// (a drop, an early return or an unwind) ends every process still in it.
     pub(crate) struct Job(HANDLE);
 
     impl Job {
-        /// Put a child started with `CREATE_SUSPENDED` in a new job, then let it run.
-        /// Any failure is an error; the caller then kills the still-suspended child.
+        /// Put a child started with `CREATE_SUSPENDED` in a new kill-on-close job, then
+        /// let it run. Any failure is an error; the caller then kills the
+        /// still-suspended child.
         pub(crate) fn contain(child: &std::process::Child) -> Result<Self, String> {
             let h = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
             if h.is_null() {
@@ -209,13 +214,38 @@ pub(crate) mod win_job {
                 ));
             }
             let job = Self(h);
+            let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION {
+                BasicLimitInformation: JOBOBJECT_BASIC_LIMIT_INFORMATION {
+                    LimitFlags: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let set = unsafe {
+                SetInformationJobObject(
+                    job.0,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                )
+            };
+            if set == 0 {
+                return Err(format!(
+                    "SetInformationJobObject(KILL_ON_JOB_CLOSE): {}",
+                    std::io::Error::last_os_error()
+                ));
+            }
             if unsafe { AssignProcessToJobObject(job.0, child.as_raw_handle()) } == 0 {
                 return Err(format!(
                     "AssignProcessToJobObject: {}",
                     std::io::Error::last_os_error()
                 ));
             }
-            resume_threads(child.id())?;
+            if let Err(e) = resume_threads(child.id()) {
+                // The child may already run; end the whole job before failing.
+                job.terminate();
+                return Err(e);
+            }
             Ok(job)
         }
     }
@@ -321,6 +351,51 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    /// Closing the job handle without `terminate` (a drop or an unwind) still ends
+    /// every process in the tree: the child `cmd.exe` and the `ping.exe` it started,
+    /// which holds the stdout pipe.
+    #[cfg(windows)]
+    #[test]
+    fn closing_the_job_handle_kills_the_whole_tree() {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+        let mut child = Command::new("cmd")
+            .args(["/C", "ping -n 30 127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
+            .spawn()
+            .unwrap();
+        let job = win_job::Job::contain(&child).expect("job with kill-on-close");
+        let mut stdout = child.stdout.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            // The first byte shows ping is running and holds the pipe.
+            let mut first = [0u8; 1];
+            let started = stdout.read_exact(&mut first).is_ok();
+            tx.send(("started", started)).ok();
+            let mut rest = Vec::new();
+            let _ = stdout.read_to_end(&mut rest);
+            tx.send(("eof", true)).ok();
+        });
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            ("started", true)
+        );
+        let closed_at = Instant::now();
+        drop(job);
+        // EOF needs every holder of the pipe gone, ping.exe included.
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5))
+                .expect("the tree must die when the job handle closes"),
+            ("eof", true)
+        );
+        assert!(closed_at.elapsed() < Duration::from_secs(5));
+        let status = child.wait().unwrap();
+        assert!(!status.success());
     }
 
     /// The child exits at once but leaves a process holding the output pipes for 30 s.

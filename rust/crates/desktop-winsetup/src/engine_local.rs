@@ -384,9 +384,9 @@ mod win_pipe {
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING,
-        ERROR_MORE_DATA, ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, FALSE,
-        GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE, INVALID_HANDLE_VALUE, TRUE,
-        WAIT_TIMEOUT,
+        ERROR_MORE_DATA, ERROR_NO_DATA, ERROR_OPERATION_ABORTED, ERROR_PIPE_BUSY,
+        ERROR_PIPE_NOT_CONNECTED, FALSE, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
+        INVALID_HANDLE_VALUE, STATUS_PENDING, TRUE, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, ReadFile, SECURITY_ANONYMOUS,
@@ -479,17 +479,49 @@ mod win_pipe {
             let err = unsafe { GetLastError() };
             // A wait of 0 ms on a pending operation reports ERROR_IO_INCOMPLETE.
             if err == WAIT_TIMEOUT || err == ERROR_IO_INCOMPLETE {
-                unsafe {
-                    CancelIoEx(self.pipe, &ov);
-                    GetOverlappedResult(self.pipe, &ov, &mut n, TRUE);
+                // Cancel, then wait until the kernel is done with `buf` and `ov`.
+                // CancelIoEx fails with ERROR_NOT_FOUND when the I/O completed first;
+                // either way the blocking GetOverlappedResult returns its real result.
+                unsafe { CancelIoEx(self.pipe, &ov) };
+                let completed = unsafe { GetOverlappedResult(self.pipe, &ov, &mut n, TRUE) } != 0;
+                let wait_err = if completed {
+                    0
+                } else {
+                    unsafe { GetLastError() }
+                };
+                // HasOverlappedIoCompleted. Returning while the kernel still owns the
+                // buffer would let it write into freed memory, so a still-pending
+                // operation here is fatal rather than an error.
+                let status = unsafe { ptr::read_volatile(&raw const ov.Internal) };
+                if status == STATUS_PENDING as usize {
+                    eprintln!("named pipe I/O still pending after cancellation; aborting");
+                    std::process::abort();
                 }
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "named pipe deadline passed",
-                ));
+                return cancel_outcome(write, completed, n, wait_err);
             }
             finish_error(write, err, n)
         }
+    }
+
+    /// The result of an operation cancelled at the deadline, from what the blocking
+    /// `GetOverlappedResult` reported: done before the cancel took effect (its
+    /// bytes count), cancelled (a timeout), or ended with its own error.
+    pub(super) fn cancel_outcome(
+        write: bool,
+        completed: bool,
+        n: u32,
+        wait_err: u32,
+    ) -> io::Result<usize> {
+        if completed {
+            return Ok(n as usize);
+        }
+        if wait_err == ERROR_OPERATION_ABORTED {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "named pipe deadline passed",
+            ));
+        }
+        finish_error(write, wait_err, n)
     }
 
     fn finish_error(write: bool, err: u32, n: u32) -> io::Result<usize> {
@@ -670,6 +702,34 @@ mod windows_pipe_tests {
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         )
+    }
+
+    #[test]
+    fn a_cancelled_operation_reports_its_real_result() {
+        use super::win_pipe::cancel_outcome;
+        use windows_sys::Win32::Foundation::{
+            ERROR_BROKEN_PIPE, ERROR_INVALID_PARAMETER, ERROR_OPERATION_ABORTED,
+        };
+        // Done before the cancel: its bytes count.
+        assert_eq!(cancel_outcome(false, true, 7, 0).unwrap(), 7);
+        // Cancelled: a timeout.
+        assert_eq!(
+            cancel_outcome(false, false, 0, ERROR_OPERATION_ABORTED)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::TimedOut
+        );
+        // Ended on its own: the server closed the pipe (end of a read) or a real error.
+        assert_eq!(
+            cancel_outcome(false, false, 0, ERROR_BROKEN_PIPE).unwrap(),
+            0
+        );
+        assert_eq!(
+            cancel_outcome(true, false, 0, ERROR_INVALID_PARAMETER)
+                .unwrap_err()
+                .raw_os_error(),
+            Some(ERROR_INVALID_PARAMETER as i32)
+        );
     }
 
     #[test]
