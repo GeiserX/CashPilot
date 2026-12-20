@@ -12,7 +12,7 @@ pub const TYPE_DIR: u8 = b'5';
 const BLOCK: usize = 512;
 /// Go `maxSpecialFileSize`: a PAX or GNU long-name record larger than this is refused.
 const MAX_SPECIAL: u64 = 1 << 20;
-const ERR_HEADER: &str = "archive/tar: invalid header";
+const ERR_HEADER: &str = "archive/tar: invalid tar header";
 const ERR_FIELD_TOO_LONG: &str = "archive/tar: header field too long";
 const ERR_UNEXPECTED_EOF: &str = "unexpected EOF";
 
@@ -62,13 +62,7 @@ impl Writer {
         h[263..265].copy_from_slice(b"00");
         octal(&mut h[329..337], 0);
         octal(&mut h[337..345], 0);
-        // Go: the checksum is computed with the field as spaces, then "%06o\x00 ".
-        h[148..156].copy_from_slice(b"        ");
-        let sum: u64 = h.iter().map(|b| u64::from(*b)).sum();
-        let cs = format!("{sum:06o}");
-        h[148..154].copy_from_slice(&cs.as_bytes()[cs.len() - 6..]);
-        h[154] = 0;
-        h[155] = b' ';
+        seal(&mut h);
         self.buf.extend_from_slice(&h);
     }
 
@@ -92,6 +86,48 @@ impl Writer {
     }
 }
 
+/// Go `block.computeChecksum` (format.go:237-246): the unsigned and the signed sum of
+/// the header, the checksum field counted as eight spaces.
+fn checksums(h: &[u8]) -> (i64, i64) {
+    let (mut unsigned, mut signed) = (0i64, 0i64);
+    for (i, b) in h[..BLOCK].iter().enumerate() {
+        let b = if (148..156).contains(&i) { b' ' } else { *b };
+        unsigned += i64::from(b);
+        signed += i64::from(b as i8);
+    }
+    (unsigned, signed)
+}
+
+/// Go `tar.Writer` writes the checksum as "%06o\x00 " over the sum taken with the
+/// field as spaces (format.go:226-230, `block.setFormat`).
+pub(crate) fn seal(h: &mut [u8]) {
+    let (sum, _) = checksums(h);
+    let cs = format!("{sum:06o}");
+    h[148..154].copy_from_slice(&cs.as_bytes()[cs.len() - 6..]);
+    h[154] = 0;
+    h[155] = b' ';
+}
+
+/// Go `block.getFormat` (format.go:178-185): the stored checksum must be the unsigned
+/// or the signed sum; a field Go's `parseOctal` cannot read fails it too.
+fn checksum_ok(h: &[u8]) -> bool {
+    // Go `parser.parseOctal`: trim spaces and NULs at both ends, cut at a NUL, base 8.
+    let f = &h[148..156];
+    let kept = |b: &u8| *b != b' ' && *b != 0;
+    let f = match (f.iter().position(kept), f.iter().rposition(kept)) {
+        (Some(a), Some(z)) => &f[a..=z],
+        _ => &f[..0],
+    };
+    let f = &f[..f.iter().position(|b| *b == 0).unwrap_or(f.len())];
+    if !f.iter().all(|b| (b'0'..=b'7').contains(b)) {
+        return false;
+    }
+    // Eight octal digits at most, so this never overflows.
+    let value = f.iter().fold(0i64, |v, b| v * 8 + i64::from(b - b'0'));
+    let (unsigned, signed) = checksums(h);
+    value == unsigned || value == signed
+}
+
 fn parse_octal(field: &[u8]) -> Result<u64, String> {
     let s: String = field
         .iter()
@@ -106,8 +142,12 @@ fn parse_octal(field: &[u8]) -> Result<u64, String> {
 }
 
 /// One header block as Go's reader reads it: the USTAR prefix joined to the name,
-/// and the old regular type turned into a dir or a file (Go reader.go:145-151).
+/// and the old regular type turned into a dir or a file (Go reader.go:145-151). A
+/// header whose checksum does not add up is Go's `ErrHeader` (reader.go:370-374).
 fn parse_header(h: &[u8]) -> Result<Entry, String> {
+    if !checksum_ok(h) {
+        return Err(ERR_HEADER.to_owned());
+    }
     let size = parse_octal(&h[124..136])?;
     let mut typeflag = h[156];
     let mut name = cstr(&h[..100]);
@@ -168,8 +208,16 @@ impl<'a> Reader<'a> {
                 };
             }
             let h = &self.data[self.pos..self.pos + BLOCK];
-            if h.iter().all(|b| *b == 0) {
-                return Ok(None);
+            if is_zero(h) {
+                // Go readHeader (reader.go:356-368): the block after a zero block is
+                // the end, another zero block, or a header out of place.
+                let next = &self.data[self.pos + BLOCK..];
+                return match next.get(..BLOCK) {
+                    _ if next.is_empty() => Ok(None),
+                    None => Err(eof()),
+                    Some(b) if is_zero(b) => Ok(None),
+                    Some(_) => Err(ERR_HEADER.to_owned()),
+                };
             }
             let mut entry = parse_header(h)?;
             let start = self.pos + BLOCK;
@@ -192,7 +240,8 @@ impl<'a> Reader<'a> {
                     long_name = Some(cstr(body));
                     continue;
                 }
-                b'g' | b'K' => continue,
+                b'g' => return Ok(Some((global(entry.name, body), &[]))),
+                b'K' => continue,
                 _ => {}
             }
             if let Some(n) = long_name.take() {
@@ -272,8 +321,16 @@ impl<R: Read> StreamReader<R> {
         let mut long_name: Option<String> = None;
         loop {
             let mut h = [0u8; BLOCK];
-            if !self.read_block(&mut h)? || h.iter().all(|b| *b == 0) {
+            if !self.read_block(&mut h)? {
                 return Ok(None);
+            }
+            if is_zero(&h) {
+                // Go readHeader (reader.go:356-368), as in `Reader::next_entry`.
+                return match self.read_block(&mut h)? {
+                    false => Ok(None),
+                    true if is_zero(&h) => Ok(None),
+                    true => Err(ERR_HEADER.to_owned()),
+                };
             }
             let mut entry = parse_header(&h)?;
             let pad = entry.size.div_ceil(BLOCK as u64) * BLOCK as u64 - entry.size;
@@ -288,7 +345,11 @@ impl<R: Read> StreamReader<R> {
                     long_name = Some(cstr(&self.special(entry.size, pad)?));
                     continue;
                 }
-                b'g' | b'K' => {
+                b'g' => {
+                    let body = self.special(entry.size, pad)?;
+                    return Ok(Some(global(entry.name, &body)));
+                }
+                b'K' => {
                     self.skip(entry.size + pad)?;
                     continue;
                 }
@@ -325,7 +386,28 @@ impl<R: Read> Read for StreamReader<R> {
     }
 }
 
-/// The `path` record of a PAX header body ("%d path=%s\n" records).
+fn is_zero(b: &[u8]) -> bool {
+    b.iter().all(|b| *b == 0)
+}
+
+/// Go reader.go:98-114: a global PAX header is its own entry, of type 'g', named by its
+/// own `path` record, and it changes nothing about the entries after it. Go's header
+/// carries no size or mode, and its body was read as the records.
+fn global(name: String, body: &[u8]) -> Entry {
+    Entry {
+        name: pax_path(body).unwrap_or(name),
+        typeflag: b'g',
+        mode: 0,
+        uid: 0,
+        gid: 0,
+        size: 0,
+        data: Vec::new(),
+    }
+}
+
+/// The `path` record of a PAX header body ("%d path=%s\n" records). The last record
+/// wins and an empty one keeps the USTAR name, as Go `mergePAX` keeps it
+/// (reader.go:261-269).
 fn pax_path(body: &[u8]) -> Option<String> {
     let mut rest = body;
     let mut found = None;
@@ -342,7 +424,7 @@ fn pax_path(body: &[u8]) -> Option<String> {
         }
         rest = &rest[n..];
     }
-    found
+    found.filter(|p| !p.is_empty())
 }
 
 /// Every entry of `data` with its bytes.
@@ -457,9 +539,105 @@ mod tests {
         // An oversized special record is refused before it is read.
         let mut big = special("././@LongLink", b'L', b"");
         octal(&mut big[124..136], MAX_SPECIAL + 1);
+        seal(&mut big[..BLOCK]);
         assert_eq!(
             StreamReader::new(big.as_slice()).next_entry().unwrap_err(),
             "archive/tar: header field too long"
         );
+    }
+
+    /// Both readers over `data`: each entry as (name, typeflag, size, mode, bytes), or
+    /// the error that stopped the walk.
+    fn walk(data: &[u8]) -> [Result<Vec<(String, u8, u64, u32, Vec<u8>)>, String>; 2] {
+        let row = |e: Entry, d: Vec<u8>| (e.name, e.typeflag, e.size, e.mode, d);
+        let mut r = Reader::new(data);
+        let mut slice = Vec::new();
+        let slice = loop {
+            match r.next_entry() {
+                Ok(Some((e, d))) => slice.push(row(e, d.to_vec())),
+                Ok(None) => break Ok(slice),
+                Err(e) => break Err(e),
+            }
+        };
+        let mut r = StreamReader::new(data);
+        let mut stream = Vec::new();
+        let stream = loop {
+            match r.next_entry() {
+                Ok(Some(e)) => {
+                    let mut d = Vec::new();
+                    r.read_to_end(&mut d).unwrap();
+                    stream.push(row(e, d));
+                }
+                Ok(None) => break Ok(stream),
+                Err(e) => break Err(e),
+            }
+        };
+        [slice, stream]
+    }
+
+    fn one_file() -> Vec<u8> {
+        let mut w = Writer::new();
+        w.file("short", b"data", 0o600, 0, 0);
+        w.finish()
+    }
+
+    // Go 1.26.4 `tar.Reader` on these bytes, run once to pin the answers: a header
+    // whose checksum does not add up is ErrHeader, and so is a header after a single
+    // zero block; one zero block and then the end of the stream is a clean end.
+    #[test]
+    fn a_corrupt_header_is_gos_invalid_tar_header() {
+        let short = ("short".to_owned(), TYPE_REG, 4, 0o600, b"data".to_vec());
+        let mut bad = one_file();
+        bad[0] ^= 1;
+        for got in walk(&bad) {
+            assert_eq!(got.unwrap_err(), "archive/tar: invalid tar header");
+        }
+        let good = one_file();
+        let mut stray = good[..1024].to_vec();
+        stray.extend_from_slice(&[0; BLOCK]);
+        stray.extend_from_slice(&good[..BLOCK]);
+        for got in walk(&stray) {
+            assert_eq!(got.unwrap_err(), "archive/tar: invalid tar header");
+        }
+        let mut one_zero = good[..1024].to_vec();
+        one_zero.extend_from_slice(&[0; BLOCK]);
+        for got in walk(&one_zero) {
+            assert_eq!(got.unwrap(), [short.clone()]);
+        }
+        // Go accepts the signed sum too (format.go:183), as old writers stored it.
+        let mut high = one_file();
+        high[0] = 0xe9;
+        let (_, signed) = checksums(&high);
+        high[148..156].copy_from_slice(format!("{signed:06o}\0 ").as_bytes());
+        for got in walk(&high) {
+            assert_eq!(got.unwrap()[0].4, b"data");
+        }
+    }
+
+    // Go 1.26.4 on a 'g' record whose body is "20 path=global/name\n" and then the
+    // file "short": the record comes back as its own entry, named by its path, of
+    // type 'g' with no size, mode or bytes, and the file keeps its own name.
+    #[test]
+    fn a_global_pax_header_is_its_own_entry() {
+        let rec = " path=global/name\n";
+        let body = format!("{}{rec}", rec.len() + 2);
+        assert_eq!(body, "20 path=global/name\n");
+        let mut archive = special("pax_global_header", b'g', body.as_bytes());
+        archive.extend(one_file());
+        for got in walk(&archive) {
+            assert_eq!(
+                got.unwrap(),
+                [
+                    ("global/name".to_owned(), b'g', 0, 0, Vec::new()),
+                    ("short".to_owned(), TYPE_REG, 4, 0o600, b"data".to_vec()),
+                ]
+            );
+        }
+        // An empty path keeps the header's own name (Go mergePAX).
+        let mut empty = special("pax_global_header", b'g', b"8 path=\n");
+        empty.extend(one_file());
+        for got in walk(&empty) {
+            assert_eq!(got.unwrap()[0].0, "pax_global_header");
+        }
     }
 }

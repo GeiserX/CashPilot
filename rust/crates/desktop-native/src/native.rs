@@ -2522,6 +2522,7 @@ mod tests {
         w.file("bin/earner", b"", 0o755, 0, 0);
         let mut header = w.finish()[..512].to_vec();
         header[124..136].copy_from_slice(b"10000000000\0");
+        crate::tar::seal(&mut header);
         let mut src = Endless { header, sent: 0 };
         let dir = tempfile::tempdir().unwrap();
         let cap = 1u64 << 20;

@@ -7,6 +7,7 @@ use std::io::Read;
 const ERR_FORMAT: &str = "zip: not a valid zip file";
 const ERR_ALGORITHM: &str = "zip: unsupported compression algorithm";
 const ERR_CHECKSUM: &str = "zip: checksum error";
+const ERR_UNEXPECTED_EOF: &str = "unexpected EOF";
 
 /// Go `fs.ModeDir`-style flags as this port needs them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,14 +98,25 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
     let end = start
         .checked_add(usize::try_from(size).map_err(|_| ERR_FORMAT)?)
         .ok_or(ERR_FORMAT)?;
-    if end > data.len() {
+    if end > data.len() || start >= data.len() {
         return Err(ERR_FORMAT.into());
     }
+    // Go `Reader.init` (reader.go:139-161): directory records are read from the offset
+    // until one does not parse, whatever the declared size, and then the declared
+    // count, compared in 16 bits, must match what was read, or the last read's error
+    // is the answer. A record past the real directory is refused this way.
     let mut out = Vec::new();
     let mut p = start;
-    while out.len() < usize::try_from(count).unwrap_or(usize::MAX) {
-        if p + 46 > data.len() || u32_at(data, p) != 0x0201_4b50 {
-            return Err(ERR_FORMAT.into());
+    let err = loop {
+        // Go `readDirectoryHeader` (reader.go:357-389): the fixed part, its
+        // signature, then the name, extra and comment, each read in full.
+        match data.len() - p {
+            0 => return Err("EOF".into()),
+            n if n < 46 => break ERR_UNEXPECTED_EOF,
+            _ => {}
+        }
+        if u32_at(data, p) != 0x0201_4b50 {
+            break ERR_FORMAT;
         }
         let creator = u16_at(data, p + 4);
         let method = u16_at(data, p + 10);
@@ -120,7 +132,10 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
         let mut header_offset = u64::from(u32_at(data, p + 42));
         let rec_end = p + 46 + nl + el + cl;
         if rec_end > data.len() {
-            return Err(ERR_FORMAT.into());
+            if p + 46 == data.len() {
+                return Err("EOF".into());
+            }
+            break ERR_UNEXPECTED_EOF;
         }
         let name = String::from_utf8_lossy(&data[p + 46..p + 46 + nl]).into_owned();
         // Zip64 extra field: the sizes and offset that overflowed 32 bits, in order.
@@ -154,6 +169,9 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
             is_symlink,
         });
         p = rec_end;
+    };
+    if out.len() as u16 != count as u16 {
+        return Err(err.into());
     }
     Ok(out)
 }
@@ -363,5 +381,36 @@ mod tests {
             ERR_FORMAT
         );
         assert_eq!(mode_of(0, 0x01, "A.EXE"), (0o444, false, false));
+    }
+
+    // Go 1.26.4 `zip.NewReader` on these bytes, run once to pin the answers: a forged
+    // record after the directory, the count left at one, is "unexpected EOF" (the
+    // read after it runs into the 22-byte end record); so is a count of two over one
+    // record. The size field bounds nothing: two records counted as two are read
+    // although the size covers one.
+    #[test]
+    fn a_record_past_the_directory_is_refused_as_go_refuses_it() {
+        let good = zip(&[Entry {
+            name: "earner",
+            data: b"bin",
+            unix_mode: 0o100_755,
+            deflate: false,
+        }]);
+        let eocd = good.len() - 22;
+        let off = u32_at(&good, eocd + 16) as usize;
+        let size = u32_at(&good, eocd + 12) as usize;
+        let mut forged = good[..eocd].to_vec();
+        forged.extend_from_slice(&good[off..off + size]);
+        forged.extend_from_slice(&good[eocd..]);
+        assert_eq!(entries(&forged).unwrap_err(), "unexpected EOF");
+
+        let mut two = good.clone();
+        two[eocd + 8..eocd + 12].copy_from_slice(&[2, 0, 2, 0]);
+        assert_eq!(entries(&two).unwrap_err(), "unexpected EOF");
+
+        let at = forged.len() - 22;
+        forged[at + 8..at + 12].copy_from_slice(&[2, 0, 2, 0]);
+        assert_eq!(entries(&forged).unwrap().len(), 2);
+        assert_eq!(entries(&good).unwrap().len(), 1);
     }
 }
