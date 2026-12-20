@@ -16,7 +16,7 @@ use crate::store::{
 };
 use cashpilot_activity_api::Period;
 use cashpilot_desktop_app::{DesktopApp, Notification, device_hostname, i18n};
-use cashpilot_desktop_runtime::config::{CONFIG_LOCK_FILE, load_config, save_config};
+use cashpilot_desktop_runtime::config::{CONFIG_LOCK_FILE, load_config, write_config_unlocked};
 use cashpilot_desktop_usage::usage_hours;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -258,7 +258,7 @@ impl ActivityService {
 
     pub fn activity_on(&self) -> bool {
         load_config(&self.data_dir)
-            .map(|c| c.activity_enabled)
+            .map(|(c, _)| c.activity_enabled)
             .unwrap_or(false)
     }
 
@@ -273,9 +273,9 @@ impl ActivityService {
             .map_err(|e| e.to_string())?;
         lock_file.lock_exclusive().map_err(|e| e.to_string())?;
         let res = (|| {
-            let mut cfg = load_config(&self.data_dir)?;
+            let (mut cfg, _) = load_config(&self.data_dir)?;
             cfg.activity_enabled = on;
-            save_config(&self.data_dir, &cfg)
+            write_config_unlocked(&self.data_dir, &cfg)
         })();
         let _ = lock_file.unlock();
         res
@@ -448,6 +448,8 @@ impl ActivityService {
                 level: "warning".to_owned(),
                 title: title.clone(),
                 message: al.message,
+                runtime: false,
+                reminder: None,
             })
             .collect()
     }

@@ -12,7 +12,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 pub const IPGEO_URL: &str = "https://iptoasn.com/data/ip2asn-combined.tsv.gz";
@@ -69,11 +69,19 @@ pub fn ip_key(ip: &str) -> String {
     hex::encode(octets)
 }
 
+struct BusyGuard<'a>(&'a AtomicBool);
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 /// Local network table under the app's data directory (`internal/activity/ipgeo.go:49-54`).
 pub struct IpGeo {
     pub dir: PathBuf,
     pub url: String,
-    busy: Mutex<()>,
+    busy: AtomicBool,
 }
 
 impl IpGeo {
@@ -81,7 +89,7 @@ impl IpGeo {
         Self {
             dir: dir.into(),
             url: url.into(),
-            busy: Mutex::new(()),
+            busy: AtomicBool::new(false),
         }
     }
 
@@ -242,9 +250,14 @@ impl IpGeo {
         if self.url.is_empty() {
             return Err("disabled".to_owned());
         }
-        let Ok(_guard) = self.busy.try_lock() else {
+        if self
+            .busy
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
             return Err(ERR_DOWNLOAD_BUSY.to_owned());
-        };
+        }
+        let _guard = BusyGuard(&self.busy);
         fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
 
         // Cross-process non-blocking file lock (`activity_sampler.go:391`).

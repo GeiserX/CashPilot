@@ -1186,14 +1186,14 @@ impl ActivityRunner {
             inspected.insert(c.name.clone(), c.clone());
             let mut cur_mode = c.network_mode.clone();
             let mut hops = 0;
-            while let Some(target) = cur_mode.strip_prefix("container:") {
-                if hops >= 8 || inspected.contains_key(target) {
+            while let Some(target) = cur_mode.strip_prefix("container:").map(ToOwned::to_owned) {
+                if hops >= 8 || inspected.contains_key(&target) {
                     break;
                 }
                 hops += 1;
-                if let Some(found) = self.engine.inspect(target, cancel.clone()).await {
+                if let Some(found) = self.engine.inspect(&target, cancel.clone()).await {
                     cur_mode = found.network_mode.clone();
-                    inspected.insert(target.to_owned(), found.clone());
+                    inspected.insert(target, found.clone());
                     inspected.insert(found.id.clone(), found);
                 } else {
                     break;

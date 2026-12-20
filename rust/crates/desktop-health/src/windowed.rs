@@ -570,6 +570,7 @@ impl WindowCache {
                 let r = rest.clone();
                 let s = slug_restart.clone();
                 Box::pin(async move { r.restart_stuck(&s, at, &reason, cancel).await })
+                    as BoxFuture<'static, Result<(), String>>
             }) as RestartWindowFn
         });
         self.hits_of(
@@ -919,7 +920,7 @@ pub fn check_copies(
                 Box::pin(async move {
                     rest.restart_stuck_copy(&s, instance, proxy_id, at, &reason, cancel)
                         .await
-                })
+                }) as BoxFuture<'static, Result<(), String>>
             }) as RestartWindowFn
         });
         cache.hits_of(
