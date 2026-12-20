@@ -122,9 +122,10 @@ impl ExchangeRatesCache {
         }
     }
 
-    /// Port of `app/exchange_rates.py:to_usd` (`364-376`).
+    /// Port of `app/exchange_rates.py:to_usd` (`364-376`): a held crypto quote prices
+    /// the amount even when it is 0 or negative.
     pub fn to_usd(&self, amount: f64, currency: &str) -> Option<f64> {
-        self.rates().to_usd(amount, currency)
+        self.rates().server_to_usd(amount, currency)
     }
 
     /// Port of `app/exchange_rates.py:rates_stale` (`277-288`).
@@ -378,8 +379,10 @@ pub async fn run_exchange_rates(jobs: &ServerJobs) -> Outcome {
                 h.exchange_rates_usd.insert(code.clone(), 1.0 / *rate);
             }
         }
+        // 3.x `to_usd(1.0, token)` returns any crypto quote it holds, 0 and negatives
+        // included; only fiat needs a positive rate. A non-finite quote stays out.
         for (token, usd) in &snap.crypto_usd {
-            if usd.is_finite() && *usd > 0.0 {
+            if usd.is_finite() {
                 h.exchange_rates_usd.insert(token.clone(), *usd);
             }
         }

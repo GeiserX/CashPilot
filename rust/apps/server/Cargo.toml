@@ -17,8 +17,9 @@ demo = [
 ]
 # Lets a spawned test server read its quote endpoints from CASHPILOT_TEST_QUOTES_BASE.
 # Enabled only by the self dev-dependency below, so `cargo build`/`--release` of this
-# package never compiles it in. Debug builds only: with it, a release build is a
-# compile error (src/main.rs), so `--release --all-features` cannot ship it.
+# package never compiles it in. Debug builds only: a release build ignores it
+# (src/main.rs), so `--release --all-features` cannot ship the redirect and
+# `cargo test --release` still builds.
 test-endpoints = []
 
 [dependencies]

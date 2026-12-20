@@ -195,7 +195,7 @@ pub(crate) fn populate(reg: &mut Registry, data: &Value) {
         }
         // A stored subtotal can cover just the priced accounts in this holding.
         if let Some(usd) = rates
-            .to_usd(balance, unit)
+            .server_to_usd(balance, unit)
             .or_else(|| row["priced_usd"].as_f64())
         {
             *by_platform.entry(platform).or_default() += usd;

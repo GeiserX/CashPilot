@@ -96,3 +96,63 @@ fn container_drift_and_move_advice_match_3x_on_every_vector() {
         bad.iter().take(25).cloned().collect::<Vec<_>>().join("\n")
     );
 }
+
+/// The `${NAME}` placeholder takes 3.x's `\w`, on every code point: a required key used
+/// only in the command is left out of the env check exactly when Python's `\w` matches
+/// its last character (`placeholder_word`, the ranges `re.compile(r"\w")` matched).
+#[test]
+fn placeholder_names_follow_python_word_characters_on_every_code_point() {
+    use std::collections::BTreeSet;
+    let all = vectors();
+    let ranges: Vec<(u32, u32)> = all["placeholder_word"]["ranges"]
+        .as_array()
+        .expect("placeholder_word ranges")
+        .iter()
+        .map(|r| (r[0].as_u64().unwrap() as u32, r[1].as_u64().unwrap() as u32))
+        .collect();
+    assert!(ranges.len() > 700, "{}", ranges.len());
+    let word = |c: char| {
+        let cp = c as u32;
+        let i = ranges.partition_point(|&(lo, _)| lo <= cp);
+        i > 0 && cp <= ranges[i - 1].1
+    };
+    assert!(word('A') && word('_') && word('²') && !word('\u{301}') && !word('-'));
+    let chars: Vec<char> = (0..=0x10FFFF).filter_map(char::from_u32).collect();
+    let shape = serde_json::json!({"env_keys": []});
+    let mut bad = Vec::new();
+    for chunk in chars.chunks(2048) {
+        let keys: Vec<String> = chunk.iter().map(|c| format!("K{c}")).collect();
+        let command = keys
+            .iter()
+            .map(|k| format!("${{{k}}}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let env: Vec<Value> = keys
+            .iter()
+            .map(|k| serde_json::json!({"key": k, "required": true}))
+            .collect();
+        let svc = serde_json::json!({"name": "S", "docker": {"command": command, "env": env}});
+        let missing: BTreeSet<&str> = chunk
+            .iter()
+            .zip(&keys)
+            .filter(|(c, _)| !word(**c))
+            .map(|(_, k)| k.as_str())
+            .collect();
+        let want: Vec<String> = if missing.is_empty() {
+            Vec::new()
+        } else {
+            vec![format!(
+                "has no {} setting, which the catalog now sets",
+                missing.into_iter().collect::<Vec<_>>().join(", ")
+            )]
+        };
+        if container_drift(&svc, &shape, None, None, None) != want {
+            bad.push(format!("U+{:04X}..", chunk[0] as u32));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "chunks that differ from 3.x: {}",
+        bad.join(" ")
+    );
+}

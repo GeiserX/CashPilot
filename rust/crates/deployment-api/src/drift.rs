@@ -430,9 +430,12 @@ fn serial_device_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^/dev/tty(?:USB|ACM)[0-9]$").expect("valid serial regex"))
 }
 
+/// 3.x `r"\$\{(\w+)\}"`. Python's `\w` is `str.isalnum()` or `_`: the letter and number
+/// categories only. Rust's `\w` also takes combining marks, connector punctuation and join
+/// controls, and so would take `${TOKEN\u{301}}` for a placeholder that 3.x leaves as text.
 fn var_placeholder_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\$\{(\w+)\}").expect("valid placeholder regex"))
+    RE.get_or_init(|| Regex::new(r"\$\{([\p{L}\p{N}_]+)\}").expect("valid placeholder regex"))
 }
 
 /// `re.fullmatch(r"(\d{1,5}):(\d{1,5})", value)` as two ints.

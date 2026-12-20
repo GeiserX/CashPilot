@@ -175,11 +175,31 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Stage Rust server binaries and assets for amd64 and arm64
         if: inputs.use_rust_images
+        env:
+          RELEASE_BUILD: ${{ inputs.release_build }}
+          VERSION: ${{ needs.resolve-tags.outputs.version }}
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu wasm32-unknown-unknown
+          # Each Rust binary takes its release from the workspace version
+          # (CARGO_PKG_VERSION, cashpilot_config::VERSION); a 0.x build is a
+          # development build, which has no default tunnel image. A release
+          # build carries its own version, as the 3.x image did through
+          # CASHPILOT_VERSION, so the worker pins cashpilot-tunnel:<version>.
+          if [ "$RELEASE_BUILD" = true ]; then
+            python3 - "$VERSION" <<'PY'
+          import pathlib, re, sys, tomllib
+          path = pathlib.Path("rust/Cargo.toml")
+          text = path.read_text(encoding="utf-8")
+          new, count = re.subn(r'(?m)^version = "[^"]*"$', f'version = "{sys.argv[1]}"', text)
+          if count != 1 or tomllib.loads(new)["workspace"]["package"]["version"] != sys.argv[1]:
+              sys.exit("could not set the Rust workspace version")
+          path.write_text(new, encoding="utf-8")
+          PY
+            cargo update --manifest-path rust/Cargo.toml --workspace
+          fi
           cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-server --target x86_64-unknown-linux-gnu
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
             cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-server --target aarch64-unknown-linux-gnu
@@ -259,11 +279,31 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Stage Rust worker binaries for amd64 and arm64
         if: inputs.use_rust_images
+        env:
+          RELEASE_BUILD: ${{ inputs.release_build }}
+          VERSION: ${{ needs.resolve-tags.outputs.version }}
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+          # Each Rust binary takes its release from the workspace version
+          # (CARGO_PKG_VERSION, cashpilot_config::VERSION); a 0.x build is a
+          # development build, which has no default tunnel image. A release
+          # build carries its own version, as the 3.x image did through
+          # CASHPILOT_VERSION, so the worker pins cashpilot-tunnel:<version>.
+          if [ "$RELEASE_BUILD" = true ]; then
+            python3 - "$VERSION" <<'PY'
+          import pathlib, re, sys, tomllib
+          path = pathlib.Path("rust/Cargo.toml")
+          text = path.read_text(encoding="utf-8")
+          new, count = re.subn(r'(?m)^version = "[^"]*"$', f'version = "{sys.argv[1]}"', text)
+          if count != 1 or tomllib.loads(new)["workspace"]["package"]["version"] != sys.argv[1]:
+              sys.exit("could not set the Rust workspace version")
+          path.write_text(new, encoding="utf-8")
+          PY
+            cargo update --manifest-path rust/Cargo.toml --workspace
+          fi
           cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-worker --target x86_64-unknown-linux-gnu
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
             cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-worker --target aarch64-unknown-linux-gnu

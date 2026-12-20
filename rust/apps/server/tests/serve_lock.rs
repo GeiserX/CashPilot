@@ -122,8 +122,9 @@ impl Drop for Server {
 
 /// A local stand-in for CoinGecko and Frankfurter. Every `serve` here points the
 /// startup and 15-minute `exchange_rates` job at one (the binary is built with the
-/// `test-endpoints` feature through this package's self dev-dependency), so no test
-/// reaches the internet. It reads each full request head, then answers `200 {}`
+/// `test-endpoints` feature through this package's self dev-dependency), so no debug test
+/// reaches the internet. A release build has no redirect: under `cargo test --release` the
+/// quote jobs reach the real hosts, as a release artifact does. It reads each full request head, then answers `200 {}`
 /// (no quotes) and counts the hits per source.
 struct QuotesMock {
     base: String,
@@ -720,6 +721,8 @@ fn serve_clean_scheduler_return_while_serving_exits_non_zero() {
 /// went to api.coingecko.com or api.frankfurter.dev. Without the `test-endpoints`
 /// feature the binary ignores the variable and this test fails. Runs on every
 /// platform: it needs no signal and no ready line, and dropping `Server` kills it.
+/// Debug builds only: a release build never reads the variable (see the next test).
+#[cfg(debug_assertions)]
 #[test]
 fn serve_fetches_quotes_from_the_test_mock_not_the_internet() {
     let dir = tempfile::tempdir().unwrap();
@@ -750,4 +753,39 @@ fn serve_fetches_quotes_from_the_test_mock_not_the_internet() {
         "startup exchange_rates never asked the mock for Frankfurter rates\nstderr:\n{}",
         server.seen
     );
+}
+
+/// The release twin of the positive control: a release binary carries no quote redirect,
+/// even with the `test-endpoints` feature this package's self dev-dependency turns on for
+/// `cargo test --release`. The redirect is read before the ready line, so by then a binary
+/// that had it would have named the mock on stderr; the mock also gets no request.
+#[cfg(not(debug_assertions))]
+#[test]
+fn release_serve_never_reads_the_test_quotes_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let fleet_dir = dir.path().join("fleet");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&fleet_dir).unwrap();
+    let mock = quotes_mock();
+    let mut cmd = serve_command(&data_dir, &fleet_dir, &[]);
+    cmd.env("CASHPILOT_TEST_QUOTES_BASE", &mock.base);
+    let mut server = Server::start(cmd);
+    let ready = server.wait_for_line(Duration::from_secs(60), |l| {
+        l.contains("cashpilot-server ready on")
+    });
+    assert!(
+        ready.is_some(),
+        "serve never got ready\nstderr:\n{}",
+        server.seen
+    );
+    // Leave the startup quote refresh time to reach a redirect, if there were one.
+    let _ = server.wait_for_line(Duration::from_secs(3), |_| false);
+    assert!(
+        !server.seen.contains("test-endpoints build"),
+        "a release build read CASHPILOT_TEST_QUOTES_BASE\nstderr:\n{}",
+        server.seen
+    );
+    assert_eq!(mock.crypto_hits.load(Ordering::SeqCst), 0);
+    assert_eq!(mock.fiat_hits.load(Ordering::SeqCst), 0);
 }

@@ -123,3 +123,59 @@ def test_workspace_version_and_upgrading_draft_are_not_flipped_yet():
     upgrading = (ROOT / "UPGRADING.md").read_text(encoding="utf-8")
     assert "## What changed in 4.0" in upgrading
     assert "**Draft. 4.0.0 is not released yet.**" in upgrading
+
+
+def _stage_prefix(job_id: str) -> tuple[str, dict]:
+    """The Rust staging script of ``job_id`` up to its first ``cargo build``."""
+    steps = _workflow("build")["jobs"][job_id]["steps"]
+    stage = next(step for step in steps if step.get("if") == "inputs.use_rust_images")
+    lines = stage["run"].splitlines()
+    first_build = next(i for i, line in enumerate(lines) if line.lstrip().startswith("cargo build"))
+    return "\n".join(lines[:first_build]) + "\n", stage.get("env") or {}
+
+
+@pytest.mark.parametrize("job_id", ["build-ui", "build-worker"])
+@pytest.mark.parametrize(("release_build", "version", "want"), [("true", "4.0.1", "4.0.1"), ("false", "latest", None)])
+def test_rust_staging_builds_a_release_with_its_own_version(
+    tmp_path: Path, job_id: str, release_build: str, version: str, want: str | None
+):
+    """A Rust binary takes its release from the workspace version, and a 0.x build is a
+    development build with no default tunnel image (rust/crates/config/src/containers.rs).
+    So a release build must stamp its version, and update the lockfile, before cargo builds."""
+    import os
+    import subprocess
+    import sys
+
+    script, env = _stage_prefix(job_id)
+    (tmp_path / "rust").mkdir()
+    manifest = tmp_path / "rust" / "Cargo.toml"
+    original = (ROOT / "rust" / "Cargo.toml").read_text(encoding="utf-8")
+    manifest.write_text(original, encoding="utf-8")
+    shims = tmp_path / "shims"
+    shims.mkdir()
+    log = tmp_path / "calls.log"
+    for tool in ("sudo", "rustup", "cargo"):
+        shim = shims / tool
+        shim.write_text(f'#!/bin/sh\necho "{tool} $*" >> "{log}"\n', encoding="utf-8")
+        shim.chmod(0o755)
+    (shims / "python3").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    (shims / "python3").chmod(0o755)
+    (tmp_path / "stage.sh").write_text(script, encoding="utf-8")
+    run_env = {
+        **os.environ,
+        "PATH": f"{shims}{os.pathsep}{os.environ['PATH']}",
+        "RELEASE_BUILD": release_build,
+        "VERSION": version,
+    }
+    subprocess.run(["bash", "stage.sh"], cwd=tmp_path, env=run_env, check=True)
+    stamped = tomllib.loads(manifest.read_text(encoding="utf-8"))["workspace"]["package"]["version"]
+    calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    if want is None:
+        assert manifest.read_text(encoding="utf-8") == original
+        assert not [c for c in calls if c.startswith("cargo ")]
+    else:
+        assert stamped == want
+        assert "cargo update --manifest-path rust/Cargo.toml --workspace" in calls
+    # The step passes the release flag and version the script reads.
+    assert env.get("RELEASE_BUILD") == "${{ inputs.release_build }}"
+    assert env.get("VERSION") == "${{ needs.resolve-tags.outputs.version }}"

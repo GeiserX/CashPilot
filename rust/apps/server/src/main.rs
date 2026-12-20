@@ -237,19 +237,14 @@ fn check_scheduler_outcome(
     }
 }
 
-// A release artifact must never carry the quote redirect, even when someone builds
-// with `--features test-endpoints` or `--all-features`.
-#[cfg(all(feature = "test-endpoints", not(debug_assertions)))]
-compile_error!(
-    "the `test-endpoints` feature lets an env var redirect live quotes; it is for debug test builds only"
-);
-
 /// Endpoint overrides for the server's jobs. A release build has none: the quote jobs
 /// always reach the real CoinGecko and Frankfurter hosts, and no setting, flag or
 /// environment variable can redirect or disable them. Only a binary compiled with the
-/// `test-endpoints` feature (debug builds only; a release build with it does not compile),
-/// which this package's own integration tests enable through a dev-dependency on itself, reads `CASHPILOT_TEST_QUOTES_BASE` so a spawned test
-/// server talks to a local mock instead of the internet; it says so on stderr.
+/// `test-endpoints` feature in a debug build, which this package's own integration tests
+/// enable through a dev-dependency on itself, reads `CASHPILOT_TEST_QUOTES_BASE` so a spawned
+/// test server talks to a local mock instead of the internet; it says so on stderr. A release
+/// build never compiles the redirect, with or without the feature (`--all-features` and
+/// `cargo test --release` included), so a release artifact cannot carry it.
 fn quote_endpoints() -> EndpointOverrides {
     #[cfg(all(feature = "test-endpoints", debug_assertions))]
     {

@@ -2136,6 +2136,56 @@ async fn exchange_rates_zero_negative_and_bool_prices_are_stored_like_float() {
     assert_eq!(snap.crypto_usd.get("USDT"), Some(&1000.5));
     assert_eq!(snap.crypto_usd.get("USDC"), Some(&0.0));
     assert_eq!(snap.crypto_last_fetch, QUOTE_T1);
+    // 3.x `to_usd` multiplies by the held quote, 0 and negatives included.
+    assert_eq!(snap.to_usd(20.0, "MYST"), Some(0.0));
+    assert_eq!(snap.to_usd(2.0, "ANYONE"), Some(-3.0));
+    assert_eq!(rates.to_usd(20.0, "MYST"), Some(0.0));
+}
+
+/// The collector mirror (`fx_rate_usd`, 3.x `to_usd(1.0, token)`) keeps a 0 or negative
+/// crypto quote; only a non-finite quote, or a fiat rate that is not positive, stays out.
+#[tokio::test]
+async fn exchange_rates_job_mirrors_zero_and_negative_crypto_quotes_for_collectors() {
+    let mock = spawn_mock(
+        Router::new()
+            .route(
+                "/api/v3/simple/price",
+                get(|| async {
+                    Json(json!({
+                        "mysterium": { "usd": 0 },
+                        "airtor-protocol": { "usd": -1.5 },
+                        "uprock": { "usd": "nan" },
+                    }))
+                }),
+            )
+            .route(
+                "/v1/latest",
+                get(|| async { Json(json!({ "rates": { "EUR": 0.80, "CHF": 0 } })) }),
+            ),
+    )
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let srv = ServerJobs::new(
+        store,
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new()
+            .with_base("exchange_rates", &mock)
+            .with_base("exchange_rates_fiat", &mock),
+    );
+    assert_eq!(
+        jobs::dispatch(&srv, Job::ExchangeRates).await,
+        Outcome::Success
+    );
+    let health = srv.health_snapshot();
+    assert_eq!(health.exchange_rates_usd.get("MYST"), Some(&0.0));
+    assert_eq!(health.exchange_rates_usd.get("ANYONE"), Some(&-1.5));
+    assert_eq!(health.exchange_rates_usd.get("UPT"), None);
+    assert_eq!(health.exchange_rates_usd.get("CHF"), None);
+    assert!((health.exchange_rates_usd["EUR"] - 1.25).abs() < 1e-9);
 }
 
 /// `(data.get(cg_id) or {})`: a falsy entry (`0`, `[]`, `""`, `false`) is skipped; a

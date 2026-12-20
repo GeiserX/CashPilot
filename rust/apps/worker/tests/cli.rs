@@ -430,6 +430,8 @@ enum Fleet {
     LabelledVolume,
     /// One `direct` container from before workers, mounting no volume.
     DirectContainer,
+    /// The worker container lists, but inspecting its volume answers HTTP 500.
+    VolumeInspectFails,
 }
 
 /// A mock Docker Engine on a loopback port. It answers every connection until `stop` is set,
@@ -488,6 +490,12 @@ impl MockDocker {
                     let _ = reader.read_exact(&mut discard);
                 }
                 let path = req_line.split_whitespace().nth(1).unwrap_or("/");
+                let status = match (fleet, path) {
+                    (Fleet::VolumeInspectFails, p) if p.starts_with("/volumes/") => {
+                        "500 Internal Server Error"
+                    }
+                    _ => "200 OK",
+                };
                 let body = match (fleet, path) {
                     (Fleet::DirectContainer, p) if p.starts_with("/containers/json") => {
                         r#"[{"Id":"c2","Names":["/cashpilot-honeygain"],"Labels":{"cashpilot.deployed-by":"direct"},"Mounts":[]}]"#
@@ -506,7 +514,8 @@ impl MockDocker {
                     _ => r#"{}"#,
                 };
                 let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    status,
                     body.len(),
                     body
                 );
@@ -585,6 +594,15 @@ fn run_check(
 
 /// `check --json` and plain `check` against one mock fleet: (exit code, JSON, text).
 fn check_against(fleet: Fleet, tag: &str) -> (Option<i32>, serde_json::Value, String) {
+    let docker = MockDocker::start(fleet);
+    let host = docker.host.clone();
+    let out = check_at(&host, tag);
+    drop(docker);
+    out
+}
+
+/// `check --json` and plain `check` with `DOCKER_HOST` set to `docker_host`.
+fn check_at(docker_host: &str, tag: &str) -> (Option<i32>, serde_json::Value, String) {
     let dir = tempfile::tempdir().unwrap();
     let data_dir = dir.path().join("data");
     let fleet_dir = dir.path().join("fleet");
@@ -592,22 +610,14 @@ fn check_against(fleet: Fleet, tag: &str) -> (Option<i32>, serde_json::Value, St
     fs::create_dir_all(&fleet_dir).unwrap();
     let runtime_key = format!("cp-worker-check-{tag}-{}", std::process::id());
 
-    let docker = MockDocker::start(fleet);
     let json_out = run_check(
         &["check", "--json"],
         &data_dir,
         &fleet_dir,
         &runtime_key,
-        &docker.host,
+        docker_host,
     );
-    let text_out = run_check(
-        &["check"],
-        &data_dir,
-        &fleet_dir,
-        &runtime_key,
-        &docker.host,
-    );
-    drop(docker);
+    let text_out = run_check(&["check"], &data_dir, &fleet_dir, &runtime_key, docker_host);
 
     let json_stdout = String::from_utf8_lossy(&json_out.stdout).into_owned();
     let report: serde_json::Value = serde_json::from_str(&json_stdout)
@@ -631,8 +641,8 @@ fn warnings_with_key<'a>(report: &'a serde_json::Value, key: &str) -> Vec<&'a st
         .collect()
 }
 
-const VOLUME_WARNING: &str = "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to relabel it.";
-const DIRECT_WARNING: &str = "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to recreate it.";
+const VOLUME_WARNING: &str = "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to relabel it.";
+const DIRECT_WARNING: &str = "1 container deployed before 3.0 carries cashpilot.deployed-by=direct and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (`cashpilot-worker migrate-owners`, after a backup) to recreate it.";
 
 #[test]
 fn check_warns_and_names_migrate_owners_when_pre_3_0_volume_lacks_owner_label() {
@@ -690,4 +700,45 @@ fn check_stays_clean_when_owned_volume_is_already_labelled() {
     assert_eq!(code, Some(0), "{report:#}");
     assert!(!text.contains("migrate-owners"), "{text}");
     assert!(!report.to_string().contains("migrate-owners"), "{report:#}");
+    assert!(
+        warnings_with_key(&report, "docker").is_empty(),
+        "{report:#}"
+    );
+}
+
+const UNINSPECTED_WARNING: &str = "Docker could not be inspected for volumes and containers from before 3.0, so this report cannot say whether they need migrating; run check again where the worker reaches Docker.";
+
+/// An inspection that stops at a volume Docker fails to answer is not a clean host.
+#[test]
+fn check_warns_when_a_volume_inspection_fails_midway() {
+    let (code, report, text) = check_against(Fleet::VolumeInspectFails, "inspect-500");
+    assert_eq!(code, Some(2), "{report:#}");
+    assert_eq!(
+        warnings_with_key(&report, "docker"),
+        [UNINSPECTED_WARNING],
+        "{report:#}"
+    );
+    assert!(
+        warnings_with_key(&report, "volumes").is_empty(),
+        "{report:#}"
+    );
+    assert!(
+        text.contains(&format!("  - {UNINSPECTED_WARNING}\n")),
+        "{text}"
+    );
+}
+
+/// A Docker that does not answer leaves the ownership unknown, not clean.
+#[test]
+fn check_warns_when_docker_is_unreachable() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = format!("tcp://{}", closed.local_addr().unwrap());
+    drop(closed);
+    let (code, report, _) = check_at(&host, "unreachable");
+    assert_eq!(code, Some(2), "{report:#}");
+    assert_eq!(
+        warnings_with_key(&report, "docker"),
+        [UNINSPECTED_WARNING],
+        "{report:#}"
+    );
 }

@@ -157,7 +157,7 @@ fn health_scores(conn: &Connection) -> Vec<Value> {
 
 /// The live cache keeps every quote 3.x `float()` accepts, `"nan"`/`"inf"` strings
 /// included. JSON has no NaN/infinity (they serialize as `null`), and one `null`
-/// would make metrics-api read the whole map as empty. `Rates::to_usd` never uses a
+/// would make metrics-api read the whole map as empty. `Rates::server_to_usd` never uses a
 /// non-finite quote, so dropping them here changes no conversion.
 fn finite_quotes(quotes: &BTreeMap<String, f64>) -> BTreeMap<&str, f64> {
     quotes
@@ -340,6 +340,16 @@ mod tests {
         assert_eq!(
             usd(0.5).as_deref(),
             Some("cashpilot_earnings_balance_usd{platform=\"mysterium\"} 10.0")
+        );
+        // 3.x multiplies by any quote it holds: a 0 or negative quote prices the holding,
+        // and the stored `priced_usd` (20 x 0.05 = 1) is only for a missing quote.
+        assert_eq!(
+            usd(0.0).as_deref(),
+            Some("cashpilot_earnings_balance_usd{platform=\"mysterium\"} 0.0")
+        );
+        assert_eq!(
+            usd(-0.5).as_deref(),
+            Some("cashpilot_earnings_balance_usd{platform=\"mysterium\"} -10.0")
         );
     }
 
