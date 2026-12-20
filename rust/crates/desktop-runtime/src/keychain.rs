@@ -158,6 +158,16 @@ where
     Ok(Secret::new(decoded))
 }
 
+/// The exact `LockedOrDenied` text [`windows_cred_read_via`] gives Win32 error 1312
+/// (`ERROR_NO_SUCH_LOGON_SESSION`). [`is_no_logon_session_error`] matches this text
+/// whole, so no other error that merely contains "1312" is taken for it.
+pub const NO_LOGON_SESSION_MESSAGE: &str = "the helper needs a signed-in Windows session (Windows Credential Manager returned ERROR_NO_SUCH_LOGON_SESSION / 1312)";
+
+/// Outcome code upgrade preflight and takeover report for 1312 (CARRIED E): the
+/// "needs a signed-in session" state, never `master_key_unreadable` or
+/// `key_unreadable`.
+pub const NEEDS_SIGNED_IN_SESSION: &str = "needs_signed_in_session";
+
 /// Seam for testing the Windows `CredReadW` call path on any OS (M8).
 pub fn windows_cred_read_via<F>(
     service: &str,
@@ -176,7 +186,7 @@ where
             .map_err(|e| KeychainError::InvalidEncoding(e.to_string())),
         Err(WIN32_ERROR_NOT_FOUND) => Err(KeychainError::NotFound),
         Err(WIN32_ERROR_NO_SUCH_LOGON_SESSION) => Err(KeychainError::LockedOrDenied(
-            "the helper needs a signed-in Windows session (Windows Credential Manager returned ERROR_NO_SUCH_LOGON_SESSION / 1312)".to_owned(),
+            NO_LOGON_SESSION_MESSAGE.to_owned(),
         )),
         Err(code) => Err(KeychainError::LockedOrDenied(format!("Win32 error {code}"))),
     }
@@ -319,9 +329,10 @@ impl fmt::Display for MasterKeyError {
                 f,
                 "credential master key is unreadable while encrypted data exists ({reason}); refusing to mint a new key"
             ),
+            // Go `windowsCredentialManagerUnavailableError` (internal/config/config.go:630-632).
             Self::NeedsSignedInSession(msg) => write!(
                 f,
-                "a signed-in Windows session is required ({msg}); refusing to regenerate"
+                "credential master key: Windows Credential Manager is not available in this session; the daemon needs a signed-in Windows session for Credential Manager (no key was read or changed): {msg}"
             ),
             Self::KeychainLocked(msg) => write!(
                 f,
@@ -336,11 +347,7 @@ impl fmt::Display for MasterKeyError {
 /// Whether `err` represents Windows Credential Manager error 1312
 /// (`ERROR_NO_SUCH_LOGON_SESSION`, CARRIED E).
 pub fn is_no_logon_session_error(err: &KeychainError) -> bool {
-    matches!(
-        err,
-        KeychainError::LockedOrDenied(msg) | KeychainError::Unavailable(msg)
-            if msg.contains("ERROR_NO_SUCH_LOGON_SESSION") || msg.contains("1312")
-    )
+    matches!(err, KeychainError::LockedOrDenied(msg) if msg == NO_LOGON_SESSION_MESSAGE)
 }
 
 impl std::error::Error for MasterKeyError {}
@@ -896,7 +903,9 @@ fn finish_missing_master_key(
     // must always produce NeedsSignedInSession, never "existing key unreadable" and
     // never a newly minted key, whether or not ciphertext is present.
     if is_no_logon_session_error(&kc_err) {
-        return Err(MasterKeyError::NeedsSignedInSession(kc_err.to_string()));
+        return Err(MasterKeyError::NeedsSignedInSession(
+            NO_LOGON_SESSION_MESSAGE.to_owned(),
+        ));
     }
 
     // No-mint rule: ciphertext present + unreadable/missing key -> ALWAYS refuse, NEVER mint.

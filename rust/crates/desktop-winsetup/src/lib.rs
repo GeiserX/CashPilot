@@ -25,8 +25,8 @@ pub mod time_util;
 pub mod wsl_engine;
 
 pub use bindings::{
-    ConfigJournalStore, EngineStatusFn, FileExistsFn, FirmwareRestart, HostCheckResult,
-    JournalStore, MemoryJournalStore, SetupStepResult, WinSetupService,
+    CheckRuntimeResult, ConfigJournalStore, EngineStatusFn, FileExistsFn, FirmwareRestart,
+    HostCheckResult, JournalStore, MemoryJournalStore, SetupStepResult, WinSetupService,
 };
 pub use cred_session::{
     MasterKeySessionView, WIN32_ERROR_NO_SUCH_LOGON_SESSION, WIN32_ERROR_NOT_FOUND,
@@ -46,9 +46,12 @@ pub use elevated::{
     ElevatedResult, MAX_COMMAND_LINE, USER_SID_VARIABLE, elevated_args, elevated_launcher,
     elevated_outcome, elevated_script, encode_command, is_valid_sid, windows_powershell_in,
 };
+#[cfg(windows)]
+pub use engine_local::ping_named_pipe;
 pub use engine_local::{
-    DOCKER_DESKTOP_PIPES, DOCKER_DESKTOP_WINDOWS_PIPE, PipePingResult,
-    docker_desktop_engine_reason, http_ping_stream, local_docker_desktop, parse_ping_http_response,
+    DOCKER_DESKTOP_PIPES, DOCKER_DESKTOP_WINDOWS_PIPE, PingHttpResponse, PipeConnectError,
+    PipePingResult, docker_desktop_engine_reason, docker_desktop_engine_reason_by,
+    http_ping_stream, local_docker_desktop, parse_ping_http_response, ping_with_connect,
     probe_docker_desktop_pipes,
 };
 pub use engine_state::{
@@ -71,8 +74,9 @@ pub use guides::{
     managed_runtime_roadmap,
 };
 pub use probe::{
-    FactPatch, FakeHostProbes, HOST_FACTS_TTL, HostFactsCache, HostProbes, PROBE_TIMEOUT,
-    PipePingFn, ProbeError, UnsupportedHostProbes, snapshot, system_host_probes,
+    FactPatch, FakeHostProbes, HOST_FACTS_TTL, HostFactsCache, HostProbes, PROBE_NAMES,
+    PROBE_TIMEOUT, PipePingFn, ProbeError, ProbeSlots, UnsupportedHostProbes, snapshot,
+    system_host_probes, time_left,
 };
 pub use proc_util::{BoundedExecError, run_command_bounded};
 pub use runner::{
@@ -97,7 +101,8 @@ pub use setupsteps::{
 };
 pub use time_util::normalize_boot_time;
 pub use wsl_engine::{
-    FakeWslEngineProbe, KEY_WSL_NO_ENGINE_PREFLIGHT, WslDiscoveryResult, WslDistro,
-    WslDistroEngineInfo, WslDockerEngine, WslEngineProbe, discover_wsl_docker_engine,
-    parse_wsl_list_verbose, wsl_no_engine_preflight,
+    FakeWslEngineProbe, KEY_WSL_NO_ENGINE_PREFLIGHT, PROBLEM_WSL_ENGINE, WSL_ENGINE_SCRIPT,
+    WslDiscoveryResult, WslDistro, WslDistroEngineInfo, WslDockerEngine, WslEngineProbe,
+    discover_wsl_docker_engine, parse_wsl_engine_output, parse_wsl_list_verbose,
+    wsl_no_engine_preflight,
 };

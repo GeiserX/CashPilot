@@ -18,7 +18,7 @@ use crate::config::{carry_over_env_into_config, detect_desktop_1x, load_config, 
 use crate::crypto::load_native_registry_or_empty;
 use crate::helper::{DEFAULT_STOP_POLL, DEFAULT_STOP_TIMEOUT, HelperManager};
 use crate::keychain::{
-    KeychainBackend, VerifyKeyError, preflight_master_key_full_scan,
+    KeychainBackend, NEEDS_SIGNED_IN_SESSION, VerifyKeyError, preflight_master_key_full_scan,
     resolve_master_key_verified_with_stats,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
@@ -1162,6 +1162,10 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
             ),
             VerifyKeyError::Key(crate::keychain::MasterKeyError::KeychainLocked(msg)) => {
                 ("keychain_unavailable_or_locked", msg)
+            }
+            // CARRIED E: Credential Manager 1312 is its own outcome, never "unreadable".
+            VerifyKeyError::Key(e @ crate::keychain::MasterKeyError::NeedsSignedInSession(_)) => {
+                (NEEDS_SIGNED_IN_SESSION, e.to_string())
             }
             VerifyKeyError::Key(e) => ("master_key_unreadable", e.to_string()),
         };

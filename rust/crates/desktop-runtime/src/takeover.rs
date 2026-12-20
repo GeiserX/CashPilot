@@ -3198,6 +3198,15 @@ fn step_preflight(ctx: &TakeoverContext<'_>) -> Result<Option<TakeoverOutcome>, 
                 };
                 Ok(Some(refuse(ctx, code, e, Vec::new())?))
             }
+            // CARRIED E: Credential Manager 1312 is its own outcome, never "unreadable".
+            VerifyKeyError::Key(e @ crate::keychain::MasterKeyError::NeedsSignedInSession(_)) => {
+                Ok(Some(refuse(
+                    ctx,
+                    crate::keychain::NEEDS_SIGNED_IN_SESSION,
+                    e.to_string(),
+                    Vec::new(),
+                )?))
+            }
             VerifyKeyError::Key(e) => Ok(Some(refuse(
                 ctx,
                 "key_unreadable",

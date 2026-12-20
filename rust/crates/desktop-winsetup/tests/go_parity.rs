@@ -74,6 +74,86 @@ impl Write for FakePipeStream {
     }
 }
 
+impl FakePipeStream {
+    /// Response bytes the client never read.
+    fn unread(&self) -> usize {
+        self.response.get_ref().len() - self.response.position() as usize
+    }
+}
+
+/// A stream that hands out its response one small piece per read, then reports
+/// the deadline (`TimedOut`) instead of EOF, like a pipe whose body stalls.
+struct TrickleStream {
+    pieces: std::collections::VecDeque<Vec<u8>>,
+    written: Vec<u8>,
+}
+
+impl Read for TrickleStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self.pieces.pop_front() {
+            Some(p) => {
+                buf[..p.len()].copy_from_slice(&p);
+                Ok(p.len())
+            }
+            None => Err(io::Error::new(io::ErrorKind::TimedOut, "deadline")),
+        }
+    }
+}
+
+impl Write for TrickleStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.written.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// moby's ping over canned connections: the HEAD connection answers `head`, the GET
+/// connection answers `get`. Returns the result and the request lines sent.
+fn ping_canned2(head: &[u8], get: &[u8]) -> (PipePingResult, Vec<String>) {
+    let answers = std::cell::RefCell::new(vec![get.to_vec(), head.to_vec()]);
+    let sent = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sent_in = std::rc::Rc::clone(&sent);
+    struct Recording {
+        inner: FakePipeStream,
+        sent: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    }
+    impl Read for Recording {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.inner.read(buf)
+        }
+    }
+    impl Write for Recording {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            let line = String::from_utf8_lossy(buf);
+            self.sent
+                .borrow_mut()
+                .push(line.lines().next().unwrap_or("").to_owned());
+            self.inner.write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let res = ping_with_connect(|| {
+        let next = answers.borrow_mut().pop().expect("at most two connections");
+        Ok::<_, PipeConnectError>(Recording {
+            inner: FakePipeStream::new(&next),
+            sent: std::rc::Rc::clone(&sent_in),
+        })
+    });
+    let lines = sent.borrow().clone();
+    (res, lines)
+}
+
+/// [`ping_canned2`] with one canned answer for both requests.
+fn ping_canned(resp: &[u8]) -> PipePingResult {
+    ping_canned2(resp, resp).0
+}
+
 fn runtime_status_running() -> RuntimeStatus {
     RuntimeStatus {
         available: true,
@@ -197,33 +277,128 @@ fn r22_local_docker_desktop_matches_go_vectors() {
 
 #[test]
 fn r22_m1_m2_http_ping_stream_and_pipe_probing() {
-    // M1 + M2: HTTP 200 with Ostype: linux succeeds; HTTP 500 (VM still starting)
-    // is Unavailable, NEVER Ready!
+    // A GET response is read to its end: headers, then the Content-Length body.
     let mut ok_linux = FakePipeStream::new(
         b"HTTP/1.1 200 OK\r\nApi-Version: 1.47\r\nOstype: linux\r\nContent-Length: 2\r\n\r\nOK",
     );
+    let resp = http_ping_stream(&mut ok_linux, "GET").unwrap();
+    assert_eq!((resp.status, resp.os_type.as_str()), (200, "linux"));
     assert_eq!(
-        http_ping_stream(&mut ok_linux),
+        ok_linux.unread(),
+        0,
+        "the body must be read, not left on the pipe"
+    );
+    assert!(String::from_utf8_lossy(&ok_linux.written).starts_with("GET /_ping HTTP/1.1\r\n"));
+
+    // A body that arrives in pieces after the headers is still read to the end.
+    let mut trickle = TrickleStream {
+        pieces: [
+            &b"HTTP/1.1 200 OK\r\nOstype: linux\r\nContent-Length: 6\r\n\r\n"[..],
+            b"OK",
+            b"OK",
+            b"OK",
+        ]
+        .into_iter()
+        .map(<[u8]>::to_vec)
+        .collect(),
+        written: Vec::new(),
+    };
+    assert_eq!(http_ping_stream(&mut trickle, "GET").unwrap().status, 200);
+    assert!(trickle.pieces.is_empty(), "every body piece must be read");
+
+    // Chunked framing is read to the zero-size chunk; no read past it.
+    let mut chunked = FakePipeStream::new(
+        b"HTTP/1.1 200 OK\r\nOstype: linux\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nOK\r\n0\r\n\r\n",
+    );
+    assert_eq!(
+        http_ping_stream(&mut chunked, "GET").unwrap().os_type,
+        "linux"
+    );
+    assert_eq!(chunked.unread(), 0);
+
+    // No Content-Length: read to EOF (Connection: close).
+    let mut to_eof = FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK and more");
+    http_ping_stream(&mut to_eof, "GET").unwrap();
+    assert_eq!(to_eof.unread(), 0);
+
+    // A HEAD response has no body, whatever Content-Length says.
+    let mut head = TrickleStream {
+        pieces: [&b"HTTP/1.1 200 OK\r\nOstype: linux\r\nContent-Length: 2\r\n\r\n"[..]]
+            .into_iter()
+            .map(<[u8]>::to_vec)
+            .collect(),
+        written: Vec::new(),
+    };
+    assert_eq!(http_ping_stream(&mut head, "HEAD").unwrap().status, 200);
+    assert!(String::from_utf8_lossy(&head.written).starts_with("HEAD /_ping HTTP/1.1\r\n"));
+
+    // A body that stalls past the deadline: the headers already decided (moby reads
+    // the headers, then only discards the body until the context ends).
+    let mut stalled = TrickleStream {
+        pieces: [&b"HTTP/1.1 200 OK\r\nOstype: windows\r\nContent-Length: 2\r\n\r\n"[..]]
+            .into_iter()
+            .map(<[u8]>::to_vec)
+            .collect(),
+        written: Vec::new(),
+    };
+    assert_eq!(
+        http_ping_stream(&mut stalled, "GET").unwrap().os_type,
+        "windows"
+    );
+    // Headers that never complete are an error.
+    let mut no_head = TrickleStream {
+        pieces: [&b"HTTP/1.1 200 OK\r\nOst"[..]]
+            .into_iter()
+            .map(<[u8]>::to_vec)
+            .collect(),
+        written: Vec::new(),
+    };
+    assert!(http_ping_stream(&mut no_head, "GET").is_err());
+
+    // moby client v0.6.4 ping.go:108-144: HEAD 200 succeeds without a GET.
+    let ok = b"HTTP/1.1 200 OK\r\nOstype: linux\r\nContent-Length: 0\r\n\r\n";
+    let (res, sent) = ping_canned2(ok, ok);
+    assert_eq!(
+        res,
         PipePingResult::Ok {
             os_type: "linux".to_owned()
         }
     );
-    assert!(String::from_utf8_lossy(&ok_linux.written).starts_with("GET /_ping HTTP/1.1\r\n"));
-
-    let mut starting_500 =
-        FakePipeStream::new(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n");
-    assert_eq!(
-        http_ping_stream(&mut starting_500),
-        PipePingResult::Unavailable
+    assert_eq!(sent, vec!["HEAD /_ping HTTP/1.1"]);
+    // HEAD not 200 -> GET; GET 2xx/3xx succeeds (checkResponseErr).
+    let not_allowed = b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n";
+    let (res, sent) = ping_canned2(
+        not_allowed,
+        b"HTTP/1.1 200 OK\r\nOstype: windows\r\nContent-Length: 2\r\n\r\nOK",
     );
-
-    let mut ok_win =
-        FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: windows\r\nContent-Length: 2\r\n\r\nOK");
     assert_eq!(
-        http_ping_stream(&mut ok_win),
+        res,
         PipePingResult::Ok {
             os_type: "windows".to_owned()
         }
+    );
+    assert_eq!(sent, vec!["HEAD /_ping HTTP/1.1", "GET /_ping HTTP/1.1"]);
+    let (res, _) = ping_canned2(
+        not_allowed,
+        b"HTTP/1.1 204 No Content\r\nOstype: linux\r\n\r\n",
+    );
+    assert_eq!(
+        res,
+        PipePingResult::Ok {
+            os_type: "linux".to_owned()
+        }
+    );
+    // HTTP 500 (VM still starting) on both: never ready.
+    let starting = b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 8\r\n\r\nstarting";
+    assert_eq!(ping_canned(starting), PipePingResult::Unavailable);
+    assert_eq!(
+        parse_ping_http_response(starting),
+        PipePingResult::Unavailable
+    );
+    // An open refused with access denied is PermissionDenied.
+    assert_eq!(
+        ping_with_connect(|| Err::<FakePipeStream, _>(PipeConnectError::PermissionDenied)),
+        PipePingResult::PermissionDenied
     );
 
     // Pipe order + reason derivation.
@@ -231,8 +406,7 @@ fn r22_m1_m2_http_ping_stream_and_pipe_probing() {
     let reason = probe_docker_desktop_pipes(|host| {
         visited.push(host.to_owned());
         if host.ends_with("dockerDesktopLinuxEngine") {
-            let mut s = FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK");
-            http_ping_stream(&mut s)
+            ping_canned(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK")
         } else {
             PipePingResult::Unavailable
         }
@@ -508,8 +682,7 @@ fn r25_m1_docker_probe_populates_desktop_engine_reason_even_with_remote_docker_h
         facts: ready_windows_facts(),
         pipe_pinger: Some(Arc::new(|host| {
             if host.ends_with("dockerDesktopLinuxEngine") {
-                let mut s = FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK");
-                http_ping_stream(&mut s)
+                ping_canned(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK")
             } else {
                 PipePingResult::Unavailable
             }
@@ -702,21 +875,9 @@ fn all_scripts() -> Vec<(&'static str, String)> {
 
 #[test]
 fn r26_m1_scripts_are_byte_exact_and_pass_go_hard_line_and_command_line_tests() {
-    // Byte-exact indentation checks that failed before m1 was fixed.
-    let users = setup_script(OP_DOCKER_USERS, false).unwrap();
-    assert!(
-        users.contains("function ExitWith($err, [int]$fallback) {\n  $e = $err.Exception\n  while ($e) {\n    if ($e -is [System.ComponentModel.Win32Exception]) { exit $e.NativeErrorCode }\n"),
-        "prelude indentation must match Go byte-for-byte"
-    );
-    assert!(
-        users.contains("try { $group.Add($member) } catch {\n  $e = $_.Exception\n  while ($e -and -not ($e -is [System.Runtime.InteropServices.COMException])) { $e = $e.InnerException }\n  if (-not ($e -and $e.HResult -eq -2147023518)) { ExitWith $_ 1 }\n}\n"),
-        "docker_users_script indentation must match Go byte-for-byte"
-    );
+    // m1: every script is compared byte for byte with Go's own output in
+    // `r26_m1_scripts_match_go_vectors_byte_for_byte`.
     let hv = setup_script(OP_HYPERVISOR_LAUNCH, false).unwrap();
-    assert!(
-        hv.contains("try {\n  $opened = Invoke-CimMethod -Namespace root/wmi -ClassName BcdStore -MethodName OpenStore -Arguments @{ File = '' }\n  if ($opened.ReturnValue) {\n    $entry = Invoke-CimMethod -InputObject $opened.Store -MethodName OpenObject -Arguments @{ Id = '{fa926493-6f1c-4193-a414-58f0b2456d1e}' }\n    if ($entry.ReturnValue) {\n      $element = Invoke-CimMethod -InputObject $entry.Object -MethodName GetElement -Arguments @{ Type = [uint32]0x250000F0 }\n"),
-        "hypervisor_script indentation must match Go byte-for-byte"
-    );
 
     // Go TestNoSetupScriptCrossesAHardLine & TestTheHardLineCheckCanFail.
     for (name, s) in all_scripts() {
@@ -850,8 +1011,7 @@ fn r26_run_setup_step_uses_real_pipe_ping_for_linux_engine_fallback() {
         facts: ready_windows_facts(),
         pipe_pinger: Some(Arc::new(|host| {
             if host.ends_with("dockerDesktopWindowsEngine") {
-                let mut s = FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: windows\r\n\r\nOK");
-                http_ping_stream(&mut s)
+                ping_canned(b"HTTP/1.1 200 OK\r\nOstype: windows\r\n\r\nOK")
             } else {
                 PipePingResult::Unavailable
             }
@@ -916,8 +1076,7 @@ fn r29_m3_r30_m2_r31_r32_guide_actions_locale_and_http_ping_ready() {
     // HTTP 200 returns true.
     runner.configure(|s| {
         s.pipe_pinger = Some(Arc::new(|_| {
-            let mut st = FakePipeStream::new(b"HTTP/1.1 500 Internal Server Error\r\n\r\n");
-            http_ping_stream(&mut st)
+            ping_canned(b"HTTP/1.1 500 Internal Server Error\r\n\r\n")
         }));
     });
     assert!(
@@ -928,8 +1087,7 @@ fn r29_m3_r30_m2_r31_r32_guide_actions_locale_and_http_ping_ready() {
     runner.configure(|s| {
         s.pipe_pinger = Some(Arc::new(|host| {
             if host.ends_with("dockerDesktopLinuxEngine") {
-                let mut st = FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK");
-                http_ping_stream(&mut st)
+                ping_canned(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK")
             } else {
                 PipePingResult::Unavailable
             }
@@ -1345,17 +1503,17 @@ struct CountingWslProbe {
 }
 
 impl WslEngineProbe for CountingWslProbe {
-    fn list_distros_raw(&self, timeout: Duration) -> Result<Vec<u8>, String> {
+    fn list_distros_raw(&self, deadline: Instant) -> Result<Vec<u8>, String> {
         self.list_calls.fetch_add(1, Ordering::SeqCst);
-        self.inner.list_distros_raw(timeout)
+        self.inner.list_distros_raw(deadline)
     }
 
     fn probe_distro_engine(
         &self,
         distro: &str,
-        timeout: Duration,
+        deadline: Instant,
     ) -> Result<Option<WslDistroEngineInfo>, String> {
-        self.inner.probe_distro_engine(distro, timeout)
+        self.inner.probe_distro_engine(distro, deadline)
     }
 }
 
@@ -1426,6 +1584,11 @@ fn carried_f_c1_wsl_engine_is_offered_separately_and_check_runtime_stays_cache_o
     let before = svc.check_runtime();
     assert!(!before.available);
     assert_eq!(counting.list_calls.load(Ordering::SeqCst), 0);
+    // With no offer, the binding JSON is exactly Go's runtime.Status JSON.
+    assert_eq!(
+        serde_json::to_string(&svc.check_runtime_binding()).unwrap(),
+        serde_json::to_string(&before).unwrap()
+    );
 
     // HostCheck runs the bounded WSL probe once and caches the offer.
     let hc = svc.host_check();
@@ -1435,7 +1598,8 @@ fn carried_f_c1_wsl_engine_is_offered_separately_and_check_runtime_stays_cache_o
         "C1: unreachable WSL2 engine must NOT claim runtime.available=true"
     );
     let offer = hc
-        .wsl_engine_offer
+        .wsl_engine
+        .clone()
         .expect("Ubuntu-24.04 engine should be offered");
     assert_eq!(offer.distro, "Ubuntu-24.04");
     assert_eq!(offer.version, "27.3.1");
@@ -1452,7 +1616,41 @@ fn carried_f_c1_wsl_engine_is_offered_separately_and_check_runtime_stays_cache_o
         assert!(!rt.context.starts_with("wsl:"));
     }
     assert_eq!(counting.list_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(svc.wsl_engine_offer(), Some(offer));
+    assert_eq!(svc.wsl_engine_offer(), Some(offer.clone()));
+
+    // C1 production wiring: the binding JSON the frontend reads carries the offer
+    // as `wslEngine` with Go-style (lowerCamel) keys, next to Go's Status keys, and
+    // HostCheck uses the same key.
+    let expected_offer = serde_json::json!({
+        "distro": "Ubuntu-24.04",
+        "isDefault": false,
+        "osType": "linux",
+        "version": "27.3.1",
+        "gpuAvailable": true,
+        "reachable": false
+    });
+    let binding = serde_json::to_value(svc.check_runtime_binding()).unwrap();
+    assert_eq!(binding["wslEngine"], expected_offer);
+    assert_eq!(binding["available"], false);
+    for key in [
+        "nativeAvailable",
+        "nativeServices",
+        "kind",
+        "reason",
+        "message",
+        "version",
+        "context",
+        "tools",
+    ] {
+        assert!(
+            binding.get(key).is_some(),
+            "Go Status key {key} missing: {binding}"
+        );
+    }
+    let hc_json = serde_json::to_value(&hc).unwrap();
+    assert_eq!(hc_json["wslEngine"], expected_offer);
+    assert!(hc_json.get("wslEngineOffer").is_none());
+    assert_eq!(offer.distro, "Ubuntu-24.04");
 }
 
 #[test]
@@ -1495,7 +1693,13 @@ fn carried_f_m4_preflight_line_appears_with_real_classify_message_and_i18n_key()
         message: real_classify_msg.clone(),
         ..RuntimeStatus::default()
     };
-    let (svc, _, _, _) = make_service_from_probes("windows", probes, offline);
+    let (svc, _, _, _) = make_service_from_probes("windows", probes, offline.clone());
+
+    // Minor (round 2): before any host reading, "no engine" is not known, so the
+    // cache-only CheckRuntime shows no preflight line (Go host_check.go:90-105).
+    let first = svc.check_runtime();
+    assert_eq!(first.message, real_classify_msg);
+    assert!(!first.message.contains(&preflight));
 
     // M4: Even though classify() produced a non-empty message, the localized
     // preflight line MUST appear in both HostCheck and CheckRuntime.
@@ -1509,4 +1713,299 @@ fn carried_f_m4_preflight_line_appears_with_real_classify_message_and_i18n_key()
     assert!(!rt.available);
     assert!(rt.message.contains(&real_classify_msg));
     assert!(rt.message.contains(&preflight));
+
+    // A WSL probe that did not finish proves nothing: no line.
+    let mut slow = ready_windows_facts();
+    slow.docker_desktop_running = Tri::No;
+    slow.derive();
+    let mut slow_probes = FakeHostProbes {
+        supported: true,
+        facts: slow,
+        wsl_probe: Some(Arc::new(FakeWslEngineProbe::empty())),
+        ..FakeHostProbes::default()
+    };
+    slow_probes
+        .errors
+        .insert("wsl".to_owned(), ProbeError::TimedOut);
+    let (svc2, _, _, _) =
+        make_service_from_probes("windows", Arc::new(slow_probes), offline.clone());
+    let hc2 = svc2.host_check();
+    assert!(hc2.wsl_preflight.is_empty());
+    assert_eq!(hc2.runtime.message, real_classify_msg);
+
+    // An engine scan cut short by the deadline proves nothing either.
+    let mut cut = ready_windows_facts();
+    cut.docker_desktop_running = Tri::No;
+    cut.derive();
+    let mut failing = FakeWslEngineProbe::empty();
+    failing.list_output = Err("timed out".to_owned());
+    let cut_probes = Arc::new(FakeHostProbes {
+        supported: true,
+        facts: cut,
+        wsl_probe: Some(Arc::new(failing)),
+        ..FakeHostProbes::default()
+    });
+    let (svc3, _, _, _) = make_service_from_probes("windows", cut_probes, offline);
+    let hc3 = svc3.host_check();
+    assert_eq!(
+        hc3.facts.problems.get("wslEngine").map(String::as_str),
+        Some("timed out")
+    );
+    assert!(hc3.wsl_preflight.is_empty());
+}
+
+// ============================================================================
+// Round 3: Go script vectors, one-in-flight probes, one WSL deadline, M6 wiring
+// ============================================================================
+
+/// Go vectors: `tests/fixtures/go_setup_scripts.json` is the output of
+/// CashPilot-Desktop 9aeb83bc `internal/winvm/setupsteps.go` (`SetupScript` for every
+/// admin op, with and without --web-download, and `DockerInstallScript`), built from
+/// the verbatim Go source.
+#[test]
+fn r26_m1_scripts_match_go_vectors_byte_for_byte() {
+    let raw = include_str!("fixtures/go_setup_scripts.json");
+    let v: serde_json::Value = serde_json::from_str(raw).unwrap();
+    let rows = v["setupScripts"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    for row in rows {
+        let op = row["op"].as_str().unwrap();
+        let web = row["webDownload"].as_bool().unwrap();
+        let want = row["script"].as_str().unwrap();
+        let got = setup_script(op, web).unwrap();
+        assert_eq!(got, want, "{op} web_download={web}");
+    }
+    assert_eq!(
+        docker_install_script(),
+        v["dockerInstallScript"].as_str().unwrap()
+    );
+}
+
+#[test]
+fn r25_m5_snapshot_keeps_one_worker_per_probe_kind() {
+    let mut fake = FakeHostProbes {
+        supported: true,
+        facts: ready_windows_facts(),
+        ..FakeHostProbes::default()
+    };
+    // Native calls that cannot be interrupted, longer than two readings.
+    fake.delays
+        .insert("docker".to_owned(), Duration::from_millis(600));
+    fake.delays
+        .insert("cpu".to_owned(), Duration::from_millis(600));
+    let probes = Arc::new(fake);
+    let read = |timeout| {
+        snapshot(
+            Arc::clone(&probes) as Arc<dyn HostProbes>,
+            "windows",
+            timeout,
+        )
+    };
+
+    let first = read(Duration::from_millis(50));
+    assert_eq!(
+        first.problems.get("docker").map(String::as_str),
+        Some("timed out")
+    );
+    assert!(probes.slots.busy("docker"));
+
+    let second = read(Duration::from_millis(50));
+    assert_eq!(
+        second.problems.get("docker").map(String::as_str),
+        Some("previous read is still running")
+    );
+    assert_eq!(
+        second.problems.get("cpu").map(String::as_str),
+        Some("previous WMI read is still running")
+    );
+    assert_eq!(
+        probes.call_count("docker"),
+        1,
+        "a stalled probe worker must never be started twice"
+    );
+    assert_eq!(probes.call_count("os"), 2, "the other probes run again");
+
+    // When the stalled worker ends, its slot frees and the next reading runs it.
+    let wait = Instant::now();
+    while (probes.slots.busy("docker") || probes.slots.busy("cpu"))
+        && wait.elapsed() < Duration::from_secs(5)
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!probes.slots.busy("docker"));
+    let third = read(Duration::from_secs(3));
+    assert!(
+        !third.problems.contains_key("docker"),
+        "{:?}",
+        third.problems
+    );
+    assert_eq!(probes.call_count("docker"), 2);
+}
+
+/// A WSL probe whose distro calls take `delay` and, like a `wsl.exe` killed at its
+/// deadline, return at the deadline they are given.
+struct SlowWslProbe {
+    list: Vec<u8>,
+    delay: Duration,
+    engine_on: &'static str,
+    calls: std::sync::Mutex<Vec<(String, Instant)>>,
+    last_return: std::sync::Mutex<Option<Instant>>,
+}
+
+impl WslEngineProbe for SlowWslProbe {
+    fn list_distros_raw(&self, deadline: Instant) -> Result<Vec<u8>, String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(("<list>".to_owned(), deadline));
+        Ok(self.list.clone())
+    }
+
+    fn probe_distro_engine(
+        &self,
+        distro: &str,
+        deadline: Instant,
+    ) -> Result<Option<WslDistroEngineInfo>, String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((distro.to_owned(), deadline));
+        let left = deadline.saturating_duration_since(Instant::now());
+        let res = if left < self.delay {
+            std::thread::sleep(left);
+            Err("timed out".to_owned())
+        } else {
+            std::thread::sleep(self.delay);
+            Ok((distro == self.engine_on).then(|| WslDistroEngineInfo {
+                os_type: "linux".to_owned(),
+                server_version: "27.3.1".to_owned(),
+                docker_host: None,
+                gpu_available: false,
+            }))
+        };
+        *self.last_return.lock().unwrap() = Some(Instant::now());
+        res
+    }
+}
+
+fn slow_wsl_probe() -> SlowWslProbe {
+    SlowWslProbe {
+        list: b"  NAME      STATE     VERSION\n* Ubuntu    Running   2\n  Debian    Running   2\n  Alpine    Running   2\n"
+            .to_vec(),
+        delay: Duration::from_millis(250),
+        engine_on: "Alpine",
+        calls: std::sync::Mutex::new(Vec::new()),
+        last_return: std::sync::Mutex::new(None),
+    }
+}
+
+#[test]
+fn carried_f_m5_wsl_scan_shares_one_deadline_across_distros() {
+    let probe = slow_wsl_probe();
+    let start = Instant::now();
+    let deadline = start + Duration::from_millis(400);
+    let res = discover_wsl_docker_engine(&probe, deadline);
+    let elapsed = start.elapsed();
+
+    assert!(res.engine.is_none(), "Alpine is past the deadline: {res:?}");
+    assert!(
+        !res.completed,
+        "a scan cut short must not prove 'no engine'"
+    );
+    let calls = probe.calls.lock().unwrap().clone();
+    let names: Vec<&str> = calls.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        vec!["<list>", "Ubuntu", "Debian"],
+        "no distro starts after the deadline"
+    );
+    assert!(
+        calls.iter().all(|(_, d)| *d == deadline),
+        "every call gets the same deadline: {calls:?}"
+    );
+    assert!(
+        elapsed < Duration::from_millis(550),
+        "scan took {elapsed:?}"
+    );
+
+    // With time for all three, the engine in the third distro is found.
+    let probe = slow_wsl_probe();
+    let res = discover_wsl_docker_engine(&probe, Instant::now() + Duration::from_secs(5));
+    assert!(res.completed);
+    assert_eq!(res.engine.map(|e| e.distro), Some("Alpine".to_owned()));
+}
+
+#[test]
+fn carried_f_m5_wsl_scan_ends_inside_the_host_snapshot_deadline() {
+    let probe = Arc::new(slow_wsl_probe());
+    let probes = Arc::new(FakeHostProbes {
+        supported: true,
+        facts: ready_windows_facts(),
+        wsl_probe: Some(Arc::clone(&probe) as Arc<dyn WslEngineProbe>),
+        ..FakeHostProbes::default()
+    });
+    let start = Instant::now();
+    let timeout = Duration::from_millis(400);
+    let facts = snapshot(
+        Arc::clone(&probes) as Arc<dyn HostProbes>,
+        "windows",
+        timeout,
+    );
+    assert!(facts.wsl_docker_engine.is_none());
+    assert!(
+        facts.problems.contains_key("wsl") || facts.problems.contains_key("wslEngine"),
+        "an unfinished scan is reported: {:?}",
+        facts.problems
+    );
+
+    // The WSL worker itself ends by the snapshot deadline, not a full timeout per
+    // distro later.
+    let wait = Instant::now();
+    while probes.slots.busy("wsl") && wait.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let last = probe.last_return.lock().unwrap().expect("distros probed");
+    assert!(
+        last.duration_since(start) < timeout + Duration::from_millis(150),
+        "WSL scan outlived the snapshot deadline by {:?}",
+        last.duration_since(start).saturating_sub(timeout)
+    );
+    let deadlines: Vec<Instant> = probe.calls.lock().unwrap().iter().map(|c| c.1).collect();
+    assert!(deadlines.windows(2).all(|w| w[0] == w[1]));
+    assert!(deadlines[0] <= start + timeout + Duration::from_millis(20));
+}
+
+#[test]
+fn r33_m6_production_service_keeps_the_journal_in_config_json() {
+    let dir = TempDir::new("for-app-dir");
+    let saved = SetupJournal {
+        flow: FLOW_DOCKER.to_owned(),
+        step: "a8".to_owned(),
+        boot_time_before: "2026-11-25T07:59:58.5Z".to_owned(),
+        exe_path: WIN_EXE.to_owned(),
+        attempts: 1,
+        finish: FINISH_SIGNOUT.to_owned(),
+    };
+    // What an earlier run of the app left in config.json.
+    ConfigJournalStore::new(&dir.path)
+        .set(Some(saved.clone()))
+        .unwrap();
+
+    // The constructor the app uses reads it back from the folder: no in-memory store.
+    let svc = WinSetupService::for_app_dir(&dir.path, "en", Arc::new(runtime_status_running));
+    assert_eq!(svc.setup_journal(), Some(saved));
+
+    // Writing through the production service lands in config.json, and a new
+    // service (the app after a restart) reads it. Not on Windows: there the
+    // production RunOnce store would write this user's registry.
+    #[cfg(not(windows))]
+    {
+        svc.begin_restart("a3").unwrap();
+        let raw = std::fs::read_to_string(dir.path.join("config.json")).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed["setupJournal"]["step"], "a3");
+        let after_restart =
+            WinSetupService::for_app_dir(&dir.path, "en", Arc::new(runtime_status_running));
+        assert_eq!(after_restart.setup_journal().unwrap().step, "a3");
+    }
 }

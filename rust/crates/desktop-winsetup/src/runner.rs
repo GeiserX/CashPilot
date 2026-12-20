@@ -4,9 +4,9 @@
 //! `docker_guide_other.go:7-15`).
 
 use crate::elevated::{CommandError, ElevatedResult};
-use crate::engine_local::{PipePingResult, probe_docker_desktop_pipes};
+use crate::engine_local::{PipePingFn, probe_docker_desktop_pipes};
 use crate::engine_state::{REASON_RUNNING, REASON_WINDOWS_CONTAINERS};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// Error returned by Windows-only actions on other operating systems
@@ -153,7 +153,7 @@ pub struct FakeSetupRunnerState {
     pub engine_ready: bool,
     /// Optional pipe pinger so R30 tests exercise the real `probe_docker_desktop_pipes`
     /// -> `reason == running || windows-containers` path (M2).
-    pub pipe_pinger: Option<Arc<dyn Fn(&str) -> PipePingResult + Send + Sync>>,
+    pub pipe_pinger: Option<PipePingFn>,
     pub windows_update_result: Result<(), String>,
     pub firmware_restart_result: Result<(), String>,
 
