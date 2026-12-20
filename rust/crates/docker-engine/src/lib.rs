@@ -1,0 +1,1918 @@
+//! Real Docker Engine client (`cashpilot-docker-engine`), implementing B19b rows
+//! R35 (Unix socket, Windows npipe, TCP/TLS, SSH), R41 (container drift detection),
+//! and R42 (host GPU detection for miners).
+
+#![deny(unsafe_code)]
+
+pub mod api;
+pub mod drift;
+pub mod gpu;
+pub mod host;
+pub mod session;
+pub mod settle;
+pub mod transport;
+pub mod wallet;
+
+pub use api::{
+    DEFAULT_PIDS_LIMIT, DESKTOP_RUNTIME_LABEL, LABEL_CPU_SHARES_HINT, LABEL_CUSTOM,
+    LABEL_DISABLE_INIT_HINT, LABEL_ENTRYPOINT_HINT, LABEL_FENCE_GATED, LABEL_INSTANCE,
+    LABEL_MANAGED, LABEL_MEM_LIMIT_HINT, LABEL_MEM_RESERVATION_HINT, LABEL_OOM_SCORE_ADJ_HINT,
+    LABEL_PROXY, LABEL_ROLE, LABEL_RUNTIME, LABEL_RUNTIME_HINT, LABEL_SERVICE, LABEL_VERSION,
+    PIDS_LIMIT_ENV, ROLE_TUNNEL, SET_ASIDE_SUFFIX, boots_init_system, brings_own_init,
+    check_desktop_owned, check_pull_stream_errors, container_name, demux_docker_logs,
+    effective_pids_limit, is_desktop_container, is_other_cashpilot_container, is_proxied,
+    normalize_instance, other_owner, parse_memory_bytes,
+};
+pub use api::{
+    DeployContext, FENCE_DNS, FENCE_NETWORK, LABEL_NETWORK_MODE_HINT, only_on_fence,
+    recover_set_aside, remove_set_aside,
+};
+pub use drift::{
+    CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, ContainerShape,
+    DEFAULT_STOP_TIMEOUT_SECS, LABEL_DEPLOYED_BY, OWN_IMAGE_PREFIX, image_for_arch, loose_mounts,
+    normalize_arch_family, shape_drift, shape_fingerprint,
+};
+pub use gpu::{
+    DaemonFacts, GPU_ENV_PREFIX, GPU_VENDORS, GpuGrant, GpuResources, GpuVendorInfo, HostGpus,
+    KFD_DEVICE, NVIDIA_VISIBLE_DEVICES, NVIDIA_VISIBLE_VOID, apply_nvidia_void_stamp,
+    build_gpu_resources, host_gpu_devices, host_gpu_devices_on, is_allowed_device,
+    is_allowed_render_node, is_serial_device, local_daemon_host, read_host_gpus,
+    read_host_gpus_from, same_kernel, set_locale, stamp_gpu_env, with_gpu_hint,
+};
+pub use host::{
+    DEFAULT_PODMAN_SOCKET, DEFAULT_UNIX_SOCKET, DEFAULT_WINDOWS_NPIPE, EndpointTarget, HostError,
+    ResolveEnv, ResolvedEndpoint, TlsPaths, check_not_proxied, fallback_candidates,
+    normalize_npipe, parse_host_uri, podman_candidates, resolve_endpoint, resolve_endpoint_with,
+    ssh_command_args,
+};
+pub use session::{EngineRef, EngineSession, SessionError, SocketId};
+pub use settle::{
+    IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT, SettleSignal, SettleTiming,
+    SettlingMarks, is_image_update_undone,
+};
+pub use transport::{DIAL_TIMEOUT, HttpResponse, PinnedConnection, TransportError};
+pub use wallet::{
+    ENV_WALLET_PHRASE, ENV_WALLET_STORED, LABEL_SEED_FILE_HINT, LABEL_WALLET_HELPER,
+    LABEL_WALLET_MODE_HINT, SIA_WORDS, SeedFileHint, WALLET_GENERATE, WALLET_IMPORT, WALLET_KEEP,
+    check_wallet_request, normalize_phrase, phrase_problem,
+};
+
+use cashpilot_desktop_app::{
+    BoundContainerSession, BoxFuture, ContainerDetails, ContainerError, ContainerEvent,
+    ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, HeldSlug, RemovalPlan,
+    RemoveOptions, RuntimeStatus,
+};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
+
+/// Production Docker Engine implementation of [`ContainerRuntime`].
+#[derive(Debug, Clone)]
+pub struct DockerEngine {
+    endpoint: ResolvedEndpoint,
+    env: ResolveEnv,
+    settling: Arc<SettlingMarks>,
+    timing: SettleTiming,
+}
+
+impl DockerEngine {
+    /// Resolve the Docker endpoint from the current process environment.
+    pub fn from_env() -> Result<Self, HostError> {
+        let env = ResolveEnv::from_process();
+        let endpoint = resolve_endpoint_with(&env)?;
+        Ok(Self::with_endpoint(endpoint, env))
+    }
+
+    /// Construct a `DockerEngine` pointing at an explicit [`ResolvedEndpoint`].
+    pub fn with_endpoint(endpoint: ResolvedEndpoint, env: ResolveEnv) -> Self {
+        Self {
+            endpoint,
+            env,
+            settling: Arc::new(SettlingMarks::default()),
+            timing: SettleTiming::default(),
+        }
+    }
+
+    /// Keep image-update check-period marks in `dir`, so an update the app did not see
+    /// through is undone at the next deploy (Go `settlingMarks`, `settling.go`, kept in
+    /// `<data>/image_update_settling` by `app.go:304`). Without a folder the marks live in
+    /// memory only.
+    pub fn set_settling_dir(&self, dir: std::path::PathBuf) {
+        self.settling.set_dir(dir);
+    }
+
+    /// Change how a check period polls (tests).
+    pub fn with_settle_timing(mut self, timing: SettleTiming) -> Self {
+        self.timing = timing;
+        self
+    }
+
+    /// Return the resolved endpoint metadata.
+    pub fn endpoint(&self) -> &ResolvedEndpoint {
+        &self.endpoint
+    }
+
+    /// Open a checked single-connection [`EngineSession`].
+    pub async fn open_engine_session(&self) -> Result<EngineSession, ContainerError> {
+        EngineSession::open(&self.endpoint.target, &self.endpoint.api_version, &self.env)
+            .await
+            .map_err(api::map_session_err)
+    }
+
+    /// Inspect all Desktop-managed containers into [`ContainerShape`] values (R41).
+    pub async fn container_shapes(
+        &self,
+        cancel: CancellationToken,
+    ) -> Result<Vec<ContainerShape>, ContainerError> {
+        check_cancel(&cancel)?;
+        let session = self.open_engine_session().await?;
+        let res = api::container_shapes(&session).await;
+        session.close().await;
+        res
+    }
+
+    /// Read daemon facts (hostname, kernel, architecture) for preflight and R42 GPU detection.
+    pub async fn daemon_facts(
+        &self,
+        cancel: CancellationToken,
+    ) -> Result<DaemonFacts, ContainerError> {
+        check_cancel(&cancel)?;
+        let session = self.open_engine_session().await?;
+        let facts = api::get_daemon_facts(&session, &self.endpoint.target.display_uri()).await;
+        session.close().await;
+        Ok(facts)
+    }
+}
+
+fn check_cancel(cancel: &CancellationToken) -> Result<(), ContainerError> {
+    if cancel.is_cancelled() {
+        Err(ContainerError::Cancelled)
+    } else {
+        Ok(())
+    }
+}
+
+/// Checked single-connection removal session implementing [`BoundContainerSession`].
+pub struct DockerBoundSession {
+    session: Arc<EngineSession>,
+}
+
+impl BoundContainerSession for DockerBoundSession {
+    fn session_id(&self) -> &str {
+        self.session.session_id()
+    }
+
+    fn remove<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        plan: &'a RemovalPlan,
+        instance: u32,
+        opts: RemoveOptions,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(&plan.slug)?;
+            api::remove_container_with_plan(&self.session, plan, instance, opts).await
+        })
+    }
+
+    fn copies<'a>(
+        &'a self,
+        slug: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Vec<u32>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            api::list_copy_indices(&self.session, slug).await
+        })
+    }
+
+    fn remove_copy<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        copy_index: u32,
+        stop_timeout_secs: u32,
+        volumes: &'a [String],
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            let (name, mounted) =
+                api::managed_copy_mounted_volumes(&self.session, slug, copy_index).await?;
+            if stop_timeout_secs > 0 {
+                let _ = api::stop_container_by_name(&self.session, &name, stop_timeout_secs).await;
+            }
+            // Its set-aside leftover first, as a removal does (Go copies.go:279-282).
+            api::remove_set_aside(&self.session, &name, false).await?;
+            api::remove_container_by_name(&self.session, &name, true, false).await?;
+            // Only delete requested volumes that this copy actually mounted (M8, Go ownCopyVolumes).
+            for vol in volumes {
+                if !vol.is_empty() && mounted.contains(vol) {
+                    api::remove_volume(&self.session, vol).await?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn remove_all_proxied<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            api::remove_all_proxied_for_slug(&self.session, slug).await
+        })
+    }
+}
+
+impl ContainerRuntime for DockerEngine {
+    fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus> {
+        Box::pin(async move {
+            if cancel.is_cancelled() {
+                return RuntimeStatus {
+                    available: false,
+                    kind: "docker".to_owned(),
+                    reason: "cancelled".to_owned(),
+                    message: "Status check cancelled".to_owned(),
+                    context: self.endpoint.context.clone(),
+                    ..RuntimeStatus::default()
+                };
+            }
+            match self.open_engine_session().await {
+                Ok(session) => {
+                    let version = api::get_version(&session)
+                        .await
+                        .map(|v| v.version)
+                        .unwrap_or_default();
+                    let mut tools = BTreeMap::new();
+                    tools.insert("daemon.host".to_owned(), self.endpoint.target.display_uri());
+                    if let Ok(info) = api::get_info(&session).await {
+                        if !info.architecture.is_empty() {
+                            tools.insert("daemon.arch".to_owned(), info.architecture);
+                        }
+                        if !info.os_type.is_empty() {
+                            tools.insert(
+                                "daemon.os_type".to_owned(),
+                                info.os_type.to_ascii_lowercase(),
+                            );
+                        }
+                        if !info.kernel_version.is_empty() {
+                            tools.insert("daemon.kernel".to_owned(), info.kernel_version);
+                        }
+                        if !info.name.is_empty() {
+                            tools.insert("daemon.hostname".to_owned(), info.name);
+                        }
+                        if !info.runtimes.is_empty() {
+                            let rt_list: Vec<&str> =
+                                info.runtimes.keys().map(String::as_str).collect();
+                            tools.insert("daemon.runtimes".to_owned(), rt_list.join(","));
+                        }
+                    }
+                    session.close().await;
+                    RuntimeStatus {
+                        available: true,
+                        native_available: false,
+                        kind: "docker".to_owned(),
+                        reason: "ready".to_owned(),
+                        message: "Docker Engine is ready".to_owned(),
+                        version,
+                        context: self.endpoint.context.clone(),
+                        tools,
+                        ..RuntimeStatus::default()
+                    }
+                }
+                Err(err) => RuntimeStatus {
+                    available: false,
+                    native_available: false,
+                    kind: "docker".to_owned(),
+                    reason: "unreachable".to_owned(),
+                    message: err.to_string(),
+                    context: self.endpoint.context.clone(),
+                    ..RuntimeStatus::default()
+                },
+            }
+        })
+    }
+
+    fn list(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerInfo>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::list_managed_containers(&session).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn deploy<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        spec: &'a DeploySpec,
+        progress: &'a (dyn Fn(&str) + Send + Sync),
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(&spec.slug)?;
+            let session = self.open_engine_session().await?;
+            let ctx = DeployContext {
+                settling: &self.settling,
+                timing: &self.timing,
+            };
+            let res = api::deploy_container(&session, spec, progress, ctx).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn inspect<'a>(
+        &'a self,
+        slug: &'a str,
+        instance: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ContainerDetails, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::inspect_container(&session, slug, instance).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn stats(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerStats>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::fetch_container_stats(&session).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn pull<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<String, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::pull_image(&session, image).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn local_digest<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<String>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::local_image_digest(&session, image).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn remote_digest<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<String>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::remote_image_digest(&session, image).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn events(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerEvent>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::poll_recent_events(&session).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn create_network<'a>(
+        &'a self,
+        name: &'a str,
+        labels: &'a BTreeMap<String, String>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::create_network(&session, name, labels).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn connect_network<'a>(
+        &'a self,
+        network: &'a str,
+        container_id: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::connect_network(&session, network, container_id).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn start<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        instance: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            let session = self.open_engine_session().await?;
+            let res = api::start_managed_container(&session, slug, instance).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn stop<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        instance: u32,
+        timeout_secs: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            let session = self.open_engine_session().await?;
+            let res = api::stop_managed_container(&session, slug, instance, timeout_secs).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn restart<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        instance: u32,
+        timeout_secs: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(slug)?;
+            let session = self.open_engine_session().await?;
+            let res = api::restart_managed_container(&session, slug, instance, timeout_secs).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn remove<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        plan: &'a RemovalPlan,
+        instance: u32,
+        opts: RemoveOptions,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            held.verify(&plan.slug)?;
+            let session = self.open_engine_session().await?;
+            let res = api::remove_container_with_plan(&session, plan, instance, opts).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn plan_removal<'a>(
+        &'a self,
+        slug: &'a str,
+        instance: u32,
+        critical: Option<&'a BTreeMap<String, String>>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::plan_container_removal(&session, slug, instance, critical).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn logs<'a>(
+        &'a self,
+        slug: &'a str,
+        instance: u32,
+        lines: usize,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<String, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let res = api::fetch_container_logs(&session, slug, instance, lines).await;
+            session.close().await;
+            res
+        })
+    }
+
+    fn open_session(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Box<dyn BoundContainerSession>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.open_engine_session().await?;
+            let bound: Box<dyn BoundContainerSession> = Box::new(DockerBoundSession {
+                session: Arc::new(session),
+            });
+            Ok(bound)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bytes::Bytes;
+    use cashpilot_desktop_app::SlugLocker;
+    use http::{Method, StatusCode};
+    use http_body_util::{BodyExt, Full};
+    use hyper::service::service_fn;
+    use hyper_util::rt::TokioIo;
+    use serde_json::{Value, json};
+    use std::sync::Mutex;
+    use tokio::net::TcpListener;
+
+    #[derive(Default)]
+    struct MockDaemonState {
+        containers: BTreeMap<String, Value>,
+        volumes_deleted: Vec<String>,
+        networks: Vec<String>,
+        next_id: u64,
+        pull_error: Option<String>,
+        fail_create: bool,
+        /// ID of the image a pull leaves under any tag (default `sha256:img1`).
+        image_id: Option<String>,
+        /// A container started from this image ID exits at once.
+        exits_image: Option<String>,
+        /// Log text of containers made from this image ID.
+        image_logs: BTreeMap<String, String>,
+        images_deleted: Vec<String>,
+        /// `/info` without `Runtimes`, or with these.
+        runtimes: Option<Vec<String>>,
+        /// Files in the one data volume, by path in the container.
+        files: BTreeMap<String, Vec<u8>>,
+        /// Archive writes refused.
+        fail_archive_put: bool,
+        /// Creating a container of exactly this name fails.
+        fail_create_named: Option<String>,
+        /// The build Docker records at create time, when another pull moved the tag.
+        create_image_id: Option<String>,
+        /// The daemon's message for a refused create, or start.
+        create_error: Option<String>,
+        start_error: Option<String>,
+    }
+
+    fn mock_image_id(g: &MockDaemonState) -> String {
+        g.image_id
+            .clone()
+            .unwrap_or_else(|| "sha256:img1".to_owned())
+    }
+
+    async fn start_mock_daemon() -> (
+        DockerEngine,
+        Arc<Mutex<MockDaemonState>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let state = Arc::new(Mutex::new(MockDaemonState::default()));
+        let state_srv = Arc::clone(&state);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let handle = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let st = Arc::clone(&state_srv);
+                tokio::spawn(async move {
+                    let io = TokioIo::new(stream);
+                    let _ = hyper::server::conn::http1::Builder::new()
+                        .serve_connection(
+                            io,
+                            service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+                                let st = Arc::clone(&st);
+                                async move {
+                                    let method = req.method().clone();
+                                    let path = req.uri().path().to_owned();
+                                    let query = req.uri().query().unwrap_or("").to_owned();
+                                    let body_bytes =
+                                        req.into_body().collect().await.unwrap().to_bytes();
+
+                                    let resp = handle_mock(&st, method, &path, &query, &body_bytes);
+                                    Ok::<_, hyper::Error>(resp)
+                                }
+                            }),
+                        )
+                        .await;
+                });
+            }
+        });
+
+        let endpoint = ResolvedEndpoint {
+            target: EndpointTarget::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: addr.port(),
+                base_path: String::new(),
+                tls: None,
+            },
+            context: "test-ctx".to_owned(),
+            api_version: "1.45".to_owned(),
+            named: true,
+            given: format!("tcp://127.0.0.1:{}", addr.port()),
+        };
+        (
+            DockerEngine::with_endpoint(endpoint, ResolveEnv::default()),
+            state,
+            handle,
+        )
+    }
+
+    fn json_resp(status: StatusCode, val: Value) -> hyper::Response<Full<Bytes>> {
+        hyper::Response::builder()
+            .status(status)
+            .header("Content-Type", "application/json")
+            .body(Full::new(Bytes::from(serde_json::to_vec(&val).unwrap())))
+            .unwrap()
+    }
+
+    fn handle_mock(
+        st: &Arc<Mutex<MockDaemonState>>,
+        method: Method,
+        path: &str,
+        query: &str,
+        body: &[u8],
+    ) -> hyper::Response<Full<Bytes>> {
+        let stripped = path.strip_prefix("/v1.45").unwrap_or(path);
+        match (method, stripped) {
+            (Method::GET, "/_ping") => hyper::Response::builder()
+                .status(StatusCode::OK)
+                .header("API-Version", "1.45")
+                .body(Full::new(Bytes::from_static(b"OK")))
+                .unwrap(),
+            (Method::GET, "/info") => {
+                let mut info = json!({
+                    "ID": "MOCK-DAEMON-1",
+                    "Name": "mock-host",
+                    "Architecture": "x86_64",
+                    "OSType": "linux"
+                });
+                if let Some(rts) = &st.lock().unwrap().runtimes {
+                    let map: serde_json::Map<String, Value> =
+                        rts.iter().map(|r| (r.clone(), json!({}))).collect();
+                    info["Runtimes"] = Value::Object(map);
+                }
+                json_resp(StatusCode::OK, info)
+            }
+            (Method::GET, "/version") => json_resp(
+                StatusCode::OK,
+                json!({"Version": "27.3.1", "ApiVersion": "1.45"}),
+            ),
+            (Method::POST, "/images/create") => {
+                if let Some(err) = st.lock().unwrap().pull_error.clone() {
+                    json_resp(StatusCode::OK, json!({"error": err}))
+                } else {
+                    json_resp(StatusCode::OK, json!({"status": "ok"}))
+                }
+            }
+            (Method::GET, p) if p.starts_with("/images/") && p.ends_with("/json") => json_resp(
+                StatusCode::OK,
+                json!({
+                    "Id": mock_image_id(&st.lock().unwrap()),
+                    "RepoDigests": ["repo@sha256:localdigest"],
+                    "Config": {"Entrypoint": ["/app/run"], "Cmd": []}
+                }),
+            ),
+            (Method::DELETE, p) if p.starts_with("/images/") => {
+                let img = p.trim_start_matches("/images/").replace("%3A", ":");
+                st.lock().unwrap().images_deleted.push(img);
+                json_resp(StatusCode::OK, json!([]))
+            }
+            (Method::GET, p) if p.starts_with("/distribution/") && p.ends_with("/json") => {
+                json_resp(
+                    StatusCode::OK,
+                    json!({"Descriptor": {"digest": "sha256:remotedigest"}}),
+                )
+            }
+            (Method::POST, "/containers/create") => {
+                let mut g = st.lock().unwrap();
+                let named = query.strip_prefix("name=").unwrap_or("");
+                if let Some(message) = g.create_error.clone() {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({ "message": message }),
+                    );
+                }
+                if g.fail_create || g.fail_create_named.as_deref() == Some(named) {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected create failure"}),
+                    );
+                }
+                g.next_id += 1;
+                let id = format!("cid-{:04}", g.next_id);
+                let name = query.strip_prefix("name=").unwrap_or("unnamed").to_owned();
+                let mut payload: Value = serde_json::from_slice(body).unwrap_or(json!({}));
+                payload["Id"] = json!(id.clone());
+                payload["Name"] = json!(format!("/{name}"));
+                payload["Status"] = json!("created");
+                payload["ImageId"] = json!(
+                    g.create_image_id
+                        .clone()
+                        .unwrap_or_else(|| mock_image_id(&g))
+                );
+                g.containers.insert(name, payload);
+                json_resp(StatusCode::CREATED, json!({"Id": id}))
+            }
+            (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/rename") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/rename");
+                let new_name = query.strip_prefix("name=").unwrap_or("renamed").to_owned();
+                let mut g = st.lock().unwrap();
+                let key = g
+                    .containers
+                    .iter()
+                    .find(|(n, c)| n.as_str() == target || c["Id"] == target)
+                    .map(|(n, _)| n.clone());
+                if let Some(old_key) = key {
+                    let mut val = g.containers.remove(&old_key).unwrap();
+                    val["Name"] = json!(format!("/{new_name}"));
+                    g.containers.insert(new_name, val);
+                    hyper::Response::builder()
+                        .status(StatusCode::NO_CONTENT)
+                        .body(Full::new(Bytes::new()))
+                        .unwrap()
+                } else {
+                    json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+                }
+            }
+            (Method::GET, "/containers/json") => {
+                let g = st.lock().unwrap();
+                let items: Vec<Value> = g
+                    .containers
+                    .iter()
+                    .map(|(name, c)| {
+                        json!({
+                            "Id": c["Id"],
+                            "Names": [format!("/{name}")],
+                            "Image": c["Image"],
+                            "State": c["Status"],
+                            "Labels": c["Labels"],
+                        })
+                    })
+                    .collect();
+                json_resp(StatusCode::OK, Value::Array(items))
+            }
+            (Method::GET, p) if p.starts_with("/containers/") && p.ends_with("/json") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/json");
+                let g = st.lock().unwrap();
+                let found = g
+                    .containers
+                    .get(target)
+                    .or_else(|| g.containers.values().find(|c| c["Id"] == target));
+                if let Some(c) = found {
+                    json_resp(
+                        StatusCode::OK,
+                        json!({
+                            "Id": c["Id"],
+                            "Name": c["Name"],
+                            "Image": c["ImageId"].as_str().unwrap_or("sha256:img1"),
+                            "State": {
+                                "Status": c["Status"],
+                                "Running": c["Status"] == "running",
+                                "RestartCount": c["RestartCount"].as_i64().unwrap_or(0)
+                            },
+                            "Config": {
+                                "Image": c["Image"],
+                                "Env": c["Env"],
+                                "Labels": c["Labels"]
+                            },
+                            "HostConfig": c["HostConfig"],
+                            "NetworkSettings": {"Networks": {"bridge": {}}},
+                            "Mounts": [
+                                {"Type": "volume", "Name": "vol-data", "Destination": "/data", "RW": true}
+                            ]
+                        }),
+                    )
+                } else {
+                    json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+                }
+            }
+            (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/start") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/start");
+                let mut g = st.lock().unwrap();
+                if let Some(message) = g.start_error.clone() {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({ "message": message }),
+                    );
+                }
+                let exits = g.exits_image.clone();
+                for (name, c) in g.containers.iter_mut() {
+                    if name == target || c["Id"] == target {
+                        let gone = exits.is_some() && c["ImageId"].as_str() == exits.as_deref();
+                        c["Status"] = json!(if gone { "exited" } else { "running" });
+                        return hyper::Response::builder()
+                            .status(StatusCode::NO_CONTENT)
+                            .body(Full::new(Bytes::new()))
+                            .unwrap();
+                    }
+                }
+                json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+            }
+            (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/stop") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/stop");
+                let mut g = st.lock().unwrap();
+                for (name, c) in g.containers.iter_mut() {
+                    if name == target || c["Id"] == target {
+                        c["Status"] = json!("exited");
+                        return hyper::Response::builder()
+                            .status(StatusCode::NO_CONTENT)
+                            .body(Full::new(Bytes::new()))
+                            .unwrap();
+                    }
+                }
+                json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+            }
+            (Method::GET, p) if p.starts_with("/containers/") && p.ends_with("/archive") => {
+                let path = query
+                    .strip_prefix("path=")
+                    .unwrap_or("")
+                    .replace("%2F", "/");
+                let g = st.lock().unwrap();
+                match g.files.get(&path) {
+                    Some(content) => {
+                        let name = path.rsplit('/').next().unwrap_or("");
+                        hyper::Response::builder()
+                            .status(StatusCode::OK)
+                            .body(Full::new(Bytes::from(wallet::secret_file_tar(
+                                name, content,
+                            ))))
+                            .unwrap()
+                    }
+                    None => json_resp(StatusCode::NOT_FOUND, json!({"message": "no such file"})),
+                }
+            }
+            (Method::PUT, p) if p.starts_with("/containers/") && p.ends_with("/archive") => {
+                let folder = query
+                    .strip_prefix("path=")
+                    .unwrap_or("")
+                    .replace("%2F", "/");
+                let mut g = st.lock().unwrap();
+                if g.fail_archive_put {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected archive failure"}),
+                    );
+                }
+                // One file per archive: its header names it.
+                let name_end = body[..100].iter().position(|&b| b == 0).unwrap_or(100);
+                let name = String::from_utf8_lossy(&body[..name_end]).to_string();
+                let content = wallet::first_regular_file(body)
+                    .unwrap()
+                    .unwrap_or_default();
+                g.files.insert(format!("{folder}/{name}"), content);
+                json_resp(StatusCode::OK, json!({}))
+            }
+            (Method::GET, p) if p.starts_with("/containers/") && p.ends_with("/logs") => {
+                let target = p
+                    .trim_start_matches("/containers/")
+                    .trim_end_matches("/logs");
+                let g = st.lock().unwrap();
+                let text = g
+                    .containers
+                    .iter()
+                    .find(|(n, c)| n.as_str() == target || c["Id"] == target)
+                    .and_then(|(_, c)| c["ImageId"].as_str())
+                    .and_then(|img| g.image_logs.get(img).cloned())
+                    .unwrap_or_else(|| "started!\n".to_owned());
+                let mut frame = Vec::new();
+                frame.extend_from_slice(&[1, 0, 0, 0]);
+                frame.extend_from_slice(&(text.len() as u32).to_be_bytes());
+                frame.extend_from_slice(text.as_bytes());
+                hyper::Response::builder()
+                    .status(StatusCode::OK)
+                    .body(Full::new(Bytes::from(frame)))
+                    .unwrap()
+            }
+            (Method::DELETE, p) if p.starts_with("/containers/") => {
+                let target = p.trim_start_matches("/containers/");
+                let mut g = st.lock().unwrap();
+                g.containers
+                    .retain(|name, c| name != target && c["Id"] != target);
+                hyper::Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Full::new(Bytes::new()))
+                    .unwrap()
+            }
+            (Method::DELETE, p) if p.starts_with("/volumes/") => {
+                let vol = p.trim_start_matches("/volumes/").to_owned();
+                st.lock().unwrap().volumes_deleted.push(vol);
+                hyper::Response::builder()
+                    .status(StatusCode::NO_CONTENT)
+                    .body(Full::new(Bytes::new()))
+                    .unwrap()
+            }
+            (Method::POST, "/networks/create") => {
+                let val: Value = serde_json::from_slice(body).unwrap_or(json!({}));
+                if let Some(n) = val["Name"].as_str() {
+                    st.lock().unwrap().networks.push(n.to_owned());
+                }
+                json_resp(StatusCode::CREATED, json!({"Id": "net-1"}))
+            }
+            _ => json_resp(StatusCode::NOT_FOUND, json!({"message": "unhandled"})),
+        }
+    }
+
+    #[tokio::test]
+    async fn full_lifecycle_and_critical_volume_guard_against_mock_daemon() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let cancel = CancellationToken::new();
+
+        let status = engine.status(cancel.clone()).await;
+        assert!(status.available);
+        assert_eq!(status.version, "27.3.1");
+
+        let locker = SlugLocker::new();
+        let (held, _guard) = locker.try_lock("pawns").unwrap();
+
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        spec.instance = 1;
+
+        let info = engine
+            .deploy(&held, &spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap();
+        assert_eq!(info.status, "running");
+        assert_eq!(info.name, "cashpilot-pawns");
+
+        // Verify NVIDIA_VISIBLE_DEVICES=void was stamped on non-GPU container
+        let details = engine.inspect("pawns", 1, cancel.clone()).await.unwrap();
+        assert!(
+            details
+                .env_keys
+                .contains(&NVIDIA_VISIBLE_DEVICES.to_owned())
+        );
+
+        // Logs demux
+        let logs = engine.logs("pawns", 1, 50, cancel.clone()).await.unwrap();
+        assert_eq!(logs, "started!\n");
+
+        // Digests
+        assert_eq!(
+            engine
+                .local_digest("iproyal/pawns-cli:latest", cancel.clone())
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("sha256:localdigest")
+        );
+        assert_eq!(
+            engine
+                .remote_digest("iproyal/pawns-cli:latest", cancel.clone())
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("sha256:remotedigest")
+        );
+
+        // Plan removal with critical volume: refusing delete_data without allow_critical
+        let mut critical = BTreeMap::new();
+        critical.insert("/data".to_owned(), "Node identity".to_owned());
+        let plan = engine
+            .plan_removal("pawns", 1, Some(&critical), cancel.clone())
+            .await
+            .unwrap();
+        assert!(plan.has_critical());
+
+        let mut refuse_opts = RemoveOptions::default();
+        refuse_opts.delete_data = true;
+        refuse_opts.allow_critical = false;
+        let err = engine
+            .remove(&held, &plan, 1, refuse_opts, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ContainerError::Conflict(_)));
+
+        // Bound session removal with allow_critical=true deletes container and volume
+        let session = engine.open_session(cancel.clone()).await.unwrap();
+        assert!(session.session_id().contains("MOCK-DAEMON-1"));
+        let mut allow_opts = RemoveOptions::default();
+        allow_opts.delete_data = true;
+        allow_opts.allow_critical = true;
+        session
+            .remove(&held, &plan, 1, allow_opts, cancel.clone())
+            .await
+            .unwrap();
+        assert_eq!(state.lock().unwrap().volumes_deleted, vec!["vol-data"]);
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn go_labels_pull_error_owner_rollback_hardening_and_copy_volume_guard() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let cancel = CancellationToken::new();
+        let locker = SlugLocker::new();
+
+        // C3: Pre-seed a Go Desktop container (runtime=existing-docker) and a Go proxied copy (cashpilot.proxy=7)
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-pawns".to_owned(),
+                json!({
+                    "Id": "go-primary-1",
+                    "Name": "/cashpilot-pawns",
+                    "Image": "iproyal/pawns-cli:latest",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true",
+                        "cashpilot.runtime": "existing-docker",
+                        "cashpilot.service": "pawns",
+                        "cashpilot.version": "1"
+                    },
+                    "HostConfig": { "CapDrop": ["ALL"] }
+                }),
+            );
+            g.containers.insert(
+                "cashpilot-pawns-p7".to_owned(),
+                json!({
+                    "Id": "go-proxied-7",
+                    "Name": "/cashpilot-pawns-p7",
+                    "Image": "iproyal/pawns-cli:latest",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true",
+                        "cashpilot.runtime": "existing-docker",
+                        "cashpilot.service": "pawns",
+                        "cashpilot.proxy": "7"
+                    },
+                    "HostConfig": {}
+                }),
+            );
+            // Worker container with same name for another slug must be refused by M5 owner check
+            g.containers.insert(
+                "cashpilot-honeygain".to_owned(),
+                json!({
+                    "Id": "worker-hg-1",
+                    "Name": "/cashpilot-honeygain",
+                    "Image": "honeygain/honeygain:latest",
+                    "Status": "running",
+                    "Env": [],
+                    "Labels": {
+                        "cashpilot.managed": "true",
+                        "cashpilot.service": "honeygain",
+                        "cashpilot.deployed-by": "worker"
+                    },
+                    "HostConfig": {}
+                }),
+            );
+        }
+
+        // C3: list() sees Go primary, excludes Go proxied copy and worker container
+        let listed = engine.list(cancel.clone()).await.unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].container_id, "go-primary-1");
+
+        // C3: container_shapes() sees Go primary for drift
+        let shapes = engine.container_shapes(cancel.clone()).await.unwrap();
+        assert_eq!(shapes.len(), 1);
+        assert_eq!(shapes[0].slug, "pawns");
+
+        // C3: remove_all_proxied removes the Go proxied copy (cashpilot.proxy=7)
+        let (held_pawns, _g1) = locker.try_lock("pawns").unwrap();
+        let sess = engine.open_session(cancel.clone()).await.unwrap();
+        let removed_proxied = sess
+            .remove_all_proxied(&held_pawns, "pawns", cancel.clone())
+            .await
+            .unwrap();
+        assert_eq!(removed_proxied, vec!["go-proxied-7"]);
+
+        // M5: Deploying over a worker-owned container is refused with Conflict
+        let (held_hg, _g2) = locker.try_lock("honeygain").unwrap();
+        let mut hg_spec = DeploySpec::default();
+        hg_spec.slug = "honeygain".to_owned();
+        hg_spec.image = "honeygain/honeygain:latest".to_owned();
+        let err = engine
+            .deploy(&held_hg, &hg_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ContainerError::Conflict(_)));
+
+        // M6: Disallowed device /dev/sda is refused
+        let mut bad_dev = DeploySpec::default();
+        bad_dev.slug = "pawns".to_owned();
+        bad_dev.image = "iproyal/pawns-cli:latest".to_owned();
+        bad_dev.devices = vec!["/dev/sda:/dev/sda".to_owned()];
+        assert!(
+            engine
+                .deploy(&held_pawns, &bad_dev, &|_| {}, cancel.clone())
+                .await
+                .is_err()
+        );
+
+        // M4: Pull stream error fails deploy
+        state.lock().unwrap().pull_error = Some("toomanyrequests".to_owned());
+        let mut pawns_spec = DeploySpec::default();
+        pawns_spec.slug = "pawns".to_owned();
+        pawns_spec.image = "iproyal/pawns-cli:latest".to_owned();
+        let pull_err = engine
+            .deploy(&held_pawns, &pawns_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(pull_err.to_string().contains("toomanyrequests"));
+        state.lock().unwrap().pull_error = None;
+
+        // M5: Failed create rolls back set-aside Go primary container and restarts it
+        state.lock().unwrap().fail_create = true;
+        let create_err = engine
+            .deploy(&held_pawns, &pawns_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap_err();
+        assert!(create_err.to_string().contains("injected create failure"));
+        let restored = engine.inspect("pawns", 1, cancel.clone()).await.unwrap();
+        assert_eq!(restored.container_id, "go-primary-1");
+        assert_eq!(restored.status, "running");
+        state.lock().unwrap().fail_create = false;
+
+        // M7 & M6: NVIDIA GPU defaults to Count=1, PidsLimit=512, Init=true, Memory parsed
+        pawns_spec.gpus = vec!["nvidia".to_owned()];
+        pawns_spec
+            .labels
+            .insert(LABEL_MEM_LIMIT_HINT.to_owned(), "512m".to_owned());
+        engine
+            .deploy(&held_pawns, &pawns_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap();
+        {
+            let g = state.lock().unwrap();
+            let c = g.containers.get("cashpilot-pawns").unwrap();
+            assert_eq!(c["HostConfig"]["PidsLimit"], json!(512));
+            assert_eq!(c["HostConfig"]["Init"], json!(true));
+            assert_eq!(c["HostConfig"]["Memory"], json!(512 * 1024 * 1024));
+            assert_eq!(c["HostConfig"]["DeviceRequests"][0]["Count"], json!(1));
+            assert_eq!(c["Labels"]["cashpilot.runtime"], json!("existing-docker"));
+            assert_eq!(c["Labels"]["cashpilot.version"], json!("1"));
+        }
+
+        // M8: remove_copy refuses to delete a volume not mounted by copy 2
+        let mut copy2_spec = DeploySpec::default();
+        copy2_spec.slug = "pawns".to_owned();
+        copy2_spec.image = "iproyal/pawns-cli:latest".to_owned();
+        copy2_spec.instance = 2;
+        engine
+            .deploy(&held_pawns, &copy2_spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap();
+        sess.remove_copy(
+            &held_pawns,
+            "pawns",
+            2,
+            10,
+            &["primary-secret-vol".to_owned()],
+            cancel.clone(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            !state
+                .lock()
+                .unwrap()
+                .volumes_deleted
+                .contains(&"primary-secret-vol".to_owned()),
+            "remove_copy must never delete a volume not mounted by the copy"
+        );
+
+        handle.abort();
+    }
+
+    fn fast_timing() -> SettleTiming {
+        SettleTiming {
+            poll: std::time::Duration::from_millis(20),
+            grace: std::time::Duration::from_millis(200),
+            look_timeout: std::time::Duration::from_secs(2),
+        }
+    }
+
+    fn desktop_container(id: &str, name: &str, image_id: &str, status: &str) -> Value {
+        json!({
+            "Id": id,
+            "Name": format!("/{name}"),
+            "Image": "ghcr.io/sia/hostd:2",
+            "ImageId": image_id,
+            "Status": status,
+            "Env": [],
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.runtime": DESKTOP_RUNTIME_LABEL,
+                "cashpilot.service": "sia-hostd",
+                "cashpilot.version": "1"
+            },
+            "HostConfig": {"NetworkMode": "bridge"}
+        })
+    }
+
+    fn update_spec() -> DeploySpec {
+        let mut spec = DeploySpec::default();
+        spec.slug = "sia-hostd".to_owned();
+        spec.image = "ghcr.io/sia/hostd:2".to_owned();
+        spec.settle_seconds = 1;
+        spec
+    }
+
+    /// Go runtime.go:689-737 and imageupdate.go:176-260: a replacement that exits inside its
+    /// check period is undone, the old container runs again under its name, and the old
+    /// image stays. Reverting the settle call makes the deploy succeed and this fails.
+    #[tokio::test]
+    async fn image_update_that_exits_in_its_check_is_rolled_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.exits_image = Some("sha256:new".to_owned());
+        }
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &update_spec(), &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(is_image_update_undone(&err), "{err}");
+        assert!(err.to_string().contains("stopped (exited)"), "{err}");
+        assert!(err.to_string().contains("is running again"), "{err}");
+        let g = state.lock().unwrap();
+        let back = g.containers.get("cashpilot-sia-hostd").unwrap();
+        assert_eq!(back["Id"], json!("old-1"));
+        assert_eq!(back["Status"], json!("running"));
+        assert!(!g.containers.contains_key("cashpilot-sia-hostd-replaced"));
+        assert_eq!(g.containers.len(), 1, "the new container is gone");
+        assert!(g.images_deleted.is_empty());
+        drop(g);
+        assert!(!engine.settling.pending("cashpilot-sia-hostd"));
+        handle.abort();
+    }
+
+    /// R5-m1. The real rollback's error reads its reason once: Go's `ImageUpdateUndone`
+    /// wraps the check's own error (imageupdate.go:171-176) and `rollBack` adds what was
+    /// put back (runtime.go:629-646). `update_service` records the text after the prefix
+    /// as the history detail, so no "container operation failed" lead may reach it.
+    #[tokio::test]
+    async fn image_update_undone_detail_reads_its_reason_once() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.exits_image = Some("sha256:new".to_owned());
+        }
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &update_spec(), &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(is_image_update_undone(&err), "{err}");
+        let ContainerError::Failed(msg) = &err else {
+            panic!("{err:?}");
+        };
+        let detail = msg.strip_prefix(IMAGE_UPDATE_UNDONE_PREFIX).unwrap();
+        assert_eq!(
+            detail,
+            "The new cashpilot-sia-hostd stopped (exited) within its 1 s check, so it was undone. The previous container was put back and is running again."
+        );
+        assert!(!detail.contains("container operation"), "{detail}");
+        assert_eq!(
+            err.to_string()
+                .matches("container operation failed")
+                .count(),
+            1,
+            "{err}"
+        );
+        handle.abort();
+    }
+
+    /// Go imageupdate.go:262-330: a known failure line in the new container's log undoes
+    /// the update, unless its `unless` line follows.
+    #[tokio::test]
+    async fn image_update_with_a_failure_line_is_rolled_back() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.image_logs.insert(
+                "sha256:new".to_owned(),
+                "boot\nFATAL: wallet seed rejected\n".to_owned(),
+            );
+        }
+        let mut spec = update_spec();
+        spec.labels.insert(
+            LABEL_HEALTH_SIGNALS_HINT.to_owned(),
+            json!([{"means": "a rejected seed", "pattern": "seed rejected", "unless": ""}])
+                .to_string(),
+        );
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(is_image_update_undone(&err), "{err}");
+        assert!(err.to_string().contains("a rejected seed"), "{err}");
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Id"],
+            json!("old-1")
+        );
+        handle.abort();
+    }
+
+    /// Go runtime.go:719-743: an update that passes its check removes the old container
+    /// and its image, and takes the mark away.
+    #[tokio::test]
+    async fn image_update_that_passes_removes_old_container_and_image() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let g = state.lock().unwrap();
+        assert_ne!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert!(!g.containers.contains_key("cashpilot-sia-hostd-replaced"));
+        assert_eq!(g.images_deleted, vec!["sha256:old".to_owned()]);
+        drop(g);
+        assert!(!engine.settling.pending("cashpilot-sia-hostd"));
+        handle.abort();
+    }
+
+    /// R4-1. Go checks the build by image ID (imageupdate.go:120-134 `LatestID` and
+    /// `RunningID`, app_image_updates.go:281 `ExpectImage: newImage`, runtime.go:438 and
+    /// 689). Desktop's check only sees what `pull` returns, which on a registry pull is the
+    /// manifest digest in `RepoDigests`, not the image ID. The engine must accept that
+    /// digest as the same build, or every live update aborts as "moved to another build".
+    #[tokio::test]
+    async fn image_update_accepts_the_digest_the_check_pulled() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+        }
+        // What `update_service` does: the check's pull gives the build it expects.
+        let checked = engine
+            .pull("ghcr.io/sia/hostd:2", CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(checked, "sha256:localdigest");
+        assert_ne!(
+            checked, "sha256:new",
+            "a registry digest is not the image ID"
+        );
+        let mut spec = update_spec();
+        spec.expect_image = Some(checked);
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let g = state.lock().unwrap();
+        assert_ne!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert_eq!(g.images_deleted, vec!["sha256:old".to_owned()]);
+        drop(g);
+        handle.abort();
+    }
+
+    /// Go runtime.go:689: the created container holds another build than the one the
+    /// check pulled, so it is undone and the old container runs again.
+    #[tokio::test]
+    async fn image_update_undoes_a_container_made_from_another_build() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.create_image_id = Some("sha256:newer".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.expect_image = Some("sha256:localdigest".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("while the update created"),
+            "{err}"
+        );
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert_eq!(
+            g.containers["cashpilot-sia-hostd"]["Status"],
+            json!("running")
+        );
+        assert_eq!(g.containers.len(), 1);
+        drop(g);
+        handle.abort();
+    }
+
+    /// Go `withGPUHint` at create (runtime.go:673) and start (runtime.go:724), with
+    /// Docker's own messages (Go gpu_test.go:447-466) and Go's English hint texts.
+    #[tokio::test]
+    async fn gpu_errors_at_create_and_start_carry_go_hints() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        macro_rules! deploy_err {
+            () => {
+                engine
+                    .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+                    .await
+                    .unwrap_err()
+                    .to_string()
+            };
+        }
+
+        let nvidia = r#"could not select device driver "nvidia" with capabilities: [[gpu]]"#;
+        state.lock().unwrap().create_error = Some(nvidia.to_owned());
+        let hint = if cfg!(target_os = "macos") {
+            "Docker on a Mac cannot pass an NVIDIA GPU into a container. Run this miner on a Linux or Windows computer with an NVIDIA GPU, for example as a CashPilotClub worker."
+        } else {
+            "This computer's Docker cannot pass NVIDIA GPUs into containers: the NVIDIA Container Toolkit is missing, or Docker was not restarted after it was installed. Install it (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), run `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` (on Windows, update the NVIDIA driver and Docker Desktop with the WSL 2 backend), then deploy again."
+        };
+        let err = deploy_err!();
+        assert!(err.contains(&format!("{nvidia}. {hint}")), "{err}");
+        state.lock().unwrap().create_error = None;
+
+        let kfd = r#"error gathering device information while adding custom device "/dev/kfd": no such file or directory"#;
+        state.lock().unwrap().start_error = Some(kfd.to_owned());
+        let err = deploy_err!();
+        assert!(
+            err.contains(&format!(
+                "{kfd}. /dev/kfd is missing on this computer: the ROCm driver (amdgpu with KFD) is not loaded"
+            )),
+            "{err}"
+        );
+
+        let node = r#"error gathering device information while adding custom device "/dev/dri/renderD128": no such file or directory"#;
+        state.lock().unwrap().start_error = Some(node.to_owned());
+        let err = deploy_err!();
+        assert!(
+            err.contains(&format!(
+                "{node}. That render node is gone since CashPilotClub read it: a driver update or a reboot can number them again. Deploy again"
+            )),
+            "{err}"
+        );
+
+        // Any other start error is left as it is.
+        state.lock().unwrap().start_error = Some("port is already allocated".to_owned());
+        let err = deploy_err!();
+        assert!(
+            err.contains("port is already allocated") && !err.contains("CashPilotClub"),
+            "{err}"
+        );
+        assert!(
+            !state
+                .lock()
+                .unwrap()
+                .containers
+                .contains_key("cashpilot-pawns")
+        );
+        handle.abort();
+    }
+
+    /// Go runtime.go:435-437: the tag moved after the check, so nothing changes.
+    #[tokio::test]
+    async fn image_update_refuses_a_tag_that_moved() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:newer".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("moved to another build"), "{err}");
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Status"],
+            json!("running")
+        );
+        handle.abort();
+    }
+
+    /// Go runtime.go:529-533: an update replaces only a copy that runs.
+    #[tokio::test]
+    async fn image_update_refuses_a_stopped_container() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        state.lock().unwrap().containers.insert(
+            "cashpilot-sia-hostd".to_owned(),
+            desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "exited"),
+        );
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &update_spec(), &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("is not running"), "{err}");
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Id"],
+            json!("old-1")
+        );
+        handle.abort();
+    }
+
+    /// Go setaside.go:121-196 with an unchecked update (settling.go): the replacement goes,
+    /// the old container comes back and runs. Without the mark, a started replacement is
+    /// kept and the leftover goes.
+    #[tokio::test]
+    async fn recovery_undoes_an_update_cut_off_in_its_check() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let seed = |state: &Arc<Mutex<MockDaemonState>>| {
+            let mut g = state.lock().unwrap();
+            g.containers.clear();
+            g.containers.insert(
+                "cashpilot-sia-hostd-replaced".to_owned(),
+                desktop_container(
+                    "old-1",
+                    "cashpilot-sia-hostd-replaced",
+                    "sha256:old",
+                    "exited",
+                ),
+            );
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("new-1", "cashpilot-sia-hostd", "sha256:new", "running"),
+            );
+        };
+        let session = engine.open_engine_session().await.unwrap();
+
+        seed(&state);
+        let note = recover_set_aside(&session, "cashpilot-sia-hostd", true)
+            .await
+            .unwrap();
+        assert!(note.contains("Undid the update"), "{note}");
+        {
+            let g = state.lock().unwrap();
+            assert_eq!(g.containers.len(), 1);
+            assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+            assert_eq!(
+                g.containers["cashpilot-sia-hostd"]["Status"],
+                json!("running")
+            );
+        }
+
+        seed(&state);
+        let note = recover_set_aside(&session, "cashpilot-sia-hostd", false)
+            .await
+            .unwrap();
+        assert!(note.contains("Removed"), "{note}");
+        {
+            let g = state.lock().unwrap();
+            assert_eq!(g.containers.len(), 1);
+            assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("new-1"));
+        }
+        session.close().await;
+        handle.abort();
+    }
+
+    /// Go checkRuntime (runtime.go:1787-1804): a daemon that does not list its runtimes is
+    /// refused before the running container is touched.
+    #[tokio::test]
+    async fn runtime_hint_with_unknown_runtimes_is_refused() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        state.lock().unwrap().containers.insert(
+            "cashpilot-sia-hostd".to_owned(),
+            desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+        );
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.labels
+            .insert(LABEL_RUNTIME_HINT.to_owned(), "sysbox-runc".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("did not say which runtimes it has"),
+            "{err}"
+        );
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Status"],
+            json!("running")
+        );
+        handle.abort();
+    }
+
+    /// Go isolate (lanfence.go:1283-1289): a fenced container resolves through public DNS,
+    /// and its inspect reports the network mode for onlyOnFence.
+    #[tokio::test]
+    async fn fenced_deploy_sets_public_dns_and_reports_network_mode() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.network = Some(FENCE_NETWORK.to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["HostConfig"]["Dns"],
+            json!(["1.1.1.1", "9.9.9.9"])
+        );
+        let details = engine
+            .inspect("sia-hostd", 1, CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            details
+                .labels
+                .get(LABEL_NETWORK_MODE_HINT)
+                .map(String::as_str),
+            Some(FENCE_NETWORK)
+        );
+        handle.abort();
+    }
+
+    /// Go runtime.go:1061-1070: removing a service takes its set-aside leftover too.
+    #[tokio::test]
+    async fn remove_takes_the_set_aside_leftover() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("new-1", "cashpilot-sia-hostd", "sha256:new", "running"),
+            );
+            g.containers.insert(
+                "cashpilot-sia-hostd-replaced".to_owned(),
+                desktop_container(
+                    "old-1",
+                    "cashpilot-sia-hostd-replaced",
+                    "sha256:old",
+                    "exited",
+                ),
+            );
+        }
+        let cancel = CancellationToken::new();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let plan = engine
+            .plan_removal("sia-hostd", 1, None, cancel.clone())
+            .await
+            .unwrap();
+        engine
+            .remove(&held, &plan, 1, RemoveOptions::default(), cancel)
+            .await
+            .unwrap();
+        assert!(state.lock().unwrap().containers.is_empty());
+        handle.abort();
+    }
+
+    /// The BIP39 all-zero test phrase, built at run time so no fixture is shaped like a
+    /// real recovery phrase.
+    fn phrase() -> String {
+        let mut words = vec!["abandon"; 11];
+        words.push("about");
+        words.join(" ")
+    }
+
+    /// A stand-in credential value, built at run time.
+    fn sample(tag: &str) -> String {
+        ["sample", tag, "value"].join("-")
+    }
+
+    fn sia_wallet_spec(mode: &str) -> DeploySpec {
+        let mut spec = DeploySpec::default();
+        spec.slug = "sia-hostd".to_owned();
+        spec.image = "ghcr.io/siafoundation/hostd:2".to_owned();
+        spec.mounts = vec![cashpilot_desktop_app::MountSpec {
+            source: "sia-data".to_owned(),
+            target: "/data".to_owned(),
+            read_only: false,
+            kind: "volume".to_owned(),
+        }];
+        spec.env
+            .insert("HOSTD_API_PASSWORD".to_owned(), sample("hostd"));
+        spec.labels.insert(
+            LABEL_SEED_FILE_HINT.to_owned(),
+            json!({"env_key": "HOSTD_WALLET_SEED", "path": "/data/hostd.yml", "key": "recoveryPhrase", "words": 12})
+                .to_string(),
+        );
+        spec.labels
+            .insert(LABEL_WALLET_MODE_HINT.to_owned(), mode.to_owned());
+        spec
+    }
+
+    /// M13 (Go prepareWallet, seedfile.go:220-360): a node that ran with its seed in the
+    /// env has it moved into the data volume's file, and the new container gets no seed
+    /// variable and no reserved key.
+    #[tokio::test]
+    async fn wallet_seed_moves_from_env_into_the_volume_file() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut old =
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running");
+            old["Env"] = json!([
+                format!("HOSTD_WALLET_SEED={}", phrase()),
+                format!("HOSTD_API_PASSWORD={}", sample("hostd"))
+            ]);
+            state
+                .lock()
+                .unwrap()
+                .containers
+                .insert("cashpilot-sia-hostd".to_owned(), old);
+        }
+        let mut spec = sia_wallet_spec("keep");
+        spec.env.insert("HOSTD_WALLET_SEED".to_owned(), phrase());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let g = state.lock().unwrap();
+        let file = String::from_utf8(g.files["/data/hostd.yml"].clone()).unwrap();
+        assert_eq!(file.trim(), format!("recoveryPhrase: {}", phrase()));
+        let new = &g.containers["cashpilot-sia-hostd"];
+        let env = new["Env"].to_string();
+        assert!(!env.contains("HOSTD_WALLET_SEED"), "{env}");
+        assert!(!env.contains("CASHPILOT_INTERNAL"), "{env}");
+        assert!(!env.contains("abandon"), "{env}");
+        assert!(
+            !g.containers.contains_key("cashpilot-sia-hostd-wallet"),
+            "the helper is removed"
+        );
+        drop(g);
+        handle.abort();
+    }
+
+    /// M13 (Go seedfile.go:300-320): keep with no wallet anywhere refuses before the
+    /// running container is touched.
+    #[tokio::test]
+    async fn wallet_keep_without_any_wallet_refuses_untouched() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        state.lock().unwrap().containers.insert(
+            "cashpilot-sia-hostd".to_owned(),
+            desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+        );
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(
+                &held,
+                &sia_wallet_spec("keep"),
+                &|_| {},
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("has no wallet yet"), "{err}");
+        let g = state.lock().unwrap();
+        assert_eq!(g.containers["cashpilot-sia-hostd"]["Id"], json!("old-1"));
+        assert_eq!(
+            g.containers["cashpilot-sia-hostd"]["Status"],
+            json!("running")
+        );
+        assert!(g.files.is_empty());
+        drop(g);
+        handle.abort();
+    }
+
+    /// M13 (Go undoWallet, runtime.go:776-790): a pasted wallet written for a deploy that
+    /// then fails is taken back out of the file.
+    #[tokio::test]
+    async fn wallet_import_is_undone_when_the_deploy_fails() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let mut spec = sia_wallet_spec("import");
+        spec.env.insert(ENV_WALLET_PHRASE.to_owned(), phrase());
+        state.lock().unwrap().fail_create_named = Some("cashpilot-sia-hostd".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("injected create failure"), "{err}");
+        let g = state.lock().unwrap();
+        let file = String::from_utf8(g.files["/data/hostd.yml"].clone()).unwrap();
+        assert!(
+            !file.contains("abandon"),
+            "the pasted wallet was taken back: {file}"
+        );
+        drop(g);
+        handle.abort();
+    }
+}

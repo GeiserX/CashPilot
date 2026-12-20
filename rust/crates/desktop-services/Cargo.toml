@@ -1,0 +1,25 @@
+[package]
+name = "cashpilot-desktop-services"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-catalog = { path = "../catalog" }
+cashpilot-desktop-app = { path = "../desktop-app" }
+cashpilot-desktop-runtime = { path = "../desktop-runtime" }
+cashpilot-docker-engine = { path = "../docker-engine" }
+cashpilot-store-desktop = { path = "../store-desktop" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }

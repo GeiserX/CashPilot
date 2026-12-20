@@ -1,0 +1,3443 @@
+//! Desktop service lifecycle, preflight, custom services, drift, image updates, and Compose export
+//! (`cashpilot-desktop-services`).
+//!
+//! Owns B19b rows: S01–S05, S11–S25, S28–S31, and B11, built against `cashpilot-desktop-app`
+//! traits and fakes.
+
+#![deny(unsafe_code)]
+
+pub mod catalog_ops;
+pub mod compose;
+pub mod deploy_rules;
+pub mod image_updates;
+pub mod lifecycle;
+pub mod preflight;
+
+pub use catalog_ops::{
+    CUSTOM_DEFAULT_MEM_LIMIT, CUSTOM_PREFIX, CUSTOM_UNPINNED_WARNING, CustomDefinition, CustomEnv,
+    CustomEnvView, CustomServiceView, DesktopCatalogProvider, ServiceRecord, custom_as_service,
+    custom_image_warnings, custom_view, custom_volume_name, is_custom_slug, make_custom_slug,
+    parse_catalog_docker, service_from_catalog, split_image_ref, validate_custom,
+    validate_image_ref,
+};
+pub use compose::{ComposeOptions, generate_compose, host_arch_family, write_compose_file};
+pub use image_updates::{
+    ActiveUpdateRun, DEFAULT_HOUR, DEFAULT_SETTLE_SECONDS, IMAGE_UPDATE_HISTORY_LIMIT,
+    ImageUpdateApp, ImageUpdateGuard, ImageUpdateRecord, ImageUpdateRow, ImageUpdatesView,
+    MODE_AUTO, MODE_NOTIFY, MODE_OFF, RESULT_AVAILABLE, RESULT_CURRENT, RESULT_ERROR,
+    RESULT_FAILED, RESULT_HELD, RESULT_OFF, RESULT_PINNED, RESULT_ROLLED_BACK, RESULT_SKIPPED,
+    RESULT_UNKNOWN, RESULT_UPDATED, UPDATE_GAP, anything_on, effective_mode, image_update_seen,
+    is_due, normalize, today_str, validate_and_merge,
+};
+pub use lifecycle::{
+    DeployOptions, IsolationResult, PROXIED_ONLY_ENV, RouteError, is_proxied_only,
+};
+pub use preflight::{
+    FleetPeer, LineScore, PreflightFinding, PreflightInput, PreflightReport,
+    VERDICT_CHECK_YOURSELF, VERDICT_EARNS_NOTHING, VERDICT_LOOKS_FINE, VERDICT_REDUCED, assess,
+};
+
+use cashpilot_catalog::Catalog;
+use cashpilot_desktop_app::{
+    DeploySpec, DeploymentRecord, DesktopApp, MountSpec, RemovalPlan, RemoveOptions, SlugLocker,
+};
+use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
+use cashpilot_docker_engine::{
+    ContainerShape, DEFAULT_STOP_TIMEOUT_SECS, HostGpus, LABEL_CPU_SHARES_HINT, LABEL_CUSTOM,
+    LABEL_DISABLE_INIT_HINT, LABEL_ENTRYPOINT_HINT, LABEL_FENCE_GATED, LABEL_MEM_LIMIT_HINT,
+    LABEL_MEM_RESERVATION_HINT, LABEL_OOM_SCORE_ADJ_HINT, LABEL_RUNTIME_HINT, build_gpu_resources,
+    container_name, image_for_arch, is_allowed_device, read_host_gpus, shape_drift,
+    shape_fingerprint,
+};
+use cashpilot_docker_engine::{
+    ENV_WALLET_PHRASE, ENV_WALLET_STORED, IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT,
+    LABEL_NETWORK_MODE_HINT, LABEL_SEED_FILE_HINT, LABEL_SERVICE, LABEL_WALLET_MODE_HINT,
+    check_wallet_request, only_on_fence,
+};
+use chrono::Local;
+use rusqlite::OptionalExtension;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+/// A failed deploy: its message, and the engine's detail when the engine undid an image
+/// update whose new build failed its check (Go `runtime.ImageUpdateUndone`).
+struct DeployFailure {
+    message: String,
+    undone: Option<String>,
+}
+
+impl From<String> for DeployFailure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            undone: None,
+        }
+    }
+}
+
+/// The detail of an undone image update, read from the error's variant and inner text, not
+/// its `Display`, which adds "container operation failed: " (Go `ImageUpdateUndone`,
+/// runtime/imageupdate.go:171-176, matched with `errors.As`).
+fn image_update_undone_detail(err: &cashpilot_desktop_app::ContainerError) -> Option<&str> {
+    match err {
+        cashpilot_desktop_app::ContainerError::Failed(msg) => {
+            msg.strip_prefix(IMAGE_UPDATE_UNDONE_PREFIX)
+        }
+        _ => None,
+    }
+}
+
+/// High-level service manager coordinating `DesktopApp`, catalog overlay, `SlugLocker`,
+/// `ContainerRuntime`, `LanFence`, and background image updates.
+pub struct ServiceManager {
+    app: Arc<DesktopApp>,
+    catalog: Arc<DesktopCatalogProvider>,
+    locker: SlugLocker,
+    update_guard: ImageUpdateGuard,
+    /// Held from a fence check to the start or deploy of a fence-gated container, and around
+    /// `enable_isolation`'s enable, so a fence change cannot land between them (Go
+    /// `fence.reconcileMu`, `runtime.go:456-463, 859-880`). The `LanFence` trait has no
+    /// lock of its own, so this one covers only this manager's calls.
+    fence_lock: tokio::sync::Mutex<()>,
+    /// Builds undone in this run of the app, by `slug\0image` (Go `imageupdates.Holds`).
+    update_holds: std::sync::Mutex<BTreeMap<String, ImageUpdateRecord>>,
+    /// Pause after each update deploy (Go `imageupdates.Gap`, 60 s).
+    update_gap: std::sync::Mutex<Duration>,
+}
+
+impl ServiceManager {
+    /// Create a new `ServiceManager` backed by `app` and a loaded `Catalog`.
+    pub fn new(app: Arc<DesktopApp>, catalog: Arc<Catalog>) -> Self {
+        Self {
+            app,
+            catalog: Arc::new(DesktopCatalogProvider::new(catalog)),
+            locker: SlugLocker::new(),
+            update_guard: ImageUpdateGuard::new(),
+            fence_lock: tokio::sync::Mutex::new(()),
+            update_holds: std::sync::Mutex::new(BTreeMap::new()),
+            update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
+        }
+    }
+
+    /// Create a `ServiceManager` sharing an existing [`DesktopCatalogProvider`]
+    /// (for wiring the same provider into `DesktopApp`'s `Engines.catalog`).
+    pub fn with_catalog_provider(
+        app: Arc<DesktopApp>,
+        catalog: Arc<DesktopCatalogProvider>,
+    ) -> Self {
+        Self {
+            app,
+            catalog,
+            locker: SlugLocker::new(),
+            update_guard: ImageUpdateGuard::new(),
+            fence_lock: tokio::sync::Mutex::new(()),
+            update_holds: std::sync::Mutex::new(BTreeMap::new()),
+            update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
+        }
+    }
+
+    /// Change the pause after each image-update deploy (tests).
+    pub fn set_update_gap(&self, gap: Duration) {
+        if let Ok(mut g) = self.update_gap.lock() {
+            *g = gap;
+        }
+    }
+
+    pub fn catalog_provider(&self) -> Arc<DesktopCatalogProvider> {
+        Arc::clone(&self.catalog)
+    }
+
+    pub fn locker(&self) -> &SlugLocker {
+        &self.locker
+    }
+
+    /// Reload stored custom services from SQLite into the masked catalog overlay.
+    pub fn reload_custom_overlay(&self) -> Result<(), String> {
+        self.app.ready()?;
+        let defs = catalog_ops::load_custom_definitions(&self.app)?;
+        let masked: Vec<ServiceRecord> = defs
+            .into_iter()
+            .map(|(slug, def)| custom_as_service(&slug, &def, false))
+            .collect();
+        self.catalog.set_custom(masked);
+        Ok(())
+    }
+
+    // --- S01 / S02: Catalog ---
+
+    /// S01: List visible catalog services and user custom services.
+    pub fn list_services(&self) -> Result<Vec<ServiceRecord>, String> {
+        self.app.ready()?;
+        Ok(self.catalog.list_visible())
+    }
+
+    /// S02: Return one service by slug.
+    pub fn get_service(&self, slug: &str) -> Result<ServiceRecord, String> {
+        self.app.ready()?;
+        self.catalog
+            .get(slug)
+            .ok_or_else(|| format!("unknown service: {slug}"))
+    }
+
+    // --- S03: Preflight ---
+
+    /// S03: Assess pre-deploy findings for `slug` on this machine.
+    pub async fn preflight_service(
+        &self,
+        slug: &str,
+        daemon_arch: &str,
+        line: Option<LineScore>,
+    ) -> Result<PreflightReport, String> {
+        self.app.ready()?;
+        let svc = self.get_service(slug)?;
+        let fleet = self.load_fleet_peers()?;
+        let status = self
+            .app
+            .engines()
+            .runtime
+            .status(self.app.cancellation_token())
+            .await;
+        let runtime_gap = if status.available {
+            String::new()
+        } else if !status.message.is_empty() {
+            status.message
+        } else {
+            "Container runtime is not available.".to_owned()
+        };
+        Ok(preflight::assess(PreflightInput {
+            service: svc,
+            fleet,
+            daemon_arch: daemon_arch.to_owned(),
+            runtime_gap,
+            line,
+        }))
+    }
+
+    fn load_fleet_peers(&self) -> Result<Vec<FleetPeer>, String> {
+        self.app.with_store(|store| {
+            let mut stmt = store
+                .connection()
+                .prepare("SELECT name, services FROM fleet_devices ORDER BY name")
+                .map_err(|e| format!("prepare fleet_devices: {e}"))?;
+            let rows = stmt
+                .query_map([], |row| {
+                    let name: String = row.get(0)?;
+                    let svcs_json: String = row.get(1)?;
+                    let services: Vec<String> =
+                        serde_json::from_str(&svcs_json).unwrap_or_default();
+                    Ok(FleetPeer { name, services })
+                })
+                .map_err(|e| format!("query fleet_devices: {e}"))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("read fleet_devices row: {e}"))
+        })?
+    }
+
+    // --- S04 / S05: Deploy ---
+
+    /// S04: Deploy a service directly on this machine.
+    pub async fn deploy_service(
+        &self,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+        opts: DeployOptions,
+    ) -> Result<DeploymentRecord, String> {
+        self.deploy_service_typed(slug, values, opts)
+            .await
+            .map_err(|f| f.message)
+    }
+
+    /// `deploy_service` that keeps whether the engine undid an image update. Go reads it
+    /// as a type (`errors.As(err, &undone *runtime.ImageUpdateUndone)`,
+    /// app_image_updates.go:291-293), never from the error's text.
+    async fn deploy_service_typed(
+        &self,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+        opts: DeployOptions,
+    ) -> Result<DeploymentRecord, DeployFailure> {
+        self.app.ready()?;
+        self.reload_custom_overlay()?;
+        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+
+        let svc = self.resolve_deploy_service(slug)?;
+        // m-a: match Go catalog.go:1056 retired status set (dead | broken | dropped).
+        if deploy_rules::is_retired_status(&svc.status) {
+            return Err(format!("{} is {} and cannot be deployed", svc.name, svc.status).into());
+        }
+        if svc.raw["manual_only"].as_bool().unwrap_or(false)
+            || svc.raw["docker"]["manual_only"].as_bool().unwrap_or(false)
+        {
+            return Err(format!(
+                "{} is manual-only and cannot be deployed directly",
+                svc.name
+            )
+            .into());
+        }
+
+        let app_dir = image_updates::app_dir_of(&self.app)?;
+        // M14: fail closed when config.json exists but cannot be read/parsed.
+        let (cfg, _) = load_config(&app_dir)?;
+
+        let left_proxy = lifecycle::check_direct_allowed(
+            &self.app,
+            slug,
+            &svc.name,
+            opts.leave_route,
+            cfg.proxied_only,
+        )
+        .map_err(|e| e.message)?;
+
+        let device_hostname = cashpilot_desktop_app::device_hostname();
+        // m-g: propagate credential store errors instead of deploying with empty credentials.
+        let saved_creds = self
+            .app
+            .get_credentials(slug)
+            .map_err(|e| format!("read saved credentials for {slug}: {e}"))?;
+        // N5 / M13 / m-c: skip seed_file items, filter to catalog-declared keys, validate required & pattern.
+        let env =
+            deploy_rules::build_and_validate_env(&svc, &saved_creds, values, &device_hostname)?;
+
+        // M13 / R3-2: the wallet request. The seed never enters the environment or the
+        // store; the engine writes it into the data volume (Go walletFor,
+        // services/wallet.go:62-90, runtime/seedfile.go). A typed or stored phrase reaches
+        // the engine in reserved keys it strips before any create.
+        let seed_hint = deploy_rules::seed_file_hint(&svc);
+        let mut wallet_env = BTreeMap::new();
+        if let Some(hint) = &seed_hint {
+            let stored = values
+                .get(&hint.env_key)
+                .filter(|v| !v.trim().is_empty())
+                .or_else(|| saved_creds.get(&hint.env_key))
+                .cloned()
+                .unwrap_or_default();
+            check_wallet_request(hint, &opts.wallet_mode, &opts.wallet_phrase)
+                .map_err(|e| e.to_string())?;
+            if !opts.wallet_phrase.trim().is_empty() {
+                wallet_env.insert(ENV_WALLET_PHRASE.to_owned(), opts.wallet_phrase.clone());
+            }
+            if !stored.trim().is_empty() {
+                wallet_env.insert(ENV_WALLET_STORED.to_owned(), stored);
+            }
+        }
+
+        // Resolve image and instance count.
+        let existing = lifecycle::get_deployment(&self.app, slug)?;
+        if (svc.custom || is_custom_slug(slug))
+            && opts.image.as_ref().is_some_and(|s| !s.trim().is_empty())
+        {
+            return Err("custom services cannot override their image at deploy time"
+                .to_owned()
+                .into());
+        }
+        let custom_image = match &opts.image {
+            Some(img) if img.trim().is_empty() => String::new(),
+            Some(img) => {
+                validate_image_ref(img)?;
+                img.trim().to_owned()
+            }
+            None => existing
+                .as_ref()
+                .map(|d| d.custom_image.clone())
+                .unwrap_or_default(),
+        };
+
+        let cancel = self.app.cancellation_token();
+        // N8 / M3: query real daemon facts (arch, os_type, kernel, host) from the runtime.
+        let rt_status = self.app.engines().runtime.status(cancel.clone()).await;
+        let daemon_facts = deploy_rules::daemon_facts_from_status(&rt_status);
+        let target_arch = if daemon_facts.architecture.trim().is_empty() {
+            host_arch_family()
+        } else {
+            daemon_facts.architecture.as_str()
+        };
+
+        let effective_image = if !custom_image.is_empty() {
+            custom_image.clone()
+        } else if opts.follow_tag {
+            // R3-m8: an image update deploys the tag the pin names (Go FollowTag,
+            // imageupdate.go:56-79).
+            deploy_rules::follow_ref(&svc, target_arch).ok_or_else(|| {
+                format!(
+                    "{} names no tag to follow, so it has no image update",
+                    svc.name
+                )
+            })?
+        } else {
+            image_for_arch(&svc.docker, target_arch)
+        };
+        if effective_image.trim().is_empty() {
+            return Err(format!("service {slug} has no container image").into());
+        }
+        let instances = opts
+            .instances
+            .or_else(|| existing.as_ref().map(|d| d.instances.max(1) as u32))
+            .unwrap_or(1)
+            .max(1);
+
+        // N9: enforce Go runsOnce backstop before touching any container (runtime.go:336-338).
+        if instances > 1
+            && (svc.docker.publishes_ports()
+                || (!svc.docker.volumes.is_empty() && !svc.docker.per_copy_volumes()))
+        {
+            return Err(format!(
+                "{} can only run one copy on this machine (publishes ports or uses shared volumes)",
+                svc.name
+            )
+            .into());
+        }
+
+        // N1 / R3-4: settle the network before touching any container. With isolation on,
+        // the fence is applied first and a fence that cannot be applied refuses the deploy
+        // (Go runtime.go:456-474, networkForDeploy lanfence.go:1045-1072). A fence-gated
+        // service holds the fence lock from this check through its start.
+        let gated = svc.docker.fence_gated;
+        let _fence_guard = if gated {
+            Some(self.fence_lock.lock().await)
+        } else {
+            None
+        };
+        let fence = Arc::clone(&self.app.engines().lan_fence);
+        let linux_daemon =
+            daemon_facts.os_type.is_empty() || daemon_facts.os_type.eq_ignore_ascii_case("linux");
+        let fenced = if svc.docker.bridge_network() && linux_daemon {
+            deploy_rules::network_for_deploy(fence.as_ref(), gated, cancel.clone()).await?
+        } else {
+            None
+        };
+        let fence_mode = fence.status(cancel.clone()).await.mode;
+        let host_gpus = read_host_gpus(&daemon_facts);
+
+        // Build and validate all specs BEFORE touching any running container.
+        let mut spec = build_deploy_spec(
+            &svc,
+            &effective_image,
+            &env,
+            1,
+            &opts,
+            &host_gpus,
+            fenced,
+            &fence_mode,
+            &daemon_facts.os_type,
+        )?;
+        if let Some(hint) = &seed_hint {
+            let hint_json =
+                serde_json::to_string(hint).map_err(|e| format!("serialize seed hint: {e}"))?;
+            spec.labels
+                .insert(LABEL_SEED_FILE_HINT.to_owned(), hint_json);
+            spec.labels
+                .insert(LABEL_WALLET_MODE_HINT.to_owned(), opts.wallet_mode.clone());
+            spec.env.extend(wallet_env);
+        }
+        let mut copy_specs = Vec::new();
+        for inst in 2..=instances {
+            copy_specs.push(build_deploy_spec(
+                &svc,
+                &effective_image,
+                &env,
+                inst,
+                &opts,
+                &host_gpus,
+                fenced,
+                &fence_mode,
+                &daemon_facts.os_type,
+            )?);
+        }
+
+        if left_proxy.is_some() {
+            // S05: Remove routed/proxied copy first via a bound session before direct deploy.
+            let session = self
+                .app
+                .engines()
+                .runtime
+                .open_session(cancel.clone())
+                .await
+                .map_err(|e| e.to_string())?;
+            session
+                .remove_all_proxied(&held, slug, cancel.clone())
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+
+        let primary = self
+            .app
+            .engines()
+            .runtime
+            .deploy(&held, &spec, &|_| {}, cancel.clone())
+            .await
+            .map_err(|e| {
+                self.app.emit_error("deploy", &e.to_string());
+                DeployFailure {
+                    undone: image_update_undone_detail(&e).map(str::to_owned),
+                    message: e.to_string(),
+                }
+            })?;
+
+        for copy_spec in &copy_specs {
+            self.app
+                .engines()
+                .runtime
+                .deploy(&held, copy_spec, &|_| {}, cancel.clone())
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+
+        // M9 / M13: Scale down extra copies with their own per-copy volumes (Go manager.go:704).
+        let stop_secs = svc.docker.stop_timeout_seconds();
+        if let Ok(session) = self
+            .app
+            .engines()
+            .runtime
+            .open_session(cancel.clone())
+            .await
+            && let Ok(copies) = session.copies(slug, cancel.clone()).await
+        {
+            for idx in copies {
+                if idx > instances {
+                    let own_vols = svc.docker.own_copy_volumes(idx);
+                    session
+                        .remove_copy(&held, slug, idx, stop_secs, &own_vols, cancel.clone())
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+
+        if left_proxy.is_some() {
+            lifecycle::clear_route(&self.app, slug)?;
+        }
+
+        let record = lifecycle::upsert_deployment(
+            &self.app,
+            slug,
+            &primary.container_id,
+            &primary.name,
+            &primary.image,
+            &primary.status,
+            "docker",
+            &custom_image,
+            instances,
+        )?;
+        lifecycle::record_runtime_event(&self.app, slug, "deployed", &primary.image);
+
+        // R3-2: save the submitted values once the service runs, without a typed seed, and
+        // keep the stored seed (the only copy of a funded wallet, maybe) inside the same
+        // write (Go saveLocalDeployCredentials app_credentials.go:153-168, saveCredentials
+        // :121-124, CredentialsToSave services/wallet.go:40-54). A failed save is reported.
+        if !values.is_empty() && !is_custom_slug(slug) {
+            let (to_save, keep_key) = deploy_rules::credentials_to_save(&svc, values);
+            self.app
+                .save_credentials_keeping(slug, &to_save, &keep_key)
+                .map_err(|e| {
+                    // Go go.app.credentials.deployedNotSaved.
+                    format!(
+                        "The service deployed, but CashPilotClub could not save its settings: {e}"
+                    )
+                })?;
+        }
+        Ok(record)
+    }
+
+    /// S05: Deploy a routed service directly after the owner confirms leaving its proxy route.
+    pub async fn deploy_service_leaving_route(
+        &self,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+        image: Option<String>,
+        instances: Option<u32>,
+    ) -> Result<DeploymentRecord, String> {
+        self.deploy_service(
+            slug,
+            values,
+            DeployOptions {
+                image,
+                instances,
+                leave_route: true,
+                ..DeployOptions::default()
+            },
+        )
+        .await
+    }
+
+    fn resolve_deploy_service(&self, slug: &str) -> Result<ServiceRecord, String> {
+        if is_custom_slug(slug) {
+            let Some(def) = catalog_ops::get_custom_definition(&self.app, slug)? else {
+                return Err(format!("unknown custom service: {slug}"));
+            };
+            return Ok(custom_as_service(slug, &def, true));
+        }
+        self.get_service(slug)
+    }
+
+    fn stop_timeout_for(&self, slug: &str) -> u32 {
+        self.catalog
+            .get(slug)
+            .map(|s| s.docker.stop_timeout_seconds())
+            .unwrap_or(DEFAULT_STOP_TIMEOUT_SECS)
+    }
+
+    // --- S11–S15: Start / Stop / Restart (primary & copies) ---
+
+    /// S11: Stop the primary container for `slug` using its catalog stop timeout (Storj 300s, default 30s).
+    pub async fn stop_service(&self, slug: &str) -> Result<(), String> {
+        self.app.ready()?;
+        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        let timeout_secs = self.stop_timeout_for(slug);
+        self.app
+            .engines()
+            .runtime
+            .stop(&held, slug, 1, timeout_secs, self.app.cancellation_token())
+            .await
+            .map_err(|e| e.to_string())?;
+        let _ = lifecycle::update_deployment_status(&self.app, slug, "exited");
+        lifecycle::record_runtime_event(&self.app, slug, "stopped", "");
+        Ok(())
+    }
+
+    /// S12: Start the primary container for `slug` (enforcing route gate and LAN-fence gate).
+    pub async fn start_service(&self, slug: &str) -> Result<(), String> {
+        self.app.ready()?;
+        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        let svc = self.catalog.get(slug);
+        let name = svc
+            .as_ref()
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| slug.to_owned());
+        let app_dir = image_updates::app_dir_of(&self.app)?;
+        let (cfg, _) = load_config(&app_dir)?;
+        lifecycle::check_direct_allowed(&self.app, slug, &name, false, cfg.proxied_only)
+            .map_err(|e| e.message)?;
+
+        self.start_guarded(&held, slug, 1, None).await?;
+        let _ = lifecycle::update_deployment_status(&self.app, slug, "running");
+        lifecycle::record_runtime_event(&self.app, slug, "started", "");
+        Ok(())
+    }
+
+    /// S13: Restart the primary container for `slug` (enforcing route gate, LAN-fence gate, and stop timeout).
+    pub async fn restart_service(&self, slug: &str) -> Result<(), String> {
+        self.app.ready()?;
+        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        let svc = self.catalog.get(slug);
+        let name = svc
+            .as_ref()
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| slug.to_owned());
+        let app_dir = image_updates::app_dir_of(&self.app)?;
+        let (cfg, _) = load_config(&app_dir)?;
+        lifecycle::check_direct_allowed(&self.app, slug, &name, false, cfg.proxied_only)
+            .map_err(|e| e.message)?;
+
+        let timeout_secs = self.stop_timeout_for(slug);
+        self.start_guarded(&held, slug, 1, Some(timeout_secs))
+            .await?;
+        let _ = lifecycle::update_deployment_status(&self.app, slug, "running");
+        lifecycle::record_runtime_event(&self.app, slug, "restarted", "");
+        Ok(())
+    }
+
+    /// Start (or, with `restart`, restart) copy `instance` of `slug`. A fence-gated container
+    /// (by its label or the catalog) starts only behind an applied fence and only when it
+    /// sits on the fenced network alone, with the fence lock held from the check to the
+    /// start; one that cannot be inspected is refused (Go `startGuarded` and
+    /// `gatedStartProblem`, `runtime.go:855-916`, `onlyOnFence` `:918-940`, `isGated`
+    /// `lanfence.go:1164-1171`).
+    async fn start_guarded(
+        &self,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+        instance: u32,
+        restart: Option<u32>,
+    ) -> Result<(), String> {
+        let cancel = self.app.cancellation_token();
+        let runtime = Arc::clone(&self.app.engines().runtime);
+        let name = container_name(slug, instance);
+        // Go go.runtime.deploy.checkBeforeStart.
+        let check_failed = |e: cashpilot_desktop_app::ContainerError| {
+            format!("could not check {name} before starting it: {e}")
+        };
+        let got = runtime
+            .inspect(slug, instance, cancel.clone())
+            .await
+            .map_err(check_failed)?;
+        let _fence_guard = if self.is_gated(slug, &got.labels) {
+            let guard = self.fence_lock.lock().await;
+            let again = runtime
+                .inspect(slug, instance, cancel.clone())
+                .await
+                .map_err(check_failed)?;
+            if self.is_gated(slug, &again.labels) {
+                let fence = Arc::clone(&self.app.engines().lan_fence);
+                let fenced =
+                    deploy_rules::network_for_deploy(fence.as_ref(), true, cancel.clone()).await?;
+                if fenced != Some(deploy_rules::FENCE_NETWORK) {
+                    let mode = fence.status(cancel.clone()).await.mode;
+                    // Go go.runtime.fence.gatedModeOff.
+                    return Err(format!(
+                        "{name} runs only behind the LAN fence, and LAN isolation is {mode} here. Set it to auto or on in Settings first"
+                    ));
+                }
+                if let Some(problem) = only_on_fence(
+                    again
+                        .labels
+                        .get(LABEL_NETWORK_MODE_HINT)
+                        .map(String::as_str),
+                    &again.networks,
+                ) {
+                    // Go go.runtime.fence.gatedOffFence.
+                    return Err(format!(
+                        "{name} runs only behind the LAN fence, but {problem}. Redeploy it from the dashboard, which puts it back on the fence"
+                    ));
+                }
+            }
+            Some(guard)
+        } else {
+            None
+        };
+        match restart {
+            None => runtime.start(held, slug, instance, cancel).await,
+            Some(timeout) => runtime.restart(held, slug, instance, timeout, cancel).await,
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    /// Go `fence.isGated`: labelled so at deploy, or a service the catalog marks
+    /// `fence_gated`, which covers containers made before the label.
+    fn is_gated(&self, slug: &str, labels: &BTreeMap<String, String>) -> bool {
+        if labels.get(LABEL_FENCE_GATED).map(String::as_str) == Some("true") {
+            return true;
+        }
+        let svc_slug = labels
+            .get(LABEL_SERVICE)
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(slug);
+        self.catalog
+            .get(svc_slug)
+            .is_some_and(|s| s.docker.fence_gated)
+    }
+
+    /// S14: Stop numbered copy `n` (`n >= 2`) of `slug`.
+    pub async fn stop_service_copy(&self, slug: &str, n: u32) -> Result<(), String> {
+        if n < 2 {
+            return Err("copy index must be 2 or greater".to_owned());
+        }
+        self.app.ready()?;
+        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        let timeout_secs = self.stop_timeout_for(slug);
+        self.app
+            .engines()
+            .runtime
+            .stop(&held, slug, n, timeout_secs, self.app.cancellation_token())
+            .await
+            .map_err(|e| e.to_string())?;
+        lifecycle::record_runtime_event(&self.app, slug, "copy_stopped", &format!("copy {n}"));
+        Ok(())
+    }
+
+    /// S15: Start numbered copy `n` (`n >= 2`) of `slug`.
+    pub async fn start_service_copy(&self, slug: &str, n: u32) -> Result<(), String> {
+        if n < 2 {
+            return Err("copy index must be 2 or greater".to_owned());
+        }
+        self.app.ready()?;
+        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        let name = self
+            .catalog
+            .get(slug)
+            .map(|s| s.name)
+            .unwrap_or_else(|| slug.to_owned());
+        let app_dir = image_updates::app_dir_of(&self.app)?;
+        let (cfg, _) = load_config(&app_dir)?;
+        lifecycle::check_direct_allowed(&self.app, slug, &name, false, cfg.proxied_only)
+            .map_err(|e| e.message)?;
+
+        self.start_guarded(&held, slug, n, None).await?;
+        lifecycle::record_runtime_event(&self.app, slug, "copy_started", &format!("copy {n}"));
+        Ok(())
+    }
+
+    // --- S16 / S17: Removal ---
+
+    /// S16: Preview what removing `slug` would delete, marking critical volumes.
+    pub async fn plan_service_removal(&self, slug: &str) -> Result<RemovalPlan, String> {
+        self.app.ready()?;
+        let critical = self.critical_volumes_for(slug);
+        self.app
+            .engines()
+            .runtime
+            .plan_removal(slug, 1, critical.as_ref(), self.app.cancellation_token())
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// S17: Remove `slug` (primary container, copies, proxied copies) over a single bound session.
+    pub async fn remove_service(
+        &self,
+        slug: &str,
+        delete_data: bool,
+        allow_critical: bool,
+    ) -> Result<(), String> {
+        self.app.ready()?;
+        let (held, _guard) = self.locker.try_lock(slug).map_err(|e| e.to_string())?;
+        let cancel = self.app.cancellation_token();
+        let critical = self.critical_volumes_for(slug);
+        let plan = self
+            .app
+            .engines()
+            .runtime
+            .plan_removal(slug, 1, critical.as_ref(), cancel.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if delete_data && plan.has_critical() && !allow_critical {
+            return Err(format!(
+                "refusing to delete critical volumes for {slug} without allow_critical"
+            ));
+        }
+
+        let session = self
+            .app
+            .engines()
+            .runtime
+            .open_session(cancel.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let stop_secs = self.stop_timeout_for(slug);
+        let mut opts = RemoveOptions::default();
+        opts.delete_data = delete_data;
+        opts.critical = critical;
+        opts.allow_critical = allow_critical;
+        opts.stop_timeout_secs = Some(stop_secs);
+        // No container ID: the removal takes whichever container holds the name and the
+        // one a deploy that did not finish set aside (Go runtime.go:1024-1070).
+
+        session
+            .remove_all_proxied(&held, slug, cancel.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+        let svc_opt = self.catalog.get(slug);
+        let copies = session
+            .copies(slug, cancel.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+        for idx in copies {
+            // M9: pass OwnCopyVolumes(idx) when delete_data is true (Go manager.go:1062, 1131-1150).
+            let copy_vols: Vec<String> = if delete_data {
+                svc_opt
+                    .as_ref()
+                    .map(|s| s.docker.own_copy_volumes(idx))
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            session
+                .remove_copy(&held, slug, idx, stop_secs, &copy_vols, cancel.clone())
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        session
+            .remove(&held, &plan, 1, opts, cancel.clone())
+            .await
+            .map_err(|e| e.to_string())?;
+
+        lifecycle::delete_deployment_record(&self.app, slug)?;
+        lifecycle::record_runtime_event(&self.app, slug, "removed", "");
+        Ok(())
+    }
+
+    /// Parse `docker.critical_volumes` from the catalog entry (C1).
+    ///
+    /// In the real catalog YAML (e.g. `services/bandwidth/mysterium.yml:99-103`,
+    /// Go `internal/catalog/catalog.go` `CriticalVolume { Target, Holds }`),
+    /// `critical_volumes` is a list of `{ target, holds }` objects.
+    fn critical_volumes_for(&self, slug: &str) -> Option<BTreeMap<String, String>> {
+        let svc = self.catalog.get(slug)?;
+        let mut map = BTreeMap::new();
+        if let Some(arr) = svc.raw["docker"]["critical_volumes"].as_array() {
+            for item in arr {
+                let target = item["target"].as_str().unwrap_or("").trim();
+                if target.is_empty() {
+                    continue;
+                }
+                let holds = item["holds"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Irreplaceable service data");
+                map.insert(target.to_owned(), holds.to_owned());
+            }
+        } else if let Some(obj) = svc.raw["docker"]["critical_volumes"].as_object() {
+            for (path, desc) in obj {
+                map.insert(
+                    path.clone(),
+                    desc.as_str()
+                        .unwrap_or("Irreplaceable service data")
+                        .to_owned(),
+                );
+            }
+        }
+        Some(map)
+    }
+
+    // --- S18 / S19: Logs ---
+
+    /// S18: Fetch logs for the primary container of `slug`.
+    pub async fn get_logs(&self, slug: &str, lines: usize) -> Result<String, String> {
+        self.app.ready()?;
+        self.app
+            .engines()
+            .runtime
+            .logs(slug, 1, lines, self.app.cancellation_token())
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// S19: Fetch logs for numbered copy `n` (`n >= 2`) of `slug`.
+    pub async fn get_copy_logs(&self, slug: &str, n: u32, lines: usize) -> Result<String, String> {
+        if n < 2 {
+            return Err("copy index must be 2 or greater".to_owned());
+        }
+        self.app.ready()?;
+        self.app
+            .engines()
+            .runtime
+            .logs(slug, n, lines, self.app.cancellation_token())
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    // --- S20: RefreshDeployments ---
+
+    /// S20: Reconcile live container states from `ContainerRuntime::list` into SQLite `deployments`.
+    pub async fn refresh_deployments(&self) -> Result<Vec<DeploymentRecord>, String> {
+        self.app.ready()?;
+        let live = self
+            .app
+            .engines()
+            .runtime
+            .list(self.app.cancellation_token())
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let mut by_slug: BTreeMap<String, (cashpilot_desktop_app::ContainerInfo, u32)> =
+            BTreeMap::new();
+        for c in live {
+            by_slug
+                .entry(c.slug.clone())
+                .and_modify(|(primary, max_inst)| {
+                    *max_inst = (*max_inst).max(c.instance);
+                    if c.instance == 1 {
+                        *primary = c.clone();
+                    }
+                })
+                .or_insert((c.clone(), c.instance.max(1)));
+        }
+
+        let existing = lifecycle::list_deployments(&self.app)?;
+        for dep in &existing {
+            if !by_slug.contains_key(&dep.slug) {
+                let _ = lifecycle::update_deployment_status(&self.app, &dep.slug, "missing");
+            }
+        }
+        for (slug, (primary, instances)) in by_slug {
+            let custom_img = existing
+                .iter()
+                .find(|d| d.slug == slug)
+                .map(|d| d.custom_image.clone())
+                .unwrap_or_default();
+            let _ = lifecycle::upsert_deployment(
+                &self.app,
+                &slug,
+                &primary.container_id,
+                &primary.name,
+                &primary.image,
+                &primary.status,
+                "docker",
+                &custom_img,
+                instances,
+            );
+        }
+        lifecycle::list_deployments(&self.app)
+    }
+
+    // --- S21–S23: Custom Services ---
+
+    /// S21: List all custom services in masked UI view (secret values omitted).
+    pub fn list_custom_services(&self) -> Result<Vec<CustomServiceView>, String> {
+        self.app.ready()?;
+        let defs = catalog_ops::load_custom_definitions(&self.app)?;
+        Ok(defs
+            .into_iter()
+            .map(|(slug, def)| custom_view(&slug, &def))
+            .collect())
+    }
+
+    /// S22: Create (`slug == ""`) or update a custom service definition.
+    pub fn save_custom_service(
+        &self,
+        slug: &str,
+        definition: &CustomDefinition,
+    ) -> Result<CustomServiceView, String> {
+        self.app.ready()?;
+        let (saved_slug, def) = catalog_ops::save_custom_definition(&self.app, slug, definition)?;
+        self.reload_custom_overlay()?;
+        Ok(custom_view(&saved_slug, &def))
+    }
+
+    /// S23: Delete a custom service definition (refused while deployed or busy).
+    pub async fn delete_custom_service(&self, slug: &str) -> Result<(), String> {
+        self.app.ready()?;
+        if !is_custom_slug(slug) {
+            return Err(format!("{slug} is not a custom service"));
+        }
+        let (_held, _guard) = self
+            .locker
+            .try_lock(slug)
+            .map_err(|_| format!("{slug} is currently busy; wait for the active operation"))?;
+
+        if lifecycle::get_deployment(&self.app, slug)?.is_some() {
+            return Err(format!(
+                "remove {slug} from this machine before deleting its custom service definition"
+            ));
+        }
+        let live = self
+            .app
+            .engines()
+            .runtime
+            .list(self.app.cancellation_token())
+            .await
+            .map_err(|e| {
+                format!("cannot verify whether a container for {slug} is still present: {e}")
+            })?;
+        if live.iter().any(|c| c.slug == slug) {
+            return Err(format!(
+                "container for {slug} is still present; remove it first"
+            ));
+        }
+
+        catalog_ops::soft_delete_custom_definition(&self.app, slug)?;
+        self.reload_custom_overlay()?;
+        Ok(())
+    }
+
+    // --- S24: Container Drift & IgnoreDrift ---
+
+    /// Compute drift findings for `shapes`, filtering out services ignored at their current fingerprint.
+    pub fn container_drift_for_shapes(
+        &self,
+        shapes: &[ContainerShape],
+    ) -> Result<BTreeMap<String, Vec<String>>, String> {
+        self.app.ready()?;
+        let app_dir = image_updates::app_dir_of(&self.app)?;
+        let (cfg, _) = load_config(&app_dir)?;
+        if cfg.drift_warnings_off {
+            return Ok(BTreeMap::new());
+        }
+        let mut found = BTreeMap::new();
+        for shape in shapes {
+            if found.contains_key(&shape.slug) {
+                continue;
+            }
+            let Some(svc) = self.catalog.get(&shape.slug) else {
+                continue;
+            };
+            let custom_img = lifecycle::get_deployment(&self.app, &shape.slug)?
+                .map(|d| d.custom_image)
+                .unwrap_or_default();
+            let diffs = shape_drift(&svc.docker, shape, &custom_img);
+            if !diffs.is_empty() {
+                let fp = shape_fingerprint(&svc.docker);
+                if cfg.drift_ignored.get(&shape.slug).map(String::as_str) != Some(fp.as_str()) {
+                    found.insert(shape.slug.clone(), diffs);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// S24: Mute drift warnings for `slug` at its current catalog fingerprint.
+    pub fn ignore_drift(&self, slug: &str) -> Result<(), String> {
+        self.app.ready()?;
+        let svc = self.get_service(slug)?;
+        let fp = shape_fingerprint(&svc.docker);
+        let app_dir = image_updates::app_dir_of(&self.app)?;
+        image_updates::update_config_locked(&app_dir, |cfg| {
+            cfg.drift_ignored.insert(slug.to_owned(), fp);
+            Ok(())
+        })
+    }
+
+    // --- S25: EnableIsolation ---
+
+    /// S25: Enable the LAN fence and redeploy every running container currently outside the fence.
+    pub async fn enable_isolation(&self) -> Result<IsolationResult, String> {
+        self.app.ready()?;
+        let cancel = self.app.cancellation_token();
+        let fence = Arc::clone(&self.app.engines().lan_fence);
+        let status = {
+            let _fence_guard = self.fence_lock.lock().await;
+            fence.enable(cancel.clone()).await.map_err(|e| {
+                self.app.emit_error("isolation", &e.to_string());
+                e.to_string()
+            })?
+        };
+
+        // N1: never claim services were moved onto the fence unless the fence is active & applied.
+        if !deploy_rules::fence_is_active(&status) {
+            return Err(format!(
+                "LAN fence did not become active (mode={:?}, state={:?})",
+                status.mode, status.state
+            ));
+        }
+
+        let mut moved = Vec::new();
+        let mut failed = BTreeMap::new();
+        for slug in &status.outside {
+            // R3-m7: a custom service resolves through its saved definition, as a deploy does.
+            if self.resolve_deploy_service(slug).is_err() {
+                failed.insert(slug.clone(), "unknown service".to_owned());
+                continue;
+            }
+            match self
+                .deploy_service(slug, &BTreeMap::new(), DeployOptions::default())
+                .await
+            {
+                Ok(_) => moved.push(slug.clone()),
+                Err(err) => {
+                    failed.insert(slug.clone(), err);
+                }
+            }
+        }
+        let _ = fence.reconcile(cancel.clone()).await;
+        let final_status = fence.status(cancel).await;
+        Ok(IsolationResult {
+            status: final_status,
+            moved,
+            failed,
+        })
+    }
+
+    // --- S28–S31: Image Updates ---
+
+    /// S28: Return normalized image-update settings, deployed apps, history, and running state.
+    pub fn get_image_updates(&self) -> Result<ImageUpdatesView, String> {
+        self.app.ready()?;
+        let app_dir = image_updates::app_dir_of(&self.app)?;
+        let (cfg, _) = load_config(&app_dir)?;
+        let settings = normalize(cfg.image_updates.as_ref());
+
+        let mut apps: Vec<ImageUpdateApp> = lifecycle::list_deployments(&self.app)?
+            .into_iter()
+            .map(|d| {
+                let name = self
+                    .catalog
+                    .get(&d.slug)
+                    .map(|s| s.name)
+                    .unwrap_or_else(|| d.slug.clone());
+                ImageUpdateApp { slug: d.slug, name }
+            })
+            .collect();
+        apps.sort_by(|a, b| a.name.cmp(&b.name));
+
+        let history =
+            image_updates::list_image_updates(&self.app, IMAGE_UPDATE_HISTORY_LIMIT, |slug| {
+                self.catalog
+                    .get(slug)
+                    .map(|s| s.name)
+                    .unwrap_or_else(|| slug.to_owned())
+            })?;
+
+        Ok(ImageUpdatesView {
+            settings,
+            settle_seconds: DEFAULT_SETTLE_SECONDS,
+            apps,
+            history,
+            running: self.update_guard.is_running(),
+        })
+    }
+
+    /// S29: Save image-update mode, hour, and per-app overrides under `config.json.lock`.
+    pub fn save_image_updates(
+        &self,
+        mode: &str,
+        hour: i32,
+        apps: &BTreeMap<String, String>,
+    ) -> Result<ImageUpdates, String> {
+        self.app.ready()?;
+        let app_dir = image_updates::app_dir_of(&self.app)?;
+        image_updates::update_config_locked(&app_dir, |cfg| {
+            let current = normalize(cfg.image_updates.as_ref());
+            let next = validate_and_merge(&current, mode, hour, apps)?;
+            cfg.image_updates = Some(next.clone());
+            Ok(next)
+        })
+    }
+
+    /// S30: Run an image-update check across all deployed services, in slug order, and
+    /// return what happened per app (Go `runReservedImageUpdates`,
+    /// `app_image_updates.go:196-248`, and `imageupdates.Run`, `imageupdates.go:287-307`).
+    ///
+    /// When `force` is false (daily job S31), skips unless `is_due`, and stamps `last_run`
+    /// once the run ends without being cancelled.
+    pub async fn run_image_updates(&self, force: bool) -> Result<BTreeMap<String, String>, String> {
+        self.app.ready()?;
+        let app_dir = image_updates::app_dir_of(&self.app)?;
+        let Some(_active) = self.update_guard.try_acquire(&app_dir)? else {
+            // Go go.imageupdates.running.
+            return Err("A check is already running.".to_owned());
+        };
+
+        let (cfg, _) = load_config(&app_dir)?;
+        let settings = normalize(cfg.image_updates.as_ref());
+        let now = Local::now();
+        if !force && !is_due(&settings, now) {
+            return Ok(BTreeMap::new());
+        }
+
+        let mut slugs: Vec<String> = lifecycle::list_deployments(&self.app)?
+            .into_iter()
+            .map(|d| d.slug)
+            .collect();
+        slugs.sort();
+        let cancel = self.app.cancellation_token();
+        let mut outcomes = BTreeMap::new();
+        for slug in slugs {
+            if cancel.is_cancelled() {
+                break;
+            }
+            let mode = effective_mode(&settings, &slug).to_owned();
+            let (outcome, err) = self.update_service(&slug, &mode).await;
+            // The pause follows every deploy, whatever its row says (Go imageupdates.go:296-305).
+            let recreated = matches!(
+                outcome.as_str(),
+                RESULT_UPDATED | RESULT_ROLLED_BACK | RESULT_FAILED
+            );
+            let outcome = match err {
+                Some(err) => {
+                    self.app
+                        .emit_error("image_updates", &format!("{slug}: {err}"));
+                    RESULT_ERROR.to_owned()
+                }
+                None => outcome,
+            };
+            if matches!(
+                outcome.as_str(),
+                RESULT_CURRENT | RESULT_UPDATED | RESULT_PINNED | RESULT_OFF
+            ) {
+                let _ = image_updates::clear_image_updates(&self.app, &slug);
+            }
+            outcomes.insert(slug, outcome);
+            if recreated {
+                let gap = self.update_gap.lock().map(|g| *g).unwrap_or(UPDATE_GAP);
+                tokio::select! {
+                    _ = cancel.cancelled() => {}
+                    _ = tokio::time::sleep(gap) => {}
+                }
+            }
+        }
+
+        if !force && !cancel.is_cancelled() {
+            let today = today_str(now);
+            let _ = image_updates::update_config_locked(&app_dir, |c| {
+                let mut norm = normalize(c.image_updates.as_ref());
+                norm.last_run = today;
+                c.image_updates = Some(norm);
+                Ok(())
+            });
+        }
+
+        Ok(outcomes)
+    }
+
+    /// Check one app and act on `mode` (Go `imageupdates.UpdateService`,
+    /// `imageupdates.go:193-273`). The check compares the build the tag names with the one
+    /// the container runs by repository digest, since `ContainerRuntime` reports digests and
+    /// not image IDs. Returns the outcome and an error for the log.
+    async fn update_service(&self, slug: &str, mode: &str) -> (String, Option<String>) {
+        if mode == MODE_OFF {
+            return (RESULT_OFF.to_owned(), None);
+        }
+        let cancel = self.app.cancellation_token();
+        let runtime = Arc::clone(&self.app.engines().runtime);
+        // Check (Go CheckImage, imageupdate.go:100-139).
+        let details = match runtime.inspect(slug, 1, cancel.clone()).await {
+            Ok(d) => d,
+            Err(cashpilot_desktop_app::ContainerError::NotFound(_)) => {
+                return (RESULT_UNKNOWN.to_owned(), None);
+            }
+            Err(e) => return (String::new(), Some(e.to_string())),
+        };
+        let Ok(svc) = self.resolve_deploy_service(slug) else {
+            return (RESULT_UNKNOWN.to_owned(), None);
+        };
+        let rt_status = runtime.status(cancel.clone()).await;
+        let facts = deploy_rules::daemon_facts_from_status(&rt_status);
+        let arch = if facts.architecture.trim().is_empty() {
+            host_arch_family().to_owned()
+        } else {
+            facts.architecture.clone()
+        };
+        let Some(tag_ref) = deploy_rules::follow_ref(&svc, &arch) else {
+            return (RESULT_PINNED.to_owned(), None);
+        };
+        let latest = match runtime.pull(&tag_ref, cancel.clone()).await {
+            Ok(d) => d,
+            Err(e) => return (String::new(), Some(e.to_string())),
+        };
+        let running = if details.image_digest.is_empty() {
+            String::new()
+        } else {
+            runtime
+                .local_digest(&details.image_digest, cancel.clone())
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        };
+        if latest.is_empty() || details.container_id.is_empty() {
+            return (RESULT_UNKNOWN.to_owned(), None);
+        }
+        if running == latest {
+            return (RESULT_CURRENT.to_owned(), None);
+        }
+        let mut rec = ImageUpdateRecord {
+            slug: slug.to_owned(),
+            old_image: details.image_digest.clone(),
+            new_image: latest.clone(),
+            old_digest: running,
+            new_digest: latest.clone(),
+            ..ImageUpdateRecord::default()
+        };
+        // A build that already failed here is never tried again; a newer one is.
+        let hold_key = format!("{slug}\0{latest}");
+        let undone = self
+            .update_holds
+            .lock()
+            .ok()
+            .and_then(|h| h.get(&hold_key).cloned());
+        let seen_rolled_back =
+            image_updates::image_update_seen(&self.app, slug, &latest, &[RESULT_ROLLED_BACK]);
+        if let Some(undone) = undone {
+            return match seen_rolled_back {
+                Err(e) => (RESULT_HELD.to_owned(), Some(e)),
+                Ok(true) => (RESULT_HELD.to_owned(), None),
+                Ok(false) => (
+                    RESULT_HELD.to_owned(),
+                    image_updates::record(&self.app, &undone).err(),
+                ),
+            };
+        }
+        match seen_rolled_back {
+            Err(e) => return (RESULT_HELD.to_owned(), Some(e)),
+            Ok(true) => return (RESULT_HELD.to_owned(), None),
+            Ok(false) => {}
+        }
+        if mode == MODE_NOTIFY {
+            return (
+                RESULT_AVAILABLE.to_owned(),
+                self.record_once(rec, RESULT_AVAILABLE).err(),
+            );
+        }
+        let mut why = self.image_update_blocker(slug, &svc);
+        if why.is_none() && details.status != "running" {
+            // Go go.imageupdates.notRunning.
+            why = Some("it is not running, and an update would start it".to_owned());
+        }
+        if let Some(why) = why {
+            rec.detail = why;
+            return (
+                RESULT_SKIPPED.to_owned(),
+                self.record_once(rec, RESULT_SKIPPED).err(),
+            );
+        }
+        let deployed = self
+            .deploy_service_typed(
+                slug,
+                &BTreeMap::new(),
+                DeployOptions {
+                    follow_tag: true,
+                    expected_container: Some(details.container_id.clone()),
+                    settle_seconds: DEFAULT_SETTLE_SECONDS,
+                    expect_image: Some(latest.clone()),
+                    ..DeployOptions::default()
+                },
+            )
+            .await;
+        match deployed {
+            Ok(_) => {
+                rec.result = RESULT_UPDATED.to_owned();
+                (
+                    RESULT_UPDATED.to_owned(),
+                    image_updates::record(&self.app, &rec).err(),
+                )
+            }
+            Err(DeployFailure {
+                message: err,
+                undone,
+            }) => {
+                // Go app_image_updates.go:291-293 and imageupdates.go:241-262: the
+                // engine's own undo, read by type, is what holds the build.
+                let rolled_back = undone.is_some();
+                rec.detail = undone.unwrap_or_else(|| err.clone());
+                rec.result = if rolled_back {
+                    RESULT_ROLLED_BACK
+                } else {
+                    RESULT_FAILED
+                }
+                .to_owned();
+                if rolled_back && let Ok(mut holds) = self.update_holds.lock() {
+                    // Held at once: a row that cannot be written must not free the build.
+                    holds.insert(hold_key, rec.clone());
+                }
+                let outcome = rec.result.clone();
+                match image_updates::record(&self.app, &rec) {
+                    Ok(()) => (outcome, None),
+                    Err(rec_err) => (outcome, Some(format!("{err}; {rec_err}"))),
+                }
+            }
+        }
+    }
+
+    /// Write `rec` with `result` unless a row already names its new build (Go `recordOnce`).
+    fn record_once(&self, mut rec: ImageUpdateRecord, result: &str) -> Result<(), String> {
+        if image_updates::image_update_seen(&self.app, &rec.slug, &rec.new_image, &[result])? {
+            return Ok(());
+        }
+        rec.result = result.to_owned();
+        image_updates::record(&self.app, &rec)
+    }
+
+    /// Why `slug` is not updated by itself, or `None` (Go `imageUpdateBlocker`,
+    /// `app_image_updates.go:318-364`, with its English texts). Drift and loose folders
+    /// need the engine's container shapes, which `ContainerRuntime` does not give: a custom
+    /// service is therefore refused as unread, the safe side.
+    fn image_update_blocker(&self, slug: &str, svc: &ServiceRecord) -> Option<String> {
+        let dep = match lifecycle::get_deployment(&self.app, slug) {
+            Ok(Some(dep)) => dep,
+            _ => return Some("this computer has no deployment record of it".to_owned()),
+        };
+        if deploy_rules::is_retired_status(&svc.status) {
+            return Some("the catalog has retired it".to_owned());
+        }
+        if svc.docker.fence_gated || svc.docker.gpu.is_some() {
+            return Some("it holds network or GPU rights, so it runs only the build the catalog pins. A CashPilotClub Desktop release moves the pin".to_owned());
+        }
+        if !dep.custom_image.is_empty() {
+            return Some("it runs an image you chose".to_owned());
+        }
+        if dep.instances > 1 {
+            return Some(format!(
+                "it runs {} copies, and an update changes only one. Redeploy it from its page to update them all",
+                dep.instances
+            ));
+        }
+        let has_route: bool = self
+            .app
+            .with_store(|store| {
+                store
+                    .connection()
+                    .query_row("SELECT 1 FROM routes WHERE slug = ?1", [slug], |row| {
+                        row.get::<_, i64>(0)
+                    })
+                    .optional()
+                    .ok()
+                    .flatten()
+                    .is_some()
+            })
+            .unwrap_or(true);
+        if has_route {
+            return Some("it runs through a proxy".to_owned());
+        }
+        if svc.custom || is_custom_slug(slug) {
+            return Some(
+                "its folders could not be read, and a new container could start one of them empty"
+                    .to_owned(),
+            );
+        }
+        None
+    }
+
+    /// S31: Start the daily image-update background ticker task, cancelled via `cancel`.
+    pub fn start_image_updates(
+        self: &Arc<Self>,
+        tick_interval: Duration,
+        cancel: CancellationToken,
+    ) -> JoinHandle<()> {
+        let mgr = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(tick_interval);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // Skip immediate tick so startup does not block.
+            ticker.tick().await;
+            loop {
+                tokio::select! {
+                    _ = cancel.cancelled() => return,
+                    _ = ticker.tick() => {
+                        let _ = mgr.run_image_updates(false).await;
+                    }
+                }
+            }
+        })
+    }
+
+    // --- B11: ExportCompose ---
+
+    /// B11: Generate a `docker-compose.yml` for `slugs` and optional `arch`, optionally writing to `save_path`.
+    ///
+    /// An AMD or Intel GPU entry names the render node a deploy on this computer would
+    /// pass in, read from the daemon the runtime reaches (Go `app.go:2858-2860`,
+    /// `runtime.HostGPUDevices`), or the entry is refused when that node cannot be known.
+    pub async fn export_compose(
+        &self,
+        slugs: &[String],
+        arch: &str,
+        save_path: Option<&Path>,
+    ) -> Result<String, String> {
+        self.app.ready()?;
+        let status = self
+            .app
+            .engines()
+            .runtime
+            .status(self.app.cancellation_token())
+            .await;
+        let host = read_host_gpus(&deploy_rules::daemon_facts_from_status(&status));
+        self.export_compose_on(slugs, arch, save_path, &host)
+    }
+
+    /// [`Self::export_compose`] on a read of this computer's GPUs already made.
+    fn export_compose_on(
+        &self,
+        slugs: &[String],
+        arch: &str,
+        save_path: Option<&Path>,
+        host: &HostGpus,
+    ) -> Result<String, String> {
+        self.app.ready()?;
+        let mut selected = Vec::with_capacity(slugs.len());
+        for slug in slugs {
+            selected.push(self.get_service(slug)?);
+        }
+        let opts = ComposeOptions {
+            arch: if arch.trim().is_empty() {
+                host_arch_family().to_owned()
+            } else {
+                arch.trim().to_owned()
+            },
+            hostname: cashpilot_desktop_app::device_hostname(),
+        };
+        let yaml = generate_compose(&selected, &opts, |grant| {
+            cashpilot_docker_engine::host_gpu_devices_on(host, grant)
+        })?;
+        if let Some(path) = save_path {
+            write_compose_file(path, &yaml)?;
+        }
+        Ok(yaml)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_deploy_spec(
+    svc: &ServiceRecord,
+    image: &str,
+    env: &BTreeMap<String, String>,
+    instance: u32,
+    opts: &DeployOptions,
+    host_gpus: &HostGpus,
+    fenced: Option<&'static str>,
+    fence_mode: &str,
+    daemon_os_type: &str,
+) -> Result<DeploySpec, String> {
+    let mut spec = DeploySpec::default();
+    spec.slug = svc.slug.clone();
+    spec.image = image.to_owned();
+    spec.instance = instance;
+    spec.follow_tag = opts.follow_tag;
+    spec.expected_container = opts.expected_container.clone();
+    spec.settle_seconds = opts.settle_seconds;
+    spec.expect_image = opts.expect_image.clone();
+    spec.cap_add = svc.docker.cap_add.clone();
+    // N3: stop_timeout from catalog (Storj 300s, default 30s; Go internal/runtime/mounts.go:23-28).
+    spec.stop_timeout_secs = Some(svc.docker.stop_timeout_seconds());
+    // m-b: container Hostname matches container name (Go internal/runtime/runtime.go:397).
+    spec.hostname = Some(container_name(&svc.slug, instance));
+
+    // N9: apply Go copyEnv (-N for {hostname}-derived keys) and renameDeviceIDs (SHAKE-256)
+    // (Go internal/runtime/copies.go:70-83, internal/runtime/deviceid.go:50-77).
+    let mut resolved_env = env.clone();
+    deploy_rules::apply_copy_env(svc, &mut resolved_env, instance)?;
+    spec.env = resolved_env;
+
+    // N2: CWE-78 fix — tokenize trusted command template FIRST, then substitute per token
+    // (Go internal/runtime/runtime.go:2236-2246).
+    if !svc.docker.command.trim().is_empty() {
+        spec.command = deploy_rules::build_command_args(svc.docker.command.trim(), &spec.env);
+    }
+
+    // M6: Enforce device allowlist (/dev/net/tun only for declared devices).
+    for raw_dev in &svc.docker.devices {
+        let entry = raw_dev.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let host_dev = entry.split(':').next().unwrap_or("").trim();
+        if !is_allowed_device(host_dev) {
+            return Err(format!(
+                "{} declares disallowed host device {host_dev:?}",
+                svc.name
+            ));
+        }
+        spec.devices.push(entry.to_owned());
+    }
+
+    // N3: Serial device mapping (onocoy `serial_devices: true`; Go runtime.go:1907-1922).
+    if let Some(serial_dev) = deploy_rules::resolve_serial_device(svc, &spec.env, instance)? {
+        spec.devices.push(serial_dev);
+    }
+
+    // M7 / N8: Wire NVIDIA (count 1 or all) and AMD/Intel host GPU resources into DeploySpec.
+    if let Some(grant) = &svc.docker.gpu {
+        if svc.custom || is_custom_slug(&svc.slug) {
+            return Err("custom services cannot request GPU access".to_owned());
+        }
+        if instance > 1 {
+            return Err("GPU access is only supported on the primary container copy".to_owned());
+        }
+        let gpu_res = build_gpu_resources(Some(grant), host_gpus)?;
+        spec.gpus.extend(gpu_res.device_requests);
+        spec.devices.extend(gpu_res.devices);
+    }
+
+    // N3 / N4 / C3: Carry Docker-only catalog fields via stripped internal hint labels + real labels.
+    if !svc.docker.mem_limit.trim().is_empty() {
+        spec.labels.insert(
+            LABEL_MEM_LIMIT_HINT.to_owned(),
+            svc.docker.mem_limit.trim().to_owned(),
+        );
+    }
+    if !svc.docker.mem_reservation.trim().is_empty() {
+        spec.labels.insert(
+            LABEL_MEM_RESERVATION_HINT.to_owned(),
+            svc.docker.mem_reservation.trim().to_owned(),
+        );
+    }
+    if let Some(oom) = svc.docker.oom_score_adj {
+        spec.labels
+            .insert(LABEL_OOM_SCORE_ADJ_HINT.to_owned(), oom.to_string());
+    }
+    if svc.docker.cpu_shares != 0 {
+        spec.labels.insert(
+            LABEL_CPU_SHARES_HINT.to_owned(),
+            svc.docker.cpu_shares.to_string(),
+        );
+    }
+    if !svc.docker.entrypoint.is_empty() {
+        let ep_json = serde_json::to_string(&svc.docker.entrypoint)
+            .map_err(|e| format!("serialize entrypoint: {e}"))?;
+        spec.labels
+            .insert(LABEL_ENTRYPOINT_HINT.to_owned(), ep_json);
+    }
+    if !svc.docker.runtime.trim().is_empty() {
+        spec.labels.insert(
+            LABEL_RUNTIME_HINT.to_owned(),
+            svc.docker.runtime.trim().to_owned(),
+        );
+    }
+    if svc.docker.disables_init() {
+        spec.labels
+            .insert(LABEL_DISABLE_INIT_HINT.to_owned(), "true".to_owned());
+    }
+    if svc.docker.fence_gated {
+        spec.labels
+            .insert(LABEL_FENCE_GATED.to_owned(), "true".to_owned());
+    }
+    if svc.custom || is_custom_slug(&svc.slug) {
+        spec.labels
+            .insert(LABEL_CUSTOM.to_owned(), "true".to_owned());
+    }
+
+    // N1 / R3-4: the network was settled by `network_for_deploy` (Go runtime.go:464-474);
+    // `isolate` puts a bridge earner on the fenced network (lanfence.go:1283-1289), then
+    // fenceGateProblem refuses a gated service anywhere else (runtime.go:1813-1831).
+    let linux_daemon = daemon_os_type.is_empty() || daemon_os_type.eq_ignore_ascii_case("linux");
+    let raw_net = svc.docker.network_mode.trim();
+    let resolved_net = match fenced {
+        Some(net) if svc.docker.bridge_network() && linux_daemon => Some(net.to_owned()),
+        _ if raw_net.is_empty() => None,
+        _ => Some(raw_net.to_owned()),
+    };
+    let effective_net_str = resolved_net.as_deref().unwrap_or(raw_net);
+    if let Some(problem) =
+        deploy_rules::fence_gate_problem(svc, effective_net_str, fenced, daemon_os_type, fence_mode)
+    {
+        return Err(problem);
+    }
+    // The mode the container is created with, for onlyOnFence on a runtime that echoes
+    // spec labels (the engine strips this hint and reports Docker's own value).
+    spec.labels.insert(
+        LABEL_NETWORK_MODE_HINT.to_owned(),
+        resolved_net.clone().unwrap_or_else(|| "bridge".to_owned()),
+    );
+    spec.network = resolved_net;
+    if opts.settle_seconds > 0 {
+        let signals = deploy_rules::settle_signals(svc);
+        if !signals.is_empty() {
+            spec.labels.insert(
+                LABEL_HEALTH_SIGNALS_HINT.to_owned(),
+                serde_json::to_string(&signals).map_err(|e| format!("serialize signals: {e}"))?,
+            );
+        }
+    }
+
+    // N9: Use CopyVolumes(instance) for volume_per_copy services (Go runtime.go:384-385).
+    for vol in svc.docker.copy_volumes(instance) {
+        let parts: Vec<&str> = vol.split(':').collect();
+        if parts.len() >= 2 {
+            let source = deploy_rules::substitute_vars(parts[0], &spec.env);
+            let target = parts[1].to_owned();
+            let read_only = parts.get(2).is_some_and(|m| *m == "ro");
+            let kind =
+                if source.starts_with('/') || source.starts_with('.') || source.starts_with('~') {
+                    "bind".to_owned()
+                } else {
+                    "volume".to_owned()
+                };
+            spec.mounts.push(MountSpec {
+                source,
+                target,
+                read_only,
+                kind,
+            });
+        }
+    }
+
+    // C2 / N3: Static ports + ui_port + udp_port_range (Go internal/runtime/runtime.go:1689-1782).
+    spec.ports = deploy_rules::build_service_ports(&svc.docker, &spec.env)?;
+
+    // M1: Fence-gated services (e.g. Mysterium) use restart policy "no" so Docker does not
+    // auto-restart them across reboot before Desktop re-verifies the LAN fence
+    // (Go internal/runtime/runtime.go:539-546).
+    spec.restart_policy = Some(
+        if svc.docker.fence_gated {
+            "no"
+        } else {
+            "unless-stopped"
+        }
+        .to_owned(),
+    );
+    Ok(spec)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stand-in credential value, built at run time so no fixture is shaped like a
+    /// real key or password.
+    fn sample(tag: &str) -> String {
+        ["sample", tag, "value"].join("-")
+    }
+
+    /// A value with a space, quotes and a flag, which must stay one argv element.
+    fn argv_probe() -> String {
+        ["pa ss", "'quote'", "-device evil"].join(" ")
+    }
+    use cashpilot_desktop_app::traits::BoxFuture;
+    use cashpilot_desktop_app::traits::container as ct;
+    use cashpilot_desktop_app::{ContainerError, ContainerRuntime};
+    use cashpilot_desktop_app::{
+        Engines, FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain,
+        FakeLanFence, FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar,
+        FakeUpstreamProvider, FenceStatus, LanFence, NoopEventSink, StartupOptions,
+    };
+
+    struct TestHarness {
+        _tmp: tempfile::TempDir,
+        app: Arc<DesktopApp>,
+        runtime: Arc<FakeContainerRuntime>,
+        fence: Arc<FakeLanFence>,
+        mgr: Arc<ServiceManager>,
+    }
+
+    fn setup_harness() -> TestHarness {
+        setup_harness_with(&[])
+    }
+
+    /// [`setup_harness`] with more catalog entries, as `(file name, YAML)`.
+    fn setup_harness_with(extra: &[(&str, &str)]) -> TestHarness {
+        let tmp = tempfile::tempdir().unwrap();
+        let services_dir = tmp.path().join("services");
+        std::fs::create_dir_all(&services_dir).unwrap();
+        for (file, yaml) in extra {
+            std::fs::write(services_dir.join(file), yaml).unwrap();
+        }
+        std::fs::write(
+            services_dir.join("pawns.yml"),
+            r#"
+name: Pawns.app
+slug: pawns
+category: bandwidth
+status: active
+description: Share bandwidth
+short_description: Bandwidth sharing
+docker:
+  image: iproyal/pawns-cli:latest
+  cap_add:
+    - NET_RAW
+  volume_per_copy: true
+  volumes:
+    - pawns-data:/data
+  env:
+    - key: PAWNS_EMAIL
+      required: true
+      default: ""
+requirements:
+  residential_ip: true
+  devices_per_ip: 1
+"#,
+        )
+        .unwrap();
+
+        let catalog = Arc::new(Catalog::load(&services_dir).unwrap());
+        let runtime = Arc::new(FakeContainerRuntime::default());
+        let fence = Arc::new(FakeLanFence::new(FenceStatus {
+            mode: "off".to_owned(),
+            setting: "auto".to_owned(),
+            state: "n/a".to_owned(),
+            outside: vec!["pawns".to_owned()],
+            ..FenceStatus::default()
+        }));
+        let engines = Engines {
+            runtime: runtime.clone(),
+            lan_fence: fence.clone(),
+            keychain: Arc::new(FakeKeychain::default()),
+            registrar: Arc::new(FakeServiceRegistrar::default()),
+            firewall: Arc::new(FakeFirewall::default()),
+            pairing: Arc::new(FakePairingEnroller::default()),
+            catalog: Arc::new(FakeCatalogProvider::default()),
+            scheduler: Arc::new(FakeSchedulerProvider::default()),
+            upstream: Arc::new(FakeUpstreamProvider::default()),
+        };
+        let app = Arc::new(DesktopApp::new(engines, Arc::new(NoopEventSink)));
+        let app_dir = tmp.path().join("app");
+        app.startup(StartupOptions::new(&app_dir)).unwrap();
+        let mgr = Arc::new(ServiceManager::new(Arc::clone(&app), catalog));
+        mgr.set_update_gap(Duration::ZERO);
+        TestHarness {
+            _tmp: tmp,
+            app,
+            runtime,
+            fence,
+            mgr,
+        }
+    }
+
+    /// A GPU miner entry of `vendor` for the B11 tests.
+    fn gpu_entry(slug: &str, name: &str, gpu: &str) -> (String, String) {
+        (
+            format!("{slug}.yml"),
+            format!(
+                "name: {name}\nslug: {slug}\ncategory: compute\nstatus: active\ndescription: Computes\nshort_description: Computes\ndocker:\n  image: example/{slug}@sha256:{digest}\n  runtime: runc\n  gpu:\n{gpu}requirements:\n  gpu: true\n",
+                // The catalog takes a GPU entry only with a digest-pinned image.
+                digest = "0".repeat(64),
+            ),
+        )
+    }
+
+    fn gpu_harness() -> TestHarness {
+        let entries = [
+            gpu_entry(
+                "amd-miner",
+                "AMD Miner",
+                "    vendor: amd\n    rocm: true\n",
+            ),
+            gpu_entry("intel-miner", "Intel Miner", "    vendor: intel\n"),
+            gpu_entry("nvidia-miner", "NVIDIA Miner", "    vendor: nvidia\n"),
+        ];
+        let extra: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|(f, y)| (f.as_str(), y.as_str()))
+            .collect();
+        setup_harness_with(&extra)
+    }
+
+    /// Go `fakeSysfs` with the vector of `TestHostGPUDevicesIsWhatTheDeployPassesIn`
+    /// (gpu_test.go:261-266): an Intel GPU on renderD128, an AMD one on renderD129, and
+    /// /dev/kfd, on a daemon that shares this kernel.
+    fn go_gpu_host(root: &Path) -> HostGpus {
+        let write = |path: std::path::PathBuf, value: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, format!("{value}\n")).unwrap();
+        };
+        for (name, vendor) in [("0000_00_02.0", "0x8086"), ("0000_03_00.0", "0x1002")] {
+            let dir = root.join("bus/pci/devices").join(name);
+            write(dir.join("class"), "0x030000");
+            write(dir.join("vendor"), vendor);
+        }
+        for (node, vendor) in [
+            ("renderD128", "0x8086"),
+            ("renderD129", "0x1002"),
+            ("card0", "0x1002"),
+        ] {
+            write(
+                root.join("class/drm").join(node).join("device/vendor"),
+                vendor,
+            );
+        }
+        write(root.join("class/kfd/kfd/dev"), "511:0");
+        let release = root.join("osrelease");
+        write(release.clone(), "6.8.0-generic");
+        let facts = cashpilot_docker_engine::DaemonFacts {
+            daemon_host: "unix:///var/run/docker.sock".to_owned(),
+            hostname: "minerbox".to_owned(),
+            os_type: "linux".to_owned(),
+            ..Default::default()
+        };
+        let host = cashpilot_docker_engine::read_host_gpus_from(
+            &facts,
+            "linux",
+            root,
+            &release,
+            Some("minerbox"),
+        );
+        assert!(host.conclusive, "{}", host.reason);
+        host
+    }
+
+    /// B11 (Go compose.go:244-277, app.go:2858-2860): an AMD or Intel entry exports the
+    /// render node a deploy on this computer passes in, as `path:path`; NVIDIA stays a
+    /// device reservation.
+    #[test]
+    fn b11_gpu_export_names_this_computers_render_node() {
+        let h = gpu_harness();
+        let tmp = tempfile::tempdir().unwrap();
+        let host = go_gpu_host(tmp.path());
+        let export = |slug: &str| {
+            h.mgr
+                .export_compose_on(&[slug.to_owned()], "amd64", None, &host)
+                .unwrap()
+        };
+
+        let amd = export("amd-miner");
+        assert!(
+            amd.contains(
+                "    devices:\n      - \"/dev/dri/renderD129:/dev/dri/renderD129\"\n      - \"/dev/kfd:/dev/kfd\"\n"
+            ),
+            "{amd}"
+        );
+        assert!(
+            !amd.contains("renderD128"),
+            "the Intel node went to AMD: {amd}"
+        );
+
+        let intel = export("intel-miner");
+        assert!(
+            intel.contains("    devices:\n      - \"/dev/dri/renderD128:/dev/dri/renderD128\"\n"),
+            "{intel}"
+        );
+        assert!(!intel.contains("/dev/kfd"), "{intel}");
+
+        let nvidia = export("nvidia-miner");
+        assert!(
+            nvidia.contains(
+                "            - driver: nvidia\n              count: 1\n              capabilities: [gpu]\n"
+            ),
+            "{nvidia}"
+        );
+        assert!(!nvidia.contains("/dev/dri/"), "{nvidia}");
+    }
+
+    /// B11: when the render node cannot be known, the entry is refused with Go's text
+    /// (compose.go:270-274), never exported without its GPU.
+    #[test]
+    fn b11_gpu_export_refuses_when_the_node_cannot_be_known() {
+        let h = gpu_harness();
+        let unknown = HostGpus {
+            conclusive: false,
+            reason: "the container runtime did not say which computer it runs on".to_owned(),
+            ..HostGpus::default()
+        };
+        let err = h
+            .mgr
+            .export_compose_on(&["amd-miner".to_owned()], "amd64", None, &unknown)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            "AMD Miner needs an AMD GPU, which a compose file passes in by this computer's render node, and CashPilotClub could not tell which one (the container runtime did not say which computer it runs on). So it has no compose export. Deploy it from the dashboard"
+        );
+
+        // A conclusive read without the vendor refuses too.
+        let intel_only = HostGpus {
+            conclusive: true,
+            vendors: [(
+                "intel".to_owned(),
+                cashpilot_docker_engine::GpuVendorInfo {
+                    pci_count: 1,
+                    render_nodes: vec!["/dev/dri/renderD128".to_owned()],
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..HostGpus::default()
+        };
+        let err = h
+            .mgr
+            .export_compose_on(&["amd-miner".to_owned()], "amd64", None, &intel_only)
+            .unwrap_err();
+        assert!(
+            err.contains(
+                "(This computer has no AMD GPU CashPilotClub can pass in (it sees: Intel))"
+            ),
+            "{err}"
+        );
+    }
+
+    /// B11 through the daemon the runtime reaches: the fake runtime is not this
+    /// computer's own kernel, so an AMD entry is refused and NVIDIA still exports.
+    #[tokio::test]
+    async fn b11_export_compose_asks_the_daemon() {
+        let h = gpu_harness();
+        let err = h
+            .mgr
+            .export_compose(&["amd-miner".to_owned()], "amd64", None)
+            .await
+            .unwrap_err();
+        assert!(
+            err.starts_with("AMD Miner needs an AMD GPU")
+                && err.contains("So it has no compose export"),
+            "{err}"
+        );
+        let yaml = h
+            .mgr
+            .export_compose(&["nvidia-miner".to_owned()], "amd64", None)
+            .await
+            .unwrap();
+        assert!(yaml.contains("- driver: nvidia"), "{yaml}");
+    }
+
+    #[tokio::test]
+    async fn end_to_end_lifecycle_custom_drift_isolation_updates_and_compose() {
+        tokio::time::timeout(Duration::from_secs(15), async {
+        let h = setup_harness();
+
+        // S01 & S02
+        let list = h.mgr.list_services().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(h.mgr.get_service("pawns").unwrap().name, "Pawns.app");
+
+        // S03 Preflight
+        let pre = h
+            .mgr
+            .preflight_service("pawns", "amd64", None)
+            .await
+            .unwrap();
+        assert!(!pre.blocking);
+        assert_eq!(pre.verdict, VERDICT_CHECK_YOURSELF);
+
+        // S04 Deploy with 2 copies
+        let mut vals = BTreeMap::new();
+        vals.insert("PAWNS_EMAIL".to_owned(), "user@example.com".to_owned());
+        let dep = h
+            .mgr
+            .deploy_service(
+                "pawns",
+                &vals,
+                DeployOptions {
+                    instances: Some(2),
+                    ..DeployOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(dep.slug, "pawns");
+        assert_eq!(dep.instances, 2);
+
+        // S11-S15 Stop/Start/Restart primary & copy 2
+        h.mgr.stop_service("pawns").await.unwrap();
+        h.mgr.start_service("pawns").await.unwrap();
+        h.mgr.restart_service("pawns").await.unwrap();
+        h.mgr.stop_service_copy("pawns", 2).await.unwrap();
+        h.mgr.start_service_copy("pawns", 2).await.unwrap();
+
+        // S18 & S19 Logs
+        h.runtime.push_log("pawns", 1, "primary-log");
+        h.runtime.push_log("pawns", 2, "copy2-log");
+        assert_eq!(h.mgr.get_logs("pawns", 10).await.unwrap(), "primary-log");
+        assert_eq!(
+            h.mgr.get_copy_logs("pawns", 2, 10).await.unwrap(),
+            "copy2-log"
+        );
+
+        // S20 RefreshDeployments
+        let refreshed = h.mgr.refresh_deployments().await.unwrap();
+        assert_eq!(refreshed.len(), 1);
+        assert_eq!(refreshed[0].status, "running");
+
+        // S05 Route gate refusal and DeployServiceLeavingRoute
+        h.app
+            .with_store_mut(|store| {
+                store
+                    .connection()
+                    .execute(
+                        "INSERT INTO routes (slug, proxy_id, created_at) VALUES ('pawns', 7, '2026-12-16T00:00:00Z')",
+                        [],
+                    )
+                    .unwrap();
+            })
+            .unwrap();
+        let err = h
+            .mgr
+            .deploy_service("pawns", &vals, DeployOptions::default())
+            .await
+            .unwrap_err();
+        assert!(err.contains("proxy"));
+        h.mgr
+            .deploy_service_leaving_route("pawns", &vals, None, Some(1))
+            .await
+            .unwrap();
+
+        // S24 Drift + IgnoreDrift
+        let drifted = vec![ContainerShape {
+            slug: "pawns".to_owned(),
+            image: "iproyal/pawns-cli:latest".to_owned(),
+            cap_drop: vec!["ALL".to_owned()],
+            ..ContainerShape::default()
+        }];
+        let before = h.mgr.container_drift_for_shapes(&drifted).unwrap();
+        assert!(before.contains_key("pawns"));
+        h.mgr.ignore_drift("pawns").unwrap();
+        let after = h.mgr.container_drift_for_shapes(&drifted).unwrap();
+        assert!(!after.contains_key("pawns"));
+
+        // S25 EnableIsolation
+        let iso = h.mgr.enable_isolation().await.unwrap();
+        assert_eq!(iso.moved, vec!["pawns"]);
+        assert!(iso.failed.is_empty());
+        assert!(h.fence.calls().iter().any(|c| c == "enable"));
+
+        // S28-S31 Image updates
+        let saved_iu = h
+            .mgr
+            .save_image_updates(MODE_AUTO, 3, &BTreeMap::new())
+            .unwrap();
+        assert_eq!(saved_iu.mode, MODE_AUTO);
+        h.runtime.set_digests(
+            "iproyal/pawns-cli:latest",
+            Some("sha256:old".to_owned()),
+            Some("sha256:new".to_owned()),
+        );
+        let outcomes = h.mgr.run_image_updates(true).await.unwrap();
+        assert_eq!(
+            outcomes.get("pawns").map(String::as_str),
+            Some(RESULT_UPDATED)
+        );
+        let view = h.mgr.get_image_updates().unwrap();
+        assert!(!view.history.is_empty());
+
+        // S31 Background ticker cancels cleanly
+        let ticker_cancel = CancellationToken::new();
+        let handle = h
+            .mgr
+            .start_image_updates(Duration::from_secs(60), ticker_cancel.clone());
+        ticker_cancel.cancel();
+        handle.await.unwrap();
+
+        // S21-S23 Custom services (encrypted at rest, secret masked in view, delete refused if deployed)
+        let custom_view = h
+            .mgr
+            .save_custom_service(
+                "",
+                &CustomDefinition {
+                    name: "My Custom".to_owned(),
+                    image: "ghcr.io/example/worker:1.0".to_owned(),
+                    env: vec![CustomEnv {
+                        key: "SECRET_KEY".to_owned(),
+                        value: sample("custom"),
+                        secret: true,
+                    }],
+                    command: String::new(),
+                    data_path: "/data".to_owned(),
+                    mem_limit: "512m".to_owned(),
+                },
+            )
+            .unwrap();
+        assert_eq!(custom_view.slug, "custom-my-custom");
+        assert!(custom_view.env[0].value.is_empty());
+        assert!(custom_view.env[0].is_set);
+        assert_eq!(h.mgr.list_custom_services().unwrap().len(), 1);
+        h.mgr
+            .delete_custom_service(&custom_view.slug)
+            .await
+            .unwrap();
+        assert!(h.mgr.list_custom_services().unwrap().is_empty());
+
+        // B11 ExportCompose
+        let compose_path = h._tmp.path().join("docker-compose.yml");
+        let yaml = h
+            .mgr
+            .export_compose(&["pawns".to_owned()], "amd64", Some(&compose_path))
+            .await
+            .unwrap();
+        assert!(yaml.contains("iproyal/pawns-cli:latest"));
+        assert!(compose_path.exists());
+
+        // S16 & S17 PlanServiceRemoval + RemoveService
+        let plan = h.mgr.plan_service_removal("pawns").await.unwrap();
+        assert_eq!(plan.slug, "pawns");
+        h.mgr.remove_service("pawns", false, false).await.unwrap();
+        assert!(lifecycle::get_deployment(&h.app, "pawns").unwrap().is_none());
+        })
+        .await
+        .expect("end_to_end test timed out after 15s");
+    }
+
+    fn setup_real_catalog_harness() -> TestHarness {
+        setup_real_catalog_harness_with(None)
+    }
+
+    /// The real catalog, with `wrap` around the fake runtime when a test needs one.
+    fn setup_real_catalog_harness_with(
+        wrap: Option<&dyn Fn(Arc<FakeContainerRuntime>) -> Arc<dyn ContainerRuntime>>,
+    ) -> TestHarness {
+        let tmp = tempfile::tempdir().unwrap();
+        let services_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+        assert!(
+            services_dir.is_dir(),
+            "real catalog directory missing at {}",
+            services_dir.display()
+        );
+        let catalog = Arc::new(Catalog::load(&services_dir).unwrap());
+        let runtime = Arc::new(FakeContainerRuntime::default());
+        let fence = Arc::new(FakeLanFence::new(FenceStatus::default()));
+        let engine_runtime: Arc<dyn ContainerRuntime> = match wrap {
+            Some(wrap) => wrap(runtime.clone()),
+            None => runtime.clone(),
+        };
+        let engines = Engines {
+            runtime: engine_runtime,
+            lan_fence: fence.clone(),
+            keychain: Arc::new(FakeKeychain::default()),
+            registrar: Arc::new(FakeServiceRegistrar::default()),
+            firewall: Arc::new(FakeFirewall::default()),
+            pairing: Arc::new(FakePairingEnroller::default()),
+            catalog: Arc::new(FakeCatalogProvider::default()),
+            scheduler: Arc::new(FakeSchedulerProvider::default()),
+            upstream: Arc::new(FakeUpstreamProvider::default()),
+        };
+        let app = Arc::new(DesktopApp::new(engines, Arc::new(NoopEventSink)));
+        let app_dir = tmp.path().join("app");
+        app.startup(StartupOptions::new(&app_dir)).unwrap();
+        let mgr = Arc::new(ServiceManager::new(Arc::clone(&app), catalog));
+        mgr.set_update_gap(Duration::ZERO);
+        TestHarness {
+            _tmp: tmp,
+            app,
+            runtime,
+            fence,
+            mgr,
+        }
+    }
+
+    fn active_fence_status() -> FenceStatus {
+        FenceStatus {
+            mode: "on".to_owned(),
+            setting: "on".to_owned(),
+            state: "applied".to_owned(),
+            ..FenceStatus::default()
+        }
+    }
+
+    #[test]
+    fn m10_all_78_real_catalog_fingerprints_match_go_golden_fixture() {
+        let h = setup_real_catalog_harness();
+        let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/go_shape_fingerprints.txt");
+        let content = std::fs::read_to_string(&fixture_path)
+            .expect("Go golden fingerprint fixture must exist");
+        let mut checked = 0usize;
+        let mut mismatches = Vec::new();
+        for line in content.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let (slug, expected_go) = line
+                .split_once(' ')
+                .expect("fixture line must be '<slug> <16-hex>'");
+            let svc = h
+                .mgr
+                .get_service(slug)
+                .unwrap_or_else(|e| panic!("missing real catalog service {slug}: {e}"));
+            let actual = shape_fingerprint(&svc.docker);
+            if actual != expected_go {
+                mismatches.push(format!("{slug}: go={expected_go} rust={actual}"));
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 78, "expected all 78 real catalog services");
+        assert!(
+            mismatches.is_empty(),
+            "Go ShapeFingerprint mismatches ({}/78):\n{}",
+            mismatches.len(),
+            mismatches.join("\n")
+        );
+    }
+
+    #[tokio::test]
+    async fn c1_and_n1_real_mysterium_fence_gate_and_critical_volume_guard() {
+        let h = setup_real_catalog_harness();
+        // Verify critical_volumes_for parses the real YAML list in services/bandwidth/mysterium.yml:99-103.
+        let crit = h
+            .mgr
+            .critical_volumes_for("mysterium")
+            .expect("mysterium must exist in real catalog");
+        assert!(
+            crit.contains_key("/var/lib/mysterium-node"),
+            "expected /var/lib/mysterium-node in critical volumes, got {crit:?}"
+        );
+
+        // N1: Deploying Mysterium while the LAN fence is inactive MUST be refused (Go runtime.go:1813-1831).
+        let fence_err = h
+            .mgr
+            .deploy_service("mysterium", &BTreeMap::new(), DeployOptions::default())
+            .await
+            .unwrap_err();
+        assert!(
+            fence_err.contains("fence"),
+            "expected LAN fence refusal for Mysterium when fence is off, got: {fence_err}"
+        );
+
+        // Enable LAN fence, then Mysterium deploys onto cashpilot-isolated.
+        h.fence.enable(CancellationToken::new()).await.unwrap();
+        h.mgr
+            .deploy_service("mysterium", &BTreeMap::new(), DeployOptions::default())
+            .await
+            .unwrap();
+        let plan = h.mgr.plan_service_removal("mysterium").await.unwrap();
+        assert!(
+            plan.has_critical(),
+            "mysterium removal plan must mark /var/lib/mysterium-node critical: {plan:?}"
+        );
+
+        // Refusing delete_data=true without allow_critical keeps the container & keystore intact.
+        let err = h
+            .mgr
+            .remove_service("mysterium", true, false)
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("critical"),
+            "expected critical-volume refusal, got: {err}"
+        );
+        assert!(
+            lifecycle::get_deployment(&h.app, "mysterium")
+                .unwrap()
+                .is_some(),
+            "refused removal must not delete the deployment record"
+        );
+    }
+
+    #[test]
+    fn c2_real_swarm_bee_and_sia_hostd_preserve_loopback_host_ip() {
+        let h = setup_real_catalog_harness();
+        let host_gpus = HostGpus::default();
+
+        // services/storage/swarm-bee.yml: 127.0.0.1:1633:1633 + 1634:1634/tcp + 1634:1634/udp
+        let bee = h.mgr.get_service("swarm-bee").unwrap();
+        let bee_spec = build_deploy_spec(
+            &bee,
+            &bee.docker.image,
+            &BTreeMap::new(),
+            1,
+            &DeployOptions::default(),
+            &host_gpus,
+            None,
+            "off",
+            "linux",
+        )
+        .unwrap();
+        let port_1633 = bee_spec
+            .ports
+            .iter()
+            .find(|p| p.container_port == 1633)
+            .expect("swarm-bee must expose port 1633");
+        assert_eq!(
+            port_1633.host_ip, "127.0.0.1",
+            "swarm-bee debug API 1633 must stay bound to 127.0.0.1"
+        );
+        let port_1634 = bee_spec
+            .ports
+            .iter()
+            .find(|p| p.container_port == 1634)
+            .expect("swarm-bee must expose port 1634");
+        assert_eq!(port_1634.host_ip, "");
+
+        // services/storage/sia-hostd.yml: 127.0.0.1:9980:9980
+        let sia = h.mgr.get_service("sia-hostd").unwrap();
+        let sia_spec = build_deploy_spec(
+            &sia,
+            &sia.docker.image,
+            &BTreeMap::new(),
+            1,
+            &DeployOptions::default(),
+            &host_gpus,
+            None,
+            "off",
+            "linux",
+        )
+        .unwrap();
+        let port_9980 = sia_spec
+            .ports
+            .iter()
+            .find(|p| p.container_port == 9980)
+            .expect("sia-hostd must expose port 9980");
+        assert_eq!(
+            port_9980.host_ip, "127.0.0.1",
+            "sia-hostd UI 9980 must stay bound to 127.0.0.1"
+        );
+    }
+
+    #[test]
+    fn n1_n2_n3_n4_n5_real_catalog_mysterium_honeygain_storj_proxylite_sia_onocoy() {
+        let h = setup_real_catalog_harness();
+        let host_gpus = HostGpus::default();
+
+        // N1 + N3 + M1 + M12: Mysterium requires active fence, gets cashpilot-isolated,
+        // restart=no, runtime=runc, ui_port 4449 on 127.0.0.1, and 30 UDP ports 23000..=23029.
+        let myst = h.mgr.get_service("mysterium").unwrap();
+        assert!(myst.docker.fence_gated);
+        let myst_env = deploy_rules::build_and_validate_env(
+            &myst,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            "test-host",
+        )
+        .unwrap();
+        assert!(
+            build_deploy_spec(
+                &myst,
+                &myst.docker.image,
+                &myst_env,
+                1,
+                &DeployOptions::default(),
+                &host_gpus,
+                None,
+                "off",
+                "linux",
+            )
+            .is_err(),
+            "mysterium must be refused when LAN fence is off"
+        );
+        let myst_spec = build_deploy_spec(
+            &myst,
+            &myst.docker.image,
+            &myst_env,
+            1,
+            &DeployOptions::default(),
+            &host_gpus,
+            Some(deploy_rules::FENCE_NETWORK),
+            "on",
+            "linux",
+        )
+        .unwrap();
+        assert_eq!(myst_spec.restart_policy.as_deref(), Some("no"));
+        assert_eq!(
+            myst_spec.network.as_deref(),
+            Some(deploy_rules::FENCE_NETWORK)
+        );
+        assert_eq!(
+            myst_spec.labels.get(LABEL_FENCE_GATED).map(String::as_str),
+            Some("true")
+        );
+        assert_eq!(
+            myst_spec.labels.get(LABEL_RUNTIME_HINT).map(String::as_str),
+            Some("runc")
+        );
+        assert!(
+            myst_spec.ports.iter().any(|p| p.container_port == 4449
+                && p.host_ip == "127.0.0.1"
+                && p.protocol == "tcp"),
+            "mysterium must publish ui_port 4449 on 127.0.0.1"
+        );
+        let udp_count = myst_spec
+            .ports
+            .iter()
+            .filter(|p| p.protocol == "udp" && (23000..=23029).contains(&p.container_port))
+            .count();
+        assert_eq!(
+            udp_count, 30,
+            "mysterium must publish 30 UDP ports 23000:23029"
+        );
+
+        // M12: Mysterium cannot be exported to Compose.
+        let compose_err = h
+            .mgr
+            .export_compose_on(
+                &["mysterium".to_owned()],
+                "amd64",
+                None,
+                &HostGpus::default(),
+            )
+            .unwrap_err();
+        assert!(compose_err.contains("fence-gated"));
+
+        // N2 (CWE-78): Honeygain password containing space and quote stays a SINGLE argv element.
+        let hg = h.mgr.get_service("honeygain").unwrap();
+        let mut hg_sub = BTreeMap::new();
+        hg_sub.insert("HONEYGAIN_EMAIL".to_owned(), "alice@example.com".to_owned());
+        hg_sub.insert("HONEYGAIN_PASSWORD".to_owned(), argv_probe());
+        let hg_env =
+            deploy_rules::build_and_validate_env(&hg, &BTreeMap::new(), &hg_sub, "test-host")
+                .unwrap();
+        let hg_spec = build_deploy_spec(
+            &hg,
+            &hg.docker.image,
+            &hg_env,
+            1,
+            &DeployOptions::default(),
+            &host_gpus,
+            None,
+            "off",
+            "linux",
+        )
+        .unwrap();
+        assert!(
+            hg_spec.command.iter().any(|a| *a == argv_probe()),
+            "password with space and quote must stay a single argv element: {:?}",
+            hg_spec.command
+        );
+
+        // N3 + M12: Storj carries stop_timeout=300 and entrypoint, and Compose does not emit ${IDENTITY_DIR} under volumes:.
+        let storj = h.mgr.get_service("storj").unwrap();
+        assert_eq!(storj.docker.stop_timeout_seconds(), 300);
+        assert!(!storj.docker.entrypoint.is_empty());
+        let storj_spec = build_deploy_spec(
+            &storj,
+            &storj.docker.image,
+            &BTreeMap::new(),
+            1,
+            &DeployOptions::default(),
+            &host_gpus,
+            None,
+            "off",
+            "linux",
+        )
+        .unwrap();
+        assert_eq!(storj_spec.stop_timeout_secs, Some(300));
+        assert!(storj_spec.labels.contains_key(LABEL_ENTRYPOINT_HINT));
+        let storj_yaml = h
+            .mgr
+            .export_compose_on(&["storj".to_owned()], "amd64", None, &HostGpus::default())
+            .unwrap();
+        assert!(storj_yaml.contains("stop_grace_period: 300s"));
+        assert!(storj_yaml.contains("entrypoint:"));
+        assert!(
+            !storj_yaml.contains("\nvolumes:\n  ${IDENTITY_DIR}:"),
+            "Compose must not emit ${{IDENTITY_DIR}} as a top-level named volume"
+        );
+
+        // N4: proxylite sets init: false -> disable_init hint set, Compose omits init: true.
+        let proxylite = h.mgr.get_service("proxylite").unwrap();
+        assert!(proxylite.docker.disables_init());
+        let pl_spec = build_deploy_spec(
+            &proxylite,
+            &proxylite.docker.image,
+            &BTreeMap::new(),
+            1,
+            &DeployOptions::default(),
+            &host_gpus,
+            None,
+            "off",
+            "linux",
+        )
+        .unwrap();
+        assert_eq!(
+            pl_spec
+                .labels
+                .get(LABEL_DISABLE_INIT_HINT)
+                .map(String::as_str),
+            Some("true")
+        );
+        let pl_yaml = h
+            .mgr
+            .export_compose_on(
+                &["proxylite".to_owned()],
+                "amd64",
+                None,
+                &HostGpus::default(),
+            )
+            .unwrap();
+        assert!(
+            !pl_yaml.contains("init: true"),
+            "proxylite Compose export must omit init: true"
+        );
+
+        // N5: sia-hostd skips HOSTD_WALLET_SEED (seed_file) and filters out orphaned keys.
+        let sia = h.mgr.get_service("sia-hostd").unwrap();
+        let mut sia_in = BTreeMap::new();
+        sia_in.insert("HOSTD_API_PASSWORD".to_owned(), sample("hostd"));
+        sia_in.insert("SIA_STORAGE_DIR".to_owned(), "/mnt/sia".to_owned());
+        sia_in.insert("HOSTD_WALLET_SEED".to_owned(), sample("seed"));
+        sia_in.insert("ORPHAN_LEGACY_KEY".to_owned(), "should-not-leak".to_owned());
+        let sia_env =
+            deploy_rules::build_and_validate_env(&sia, &BTreeMap::new(), &sia_in, "test-host")
+                .unwrap();
+        assert!(!sia_env.contains_key("HOSTD_WALLET_SEED"));
+        assert!(!sia_env.contains_key("ORPHAN_LEGACY_KEY"));
+        assert_eq!(
+            sia_env.get("HOSTD_API_PASSWORD").map(String::as_str),
+            Some(sample("hostd").as_str())
+        );
+
+        // N3: onocoy serial device mapping.
+        let onocoy = h.mgr.get_service("onocoy").unwrap();
+        let mut ono_env = BTreeMap::new();
+        ono_env.insert("SERIAL_DEVICE".to_owned(), "/dev/ttyUSB0".to_owned());
+        let ono_spec = build_deploy_spec(
+            &onocoy,
+            &onocoy.docker.image,
+            &ono_env,
+            1,
+            &DeployOptions::default(),
+            &host_gpus,
+            None,
+            "off",
+            "linux",
+        )
+        .unwrap();
+        assert!(
+            ono_spec
+                .devices
+                .contains(&"/dev/ttyUSB0:/dev/ttyUSB0:rw".to_owned())
+        );
+        ono_env.insert("SERIAL_DEVICE".to_owned(), "/dev/sda".to_owned());
+        assert!(
+            build_deploy_spec(
+                &onocoy,
+                &onocoy.docker.image,
+                &ono_env,
+                1,
+                &DeployOptions::default(),
+                &host_gpus,
+                None,
+                "off",
+                "linux",
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn n9_copy_rules_runs_once_per_copy_volumes_and_per_device_id() {
+        let h = setup_real_catalog_harness();
+        // Bitping has shared volumes without volume_per_copy -> runsOnce blocks copy 2.
+        let bitping = h.mgr.get_service("bitping").unwrap();
+        assert!(!bitping.docker.per_copy_volumes());
+
+        // ProxyRack has 64-hex per_device UUID -> copy 2 derives a distinct 64-hex UUID via SHAKE-256.
+        let pr = h.mgr.get_service("proxyrack").unwrap();
+        let orig_uuid = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let mut env = BTreeMap::new();
+        env.insert("UUID".to_owned(), orig_uuid.to_owned());
+        deploy_rules::apply_copy_env(&pr, &mut env, 2).unwrap();
+        let derived = env.get("UUID").unwrap();
+        assert_eq!(derived.len(), 64);
+        assert_ne!(derived, orig_uuid);
+
+        // EarnApp's sdk-node-... per_device UUID cannot be derived as pure hex -> refused like Go.
+        let earnapp = h.mgr.get_service("earnapp").unwrap();
+        let mut ea_env = BTreeMap::new();
+        ea_env.insert(
+            "EARNAPP_UUID".to_owned(),
+            "sdk-node-0123456789abcdef0123456789abcdef".to_owned(),
+        );
+        assert!(deploy_rules::apply_copy_env(&earnapp, &mut ea_env, 2).is_err());
+
+        // Honeygain has {hostname} default on HONEYGAIN_DEVICE_NAME -> copy 2 appends -2 even when overridden.
+        let hg = h.mgr.get_service("honeygain").unwrap();
+        let mut hg_env = BTreeMap::new();
+        hg_env.insert(
+            "HONEYGAIN_DEVICE_NAME".to_owned(),
+            "my-custom-box".to_owned(),
+        );
+        deploy_rules::apply_copy_env(&hg, &mut hg_env, 2).unwrap();
+        assert_eq!(
+            hg_env.get("HONEYGAIN_DEVICE_NAME").map(String::as_str),
+            Some("my-custom-box-2")
+        );
+    }
+
+    #[test]
+    fn m7_amd_rocm_and_nvidia_gpu_wiring_in_deploy_spec() {
+        let mut svc = ServiceRecord {
+            slug: "gpu-miner".to_owned(),
+            name: "GPU Miner".to_owned(),
+            category: "compute".to_owned(),
+            status: "active".to_owned(),
+            description: String::new(),
+            short_description: String::new(),
+            custom: false,
+            docker: cashpilot_docker_engine::CatalogDockerSpec {
+                image: "example/miner:1.0".to_owned(),
+                gpu: Some(cashpilot_docker_engine::GpuGrant {
+                    vendor: "nvidia".to_owned(),
+                    count: None,
+                    rocm: None,
+                }),
+                ..Default::default()
+            },
+            raw: serde_json::json!({}),
+        };
+
+        // NVIDIA default count is 1 (not all).
+        let spec = build_deploy_spec(
+            &svc,
+            &svc.docker.image,
+            &BTreeMap::new(),
+            1,
+            &DeployOptions::default(),
+            &HostGpus::default(),
+            None,
+            "off",
+            "linux",
+        )
+        .unwrap();
+        assert_eq!(spec.gpus, vec!["nvidia:1"]);
+
+        // Secondary copy with GPU is refused.
+        let err = build_deploy_spec(
+            &svc,
+            &svc.docker.image,
+            &BTreeMap::new(),
+            2,
+            &DeployOptions::default(),
+            &HostGpus::default(),
+            None,
+            "off",
+            "linux",
+        )
+        .unwrap_err();
+        assert!(err.contains("primary"));
+
+        // AMD ROCm wires first render node + /dev/kfd into spec.devices (not all render nodes unless count=all).
+        svc.docker.gpu = Some(cashpilot_docker_engine::GpuGrant {
+            vendor: "amd".to_owned(),
+            count: None,
+            rocm: Some(true),
+        });
+        let mut vendors = BTreeMap::new();
+        vendors.insert(
+            "amd".to_owned(),
+            cashpilot_docker_engine::GpuVendorInfo {
+                pci_count: 2,
+                render_nodes: vec![
+                    "/dev/dri/renderD128".to_owned(),
+                    "/dev/dri/renderD129".to_owned(),
+                ],
+            },
+        );
+        let amd_host = HostGpus {
+            conclusive: true,
+            reason: String::new(),
+            vendors,
+            kfd: true,
+        };
+        let amd_spec = build_deploy_spec(
+            &svc,
+            &svc.docker.image,
+            &BTreeMap::new(),
+            1,
+            &DeployOptions::default(),
+            &amd_host,
+            None,
+            "off",
+            "linux",
+        )
+        .unwrap();
+        assert_eq!(amd_spec.devices, vec!["/dev/dri/renderD128", "/dev/kfd"]);
+    }
+
+    #[tokio::test]
+    async fn m14_corrupt_config_fails_closed_for_deploy_start_and_updates() {
+        let h = setup_harness();
+        let app_dir = image_updates::app_dir_of(&h.app).unwrap();
+        std::fs::write(app_dir.join("config.json"), "{corrupt json").unwrap();
+
+        let mut vals = BTreeMap::new();
+        vals.insert("PAWNS_EMAIL".to_owned(), "user@example.com".to_owned());
+        assert!(
+            h.mgr
+                .deploy_service("pawns", &vals, DeployOptions::default())
+                .await
+                .is_err(),
+            "deploy_service must fail closed on corrupt config.json"
+        );
+        assert!(
+            h.mgr.start_service("pawns").await.is_err(),
+            "start_service must fail closed on corrupt config.json"
+        );
+        assert!(
+            h.mgr.restart_service("pawns").await.is_err(),
+            "restart_service must fail closed on corrupt config.json"
+        );
+        assert!(
+            h.mgr.run_image_updates(true).await.is_err(),
+            "run_image_updates must fail closed on corrupt config.json"
+        );
+    }
+
+    #[test]
+    fn custom_service_secret_is_encrypted_at_rest_in_sqlite() {
+        let h = setup_harness();
+        let secret = &sample("custom-token");
+        let view = h
+            .mgr
+            .save_custom_service(
+                "",
+                &CustomDefinition {
+                    name: "Secret Worker".to_owned(),
+                    image: "ghcr.io/example/worker:1.0".to_owned(),
+                    env: vec![CustomEnv {
+                        key: "API_TOKEN".to_owned(),
+                        value: secret.to_owned(),
+                        secret: true,
+                    }],
+                    command: String::new(),
+                    data_path: String::new(),
+                    mem_limit: "512m".to_owned(),
+                },
+            )
+            .unwrap();
+        assert!(view.env[0].value.is_empty());
+        assert!(view.env[0].is_set);
+
+        let raw_rows: Vec<String> = h
+            .app
+            .with_store(|store| {
+                let mut stmt = store
+                    .connection()
+                    .prepare("SELECT value FROM custom_services WHERE slug = ?1")
+                    .unwrap();
+                stmt.query_map([&view.slug], |row| row.get::<_, String>(0))
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap()
+            })
+            .unwrap();
+        assert_eq!(raw_rows.len(), 1);
+        assert!(
+            !raw_rows[0].contains(secret),
+            "secret must be encrypted at rest in SQLite custom_services.value"
+        );
+    }
+
+    fn sia_values() -> BTreeMap<String, String> {
+        let mut v = BTreeMap::new();
+        v.insert("HOSTD_API_PASSWORD".to_owned(), sample("hostd"));
+        v.insert("SIA_STORAGE_DIR".to_owned(), "/mnt/sia".to_owned());
+        v
+    }
+
+    /// R3-2 (Go services/wallet.go:40-54, app_credentials.go:121-124): the real sia-hostd
+    /// entry keeps its seed in a file, so a typed seed is never stored, the keep key is the
+    /// seed key, and a redeploy with the form's values keeps a legacy stored seed.
+    #[tokio::test]
+    async fn r3_2_real_sia_hostd_seed_is_never_stored_and_legacy_seed_is_kept() {
+        let h = setup_real_catalog_harness();
+        let legacy = "legacy seed words that may be the only copy".to_owned();
+        let mut stored = sia_values();
+        stored.insert("HOSTD_WALLET_SEED".to_owned(), legacy.clone());
+        h.app.save_credentials("sia-hostd", &stored).unwrap();
+
+        // The form sends no seed: the stored one survives the save.
+        h.mgr
+            .deploy_service("sia-hostd", &sia_values(), DeployOptions::default())
+            .await
+            .unwrap();
+        let after = h.app.get_credentials("sia-hostd").unwrap();
+        assert_eq!(after.get("HOSTD_WALLET_SEED"), Some(&legacy));
+
+        // A typed seed is dropped from what is saved, and the stored one is kept.
+        let mut typed = sia_values();
+        typed.insert("HOSTD_WALLET_SEED".to_owned(), "typed seed".to_owned());
+        h.mgr
+            .deploy_service("sia-hostd", &typed, DeployOptions::default())
+            .await
+            .unwrap();
+        let after = h.app.get_credentials("sia-hostd").unwrap();
+        assert_eq!(after.get("HOSTD_WALLET_SEED"), Some(&legacy));
+        assert_eq!(
+            after.get("HOSTD_API_PASSWORD").map(String::as_str),
+            Some(sample("hostd").as_str())
+        );
+
+        // The container gets no seed variable; the engine gets the stored seed in its
+        // reserved key and the seed_file hint.
+        let details = h
+            .runtime
+            .inspect("sia-hostd", 1, CancellationToken::new())
+            .await
+            .unwrap();
+        assert!(!details.env_keys.contains(&"HOSTD_WALLET_SEED".to_owned()));
+        assert!(details.env_keys.contains(&ENV_WALLET_STORED.to_owned()));
+        let hint: cashpilot_docker_engine::SeedFileHint =
+            serde_json::from_str(&details.labels[LABEL_SEED_FILE_HINT]).unwrap();
+        assert_eq!(hint.path, "/data/hostd.yml");
+        assert_eq!(hint.key, "recoveryPhrase");
+        assert_eq!(hint.env_key, "HOSTD_WALLET_SEED");
+
+        // Go CheckWalletRequest: an import needs a valid phrase; generate is refused here.
+        let err = h
+            .mgr
+            .deploy_service(
+                "sia-hostd",
+                &sia_values(),
+                DeployOptions {
+                    wallet_mode: "import".to_owned(),
+                    wallet_phrase: "not a phrase".to_owned(),
+                    ..DeployOptions::default()
+                },
+            )
+            .await
+            .unwrap_err();
+        assert!(err.contains("12 words"), "{err}");
+        let opts = DeployOptions {
+            wallet_mode: "import".to_owned(),
+            wallet_phrase: sample("phrase"),
+            ..DeployOptions::default()
+        };
+        assert!(!format!("{opts:?}").contains(&sample("phrase")));
+    }
+
+    /// R3-5 (Go compose.go:169-187, 450-456): the real sia-hostd export never asks for the
+    /// seed as a variable and says where it goes.
+    #[test]
+    fn r3_5_real_sia_hostd_compose_skips_seed_and_adds_note() {
+        let h = setup_real_catalog_harness();
+        let yaml = h
+            .mgr
+            .export_compose_on(
+                &["sia-hostd".to_owned()],
+                "amd64",
+                None,
+                &HostGpus::default(),
+            )
+            .unwrap();
+        assert!(!yaml.contains("HOSTD_WALLET_SEED"), "{yaml}");
+        assert!(yaml.contains(
+            "# cashpilot-sia-hostd reads its wallet seed phrase from /data/hostd.yml, in its"
+        ));
+        assert!(yaml.contains("--log-driver none ghcr.io/siafoundation/hostd"));
+        assert!(yaml.contains(" seed\n"));
+        assert!(
+            yaml.contains("# then put the line `recoveryPhrase: <the words>` in hostd.yml in that")
+        );
+        assert!(yaml.contains("HOSTD_API_PASSWORD"));
+    }
+
+    /// R3-4 (Go networkForDeploy, lanfence.go:1045-1072): with isolation on and a fence that
+    /// cannot be applied, the real honeygain entry is refused before any container is touched.
+    #[tokio::test]
+    async fn r3_4_real_honeygain_refused_when_fence_on_but_not_applied() {
+        let h = setup_real_catalog_harness();
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        let deploys = |h: &TestHarness| {
+            h.runtime
+                .calls()
+                .iter()
+                .filter(|c| c.starts_with("deploy:honeygain"))
+                .count()
+        };
+
+        h.fence.set_status(FenceStatus {
+            mode: "on".to_owned(),
+            setting: "on".to_owned(),
+            state: "failed".to_owned(),
+            backend: "nft".to_owned(),
+            error: "nft rejected the ruleset".to_owned(),
+            ..FenceStatus::default()
+        });
+        let err = h
+            .mgr
+            .deploy_service("honeygain", &vals, DeployOptions::default())
+            .await
+            .unwrap_err();
+        assert!(err.contains("could not be applied"), "{err}");
+        assert!(
+            err.contains("The running container was not touched"),
+            "{err}"
+        );
+        assert!(err.contains("Set LAN isolation to off"), "{err}");
+        assert!(h.fence.calls().iter().any(|c| c == "reconcile"));
+        assert_eq!(deploys(&h), 0);
+
+        // Isolation set to on with no fence on this build: refused too.
+        h.fence.set_status(FenceStatus {
+            mode: String::new(),
+            setting: "on".to_owned(),
+            state: "n/a".to_owned(),
+            ..FenceStatus::default()
+        });
+        assert!(
+            h.mgr
+                .deploy_service("honeygain", &vals, DeployOptions::default())
+                .await
+                .is_err()
+        );
+        // Podman with isolation on: refused with Go's text.
+        h.fence.set_status(FenceStatus {
+            mode: "unsupported".to_owned(),
+            setting: "on".to_owned(),
+            ..FenceStatus::default()
+        });
+        let err = h
+            .mgr
+            .deploy_service("honeygain", &vals, DeployOptions::default())
+            .await
+            .unwrap_err();
+        assert!(err.contains("on Podman yet"), "{err}");
+        assert_eq!(deploys(&h), 0);
+
+        // Applied: the earner joins the fenced network with public DNS from the engine.
+        h.fence.set_status(active_fence_status());
+        h.mgr
+            .deploy_service("honeygain", &vals, DeployOptions::default())
+            .await
+            .unwrap();
+        let details = h
+            .runtime
+            .inspect("honeygain", 1, CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            details.networks,
+            vec![deploy_rules::FENCE_NETWORK.to_owned()]
+        );
+        assert_eq!(
+            details
+                .labels
+                .get(LABEL_NETWORK_MODE_HINT)
+                .map(String::as_str),
+            Some(deploy_rules::FENCE_NETWORK)
+        );
+    }
+
+    /// R3-3 (Go startGuarded/gatedStartProblem/onlyOnFence, runtime.go:855-940): the real
+    /// Mysterium container starts only behind an applied fence and only on the fenced
+    /// network alone; one an older version made on the bridge is refused.
+    #[tokio::test]
+    async fn r3_3_real_mysterium_start_checks_it_sits_on_the_fence_alone() {
+        let h = setup_real_catalog_harness();
+        let cancel = CancellationToken::new();
+        // Not deployed: it cannot be checked, so the start fails closed.
+        let err = h.mgr.start_service("mysterium").await.unwrap_err();
+        assert!(
+            err.contains("could not check cashpilot-mysterium before starting it"),
+            "{err}"
+        );
+
+        // A Mysterium an older version made on the default bridge, with no gated label.
+        let held = cashpilot_desktop_app::HeldSlug::mint_for_test("mysterium");
+        let mut old = DeploySpec::default();
+        old.slug = "mysterium".to_owned();
+        old.image = "mysteriumnetwork/myst:1.0".to_owned();
+        h.runtime
+            .deploy(&held, &old, &|_| {}, cancel.clone())
+            .await
+            .unwrap();
+        h.fence.set_status(active_fence_status());
+        let err = h.mgr.start_service("mysterium").await.unwrap_err();
+        assert!(
+            err.contains("runs only behind the LAN fence, but its network mode is \"\""),
+            "{err}"
+        );
+        let err = h.mgr.restart_service("mysterium").await.unwrap_err();
+        assert!(err.contains("runs only behind the LAN fence"), "{err}");
+        assert!(
+            !h.runtime
+                .calls()
+                .iter()
+                .any(|c| c.starts_with("start:mysterium") || c.starts_with("restart:mysterium"))
+        );
+
+        // With the fence off the gated start is refused whatever the container.
+        h.fence.set_status(FenceStatus {
+            mode: "off".to_owned(),
+            setting: "off".to_owned(),
+            ..FenceStatus::default()
+        });
+        let err = h.mgr.start_service("mysterium").await.unwrap_err();
+        assert!(err.contains("LAN isolation is off here"), "{err}");
+
+        // Redeployed behind the fence, it starts.
+        h.fence.set_status(active_fence_status());
+        h.mgr
+            .deploy_service("mysterium", &BTreeMap::new(), DeployOptions::default())
+            .await
+            .unwrap();
+        h.mgr.start_service("mysterium").await.unwrap();
+        assert!(h.runtime.calls().iter().any(|c| c == "start:mysterium:1"));
+    }
+
+    /// S30 (Go imageupdates.UpdateService, imageupdates.go:193-273; imageUpdateBlocker
+    /// app_image_updates.go:318-364): with the real catalog, a fence-gated app is skipped
+    /// with Go's reason, a build undone before is held and never redeployed, and an image
+    /// update deploys the tag the digest pin names (FollowRef).
+    #[tokio::test]
+    async fn s30_real_catalog_update_service_skips_holds_and_follows_tag() {
+        let h = setup_real_catalog_harness();
+        h.fence.set_status(active_fence_status());
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        h.mgr
+            .deploy_service("honeygain", &vals, DeployOptions::default())
+            .await
+            .unwrap();
+        h.mgr
+            .deploy_service("mysterium", &BTreeMap::new(), DeployOptions::default())
+            .await
+            .unwrap();
+        h.mgr
+            .save_image_updates(MODE_AUTO, 0, &BTreeMap::new())
+            .unwrap();
+        h.runtime.set_digests(
+            "honeygain/honeygain:0.9.0",
+            None,
+            Some("sha256:newbuild".to_owned()),
+        );
+        h.runtime.set_digests(
+            "mysteriumnetwork/myst:1.42.0-alpine",
+            None,
+            Some("sha256:newmyst".to_owned()),
+        );
+
+        // honeygain's newer build was undone before: held, no deploy.
+        image_updates::record_image_update(
+            &h.app,
+            "honeygain",
+            RESULT_ROLLED_BACK,
+            "",
+            "sha256:newbuild",
+            "",
+            "sha256:newbuild",
+            "crashed",
+        )
+        .unwrap();
+        let before = h.runtime.calls().len();
+        let outcomes = h.mgr.run_image_updates(true).await.unwrap();
+        assert_eq!(
+            outcomes.get("honeygain").map(String::as_str),
+            Some(RESULT_HELD)
+        );
+        assert_eq!(
+            outcomes.get("mysterium").map(String::as_str),
+            Some(RESULT_SKIPPED)
+        );
+        let view = h.mgr.get_image_updates().unwrap();
+        let myst = view.history.iter().find(|r| r.slug == "mysterium").unwrap();
+        assert!(
+            myst.detail.contains("network or GPU rights"),
+            "{}",
+            myst.detail
+        );
+        assert!(
+            !h.runtime.calls()[before..]
+                .iter()
+                .any(|c| c.starts_with("deploy:")),
+            "a held or skipped app is never redeployed"
+        );
+
+        // A newer build than the held one is tried, on the followed tag.
+        h.runtime.set_digests(
+            "honeygain/honeygain:0.9.0",
+            None,
+            Some("sha256:newer".to_owned()),
+        );
+        let outcomes = h.mgr.run_image_updates(true).await.unwrap();
+        assert_eq!(
+            outcomes.get("honeygain").map(String::as_str),
+            Some(RESULT_UPDATED)
+        );
+        let details = h
+            .runtime
+            .inspect("honeygain", 1, CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(details.image, "honeygain/honeygain:0.9.0");
+    }
+
+    /// The fake runtime, with `deploy` failing the way `DockerEngine` fails an image
+    /// update whose new build did not pass its check (docker-engine api.rs `roll_back` ->
+    /// `ContainerError::Failed("image update undone: ...")`).
+    struct UndoingRuntime {
+        inner: Arc<FakeContainerRuntime>,
+        undo: std::sync::atomic::AtomicBool,
+        deploys: std::sync::atomic::AtomicUsize,
+    }
+
+    impl ContainerRuntime for UndoingRuntime {
+        fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, ct::RuntimeStatus> {
+            self.inner.status(cancel)
+        }
+        fn list(
+            &self,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<Vec<ct::ContainerInfo>, ContainerError>> {
+            self.inner.list(cancel)
+        }
+        fn deploy<'a>(
+            &'a self,
+            held: &'a ct::HeldSlug,
+            spec: &'a ct::DeploySpec,
+            progress: &'a (dyn Fn(&str) + Send + Sync),
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<ct::ContainerInfo, ContainerError>> {
+            use std::sync::atomic::Ordering;
+            self.deploys.fetch_add(1, Ordering::SeqCst);
+            if self.undo.load(Ordering::SeqCst) {
+                return Box::pin(async {
+                    Err(ContainerError::Failed(format!(
+                        "{IMAGE_UPDATE_UNDONE_PREFIX}The new build stopped (exited) during its check; the old container is running again"
+                    )))
+                });
+            }
+            self.inner.deploy(held, spec, progress, cancel)
+        }
+        fn inspect<'a>(
+            &'a self,
+            slug: &'a str,
+            instance: u32,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<ct::ContainerDetails, ContainerError>> {
+            self.inner.inspect(slug, instance, cancel)
+        }
+        fn stats(
+            &self,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<Vec<ct::ContainerStats>, ContainerError>> {
+            self.inner.stats(cancel)
+        }
+        fn pull<'a>(
+            &'a self,
+            image: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<String, ContainerError>> {
+            self.inner.pull(image, cancel)
+        }
+        fn local_digest<'a>(
+            &'a self,
+            image: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<Option<String>, ContainerError>> {
+            self.inner.local_digest(image, cancel)
+        }
+        fn remote_digest<'a>(
+            &'a self,
+            image: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<Option<String>, ContainerError>> {
+            self.inner.remote_digest(image, cancel)
+        }
+        fn events(
+            &self,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<Vec<ct::ContainerEvent>, ContainerError>> {
+            self.inner.events(cancel)
+        }
+        fn create_network<'a>(
+            &'a self,
+            name: &'a str,
+            labels: &'a BTreeMap<String, String>,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            self.inner.create_network(name, labels, cancel)
+        }
+        fn connect_network<'a>(
+            &'a self,
+            network: &'a str,
+            container_id: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            self.inner.connect_network(network, container_id, cancel)
+        }
+        fn start<'a>(
+            &'a self,
+            held: &'a ct::HeldSlug,
+            slug: &'a str,
+            instance: u32,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            self.inner.start(held, slug, instance, cancel)
+        }
+        fn stop<'a>(
+            &'a self,
+            held: &'a ct::HeldSlug,
+            slug: &'a str,
+            instance: u32,
+            timeout_secs: u32,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            self.inner.stop(held, slug, instance, timeout_secs, cancel)
+        }
+        fn restart<'a>(
+            &'a self,
+            held: &'a ct::HeldSlug,
+            slug: &'a str,
+            instance: u32,
+            timeout_secs: u32,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            self.inner
+                .restart(held, slug, instance, timeout_secs, cancel)
+        }
+        fn remove<'a>(
+            &'a self,
+            held: &'a ct::HeldSlug,
+            plan: &'a ct::RemovalPlan,
+            instance: u32,
+            opts: ct::RemoveOptions,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            self.inner.remove(held, plan, instance, opts, cancel)
+        }
+        fn plan_removal<'a>(
+            &'a self,
+            slug: &'a str,
+            instance: u32,
+            critical: Option<&'a BTreeMap<String, String>>,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<ct::RemovalPlan, ContainerError>> {
+            self.inner.plan_removal(slug, instance, critical, cancel)
+        }
+        fn logs<'a>(
+            &'a self,
+            slug: &'a str,
+            instance: u32,
+            lines: usize,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<String, ContainerError>> {
+            self.inner.logs(slug, instance, lines, cancel)
+        }
+        fn open_session(
+            &self,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<Box<dyn ct::BoundContainerSession>, ContainerError>> {
+            self.inner.open_session(cancel)
+        }
+    }
+
+    /// R4-2 (Go app_image_updates.go:291-293 `errors.As(err, &undone)` and
+    /// imageupdates.go:241-262): the engine undid the update, so `update_service`, through
+    /// the real `deploy_service` error path, records `rolled_back`, holds the build, and
+    /// the next run leaves it alone. Reading the `Display` text ("container operation
+    /// failed: image update undone: ...") recorded `failed` and redeployed every run.
+    #[tokio::test]
+    async fn r4_2_real_catalog_undone_update_is_rolled_back_and_held() {
+        let undoing = std::sync::Mutex::new(None::<Arc<UndoingRuntime>>);
+        let h = setup_real_catalog_harness_with(Some(&|inner| {
+            let rt = Arc::new(UndoingRuntime {
+                inner,
+                undo: std::sync::atomic::AtomicBool::new(false),
+                deploys: std::sync::atomic::AtomicUsize::new(0),
+            });
+            *undoing.lock().unwrap() = Some(rt.clone());
+            rt
+        }));
+        let rt = undoing.lock().unwrap().clone().unwrap();
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        h.mgr
+            .deploy_service("honeygain", &vals, DeployOptions::default())
+            .await
+            .unwrap();
+        h.mgr
+            .save_image_updates(MODE_AUTO, 0, &BTreeMap::new())
+            .unwrap();
+        h.runtime.set_digests(
+            "honeygain/honeygain:0.9.0",
+            None,
+            Some("sha256:badbuild".to_owned()),
+        );
+        let err = ContainerError::Failed(format!("{IMAGE_UPDATE_UNDONE_PREFIX}x"));
+        assert!(
+            cashpilot_docker_engine::is_image_update_undone(&err),
+            "the wrapper fails the engine's way"
+        );
+        rt.undo.store(true, std::sync::atomic::Ordering::SeqCst);
+
+        let before = rt.deploys.load(std::sync::atomic::Ordering::SeqCst);
+        let outcomes = h.mgr.run_image_updates(true).await.unwrap();
+        assert_eq!(
+            outcomes.get("honeygain").map(String::as_str),
+            Some(RESULT_ROLLED_BACK)
+        );
+        assert_eq!(
+            rt.deploys.load(std::sync::atomic::Ordering::SeqCst),
+            before + 1
+        );
+        let view = h.mgr.get_image_updates().unwrap();
+        let row = view.history.iter().find(|r| r.slug == "honeygain").unwrap();
+        assert_eq!(row.result, RESULT_ROLLED_BACK);
+        assert!(
+            row.detail.starts_with("The new build stopped"),
+            "{}",
+            row.detail
+        );
+
+        // The same build is held: no second deploy, even after a restart of the app's
+        // memory (the history row alone holds it, Go imageupdates.go:216-226).
+        let outcomes = h.mgr.run_image_updates(true).await.unwrap();
+        assert_eq!(
+            outcomes.get("honeygain").map(String::as_str),
+            Some(RESULT_HELD)
+        );
+        h.mgr.update_holds.lock().unwrap().clear();
+        let outcomes = h.mgr.run_image_updates(true).await.unwrap();
+        assert_eq!(
+            outcomes.get("honeygain").map(String::as_str),
+            Some(RESULT_HELD)
+        );
+        assert_eq!(
+            rt.deploys.load(std::sync::atomic::Ordering::SeqCst),
+            before + 1,
+            "a rolled-back build is never redeployed"
+        );
+    }
+
+    /// R3-m7: enable_isolation resolves a custom service as a deploy does.
+    #[tokio::test]
+    async fn r3_m7_enable_isolation_moves_custom_services() {
+        let h = setup_real_catalog_harness();
+        let view = h
+            .mgr
+            .save_custom_service(
+                "",
+                &CustomDefinition {
+                    name: "My Custom".to_owned(),
+                    image: "ghcr.io/example/worker:1.0".to_owned(),
+                    ..CustomDefinition::default()
+                },
+            )
+            .unwrap();
+        h.fence.set_status(FenceStatus {
+            mode: "off".to_owned(),
+            setting: "auto".to_owned(),
+            outside: vec![view.slug.clone()],
+            ..FenceStatus::default()
+        });
+        // A fresh start: the overlay is not loaded yet, the saved definition is.
+        h.mgr.catalog_provider().set_custom(Vec::new());
+        let iso = h.mgr.enable_isolation().await.unwrap();
+        assert_eq!(iso.moved, vec![view.slug.clone()], "{:?}", iso.failed);
+    }
+}

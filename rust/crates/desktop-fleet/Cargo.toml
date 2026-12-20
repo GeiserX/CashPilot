@@ -8,6 +8,9 @@ publish.workspace = true
 [features]
 default = []
 fakes = ["cashpilot-desktop-app/fakes", "cashpilot-desktop-firewall/fakes"]
+# Test-only switches on PairingStore (a failed or stopped publication). Never enabled
+# by a release build; the crate's own integration tests turn it on.
+test-hooks = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
@@ -42,7 +45,7 @@ url = "2"
 [dev-dependencies]
 cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
 cashpilot-desktop-firewall = { path = "../desktop-firewall", features = ["fakes"] }
-cashpilot-desktop-fleet = { path = ".", features = ["fakes"] }
+cashpilot-desktop-fleet = { path = ".", features = ["fakes", "test-hooks"] }
 http-body-util = "0.1"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }

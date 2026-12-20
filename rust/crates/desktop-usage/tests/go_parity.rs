@@ -1,0 +1,690 @@
+//! Go parity tests for `cashpilot-desktop-usage` (D02–D03).
+//!
+//! Vectors ported directly from Go `internal/usage/usage_test.go` and `usage_sampler.go`.
+
+use cashpilot_desktop_app::{
+    BoundContainerSession, BoxFuture, CatalogEntryMeta, ContainerDetails, ContainerError,
+    ContainerEvent, ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, DesktopApp,
+    Engines, FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence,
+    FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
+    HeldSlug, RecordingEventSink, RemovalPlan, RemoveOptions, RuntimeStatus, StartupOptions,
+};
+use cashpilot_desktop_usage::{
+    ExtraUnitsReader, StallHook, USAGE_RETENTION_SECS, USAGE_SAMPLE_INTERVAL, UsageBaseline,
+    UsageHour, UsageSampler, build, counter_delta, fold, get_usage_at, purge_usage, record_usage,
+    sample_usage_once, sample_usage_once_with_clock, usage_hours,
+};
+use cashpilot_store_desktop::Store;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+struct StatsRuntime {
+    inner: FakeContainerRuntime,
+    infos: Mutex<Vec<ContainerInfo>>,
+}
+
+impl StatsRuntime {
+    fn new() -> Self {
+        Self {
+            inner: FakeContainerRuntime::default(),
+            infos: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn set_infos(&self, infos: Vec<ContainerInfo>) {
+        *self.infos.lock().unwrap() = infos;
+    }
+}
+
+impl ContainerRuntime for StatsRuntime {
+    fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus> {
+        self.inner.status(cancel)
+    }
+    fn list(
+        &self,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerInfo>, ContainerError>> {
+        let out = self.infos.lock().unwrap().clone();
+        Box::pin(async move { Ok(out) })
+    }
+    fn deploy<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        spec: &'a DeploySpec,
+        progress: &'a (dyn Fn(&str) + Send + Sync),
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ContainerInfo, ContainerError>> {
+        self.inner.deploy(held, spec, progress, cancel)
+    }
+    fn inspect<'a>(
+        &'a self,
+        slug: &'a str,
+        instance: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ContainerDetails, ContainerError>> {
+        self.inner.inspect(slug, instance, cancel)
+    }
+    fn stats(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerStats>, ContainerError>> {
+        self.inner.stats(cancel)
+    }
+    fn pull<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<String, ContainerError>> {
+        self.inner.pull(image, cancel)
+    }
+    fn local_digest<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<String>, ContainerError>> {
+        self.inner.local_digest(image, cancel)
+    }
+    fn remote_digest<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<String>, ContainerError>> {
+        self.inner.remote_digest(image, cancel)
+    }
+    fn events(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerEvent>, ContainerError>> {
+        self.inner.events(cancel)
+    }
+    fn create_network<'a>(
+        &'a self,
+        name: &'a str,
+        labels: &'a BTreeMap<String, String>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        self.inner.create_network(name, labels, cancel)
+    }
+    fn connect_network<'a>(
+        &'a self,
+        network: &'a str,
+        container_id: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        self.inner.connect_network(network, container_id, cancel)
+    }
+    fn start<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        instance: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        self.inner.start(held, slug, instance, cancel)
+    }
+    fn stop<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        instance: u32,
+        timeout_secs: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        self.inner.stop(held, slug, instance, timeout_secs, cancel)
+    }
+    fn restart<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        slug: &'a str,
+        instance: u32,
+        timeout_secs: u32,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        self.inner
+            .restart(held, slug, instance, timeout_secs, cancel)
+    }
+    fn remove<'a>(
+        &'a self,
+        held: &'a HeldSlug,
+        plan: &'a RemovalPlan,
+        instance: u32,
+        opts: RemoveOptions,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), ContainerError>> {
+        self.inner.remove(held, plan, instance, opts, cancel)
+    }
+    fn plan_removal<'a>(
+        &'a self,
+        slug: &'a str,
+        instance: u32,
+        critical: Option<&'a BTreeMap<String, String>>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
+        self.inner.plan_removal(slug, instance, critical, cancel)
+    }
+    fn logs<'a>(
+        &'a self,
+        slug: &'a str,
+        instance: u32,
+        lines: usize,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<String, ContainerError>> {
+        self.inner.logs(slug, instance, lines, cancel)
+    }
+    fn open_session(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Box<dyn BoundContainerSession>, ContainerError>> {
+        self.inner.open_session(cancel)
+    }
+}
+
+const T0: i64 = 1_790_000_000 / 3600 * 3600;
+
+fn running(name: &str, id: &str, cpu: f64, mem: f64, rx: u64, tx: u64) -> ContainerInfo {
+    ContainerInfo {
+        slug: "honeygain".to_owned(),
+        name: name.to_owned(),
+        container_id: id.to_owned(),
+        status: "running".to_owned(),
+        cpu_percent: cpu,
+        memory_mb: mem,
+        cpu_known: true,
+        memory_known: true,
+        net_rx_bytes: Some(rx),
+        net_tx_bytes: Some(tx),
+        ..ContainerInfo::default()
+    }
+}
+
+fn build_app(
+    runtime: Arc<StatsRuntime>,
+    catalog_entries: Vec<CatalogEntryMeta>,
+) -> (Arc<DesktopApp>, Arc<RecordingEventSink>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let events = Arc::new(RecordingEventSink::new());
+    let catalog = Arc::new(FakeCatalogProvider::new(catalog_entries));
+    let engines = Engines {
+        runtime,
+        lan_fence: Arc::new(FakeLanFence::default()),
+        keychain: Arc::new(FakeKeychain::default()),
+        registrar: Arc::new(FakeServiceRegistrar::default()),
+        firewall: Arc::new(FakeFirewall::default()),
+        pairing: Arc::new(FakePairingEnroller::default()),
+        catalog,
+        scheduler: Arc::new(FakeSchedulerProvider::default()),
+        upstream: Arc::new(FakeUpstreamProvider::default()),
+    };
+    let app = Arc::new(DesktopApp::new(engines, events.clone()));
+    let mut opts = StartupOptions::new(dir.path());
+    opts.allow_mint_master_key = true;
+    app.startup(opts).unwrap();
+    (app, events, dir)
+}
+
+#[test]
+fn counter_delta_restart_counts_new_reading() {
+    assert_eq!(counter_delta(1000, 1500), 500);
+    assert_eq!(counter_delta(1000, 300), 300);
+}
+
+#[test]
+fn fold_first_sight_only_becomes_baseline() {
+    let (rows, next) = fold(
+        &[running("cashpilot-honeygain", "c1", 12.5, 80.0, 1000, 100)],
+        &BTreeMap::new(),
+        T0 as f64,
+    );
+    assert_eq!(rows.len(), 1);
+    let r = &rows[0];
+    assert_eq!(r.rx_bytes, None);
+    assert_eq!(r.tx_bytes, None);
+    assert_eq!(r.net_seconds, 0.0);
+    assert_eq!(r.beats, 1);
+    assert_eq!(r.cpu_n, 1);
+    assert_eq!(r.cpu_sum, 12.5);
+    assert_eq!(r.mem_n, 1);
+    assert_eq!(r.mem_sum, 80.0);
+    let b = next.get("c1").unwrap();
+    assert_eq!(b.rx, 1000);
+    assert_eq!(b.tx, 100);
+}
+
+#[test]
+fn fold_differences_recent_baseline_and_restart_and_stale() {
+    let mut base = BTreeMap::new();
+    base.insert(
+        "c1".to_owned(),
+        UsageBaseline {
+            rx: 1000,
+            tx: 100,
+            seen_at: T0 as f64,
+        },
+    );
+
+    // Recent baseline: +300s
+    let (rows, _) = fold(
+        &[running("cashpilot-honeygain", "c1", 1.0, 1.0, 4000, 700)],
+        &base,
+        (T0 + 300) as f64,
+    );
+    let r = &rows[0];
+    assert_eq!(r.rx_bytes, Some(3000));
+    assert_eq!(r.tx_bytes, Some(600));
+    assert_eq!(r.net_seconds, 300.0);
+
+    // Restart: counter went backwards
+    let mut base_restart = BTreeMap::new();
+    base_restart.insert(
+        "c1".to_owned(),
+        UsageBaseline {
+            rx: 9000,
+            tx: 900,
+            seen_at: T0 as f64,
+        },
+    );
+    let (rows, _) = fold(
+        &[running("cashpilot-honeygain", "c1", 1.0, 1.0, 250, 40)],
+        &base_restart,
+        (T0 + 60) as f64,
+    );
+    assert_eq!(rows[0].rx_bytes, Some(250));
+    assert_eq!(rows[0].tx_bytes, Some(40));
+
+    // Stale baseline (> 1 hour): counts nothing, sets traffic_lost, replaces baseline
+    let (rows, next) = fold(
+        &[running(
+            "cashpilot-honeygain",
+            "c1",
+            1.0,
+            1.0,
+            999_999,
+            99_999,
+        )],
+        &base,
+        (T0 + 2 * 3600) as f64,
+    );
+    assert_eq!(rows[0].rx_bytes, None);
+    assert_eq!(rows[0].net_seconds, 0.0);
+    assert_eq!(rows[0].traffic_lost, 1);
+    assert_eq!(next["c1"].rx, 999_999);
+}
+
+#[test]
+fn fold_host_network_and_stopped_and_unread() {
+    let mut host = running("cashpilot-mysterium", "c9", 3.0, 40.0, 0, 0);
+    host.net_rx_bytes = None;
+    host.net_tx_bytes = None;
+    let (rows, next) = fold(&[host], &BTreeMap::new(), T0 as f64);
+    assert_eq!(rows[0].no_counters, 1);
+    assert_eq!(rows[0].rx_bytes, None);
+    assert!(next.is_empty());
+
+    let mut stopped = running("cashpilot-stopped", "c2", 0.0, 0.0, 1, 1);
+    stopped.status = "exited".to_owned();
+    let mut unread = running("cashpilot-honeygain", "c1", 0.0, 0.0, 1, 1);
+    unread.cpu_known = false;
+    unread.memory_known = false;
+    let (rows, _) = fold(&[stopped, unread], &BTreeMap::new(), T0 as f64);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].container, "cashpilot-honeygain");
+    assert_eq!(rows[0].cpu_n, 0);
+    assert_eq!(rows[0].mem_n, 0);
+    assert_eq!(rows[0].beats, 1);
+}
+
+#[test]
+fn build_gap_is_null_and_total_without_counters_and_30_days_merge() {
+    let h = T0;
+    let rows = vec![
+        UsageHour {
+            container: "a".to_owned(),
+            slug: "honeygain".to_owned(),
+            hour: h - 2 * 3600,
+            beats: 12,
+            cpu_sum: 120.0,
+            cpu_n: 12,
+            mem_sum: 1200.0,
+            mem_n: 12,
+            rx_bytes: Some(3600),
+            tx_bytes: Some(360),
+            net_seconds: 3600.0,
+            ..UsageHour::default()
+        },
+        UsageHour {
+            container: "a".to_owned(),
+            slug: "honeygain".to_owned(),
+            hour: h,
+            beats: 12,
+            cpu_sum: 240.0,
+            cpu_n: 12,
+            mem_sum: 1200.0,
+            mem_n: 12,
+            rx_bytes: Some(7200),
+            tx_bytes: Some(720),
+            net_seconds: 3600.0,
+            ..UsageHour::default()
+        },
+    ];
+    let v = build(&rows, 7, "", T0 + 1800);
+    assert_eq!(v.hours.len(), 168);
+    assert_eq!(v.step, 3600);
+    let last = v.hours.len() - 1;
+    assert_eq!(v.hours[last], h);
+    assert_eq!(v.cpu_percent[last - 1], None);
+    assert_eq!(v.memory_mb[last - 1], None);
+    assert_eq!(v.rx_rate[last - 1], None);
+    assert_eq!(v.cpu_percent[last], Some(20.0));
+    assert_eq!(v.cpu_percent[last - 2], Some(10.0));
+    assert_eq!(v.rx_rate[last], Some(2.0));
+    assert_eq!(v.tx_rate[last], Some(0.2));
+    assert!(!v.traffic_partial[last]);
+
+    // Total without counters is a minimum
+    let rows2 = vec![
+        UsageHour {
+            container: "a".to_owned(),
+            slug: "honeygain".to_owned(),
+            hour: h,
+            beats: 6,
+            cpu_sum: 60.0,
+            cpu_n: 6,
+            mem_sum: 600.0,
+            mem_n: 6,
+            rx_bytes: Some(600),
+            tx_bytes: Some(60),
+            net_seconds: 300.0,
+            ..UsageHour::default()
+        },
+        UsageHour {
+            container: "m".to_owned(),
+            slug: "mysterium".to_owned(),
+            hour: h,
+            beats: 6,
+            cpu_sum: 30.0,
+            cpu_n: 6,
+            mem_sum: 300.0,
+            mem_n: 6,
+            no_counters: 6,
+            ..UsageHour::default()
+        },
+    ];
+    let v2 = build(&rows2, 7, "", T0);
+    let last2 = v2.hours.len() - 1;
+    assert!(v2.traffic_partial[last2]);
+    assert_eq!(v2.rx_rate[last2], Some(2.0));
+    assert_eq!(v2.cpu_percent[last2], Some(15.0));
+    assert_eq!(v2.memory_mb[last2], Some(150.0));
+    assert!(!v2.containers[0].no_counters);
+    assert!(v2.containers[1].no_counters);
+
+    let m = build(&rows2, 7, "m", T0);
+    assert_eq!(m.container, "m");
+    assert_eq!(m.cpu_percent[last2], Some(5.0));
+    assert_eq!(m.rx_rate[last2], None);
+    assert!(m.traffic_partial[last2]);
+    assert_eq!(build(&rows2, 7, "gone", T0).container, "");
+
+    // 30 days merges 6 hours into one point
+    let step6 = 6 * 3600;
+    let p = T0 / step6 * step6;
+    let rows3 = vec![
+        UsageHour {
+            container: "a".to_owned(),
+            slug: "x".to_owned(),
+            hour: p,
+            beats: 12,
+            cpu_sum: 120.0,
+            cpu_n: 12,
+            mem_n: 11,
+            mem_sum: 110.0,
+            ..UsageHour::default()
+        },
+        UsageHour {
+            container: "a".to_owned(),
+            slug: "x".to_owned(),
+            hour: p + 3600,
+            beats: 12,
+            cpu_sum: 360.0,
+            cpu_n: 12,
+            mem_n: 12,
+            mem_sum: 120.0,
+            ..UsageHour::default()
+        },
+        UsageHour {
+            container: "b".to_owned(),
+            slug: "y".to_owned(),
+            hour: p + 3600,
+            beats: 4,
+            cpu_sum: 240.0,
+            cpu_n: 4,
+            mem_n: 4,
+            mem_sum: 40.0,
+            ..UsageHour::default()
+        },
+    ];
+    let v3 = build(&rows3, 30, "", p + 3600);
+    assert_eq!(v3.step, step6);
+    assert_eq!(v3.hours.len(), 120);
+    let last3 = v3.hours.len() - 1;
+    assert_eq!(v3.cpu_percent[last3], Some(30.0));
+    assert!(v3.memory_partial[last3]);
+    assert!(!v3.cpu_partial[last3]);
+}
+
+#[test]
+fn record_usage_round_trip_and_retention_purge() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+
+    let mut rec = |infos: Vec<ContainerInfo>, at: i64| {
+        record_usage(&mut store, |b| fold(&infos, b, at as f64)).unwrap();
+    };
+    rec(
+        vec![running("cashpilot-honeygain", "c1", 10.0, 100.0, 1000, 100)],
+        T0,
+    );
+    rec(
+        vec![running("cashpilot-honeygain", "c1", 20.0, 200.0, 4000, 400)],
+        T0 + 300,
+    );
+    // Redeployed under the same name with a new id: first reading becomes baseline.
+    rec(
+        vec![running("cashpilot-honeygain", "c2", 30.0, 300.0, 50, 5)],
+        T0 + 600,
+    );
+    rec(
+        vec![running("cashpilot-honeygain", "c2", 30.0, 300.0, 650, 65)],
+        T0 + 900,
+    );
+
+    let rows = usage_hours(&store, T0).unwrap();
+    assert_eq!(rows.len(), 1);
+    let r = &rows[0];
+    assert_eq!(r.beats, 4);
+    assert_eq!(r.cpu_sum, 90.0);
+    assert_eq!(r.cpu_n, 4);
+    assert_eq!(r.mem_sum, 900.0);
+    assert_eq!(r.rx_bytes, Some(3600));
+    assert_eq!(r.tx_bytes, Some(360));
+    assert_eq!(r.net_seconds, 600.0);
+
+    purge_usage(&mut store, T0 + USAGE_RETENTION_SECS + 7200).unwrap();
+    assert!(usage_hours(&store, 0).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn get_usage_json_shape_and_sampler_end_to_end() {
+    assert_eq!(USAGE_SAMPLE_INTERVAL, Duration::from_secs(300));
+
+    let runtime = Arc::new(StatsRuntime::new());
+    runtime.set_infos(vec![running(
+        "cashpilot-honeygain",
+        "c1",
+        15.0,
+        120.5,
+        1000,
+        200,
+    )]);
+    let mut meta = CatalogEntryMeta::default();
+    meta.slug = "honeygain".to_owned();
+    meta.name = "Honeygain".to_owned();
+
+    let (app, events, _dir) = build_app(runtime.clone(), vec![meta]);
+    let cancel = CancellationToken::new();
+
+    // First sample: establishes baseline
+    sample_usage_once(&app, None, None, cancel.clone(), T0 as f64).await;
+    // Update counters and take second sample 300s later
+    runtime.set_infos(vec![running(
+        "cashpilot-honeygain",
+        "c1",
+        25.0,
+        140.5,
+        4000,
+        800,
+    )]);
+    sample_usage_once(&app, None, None, cancel.clone(), (T0 + 300) as f64).await;
+
+    let view = get_usage_at(&app, 7, "", T0 + 300).unwrap();
+    assert_eq!(view.containers.len(), 1);
+    assert_eq!(view.containers[0].name, "cashpilot-honeygain");
+    assert_eq!(view.containers[0].slug, "honeygain");
+    assert_eq!(view.containers[0].service, "Honeygain");
+    assert!(!view.containers[0].no_counters);
+
+    // Check exact Go JSON field names
+    let json_val = serde_json::to_value(&view).unwrap();
+    for key in [
+        "days",
+        "step",
+        "hours",
+        "containers",
+        "container",
+        "cpuPercent",
+        "memoryMb",
+        "rxRate",
+        "txRate",
+        "rxBytes",
+        "txBytes",
+        "trafficPartial",
+        "cpuPartial",
+        "memoryPartial",
+    ] {
+        assert!(json_val.get(key).is_some(), "missing JSON key {key}");
+    }
+    let last = view.hours.len() - 1;
+    assert_eq!(view.cpu_percent[last], Some(20.0));
+    assert_eq!(view.memory_mb[last], Some(130.5));
+    assert_eq!(view.rx_rate[last], Some(10.0));
+    assert_eq!(view.tx_rate[last], Some(2.0));
+    assert_eq!(view.rx_bytes[last], Some(3000));
+    assert_eq!(view.tx_bytes[last], Some(600));
+    assert!(events.events().is_empty());
+
+    // Start & cleanly stop background sampler, verifying it actually persists readings (m12).
+    let sampler_runtime = Arc::new(StatsRuntime::new());
+    sampler_runtime.set_infos(vec![running("cashpilot-bg", "bg1", 5.0, 50.0, 500, 50)]);
+    let (bg_app, _bg_events, _bg_dir) = build_app(sampler_runtime, vec![]);
+    let bg_cancel = CancellationToken::new();
+    let sampler = UsageSampler::start_with_interval(
+        bg_app.clone(),
+        bg_cancel,
+        Duration::from_millis(25),
+        None,
+        None,
+    );
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    sampler.stop().await;
+    let bg_rows = bg_app.with_store(|s| usage_hours(s, 0)).unwrap().unwrap();
+    assert_eq!(bg_rows.len(), 1);
+    assert_eq!(bg_rows[0].container, "cashpilot-bg");
+    assert!(bg_rows[0].beats >= 1);
+}
+
+#[tokio::test]
+async fn failed_proxied_reader_fails_whole_reading_and_skips_stall_hook() {
+    // M3: Go `heartbeat_traffic.go:156-172` — a failed proxied read fails the whole reading
+    // so no stall alert of a proxied copy is cleared as gone while it may still run.
+    let runtime = Arc::new(StatsRuntime::new());
+    runtime.set_infos(vec![running(
+        "cashpilot-honeygain",
+        "c1",
+        10.0,
+        80.0,
+        1000,
+        100,
+    )]);
+    let (app, _events, _dir) = build_app(runtime, vec![]);
+
+    let stall_called = Arc::new(AtomicBool::new(false));
+    let stall_flag = stall_called.clone();
+    let stall_hook: StallHook = Arc::new(move |_, _| {
+        stall_flag.store(true, Ordering::SeqCst);
+    });
+    let failing_extra: ExtraUnitsReader =
+        Arc::new(|_| Box::pin(async { Err("proxied store locked".to_owned()) }));
+
+    sample_usage_once(
+        &app,
+        Some(&failing_extra),
+        Some(&stall_hook),
+        CancellationToken::new(),
+        T0 as f64,
+    )
+    .await;
+
+    assert!(
+        !stall_called.load(Ordering::SeqCst),
+        "stall hook must not run when proxied read fails"
+    );
+    let rows = app.with_store(|s| usage_hours(s, 0)).unwrap().unwrap();
+    assert!(
+        rows.is_empty(),
+        "no usage row may be recorded when proxied read fails"
+    );
+}
+
+#[tokio::test]
+async fn clock_is_read_after_list_and_extra_units() {
+    // m8: Go `usage_sampler.go:66` — `now` is sampled after `list` returns.
+    let runtime = Arc::new(StatsRuntime::new());
+    runtime.set_infos(vec![running(
+        "cashpilot-honeygain",
+        "c1",
+        10.0,
+        80.0,
+        1000,
+        100,
+    )]);
+    let (app, _events, _dir) = build_app(runtime, vec![]);
+
+    let step = Arc::new(AtomicUsize::new(0));
+    let step_extra = step.clone();
+    let extra: ExtraUnitsReader = Arc::new(move |_| {
+        let s = step_extra.clone();
+        Box::pin(async move {
+            s.store(1, Ordering::SeqCst);
+            Ok(vec![])
+        })
+    });
+    let step_clock = step.clone();
+    sample_usage_once_with_clock(
+        &app,
+        Some(&extra),
+        None,
+        CancellationToken::new(),
+        move || {
+            assert_eq!(
+                step_clock.load(Ordering::SeqCst),
+                1,
+                "clock must be read after list + extra_units complete"
+            );
+            T0 as f64
+        },
+    )
+    .await;
+}
