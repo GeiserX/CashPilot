@@ -183,8 +183,9 @@ Four things differ from 3.x:
   the USD value stored with each reading.
 - Counters start again from zero when the server restarts.
 - A request refused with 401, 403, 404 or 405 counts under the path label
-  `/{other}`, unless its path is exactly one of the templates
-  `/api/workers/{id}` or `/api/<services|deploy|stop|restart|remove|compose>/{slug}`. A
+  `/{other}`, unless its path is a 3.x route without parameters (such as
+  `/api/identities`) or exactly one of the templates `/api/workers/{id}` or
+  `/api/<services|deploy|stop|restart|remove|compose>/{slug}`. A
   method outside GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS counts as
   `OTHER`. 3.x kept each unknown path and method as its own series, so
   anyone could add series without limit.

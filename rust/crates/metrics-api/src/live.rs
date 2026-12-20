@@ -86,11 +86,127 @@ fn method_label(method: &str) -> &str {
     }
 }
 
+/// Every 3.x route path with no parameter (`@app`/`@router` decorators in
+/// app/), plus the `/static/{file}` label 3.x gives its static files.
+const ROUTES_3X: &[&str] = &[
+    "/",
+    "/activity",
+    "/api/activity/asn/refresh",
+    "/api/activity/container",
+    "/api/activity/delete",
+    "/api/activity/settings",
+    "/api/activity/summary",
+    "/api/audit",
+    "/api/claims",
+    "/api/collect",
+    "/api/collector-alerts",
+    "/api/collectors/meta",
+    "/api/compose",
+    "/api/config",
+    "/api/containers",
+    "/api/credentials/health",
+    "/api/custom-services",
+    "/api/disclosure/coverage",
+    "/api/docs",
+    "/api/earnings",
+    "/api/earnings/breakdown",
+    "/api/earnings/daily",
+    "/api/earnings/flatlines",
+    "/api/earnings/history",
+    "/api/earnings/income.csv",
+    "/api/earnings/net",
+    "/api/earnings/payouts",
+    "/api/earnings/summary",
+    "/api/env-info",
+    "/api/exchange-rates",
+    "/api/fleet/api-key",
+    "/api/fleet/api-key/reveal",
+    "/api/fleet/economics",
+    "/api/fleet/egress-groups",
+    "/api/fleet/enrollment-tokens",
+    "/api/fleet/isolation-guide",
+    "/api/fleet/summary",
+    "/api/health",
+    "/api/health-probes",
+    "/api/health/scores",
+    "/api/identities",
+    "/api/identities/export",
+    "/api/image-updates",
+    "/api/image-updates/run",
+    "/api/import/apply",
+    "/api/import/drafts",
+    "/api/import/preview",
+    "/api/ip-checks",
+    "/api/ip-scores",
+    "/api/ip-scores/refresh",
+    "/api/isolation",
+    "/api/isolation-check",
+    "/api/layers",
+    "/api/layers/gvisor-check",
+    "/api/mode",
+    "/api/node-earnings",
+    "/api/notifications",
+    "/api/obligations",
+    "/api/openapi.json",
+    "/api/payout-addresses",
+    "/api/payout-balances",
+    "/api/payout-receipts",
+    "/api/payout-registry",
+    "/api/preferences",
+    "/api/proxies",
+    "/api/proxies/import",
+    "/api/proxy-test",
+    "/api/reminders/tax-export/done",
+    "/api/restore",
+    "/api/restore/upload",
+    "/api/runtimes",
+    "/api/secure-vm/selftest",
+    "/api/services",
+    "/api/services/available",
+    "/api/services/deployed",
+    "/api/settings/earner-secrets",
+    "/api/settings/encryption-key",
+    "/api/settings/encryption-key/remove-data-copy",
+    "/api/settings/encryption-key/reveal",
+    "/api/star-prompt",
+    "/api/status",
+    "/api/supporter-key",
+    "/api/update",
+    "/api/update-info",
+    "/api/update-status",
+    "/api/update/info",
+    "/api/update/self",
+    "/api/usage",
+    "/api/users",
+    "/api/users/me/password",
+    "/api/workers",
+    "/api/workers/earnings-import",
+    "/api/workers/heartbeat",
+    "/api/workers/retire",
+    "/apply",
+    "/catalog",
+    "/fleet",
+    "/import",
+    "/login",
+    "/logout",
+    "/metrics",
+    "/onboarding",
+    "/payouts",
+    "/preview",
+    "/register",
+    "/settings",
+    "/setup",
+    "/static/{file}",
+];
+
 /// The path label of a finished request. Routed requests keep the 3.x label
-/// (app/metrics.py:362-373). A 404 is a path no route matched, unless it is
-/// exactly a 3.x template (a missing worker or service): 3.x labels those
-/// with the raw `/api/...` path, which lets any client add a permanent
-/// child per path, so they share the `/{other}` label 3.x gives probe noise.
+/// (app/metrics.py:362-373). 3.x answers 401 and 403 only from a matched
+/// route, but the Rust auth layer refuses before routing, and 404 and 405
+/// mean no route took the request. So for these four statuses the label
+/// keeps the path only when it is a parameterless 3.x route or exactly a 3.x
+/// template (a missing worker or service). Any other path shares the
+/// `/{other}` label 3.x gives probe noise, so no client can add a permanent
+/// child per path.
 fn path_label(path: &str, status: u16) -> String {
     static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
@@ -99,9 +215,10 @@ fn path_label(path: &str, status: u16) -> String {
         .unwrap()
     });
     let path = normalize(path);
-    // 401 and 403 can answer before routing, and 404 and 405 mean no route
-    // took the request, so the path text is still the client's own.
-    if matches!(status, 401 | 403 | 404 | 405) && !TEMPLATE.is_match(&path) {
+    if matches!(status, 401 | 403 | 404 | 405)
+        && !TEMPLATE.is_match(&path)
+        && !ROUTES_3X.contains(&path.as_str())
+    {
         return "/{other}".into();
     }
     path
@@ -223,12 +340,14 @@ mod tests {
         for (i, status) in [401u16, 403, 405].into_iter().cycle().take(60).enumerate() {
             http_finished("GET", &format!("/api/secret-{i}/x"), status, 0.01, 5.0);
         }
+        // A refusal on a real 3.x route keeps its path.
+        http_finished("GET", "/api/identities", 401, 0.01, 5.0);
         let text = exposition(&json!({"created_at": 1.0}));
         let totals: Vec<_> = text
             .lines()
             .filter(|l| l.starts_with("cashpilot_http_requests_total{"))
             .collect();
-        assert_eq!(totals.len(), 7, "{totals:#?}");
+        assert_eq!(totals.len(), 8, "{totals:#?}");
         for line in [
             "cashpilot_http_requests_total{method=\"OTHER\",path=\"/{other}\",status=\"404\"} 200.0\n",
             "cashpilot_http_requests_total{method=\"GET\",path=\"/api/workers/{id}\",status=\"404\"} 1.0\n",
@@ -240,6 +359,9 @@ mod tests {
         }
         assert!(!text.contains("probe-"));
         assert!(!text.contains("secret-"));
+        assert!(text.contains(
+            "cashpilot_http_requests_total{method=\"GET\",path=\"/api/identities\",status=\"401\"} 1.0\n"
+        ));
         assert!(text.contains(
             "cashpilot_http_requests_total{method=\"GET\",path=\"/{other}\",status=\"401\"} 20.0\n"
         ));
