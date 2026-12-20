@@ -4,7 +4,7 @@
 
 use crate::store::{purge_usage, record_usage, usage_hours};
 use crate::usage::{UsageView, build, fold, since};
-use cashpilot_desktop_app::{ContainerInfo, DesktopApp};
+use cashpilot_desktop_app::{ContainerInfo, ContainerStats, DesktopApp};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -98,6 +98,14 @@ pub async fn sample_usage_once_with_clock<C>(
     if cancel.is_cancelled() {
         return;
     }
+    // Go's Docker `List` returns every container with its CPU, memory and network
+    // reading already sampled (`internal/runtime/runtime.go:1233-1278`,
+    // `statsForContainers`). The Rust runtime splits that into `list` and `stats`, so
+    // the readings are merged here by container id before folding.
+    merge_runtime_stats(app, &mut infos, cancel.clone()).await;
+    if cancel.is_cancelled() {
+        return;
+    }
     if let Some(reader) = extra_units {
         let Ok(extra) = reader(cancel.clone()).await else {
             return;
@@ -135,6 +143,48 @@ pub async fn sample_usage_once_with_clock<C>(
         Ok(Ok(())) => {}
         Ok(Err(err)) => app.emit_error("usage", &err.to_string()),
         Err(err) => app.emit_error("usage", &err),
+    }
+}
+
+/// Merge the runtime's `stats` readings into `infos` by container id.
+///
+/// Only known readings are copied: a container without a stats entry, or with an
+/// unread field, keeps what `list` gave it, so an unread reading stays unknown and
+/// is never recorded as zero (Go `runtime.go:1262-1266`: a failed read leaves
+/// `CPUKnown`/`MemoryKnown` false and the counters unset). A failed `stats` call
+/// keeps the listing as it is, as Go keeps the list when a container's read fails.
+async fn merge_runtime_stats(
+    app: &DesktopApp,
+    infos: &mut [ContainerInfo],
+    cancel: CancellationToken,
+) {
+    if infos.is_empty() {
+        return;
+    }
+    let Ok(stats) = app.engines().runtime.stats(cancel).await else {
+        return;
+    };
+    let by_id: HashMap<&str, &ContainerStats> = stats
+        .iter()
+        .filter(|s| !s.container_id.is_empty())
+        .map(|s| (s.container_id.as_str(), s))
+        .collect();
+    for info in infos.iter_mut() {
+        let Some(s) = by_id.get(info.container_id.as_str()) else {
+            continue;
+        };
+        if s.cpu_known {
+            info.cpu_percent = s.cpu_percent;
+            info.cpu_known = true;
+        }
+        if s.memory_known {
+            info.memory_mb = s.memory_mb;
+            info.memory_known = true;
+        }
+        if s.net_rx_bytes.is_some() || s.net_tx_bytes.is_some() {
+            info.net_rx_bytes = s.net_rx_bytes;
+            info.net_tx_bytes = s.net_tx_bytes;
+        }
     }
 }
 

@@ -781,11 +781,13 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
     )
     .await;
     slow_cache.wait_all().await;
+    // The window reader is passed too, so this collect reads `slow_cache`: hits a
+    // per-read timeout had committed would show as Failing here.
     let rep = collect(
         &slow_cache,
+        Some(slow_reader.clone()),
+        None,
         Some(slow_reader),
-        None,
-        None,
         None,
         Some(&slow_lookup),
         &slow_dep,
