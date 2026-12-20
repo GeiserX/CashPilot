@@ -5,10 +5,12 @@
 pub mod auth_routes;
 pub mod base_path;
 pub mod captcha;
+pub mod collector_routes;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod deployed;
 pub mod deployment_forget;
+pub mod eligibility;
 pub mod fleet_admin_routes;
 pub mod fleet_bridge;
 pub mod listener;

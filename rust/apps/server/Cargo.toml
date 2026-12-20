@@ -27,6 +27,7 @@ cashpilot-api-docs-api = { path = "../../crates/api-docs-api" }
 cashpilot-assets-api = { path = "../../crates/assets-api" }
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
+cashpilot-claims-api = { path = "../../crates/claims-api" }
 cashpilot-collectors-live = { path = "../../crates/collectors-live" }
 cashpilot-config = { path = "../../crates/config" }
 cashpilot-contracts = { workspace = true }
@@ -53,6 +54,8 @@ cashpilot-metrics-api = { path = "../../crates/metrics-api" }
 cashpilot-income-export = { path = "../../crates/income-export" }
 cashpilot-net-earnings = { path = "../../crates/net-earnings" }
 cashpilot-notification-api = { path = "../../crates/notification-api" }
+cashpilot-notification-store = { path = "../../crates/notification-store" }
+cashpilot-notifications = { path = "../../crates/notifications" }
 cashpilot-pages-api = { path = "../../crates/pages-api" }
 cashpilot-payout-api = { path = "../../crates/payout-api" }
 cashpilot-payouts = { path = "../../crates/payouts" }
@@ -71,10 +74,12 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 ipnet = "2"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+jiff-collector = { package = "jiff", version = "0.2" }
 ring = "0.17"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 url = "2"

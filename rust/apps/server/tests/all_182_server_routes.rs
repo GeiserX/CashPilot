@@ -1426,7 +1426,7 @@ async fn blockers_6_7_8_9_config_and_workers_parity() {
 }
 
 /// Blocker 13: `/api/health` never hard-codes scheduler_running=true, and unimplemented routes
-/// (like `/api/collect`, `/api/services/{slug}/start`) return explicit 501.
+/// (like `/api/services/{slug}/start`) return explicit 501.
 #[tokio::test]
 async fn blocker13_no_fake_success_stubs() {
     let env = setup_server(false, true);
@@ -1444,10 +1444,8 @@ async fn blocker13_no_fake_success_stubs() {
     assert_eq!(hbody["status"], "degraded");
 
     // Unimplemented routes return explicit 501 {"detail":"not_implemented_in_rust_yet"}.
-    for (method, path) in [
-        (Method::POST, "/api/collect"),
-        (Method::POST, "/api/services/honeygain/start"),
-    ] {
+    {
+        let (method, path) = (Method::POST, "/api/services/honeygain/start");
         let resp = env
             .app
             .clone()
@@ -1619,10 +1617,6 @@ async fn f2_faithful_fleet_summary_earnings_and_honest_501s() {
     for (method, path) in [
         (Method::GET, "/api/compose"),
         (Method::GET, "/api/compose/honeygain"),
-        (Method::GET, "/api/services/deployed"),
-        (Method::GET, "/api/collector-alerts"),
-        (Method::GET, "/api/notifications"),
-        (Method::PUT, "/api/notifications"),
     ] {
         let resp = env
             .app
