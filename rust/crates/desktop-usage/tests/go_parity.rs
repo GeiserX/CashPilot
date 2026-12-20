@@ -641,9 +641,18 @@ async fn get_usage_json_shape_and_sampler_end_to_end() {
     tokio::time::sleep(Duration::from_millis(80)).await;
     sampler.stop().await;
     let bg_rows = bg_app.with_store(|s| usage_hours(s, 0)).unwrap().unwrap();
-    assert_eq!(bg_rows.len(), 1);
-    assert_eq!(bg_rows[0].container, "cashpilot-bg");
-    assert!(bg_rows[0].beats >= 1);
+    // The sampler reads the wall clock, so this window may cross a UTC hour boundary and
+    // correctly write one row per hour (Go `usage_sampler.go:58-66`): accept one or two rows.
+    assert!(
+        !bg_rows.is_empty() && bg_rows.len() <= 2,
+        "unexpected bg rows: {}",
+        bg_rows.len()
+    );
+    assert!(
+        bg_rows
+            .iter()
+            .all(|r| r.container == "cashpilot-bg" && r.beats >= 1)
+    );
 }
 
 #[tokio::test]
