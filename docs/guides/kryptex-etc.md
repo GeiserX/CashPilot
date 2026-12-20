@@ -4,7 +4,7 @@
 >
 > **Website:** [Kryptex Pool](https://pool.kryptex.com/?ref=2444cca8)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -30,7 +30,7 @@ Mine Ethereum Classic (ETC) with SRBMiner-Multi on one NVIDIA GPU with at least 
 
 1. Sign up at [Kryptex Pool (Ethereum Classic)](https://pool.kryptex.com/?ref=2444cca8).
 
-    <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+    <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 2. Verify the email address on your Kryptex account. Kryptex's account-mining guide asks for a verified email before you mine to the account.
 3. Set up a Linux amd64 CashPilotClub worker with an NVIDIA GPU that has at least 5 GB of memory, and the [NVIDIA Container Toolkit](../gpu.md).

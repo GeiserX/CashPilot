@@ -34,9 +34,9 @@ Flux is a globally distributed compute infrastructure. Node operators stake FLUX
 
 Sign up at [Flux](https://runonflux.io).
 
-### 2. Run it outside CashPilotClub
+### 2. Run it outside CashPilot
 
-CashPilotClub cannot deploy Flux. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run a FluxNode with Flux's own software on a Linux server. CashPilotClub does not read Flux earnings either, so check them in the provider's dashboard.
+CashPilot cannot deploy Flux. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run a FluxNode with Flux's own software on a Linux server. CashPilot does not read Flux earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 
