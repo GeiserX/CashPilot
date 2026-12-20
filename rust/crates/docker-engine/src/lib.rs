@@ -1897,7 +1897,7 @@ mod tests {
     async fn wallet_import_is_undone_when_the_deploy_fails() {
         let (engine, state, handle) = start_mock_daemon().await;
         let mut spec = sia_wallet_spec("import");
-        spec.env.insert(ENV_WALLET_phrase(), phrase());
+        spec.env.insert(ENV_WALLET_PHRASE.to_owned(), phrase());
         state.lock().unwrap().fail_create_named = Some("cashpilot-sia-hostd".to_owned());
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
