@@ -23,8 +23,8 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::{
-    auth_routes, base_path, deployed, fleet_admin_routes, fleet_bridge, live_routes, metadata_routes,
-    net_earnings_routes, store_bridge, ui_routes, users_routes,
+    auth_routes, base_path, collector_routes, deployed, fleet_admin_routes, fleet_bridge, live_routes,
+    metadata_routes, net_earnings_routes, store_bridge, ui_routes, users_routes,
 };
 
 /// Configuration for building the authenticated production server routers.
@@ -341,6 +341,12 @@ pub fn build_routers_with_setup_token(
             fixed_now,
         ))
         .merge(live_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(collector_routes::routes(collector_routes::CollectorState {
+            store: cfg.store.clone(),
+            scheduler: cfg.scheduler.clone(),
+            collect_interval_minutes: interval,
+            fixed_now,
+        }))
         .merge(cashpilot_earning_accounts_api::routes(
             cfg.store.clone(),
             &cfg.secret_key,
@@ -378,9 +384,8 @@ pub fn build_routers_with_setup_token(
                 move || api_exchange_rates(fx_rates.clone(), fixed_now)
             }),
         )
-        // Every unimplemented route (including /api/collector-alerts, /api/notifications,
-        // /api/compose, /api/services/deployed, carried mutations, and Docker/collector runtime
-        // actions) returns explicit 501 after auth/CSRF/role enforcement — never fake success.
+        // Unimplemented routes, including /api/compose and Docker runtime actions,
+        // return explicit 501 after auth/CSRF/role enforcement.
         .fallback(not_implemented);
     if cfg.metrics_enabled {
         // 3.x app/metrics.py:296-352: the HTTP middleware and GET /metrics exist only when enabled.

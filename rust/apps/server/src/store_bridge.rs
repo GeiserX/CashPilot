@@ -26,7 +26,7 @@ use serde_json::{Map, Value, json};
 use crate::fleet_bridge::{enrollment_state, known_catalog_slugs};
 
 /// Exact collector argument table from `app/collectors/__init__.py:_COLLECTOR_ARGS`.
-const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
+pub(crate) const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
     ("anyone-protocol", &["fingerprints"]),
     ("honeygain", &["email", "password"]),
     ("earnapp", &["oauth_token"]),

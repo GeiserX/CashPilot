@@ -1,0 +1,1651 @@
+{
+  "frozen_now": "2026-12-20T12:00:00Z",
+  "bitping_fingerprint": "93564572112540ea",
+  "post_collect": {
+    "anon": {
+      "status": 401
+    },
+    "reader": {
+      "status": 403,
+      "body": {
+        "detail": "Read-only token"
+      }
+    },
+    "viewer": {
+      "status": 403,
+      "body": {
+        "detail": "Insufficient permissions"
+      }
+    },
+    "writer": {
+      "status": 200,
+      "body": {
+        "status": "collection_started"
+      }
+    },
+    "owner": {
+      "status": 200,
+      "body": {
+        "status": "collection_started"
+      }
+    }
+  },
+  "get_collector_alerts": {
+    "anon_status": 401,
+    "reader_status": 403,
+    "viewer": {
+      "status": 200,
+      "body": {
+        "alerts": [
+          {
+            "kind": "worker",
+            "platform": "node-alpha",
+            "error": "Worker offline briefly",
+            "focus_id": "3b3ad46aacdbf50c7fcf2cba130ea271ec979f9979947d110500a59faf59d0d4"
+          },
+          {
+            "kind": "notice",
+            "platform": "bitping",
+            "error": "Link device in dashboard"
+          },
+          {
+            "kind": "collector",
+            "platform": "honeygain",
+            "error": "Honeygain login rejected: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...",
+            "category": "auth"
+          },
+          {
+            "kind": "account_disabled",
+            "platform": "proxyrack",
+            "error": "Proxyrack disabled this account",
+            "name": "ProxyRack",
+            "support_url": ""
+          },
+          {
+            "kind": "reminder",
+            "category": "deadline",
+            "platform": "Grass",
+            "error": "Claim your Grass Stage 2 USDC",
+            "slug": "grass",
+            "rule": "claim-stage2-usdc",
+            "occurrence": "2027-01-22",
+            "stage": "d60",
+            "due": "2027-01-21",
+            "closes": "2027-01-22",
+            "days_left": 32,
+            "url": "https://app.grass.io/dashboard",
+            "can_done": true
+          }
+        ],
+        "badge_off": [],
+        "collected": true,
+        "last_run_age_seconds": 42,
+        "collection_stale": false
+      }
+    },
+    "owner": {
+      "status": 200,
+      "body": {
+        "alerts": [
+          {
+            "kind": "worker",
+            "platform": "node-alpha",
+            "error": "Worker offline briefly",
+            "focus_id": "3b3ad46aacdbf50c7fcf2cba130ea271ec979f9979947d110500a59faf59d0d4"
+          },
+          {
+            "kind": "notice",
+            "platform": "bitping",
+            "error": "Link device in dashboard"
+          },
+          {
+            "kind": "collector",
+            "platform": "honeygain",
+            "error": "Honeygain login rejected: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx...",
+            "category": "auth"
+          },
+          {
+            "kind": "account_disabled",
+            "platform": "proxyrack",
+            "error": "Proxyrack disabled this account",
+            "name": "ProxyRack",
+            "support_url": ""
+          },
+          {
+            "kind": "activity_mail",
+            "platform": "honeygain",
+            "error": "Container opened SMTP port 25"
+          },
+          {
+            "kind": "reminder",
+            "category": "deadline",
+            "platform": "Grass",
+            "error": "Claim your Grass Stage 2 USDC",
+            "slug": "grass",
+            "rule": "claim-stage2-usdc",
+            "occurrence": "2027-01-22",
+            "stage": "d60",
+            "due": "2027-01-21",
+            "closes": "2027-01-22",
+            "days_left": 32,
+            "url": "https://app.grass.io/dashboard",
+            "can_done": true
+          }
+        ],
+        "badge_off": [],
+        "collected": true,
+        "last_run_age_seconds": 42,
+        "collection_stale": false
+      }
+    }
+  },
+  "notifications": {
+    "viewer_status": 403,
+    "viewer_body": {
+      "detail": "Owner access required"
+    },
+    "get_default_en": {
+      "status": 200,
+      "body": {
+        "settings": {
+          "version": 1,
+          "kinds": {
+            "reminders": {
+              "push": true,
+              "badge": true
+            },
+            "payouts": {
+              "push": true,
+              "badge": true
+            },
+            "collection": {
+              "push": true,
+              "badge": true
+            },
+            "slowed": {
+              "push": true,
+              "badge": true
+            },
+            "fleet": {
+              "push": true,
+              "badge": true
+            },
+            "activity": {
+              "push": true,
+              "badge": true
+            }
+          },
+          "quiet": {
+            "on": true,
+            "from": "21:00",
+            "to": "09:00",
+            "days": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "let_through": "alerts"
+          }
+        },
+        "groups": [
+          {
+            "id": "reminders",
+            "family": "money",
+            "bell": true,
+            "label": "Money waiting reminders",
+            "example": "Claim within 3 days, or the balance is lost"
+          },
+          {
+            "id": "payouts",
+            "family": "money",
+            "bell": true,
+            "label": "Payout questions",
+            "example": "A balance dropped: was this a payout?"
+          },
+          {
+            "id": "collection",
+            "family": "problems",
+            "bell": true,
+            "label": "Collection problems",
+            "example": "A login expired, so a balance stopped updating"
+          },
+          {
+            "id": "slowed",
+            "family": "problems",
+            "bell": true,
+            "label": "Earning slowed",
+            "example": "A balance has not moved for 2 days"
+          },
+          {
+            "id": "fleet",
+            "family": "problems",
+            "bell": true,
+            "label": "Earners and boxes",
+            "example": "An earner stopped, or a box lost Docker"
+          },
+          {
+            "id": "activity",
+            "family": "problems",
+            "bell": true,
+            "label": "Activity alerts (owner only)",
+            "example": "An earner sent mail or probed your network"
+          }
+        ],
+        "channels": [],
+        "timezone": "UTC",
+        "quiet_now": false
+      }
+    },
+    "get_default_es": {
+      "status": 200,
+      "body": {
+        "settings": {
+          "version": 1,
+          "kinds": {
+            "reminders": {
+              "push": true,
+              "badge": true
+            },
+            "payouts": {
+              "push": true,
+              "badge": true
+            },
+            "collection": {
+              "push": true,
+              "badge": true
+            },
+            "slowed": {
+              "push": true,
+              "badge": true
+            },
+            "fleet": {
+              "push": true,
+              "badge": true
+            },
+            "activity": {
+              "push": true,
+              "badge": true
+            }
+          },
+          "quiet": {
+            "on": true,
+            "from": "21:00",
+            "to": "09:00",
+            "days": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "let_through": "alerts"
+          }
+        },
+        "groups": [
+          {
+            "id": "reminders",
+            "family": "money",
+            "bell": true,
+            "label": "Recordatorios de Dinero pendiente",
+            "example": "Reclama en un plazo de 3 d\u00edas o se perder\u00e1 el saldo"
+          },
+          {
+            "id": "payouts",
+            "family": "money",
+            "bell": true,
+            "label": "Preguntas sobre pagos",
+            "example": "Un saldo baj\u00f3: \u00bffue un pago?"
+          },
+          {
+            "id": "collection",
+            "family": "problems",
+            "bell": true,
+            "label": "Problemas de recolecci\u00f3n",
+            "example": "Un inicio de sesi\u00f3n caduc\u00f3, as\u00ed que un saldo dej\u00f3 de actualizarse"
+          },
+          {
+            "id": "slowed",
+            "family": "problems",
+            "bell": true,
+            "label": "Ganancias ralentizadas",
+            "example": "Un saldo no se ha movido en 2 d\u00edas"
+          },
+          {
+            "id": "fleet",
+            "family": "problems",
+            "bell": true,
+            "label": "Apps de ingresos y equipos",
+            "example": "Una app de ingresos se detuvo, o un equipo perdi\u00f3 Docker"
+          },
+          {
+            "id": "activity",
+            "family": "problems",
+            "bell": true,
+            "label": "Alertas de actividad (solo propietario)",
+            "example": "Una app de ingresos envi\u00f3 correo o sonde\u00f3 tu red"
+          }
+        ],
+        "channels": [],
+        "timezone": "UTC",
+        "quiet_now": false
+      }
+    },
+    "put_bad_time": {
+      "status": 400,
+      "body": {
+        "detail": "quiet.from must be HH:MM"
+      }
+    },
+    "put_payload": {
+      "kinds": {
+        "collection": {
+          "push": true,
+          "badge": false
+        }
+      },
+      "quiet": {
+        "on": true,
+        "from": "22:00",
+        "to": "07:00",
+        "days": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "let_through": "urgent"
+      }
+    },
+    "put_ok": {
+      "status": 200,
+      "body": {
+        "settings": {
+          "version": 1,
+          "kinds": {
+            "reminders": {
+              "push": true,
+              "badge": true
+            },
+            "payouts": {
+              "push": true,
+              "badge": true
+            },
+            "collection": {
+              "push": true,
+              "badge": false
+            },
+            "slowed": {
+              "push": true,
+              "badge": true
+            },
+            "fleet": {
+              "push": true,
+              "badge": true
+            },
+            "activity": {
+              "push": true,
+              "badge": true
+            }
+          },
+          "quiet": {
+            "on": true,
+            "from": "22:00",
+            "to": "07:00",
+            "days": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            "let_through": "urgent"
+          }
+        },
+        "groups": [
+          {
+            "id": "reminders",
+            "family": "money",
+            "bell": true,
+            "label": "Money waiting reminders",
+            "example": "Claim within 3 days, or the balance is lost"
+          },
+          {
+            "id": "payouts",
+            "family": "money",
+            "bell": true,
+            "label": "Payout questions",
+            "example": "A balance dropped: was this a payout?"
+          },
+          {
+            "id": "collection",
+            "family": "problems",
+            "bell": true,
+            "label": "Collection problems",
+            "example": "A login expired, so a balance stopped updating"
+          },
+          {
+            "id": "slowed",
+            "family": "problems",
+            "bell": true,
+            "label": "Earning slowed",
+            "example": "A balance has not moved for 2 days"
+          },
+          {
+            "id": "fleet",
+            "family": "problems",
+            "bell": true,
+            "label": "Earners and boxes",
+            "example": "An earner stopped, or a box lost Docker"
+          },
+          {
+            "id": "activity",
+            "family": "problems",
+            "bell": true,
+            "label": "Activity alerts (owner only)",
+            "example": "An earner sent mail or probed your network"
+          }
+        ],
+        "channels": [],
+        "timezone": "UTC",
+        "quiet_now": false
+      }
+    },
+    "alerts_badge_off_after_put": [
+      "account_disabled",
+      "collector",
+      "notice",
+      "retention"
+    ]
+  },
+  "get_services_deployed": {
+    "anon_status": 401,
+    "owner": {
+      "status": 200,
+      "body": [
+        {
+          "slug": "honeygain",
+          "name": "Honeygain",
+          "container_status": "running",
+          "unmanaged": false,
+          "balance": 12.5,
+          "balance_known": true,
+          "currency": "USD",
+          "cpu": "1.25",
+          "memory": "64.5 MB",
+          "stats_unknown": 0,
+          "image": "honeygain/honeygain:latest",
+          "category": "bandwidth",
+          "health_score": 59.0,
+          "uptime_pct": 75.0,
+          "restarts_7d": 1,
+          "crashes_7d": 3,
+          "unstable": true,
+          "instances": 2,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": "1.25",
+              "memory": "64.5 MB",
+              "container_name": "cashpilot-honeygain",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": {
+                "fence": true,
+                "runtime": "gvisor"
+              }
+            },
+            {
+              "node": "phone-1",
+              "worker_id": 2,
+              "status": "running",
+              "cpu": "0.00",
+              "memory": "0.0 MB",
+              "container_name": "honeygain",
+              "has_docker": false,
+              "can_command": false,
+              "desktop_report_only": false,
+              "is_android": true,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": null,
+              "net_tx_24h": 1000,
+              "net_rx_24h": 2000
+            }
+          ],
+          "collector_disconnected": true,
+          "collector_needs_setup": false,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://dashboard.honeygain.com/payout/request",
+            "min_amount": 20.0,
+            "currency": "USD",
+            "notes": "Two modes with separate minimums. In Honeygain mode, the minimum is $20 (20,000 credits), paid to PayPal through Tipalti (about 15% fee) or transferred to JumpTask. In JumpTask mode, earnings accrue as fixed-rate JumpTask credits (1,000 credits = $1.00) with no Honeygain transfer fee and cash out through GIFQ (redeem.gifq.com) as gift cards, prepaid wallets, or crypto (Bitcoin, Ethereum, Tron, USDC) from $0.50 ($1 for the first payout; some options set a higher minimum). A Honeygain payout request needs a 6-digit code sent by email. The first PayPal payout stays \"waiting for details\" until you register on Tipalti from the link they email. That link works only once, so open it when you can finish in one sitting and have your phone at hand: after setting a password, Tipalti makes you confirm a mobile number by SMS (the codes expire within minutes), then asks for your name, address, country and date of birth, and your PayPal address. Tipalti charges $2.02 per payment; choose USD to avoid its 1.9-3% currency conversion fee. Payment follows within 2 business days. The balance leaves your account as soon as you request, even while the payout waits for Tipalti. Each later Tipalti login sends a new SMS code unless you tick the option to remember the device for 30 days. In October 2026 Tipalti did not ask a payee in Spain for a tax form."
+          },
+          "referral_url": "https://dashboard.honeygain.com/ref/SERGIB4014",
+          "referral": {
+            "code": "SERGIB4014",
+            "signup_url": "https://dashboard.honeygain.com/ref/SERGIB4014"
+          },
+          "in_use": true,
+          "website": "https://www.honeygain.com",
+          "support_url": ""
+        },
+        {
+          "slug": "bitping",
+          "name": "Bitping",
+          "container_status": "running",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.50",
+          "memory": "32.0 MB",
+          "stats_unknown": 0,
+          "image": "bitping/bitpingd:latest",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": "0.50",
+              "memory": "32.0 MB",
+              "container_name": "cashpilot-bitping",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": {
+                "fence": true,
+                "runtime": "runc"
+              }
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": false,
+          "account_disabled": false,
+          "collector_notice": "Link device in dashboard",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://nodes.bitping.com/dashboard",
+            "min_amount": 0.05,
+            "min_exclusive": true,
+            "currency": "USD",
+            "notes": "Node earnings live on nodes.bitping.com; app.bitping.com is the API customer dashboard. Withdrawals are SOL only: once the unpaid balance is more than $0.05, type the Solana address into the request, processed within 24 hours. A new or empty Solana wallet needs about 0.001 SOL in it first, for the network's rent minimum."
+          },
+          "referral_url": "https://app.bitping.com",
+          "referral": {
+            "code": "",
+            "signup_url": "https://app.bitping.com"
+          },
+          "in_use": true,
+          "website": "https://app.bitping.com",
+          "support_url": ""
+        },
+        {
+          "slug": "earnapp",
+          "name": "EarnApp",
+          "container_status": "exited",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.00",
+          "memory": "0.0 MB",
+          "stats_unknown": 0,
+          "image": "fazalfarhan01/earnapp:lite",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "exited",
+              "cpu": "0.00",
+              "memory": "0.0 MB",
+              "container_name": "cashpilot-earnapp",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": "Stopped by LAN fence",
+              "layers": {
+                "fence": false,
+                "runtime": "runc"
+              },
+              "drift": [
+                "shares the host's network",
+                "has no mount at /etc/earnapp, which the catalog now declares",
+                "has no EARNAPP_UUID setting, which the catalog now sets"
+              ],
+              "drift_has_record": false
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": true,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://earnapp.com/dashboard/cashout",
+            "min_amount": 10.0,
+            "currency": "USD",
+            "notes": "Turn on auto-redeem once and EarnApp pays by itself whenever the balance reaches the method's minimum: PayPal $10, Wise $10, Amazon $50. PayPal payments arrive from Bright Data Ltd. In October 2026 a PayPal payment arrived about 2% below the redeemed balance."
+          },
+          "referral_url": "https://earnapp.com/i/TSMD9wSm",
+          "referral": {
+            "code": "TSMD9wSm",
+            "signup_url": "https://earnapp.com/i/TSMD9wSm"
+          },
+          "in_use": true,
+          "website": "https://earnapp.com",
+          "support_url": ""
+        },
+        {
+          "slug": "traffmonetizer",
+          "name": "Traffmonetizer",
+          "container_status": "running",
+          "unmanaged": true,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.20",
+          "memory": "18.0 MB",
+          "stats_unknown": 0,
+          "image": "traffmonetizer/cli_v2:latest",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": "0.20",
+              "memory": "18.0 MB",
+              "container_name": "user-tm",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": true,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": null
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.traffmonetizer.io/dashboard",
+            "min_amount": 10.0,
+            "currency": "USD",
+            "notes": "Minimum $10. PayPal is no longer offered. Save one payout method in the profile first: USDT on Solana or TON (lowest fees), Arbitrum (low fees) or Tron TRC20 (high network fees), or a bank transfer from $1,000. The first address you save applies at once; changing it later needs an email confirmation. The dashboard may ask for a messenger contact (WhatsApp, Telegram or Skype) before the first withdrawal. A request pays whole dollars and the cents stay in the balance."
+          },
+          "referral_url": "https://traffmonetizer.io/?aff=2111758",
+          "referral": {
+            "code": "2111758",
+            "signup_url": "https://traffmonetizer.io/?aff=2111758"
+          },
+          "in_use": true,
+          "website": "https://traffmonetizer.io",
+          "support_url": ""
+        },
+        {
+          "slug": "proxyrack",
+          "name": "ProxyRack",
+          "container_status": "restarting",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.10",
+          "memory": "12.0 MB",
+          "stats_unknown": 0,
+          "image": "proxyrack/pop:latest",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "restarting",
+              "cpu": "0.10",
+              "memory": "12.0 MB",
+              "container_name": "cashpilot-proxyrack",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": "account_disabled",
+              "held": null,
+              "layers": {
+                "fence": null,
+                "runtime": null
+              }
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": false,
+          "account_disabled": true,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://peer.proxyrack.com/dashboard",
+            "min_amount": 20.0,
+            "currency": "USD",
+            "notes": "Request the payout on the dashboard. ProxyRack reviews it within 72 hours, then Tremendous emails you a reward to redeem as PayPal, a gift card or a wire transfer. There is no crypto option."
+          },
+          "referral_url": "https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn",
+          "referral": {
+            "code": "mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn",
+            "signup_url": "https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn"
+          },
+          "in_use": true,
+          "website": "https://peer.proxyrack.com",
+          "support_url": ""
+        },
+        {
+          "slug": "custom-mybox",
+          "name": "My Box",
+          "container_status": "running",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.30",
+          "memory": "20.0 MB",
+          "stats_unknown": 0,
+          "image": "ghcr.io/example/mybox:v1",
+          "category": "custom",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": "0.30",
+              "memory": "20.0 MB",
+              "container_name": "cashpilot-custom-mybox",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": {
+                "fence": null,
+                "runtime": null
+              }
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": false,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": true,
+          "custom": true
+        },
+        {
+          "slug": "packetstream",
+          "name": "PacketStream",
+          "container_status": "running",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": null,
+          "memory": null,
+          "stats_unknown": 1,
+          "image": "packetstream/psclient:latest",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": null,
+              "memory": null,
+              "container_name": "cashpilot-packetstream",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": null,
+              "route": {
+                "proxy_id": 7,
+                "exit_ip": "203.0.113.10",
+                "exit_country": "NL",
+                "tunnel_status": "up",
+                "held": null
+              }
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.packetstream.io/dashboard/payouts",
+            "min_amount": 5.0,
+            "currency": "USD",
+            "notes": "PayPal only, minimum $5, 3% fee shown before you confirm. The first withdrawal saves your PayPal email; changing it later needs an email confirmation and a 7-day wait, so check the address before you confirm. Requests are reviewed and sent within 7 days; you can cancel one while it waits, and a new one can only be made once it is paid."
+          },
+          "referral_url": "https://packetstream.io/?psr=7xgZ",
+          "referral": {
+            "code": "7xgZ",
+            "signup_url": "https://packetstream.io/?psr=7xgZ"
+          },
+          "in_use": true,
+          "website": "https://packetstream.io",
+          "support_url": ""
+        },
+        {
+          "slug": "repocket",
+          "name": "Repocket",
+          "container_status": "unknown",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.00",
+          "memory": "0.0 MB",
+          "stats_unknown": 0,
+          "image": "",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "phone-1",
+              "worker_id": 2,
+              "status": "unknown",
+              "cpu": "0.00",
+              "memory": "0.0 MB",
+              "container_name": "repocket",
+              "has_docker": false,
+              "can_command": false,
+              "desktop_report_only": false,
+              "is_android": true,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": null,
+              "net_tx_24h": 0,
+              "net_rx_24h": 0
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.repocket.com/dashboard/wallet",
+            "min_amount": 4.0,
+            "min_after_first": 2.0,
+            "currency": "USD",
+            "notes": "Repocket sets the minimum per account: $4 before the first payout and $2 after it in October 2026, far below the $20 it used to advertise. Methods: Tremendous (to your email) or USDT on Polygon. Each request is confirmed from an emailed link within 2 hours, and only one request can be pending at a time. In October 2026 Repocket refused a Tremendous request with \"Please, message support\", while USDT on Polygon went through."
+          },
+          "referral_url": "https://link.repocket.com/b1zM",
+          "referral": {
+            "code": "b1zM",
+            "signup_url": "https://link.repocket.com/b1zM"
+          },
+          "in_use": true,
+          "website": "https://repocket.com",
+          "support_url": ""
+        },
+        {
+          "slug": "grass",
+          "name": "Grass",
+          "container_status": "external",
+          "balance": 450.0,
+          "balance_known": true,
+          "currency": "POINTS",
+          "cpu": "",
+          "memory": "",
+          "image": "",
+          "category": "depin",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 0,
+          "instance_details": [],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.grass.io/dashboard",
+            "min_amount": null,
+            "currency": "USDC",
+            "prefer_payout_currency": true,
+            "notes": "Rewards come as periodic distributions claimed on the Grass dashboard. The Stage 2 distribution (activity from October 2024 to June 2026) is paid in USDC: claim it on your Grass dashboard by 22 January 2027, or earlier if every allocation is claimed first. Grass keeps unclaimed rewards."
+          },
+          "referral_url": "https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE",
+          "referral": {
+            "code": "kn8FNEPnUr2tMqE",
+            "signup_url": "https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE"
+          },
+          "in_use": true,
+          "website": "https://www.grass.io",
+          "support_url": ""
+        },
+        {
+          "slug": "pawns",
+          "name": "pawns",
+          "container_status": "missing",
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": null,
+          "memory": null,
+          "image": "",
+          "category": "",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 0,
+          "instance_details": [],
+          "collector_disconnected": false,
+          "collector_needs_setup": false,
+          "account_disabled": false,
+          "collector_notice": ""
+        }
+      ]
+    },
+    "reader": {
+      "status": 200,
+      "body": [
+        {
+          "slug": "honeygain",
+          "name": "Honeygain",
+          "container_status": "running",
+          "unmanaged": false,
+          "balance": 12.5,
+          "balance_known": true,
+          "currency": "USD",
+          "cpu": "1.25",
+          "memory": "64.5 MB",
+          "stats_unknown": 0,
+          "image": "honeygain/honeygain:latest",
+          "category": "bandwidth",
+          "health_score": 59.0,
+          "uptime_pct": 75.0,
+          "restarts_7d": 1,
+          "crashes_7d": 3,
+          "unstable": true,
+          "instances": 2,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": "1.25",
+              "memory": "64.5 MB",
+              "container_name": "cashpilot-honeygain",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": {
+                "fence": true,
+                "runtime": "gvisor"
+              }
+            },
+            {
+              "node": "phone-1",
+              "worker_id": 2,
+              "status": "running",
+              "cpu": "0.00",
+              "memory": "0.0 MB",
+              "container_name": "honeygain",
+              "has_docker": false,
+              "can_command": false,
+              "desktop_report_only": false,
+              "is_android": true,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": null,
+              "net_tx_24h": 1000,
+              "net_rx_24h": 2000
+            }
+          ],
+          "collector_disconnected": true,
+          "collector_needs_setup": false,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://dashboard.honeygain.com/payout/request",
+            "min_amount": 20.0,
+            "currency": "USD",
+            "notes": "Two modes with separate minimums. In Honeygain mode, the minimum is $20 (20,000 credits), paid to PayPal through Tipalti (about 15% fee) or transferred to JumpTask. In JumpTask mode, earnings accrue as fixed-rate JumpTask credits (1,000 credits = $1.00) with no Honeygain transfer fee and cash out through GIFQ (redeem.gifq.com) as gift cards, prepaid wallets, or crypto (Bitcoin, Ethereum, Tron, USDC) from $0.50 ($1 for the first payout; some options set a higher minimum). A Honeygain payout request needs a 6-digit code sent by email. The first PayPal payout stays \"waiting for details\" until you register on Tipalti from the link they email. That link works only once, so open it when you can finish in one sitting and have your phone at hand: after setting a password, Tipalti makes you confirm a mobile number by SMS (the codes expire within minutes), then asks for your name, address, country and date of birth, and your PayPal address. Tipalti charges $2.02 per payment; choose USD to avoid its 1.9-3% currency conversion fee. Payment follows within 2 business days. The balance leaves your account as soon as you request, even while the payout waits for Tipalti. Each later Tipalti login sends a new SMS code unless you tick the option to remember the device for 30 days. In October 2026 Tipalti did not ask a payee in Spain for a tax form."
+          },
+          "referral_url": "https://dashboard.honeygain.com/ref/SERGIB4014",
+          "referral": {
+            "code": "SERGIB4014",
+            "signup_url": "https://dashboard.honeygain.com/ref/SERGIB4014"
+          },
+          "in_use": true,
+          "website": "https://www.honeygain.com",
+          "support_url": ""
+        },
+        {
+          "slug": "bitping",
+          "name": "Bitping",
+          "container_status": "running",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.50",
+          "memory": "32.0 MB",
+          "stats_unknown": 0,
+          "image": "bitping/bitpingd:latest",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": "0.50",
+              "memory": "32.0 MB",
+              "container_name": "cashpilot-bitping",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": {
+                "fence": true,
+                "runtime": "runc"
+              }
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": false,
+          "account_disabled": false,
+          "collector_notice": "Link device in dashboard",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://nodes.bitping.com/dashboard",
+            "min_amount": 0.05,
+            "min_exclusive": true,
+            "currency": "USD",
+            "notes": "Node earnings live on nodes.bitping.com; app.bitping.com is the API customer dashboard. Withdrawals are SOL only: once the unpaid balance is more than $0.05, type the Solana address into the request, processed within 24 hours. A new or empty Solana wallet needs about 0.001 SOL in it first, for the network's rent minimum."
+          },
+          "referral_url": "https://app.bitping.com",
+          "referral": {
+            "code": "",
+            "signup_url": "https://app.bitping.com"
+          },
+          "in_use": true,
+          "website": "https://app.bitping.com",
+          "support_url": ""
+        },
+        {
+          "slug": "earnapp",
+          "name": "EarnApp",
+          "container_status": "exited",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.00",
+          "memory": "0.0 MB",
+          "stats_unknown": 0,
+          "image": "fazalfarhan01/earnapp:lite",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "exited",
+              "cpu": "0.00",
+              "memory": "0.0 MB",
+              "container_name": "cashpilot-earnapp",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": "Stopped by LAN fence",
+              "layers": {
+                "fence": false,
+                "runtime": "runc"
+              },
+              "drift": [
+                "shares the host's network",
+                "has no mount at /etc/earnapp, which the catalog now declares",
+                "has no EARNAPP_UUID setting, which the catalog now sets"
+              ],
+              "drift_has_record": false
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": true,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://earnapp.com/dashboard/cashout",
+            "min_amount": 10.0,
+            "currency": "USD",
+            "notes": "Turn on auto-redeem once and EarnApp pays by itself whenever the balance reaches the method's minimum: PayPal $10, Wise $10, Amazon $50. PayPal payments arrive from Bright Data Ltd. In October 2026 a PayPal payment arrived about 2% below the redeemed balance."
+          },
+          "referral_url": "https://earnapp.com/i/TSMD9wSm",
+          "referral": {
+            "code": "TSMD9wSm",
+            "signup_url": "https://earnapp.com/i/TSMD9wSm"
+          },
+          "in_use": true,
+          "website": "https://earnapp.com",
+          "support_url": ""
+        },
+        {
+          "slug": "traffmonetizer",
+          "name": "Traffmonetizer",
+          "container_status": "running",
+          "unmanaged": true,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.20",
+          "memory": "18.0 MB",
+          "stats_unknown": 0,
+          "image": "traffmonetizer/cli_v2:latest",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": "0.20",
+              "memory": "18.0 MB",
+              "container_name": "user-tm",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": true,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": null
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.traffmonetizer.io/dashboard",
+            "min_amount": 10.0,
+            "currency": "USD",
+            "notes": "Minimum $10. PayPal is no longer offered. Save one payout method in the profile first: USDT on Solana or TON (lowest fees), Arbitrum (low fees) or Tron TRC20 (high network fees), or a bank transfer from $1,000. The first address you save applies at once; changing it later needs an email confirmation. The dashboard may ask for a messenger contact (WhatsApp, Telegram or Skype) before the first withdrawal. A request pays whole dollars and the cents stay in the balance."
+          },
+          "referral_url": "https://traffmonetizer.io/?aff=2111758",
+          "referral": {
+            "code": "2111758",
+            "signup_url": "https://traffmonetizer.io/?aff=2111758"
+          },
+          "in_use": true,
+          "website": "https://traffmonetizer.io",
+          "support_url": ""
+        },
+        {
+          "slug": "proxyrack",
+          "name": "ProxyRack",
+          "container_status": "restarting",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.10",
+          "memory": "12.0 MB",
+          "stats_unknown": 0,
+          "image": "proxyrack/pop:latest",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "restarting",
+              "cpu": "0.10",
+              "memory": "12.0 MB",
+              "container_name": "cashpilot-proxyrack",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": "account_disabled",
+              "held": null,
+              "layers": {
+                "fence": null,
+                "runtime": null
+              }
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": false,
+          "account_disabled": true,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://peer.proxyrack.com/dashboard",
+            "min_amount": 20.0,
+            "currency": "USD",
+            "notes": "Request the payout on the dashboard. ProxyRack reviews it within 72 hours, then Tremendous emails you a reward to redeem as PayPal, a gift card or a wire transfer. There is no crypto option."
+          },
+          "referral_url": "https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn",
+          "referral": {
+            "code": "mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn",
+            "signup_url": "https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn"
+          },
+          "in_use": true,
+          "website": "https://peer.proxyrack.com",
+          "support_url": ""
+        },
+        {
+          "slug": "custom-mybox",
+          "name": "My Box",
+          "container_status": "running",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.30",
+          "memory": "20.0 MB",
+          "stats_unknown": 0,
+          "image": "ghcr.io/example/mybox:v1",
+          "category": "custom",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": "0.30",
+              "memory": "20.0 MB",
+              "container_name": "cashpilot-custom-mybox",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": {
+                "fence": null,
+                "runtime": null
+              }
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": false,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": true,
+          "custom": true
+        },
+        {
+          "slug": "packetstream",
+          "name": "PacketStream",
+          "container_status": "running",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": null,
+          "memory": null,
+          "stats_unknown": 1,
+          "image": "packetstream/psclient:latest",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "node-alpha",
+              "worker_id": 1,
+              "status": "running",
+              "cpu": null,
+              "memory": null,
+              "container_name": "cashpilot-packetstream",
+              "has_docker": true,
+              "can_command": true,
+              "desktop_report_only": false,
+              "is_android": false,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": null
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.packetstream.io/dashboard/payouts",
+            "min_amount": 5.0,
+            "currency": "USD",
+            "notes": "PayPal only, minimum $5, 3% fee shown before you confirm. The first withdrawal saves your PayPal email; changing it later needs an email confirmation and a 7-day wait, so check the address before you confirm. Requests are reviewed and sent within 7 days; you can cancel one while it waits, and a new one can only be made once it is paid."
+          },
+          "referral_url": "https://packetstream.io/?psr=7xgZ",
+          "referral": {
+            "code": "7xgZ",
+            "signup_url": "https://packetstream.io/?psr=7xgZ"
+          },
+          "in_use": true,
+          "website": "https://packetstream.io",
+          "support_url": ""
+        },
+        {
+          "slug": "repocket",
+          "name": "Repocket",
+          "container_status": "unknown",
+          "unmanaged": false,
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": "0.00",
+          "memory": "0.0 MB",
+          "stats_unknown": 0,
+          "image": "",
+          "category": "bandwidth",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 1,
+          "instance_details": [
+            {
+              "node": "phone-1",
+              "worker_id": 2,
+              "status": "unknown",
+              "cpu": "0.00",
+              "memory": "0.0 MB",
+              "container_name": "repocket",
+              "has_docker": false,
+              "can_command": false,
+              "desktop_report_only": false,
+              "is_android": true,
+              "unmanaged": false,
+              "instance": 1,
+              "custom_image": null,
+              "hints": [],
+              "fatal": null,
+              "held": null,
+              "layers": null,
+              "net_tx_24h": 0,
+              "net_rx_24h": 0
+            }
+          ],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "image_outdated": false,
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.repocket.com/dashboard/wallet",
+            "min_amount": 4.0,
+            "min_after_first": 2.0,
+            "currency": "USD",
+            "notes": "Repocket sets the minimum per account: $4 before the first payout and $2 after it in October 2026, far below the $20 it used to advertise. Methods: Tremendous (to your email) or USDT on Polygon. Each request is confirmed from an emailed link within 2 hours, and only one request can be pending at a time. In October 2026 Repocket refused a Tremendous request with \"Please, message support\", while USDT on Polygon went through."
+          },
+          "referral_url": "https://link.repocket.com/b1zM",
+          "referral": {
+            "code": "b1zM",
+            "signup_url": "https://link.repocket.com/b1zM"
+          },
+          "in_use": true,
+          "website": "https://repocket.com",
+          "support_url": ""
+        },
+        {
+          "slug": "grass",
+          "name": "Grass",
+          "container_status": "external",
+          "balance": 450.0,
+          "balance_known": true,
+          "currency": "POINTS",
+          "cpu": "",
+          "memory": "",
+          "image": "",
+          "category": "depin",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 0,
+          "instance_details": [],
+          "collector_disconnected": false,
+          "collector_needs_setup": true,
+          "account_disabled": false,
+          "collector_notice": "",
+          "cashout": {
+            "method": "redirect",
+            "dashboard_url": "https://app.grass.io/dashboard",
+            "min_amount": null,
+            "currency": "USDC",
+            "prefer_payout_currency": true,
+            "notes": "Rewards come as periodic distributions claimed on the Grass dashboard. The Stage 2 distribution (activity from October 2024 to June 2026) is paid in USDC: claim it on your Grass dashboard by 22 January 2027, or earlier if every allocation is claimed first. Grass keeps unclaimed rewards."
+          },
+          "referral_url": "https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE",
+          "referral": {
+            "code": "kn8FNEPnUr2tMqE",
+            "signup_url": "https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE"
+          },
+          "in_use": true,
+          "website": "https://www.grass.io",
+          "support_url": ""
+        },
+        {
+          "slug": "pawns",
+          "name": "pawns",
+          "container_status": "missing",
+          "balance": null,
+          "balance_known": false,
+          "currency": "USD",
+          "cpu": null,
+          "memory": null,
+          "image": "",
+          "category": "",
+          "health_score": null,
+          "uptime_pct": null,
+          "restarts_7d": 0,
+          "crashes_7d": 0,
+          "unstable": false,
+          "instances": 0,
+          "instance_details": [],
+          "collector_disconnected": false,
+          "collector_needs_setup": false,
+          "account_disabled": false,
+          "collector_notice": ""
+        }
+      ]
+    }
+  }
+}

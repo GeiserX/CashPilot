@@ -52,6 +52,11 @@ pub(crate) fn load_catalog() -> &'static Catalog {
     &loaded_catalog().0
 }
 
+pub(crate) fn catalog_overlay_for(locale: &str) -> Overlay {
+    let (_, source) = loaded_catalog();
+    catalog_overlay(source.as_deref(), locale)
+}
+
 /// The translation overlay for `locale` from the catalog's own source.
 fn catalog_overlay(source: Option<&Path>, locale: &str) -> Overlay {
     let bundled = || {
@@ -82,14 +87,17 @@ async fn not_implemented() -> Response {
 #[derive(Clone)]
 pub(crate) struct LiveState {
     pub(crate) store: Arc<ServerStore>,
-    fixed_now: Option<DateTime<Utc>>,
+    pub(crate) fixed_now: Option<DateTime<Utc>>,
 }
 
 pub(crate) fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
     Router::new()
         .route("/api/services", get(list_services))
         .route("/api/services/available", get(not_implemented))
-        .route("/api/services/deployed", get(not_implemented))
+        .route(
+            "/api/services/deployed",
+            get(crate::deployed::get_services_deployed),
+        )
         .route(
             "/api/services/{slug}/drift/ignore",
             post(crate::deployed::post_drift_ignore),
