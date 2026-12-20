@@ -79,7 +79,7 @@ impl JournalStore for MemoryJournalStore {
 }
 
 /// Result returned by `HostCheck` (R25, Go `HostCheckResult`, `host_check.go:20-29`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostCheckResult {
     pub facts: HostFacts,
@@ -290,7 +290,7 @@ impl WinSetupService {
         if finished && self.end_setup().is_err() {
             finished = false;
         }
-        let notice = runtime_notification(&status, &locale);
+        let notice = runtime_notification(&locale, &status);
         HostCheckResult {
             facts,
             runtime: status,

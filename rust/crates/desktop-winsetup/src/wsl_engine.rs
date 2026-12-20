@@ -209,10 +209,16 @@ pub fn discover_wsl_docker_engine(probe: &dyn WslEngineProbe) -> WslDiscoveryRes
 }
 
 /// Deterministic fake [`WslEngineProbe`] for cross-OS tests.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct FakeWslEngineProbe {
     pub list_output: Result<Vec<u8>, String>,
     pub engines: BTreeMap<String, WslDistroEngineInfo>,
+}
+
+impl Default for FakeWslEngineProbe {
+    fn default() -> Self {
+        Self::empty()
+    }
 }
 
 impl FakeWslEngineProbe {

@@ -102,7 +102,7 @@ pub fn snapshot(probes: Arc<dyn HostProbes>, goos: &str, timeout: Duration) -> H
     while !pending.is_empty() {
         let now = Instant::now();
         if now >= deadline {
-            for name in pending.drain() {
+            for name in std::mem::take(&mut pending) {
                 f.problems.insert(name.to_owned(), "timed out".to_owned());
             }
             break;
@@ -119,7 +119,7 @@ pub fn snapshot(probes: Arc<dyn HostProbes>, goos: &str, timeout: Duration) -> H
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                for name in pending.drain() {
+                for name in std::mem::take(&mut pending) {
                     f.problems.insert(name.to_owned(), "timed out".to_owned());
                 }
                 break;
