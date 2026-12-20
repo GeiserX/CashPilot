@@ -231,4 +231,18 @@ mod tests {
         let b = VmInstanceId::new("second").unwrap();
         assert_ne!(keychain_account(&a), keychain_account(&b));
     }
+
+    #[test]
+    fn host_copy_sweep_is_scoped_to_instance_roots() {
+        let id = VmInstanceId::new("second").unwrap();
+        let root = PathBuf::from("/tmp/cashpilot/second");
+        let kept = PathBuf::from("/tmp/cashpilot/other/copy");
+        let removed = sweep_host_copies(
+            &id,
+            std::slice::from_ref(&root),
+            &[root.join("copy"), kept.clone()],
+        );
+        assert_eq!(removed, vec![root.join("copy")]);
+        assert!(!removed.contains(&kept));
+    }
 }
