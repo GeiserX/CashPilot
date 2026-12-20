@@ -13,7 +13,9 @@ use std::fmt;
 #[serde(rename_all = "camelCase")]
 pub struct ElevatedResult {
     pub restart_needed: bool,
-    pub exit_code: i32,
+    /// Stored as `i64` (matching 64-bit Go `int`) so unsigned winget HRESULT codes
+    /// such as `0x8A150109` remain positive (m9).
+    pub exit_code: i64,
 }
 
 pub const EXIT_REBOOT_REQUIRED: u32 = 3010;
@@ -167,7 +169,7 @@ pub fn elevated_outcome(res: Result<(), CommandError>) -> Result<ElevatedResult,
         {
             Ok(ElevatedResult {
                 restart_needed: true,
-                exit_code: code as i32,
+                exit_code: i64::from(code),
             })
         }
         Err(err) => Err(err),

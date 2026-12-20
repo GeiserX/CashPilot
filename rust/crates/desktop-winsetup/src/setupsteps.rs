@@ -1,4 +1,5 @@
-//! Consented Windows Docker checklist changes: fixed PowerShell scripts,
+//! Consented Windows Docker checklist changes: fixed PowerShell scripts
+//! (byte-for-byte identical to Go `internal/winvm/setupsteps.go:121-288`, m1),
 //! timeouts, elevation flags, exit codes, and outcome classification
 //! (Go `internal/winvm/setupsteps.go:25-377`).
 
@@ -113,31 +114,38 @@ fn ps_code(code: u32) -> String {
     (code as i32).to_string()
 }
 
+/// Byte-for-byte identical to Go `prelude()` (`internal/winvm/setupsteps.go:121-142`),
+/// preserving every leading space (m1).
 fn prelude() -> String {
     format!(
-        "$ErrorActionPreference = 'Stop'\n\
-$ProgressPreference = 'SilentlyContinue'\n\
-function ExitWith($err, [int]$fallback) {{\n\
-  $e = $err.Exception\n\
-  while ($e) {{\n\
-    if ($e -is [System.ComponentModel.Win32Exception]) {{ exit $e.NativeErrorCode }}\n\
-    if ($e -is [System.Runtime.InteropServices.COMException]) {{ exit $e.HResult }}\n\
-    $e = $e.InnerException\n\
-  }}\n\
-  exit $fallback\n\
-}}\n\
-function Bounded([string]$exe, [string[]]$argv, [int]$seconds) {{\n\
-  $p = Start-Process -FilePath $exe -ArgumentList $argv -WindowStyle Hidden -PassThru\n\
-  $null = $p.Handle\n\
-  if (-not $p.WaitForExit($seconds * 1000)) {{ try {{ $p.Kill() }} catch {{ }}; exit {EXIT_TIMEOUT} }}\n\
-  $p.WaitForExit()\n\
-  return $p.ExitCode\n\
-}}\n\
-function RebootPending {{ Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending' }}\n"
+        concat!(
+            "$ErrorActionPreference = 'Stop'\n",
+            "$ProgressPreference = 'SilentlyContinue'\n",
+            "function ExitWith($err, [int]$fallback) {{\n",
+            "  $e = $err.Exception\n",
+            "  while ($e) {{\n",
+            "    if ($e -is [System.ComponentModel.Win32Exception]) {{ exit $e.NativeErrorCode }}\n",
+            "    if ($e -is [System.Runtime.InteropServices.COMException]) {{ exit $e.HResult }}\n",
+            "    $e = $e.InnerException\n",
+            "  }}\n",
+            "  exit $fallback\n",
+            "}}\n",
+            "function Bounded([string]$exe, [string[]]$argv, [int]$seconds) {{\n",
+            "  $p = Start-Process -FilePath $exe -ArgumentList $argv -WindowStyle Hidden -PassThru\n",
+            "  $null = $p.Handle\n",
+            "  if (-not $p.WaitForExit($seconds * 1000)) {{ try {{ $p.Kill() }} catch {{ }}; exit {timeout} }}\n",
+            "  $p.WaitForExit()\n",
+            "  return $p.ExitCode\n",
+            "}}\n",
+            "function RebootPending {{ Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending' }}\n",
+        ),
+        timeout = EXIT_TIMEOUT
     )
 }
 
-fn tool_limit(op: &str) -> u64 {
+/// Tool timeout inside a script: `SetupTimeout(op) - 1m` in seconds
+/// (Go `toolLimit`, `internal/winvm/setupsteps.go:146-148`).
+pub fn tool_limit(op: &str) -> u64 {
     setup_timeout(op).as_secs().saturating_sub(60)
 }
 
@@ -159,11 +167,15 @@ pub fn setup_script(op: &str, web_download: bool) -> Result<String, String> {
         )),
         OP_DOCKER_USERS => Ok(format!("{}{}", prelude(), docker_users_script())),
         OP_LANMAN_SERVER => Ok(format!(
-            "{}try {{ Set-Service -Name LanmanServer -StartupType Automatic }} catch {{ ExitWith $_ {CODE_SERVICE} }}\n\
-try {{ Start-Service -Name LanmanServer }} catch {{ ExitWith $_ {CODE_SERVICE} }}\n\
-if ((Get-Service -Name LanmanServer).Status -ne 'Running') {{ exit {CODE_SERVICE} }}\n\
-exit 0\n",
-            prelude()
+            concat!(
+                "{prelude}",
+                "try {{ Set-Service -Name LanmanServer -StartupType Automatic }} catch {{ ExitWith $_ {code} }}\n",
+                "try {{ Start-Service -Name LanmanServer }} catch {{ ExitWith $_ {code} }}\n",
+                "if ((Get-Service -Name LanmanServer).Status -ne 'Running') {{ exit {code} }}\n",
+                "exit 0\n",
+            ),
+            prelude = prelude(),
+            code = CODE_SERVICE,
         )),
         OP_HYPERVISOR_LAUNCH => Ok(format!(
             "{}{}",
@@ -185,18 +197,23 @@ fn wsl_script(base_args: &[&str], web_download: bool, seconds: u64, install: boo
     let mut out = prelude();
     if install {
         out.push_str(&format!(
-            "$policy = Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\WSL' -Name AllowWSL -ErrorAction SilentlyContinue\n\
-if ($policy -and $policy.AllowWSL -eq 0) {{ exit {} }}\n",
-            ps_code(CODE_POLICY)
+            concat!(
+                "$policy = Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\WSL' -Name AllowWSL -ErrorAction SilentlyContinue\n",
+                "if ($policy -and $policy.AllowWSL -eq 0) {{ exit {policy} }}\n",
+            ),
+            policy = ps_code(CODE_POLICY)
         ));
     }
     out.push_str(&format!(
-        "$wsl = Join-Path ([Environment]::SystemDirectory) 'wsl.exe'\n\
-if (-not (Test-Path -LiteralPath $wsl)) {{ exit {} }}\n\
-$code = Bounded $wsl @({}) {seconds}\n\
-if ($code -ne 0) {{ exit $code }}\n",
-        ps_code(CODE_TOOL_MISSING),
-        quoted.join(",")
+        concat!(
+            "$wsl = Join-Path ([Environment]::SystemDirectory) 'wsl.exe'\n",
+            "if (-not (Test-Path -LiteralPath $wsl)) {{ exit {missing} }}\n",
+            "$code = Bounded $wsl @({args}) {seconds}\n",
+            "if ($code -ne 0) {{ exit $code }}\n",
+        ),
+        missing = ps_code(CODE_TOOL_MISSING),
+        args = quoted.join(","),
+        seconds = seconds,
     ));
     if install {
         out.push_str("if (RebootPending) { exit 3010 }\n");
@@ -206,46 +223,52 @@ if ($code -ne 0) {{ exit $code }}\n",
 }
 
 fn docker_users_script() -> String {
-    let bad_sid = ps_code(CODE_BAD_SID);
-    let group_missing = ps_code(CODE_GROUP_MISSING);
-    let member_in_alias = ps_code(HR_MEMBER_IN_ALIAS);
-    let not_added = ps_code(CODE_NOT_ADDED);
     format!(
-        "if ($CashPilotUserSid -notmatch '^S-1-[0-9]+(-[0-9]+){{1,15}}$') {{ exit {bad_sid} }}\n\
-try {{ $sid = New-Object System.Security.Principal.SecurityIdentifier($CashPilotUserSid) }} catch {{ exit {bad_sid} }}\n\
-$member = 'WinNT://' + $sid.Value\n\
-try {{ $group = [ADSI]('WinNT://' + [Environment]::MachineName + '/docker-users,group'); $null = $group.Path; $null = $group.Name }} catch {{ exit {group_missing} }}\n\
-if (-not $group.Name) {{ exit {group_missing} }}\n\
-try {{ $group.Add($member) }} catch {{\n\
-  $e = $_.Exception\n\
-  while ($e -and -not ($e -is [System.Runtime.InteropServices.COMException])) {{ $e = $e.InnerException }}\n\
-  if (-not ($e -and $e.HResult -eq {member_in_alias})) {{ ExitWith $_ 1 }}\n\
-}}\n\
-if (-not $group.IsMember($member)) {{ exit {not_added} }}\n\
-exit 0\n"
+        concat!(
+            "if ($CashPilotUserSid -notmatch '^S-1-[0-9]+(-[0-9]+){{1,15}}$') {{ exit {bad_sid} }}\n",
+            "try {{ $sid = New-Object System.Security.Principal.SecurityIdentifier($CashPilotUserSid) }} catch {{ exit {bad_sid} }}\n",
+            "$member = 'WinNT://' + $sid.Value\n",
+            "try {{ $group = [ADSI]('WinNT://' + [Environment]::MachineName + '/docker-users,group'); $null = $group.Path; $null = $group.Name }} catch {{ exit {group_missing} }}\n",
+            "if (-not $group.Name) {{ exit {group_missing} }}\n",
+            "try {{ $group.Add($member) }} catch {{\n",
+            "  $e = $_.Exception\n",
+            "  while ($e -and -not ($e -is [System.Runtime.InteropServices.COMException])) {{ $e = $e.InnerException }}\n",
+            "  if (-not ($e -and $e.HResult -eq {member_in_alias})) {{ ExitWith $_ 1 }}\n",
+            "}}\n",
+            "if (-not $group.IsMember($member)) {{ exit {not_added} }}\n",
+            "exit 0\n",
+        ),
+        bad_sid = ps_code(CODE_BAD_SID),
+        group_missing = ps_code(CODE_GROUP_MISSING),
+        member_in_alias = ps_code(HR_MEMBER_IN_ALIAS),
+        not_added = ps_code(CODE_NOT_ADDED),
     )
 }
 
 fn hypervisor_script(seconds: u64) -> String {
-    let launch_auto = ps_code(CODE_LAUNCH_AUTO);
     format!(
-        "$bcd = Join-Path ([Environment]::SystemDirectory) 'bcdedit.exe'\n\
-if (-not (Test-Path -LiteralPath $bcd)) {{ exit {CODE_TOOL_MISSING} }}\n\
-$launch = $null\n\
-try {{\n\
-  $opened = Invoke-CimMethod -Namespace root/wmi -ClassName BcdStore -MethodName OpenStore -Arguments @{{ File = '' }}\n\
-  if ($opened.ReturnValue) {{\n\
-    $entry = Invoke-CimMethod -InputObject $opened.Store -MethodName OpenObject -Arguments @{{ Id = '{{fa926493-6f1c-4193-a414-58f0b2456d1e}}' }}\n\
-    if ($entry.ReturnValue) {{\n\
-      $element = Invoke-CimMethod -InputObject $entry.Object -MethodName GetElement -Arguments @{{ Type = [uint32]0x250000F0 }}\n\
-      if ($element.ReturnValue) {{ $launch = [int64]$element.Element.Integer }} else {{ $launch = 0 }}\n\
-    }}\n\
-  }}\n\
-}} catch {{ $launch = $null }}\n\
-if ($launch -eq 1) {{ exit {launch_auto} }}\n\
-$code = Bounded $bcd @('/set','{{current}}','hypervisorlaunchtype','auto') {seconds}\n\
-if ($code -ne 0) {{ exit $code }}\n\
-exit 3010\n"
+        concat!(
+            "$bcd = Join-Path ([Environment]::SystemDirectory) 'bcdedit.exe'\n",
+            "if (-not (Test-Path -LiteralPath $bcd)) {{ exit {tool_missing} }}\n",
+            "$launch = $null\n",
+            "try {{\n",
+            "  $opened = Invoke-CimMethod -Namespace root/wmi -ClassName BcdStore -MethodName OpenStore -Arguments @{{ File = '' }}\n",
+            "  if ($opened.ReturnValue) {{\n",
+            "    $entry = Invoke-CimMethod -InputObject $opened.Store -MethodName OpenObject -Arguments @{{ Id = '{{fa926493-6f1c-4193-a414-58f0b2456d1e}}' }}\n",
+            "    if ($entry.ReturnValue) {{\n",
+            "      $element = Invoke-CimMethod -InputObject $entry.Object -MethodName GetElement -Arguments @{{ Type = [uint32]0x250000F0 }}\n",
+            "      if ($element.ReturnValue) {{ $launch = [int64]$element.Element.Integer }} else {{ $launch = 0 }}\n",
+            "    }}\n",
+            "  }}\n",
+            "}} catch {{ $launch = $null }}\n",
+            "if ($launch -eq 1) {{ exit {launch_auto} }}\n",
+            "$code = Bounded $bcd @('/set','{{current}}','hypervisorlaunchtype','auto') {seconds}\n",
+            "if ($code -ne 0) {{ exit $code }}\n",
+            "exit 3010\n",
+        ),
+        tool_missing = CODE_TOOL_MISSING,
+        launch_auto = ps_code(CODE_LAUNCH_AUTO),
+        seconds = seconds,
     )
 }
 
@@ -253,19 +276,21 @@ exit 3010\n"
 /// (Go `winvm.DockerInstallScript`, `internal/winvm/setupsteps.go:276-288`).
 pub fn docker_install_script() -> String {
     format!(
-        "$Host.UI.RawUI.WindowTitle = 'CashPilotClub: install Docker Desktop'\n\
-$winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\n\
-if (-not $winget) {{ exit {} }}\n\
-Write-Host 'CashPilotClub asked winget to install Docker Desktop.'\n\
-Write-Host 'Answer winget in this window. The Docker Desktop installer then asks Windows for permission and opens its own window.'\n\
-Write-Host 'You accept Docker''s terms yourself, in Docker Desktop. CashPilotClub never accepts them for you.'\n\
-Write-Host ''\n\
-& $winget.Source install --id Docker.DockerDesktop --exact --source winget --override install\n\
-$code = $LASTEXITCODE\n\
-Write-Host ''\n\
-Read-Host 'Press Enter to close this window and go back to CashPilotClub'\n\
-exit $code\n",
-        ps_code(CODE_WINGET_GONE)
+        concat!(
+            "$Host.UI.RawUI.WindowTitle = 'CashPilotClub: install Docker Desktop'\n",
+            "$winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1\n",
+            "if (-not $winget) {{ exit {winget_gone} }}\n",
+            "Write-Host 'CashPilotClub asked winget to install Docker Desktop.'\n",
+            "Write-Host 'Answer winget in this window. The Docker Desktop installer then asks Windows for permission and opens its own window.'\n",
+            "Write-Host 'You accept Docker''s terms yourself, in Docker Desktop. CashPilotClub never accepts them for you.'\n",
+            "Write-Host ''\n",
+            "& $winget.Source install --id Docker.DockerDesktop --exact --source winget --override install\n",
+            "$code = $LASTEXITCODE\n",
+            "Write-Host ''\n",
+            "Read-Host 'Press Enter to close this window and go back to CashPilotClub'\n",
+            "exit $code\n",
+        ),
+        winget_gone = ps_code(CODE_WINGET_GONE)
     )
 }
 
@@ -279,7 +304,7 @@ pub fn restart_codes(res: Result<(), CommandError>) -> Result<ElevatedResult, Co
         {
             Ok(ElevatedResult {
                 restart_needed: true,
-                exit_code: code as i32,
+                exit_code: i64::from(code),
             })
         }
         Err(err) => Err(err),

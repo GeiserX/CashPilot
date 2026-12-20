@@ -152,6 +152,20 @@ impl fmt::Debug for CollectorKeys {
     }
 }
 
+/// Persisted guided-setup journal (`config.json` `setupJournal`,
+/// Go `internal/config/config.go:159, 209-224`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupJournal {
+    pub flow: String,
+    pub step: String,
+    pub boot_time_before: String,
+    pub exe_path: String,
+    pub attempts: i32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub finish: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageUpdates {
@@ -218,6 +232,8 @@ pub struct DesktopConfig {
     pub ip_checks: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_journal: Option<SetupJournal>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub language: String,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -291,6 +307,7 @@ impl Default for DesktopConfig {
             activity_enabled: false,
             ip_checks: String::new(),
             mode: String::new(),
+            setup_journal: None,
             language: String::new(),
             server_commands_off: false,
             server_commands_chosen: false,

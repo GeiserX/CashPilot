@@ -1,13 +1,28 @@
 //! CARRIED F: Discover a Docker Engine running inside a WSL2 distribution
-//! (`wsl -l -v`, then probe that distro's engine), and surface a preflight line
-//! when no engine answers (`plan/CARRIED.md:76`, `plan/DESKTOP.md:312`).
+//! (`wsl -l -v`, then probe that distro's engine), and surface a localized
+//! preflight line when no engine answers (`plan/CARRIED.md:76`, `plan/DESKTOP.md:312`).
+//!
+//! C1 / m10 contract:
+//! - Never invents a fake URI scheme (`wsl://...`) and never copies the Windows
+//!   `DOCKER_HOST` into a distro's engine record.
+//! - Reports a discovered WSL2 engine as an offer (`WslDockerEngine`) without
+//!   falsely claiming `RuntimeStatus.available = true` while no relay/dialer exists.
+//! - Runs only inside the host-facts probe with a bounded timeout and process kill,
+//!   never synchronously inside `CheckRuntime`.
 
+use cashpilot_desktop_app::i18n;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
-/// Preflight message shown when neither Docker Desktop nor any WSL2 distro
-/// Docker Engine answers (`plan/CARRIED.md:76`).
-pub const PREFLIGHT_NO_ENGINE_SIGNED_IN_SESSION: &str = "No Docker engine answered (neither Docker Desktop nor a WSL2 distribution). Docker Desktop must run in a signed-in Windows session, or start Docker Engine inside a WSL2 distribution.";
+/// i18n key for the CARRIED F preflight line when neither Docker Desktop nor any
+/// WSL2 distribution Docker Engine answers.
+pub const KEY_WSL_NO_ENGINE_PREFLIGHT: &str = "go.runtime.engine.wslNoEnginePreflight";
+
+/// Localized preflight line for CARRIED F (`plan/CARRIED.md:76`).
+pub fn wsl_no_engine_preflight(locale: &str) -> String {
+    i18n::t(locale, KEY_WSL_NO_ENGINE_PREFLIGHT, &[])
+}
 
 /// Internal Docker Desktop WSL2 distros (not user-managed Docker Engine distros).
 const DOCKER_DESKTOP_INTERNAL_DISTROS: [&str; 2] = ["docker-desktop", "docker-desktop-data"];
@@ -42,13 +57,20 @@ pub struct WslDistroEngineInfo {
     pub os_type: String,
     /// Docker Engine server version (e.g. `"27.3.1"`).
     pub server_version: String,
-    /// Endpoint URI / relay address (e.g. `wsl://Ubuntu/var/run/docker.sock` or `tcp://127.0.0.1:2375`).
-    pub host: String,
+    /// Real dialable endpoint (e.g. a configured relay or TCP `DOCKER_HOST` inside
+    /// the distro), or `None` when only the distro-local Unix socket exists and no
+    /// Windows-side relay is running yet. Never an invented scheme and never the
+    /// Windows `DOCKER_HOST`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docker_host: Option<String>,
     /// Whether GPU passthrough (e.g. `/dev/dxg` or `nvidia-smi`) is available in this distro.
     pub gpu_available: bool,
 }
 
-/// A discovered WSL2 Docker Engine offered as a runtime.
+/// A discovered WSL2 Docker Engine offered as a runtime candidate.
+///
+/// Until a Windows-side relay or dialable `docker_host` is active, `reachable` is
+/// `false` so callers never falsely treat `RuntimeStatus.available` as `true` (C1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WslDockerEngine {
@@ -56,43 +78,42 @@ pub struct WslDockerEngine {
     pub is_default: bool,
     pub os_type: String,
     pub version: String,
-    pub host: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docker_host: Option<String>,
     pub gpu_available: bool,
+    pub reachable: bool,
 }
 
 /// Result of WSL2 Docker Engine discovery (CARRIED F).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WslDiscoveryResult {
-    /// Discovered running WSL2 Docker Engine, if any.
+    /// Discovered running WSL2 Docker Engine offer, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<WslDockerEngine>,
     /// All distros reported by `wsl -l -v`.
     pub distros: Vec<WslDistro>,
-    /// Non-empty preflight line when no WSL2 Docker Engine answered.
+    /// Non-empty localized preflight line when no WSL2 Docker Engine answered.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub preflight_message: String,
 }
 
 /// Abstraction over `wsl.exe` so CARRIED F tests run on macOS, Linux, and Windows.
 pub trait WslEngineProbe: Send + Sync {
-    /// Raw bytes from `wsl.exe -l -v` (may be UTF-16LE with/without BOM, or UTF-8).
-    fn list_distros_raw(&self) -> Result<Vec<u8>, String>;
+    /// Raw bytes from `wsl.exe -l -v` (may be UTF-16LE with/without BOM, or UTF-8),
+    /// bounded by `timeout`.
+    fn list_distros_raw(&self, timeout: Duration) -> Result<Vec<u8>, String>;
 
-    /// Probe a running WSL2 distro for a Docker Engine (socket / `DOCKER_HOST` / `docker info` + GPU).
-    fn probe_distro_engine(&self, distro: &str) -> Result<Option<WslDistroEngineInfo>, String>;
+    /// Probe a running WSL2 distro for a Docker Engine, bounded by `timeout`.
+    fn probe_distro_engine(
+        &self,
+        distro: &str,
+        timeout: Duration,
+    ) -> Result<Option<WslDistroEngineInfo>, String>;
 }
 
 /// Decode `wsl -l -v` output (UTF-16LE with or without BOM, or UTF-8) into structured
 /// [`WslDistro`] rows.
-///
-/// Example `wsl -l -v` output:
-/// ```text
-///   NAME                   STATE           VERSION
-/// * Ubuntu-24.04           Running         2
-///   docker-desktop         Stopped         2
-///   Debian                 Running         1
-/// ```
 pub fn parse_wsl_list_verbose(raw: &[u8]) -> Vec<WslDistro> {
     let text = decode_wsl_output(raw);
     let mut distros = Vec::new();
@@ -137,7 +158,6 @@ fn decode_wsl_output(raw: &[u8]) -> String {
     if raw.len() >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
         return String::from_utf8_lossy(&raw[3..]).into_owned();
     }
-    // wsl.exe without WSL_UTF8=1 writes UTF-16LE without BOM (every other byte is NUL for ASCII).
     if raw.len() >= 2
         && raw.len().is_multiple_of(2)
         && raw.iter().skip(1).step_by(2).any(|&b| b == 0)
@@ -163,21 +183,24 @@ fn decode_utf16le(bytes: &[u8]) -> String {
 /// 1. Default running WSL2 distro (excluding `docker-desktop` / `docker-desktop-data`)
 /// 2. Any other running WSL2 distro in `wsl -l -v` order
 ///
-/// When no WSL2 distro engine answers, returns `engine: None` with
-/// [`PREFLIGHT_NO_ENGINE_SIGNED_IN_SESSION`].
-pub fn discover_wsl_docker_engine(probe: &dyn WslEngineProbe) -> WslDiscoveryResult {
-    let distros = match probe.list_distros_raw() {
+/// When no WSL2 distro engine answers, returns `engine: None` with the localized
+/// preflight line from [`wsl_no_engine_preflight`].
+pub fn discover_wsl_docker_engine(
+    probe: &dyn WslEngineProbe,
+    locale: &str,
+    timeout: Duration,
+) -> WslDiscoveryResult {
+    let distros = match probe.list_distros_raw(timeout) {
         Ok(raw) => parse_wsl_list_verbose(&raw),
         Err(_) => {
             return WslDiscoveryResult {
                 engine: None,
                 distros: Vec::new(),
-                preflight_message: PREFLIGHT_NO_ENGINE_SIGNED_IN_SESSION.to_owned(),
+                preflight_message: wsl_no_engine_preflight(locale),
             };
         }
     };
 
-    // Candidates: running WSL2 user distros, default first.
     let mut candidates: Vec<&WslDistro> = distros
         .iter()
         .filter(|d| d.is_running_wsl2() && !d.is_docker_desktop_internal())
@@ -185,17 +208,22 @@ pub fn discover_wsl_docker_engine(probe: &dyn WslEngineProbe) -> WslDiscoveryRes
     candidates.sort_by_key(|d| !d.is_default);
 
     for distro in candidates {
-        if let Ok(Some(info)) = probe.probe_distro_engine(&distro.name)
+        if let Ok(Some(info)) = probe.probe_distro_engine(&distro.name, timeout)
             && info.os_type.eq_ignore_ascii_case("linux")
         {
+            let reachable = info
+                .docker_host
+                .as_deref()
+                .is_some_and(|h| h.starts_with("tcp://") || h.starts_with("npipe://"));
             return WslDiscoveryResult {
                 engine: Some(WslDockerEngine {
                     distro: distro.name.clone(),
                     is_default: distro.is_default,
                     os_type: info.os_type,
                     version: info.server_version,
-                    host: info.host,
+                    docker_host: info.docker_host,
                     gpu_available: info.gpu_available,
+                    reachable,
                 }),
                 distros,
                 preflight_message: String::new(),
@@ -206,7 +234,7 @@ pub fn discover_wsl_docker_engine(probe: &dyn WslEngineProbe) -> WslDiscoveryRes
     WslDiscoveryResult {
         engine: None,
         distros,
-        preflight_message: PREFLIGHT_NO_ENGINE_SIGNED_IN_SESSION.to_owned(),
+        preflight_message: wsl_no_engine_preflight(locale),
     }
 }
 
@@ -233,16 +261,21 @@ impl FakeWslEngineProbe {
 }
 
 impl WslEngineProbe for FakeWslEngineProbe {
-    fn list_distros_raw(&self) -> Result<Vec<u8>, String> {
+    fn list_distros_raw(&self, _timeout: Duration) -> Result<Vec<u8>, String> {
         self.list_output.clone()
     }
 
-    fn probe_distro_engine(&self, distro: &str) -> Result<Option<WslDistroEngineInfo>, String> {
+    fn probe_distro_engine(
+        &self,
+        distro: &str,
+        _timeout: Duration,
+    ) -> Result<Option<WslDistroEngineInfo>, String> {
         Ok(self.engines.get(distro).cloned())
     }
 }
 
-/// Real Windows `wsl.exe` probe (`#[cfg(windows)]`).
+/// Real Windows `wsl.exe` probe (`#[cfg(windows)]`), bounded with kill at deadline (M5)
+/// and using non-login `sh -c` (C1) without copying Windows `DOCKER_HOST` (m10).
 #[cfg(windows)]
 #[derive(Debug, Default)]
 pub struct SystemWslEngineProbe;
@@ -264,43 +297,54 @@ impl SystemWslEngineProbe {
 
 #[cfg(windows)]
 impl WslEngineProbe for SystemWslEngineProbe {
-    fn list_distros_raw(&self) -> Result<Vec<u8>, String> {
+    fn list_distros_raw(&self, timeout: Duration) -> Result<Vec<u8>, String> {
+        use crate::proc_util::{BoundedExecError, run_command_bounded};
         use std::os::windows::process::CommandExt;
         use std::process::Command;
 
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let exe = Self::wsl_exe()?;
-        let out = Command::new(exe)
-            .args(["-l", "-v"])
+        let mut cmd = Command::new(exe);
+        cmd.args(["-l", "-v"])
             .env("WSL_UTF8", "1")
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| e.to_string())?;
+            .creation_flags(CREATE_NO_WINDOW);
+        let out = run_command_bounded(&mut cmd, timeout).map_err(|e| match e {
+            BoundedExecError::TimedOut => "timed out".to_owned(),
+            BoundedExecError::Io(m) => m,
+        })?;
         if !out.status.success() {
             return Err(format!("wsl -l -v exited with {}", out.status));
         }
         Ok(out.stdout)
     }
 
-    fn probe_distro_engine(&self, distro: &str) -> Result<Option<WslDistroEngineInfo>, String> {
+    fn probe_distro_engine(
+        &self,
+        distro: &str,
+        timeout: Duration,
+    ) -> Result<Option<WslDistroEngineInfo>, String> {
+        use crate::proc_util::{BoundedExecError, run_command_bounded};
         use std::os::windows::process::CommandExt;
         use std::process::Command;
 
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let exe = Self::wsl_exe()?;
-        let out = Command::new(&exe)
-            .args([
-                "-d",
-                distro,
-                "--",
-                "sh",
-                "-lc",
-                "docker info --format '{{.OSType}}|{{.ServerVersion}}' 2>/dev/null",
-            ])
-            .env("WSL_UTF8", "1")
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| e.to_string())?;
+        // Non-login `sh -c` so user shell profiles never execute on probe (C1).
+        let mut cmd = Command::new(&exe);
+        cmd.args([
+            "-d",
+            distro,
+            "--",
+            "sh",
+            "-c",
+            "docker info --format '{{.OSType}}|{{.ServerVersion}}' 2>/dev/null",
+        ])
+        .env("WSL_UTF8", "1")
+        .creation_flags(CREATE_NO_WINDOW);
+        let out = run_command_bounded(&mut cmd, timeout).map_err(|e| match e {
+            BoundedExecError::TimedOut => "timed out".to_owned(),
+            BoundedExecError::Io(m) => m,
+        })?;
         if !out.status.success() {
             return Ok(None);
         }
@@ -311,27 +355,27 @@ impl WslEngineProbe for SystemWslEngineProbe {
         if os_type.is_empty() {
             return Ok(None);
         }
-        let gpu_available = Command::new(&exe)
+
+        let mut gpu_cmd = Command::new(&exe);
+        gpu_cmd
             .args([
                 "-d",
                 distro,
                 "--",
                 "sh",
-                "-lc",
+                "-c",
                 "test -e /dev/dxg || command -v nvidia-smi >/dev/null 2>&1",
             ])
             .env("WSL_UTF8", "1")
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .is_ok_and(|s| s.success());
-        let host = std::env::var("DOCKER_HOST")
-            .ok()
-            .filter(|h| !h.trim().is_empty())
-            .unwrap_or_else(|| format!("wsl://{distro}/var/run/docker.sock"));
+            .creation_flags(CREATE_NO_WINDOW);
+        let gpu_available =
+            run_command_bounded(&mut gpu_cmd, timeout).is_ok_and(|o| o.status.success());
+
+        // Never invent a `wsl://` scheme and never copy the Windows-side DOCKER_HOST (C1, m10).
         Ok(Some(WslDistroEngineInfo {
             os_type: os_type.trim().to_owned(),
             server_version: version.trim().to_owned(),
-            host,
+            docker_host: None,
             gpu_available,
         }))
     }

@@ -300,6 +300,10 @@ pub enum MasterKeyError {
     /// No-mint rule triggered: database or native state contains ciphertext but no
     /// readable master key was found in the keychain or `.credential_key`.
     RefusedNoMint { reason: String },
+    /// Windows Credential Manager returned ERROR_NO_SUCH_LOGON_SESSION (1312):
+    /// no interactive signed-in Windows session (CARRIED E). Never reported as
+    /// "existing key unreadable" and never mints a new key.
+    NeedsSignedInSession(String),
     /// Keychain is locked, denied, or unreachable (never treated as "no key").
     KeychainLocked(String),
     /// Stored key exists but is malformed.
@@ -315,6 +319,10 @@ impl fmt::Display for MasterKeyError {
                 f,
                 "credential master key is unreadable while encrypted data exists ({reason}); refusing to mint a new key"
             ),
+            Self::NeedsSignedInSession(msg) => write!(
+                f,
+                "a signed-in Windows session is required ({msg}); refusing to regenerate"
+            ),
             Self::KeychainLocked(msg) => write!(
                 f,
                 "credential master key is unreadable (keychain locked, denied, or unavailable: {msg}); refusing to regenerate"
@@ -323,6 +331,16 @@ impl fmt::Display for MasterKeyError {
             Self::PersistenceFailed(msg) => write!(f, "failed to store new master key: {msg}"),
         }
     }
+}
+
+/// Whether `err` represents Windows Credential Manager error 1312
+/// (`ERROR_NO_SUCH_LOGON_SESSION`, CARRIED E).
+pub fn is_no_logon_session_error(err: &KeychainError) -> bool {
+    matches!(
+        err,
+        KeychainError::LockedOrDenied(msg) | KeychainError::Unavailable(msg)
+            if msg.contains("ERROR_NO_SUCH_LOGON_SESSION") || msg.contains("1312")
+    )
 }
 
 impl std::error::Error for MasterKeyError {}
@@ -874,6 +892,13 @@ fn finish_missing_master_key(
     has_ciphertext: bool,
     allow_mint: bool,
 ) -> Result<ResolvedMasterKey, MasterKeyError> {
+    // CARRIED E: Windows Credential Manager error 1312 (ERROR_NO_SUCH_LOGON_SESSION)
+    // must always produce NeedsSignedInSession, never "existing key unreadable" and
+    // never a newly minted key, whether or not ciphertext is present.
+    if is_no_logon_session_error(&kc_err) {
+        return Err(MasterKeyError::NeedsSignedInSession(kc_err.to_string()));
+    }
+
     // No-mint rule: ciphertext present + unreadable/missing key -> ALWAYS refuse, NEVER mint.
     if has_ciphertext {
         return Err(MasterKeyError::RefusedNoMint {

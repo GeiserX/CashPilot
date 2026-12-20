@@ -1,10 +1,12 @@
 //! Windows host probes trait, concurrent snapshot with timeout, host facts cache,
 //! cross-OS fake, and `#[cfg(windows)]` system probes
 //! (Go `internal/winvm/probe.go:16-113`, `probe_windows.go:1-466`, `probe_other.go:1-28`,
-//! `host_check.go:116-214`).
+//! `probe_wmi.go:17-33`, `host_check.go:116-214`).
 
+use crate::engine_local::{PipePingResult, probe_docker_desktop_pipes};
 use crate::engine_state::HostHints;
-use crate::facts::HostFacts;
+use crate::facts::{HostFacts, Tri};
+use crate::wsl_engine::{WslEngineProbe, discover_wsl_docker_engine};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -39,17 +41,20 @@ impl ProbeError {
 
 /// Abstraction over the 9 Windows host probes so tests run on macOS, Linux, and Windows
 /// (Go `winvm.probes`, `internal/winvm/probe.go:23-42`).
+///
+/// Every probe receives `timeout` so child processes are bounded and killed at the
+/// deadline (M5, matching Go `exec.CommandContext`).
 pub trait HostProbes: Send + Sync {
     fn supported(&self) -> bool;
-    fn os_version(&self) -> Result<FactPatch, ProbeError>;
-    fn processor(&self) -> Result<FactPatch, ProbeError>;
-    fn cpu(&self) -> Result<FactPatch, ProbeError>;
-    fn features(&self) -> Result<FactPatch, ProbeError>;
-    fn wsl(&self) -> Result<FactPatch, ProbeError>;
-    fn docker(&self) -> Result<FactPatch, ProbeError>;
-    fn account(&self) -> Result<FactPatch, ProbeError>;
-    fn restart(&self) -> Result<FactPatch, ProbeError>;
-    fn services(&self) -> Result<FactPatch, ProbeError>;
+    fn os_version(&self, timeout: Duration) -> Result<FactPatch, ProbeError>;
+    fn processor(&self, timeout: Duration) -> Result<FactPatch, ProbeError>;
+    fn cpu(&self, timeout: Duration) -> Result<FactPatch, ProbeError>;
+    fn features(&self, timeout: Duration) -> Result<FactPatch, ProbeError>;
+    fn wsl(&self, timeout: Duration) -> Result<FactPatch, ProbeError>;
+    fn docker(&self, timeout: Duration) -> Result<FactPatch, ProbeError>;
+    fn account(&self, timeout: Duration) -> Result<FactPatch, ProbeError>;
+    fn restart(&self, timeout: Duration) -> Result<FactPatch, ProbeError>;
+    fn services(&self, timeout: Duration) -> Result<FactPatch, ProbeError>;
 }
 
 /// Run all 9 probes concurrently with a hard deadline, leaving any slow probe's facts
@@ -82,15 +87,15 @@ pub fn snapshot(probes: Arc<dyn HostProbes>, goos: &str, timeout: Duration) -> H
         let tx = tx.clone();
         thread::spawn(move || {
             let res = match name {
-                "os" => p.os_version(),
-                "processor" => p.processor(),
-                "cpu" => p.cpu(),
-                "features" => p.features(),
-                "wsl" => p.wsl(),
-                "docker" => p.docker(),
-                "account" => p.account(),
-                "restart" => p.restart(),
-                "services" => p.services(),
+                "os" => p.os_version(timeout),
+                "processor" => p.processor(timeout),
+                "cpu" => p.cpu(timeout),
+                "features" => p.features(timeout),
+                "wsl" => p.wsl(timeout),
+                "docker" => p.docker(timeout),
+                "account" => p.account(timeout),
+                "restart" => p.restart(timeout),
+                "services" => p.services(timeout),
                 _ => Err(ProbeError::Message("unknown probe".to_owned())),
             };
             let _ = tx.send((name, res));
@@ -239,36 +244,39 @@ impl HostProbes for UnsupportedHostProbes {
     fn supported(&self) -> bool {
         false
     }
-    fn os_version(&self) -> Result<FactPatch, ProbeError> {
+    fn os_version(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
         Err(ProbeError::Message(
             "host checks run only on Windows".to_owned(),
         ))
     }
-    fn processor(&self) -> Result<FactPatch, ProbeError> {
-        self.os_version()
+    fn processor(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+        self.os_version(timeout)
     }
-    fn cpu(&self) -> Result<FactPatch, ProbeError> {
-        self.os_version()
+    fn cpu(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+        self.os_version(timeout)
     }
-    fn features(&self) -> Result<FactPatch, ProbeError> {
-        self.os_version()
+    fn features(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+        self.os_version(timeout)
     }
-    fn wsl(&self) -> Result<FactPatch, ProbeError> {
-        self.os_version()
+    fn wsl(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+        self.os_version(timeout)
     }
-    fn docker(&self) -> Result<FactPatch, ProbeError> {
-        self.os_version()
+    fn docker(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+        self.os_version(timeout)
     }
-    fn account(&self) -> Result<FactPatch, ProbeError> {
-        self.os_version()
+    fn account(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+        self.os_version(timeout)
     }
-    fn restart(&self) -> Result<FactPatch, ProbeError> {
-        self.os_version()
+    fn restart(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+        self.os_version(timeout)
     }
-    fn services(&self) -> Result<FactPatch, ProbeError> {
-        self.os_version()
+    fn services(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+        self.os_version(timeout)
     }
 }
+
+/// Callback type for pinging Docker Desktop named pipes in [`FakeHostProbes`].
+pub type PipePingFn = Arc<dyn Fn(&str) -> PipePingResult + Send + Sync>;
 
 /// Fake [`HostProbes`] for deterministic cross-OS tests.
 pub struct FakeHostProbes {
@@ -276,6 +284,12 @@ pub struct FakeHostProbes {
     pub facts: HostFacts,
     pub errors: std::collections::BTreeMap<String, ProbeError>,
     pub delays: std::collections::BTreeMap<String, Duration>,
+    /// Optional pipe pinger invoked during `docker()` when `docker_desktop_running == Yes`
+    /// so tests exercise the real `probe_docker_desktop_pipes` path (M1).
+    pub pipe_pinger: Option<PipePingFn>,
+    /// Optional WSL2 engine probe invoked during `wsl()` when `wsl_installed == Yes`
+    /// so CARRIED F discovery runs inside the bounded host probe (C1).
+    pub wsl_probe: Option<Arc<dyn WslEngineProbe>>,
 }
 
 impl Default for FakeHostProbes {
@@ -285,6 +299,8 @@ impl Default for FakeHostProbes {
             facts: HostFacts::unknown("windows"),
             errors: std::collections::BTreeMap::new(),
             delays: std::collections::BTreeMap::new(),
+            pipe_pinger: None,
+            wsl_probe: None,
         }
     }
 }
@@ -306,7 +322,7 @@ impl HostProbes for FakeHostProbes {
         self.supported
     }
 
-    fn os_version(&self) -> Result<FactPatch, ProbeError> {
+    fn os_version(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
         self.maybe_delay_or_err("os")?;
         let build = self.facts.build;
         let ubr = self.facts.ubr;
@@ -318,7 +334,7 @@ impl HostProbes for FakeHostProbes {
         }))
     }
 
-    fn processor(&self) -> Result<FactPatch, ProbeError> {
+    fn processor(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
         self.maybe_delay_or_err("processor")?;
         let arch = self.facts.arch.clone();
         let firmware = self.facts.firmware;
@@ -330,7 +346,7 @@ impl HostProbes for FakeHostProbes {
         }))
     }
 
-    fn cpu(&self) -> Result<FactPatch, ProbeError> {
+    fn cpu(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
         self.maybe_delay_or_err("cpu")?;
         let hyp = self.facts.hypervisor_present;
         let man = self.facts.manufacturer.clone();
@@ -344,7 +360,7 @@ impl HostProbes for FakeHostProbes {
         }))
     }
 
-    fn features(&self) -> Result<FactPatch, ProbeError> {
+    fn features(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
         self.maybe_delay_or_err("features")?;
         let wsl_f = self.facts.wsl_feature;
         let vmp_f = self.facts.vm_platform_feature;
@@ -354,24 +370,40 @@ impl HostProbes for FakeHostProbes {
         }))
     }
 
-    fn wsl(&self) -> Result<FactPatch, ProbeError> {
+    fn wsl(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
         self.maybe_delay_or_err("wsl")?;
         let installed = self.facts.wsl_installed;
         let ver = self.facts.wsl_version.clone();
+        let discovered = if installed == Tri::Yes {
+            self.wsl_probe
+                .as_ref()
+                .and_then(|p| discover_wsl_docker_engine(p.as_ref(), "en", timeout).engine)
+        } else {
+            None
+        };
         Ok(Box::new(move |f| {
             f.wsl_installed = installed;
             f.wsl_version = ver;
+            f.wsl_docker_engine = discovered;
         }))
     }
 
-    fn docker(&self) -> Result<FactPatch, ProbeError> {
+    fn docker(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
         self.maybe_delay_or_err("docker")?;
         let installed = self.facts.docker_desktop_installed;
         let running = self.facts.docker_desktop_running;
         let started = self.facts.docker_desktop_started;
         let service = self.facts.docker_service.clone();
         let backend = self.facts.docker_backend.clone();
-        let reason = self.facts.desktop_engine_reason.clone();
+        let reason = if running == Tri::Yes {
+            if let Some(ref pinger) = self.pipe_pinger {
+                probe_docker_desktop_pipes(|host| pinger(host)).to_owned()
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        };
         Ok(Box::new(move |f| {
             f.docker_desktop_installed = installed;
             f.docker_desktop_running = running;
@@ -382,7 +414,7 @@ impl HostProbes for FakeHostProbes {
         }))
     }
 
-    fn account(&self) -> Result<FactPatch, ProbeError> {
+    fn account(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
         self.maybe_delay_or_err("account")?;
         let sid = self.facts.user_sid.clone();
         let group = self.facts.docker_users_group;
@@ -396,7 +428,7 @@ impl HostProbes for FakeHostProbes {
         }))
     }
 
-    fn restart(&self) -> Result<FactPatch, ProbeError> {
+    fn restart(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
         self.maybe_delay_or_err("restart")?;
         let pending = self.facts.restart_pending;
         let reasons = self.facts.restart_reasons.clone();
@@ -406,7 +438,7 @@ impl HostProbes for FakeHostProbes {
         }))
     }
 
-    fn services(&self) -> Result<FactPatch, ProbeError> {
+    fn services(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
         self.maybe_delay_or_err("services")?;
         let lanman = self.facts.lanman_server.clone();
         let others = self.facts.other_hypervisors;
@@ -419,22 +451,30 @@ impl HostProbes for FakeHostProbes {
     }
 }
 
-/// Real Windows host probes (Go `internal/winvm/probe_windows.go:1-466`).
+/// Real Windows host probes (Go `internal/winvm/probe_windows.go:1-466`,
+/// `probe_wmi.go:17-33`). Holds one-in-flight locks for `cpu` and `features`
+/// so stalled CIM reads never pile up (M5).
 #[cfg(windows)]
 #[allow(unsafe_code)]
 #[derive(Debug, Default)]
-pub struct SystemHostProbes;
+pub struct SystemHostProbes {
+    cpu_lock: Mutex<()>,
+    features_lock: Mutex<()>,
+}
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod win_impl {
     use super::*;
     use crate::elevated::{encode_command, windows_powershell_in};
+    use crate::engine_local::docker_desktop_engine_reason;
     use crate::facts::{
         BACKEND_UNKNOWN, CPU_SCRIPT, FEATURE_SCRIPT, Tri, apply_processor_facts, docker_backend,
         other_hypervisors, parse_cim, parse_wsl_version, restart_pending, settings_file_found,
         start_type_name,
     };
+    use crate::proc_util::{BoundedExecError, run_command_bounded};
+    use crate::wsl_engine::{SystemWslEngineProbe, discover_wsl_docker_engine};
     use std::ffi::{OsStr, OsString};
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::process::CommandExt;
@@ -442,9 +482,9 @@ mod win_impl {
     use std::process::Command;
     use std::ptr;
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_FILES, ERROR_NONE_MAPPED,
-        ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SUCCESS, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
-        LocalFree,
+        CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_INVALID_DATA, ERROR_NO_MORE_FILES,
+        ERROR_NONE_MAPPED, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SUCCESS, GetLastError, HANDLE,
+        INVALID_HANDLE_VALUE, LocalFree,
     };
     use windows_sys::Win32::NetworkManagement::NetManagement::{
         LOCALGROUP_MEMBERS_INFO_0, MAX_PREFERRED_LENGTH, NetApiBufferFree, NetLocalGroupGetMembers,
@@ -473,6 +513,7 @@ mod win_impl {
         GetCurrentProcess, IsProcessorFeaturePresent, IsWow64Process2, OpenProcessToken,
         PF_SECOND_LEVEL_ADDRESS_TRANSLATION, PF_VIRT_FIRMWARE_ENABLED,
     };
+    use windows_sys::Win32::System::WindowsProgramming::GetComputerNameW;
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -491,19 +532,37 @@ mod win_impl {
             .into_owned())
     }
 
-    fn run_cim_script(script: &str) -> Result<FactPatch, ProbeError> {
+    /// Read the local computer name via `GetComputerNameW` (m4, matching Go
+    /// `windows.ComputerName()` instead of `COMPUTERNAME` env var).
+    fn computer_name() -> Option<String> {
+        let mut buf = vec![0u16; 256];
+        let mut size = buf.len() as u32;
+        let ok = unsafe { GetComputerNameW(buf.as_mut_ptr(), &mut size) };
+        if ok == 0 || size == 0 {
+            return None;
+        }
+        Some(
+            OsString::from_wide(&buf[..size as usize])
+                .to_string_lossy()
+                .into_owned(),
+        )
+    }
+
+    fn run_cim_script(script: &str, timeout: Duration) -> Result<FactPatch, ProbeError> {
         let sys_dir = system_directory().map_err(ProbeError::Message)?;
         let ps = windows_powershell_in(&sys_dir).map_err(ProbeError::Message)?;
         let enc = encode_command(script);
-        let output = Command::new(ps)
-            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &enc])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| ProbeError::Message(format!("PowerShell: {e}")))?;
+        let mut cmd = Command::new(ps);
+        cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &enc])
+            .creation_flags(CREATE_NO_WINDOW);
+        let output = run_command_bounded(&mut cmd, timeout).map_err(|e| match e {
+            BoundedExecError::TimedOut => ProbeError::TimedOut,
+            BoundedExecError::Io(m) => ProbeError::Message(format!("PowerShell: {m}")),
+        })?;
         if !output.status.success() {
+            let code = output.status.code().unwrap_or(1);
             return Err(ProbeError::Message(format!(
-                "PowerShell: exit status {}",
-                output.status
+                "PowerShell: exit status {code}"
             )));
         }
         let cim = parse_cim(&output.stdout).map_err(ProbeError::Message)?;
@@ -547,7 +606,7 @@ mod win_impl {
             return Err(rc);
         }
         if ty != REG_SZ || len < 2 {
-            return Err(ERROR_FILE_NOT_FOUND);
+            return Err(ERROR_INVALID_DATA);
         }
         let mut buf = vec![0u16; (len as usize).div_ceil(2)];
         let rc = unsafe {
@@ -584,12 +643,17 @@ mod win_impl {
                 &mut len,
             )
         };
-        if rc != ERROR_SUCCESS || ty != REG_DWORD {
+        if rc != ERROR_SUCCESS {
             return Err(rc);
+        }
+        if ty != REG_DWORD {
+            return Err(ERROR_INVALID_DATA);
         }
         Ok(val)
     }
 
+    /// Read a `REG_MULTI_SZ` value. A non-`REG_MULTI_SZ` type returns
+    /// `Err(ERROR_INVALID_DATA)` so callers do not treat it as absent (m5).
     fn reg_read_multi_sz(hkey: HKEY, name: &str) -> Result<Vec<String>, u32> {
         let wide = wide_null(name);
         let mut ty: u32 = 0;
@@ -607,7 +671,10 @@ mod win_impl {
         if rc != ERROR_SUCCESS {
             return Err(rc);
         }
-        if ty != REG_MULTI_SZ || len == 0 {
+        if ty != REG_MULTI_SZ {
+            return Err(ERROR_INVALID_DATA);
+        }
+        if len == 0 {
             return Ok(Vec::new());
         }
         let mut buf = vec![0u16; (len as usize).div_ceil(2)];
@@ -836,18 +903,18 @@ mod win_impl {
             true
         }
 
-        fn os_version(&self) -> Result<FactPatch, ProbeError> {
+        fn os_version(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
             let hkey = reg_open_read(
                 HKEY_LOCAL_MACHINE,
                 r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
             )
-            .map_err(|rc| ProbeError::Message(format!("registry open failed: {rc}")))?;
+            .map_err(|rc| ProbeError::Message(format!("registry error {rc}")))?;
             let build_text = reg_read_string(hkey, "CurrentBuild");
             let ubr = reg_read_u32(hkey, "UBR").unwrap_or(0) as i32;
             let edition = reg_read_string(hkey, "EditionID").unwrap_or_default();
             unsafe { RegCloseKey(hkey) };
-            let build_text = build_text
-                .map_err(|rc| ProbeError::Message(format!("CurrentBuild read failed: {rc}")))?;
+            let build_text =
+                build_text.map_err(|rc| ProbeError::Message(format!("registry error {rc}")))?;
             let build: i32 = build_text.trim().parse().map_err(|_| {
                 ProbeError::Message(format!("CurrentBuild {build_text:?} is not a number"))
             })?;
@@ -859,7 +926,7 @@ mod win_impl {
             }))
         }
 
-        fn processor(&self) -> Result<FactPatch, ProbeError> {
+        fn processor(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
             let mut process: u16 = 0;
             let mut native: u16 = 0;
             let ok = unsafe { IsWow64Process2(GetCurrentProcess(), &mut process, &mut native) };
@@ -874,15 +941,25 @@ mod win_impl {
             }))
         }
 
-        fn cpu(&self) -> Result<FactPatch, ProbeError> {
-            run_cim_script(CPU_SCRIPT)
+        fn cpu(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+            let Ok(_guard) = self.cpu_lock.try_lock() else {
+                return Err(ProbeError::Message(
+                    "previous WMI read is still running".to_owned(),
+                ));
+            };
+            run_cim_script(CPU_SCRIPT, timeout)
         }
 
-        fn features(&self) -> Result<FactPatch, ProbeError> {
-            run_cim_script(FEATURE_SCRIPT)
+        fn features(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
+            let Ok(_guard) = self.features_lock.try_lock() else {
+                return Err(ProbeError::Message(
+                    "previous WMI read is still running".to_owned(),
+                ));
+            };
+            run_cim_script(FEATURE_SCRIPT, timeout)
         }
 
-        fn wsl(&self) -> Result<FactPatch, ProbeError> {
+        fn wsl(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
             let pf = std::env::var("ProgramFiles")
                 .map_err(|_| ProbeError::Message("ProgramFiles is not set".to_owned()))?;
             if pf.is_empty() {
@@ -898,22 +975,31 @@ mod win_impl {
                 }
                 Err(e) => return Err(ProbeError::Message(e.to_string())),
             }
-            let version = match Command::new(&exe)
-                .arg("--version")
+            let start = Instant::now();
+            let mut cmd = Command::new(&exe);
+            cmd.arg("--version")
                 .env("WSL_UTF8", "1")
-                .creation_flags(CREATE_NO_WINDOW)
-                .output()
-            {
+                .creation_flags(CREATE_NO_WINDOW);
+            let version = match run_command_bounded(&mut cmd, timeout) {
                 Ok(out) if out.status.success() => parse_wsl_version(&out.stdout),
-                _ => String::new(),
+                Ok(_) => String::new(),
+                Err(BoundedExecError::TimedOut) => return Err(ProbeError::TimedOut),
+                Err(_) => String::new(),
+            };
+            let rem = timeout.saturating_sub(start.elapsed());
+            let wsl_engine = if !rem.is_zero() {
+                discover_wsl_docker_engine(&SystemWslEngineProbe, "en", rem).engine
+            } else {
+                None
             };
             Ok(Box::new(move |f| {
                 f.wsl_installed = Tri::Yes;
                 f.wsl_version = version;
+                f.wsl_docker_engine = wsl_engine;
             }))
         }
 
-        fn docker(&self) -> Result<FactPatch, ProbeError> {
+        fn docker(&self, timeout: Duration) -> Result<FactPatch, ProbeError> {
             let installed = docker_installed();
             let running = process_running("Docker Desktop.exe");
             let mut started = Tri::Unknown;
@@ -939,16 +1025,25 @@ mod win_impl {
                 started = settings_file_found(&stat_results);
             }
             let service = service_state("com.docker.service");
+            // M1: probe Docker Desktop's own named pipes via real HTTP GET /_ping
+            // (Go probe_windows.go:165-167).
+            let engine_reason = if running == Tri::Yes {
+                let per_pipe = timeout.min(Duration::from_secs(1));
+                docker_desktop_engine_reason(per_pipe).to_owned()
+            } else {
+                String::new()
+            };
             Ok(Box::new(move |f| {
                 f.docker_desktop_installed = installed;
                 f.docker_desktop_running = running;
                 f.docker_desktop_started = started;
                 f.docker_service = service;
                 f.docker_backend = backend.to_owned();
+                f.desktop_engine_reason = engine_reason;
             }))
         }
 
-        fn account(&self) -> Result<FactPatch, ProbeError> {
+        fn account(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
             let mut token: HANDLE = ptr::null_mut();
             if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
                 return Err(ProbeError::Message(format!(
@@ -995,9 +1090,7 @@ mod win_impl {
             let mut group = Tri::Unknown;
             let mut listed = Tri::Unknown;
             let mut in_token = Tri::Unknown;
-            if let Ok(computer) = std::env::var("COMPUTERNAME")
-                && !computer.is_empty()
-            {
+            if let Some(computer) = computer_name() {
                 let acct = wide_null(&format!(r"{computer}\docker-users"));
                 let mut sid_len: u32 = 0;
                 let mut dom_len: u32 = 0;
@@ -1060,7 +1153,7 @@ mod win_impl {
             }))
         }
 
-        fn restart(&self) -> Result<FactPatch, ProbeError> {
+        fn restart(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
             let mut reasons = Vec::new();
             let mut certain = true;
             let mut key_exists = |path: &str| -> bool {
@@ -1110,7 +1203,7 @@ mod win_impl {
             }))
         }
 
-        fn services(&self) -> Result<FactPatch, ProbeError> {
+        fn services(&self, _timeout: Duration) -> Result<FactPatch, ProbeError> {
             let lanman = service_start_type("LanmanServer");
             let (others, names) =
                 other_hypervisors(service_exists("VBoxSup"), service_exists("vmx86"));
@@ -1128,7 +1221,7 @@ mod win_impl {
 pub fn system_host_probes() -> Arc<dyn HostProbes> {
     #[cfg(windows)]
     {
-        Arc::new(SystemHostProbes)
+        Arc::new(SystemHostProbes::default())
     }
     #[cfg(not(windows))]
     {

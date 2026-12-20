@@ -4,7 +4,9 @@
 //! `docker_guide_other.go:7-15`).
 
 use crate::elevated::{CommandError, ElevatedResult};
-use std::sync::Mutex;
+use crate::engine_local::{PipePingResult, probe_docker_desktop_pipes};
+use crate::engine_state::{REASON_RUNNING, REASON_WINDOWS_CONTAINERS};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Error returned by Windows-only actions on other operating systems
@@ -72,11 +74,11 @@ pub trait SetupRunner: Send + Sync {
     fn sign_out(&self) -> Result<(), String>;
 
     /// Launch `Docker Desktop.exe` as the user (Go `launchDockerDesktop`,
-    /// `docker_guide_windows.go:41-51`).
-    fn launch_docker_desktop(&self) -> Result<(), String>;
+    /// `docker_guide_windows.go:41-51`), formatting errors in `locale` (m3).
+    fn launch_docker_desktop(&self, locale: &str) -> Result<(), String>;
 
-    /// Check only Docker Desktop's local named pipes (Go `dockerDesktopEngineReady`,
-    /// `docker_guide_windows.go:53-56`).
+    /// Check only Docker Desktop's local named pipes via HTTP `GET /_ping`
+    /// (M2, Go `dockerDesktopEngineReady`, `docker_guide_windows.go:53-56`).
     fn docker_desktop_engine_ready(&self) -> bool;
 
     /// Open `ms-settings:windowsupdate` (Go `openWindowsUpdate`,
@@ -117,7 +119,7 @@ impl SetupRunner for UnsupportedSetupRunner {
         Err(ERR_WINDOWS_ONLY.to_owned())
     }
 
-    fn launch_docker_desktop(&self) -> Result<(), String> {
+    fn launch_docker_desktop(&self, _locale: &str) -> Result<(), String> {
         Err(ERR_WINDOWS_ONLY.to_owned())
     }
 
@@ -135,12 +137,11 @@ impl SetupRunner for UnsupportedSetupRunner {
 }
 
 /// Recorded calls and canned responses for deterministic cross-OS tests.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct FakeSetupRunner {
     inner: Mutex<FakeSetupRunnerState>,
 }
 
-#[derive(Debug, Clone)]
 pub struct FakeSetupRunnerState {
     pub firmware_supported: bool,
     pub elevated_outcome: RunOutcome,
@@ -150,10 +151,14 @@ pub struct FakeSetupRunnerState {
     pub sign_out_result: Result<(), String>,
     pub launch_docker_result: Result<(), String>,
     pub engine_ready: bool,
+    /// Optional pipe pinger so R30 tests exercise the real `probe_docker_desktop_pipes`
+    /// -> `reason == running || windows-containers` path (M2).
+    pub pipe_pinger: Option<Arc<dyn Fn(&str) -> PipePingResult + Send + Sync>>,
     pub windows_update_result: Result<(), String>,
     pub firmware_restart_result: Result<(), String>,
 
     pub elevated_scripts: Vec<String>,
+    pub launch_docker_locales: Vec<String>,
     pub install_docker_calls: usize,
     pub switch_to_linux_calls: usize,
     pub restart_calls: usize,
@@ -175,9 +180,11 @@ impl Default for FakeSetupRunnerState {
             sign_out_result: Ok(()),
             launch_docker_result: Ok(()),
             engine_ready: false,
+            pipe_pinger: None,
             windows_update_result: Ok(()),
             firmware_restart_result: Ok(()),
             elevated_scripts: Vec::new(),
+            launch_docker_locales: Vec::new(),
             install_docker_calls: 0,
             switch_to_linux_calls: 0,
             restart_calls: 0,
@@ -200,8 +207,9 @@ impl FakeSetupRunner {
         f(&mut st);
     }
 
-    pub fn snapshot(&self) -> FakeSetupRunnerState {
-        self.inner.lock().unwrap().clone()
+    pub fn inspect<R>(&self, f: impl FnOnce(&FakeSetupRunnerState) -> R) -> R {
+        let st = self.inner.lock().unwrap();
+        f(&st)
     }
 }
 
@@ -240,16 +248,25 @@ impl SetupRunner for FakeSetupRunner {
         st.sign_out_result.clone()
     }
 
-    fn launch_docker_desktop(&self) -> Result<(), String> {
+    fn launch_docker_desktop(&self, locale: &str) -> Result<(), String> {
         let mut st = self.inner.lock().unwrap();
         st.launch_docker_calls += 1;
+        st.launch_docker_locales.push(locale.to_owned());
         st.launch_docker_result.clone()
     }
 
     fn docker_desktop_engine_ready(&self) -> bool {
-        let mut st = self.inner.lock().unwrap();
-        st.engine_ready_calls += 1;
-        st.engine_ready
+        let (pinger, ready) = {
+            let mut st = self.inner.lock().unwrap();
+            st.engine_ready_calls += 1;
+            (st.pipe_pinger.clone(), st.engine_ready)
+        };
+        if let Some(p) = pinger {
+            let reason = probe_docker_desktop_pipes(|host| p(host));
+            reason == REASON_RUNNING || reason == REASON_WINDOWS_CONTAINERS
+        } else {
+            ready
+        }
     }
 
     fn open_windows_update(&self) -> Result<(), String> {
@@ -276,6 +293,7 @@ pub struct SystemSetupRunner;
 mod win_runner {
     use super::*;
     use crate::elevated::{elevated_args, elevated_outcome, encode_command, windows_powershell_in};
+    use crate::engine_local::docker_desktop_engine_reason;
     use crate::setupsteps::{docker_install_script, restart_codes};
     use cashpilot_desktop_app::i18n;
     use std::ffi::{OsStr, OsString};
@@ -321,7 +339,7 @@ mod win_runner {
         Ok(p)
     }
 
-    fn docker_desktop_exe() -> Result<PathBuf, String> {
+    fn docker_desktop_exe(locale: &str) -> Result<PathBuf, String> {
         let mut paths = Vec::new();
         if let Ok(pf) = std::env::var("ProgramFiles")
             && !pf.is_empty()
@@ -348,7 +366,7 @@ mod win_runner {
                 return Ok(p);
             }
         }
-        Err(i18n::t("en", "go.app.setup.dockerDesktopMissing", &[]))
+        Err(i18n::t(locale, "go.app.setup.dockerDesktopMissing", &[]))
     }
 
     fn current_user_sid_and_elevation() -> Result<(String, bool), String> {
@@ -475,7 +493,9 @@ mod win_runner {
                 Ok(c) => c,
                 Err(e) => return RunOutcome::err(CommandError::Other(e.to_string())),
             };
-            match wait_child_bounded(&mut child, timeout, false) {
+            // m11: kill the unelevated launcher process at timeout (Go exec.CommandContext,
+            // internal/runtime/firewall_windows.go:71-84).
+            match wait_child_bounded(&mut child, timeout, true) {
                 Ok(res) => RunOutcome {
                     result: elevated_outcome(res),
                     timed_out: false,
@@ -513,7 +533,7 @@ mod win_runner {
         }
 
         fn switch_to_linux(&self, timeout: Duration) -> RunOutcome {
-            let exe = match docker_desktop_exe() {
+            let exe = match docker_desktop_exe("en") {
                 Ok(p) => p,
                 Err(_) => {
                     return RunOutcome::err(CommandError::Other(ERR_DOCKER_CLI_MISSING.to_owned()));
@@ -553,7 +573,7 @@ mod win_runner {
             if status.success() {
                 Ok(())
             } else {
-                Err(format!("shutdown /r /t 0 exited with {status}"))
+                Err(format!("exit status {}", status.code().unwrap_or(1)))
             }
         }
 
@@ -567,29 +587,21 @@ mod win_runner {
             if status.success() {
                 Ok(())
             } else {
-                Err(format!("shutdown /l exited with {status}"))
+                Err(format!("exit status {}", status.code().unwrap_or(1)))
             }
         }
 
-        fn launch_docker_desktop(&self) -> Result<(), String> {
-            let exe = docker_desktop_exe()?;
+        fn launch_docker_desktop(&self, locale: &str) -> Result<(), String> {
+            let exe = docker_desktop_exe(locale)?;
             let _child = Command::new(exe).spawn().map_err(|e| e.to_string())?;
             Ok(())
         }
 
         fn docker_desktop_engine_ready(&self) -> bool {
-            for pipe in crate::engine_local::DOCKER_DESKTOP_PIPES {
-                let path = format!(r"\\.\pipe\{pipe}");
-                if std::fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .open(&path)
-                    .is_ok()
-                {
-                    return true;
-                }
-            }
-            false
+            // M2: real HTTP GET /_ping over Docker Desktop's local named pipes
+            // (Go docker_guide_windows.go:53-56, engine_local_windows.go:12-27).
+            let reason = docker_desktop_engine_reason(Duration::from_secs(1));
+            reason == REASON_RUNNING || reason == REASON_WINDOWS_CONTAINERS
         }
 
         fn open_windows_update(&self) -> Result<(), String> {
@@ -622,7 +634,7 @@ mod win_runner {
             if status.success() {
                 Ok(())
             } else {
-                Err(format!("shutdown /r /fw /t 0 exited with {status}"))
+                Err(format!("exit status {}", status.code().unwrap_or(1)))
             }
         }
     }

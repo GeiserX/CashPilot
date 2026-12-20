@@ -3,6 +3,7 @@
 
 use crate::engine_state::HostHints;
 use crate::time_util::normalize_boot_time;
+use crate::wsl_engine::WslDockerEngine;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -160,6 +161,10 @@ pub struct HostFacts {
     pub wsl: String,
     pub secure_vm_host: HostVerdict,
     pub is_vm: Tri,
+    /// CARRIED F: Docker Engine discovered inside a running WSL2 distribution during
+    /// host probes (cached, never scanned inline in `CheckRuntime`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wsl_docker_engine: Option<WslDockerEngine>,
 }
 
 impl HostFacts {
@@ -467,11 +472,11 @@ pub fn apply_processor_facts(f: &mut HostFacts, machine: u16, firmware: bool, sl
 }
 
 /// Decode `CPU_SCRIPT` or `FEATURE_SCRIPT` JSON output (Go `parseCIM`,
-/// `internal/winvm/probe.go:213-219`).
+/// `internal/winvm/probe.go:213-219`), replacing invalid OEM-code-page bytes
+/// lossily the way Go's `encoding/json` does (m6).
 pub fn parse_cim(out: &[u8]) -> Result<CimFacts, String> {
-    let trimmed = std::str::from_utf8(out)
-        .map_err(|e| format!("could not read the CIM answer: {e}"))?
-        .trim();
+    let lossy = String::from_utf8_lossy(out);
+    let trimmed = lossy.trim();
     serde_json::from_str::<CimFacts>(trimmed)
         .map_err(|e| format!("could not read the CIM answer: {e}"))
 }

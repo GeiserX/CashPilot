@@ -1,4 +1,5 @@
-//! Desktop bindings for Windows host setup (R22–R34) plus CARRIED F WSL2 engine discovery.
+//! Desktop bindings for Windows host setup (R22–R34) plus CARRIED F WSL2 engine offer
+//! and preflight line.
 //!
 //! Ported from Go:
 //! - `app.go:1751-1764, 2488-2490` (R22, R23, R24)
@@ -12,7 +13,6 @@ use crate::dockerguide::{
 };
 use crate::elevated::{CommandError, ElevatedResult};
 use crate::engine_local::local_docker_desktop;
-use crate::engine_state::REASON_RUNNING;
 use crate::facts::{HostFacts, Tri};
 use crate::guides::{
     InstallGuide, ManagedRuntimePlan, install_guides_for_os, managed_runtime_roadmap,
@@ -27,21 +27,69 @@ use crate::setupsteps::{
     OUTCOME_FAILED, OUTCOME_FALLBACK, OUTCOME_RESTART, OUTCOME_SIGN_OUT, Outcome, setup_elevated,
     setup_outcome, setup_script, setup_step_for, setup_timeout,
 };
-use crate::wsl_engine::{WslDiscoveryResult, WslEngineProbe, discover_wsl_docker_engine};
+use crate::wsl_engine::{WslDockerEngine, wsl_no_engine_preflight};
 use cashpilot_desktop_app::i18n;
 use cashpilot_desktop_app::{Notification, RuntimeStatus, runtime_notification};
+use cashpilot_desktop_runtime::config::{load_config, update_config};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Persistence seam for `SetupJournal` (stored in `config.json` in production,
-/// or in-memory in tests).
+/// Persistence seam for `SetupJournal` (stored in `config.json` under `setupJournal`
+/// in production via [`ConfigJournalStore`], or in-memory in tests).
 pub trait JournalStore: Send + Sync {
     fn get(&self) -> Option<SetupJournal>;
     fn set(&self, journal: Option<SetupJournal>) -> Result<(), String>;
 }
 
-/// In-memory [`JournalStore`] for tests.
+/// Production [`JournalStore`] backed by `<app_dir>/config.json` (`setupJournal`,
+/// Go `internal/config/config.go:159`, M6).
+#[derive(Debug, Clone)]
+pub struct ConfigJournalStore {
+    app_dir: PathBuf,
+}
+
+impl ConfigJournalStore {
+    pub fn new(app_dir: impl AsRef<Path>) -> Self {
+        Self {
+            app_dir: app_dir.as_ref().to_path_buf(),
+        }
+    }
+
+    pub fn app_dir(&self) -> &Path {
+        &self.app_dir
+    }
+}
+
+impl JournalStore for ConfigJournalStore {
+    fn get(&self) -> Option<SetupJournal> {
+        load_config(&self.app_dir)
+            .ok()
+            .and_then(|(cfg, _)| cfg.setup_journal)
+    }
+
+    fn set(&self, journal: Option<SetupJournal>) -> Result<(), String> {
+        update_config(
+            &self.app_dir,
+            &|file| {
+                file.lock()
+                    .map(|()| true)
+                    .map_err(|e| format!("failed to lock config.json.lock: {e}"))
+            },
+            |cfg, _existed| {
+                if cfg.setup_journal == journal {
+                    return false;
+                }
+                cfg.setup_journal = journal;
+                true
+            },
+        )?;
+        Ok(())
+    }
+}
+
+/// In-memory [`JournalStore`] for unit tests.
 #[derive(Debug, Default)]
 pub struct MemoryJournalStore {
     inner: Mutex<(Option<SetupJournal>, Option<String>)>,
@@ -84,9 +132,18 @@ impl JournalStore for MemoryJournalStore {
 pub struct HostCheckResult {
     pub facts: HostFacts,
     pub runtime: RuntimeStatus,
-    pub steps: Vec<Step>,
+    /// `None` (JSON `null`) outside Windows, matching Go's nil `[]winvm.Step`
+    /// (`dockerguide.go:107-109`, m2).
+    pub steps: Option<Vec<Step>>,
     pub runtime_notice: Option<Notification>,
     pub setup_finished: bool,
+    /// CARRIED F (C1): Docker Engine found inside a WSL2 distribution, offered
+    /// separately without setting `runtime.available = true` while unreachable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wsl_engine_offer: Option<WslDockerEngine>,
+    /// CARRIED F (M4): localized preflight line when no engine answers on Windows.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub wsl_preflight: String,
 }
 
 /// Result returned by `RunSetupStep` (R26, Go `SetupStepResult`, `docker_setup.go:30-44`).
@@ -132,7 +189,6 @@ pub struct WinSetupService {
     runner: Arc<dyn SetupRunner>,
     run_once: Arc<dyn RunOnceStore>,
     journal: Arc<dyn JournalStore>,
-    wsl_probe: Option<Arc<dyn WslEngineProbe>>,
     file_exists: FileExistsFn,
     resume_setup: AtomicBool,
     journal_mu: Mutex<()>,
@@ -159,7 +215,6 @@ impl WinSetupService {
             runner,
             run_once,
             journal,
-            wsl_probe: None,
             file_exists: Arc::new(|p| std::fs::metadata(p).is_ok()),
             resume_setup: AtomicBool::new(false),
             journal_mu: Mutex::new(()),
@@ -187,11 +242,6 @@ impl WinSetupService {
         self
     }
 
-    pub fn with_wsl_probe(mut self, probe: Arc<dyn WslEngineProbe>) -> Self {
-        self.wsl_probe = Some(probe);
-        self
-    }
-
     pub fn set_resume_flag(&self, flag: bool) {
         self.resume_setup.store(flag, Ordering::SeqCst);
     }
@@ -209,6 +259,28 @@ impl WinSetupService {
         local_docker_desktop(&host, &status.context)
     }
 
+    /// Append the CARRIED F localized preflight line when on Windows, no runtime
+    /// answered, and no cached WSL2 engine was found (M4). Works on top of the
+    /// real non-empty message that `classify()` always produces.
+    fn append_wsl_preflight_if_needed(
+        &self,
+        status: &mut RuntimeStatus,
+        facts: &HostFacts,
+        locale: &str,
+    ) -> String {
+        if self.goos != "windows" || status.available || facts.wsl_docker_engine.is_some() {
+            return String::new();
+        }
+        let line = wsl_no_engine_preflight(locale);
+        if !line.is_empty() && !status.message.contains(&line) {
+            if !status.message.is_empty() {
+                status.message.push(' ');
+            }
+            status.message.push_str(&line);
+        }
+        line
+    }
+
     fn runtime_status(&self) -> RuntimeStatus {
         let locale = self.locale();
         let mut status = (self.engine_status)();
@@ -219,52 +291,23 @@ impl WinSetupService {
         if self.goos == "windows" && steps.is_empty() && status.available {
             status.setup_task = i18n::t(&locale, "go.app.setup.checking", &[]);
         }
+        self.append_wsl_preflight_if_needed(&mut status, &facts, &locale);
         status
     }
 
-    /// R22: `CheckRuntime` — cache-only runtime status (Go `app.go:1751-1760`,
-    /// `host_check.go:90-105`).
+    /// R22: `CheckRuntime` — strictly cache-only runtime status (Go `app.go:1751-1760`,
+    /// `host_check.go:90-105`, C1).
     ///
-    /// When a CARRIED F [`WslEngineProbe`] is wired and Docker Desktop is not
-    /// available, discovers a running Linux Docker Engine inside a WSL2 distro
-    /// and offers it as the runtime; when none answers, appends the CARRIED F
-    /// preflight line if `status.message` is empty.
+    /// Never runs `wsl.exe` or host probes synchronously, and never sets
+    /// `available = true` for an unreachable WSL2 engine.
     pub fn check_runtime(&self) -> RuntimeStatus {
-        let mut status = self.runtime_status();
-        if !status.available
-            && let Some(ref wsl) = self.wsl_probe
-        {
-            let disc = discover_wsl_docker_engine(wsl.as_ref());
-            if let Some(engine) = disc.engine {
-                status.available = true;
-                status.kind = "wsl2-docker".to_owned();
-                status.reason = REASON_RUNNING.to_owned();
-                status.version = engine.version;
-                status.context = format!("wsl:{}", engine.distro);
-                status.message = if engine.gpu_available {
-                    format!(
-                        "Connected to Docker Engine in WSL2 distro {} (GPU available).",
-                        engine.distro
-                    )
-                } else {
-                    format!(
-                        "Connected to Docker Engine in WSL2 distro {}.",
-                        engine.distro
-                    )
-                };
-            } else if !disc.preflight_message.is_empty() && status.message.is_empty() {
-                status.message = disc.preflight_message;
-            }
-        }
-        status
+        self.runtime_status()
     }
 
-    /// CARRIED F: explicit WSL2 Docker Engine discovery returning full distro list,
-    /// discovered engine (with GPU flag), and preflight message when none answers.
-    pub fn discover_wsl_engine(&self) -> Option<WslDiscoveryResult> {
-        self.wsl_probe
-            .as_ref()
-            .map(|probe| discover_wsl_docker_engine(probe.as_ref()))
+    /// CARRIED F (C1): return the cached WSL2 Docker Engine offer discovered by
+    /// the last host probe, if any. Cache-only (never spawns `wsl.exe`).
+    pub fn wsl_engine_offer(&self) -> Option<WslDockerEngine> {
+        self.host_cache.cached().wsl_docker_engine
     }
 
     /// R23: `GetRuntimeGuides` (Go `app.go:1762-1764`).
@@ -277,26 +320,37 @@ impl WinSetupService {
         managed_runtime_roadmap()
     }
 
-    /// R25: `HostCheck` — reads the PC afresh, derives steps, ends setup if local
-    /// Docker Desktop is running Linux containers (Go `host_check.go:35-58`).
+    /// R25: `HostCheck` — reads the PC afresh (including bounded WSL2 discovery),
+    /// derives steps, ends setup if local Docker Desktop is running Linux containers
+    /// (Go `host_check.go:35-58`).
     pub fn host_check(&self) -> HostCheckResult {
         let locale = self.locale();
         let facts = self.host_cache.refresh();
         let mut status = (self.engine_status)();
         let local = self.local_engine(&status);
-        let steps = docker_steps(&facts, &status.reason, local, &locale);
-        status.setup_task = docker_setup_task(&steps);
+        let steps_vec = docker_steps(&facts, &status.reason, local, &locale);
+        status.setup_task = docker_setup_task(&steps_vec);
+        let wsl_preflight = self.append_wsl_preflight_if_needed(&mut status, &facts, &locale);
         let mut finished = local_linux_engine(&facts, &status.reason, local);
         if finished && self.end_setup().is_err() {
             finished = false;
         }
         let notice = runtime_notification(&locale, &status);
+        // m2: serialize `steps` as `null` outside Windows (Go returns nil slice).
+        let steps = if facts.supported && facts.os == "windows" {
+            Some(steps_vec)
+        } else {
+            None
+        };
+        let wsl_engine_offer = facts.wsl_docker_engine.clone();
         HostCheckResult {
             facts,
             runtime: status,
             steps,
             runtime_notice: notice,
             setup_finished: finished,
+            wsl_engine_offer,
+            wsl_preflight,
         }
     }
 
@@ -433,9 +487,11 @@ impl WinSetupService {
         Ok(())
     }
 
-    /// R29: `StartDockerDesktop` (Go `docker_guide.go:31-36`).
+    /// R29: `StartDockerDesktop` (Go `docker_guide.go:31-36`), using the user's
+    /// current locale for error messages (m3).
     pub fn start_docker_desktop(&self) -> Result<(), String> {
-        self.runner.launch_docker_desktop()
+        let locale = self.locale();
+        self.runner.launch_docker_desktop(&locale)
     }
 
     /// R30: `DockerDesktopEngineReady` (Go `docker_guide.go:39-44`).

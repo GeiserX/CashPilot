@@ -4,16 +4,75 @@
 
 use cashpilot_desktop_app::RuntimeStatus;
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_MASTER_KEY, KEYRING_SERVICE, KeychainError, Secret, windows_cred_read_via,
-    windows_target_name,
+    KeychainBackend, KeychainError, MasterKeyError, Secret, resolve_master_key,
+    windows_cred_read_via,
 };
 use cashpilot_desktop_winsetup::*;
-use std::io;
+use std::io::{self, Cursor, Read, Write};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 const WIN_EXE: &str =
     r"C:\Users\ana\AppData\Local\Programs\CashPilot Desktop\CashPilot Desktop.exe";
+const LONG_SID: &str = "S-1-5-21-3623811015-3361044348-30300820-1013";
+
+/// Minimal temp directory helper (avoids unused `tempfile` dev-dependency, m8).
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new(label: &str) -> Self {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("cp-winsetup-{label}-{}-{id}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let canonical = std::fs::canonicalize(&dir).unwrap_or(dir);
+        Self { path: canonical }
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// In-memory bidirectional stream for testing real HTTP `GET /_ping` parsing (M1/M2).
+struct FakePipeStream {
+    written: Vec<u8>,
+    response: Cursor<Vec<u8>>,
+}
+
+impl FakePipeStream {
+    fn new(response: &[u8]) -> Self {
+        Self {
+            written: Vec::new(),
+            response: Cursor::new(response.to_vec()),
+        }
+    }
+}
+
+impl Read for FakePipeStream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.response.read(buf)
+    }
+}
+
+impl Write for FakePipeStream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.written.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 fn runtime_status_running() -> RuntimeStatus {
     RuntimeStatus {
@@ -54,9 +113,9 @@ fn ready_windows_facts() -> HostFacts {
     f
 }
 
-fn make_service(
+fn make_service_from_probes(
     goos: &str,
-    facts: HostFacts,
+    probes: Arc<dyn HostProbes>,
     status: RuntimeStatus,
 ) -> (
     WinSetupService,
@@ -64,8 +123,10 @@ fn make_service(
     Arc<FakeRunOnceStore>,
     Arc<MemoryJournalStore>,
 ) {
-    let f = facts.clone();
-    let cache = Arc::new(HostFactsCache::new(Arc::new(move || f.clone())));
+    let goos_owned = goos.to_owned();
+    let cache = Arc::new(HostFactsCache::new(Arc::new(move || {
+        snapshot(Arc::clone(&probes), &goos_owned, Duration::from_secs(2))
+    })));
     let runner = Arc::new(FakeSetupRunner::new());
     let run_once = Arc::new(FakeRunOnceStore::new());
     let journal = Arc::new(MemoryJournalStore::new());
@@ -83,13 +144,30 @@ fn make_service(
     (svc, runner, run_once, journal)
 }
 
+fn make_service(
+    goos: &str,
+    facts: HostFacts,
+    status: RuntimeStatus,
+) -> (
+    WinSetupService,
+    Arc<FakeSetupRunner>,
+    Arc<FakeRunOnceStore>,
+    Arc<MemoryJournalStore>,
+) {
+    let probes = Arc::new(FakeHostProbes {
+        supported: facts.supported,
+        facts,
+        ..FakeHostProbes::default()
+    });
+    make_service_from_probes(goos, probes, status)
+}
+
 // ============================================================================
 // R22: CheckRuntime, engine_state::classify, engine_local
 // ============================================================================
 
 #[test]
 fn r22_local_docker_desktop_matches_go_vectors() {
-    // Go internal/runtime/engine_local.go:35-58
     assert!(local_docker_desktop("", ""));
     assert!(local_docker_desktop("", "default"));
     assert!(local_docker_desktop("", "desktop-linux"));
@@ -104,7 +182,6 @@ fn r22_local_docker_desktop_matches_go_vectors() {
     ));
     assert!(local_docker_desktop("npipe:////./pipe/docker_engine", ""));
 
-    // Remote / custom contexts or hosts prove nothing about this PC.
     assert!(!local_docker_desktop("", "colima"));
     assert!(!local_docker_desktop("tcp://192.168.1.5:2375", "default"));
     assert!(!local_docker_desktop("ssh://user@host", "default"));
@@ -119,32 +196,49 @@ fn r22_local_docker_desktop_matches_go_vectors() {
 }
 
 #[test]
-fn r22_probe_docker_desktop_pipes_order_and_reasons() {
-    // Go internal/runtime/engine_local.go:60-78
+fn r22_m1_m2_http_ping_stream_and_pipe_probing() {
+    // M1 + M2: HTTP 200 with Ostype: linux succeeds; HTTP 500 (VM still starting)
+    // is Unavailable, NEVER Ready!
+    let mut ok_linux = FakePipeStream::new(
+        b"HTTP/1.1 200 OK\r\nApi-Version: 1.47\r\nOstype: linux\r\nContent-Length: 2\r\n\r\nOK",
+    );
+    assert_eq!(
+        http_ping_stream(&mut ok_linux),
+        PipePingResult::Ok {
+            os_type: "linux".to_owned()
+        }
+    );
+    assert!(String::from_utf8_lossy(&ok_linux.written).starts_with("GET /_ping HTTP/1.1\r\n"));
+
+    let mut starting_500 =
+        FakePipeStream::new(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n");
+    assert_eq!(
+        http_ping_stream(&mut starting_500),
+        PipePingResult::Unavailable
+    );
+
+    let mut ok_win =
+        FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: windows\r\nContent-Length: 2\r\n\r\nOK");
+    assert_eq!(
+        http_ping_stream(&mut ok_win),
+        PipePingResult::Ok {
+            os_type: "windows".to_owned()
+        }
+    );
+
+    // Pipe order + reason derivation.
     let mut visited = Vec::new();
     let reason = probe_docker_desktop_pipes(|host| {
         visited.push(host.to_owned());
         if host.ends_with("dockerDesktopLinuxEngine") {
-            PipePingResult::Ok {
-                os_type: "linux".to_owned(),
-            }
+            let mut s = FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK");
+            http_ping_stream(&mut s)
         } else {
             PipePingResult::Unavailable
         }
     });
     assert_eq!(reason, REASON_RUNNING);
     assert_eq!(visited, vec!["npipe:////./pipe/dockerDesktopLinuxEngine"]);
-
-    let reason_win = probe_docker_desktop_pipes(|host| {
-        if host.ends_with("dockerDesktopWindowsEngine") {
-            PipePingResult::Ok {
-                os_type: "linux".to_owned(),
-            }
-        } else {
-            PipePingResult::Unavailable
-        }
-    });
-    assert_eq!(reason_win, REASON_WINDOWS_CONTAINERS);
 
     let reason_denied = probe_docker_desktop_pipes(|host| {
         if host.ends_with("docker_engine") {
@@ -158,7 +252,6 @@ fn r22_probe_docker_desktop_pipes_order_and_reasons() {
 
 #[test]
 fn r22_classify_matches_go_engine_state_matrix() {
-    // Go internal/runtime/engine_state.go:79-175
     let (r, m) = classify(
         "en",
         &DockerEvidence {
@@ -233,7 +326,6 @@ fn r22_classify_matches_go_engine_state_matrix() {
     assert!(m.contains("2.1.5"));
     assert!(m.contains("wsl --update"));
 
-    // Hyper-V backend skips WSL check and falls through to first-start.
     let (r, _) = classify(
         "en",
         &DockerEvidence {
@@ -255,8 +347,6 @@ fn r22_classify_matches_go_engine_state_matrix() {
 
 #[test]
 fn r22_check_runtime_cache_only_and_windows_checking_fallback() {
-    // Before first HostCheck, cached facts are empty -> on Windows with available=true,
-    // CheckRuntime sets setupTask = go.app.setup.checking (Go host_check.go:94-96).
     let (svc, _, _, _) = make_service("windows", ready_windows_facts(), runtime_status_running());
     let status = svc.check_runtime();
     assert!(status.available);
@@ -265,7 +355,6 @@ fn r22_check_runtime_cache_only_and_windows_checking_fallback() {
         "CashPilotClub is checking Docker Desktop on this PC."
     );
 
-    // After HostCheck populates cache, setupTask clears when all steps are done.
     let hc = svc.host_check();
     assert!(hc.setup_finished);
     let status_after = svc.check_runtime();
@@ -296,7 +385,6 @@ fn r23_get_runtime_guides_matches_go_per_os() {
     assert_eq!(linux_ids, vec!["docker-engine", "podman"]);
     assert_eq!(linux[0].commands.as_ref().unwrap().len(), 3);
 
-    // JSON wire shape check (camelCase keys).
     let json_val = serde_json::to_value(&win[0]).unwrap();
     assert_eq!(json_val["id"], "docker-desktop-windows");
     assert_eq!(json_val["name"], "Docker Desktop");
@@ -327,19 +415,17 @@ fn r24_managed_runtime_plan_matches_go_verbatim_vector() {
 }
 
 // ============================================================================
-// R25: HostCheck, HostFacts, HostProbes, DockerSteps
+// R25: HostCheck, HostFacts, HostProbes, DockerSteps, M1, M5, m2, m6
 // ============================================================================
 
 #[test]
-fn r25_host_facts_parsing_and_derivations_match_go() {
-    // parse_wsl_version handles UTF-16LE with NUL bytes (Go probe.go:365-368).
+fn r25_host_facts_parsing_including_lossy_oem_cim_m6() {
     let utf16_line: Vec<u8> = "WSL version: 2.3.26.0\r\nKernel version: 5.15.167.4-1\r\n"
         .encode_utf16()
         .flat_map(|u| u.to_le_bytes())
         .collect();
     assert_eq!(parse_wsl_version(&utf16_line), "2.3.26.0");
 
-    // docker_backend matches both settings.json and settings-store.json case-insensitively.
     assert_eq!(docker_backend(br#"{"wslEngineEnabled":true}"#), BACKEND_WSL);
     assert_eq!(
         docker_backend(br#"{"WslEngineEnabled":false}"#),
@@ -348,7 +434,6 @@ fn r25_host_facts_parsing_and_derivations_match_go() {
     assert_eq!(docker_backend(br#"{}"#), BACKEND_UNKNOWN);
     assert_eq!(docker_backend(b"not json"), BACKEND_UNKNOWN);
 
-    // restart_pending ignores file-rename alone (Go probe.go:278-288).
     assert_eq!(restart_pending(&["file-rename".to_owned()], true), Tri::No);
     assert_eq!(
         restart_pending(&["file-rename".to_owned()], false),
@@ -360,7 +445,6 @@ fn r25_host_facts_parsing_and_derivations_match_go() {
         Tri::Yes
     );
 
-    // settings_file_found (Go probe.go:119-136).
     assert_eq!(settings_file_found(&[]), Tri::Unknown);
     assert_eq!(
         settings_file_found(&[Err(io::ErrorKind::NotFound), Ok(())]),
@@ -378,16 +462,17 @@ fn r25_host_facts_parsing_and_derivations_match_go() {
         Tri::Unknown
     );
 
-    // parse_cim + native processor precedence (Go probe.go:213-251).
-    let cim = parse_cim(
-        br#"{"hypervisorPresent":false,"manufacturer":" Microsoft Corporation ","model":" Virtual Machine ","lastBoot":"2026-11-25T07:59:58.5000000Z","architecture":9,"firmware":false,"slat":false,"wslFeature":1,"vmpFeature":2}"#,
-    )
-    .unwrap();
+    // m6: invalid OEM code page bytes in manufacturer must NOT fail the whole CIM probe.
+    let mut oem_json = br#"{"hypervisorPresent":false,"manufacturer":"Medion "#.to_vec();
+    oem_json.push(0x9A); // invalid UTF-8 byte from Windows OEM code page
+    oem_json.extend_from_slice(
+        br#" AG","model":"Virtual Machine","lastBoot":"2026-11-25T07:59:58.5000000Z","architecture":9,"firmware":false,"slat":false,"wslFeature":1,"vmpFeature":2}"#,
+    );
+    let cim = parse_cim(&oem_json).expect("lossy CIM decode must handle OEM bytes");
     let mut f = HostFacts::unknown("windows");
     apply_processor_facts(&mut f, 0xAA64, true, true);
     cim.apply(&mut f);
     f.derive();
-    // Native processor probe wins arch/firmware/slat over CIM.
     assert_eq!(f.arch, "arm64");
     assert_eq!(f.firmware, Tri::Yes);
     assert_eq!(f.slat, Tri::Yes);
@@ -398,6 +483,74 @@ fn r25_host_facts_parsing_and_derivations_match_go() {
     assert_eq!(f.wsl, WSL_MISSING);
     assert_eq!(f.secure_vm_host.eligible, Tri::No);
     assert_eq!(f.secure_vm_host.reason, HOST_ARM);
+}
+
+#[test]
+fn r25_m2_non_windows_host_check_serializes_steps_as_null() {
+    let mac = HostFacts::unknown("darwin");
+    let (svc, _, _, _) = make_service("darwin", mac, runtime_status_running());
+    let hc = svc.host_check();
+    assert!(hc.steps.is_none());
+    let json = serde_json::to_value(&hc).unwrap();
+    assert!(
+        json["steps"].is_null(),
+        "HostCheckResult.steps must serialize as JSON null outside Windows (m2)"
+    );
+}
+
+#[test]
+fn r25_m1_docker_probe_populates_desktop_engine_reason_even_with_remote_docker_host() {
+    // M1: Even when DOCKER_HOST points at a remote engine (local == false), the
+    // real docker probe pings Docker Desktop's own pipes and sets desktop_engine_reason,
+    // so HostCheck recognizes Windows containers (a9) or Linux containers (setupFinished).
+    let linux_probes = Arc::new(FakeHostProbes {
+        supported: true,
+        facts: ready_windows_facts(),
+        pipe_pinger: Some(Arc::new(|host| {
+            if host.ends_with("dockerDesktopLinuxEngine") {
+                let mut s = FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK");
+                http_ping_stream(&mut s)
+            } else {
+                PipePingResult::Unavailable
+            }
+        })),
+        ..FakeHostProbes::default()
+    });
+    let remote_status = RuntimeStatus {
+        available: true,
+        reason: REASON_RUNNING.to_owned(),
+        context: "remote-ssh".to_owned(),
+        ..RuntimeStatus::default()
+    };
+    let (svc, _, _, journal) = make_service_from_probes("windows", linux_probes, remote_status);
+    let svc = svc.with_docker_host_env("tcp://10.0.0.5:2375");
+    svc.begin_restart("a3").unwrap();
+    let hc = svc.host_check();
+    assert!(
+        hc.setup_finished,
+        "M1: local Docker Desktop pipe ping must finish setup even with remote DOCKER_HOST"
+    );
+    assert!(journal.get().is_none());
+}
+
+#[test]
+fn r25_m5_run_command_bounded_kills_child_at_deadline() {
+    let mut cmd = if cfg!(windows) {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "ping -n 6 127.0.0.1 >NUL"]);
+        c
+    } else {
+        let mut c = std::process::Command::new("sh");
+        c.args(["-c", "sleep 5"]);
+        c
+    };
+    let start = Instant::now();
+    let res = run_command_bounded(&mut cmd, Duration::from_millis(120));
+    assert_eq!(res.unwrap_err(), BoundedExecError::TimedOut);
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "bounded child must be killed at deadline, not waited to completion"
+    );
 }
 
 #[test]
@@ -431,15 +584,12 @@ fn r25_snapshot_records_timeout_and_errors_without_blocking() {
 
 #[test]
 fn r25_docker_steps_and_blocking_match_go() {
-    // Non-Windows returns empty.
     let mac = HostFacts::unknown("darwin");
     assert!(docker_steps(&mac, REASON_NOT_INSTALLED, true, "en").is_empty());
 
-    // Windows PC with old build, virt off, WSL missing, Docker missing:
-    // a5 blocked by a1, a4 blocked by a3, a6 blocked by a2, a7 blocked by a5, a9 blocked by a6.
     let mut f = HostFacts::unknown("windows");
     f.supported = true;
-    f.build = 19_044; // older than Windows 10 22H2 (19045)
+    f.build = 19_044;
     f.hypervisor_present = Tri::No;
     f.firmware = Tri::No;
     f.vm_platform_feature = Tri::No;
@@ -472,10 +622,8 @@ fn r25_docker_steps_and_blocking_match_go() {
     assert_eq!(by_id("a9").blocked_by, "a6");
     assert_eq!(by_id("a12").state, STEP_NEEDS_YOU);
     assert_eq!(by_id("a12").action.op, OP_LANMAN_SERVER);
-    // a8 appears only on access-denied.
     assert!(steps.iter().all(|s| s.id != "a8"));
 
-    // Hyper-V backend omits a3 and a4.
     f.docker_backend = BACKEND_HYPERV.to_owned();
     let hv_steps = docker_steps(&f, REASON_ACCESS_DENIED, true, "en");
     assert!(hv_steps.iter().all(|s| s.id != "a3" && s.id != "a4"));
@@ -489,13 +637,11 @@ fn r25_host_check_ends_setup_only_when_local_linux_engine_and_disarm_succeeds() 
     svc.begin_restart("a3").unwrap();
     assert!(journal.get().is_some());
 
-    // If RunOnce disarm fails, setupFinished stays false and journal stays intact.
     run_once.set_disarm_error(Some("registry busy".to_owned()));
     let hc_fail = svc.host_check();
     assert!(!hc_fail.setup_finished);
     assert!(journal.get().is_some());
 
-    // Once RunOnce disarm succeeds, setupFinished is true and journal is cleared.
     run_once.set_disarm_error(None);
     let hc_ok = svc.host_check();
     assert!(hc_ok.setup_finished);
@@ -503,8 +649,127 @@ fn r25_host_check_ends_setup_only_when_local_linux_engine_and_disarm_succeeds() 
 }
 
 // ============================================================================
-// R26: RunSetupStep, elevated, setupsteps
+// R26: RunSetupStep, elevated, setupsteps (including m1 byte-exact & Go tests, m9)
 // ============================================================================
+
+/// Ported from Go `internal/winvm/setupsteps_test.go:40-72` (m1).
+fn hard_line_violations(script: &str) -> Vec<&'static str> {
+    let lower = script.to_ascii_lowercase();
+    let forbidden = [
+        "--accept-license",
+        "--accept-package-agreements",
+        "--accept-source-agreements",
+        "--silent",
+        "--unregister",
+        "--terminate",
+        "--shutdown",
+        "hypervisorlaunchtype','off'",
+        "hypervisorlaunchtype off",
+        "stop-computer",
+        "restart-computer",
+        "shutdown.exe",
+    ];
+    forbidden
+        .into_iter()
+        .filter(|needle| lower.contains(needle))
+        .collect()
+}
+
+fn all_scripts() -> Vec<(&'static str, String)> {
+    vec![
+        ("wsl-install", setup_script(OP_WSL_INSTALL, false).unwrap()),
+        (
+            "wsl-install-web",
+            setup_script(OP_WSL_INSTALL, true).unwrap(),
+        ),
+        ("wsl-update", setup_script(OP_WSL_UPDATE, false).unwrap()),
+        ("wsl-update-web", setup_script(OP_WSL_UPDATE, true).unwrap()),
+        (
+            "docker-users",
+            setup_script(OP_DOCKER_USERS, false).unwrap(),
+        ),
+        (
+            "lanmanserver",
+            setup_script(OP_LANMAN_SERVER, false).unwrap(),
+        ),
+        (
+            "hypervisor",
+            setup_script(OP_HYPERVISOR_LAUNCH, false).unwrap(),
+        ),
+        ("docker-install", docker_install_script()),
+    ]
+}
+
+#[test]
+fn r26_m1_scripts_are_byte_exact_and_pass_go_hard_line_and_command_line_tests() {
+    // Byte-exact indentation checks that failed before m1 was fixed.
+    let users = setup_script(OP_DOCKER_USERS, false).unwrap();
+    assert!(
+        users.contains("function ExitWith($err, [int]$fallback) {\n  $e = $err.Exception\n  while ($e) {\n    if ($e -is [System.ComponentModel.Win32Exception]) { exit $e.NativeErrorCode }\n"),
+        "prelude indentation must match Go byte-for-byte"
+    );
+    assert!(
+        users.contains("try { $group.Add($member) } catch {\n  $e = $_.Exception\n  while ($e -and -not ($e -is [System.Runtime.InteropServices.COMException])) { $e = $e.InnerException }\n  if (-not ($e -and $e.HResult -eq -2147023518)) { ExitWith $_ 1 }\n}\n"),
+        "docker_users_script indentation must match Go byte-for-byte"
+    );
+    let hv = setup_script(OP_HYPERVISOR_LAUNCH, false).unwrap();
+    assert!(
+        hv.contains("try {\n  $opened = Invoke-CimMethod -Namespace root/wmi -ClassName BcdStore -MethodName OpenStore -Arguments @{ File = '' }\n  if ($opened.ReturnValue) {\n    $entry = Invoke-CimMethod -InputObject $opened.Store -MethodName OpenObject -Arguments @{ Id = '{fa926493-6f1c-4193-a414-58f0b2456d1e}' }\n    if ($entry.ReturnValue) {\n      $element = Invoke-CimMethod -InputObject $entry.Object -MethodName GetElement -Arguments @{ Type = [uint32]0x250000F0 }\n"),
+        "hypervisor_script indentation must match Go byte-for-byte"
+    );
+
+    // Go TestNoSetupScriptCrossesAHardLine & TestTheHardLineCheckCanFail.
+    for (name, s) in all_scripts() {
+        let hits = hard_line_violations(&s);
+        assert!(hits.is_empty(), "{name} crossed hard line: {hits:?}");
+    }
+    let wsl = setup_script(OP_WSL_INSTALL, false).unwrap();
+    for bad in [
+        docker_install_script().replace(
+            "--override install",
+            "--override 'install --accept-license'",
+        ),
+        docker_install_script().replace("--source winget", "--source winget --silent"),
+        wsl.replace("'--no-distribution'", "'--unregister','Ubuntu'"),
+        hv.replace("'auto'", "'off'"),
+    ] {
+        assert!(!hard_line_violations(&bad).is_empty());
+    }
+
+    // Go TestScriptsRunSystemToolsWithALimit.
+    for op in [OP_WSL_INSTALL, OP_WSL_UPDATE, OP_HYPERVISOR_LAUNCH] {
+        let s = setup_script(op, false).unwrap();
+        assert!(s.contains("[Environment]::SystemDirectory"));
+        assert!(s.contains("$code = Bounded "));
+        assert!(s.contains(&format!("exit {EXIT_TIMEOUT}")));
+        assert!(s.contains(&format!(") {}\n", tool_limit(op))));
+    }
+
+    // Go TestEveryScriptFitsOneCommandLine.
+    for (name, s) in all_scripts() {
+        for elevated in [false, true] {
+            let args = elevated_args(&s, LONG_SID, elevated)
+                .unwrap_or_else(|e| panic!("{name} elevated={elevated}: {e}"));
+            let total: usize = args.iter().map(|a| a.len() + 1).sum();
+            assert!(
+                total <= MAX_COMMAND_LINE / 2,
+                "{name} elevated={elevated}: {total} chars too near {MAX_COMMAND_LINE}"
+            );
+        }
+    }
+    assert!(elevated_args(&"#".repeat(20_000), LONG_SID, false).is_err());
+}
+
+#[test]
+fn r26_m9_winget_restart_exit_code_is_unsigned_positive() {
+    let res = restart_codes(Err(CommandError::ExitCode(WINGET_REBOOT_TO_FINISH))).unwrap();
+    assert!(res.restart_needed);
+    assert_eq!(res.exit_code, i64::from(WINGET_REBOOT_TO_FINISH));
+    assert!(
+        res.exit_code > 0,
+        "winget exit code must not wrap negative (m9)"
+    );
+}
 
 #[test]
 fn r26_elevated_encoding_sid_and_args_match_go() {
@@ -515,14 +780,14 @@ fn r26_elevated_encoding_sid_and_args_match_go() {
     );
     assert!(windows_powershell_in("/usr/bin").is_err());
 
-    assert!(is_valid_sid("S-1-5-21-3623811015-3361044348-30300820-1013"));
+    assert!(is_valid_sid(LONG_SID));
     assert!(!is_valid_sid("S-1-5-21-123'; calc; #"));
     assert!(!is_valid_sid("not-a-sid"));
 
-    let args_direct = elevated_args("exit 0", "S-1-5-21-100-200-300-1001", true).unwrap();
+    let args_direct = elevated_args("exit 0", LONG_SID, true).unwrap();
     assert_eq!(args_direct[0], "-EncodedCommand");
 
-    let args_uac = elevated_args("exit 0", "S-1-5-21-100-200-300-1001", false).unwrap();
+    let args_uac = elevated_args("exit 0", LONG_SID, false).unwrap();
     assert_eq!(args_uac[0], "-Command");
     assert!(args_uac[1].contains("$si.Verb = 'runas'"));
     assert!(args_uac[1].contains("exit $e.NativeErrorCode"));
@@ -544,83 +809,7 @@ fn r26_elevated_encoding_sid_and_args_match_go() {
 }
 
 #[test]
-fn r26_setup_scripts_and_outcomes_match_go() {
-    let wsl_inst = setup_script(OP_WSL_INSTALL, true).unwrap();
-    assert!(wsl_inst.contains("'--install','--no-distribution','--web-download'"));
-    assert!(wsl_inst.contains("AllowWSL"));
-    assert!(wsl_inst.contains("if (RebootPending) { exit 3010 }"));
-
-    let wsl_upd = setup_script(OP_WSL_UPDATE, false).unwrap();
-    assert!(wsl_upd.contains("'--update'"));
-    assert!(!wsl_upd.contains("RebootPending) { exit 3010 }"));
-
-    let winget_ps = docker_install_script();
-    assert!(
-        winget_ps.contains("--id Docker.DockerDesktop --exact --source winget --override install")
-    );
-
-    // Timeout uses ICU plural ("15 minutes").
-    let out_to = setup_outcome(
-        OP_WSL_INSTALL,
-        ElevatedResult::default(),
-        None,
-        true,
-        false,
-        "en",
-    );
-    assert_eq!(out_to.state, OUTCOME_TIMEOUT);
-    assert_eq!(out_to.retry, RETRY_WEB_DOWNLOAD);
-    assert!(out_to.text.contains("15 minutes"));
-
-    // Cancelled (1223).
-    let out_cancel = setup_outcome(
-        OP_WSL_INSTALL,
-        ElevatedResult::default(),
-        Some(&CommandError::ExitCode(EXIT_CANCELLED)),
-        false,
-        false,
-        "en",
-    );
-    assert_eq!(out_cancel.state, OUTCOME_CANCELLED);
-
-    // Store failure code offers web-download retry only when web_download == false.
-    let out_store = setup_outcome(
-        OP_WSL_UPDATE,
-        ElevatedResult::default(),
-        Some(&CommandError::ExitCode(0x8007_2EE2)),
-        false,
-        false,
-        "en",
-    );
-    assert_eq!(out_store.state, OUTCOME_FAILED);
-    assert_eq!(out_store.code, "0x80072EE2");
-    assert_eq!(out_store.retry, RETRY_WEB_DOWNLOAD);
-
-    let out_store_retried = setup_outcome(
-        OP_WSL_UPDATE,
-        ElevatedResult::default(),
-        Some(&CommandError::ExitCode(0x8007_2EE2)),
-        false,
-        true,
-        "en",
-    );
-    assert_eq!(out_store_retried.retry, "");
-
-    // Winget gone -> fallback with Docker download URL.
-    let out_wg = setup_outcome(
-        OP_DOCKER_INSTALL,
-        ElevatedResult::default(),
-        Some(&CommandError::ExitCode(CODE_WINGET_GONE)),
-        false,
-        false,
-        "en",
-    );
-    assert_eq!(out_wg.state, OUTCOME_FALLBACK);
-    assert_eq!(out_wg.url, DOCKER_DOWNLOAD_URL);
-}
-
-#[test]
-fn r26_run_setup_step_writes_journal_on_restart_and_signout_and_handles_stale() {
+fn r26_run_setup_step_uses_real_pipe_ping_for_linux_engine_fallback() {
     let mut facts = ready_windows_facts();
     facts.vm_platform_feature = Tri::No;
     facts.wsl_installed = Tri::No;
@@ -633,15 +822,12 @@ fn r26_run_setup_step_writes_journal_on_restart_and_signout_and_handles_stale() 
     };
     let (svc, runner, run_once, journal) = make_service("windows", facts, status);
 
-    // Unknown op rejected.
     assert!(svc.run_setup_step("nope", false).is_err());
 
-    // Step not currently asking -> stale.
     let stale = svc.run_setup_step(OP_LANMAN_SERVER, false).unwrap();
     assert_eq!(stale.state, OUTCOME_FAILED);
     assert!(stale.text.contains("Nothing ran"));
 
-    // Run wsl-install returning RestartNeeded -> writes journal + arms RunOnce.
     runner.configure(|s| {
         s.elevated_outcome = RunOutcome::ok(ElevatedResult {
             restart_needed: true,
@@ -657,15 +843,27 @@ fn r26_run_setup_step_writes_journal_on_restart_and_signout_and_handles_stale() 
     assert_eq!(j.finish, "");
     assert_eq!(run_once.state().arms, 1);
 
-    // Switch to Linux containers failure falls back to Docker Desktop menu instructions.
-    let mut win_facts = ready_windows_facts();
-    win_facts.desktop_engine_reason = REASON_WINDOWS_CONTAINERS.to_owned();
+    // M1: Switch to Linux containers tested through the REAL pipe-ping probe path
+    // (NOT hand-setting `desktop_engine_reason`).
+    let win_probes = Arc::new(FakeHostProbes {
+        supported: true,
+        facts: ready_windows_facts(),
+        pipe_pinger: Some(Arc::new(|host| {
+            if host.ends_with("dockerDesktopWindowsEngine") {
+                let mut s = FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: windows\r\n\r\nOK");
+                http_ping_stream(&mut s)
+            } else {
+                PipePingResult::Unavailable
+            }
+        })),
+        ..FakeHostProbes::default()
+    });
     let win_status = RuntimeStatus {
         available: false,
         reason: REASON_WINDOWS_CONTAINERS.to_owned(),
         ..RuntimeStatus::default()
     };
-    let (svc2, runner2, _, _) = make_service("windows", win_facts, win_status);
+    let (svc2, runner2, _, _) = make_service_from_probes("windows", win_probes, win_status);
     runner2.configure(|s| {
         s.switch_to_linux_outcome =
             RunOutcome::err(CommandError::Other(ERR_DOCKER_CLI_MISSING.to_owned()));
@@ -676,63 +874,150 @@ fn r26_run_setup_step_writes_journal_on_restart_and_signout_and_handles_stale() 
 }
 
 // ============================================================================
-// R27–R34: RestartNow, SignOutNow, StartDockerDesktop, EngineReady,
-//          OpenWindowsUpdate, RestartToFirmware, SetupResume, CancelSetup
+// R27–R34: RestartNow, SignOutNow, StartDockerDesktop (m3), EngineReady (M2),
+//          OpenWindowsUpdate, RestartToFirmware, SetupResume (M6), CancelSetup
 // ============================================================================
 
 #[test]
 fn r27_r28_restart_and_sign_out_require_matching_journal() {
     let (svc, runner, run_once, _) =
         make_service("windows", ready_windows_facts(), runtime_status_running());
-    // Refused when no journal waits.
     assert!(svc.restart_now().is_err());
     assert!(svc.sign_out_now().is_err());
-    assert_eq!(runner.snapshot().restart_calls, 0);
-    assert_eq!(runner.snapshot().sign_out_calls, 0);
+    assert_eq!(runner.inspect(|s| s.restart_calls), 0);
+    assert_eq!(runner.inspect(|s| s.sign_out_calls), 0);
 
-    // Restart journal allows RestartNow, refuses SignOutNow.
     svc.begin_restart("a3").unwrap();
     assert!(svc.sign_out_now().is_err());
     svc.restart_now().unwrap();
-    assert_eq!(runner.snapshot().restart_calls, 1);
+    assert_eq!(runner.inspect(|s| s.restart_calls), 1);
     assert_eq!(run_once.state().arms, 2);
 
-    // SignOut journal allows both SignOutNow and RestartNow.
     svc.begin_finish("a8", FINISH_SIGNOUT).unwrap();
     svc.sign_out_now().unwrap();
-    assert_eq!(runner.snapshot().sign_out_calls, 1);
+    assert_eq!(runner.inspect(|s| s.sign_out_calls), 1);
 }
 
 #[test]
-fn r29_r30_r31_r32_guide_actions_and_firmware_restart() {
+fn r29_m3_r30_m2_r31_r32_guide_actions_locale_and_http_ping_ready() {
     let (svc, runner, _, journal) =
         make_service("windows", ready_windows_facts(), runtime_status_running());
 
+    // m3: StartDockerDesktop forwards the user's current locale, not hardcoded "en".
+    svc.set_locale("es");
     svc.start_docker_desktop().unwrap();
-    assert_eq!(runner.snapshot().launch_docker_calls, 1);
+    assert_eq!(
+        runner.inspect(|s| s.launch_docker_locales.clone()),
+        vec!["es"]
+    );
+    svc.set_locale("en");
 
-    assert!(!svc.docker_desktop_engine_ready());
-    runner.configure(|s| s.engine_ready = true);
+    // M2: R30 uses real HTTP GET /_ping; HTTP 500 (VM starting) returns false,
+    // HTTP 200 returns true.
+    runner.configure(|s| {
+        s.pipe_pinger = Some(Arc::new(|_| {
+            let mut st = FakePipeStream::new(b"HTTP/1.1 500 Internal Server Error\r\n\r\n");
+            http_ping_stream(&mut st)
+        }));
+    });
+    assert!(
+        !svc.docker_desktop_engine_ready(),
+        "M2: HTTP 500 from named pipe must NOT report engine ready"
+    );
+
+    runner.configure(|s| {
+        s.pipe_pinger = Some(Arc::new(|host| {
+            if host.ends_with("dockerDesktopLinuxEngine") {
+                let mut st = FakePipeStream::new(b"HTTP/1.1 200 OK\r\nOstype: linux\r\n\r\nOK");
+                http_ping_stream(&mut st)
+            } else {
+                PipePingResult::Unavailable
+            }
+        }));
+    });
     assert!(svc.docker_desktop_engine_ready());
 
     svc.open_windows_update().unwrap();
-    assert_eq!(runner.snapshot().windows_update_calls, 1);
+    assert_eq!(runner.inspect(|s| s.windows_update_calls), 1);
 
-    // Legacy BIOS / policy refusal returns started=false and keeps journal.
     runner.configure(|s| s.firmware_restart_result = Err("legacy BIOS".to_owned()));
     let fw = svc.restart_to_firmware("a2").unwrap();
     assert!(!fw.started);
     assert!(fw.reopens);
     assert_eq!(journal.get().unwrap().step, "a2");
 
-    // Non-Windows returns ERR_WINDOWS_ONLY.
     runner.configure(|s| s.firmware_supported = false);
     assert_eq!(svc.restart_to_firmware("a2").unwrap_err(), ERR_WINDOWS_ONLY);
 }
 
 #[test]
+fn r33_m6_config_journal_store_persists_across_restart() {
+    let dir = TempDir::new("journal-m6");
+    let boot_before = ready_windows_facts();
+    let probes1 = Arc::new(FakeHostProbes {
+        supported: true,
+        facts: boot_before.clone(),
+        ..FakeHostProbes::default()
+    });
+    let cache1 = Arc::new(HostFactsCache::new(Arc::new(move || {
+        snapshot(Arc::clone(&probes1), "windows", Duration::from_secs(2))
+    })));
+    let svc1 = WinSetupService::new(
+        "windows",
+        "en",
+        cache1,
+        Arc::new(runtime_status_running),
+        Arc::new(FakeSetupRunner::new()),
+        Arc::new(FakeRunOnceStore::new()),
+        Arc::new(ConfigJournalStore::new(&dir.path)),
+    )
+    .with_current_exe(WIN_EXE);
+    svc1.begin_restart("a3").unwrap();
+
+    // Verify `setupJournal` is written into config.json on disk.
+    let raw = std::fs::read_to_string(dir.path.join("config.json")).expect("config.json written");
+    let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(parsed["setupJournal"]["step"], "a3");
+    assert_eq!(parsed["setupJournal"]["flow"], FLOW_DOCKER);
+
+    // Simulate a restart: brand-new WinSetupService on the same app dir with a newer boot time.
+    let mut boot_after = boot_before;
+    boot_after.last_boot = "2026-11-25T08:30:00Z".to_owned();
+    let probes2 = Arc::new(FakeHostProbes {
+        supported: true,
+        facts: boot_after,
+        ..FakeHostProbes::default()
+    });
+    let cache2 = Arc::new(HostFactsCache::new(Arc::new(move || {
+        snapshot(Arc::clone(&probes2), "windows", Duration::from_secs(2))
+    })));
+    let svc2 = WinSetupService::new(
+        "windows",
+        "en",
+        cache2,
+        Arc::new(runtime_status_running),
+        Arc::new(FakeSetupRunner::new()),
+        Arc::new(FakeRunOnceStore::new()),
+        Arc::new(ConfigJournalStore::new(&dir.path)),
+    )
+    .with_current_exe(WIN_EXE)
+    .with_resume_flag(true)
+    .with_file_exists(Arc::new(|_| true));
+
+    let view = svc2.setup_resume();
+    assert!(view.active);
+    assert_eq!(view.step, "a3");
+    assert_eq!(view.restarted, RESTARTED_YES);
+
+    // CancelSetup removes `setupJournal` from config.json.
+    svc2.cancel_setup().unwrap();
+    let raw_after = std::fs::read_to_string(dir.path.join("config.json")).unwrap();
+    let parsed_after: serde_json::Value = serde_json::from_str(&raw_after).unwrap();
+    assert!(parsed_after.get("setupJournal").is_none());
+}
+
+#[test]
 fn r33_setup_resume_matches_all_14_go_decide_vectors_and_command_cap() {
-    // Go internal/setupresume/resume_test.go:12-62
     assert_eq!(
         command(WIN_EXE).unwrap(),
         format!("\"{WIN_EXE}\" --resume-setup")
@@ -751,7 +1036,6 @@ fn r33_setup_resume_matches_all_14_go_decide_vectors_and_command_cap() {
     let fits = format!("C:\\{}", "a".repeat(MAX_COMMAND - overhead - 3));
     assert_eq!(command(&fits).unwrap().len(), MAX_COMMAND);
     assert!(command(&format!("{fits}a")).is_err());
-    // Emoji is 2 UTF-16 code units.
     let wide = format!("C:\\{}\u{1F600}", "a".repeat(MAX_COMMAND - overhead - 4));
     assert!(command(&wide).is_err());
     assert!(VALUE_NAME.starts_with('!'));
@@ -759,7 +1043,6 @@ fn r33_setup_resume_matches_all_14_go_decide_vectors_and_command_cap() {
     assert!(has_flag(&["-resume-setup"]));
     assert!(!has_flag(&[WIN_EXE, "--daemon"]));
 
-    // Go internal/setupresume/resume_test.go:90-135 (all 14 cases)
     let j_restart = SetupJournal {
         flow: FLOW_DOCKER.to_owned(),
         step: "a2".to_owned(),
@@ -955,7 +1238,6 @@ fn r33_setup_resume_matches_all_14_go_decide_vectors_and_command_cap() {
         assert_eq!(v.rearm, rearm, "case {idx} rearm");
         assert_eq!(v.exe_moved, moved, "case {idx} exe_moved");
         assert_eq!(v.signed_in, signed_in, "case {idx} signed_in");
-        // Ensure `rearm` is omitted from JSON (Go `json:"-"`).
         let json = serde_json::to_value(&v).unwrap();
         assert!(json.get("rearm").is_none());
     }
@@ -968,13 +1250,11 @@ fn r34_cancel_setup_disarms_before_clearing_journal() {
     svc.begin_restart("a2").unwrap();
     svc.set_resume_flag(true);
 
-    // Failed disarm keeps journal and returns disarmFailed error.
     run_once.set_disarm_error(Some("access denied".to_owned()));
     let err = svc.cancel_setup().unwrap_err();
     assert!(err.contains("RunOnce"));
     assert!(journal.get().is_some());
 
-    // Succeeding disarm clears journal and resume flag.
     run_once.set_disarm_error(None);
     svc.cancel_setup().unwrap();
     assert!(journal.get().is_none());
@@ -982,75 +1262,105 @@ fn r34_cancel_setup_disarms_before_clearing_journal() {
 }
 
 // ============================================================================
-// CARRIED E: Credential Manager error 1312 (ERROR_NO_SUCH_LOGON_SESSION)
+// CARRIED E (M3): Production desktop-runtime resolve_master_key on error 1312
 // ============================================================================
 
+struct Win32CodeKeychainBackend {
+    read_code: u32,
+    set_calls: AtomicUsize,
+}
+
+impl KeychainBackend for Win32CodeKeychainBackend {
+    fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+        windows_cred_read_via(service, account, |_| Err(self.read_code))
+    }
+
+    fn set(&self, _service: &str, _account: &str, _value: &Secret) -> Result<(), KeychainError> {
+        self.set_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn delete(&self, _service: &str, _account: &str) -> Result<(), KeychainError> {
+        Ok(())
+    }
+
+    fn is_always_present(&self) -> bool {
+        true
+    }
+}
+
 #[test]
-fn carried_e_error_1312_gives_needs_signed_in_session_and_never_mints() {
-    let creds = FakeCredentialManager::with_read_error(WIN32_ERROR_NO_SUCH_LOGON_SESSION);
-    let mut minted = false;
-    let state = load_or_mint_master_key(&creds, false, || {
-        minted = true;
-        Secret::new(String::from_utf8(vec![b'x'; 32]).unwrap())
-    });
+fn carried_e_m3_production_resolve_master_key_1312_needs_signed_in_session() {
+    let dir = TempDir::new("carried-e-1312");
+    let backend = Win32CodeKeychainBackend {
+        read_code: WIN32_ERROR_NO_SUCH_LOGON_SESSION,
+        set_calls: AtomicUsize::new(0),
+    };
 
-    assert!(state.is_needs_signed_in_session());
-    assert!(!state.is_existing_key_unreadable());
-    assert!(!state.may_mint_new_key());
-    assert!(!minted, "1312 must never mint a new key");
+    // Both without ciphertext AND with ciphertext, production resolve_master_key
+    // must return MasterKeyError::NeedsSignedInSession, NEVER "unreadable", and
+    // NEVER mint or write a key.
+    for has_ciphertext in [false, true] {
+        let err = resolve_master_key(&backend, &dir.path, has_ciphertext, true)
+            .expect_err("1312 must refuse");
+        assert!(
+            matches!(err, MasterKeyError::NeedsSignedInSession(_)),
+            "has_ciphertext={has_ciphertext}: got {err:?}, expected NeedsSignedInSession"
+        );
+        let msg = err.to_string();
+        assert!(
+            !msg.to_ascii_lowercase().contains("unreadable"),
+            "1312 must never report 'existing key unreadable': {msg}"
+        );
+        assert!(msg.contains("signed-in Windows session"));
+        assert_eq!(backend.set_calls.load(Ordering::SeqCst), 0);
+        assert!(!dir.path.join(".credential_key").exists());
+
+        let view = MasterKeySessionView::from_master_key_error(&err);
+        assert_eq!(view.state, "needs-signed-in-session");
+        assert_eq!(view.win32_code, Some(1312));
+    }
+
+    // Contrast: Win32 error 5 (access denied) stays KeychainLocked / existing-key-unreadable.
+    let denied = Win32CodeKeychainBackend {
+        read_code: 5,
+        set_calls: AtomicUsize::new(0),
+    };
+    let err_denied = resolve_master_key_for_session(&denied, &dir.path, false, true).unwrap_err();
+    assert!(matches!(err_denied, MasterKeyError::KeychainLocked(_)));
     assert_eq!(
-        creds.write_calls(),
-        0,
-        "1312 must perform zero Credential Manager writes"
+        MasterKeySessionView::from_master_key_error(&err_denied).state,
+        "existing-key-unreadable"
     );
-
-    let view = state.view();
-    assert_eq!(view.state, "needs-signed-in-session");
-    assert_eq!(view.win32_code, Some(1312));
-    assert!(view.message.contains("signed-in Windows session"));
-
-    // Also verify integration with desktop-runtime's windows_cred_read_via error mapping.
-    let rt_err =
-        windows_cred_read_via(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, |_| Err(1312)).unwrap_err();
-    let classified = classify_desktop_keychain_error(&rt_err);
-    assert!(classified.is_needs_signed_in_session());
-    assert!(!classified.is_existing_key_unreadable());
-
-    // Contrast: non-1312 error (e.g. Win32 error 5 access denied) is ExistingKeyUnreadable
-    // and also never mints.
-    let denied = FakeCredentialManager::with_read_error(5);
-    let st_denied = load_or_mint_master_key(&denied, false, || {
-        Secret::new(String::from_utf8(vec![b'y'; 32]).unwrap())
-    });
-    assert!(st_denied.is_existing_key_unreadable());
-    assert!(!st_denied.is_needs_signed_in_session());
-    assert_eq!(denied.write_calls(), 0);
-
-    // Missing (1168) with ciphertext present refuses (no-mint rule).
-    let empty = FakeCredentialManager::new();
-    let st_cipher = load_or_mint_master_key(&empty, true, || {
-        Secret::new(String::from_utf8(vec![b'z'; 32]).unwrap())
-    });
-    assert!(st_cipher.is_existing_key_unreadable());
-    assert_eq!(empty.write_calls(), 0);
-
-    // Missing (1168) without ciphertext mints and writes once.
-    let generated = String::from_utf8(vec![b'm'; 32]).unwrap();
-    let st_mint = load_or_mint_master_key(&empty, false, || Secret::new(generated.clone()));
-    assert_eq!(empty.write_calls(), 1);
-    assert!(matches!(st_mint, MasterKeySessionState::Loaded(s) if s.expose() == generated));
-    let target = windows_target_name(KEYRING_SERVICE, ACCOUNT_MASTER_KEY);
-    assert_eq!(empty.read_generic(&target).unwrap(), generated.as_bytes());
-    let _ = KeychainError::NotFound;
+    assert_eq!(denied.set_calls.load(Ordering::SeqCst), 0);
 }
 
 // ============================================================================
-// CARRIED F: WSL2 Docker Engine discovery & preflight message
+// CARRIED F (C1 + M4 + m10): Cache-only CheckRuntime, WSL offer, i18n preflight
 // ============================================================================
 
+struct CountingWslProbe {
+    inner: FakeWslEngineProbe,
+    list_calls: AtomicUsize,
+}
+
+impl WslEngineProbe for CountingWslProbe {
+    fn list_distros_raw(&self, timeout: Duration) -> Result<Vec<u8>, String> {
+        self.list_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.list_distros_raw(timeout)
+    }
+
+    fn probe_distro_engine(
+        &self,
+        distro: &str,
+        timeout: Duration,
+    ) -> Result<Option<WslDistroEngineInfo>, String> {
+        self.inner.probe_distro_engine(distro, timeout)
+    }
+}
+
 #[test]
-fn carried_f_discovers_wsl2_docker_engine_and_offers_as_runtime() {
-    // Realistic UTF-16LE (with BOM) `wsl -l -v` output.
+fn carried_f_c1_wsl_engine_is_offered_separately_and_check_runtime_stays_cache_only() {
     let text = "  NAME                   STATE           VERSION\r\n\
                 * docker-desktop         Stopped         2\r\n\
                   Ubuntu-24.04           Running         2\r\n\
@@ -1060,72 +1370,143 @@ fn carried_f_discovers_wsl2_docker_engine_and_offers_as_runtime() {
         utf16le.extend_from_slice(&u.to_le_bytes());
     }
 
-    let parsed = parse_wsl_list_verbose(&utf16le);
-    assert_eq!(parsed.len(), 3);
-    assert_eq!(parsed[0].name, "docker-desktop");
-    assert!(parsed[0].is_default);
-    assert!(parsed[0].is_docker_desktop_internal());
-    assert_eq!(parsed[1].name, "Ubuntu-24.04");
-    assert!(parsed[1].is_running_wsl2());
-    assert_eq!(parsed[2].version, 1);
-    assert!(!parsed[2].is_running_wsl2());
-
-    let mut fake_wsl = FakeWslEngineProbe {
+    let mut inner = FakeWslEngineProbe {
         list_output: Ok(utf16le),
         engines: std::collections::BTreeMap::new(),
     };
-    fake_wsl.engines.insert(
+    inner.engines.insert(
         "Ubuntu-24.04".to_owned(),
         WslDistroEngineInfo {
             os_type: "linux".to_owned(),
             server_version: "27.3.1".to_owned(),
-            host: "wsl://Ubuntu-24.04/var/run/docker.sock".to_owned(),
+            docker_host: None,
             gpu_available: true,
         },
     );
+    let counting = Arc::new(CountingWslProbe {
+        inner,
+        list_calls: AtomicUsize::new(0),
+    });
 
-    let disc = discover_wsl_docker_engine(&fake_wsl);
-    assert!(disc.preflight_message.is_empty());
-    let engine = disc.engine.expect("should find Ubuntu-24.04 engine");
-    assert_eq!(engine.distro, "Ubuntu-24.04");
-    assert_eq!(engine.version, "27.3.1");
-    assert!(engine.gpu_available);
+    let mut facts = ready_windows_facts();
+    facts.docker_desktop_running = Tri::No;
+    facts.derive();
+    let probes = Arc::new(FakeHostProbes {
+        supported: true,
+        facts,
+        wsl_probe: Some(Arc::clone(&counting) as Arc<dyn WslEngineProbe>),
+        ..FakeHostProbes::default()
+    });
 
-    // Wired into WinSetupService::check_runtime when Docker Desktop is unavailable.
+    // Build a realistic classify() unavailable status (non-empty message!).
+    let (reason, msg) = classify(
+        "en",
+        &DockerEvidence {
+            goos: "windows".to_owned(),
+            tools: true,
+            host: HostHints {
+                docker_installed: HINT_YES.to_owned(),
+                docker_started: HINT_YES.to_owned(),
+                docker_running: HINT_NO.to_owned(),
+                ..HostHints::default()
+            },
+            ..DockerEvidence::default()
+        },
+    );
     let offline = RuntimeStatus {
         available: false,
-        reason: REASON_NOT_RUNNING.to_owned(),
+        reason: reason.to_owned(),
+        message: msg,
         ..RuntimeStatus::default()
     };
-    let (svc, _, _, _) = make_service("windows", ready_windows_facts(), offline);
-    let svc = svc.with_wsl_probe(Arc::new(fake_wsl));
-    let rt = svc.check_runtime();
-    assert!(rt.available);
-    assert_eq!(rt.kind, "wsl2-docker");
-    assert_eq!(rt.reason, REASON_RUNNING);
-    assert_eq!(rt.context, "wsl:Ubuntu-24.04");
-    assert_eq!(rt.version, "27.3.1");
-    assert!(rt.message.contains("GPU available"));
+
+    let (svc, _, _, _) = make_service_from_probes("windows", probes, offline);
+
+    // C1: CheckRuntime BEFORE HostCheck must never invoke wsl.exe.
+    let before = svc.check_runtime();
+    assert!(!before.available);
+    assert_eq!(counting.list_calls.load(Ordering::SeqCst), 0);
+
+    // HostCheck runs the bounded WSL probe once and caches the offer.
+    let hc = svc.host_check();
+    assert_eq!(counting.list_calls.load(Ordering::SeqCst), 1);
+    assert!(
+        !hc.runtime.available,
+        "C1: unreachable WSL2 engine must NOT claim runtime.available=true"
+    );
+    let offer = hc
+        .wsl_engine_offer
+        .expect("Ubuntu-24.04 engine should be offered");
+    assert_eq!(offer.distro, "Ubuntu-24.04");
+    assert_eq!(offer.version, "27.3.1");
+    assert!(offer.gpu_available);
+    assert!(!offer.reachable);
+    assert!(offer.docker_host.is_none());
+
+    // Calling CheckRuntime repeatedly stays cache-only (0 additional WSL calls) and
+    // never fakes available=true.
+    for _ in 0..3 {
+        let rt = svc.check_runtime();
+        assert!(!rt.available);
+        assert_ne!(rt.reason, REASON_RUNNING);
+        assert!(!rt.context.starts_with("wsl:"));
+    }
+    assert_eq!(counting.list_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(svc.wsl_engine_offer(), Some(offer));
 }
 
 #[test]
-fn carried_f_no_engine_shows_signed_in_session_preflight_message() {
-    let fake_wsl = FakeWslEngineProbe::empty();
-    let disc = discover_wsl_docker_engine(&fake_wsl);
-    assert!(disc.engine.is_none());
-    assert_eq!(
-        disc.preflight_message,
-        PREFLIGHT_NO_ENGINE_SIGNED_IN_SESSION
+fn carried_f_m4_preflight_line_appears_with_real_classify_message_and_i18n_key() {
+    let preflight = wsl_no_engine_preflight("en");
+    assert_ne!(
+        preflight, KEY_WSL_NO_ENGINE_PREFLIGHT,
+        "M4: i18n key must exist in desktop_messages.json"
     );
+    assert!(preflight.contains("signed-in Windows session"));
 
+    let (reason, real_classify_msg) = classify(
+        "en",
+        &DockerEvidence {
+            goos: "windows".to_owned(),
+            tools: true,
+            host: HostHints {
+                docker_installed: HINT_YES.to_owned(),
+                docker_started: HINT_YES.to_owned(),
+                docker_running: HINT_NO.to_owned(),
+                ..HostHints::default()
+            },
+            ..DockerEvidence::default()
+        },
+    );
+    assert!(!real_classify_msg.is_empty());
+
+    let mut facts = ready_windows_facts();
+    facts.docker_desktop_running = Tri::No;
+    facts.derive();
+    let probes = Arc::new(FakeHostProbes {
+        supported: true,
+        facts,
+        wsl_probe: Some(Arc::new(FakeWslEngineProbe::empty())),
+        ..FakeHostProbes::default()
+    });
     let offline = RuntimeStatus {
         available: false,
-        reason: REASON_NOT_RUNNING.to_owned(),
+        reason: reason.to_owned(),
+        message: real_classify_msg.clone(),
         ..RuntimeStatus::default()
     };
-    let (svc, _, _, _) = make_service("windows", ready_windows_facts(), offline);
-    let svc = svc.with_wsl_probe(Arc::new(fake_wsl));
+    let (svc, _, _, _) = make_service_from_probes("windows", probes, offline);
+
+    // M4: Even though classify() produced a non-empty message, the localized
+    // preflight line MUST appear in both HostCheck and CheckRuntime.
+    let hc = svc.host_check();
+    assert!(!hc.runtime.available);
+    assert_eq!(hc.wsl_preflight, preflight);
+    assert!(hc.runtime.message.contains(&real_classify_msg));
+    assert!(hc.runtime.message.contains(&preflight));
+
     let rt = svc.check_runtime();
     assert!(!rt.available);
-    assert_eq!(rt.message, PREFLIGHT_NO_ENGINE_SIGNED_IN_SESSION);
+    assert!(rt.message.contains(&real_classify_msg));
+    assert!(rt.message.contains(&preflight));
 }

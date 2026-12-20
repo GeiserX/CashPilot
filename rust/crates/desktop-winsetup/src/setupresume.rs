@@ -6,6 +6,7 @@
 //! `internal/config/config.go:209-224`.
 
 use crate::time_util::parse_rfc3339_nano;
+pub use cashpilot_desktop_runtime::config::SetupJournal;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
@@ -37,19 +38,6 @@ pub const RESTARTED_UNKNOWN: &str = "unknown";
 /// 1 second slack absorbs rounding between two readings of one boot time
 /// (Go `internal/setupresume/resume.go:154`).
 const BOOT_SLACK_NANOS: i128 = 1_000_000_000;
-
-/// Persisted setup journal (Go `config.SetupJournal`, `internal/config/config.go:209-224`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetupJournal {
-    pub flow: String,
-    pub step: String,
-    pub boot_time_before: String,
-    pub exe_path: String,
-    pub attempts: i32,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub finish: String,
-}
 
 /// View returned by `SetupResume` (Go `setupresume.View`, `internal/setupresume/resume.go:94-118`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

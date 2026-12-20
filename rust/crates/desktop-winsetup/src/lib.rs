@@ -3,7 +3,7 @@
 //!
 //! Owns ledger rows R22–R34 (`plan/DESKTOP.md`) plus CARRIED E and F (`plan/CARRIED.md`).
 //! Every OS call (PowerShell, `wsl.exe`, Windows Registry, Service Control Manager,
-//! Credential Manager) sits behind a trait with a cross-OS fake so every test runs on
+//! named-pipe HTTP `/_ping`) sits behind a trait with a cross-OS fake so every test runs on
 //! macOS, Linux, and Windows; real Windows implementations are gated with `#[cfg(windows)]`.
 
 #![deny(unsafe_code)]
@@ -17,6 +17,7 @@ pub mod engine_state;
 pub mod facts;
 pub mod guides;
 pub mod probe;
+pub mod proc_util;
 pub mod runner;
 pub mod setupresume;
 pub mod setupsteps;
@@ -24,13 +25,12 @@ pub mod time_util;
 pub mod wsl_engine;
 
 pub use bindings::{
-    EngineStatusFn, FileExistsFn, FirmwareRestart, HostCheckResult, JournalStore,
-    MemoryJournalStore, SetupStepResult, WinSetupService,
+    ConfigJournalStore, EngineStatusFn, FileExistsFn, FirmwareRestart, HostCheckResult,
+    JournalStore, MemoryJournalStore, SetupStepResult, WinSetupService,
 };
 pub use cred_session::{
-    CredentialManager, FakeCredentialManager, MasterKeySessionState, MasterKeySessionView,
-    NEEDS_SIGNED_IN_SESSION_MESSAGE, WIN32_ERROR_NO_SUCH_LOGON_SESSION, WIN32_ERROR_NOT_FOUND,
-    classify_desktop_keychain_error, load_or_mint_master_key, read_master_key_state,
+    MasterKeySessionView, WIN32_ERROR_NO_SUCH_LOGON_SESSION, WIN32_ERROR_NOT_FOUND,
+    resolve_master_key_for_session,
 };
 pub use dockerguide::{
     ACTION_ELEVATED, ACTION_FIRMWARE, ACTION_NONE, ACTION_RUN, ACTION_SHOW_DOCKER,
@@ -47,7 +47,8 @@ pub use elevated::{
     elevated_outcome, elevated_script, encode_command, is_valid_sid, windows_powershell_in,
 };
 pub use engine_local::{
-    DOCKER_DESKTOP_PIPES, DOCKER_DESKTOP_WINDOWS_PIPE, PipePingResult, local_docker_desktop,
+    DOCKER_DESKTOP_PIPES, DOCKER_DESKTOP_WINDOWS_PIPE, PipePingResult,
+    docker_desktop_engine_reason, http_ping_stream, local_docker_desktop, parse_ping_http_response,
     probe_docker_desktop_pipes,
 };
 pub use engine_state::{
@@ -71,8 +72,9 @@ pub use guides::{
 };
 pub use probe::{
     FactPatch, FakeHostProbes, HOST_FACTS_TTL, HostFactsCache, HostProbes, PROBE_TIMEOUT,
-    ProbeError, UnsupportedHostProbes, snapshot, system_host_probes,
+    PipePingFn, ProbeError, UnsupportedHostProbes, snapshot, system_host_probes,
 };
+pub use proc_util::{BoundedExecError, run_command_bounded};
 pub use runner::{
     ERR_DOCKER_CLI_MISSING, ERR_WINDOWS_ONLY, FakeSetupRunner, FakeSetupRunnerState, RunOutcome,
     SetupRunner, UnsupportedSetupRunner, system_setup_runner,
@@ -91,10 +93,11 @@ pub use setupsteps::{
     OUTCOME_SIGN_OUT, OUTCOME_TIMEOUT, Outcome, RETRY_WEB_DOWNLOAD, WINGET_REBOOT_FOR_INSTALL,
     WINGET_REBOOT_INITIATED, WINGET_REBOOT_TO_FINISH, WSL_DOWNLOAD_CODES, docker_install_script,
     restart_codes, setup_elevated, setup_outcome, setup_script, setup_step_for, setup_timeout,
+    tool_limit,
 };
 pub use time_util::normalize_boot_time;
 pub use wsl_engine::{
-    FakeWslEngineProbe, PREFLIGHT_NO_ENGINE_SIGNED_IN_SESSION, WslDiscoveryResult, WslDistro,
+    FakeWslEngineProbe, KEY_WSL_NO_ENGINE_PREFLIGHT, WslDiscoveryResult, WslDistro,
     WslDistroEngineInfo, WslDockerEngine, WslEngineProbe, discover_wsl_docker_engine,
-    parse_wsl_list_verbose,
+    parse_wsl_list_verbose, wsl_no_engine_preflight,
 };
