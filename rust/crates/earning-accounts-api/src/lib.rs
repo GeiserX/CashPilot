@@ -674,8 +674,16 @@ async fn apply_accounts(
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            // An invalidated selection is a stale preview (409); a database failure stays a
+            // server error (`app/routers/earning_accounts.py:161-165`).
             let digest = compute_state_digest(&tx, &approval.ids, approval.scope, principal.uid)
-                .map_err(|_| StatusCode::CONFLICT)?;
+                .map_err(|status| {
+                    if status == StatusCode::INTERNAL_SERVER_ERROR {
+                        status
+                    } else {
+                        StatusCode::CONFLICT
+                    }
+                })?;
             if expected_digest.len() != digest.digest_hex.len()
                 || !bool::from(
                     expected_digest

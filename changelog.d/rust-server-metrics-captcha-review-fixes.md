@@ -1,0 +1,4 @@
+- The Rust server asks for a CAPTCHA on login when one is configured, as 3.x does.
+- The Rust server serves the 3.x Prometheus `/metrics` page, with all 36 families.
+- Review fixes for the Rust server and worker: the worker says it is ready only after its port is open, a stop signal during startup is never lost, a `.worker_key` that is not a regular file no longer blocks startup, and the fleet port lets requests in flight finish for up to 4 s when it stops.
+- A 4.x release does not move the `:latest` image tag. `:latest` stays on 3.x.

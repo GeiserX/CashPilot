@@ -2033,3 +2033,24 @@ fn in_child(name: &str, body: impl FnOnce()) {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
+
+// The cases of 3.x app/captcha.py:_is_placeholder.
+#[test]
+fn captcha_placeholders_match_3x() {
+    use cashpilot_config::check::is_captcha_placeholder;
+    for value in [
+        "<your site key>",
+        "Your Secret Key",
+        "'your site key'",
+        "CASHPILOT_CAPTCHA_SITE_KEY",
+        "$CASHPILOT_CAPTCHA_SECRET_KEY",
+        "${SITE}",
+        "${}",
+        "a>b",
+    ] {
+        assert!(is_captcha_placeholder(value), "{value}");
+    }
+    for value in ["0x4AAAAAAA", "${a}b", "$", "${", "$1abc", "real-key-value"] {
+        assert!(!is_captcha_placeholder(value), "{value}");
+    }
+}

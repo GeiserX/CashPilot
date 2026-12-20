@@ -169,8 +169,27 @@ pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> Result<Bea
         readonly: read_env_secret(env, "CASHPILOT_READONLY_API_KEY"),
         admin: read_env_secret(env, "CASHPILOT_ADMIN_API_KEY"),
         fleet: resolve_or_create_fleet_key(env, fleet_dir)?,
-        metrics: read_env_secret(env, "CASHPILOT_METRICS_TOKEN"),
+        metrics: read_metrics_token(env),
     })
+}
+
+/// `CASHPILOT_METRICS_TOKEN` as 3.x reads it (`app/metrics.py:35`): any non-empty value is
+/// the token, whitespace kept. Trimming turned a whitespace-only value into "no token", which
+/// served `/metrics` unauthenticated; 3.x requires that value as the token
+/// (`app/metrics.py:345`, `app/bearer.py` `matches`). The documented Rust-only
+/// `CASHPILOT_METRICS_TOKEN_FILE` form keeps its file rules and is read first.
+fn read_metrics_token(env: &Env) -> Option<Secret> {
+    let name = "CASHPILOT_METRICS_TOKEN";
+    if env
+        .raw(&format!("{name}_FILE"))
+        .is_some_and(|p| !p.trim().is_empty())
+        && let Some(secret) = read_env_secret(env, name)
+    {
+        return Some(secret);
+    }
+    env.raw(name)
+        .filter(|v| !v.is_empty())
+        .map(|v| Secret::new(v.to_owned()))
 }
 
 struct InFlightGuard(Arc<AtomicUsize>);
@@ -364,8 +383,11 @@ pub async fn prepare_with_store(
             base_path_proxies: settings.base_path_proxies.clone(),
             metrics_enabled: settings.metrics_enabled,
             fleet_tls_enabled: fleet_port.is_some(),
-            collect_interval_minutes: settings.collect_interval_minutes.clamp(1, u32::MAX as i64)
-                as u32,
+            // Same normalisation as the scheduler in main.rs: an unusable value means 60.
+            collect_interval_minutes: u32::try_from(settings.collect_interval_minutes)
+                .ok()
+                .filter(|m| *m > 0)
+                .unwrap_or(60),
             trusted_proxy: settings.trusted_proxy,
             scheduler: Some(scheduler),
             fixed_now: None,
@@ -404,7 +426,7 @@ pub fn default_bind_ip() -> IpAddr {
 
 #[cfg(test)]
 mod tests {
-    use super::{persist_new_key, resolve_or_create_fleet_key};
+    use super::{persist_new_key, read_metrics_token, resolve_or_create_fleet_key};
     use cashpilot_config::Env;
 
     #[test]
@@ -467,5 +489,21 @@ mod tests {
         std::fs::write(&blocked, b"not a directory").unwrap();
         let error = resolve_or_create_fleet_key(&Env::default(), &blocked).unwrap_err();
         assert!(error.contains("fleet-key directory"), "{error}");
+    }
+
+    #[test]
+    fn whitespace_only_metrics_token_still_requires_a_token() {
+        let blank = " ".repeat(3);
+        let env = Env::from_pairs([("CASHPILOT_METRICS_TOKEN", blank.clone())]);
+        let token = read_metrics_token(&env).expect("a set metrics token is never dropped");
+        assert_eq!(token.expose(), blank);
+
+        let padded = format!(" {}-{} ", "metrics", 7);
+        let env = Env::from_pairs([("CASHPILOT_METRICS_TOKEN", padded.clone())]);
+        assert_eq!(read_metrics_token(&env).unwrap().expose(), padded);
+
+        let env = Env::from_pairs([("CASHPILOT_METRICS_TOKEN", String::new())]);
+        assert!(read_metrics_token(&env).is_none());
+        assert!(read_metrics_token(&Env::default()).is_none());
     }
 }

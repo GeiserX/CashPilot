@@ -1,0 +1,106 @@
+# HELP cashpilot_info CashPilotClub build information
+# TYPE cashpilot_info gauge
+cashpilot_info{title="CashPilotClub",version="dev"} 1.0
+# HELP cashpilot_uptime_seconds Seconds since CashPilotClub process started
+# TYPE cashpilot_uptime_seconds gauge
+cashpilot_uptime_seconds 0.0
+# HELP cashpilot_http_requests_total Total HTTP requests
+# TYPE cashpilot_http_requests_total counter
+# HELP cashpilot_http_request_duration_seconds HTTP request duration in seconds
+# TYPE cashpilot_http_request_duration_seconds histogram
+# HELP cashpilot_http_requests_in_progress Number of HTTP requests currently being processed
+# TYPE cashpilot_http_requests_in_progress gauge
+# HELP cashpilot_containers_total Number of managed containers by status and node
+# TYPE cashpilot_containers_total gauge
+# HELP cashpilot_container_info Container presence (1=exists)
+# TYPE cashpilot_container_info gauge
+# HELP cashpilot_container_cpu_percent Container CPU usage percentage
+# TYPE cashpilot_container_cpu_percent gauge
+# HELP cashpilot_container_memory_mb Container memory usage in MB
+# TYPE cashpilot_container_memory_mb gauge
+# HELP cashpilot_container_lifecycle_total Container lifecycle events
+# TYPE cashpilot_container_lifecycle_total counter
+# HELP cashpilot_earnings_balance Latest known balance per platform (in platform currency)
+# TYPE cashpilot_earnings_balance gauge
+# HELP cashpilot_earnings_balance_usd Latest known balance per platform converted to USD
+# TYPE cashpilot_earnings_balance_usd gauge
+# HELP cashpilot_earnings_total_usd Sum of all platform balances in USD
+# TYPE cashpilot_earnings_total_usd gauge
+cashpilot_earnings_total_usd 0.0
+# HELP cashpilot_collection_runs_total Total earnings collection runs by result
+# TYPE cashpilot_collection_runs_total counter
+# HELP cashpilot_collection_duration_seconds Duration of earnings collection runs
+# TYPE cashpilot_collection_duration_seconds histogram
+cashpilot_collection_duration_seconds_bucket{le="1.0"} 0.0
+cashpilot_collection_duration_seconds_bucket{le="5.0"} 0.0
+cashpilot_collection_duration_seconds_bucket{le="10.0"} 0.0
+cashpilot_collection_duration_seconds_bucket{le="30.0"} 0.0
+cashpilot_collection_duration_seconds_bucket{le="60.0"} 0.0
+cashpilot_collection_duration_seconds_bucket{le="120.0"} 0.0
+cashpilot_collection_duration_seconds_bucket{le="300.0"} 0.0
+cashpilot_collection_duration_seconds_bucket{le="+Inf"} 0.0
+cashpilot_collection_duration_seconds_count 0.0
+cashpilot_collection_duration_seconds_sum 0.0
+# HELP cashpilot_collection_duration_seconds_created Duration of earnings collection runs
+# TYPE cashpilot_collection_duration_seconds_created gauge
+cashpilot_collection_duration_seconds_created 0.0
+# HELP cashpilot_collection_errors_total Total collection errors by platform
+# TYPE cashpilot_collection_errors_total counter
+# HELP cashpilot_collection_last_success_timestamp Unix timestamp of last successful collection run
+# TYPE cashpilot_collection_last_success_timestamp gauge
+cashpilot_collection_last_success_timestamp 0.0
+# HELP cashpilot_collection_platforms_scraped Number of platforms successfully scraped in last run
+# TYPE cashpilot_collection_platforms_scraped gauge
+cashpilot_collection_platforms_scraped 0.0
+# HELP cashpilot_collection_collectors_configured Number of collectors the last run attempted
+# TYPE cashpilot_collection_collectors_configured gauge
+cashpilot_collection_collectors_configured 0.0
+# HELP cashpilot_collection_timeouts_total Total collection runs aborted by the overall run timeout
+# TYPE cashpilot_collection_timeouts_total counter
+cashpilot_collection_timeouts_total 0.0
+# HELP cashpilot_collection_timeouts_created Total collection runs aborted by the overall run timeout
+# TYPE cashpilot_collection_timeouts_created gauge
+cashpilot_collection_timeouts_created 0.0
+# HELP cashpilot_collection_lock_skips_total Total collection runs skipped because the collection lock was already held
+# TYPE cashpilot_collection_lock_skips_total counter
+cashpilot_collection_lock_skips_total 0.0
+# HELP cashpilot_collection_lock_skips_created Total collection runs skipped because the collection lock was already held
+# TYPE cashpilot_collection_lock_skips_created gauge
+cashpilot_collection_lock_skips_created 0.0
+# HELP cashpilot_notify_delivery_total Out-of-band alert delivery attempts by outcome
+# TYPE cashpilot_notify_delivery_total counter
+# HELP cashpilot_notify_last_success_timestamp Unix timestamp of the last alert delivery any target accepted
+# TYPE cashpilot_notify_last_success_timestamp gauge
+cashpilot_notify_last_success_timestamp 0.0
+# HELP cashpilot_workers_total Number of registered workers by status
+# TYPE cashpilot_workers_total gauge
+# HELP cashpilot_worker_last_heartbeat_seconds Seconds since last heartbeat per worker
+# TYPE cashpilot_worker_last_heartbeat_seconds gauge
+# HELP cashpilot_worker_docker_available Whether Docker is available on this worker (1=yes, 0=no)
+# TYPE cashpilot_worker_docker_available gauge
+# HELP cashpilot_worker_containers_count Number of containers on each worker
+# TYPE cashpilot_worker_containers_count gauge
+# HELP cashpilot_heartbeats_total Total heartbeat messages received from workers
+# TYPE cashpilot_heartbeats_total counter
+# HELP cashpilot_worker_heartbeat_unparseable_total Heartbeat timestamps that could not be parsed during metric refresh
+# TYPE cashpilot_worker_heartbeat_unparseable_total counter
+# HELP cashpilot_health_score Health score per service (0-100)
+# TYPE cashpilot_health_score gauge
+# HELP cashpilot_health_uptime_percent Uptime percentage per service over last 7 days
+# TYPE cashpilot_health_uptime_percent gauge
+# HELP cashpilot_services_deployed_total Total number of services currently deployed
+# TYPE cashpilot_services_deployed_total gauge
+cashpilot_services_deployed_total 0.0
+# HELP cashpilot_services_available_total Total number of services in the catalog
+# TYPE cashpilot_services_available_total gauge
+cashpilot_services_available_total 0.0
+# HELP cashpilot_login_attempts_total Total login attempts by result
+# TYPE cashpilot_login_attempts_total counter
+# HELP cashpilot_login_rate_limited_total Total login attempts blocked by rate limiter
+# TYPE cashpilot_login_rate_limited_total counter
+cashpilot_login_rate_limited_total 0.0
+# HELP cashpilot_login_rate_limited_created Total login attempts blocked by rate limiter
+# TYPE cashpilot_login_rate_limited_created gauge
+cashpilot_login_rate_limited_created 0.0
+# HELP cashpilot_login_captcha_failed_total Login attempts refused by the sign-in CAPTCHA check, by reason
+# TYPE cashpilot_login_captcha_failed_total counter

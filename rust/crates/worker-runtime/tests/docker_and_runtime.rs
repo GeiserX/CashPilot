@@ -110,6 +110,7 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
     #[cfg(unix)]
     let accepted = [
         "tcp://127.0.0.1:2375",
+        "tcp://127.0.0.1:02375",
         "http://127.0.0.1:2375",
         "tcp://:2375",
         "http://:2375",
@@ -155,6 +156,10 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
         ("tcp://127.0.0.1:0", "port is required"),
         ("http://127.0.0.1:0", "port is required"),
         ("tcp://:0", "port is required"),
+        ("/var/run/docker.sock", "unsupported Docker scheme"),
+        ("ftp://docker.lan:2375", "unsupported Docker scheme"),
+        ("unix://relative.sock", "unix socket path must be absolute"),
+        ("unix:/var/run/docker.sock", "unsupported Docker scheme"),
     ];
     for (idx, (host, expected_msg)) in refused_hosts.into_iter().enumerate() {
         let sub_data = data_dir.join(format!("bad-{idx}"));
@@ -260,6 +265,100 @@ fn check_and_serve_agree_on_docker_host_accept_and_refuse() {
 }
 
 #[test]
+fn unreadable_tls_environment_fails_closed_for_tcp_and_is_ignored_for_unix() {
+    use std::ffi::OsString;
+    #[cfg(unix)]
+    use std::os::unix::ffi::OsStringExt;
+
+    #[cfg(unix)]
+    let unreadable = {
+        let mut bytes = b"1".to_vec();
+        bytes.push(0xff);
+        OsString::from_vec(bytes)
+    };
+    #[cfg(not(unix))]
+    let unreadable = OsString::from("1");
+
+    let dir = tempfile::tempdir().unwrap();
+    let fleet = dir.path().join("fleet");
+    std::fs::create_dir_all(&fleet).unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+
+    let env = Env::from_os_pairs([
+        (
+            OsString::from("CASHPILOT_DATA_DIR"),
+            OsString::from(data.as_os_str()),
+        ),
+        (
+            OsString::from("CASHPILOT_FLEET_DIR"),
+            OsString::from(fleet.as_os_str()),
+        ),
+        (
+            OsString::from("DOCKER_HOST"),
+            OsString::from("tcp://127.0.0.1:2375"),
+        ),
+        (OsString::from("DOCKER_TLS_VERIFY"), unreadable.clone()),
+    ]);
+    let (report, settings) = check::worker(&env, "test-box");
+    assert_eq!(report.exit_code(), 1);
+    assert!(settings.is_none());
+    assert!(report.findings.iter().any(|finding| {
+        finding.key == "DOCKER_TLS_VERIFY" && finding.message.contains("not supported")
+    }));
+    let settings = WorkerSettings::read(&env, "test-box")
+        .into_result()
+        .unwrap();
+    assert!(WorkerRuntime::start(settings, "tcp://127.0.0.1:2375").is_err());
+
+    let cert_env = Env::from_os_pairs([
+        (
+            OsString::from("CASHPILOT_DATA_DIR"),
+            OsString::from(data.as_os_str()),
+        ),
+        (
+            OsString::from("CASHPILOT_FLEET_DIR"),
+            OsString::from(fleet.as_os_str()),
+        ),
+        (
+            OsString::from("DOCKER_HOST"),
+            OsString::from("http://127.0.0.1:2375"),
+        ),
+        (OsString::from("DOCKER_CERT_PATH"), unreadable.clone()),
+    ]);
+    let (report, settings) = check::worker(&cert_env, "test-box");
+    assert_eq!(report.exit_code(), 1);
+    assert!(settings.is_none());
+    let settings = WorkerSettings::read(&cert_env, "test-box")
+        .into_result()
+        .unwrap();
+    assert!(WorkerRuntime::start(settings, "http://127.0.0.1:2375").is_err());
+
+    #[cfg(unix)]
+    {
+        let unix_env = Env::from_os_pairs([
+            (
+                OsString::from("CASHPILOT_DATA_DIR"),
+                OsString::from(data.as_os_str()),
+            ),
+            (
+                OsString::from("CASHPILOT_FLEET_DIR"),
+                OsString::from(fleet.as_os_str()),
+            ),
+            (
+                OsString::from("DOCKER_HOST"),
+                OsString::from("unix:///var/run/docker.sock"),
+            ),
+            (OsString::from("DOCKER_TLS_VERIFY"), unreadable),
+        ]);
+        let (report, settings) = check::worker(&unix_env, "test-box");
+        assert_ne!(report.exit_code(), 1, "{:?}", report.findings);
+        let settings = settings.unwrap();
+        assert!(WorkerRuntime::start(settings, "unix:///var/run/docker.sock").is_ok());
+    }
+}
+
+#[test]
 fn digest_path_is_checked_only_when_proxied() {
     #[cfg(unix)]
     {
@@ -336,11 +435,11 @@ async fn stop_container_defaults_to_self_timeout_plus_t_and_migrator_can_request
         let _ = axum::serve(listener, app).await;
     });
 
-    // Default client: self.timeout (60 s) + t (NOT 900 s minimum).
+    // Default client: self.timeout (60 s) + t, or the docker-py 10 s default when t is absent.
     let default_client = DockerClient::from_host(&format!("http://{addr}")).unwrap();
     assert_eq!(
         default_client.stop_request_timeout(None),
-        Duration::from_secs(60)
+        Duration::from_secs(70)
     );
     assert_eq!(
         default_client.stop_request_timeout(Some(10)),
@@ -357,7 +456,7 @@ async fn stop_container_defaults_to_self_timeout_plus_t_and_migrator_can_request
         .with_timeout(Duration::from_millis(100));
     assert_eq!(
         client.stop_request_timeout(None),
-        Duration::from_millis(100)
+        Duration::from_millis(10_100)
     );
     assert_eq!(
         client.stop_request_timeout(Some(1)),
@@ -384,7 +483,7 @@ async fn stop_container_defaults_to_self_timeout_plus_t_and_migrator_can_request
 
     // Stop request with t=1 uses self.timeout + 1s (1.1s > 300ms) and succeeds.
     client.stop_container("storj", Some(1)).await.unwrap();
-    // Stop request with default 60s timeout + None also succeeds.
+    // Stop request with default 60s timeout + the implicit 10s also succeeds.
     migrator_client.stop_container("storj", None).await.unwrap();
 
     assert_eq!(*seen_t.lock().unwrap(), vec![Some("t=1".to_owned()), None]);
@@ -715,6 +814,33 @@ async fn startup_check_and_create_refuse_invalid_json_wrong_shape_or_missing_id(
     );
 }
 
+#[tokio::test]
+async fn list_and_inspect_container_require_nonempty_ids() {
+    let list_app = Router::new().route("/containers/json", get(|| async { r#"[{}]"# }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, list_app).await;
+    });
+    let client = DockerClient::from_host(&format!("http://{addr}")).unwrap();
+    let error = client.list_containers(true).await.unwrap_err();
+    assert!(
+        matches!(error, DockerError::Protocol(message) if message.contains("missing or empty Id"))
+    );
+
+    let inspect_app = Router::new().route("/containers/demo/json", get(|| async { r#"{}"# }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, inspect_app).await;
+    });
+    let client = DockerClient::from_host(&format!("http://{addr}")).unwrap();
+    let error = client.inspect_container("demo").await.unwrap_err();
+    assert!(
+        matches!(error, DockerError::Protocol(message) if message.contains("missing or empty Id"))
+    );
+}
+
 #[test]
 fn tcp_and_http_refuse_path_query_fragment_and_bare_host_port() {
     let dir = tempfile::tempdir().unwrap();
@@ -848,7 +974,8 @@ async fn path_segments_are_percent_encoded_like_docker_py() {
         let seen = Arc::clone(&seen_clone);
         async move {
             seen.lock().unwrap().push(uri.to_string());
-            axum::Json(serde_json::json!({"ok": true}))
+            // Container inspect refuses a reply without a non-empty Id, as docker-py callers do.
+            axum::Json(serde_json::json!({"ok": true, "Id": "abc123"}))
         }
     });
 

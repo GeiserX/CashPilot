@@ -893,3 +893,147 @@ async fn stalled_request_body_is_closed_after_idle_timeout() {
 
     listener.stop().await;
 }
+
+#[cfg(unix)]
+async fn connect_pinned(listener: &FleetListener) -> tokio_rustls::client::TlsStream<TcpStream> {
+    let status = listener.status();
+    assert_eq!(status.state, StatusState::Running);
+    let pin = parse_endpoint_id(&status.endpoint_id.unwrap()).unwrap();
+    #[allow(deprecated)]
+    let provider = Arc::new(default_provider());
+    let client_cfg = ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&TLS13])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(PinnedVerifier { expected_pin: pin }))
+        .with_no_client_auth();
+    let stream = TcpStream::connect(listener.bound_addr().unwrap())
+        .await
+        .unwrap();
+    TlsConnector::from(Arc::new(client_cfg))
+        .connect(ServerName::try_from("localhost").unwrap(), stream)
+        .await
+        .unwrap()
+}
+
+/// A stop drains the fleet port like 3.x (app/fleet_tls.py:108, uvicorn's 4 s grace at
+/// :1105): a request in flight when stop is called still gets its answer, and one still
+/// running after the deadline is cut off so stop returns.
+#[cfg(unix)]
+#[tokio::test]
+async fn stop_drains_in_flight_requests_and_cuts_off_hung_ones_after_the_deadline() {
+    use std::time::{Duration, Instant};
+    use tokio::sync::Notify;
+
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let (on_enter, on_release) = (Arc::clone(&entered), Arc::clone(&release));
+    let on_enter_hung = Arc::clone(&entered);
+    let app = Router::new()
+        .route(
+            "/api/workers/heartbeat",
+            post(move || {
+                let (on_enter, on_release) = (Arc::clone(&on_enter), Arc::clone(&on_release));
+                async move {
+                    on_enter.notify_one();
+                    on_release.notified().await;
+                    Json(json!({"status": "ok"}))
+                }
+            }),
+        )
+        .route(
+            "/api/workers/earnings-import",
+            post(move || {
+                let on_enter = Arc::clone(&on_enter_hung);
+                async move {
+                    on_enter.notify_one();
+                    std::future::pending::<Json<serde_json::Value>>().await
+                }
+            }),
+        );
+
+    // 1. An in-flight request finishes when stop is called during it.
+    let tmp = tempfile::tempdir().unwrap();
+    let listener = FleetListener::start(
+        tmp.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Some(0),
+        None,
+        app.clone(),
+    )
+    .await;
+    let mut tls = connect_pinned(&listener).await;
+    tls.write_all(b"POST /api/workers/heartbeat HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("the request reached the handler");
+    let started = Instant::now();
+    let mut listener = listener;
+    let stopper = tokio::spawn(async move {
+        listener.stop().await;
+        listener
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        !stopper.is_finished(),
+        "stop returned while a request was still in flight"
+    );
+    release.notify_one();
+    let mut resp = Vec::new();
+    tokio::time::timeout(Duration::from_secs(3), tls.read_to_end(&mut resp))
+        .await
+        .expect("the drained request must be answered")
+        .unwrap();
+    let text = String::from_utf8_lossy(&resp);
+    assert!(
+        text.starts_with("HTTP/1.1 200 OK"),
+        "unexpected response: {text}"
+    );
+    let listener = tokio::time::timeout(Duration::from_secs(3), stopper)
+        .await
+        .expect("stop must return once the request is done")
+        .unwrap();
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "stop waited past a finished request: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(listener.status().state, StatusState::Off);
+
+    // 2. A hung request is cut off after the deadline, and stop returns.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut listener = FleetListener::start(
+        tmp.path(),
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        Some(0),
+        None,
+        app,
+    )
+    .await;
+    let mut tls = connect_pinned(&listener).await;
+    tls.write_all(b"POST /api/workers/earnings-import HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), entered.notified())
+        .await
+        .expect("the request reached the handler");
+    let started = Instant::now();
+    tokio::time::timeout(Duration::from_secs(8), listener.stop())
+        .await
+        .expect("stop must not wait for a hung request forever");
+    let waited = started.elapsed();
+    assert!(
+        waited >= Duration::from_millis(3500),
+        "stop cut off the request before the 4 s grace: {waited:?}"
+    );
+    let mut rest = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(2), tls.read_to_end(&mut rest))
+        .await
+        .expect("the hung connection must be closed after the deadline");
+    assert!(
+        !String::from_utf8_lossy(&rest).starts_with("HTTP/1.1 200"),
+        "a cut-off request must not be answered as a success"
+    );
+}

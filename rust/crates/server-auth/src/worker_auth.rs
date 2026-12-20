@@ -122,7 +122,6 @@ pub fn authenticate_worker_headers(
     // so lost-reply reissue for the same client_id inside the confirm window works even after
     // the token's 1-hour TTL, while any other reuse fails closed with 401.
     let token_hash = hex::encode(digest(&SHA256, token.as_bytes()).as_ref());
-    let now = Utc::now();
     store.with_connection(|conn| {
         let row: Option<(i64, String, Option<String>, String)> = conn
             .query_row(
@@ -136,7 +135,8 @@ pub fn authenticate_worker_headers(
         let (token_id, upgrade_mode, used_at, expires_at) = row?;
         if used_at.is_none() {
             let exp = parse_utc_timestamp(&expires_at)?;
-            if exp <= now {
+            // Read the clock after the row: a wait on the store mutex must not stretch the TTL.
+            if exp <= Utc::now() {
                 return None;
             }
         }

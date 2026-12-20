@@ -41,10 +41,9 @@ pub fn classify_server_route(method: &Method, path: &str) -> AccessClass {
     };
 
     // Public endpoints & static/i18n assets
-    if matches!(
-        (method, trimmed),
-        (&Method::GET, "/api/health" | "/api/version")
-    ) {
+    if matches!(trimmed, "/api/health" | "/api/version") {
+        // 3.x puts no auth on these (`app/main.py:14342`), so every method reaches the
+        // handler's own GET-only guard and a HEAD gets its 405, as in 3.x.
         return AccessClass::Public;
     }
     if (*method == Method::GET || *method == Method::HEAD)

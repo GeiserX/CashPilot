@@ -4,11 +4,13 @@
 
 pub mod auth_routes;
 pub mod base_path;
+pub mod captcha;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod fleet_bridge;
 pub mod listener;
 pub mod live_routes;
+pub mod metrics_bridge;
 pub mod router;
 pub mod store_bridge;
 
