@@ -95,14 +95,16 @@ impl Server {
             if let Some(status) = self.exited() {
                 return status;
             }
-            if Instant::now() >= deadline {
+            let now = Instant::now();
+            if now >= deadline {
                 let _ = self.child.kill();
                 let _ = self.child.wait();
                 let seen = self.drain(Duration::from_secs(2)).to_owned();
                 panic!("{context}\nstderr:\n{seen}");
             }
-            // Keep reading so a full pipe can never stall the child.
-            let _ = self.wait_for_line(Duration::from_millis(25), |_| false);
+            // Keep reading so a full pipe can never stall the child, but never past the deadline.
+            let step = (deadline - now).min(Duration::from_millis(25));
+            let _ = self.wait_for_line(step, |_| false);
         }
     }
 }
