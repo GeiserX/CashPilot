@@ -85,16 +85,20 @@ fn local_permission_exposes_only_the_desktop_commands() {
     assert_eq!(
         commands,
         [
+            "background_helper_status",
             "complete_onboarding",
             "demo_accounts",
             "demo_dashboard",
             "desktop_info",
             "desktop_locale",
+            "dismiss_release_notice",
             "get_app_state",
             "get_language_state",
             "get_notifications",
             "get_settings_state",
+            "install_background_helper",
             "refresh_dashboard",
+            "remove_background_helper",
             "save_settings",
             "set_language",
             "set_tray_locale",
@@ -128,7 +132,9 @@ fn generate_handler_commands_are_subset_of_local_permission() {
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+        // A command from another module is registered by its path (`crate::shell::x`);
+        // the permission names it by the function alone.
+        .map(|s| s.rsplit("::").next().unwrap_or(s).to_owned())
         .collect();
     assert!(
         !registered.is_empty(),

@@ -12,7 +12,7 @@
 #
 # Dry run, before a release exists:
 #
-#   CASHPILOT_RENDER_ASSETS=/path/to/assets packaging/desktop/manifests/render.sh vX.Y.Z
+#   DESKTOP_RENDER_ASSETS=/path/to/assets packaging/desktop/manifests/render.sh vX.Y.Z
 #
 # reads the assets, SHA256SUMS and icon.png from that folder instead of GitHub.
 set -euo pipefail
@@ -37,7 +37,7 @@ sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
-local_assets="${CASHPILOT_RENDER_ASSETS:-}"
+local_assets="${DESKTOP_RENDER_ASSETS:-}"
 if [ -n "$local_assets" ]; then
   echo "LOCAL ASSETS from $local_assets: a dry run, not $tag as published. Do not publish what this writes." >&2
 fi

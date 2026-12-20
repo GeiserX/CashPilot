@@ -35,6 +35,9 @@ pub const WINDOWS_STOP_WAIT: Duration = Duration::from_secs(15);
 /// How often it looks (Go `agent_windows.go:113`).
 pub const WINDOWS_STOP_POLL: Duration = Duration::from_millis(500);
 
+/// Replaces the running helper with `exe` and its arguments (see [`replace_with`]).
+pub type ReplaceFn<'a> = &'a dyn Fn(&str, &[String]) -> Result<(), String>;
+
 const LOCK_BUSY: &str =
     "another CashPilot process is changing the background helper; try again in a moment";
 
@@ -311,7 +314,7 @@ pub fn replace_with(
 #[allow(clippy::too_many_arguments)]
 pub fn replace_older_helper(
     manager: &dyn HelperManager,
-    replace: &dyn Fn(&str, &[String]) -> Result<(), String>,
+    replace: ReplaceFn<'_>,
     exe: &str,
     app_dir: &Path,
     custom_data_dir: Option<&Path>,

@@ -335,7 +335,7 @@ pub fn release_notice(cfg: &DesktopConfig, current_version: &str) -> Option<Rele
         return None;
     }
     Some(ReleaseNotice {
-        version: state.latest[1..].to_owned(),
+        version: state.latest.trim().trim_start_matches('v').to_owned(),
         url: page_url(&state.latest, &state.url),
     })
 }
