@@ -107,6 +107,9 @@ pub struct ServiceManager {
     update_holds: std::sync::Mutex<BTreeMap<String, ImageUpdateRecord>>,
     /// Pause after each update deploy (Go `imageupdates.Gap`, 60 s).
     update_gap: std::sync::Mutex<Duration>,
+    /// Runs just before a deploy saves its form, so a test can save in between.
+    #[cfg(test)]
+    before_deploy_save: std::sync::Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl ServiceManager {
@@ -120,6 +123,8 @@ impl ServiceManager {
             fence_lock: tokio::sync::Mutex::new(()),
             update_holds: std::sync::Mutex::new(BTreeMap::new()),
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
+            #[cfg(test)]
+            before_deploy_save: std::sync::Mutex::new(None),
         }
     }
 
@@ -137,6 +142,8 @@ impl ServiceManager {
             fence_lock: tokio::sync::Mutex::new(()),
             update_holds: std::sync::Mutex::new(BTreeMap::new()),
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
+            #[cfg(test)]
+            before_deploy_save: std::sync::Mutex::new(None),
         }
     }
 
@@ -292,6 +299,14 @@ impl ServiceManager {
         )
         .map_err(|e| e.message)?;
 
+        // Go `startDeploy` (`app.go:1832-1840`): the explicit saves so far, read under the
+        // credentials lock, so a save made while this deploy runs wins over its form.
+        let start_saves = self
+            .app
+            .lock_explicit_credential_saves()?
+            .get(slug)
+            .copied()
+            .unwrap_or(0);
         let device_hostname = cashpilot_desktop_app::device_hostname();
         // m-g: propagate credential store errors instead of deploying with empty credentials.
         let saved_creds = self
@@ -533,16 +548,26 @@ impl ServiceManager {
         // keep the stored seed (the only copy of a funded wallet, maybe) inside the same
         // write (Go saveLocalDeployCredentials app_credentials.go:153-168, saveCredentials
         // :121-124, CredentialsToSave services/wallet.go:40-54). A failed save is reported.
+        // Go `saveLocalDeployCredentials` (`app_credentials.go:153-168`): under the
+        // credentials lock, and only if no explicit save came after this deploy began.
         if !values.is_empty() && !is_custom_slug(slug) {
-            let (to_save, keep_key) = deploy_rules::credentials_to_save(&svc, values);
-            self.app
-                .save_credentials_keeping(slug, &to_save, &keep_key)
-                .map_err(|e| {
-                    // Go go.app.credentials.deployedNotSaved.
-                    format!(
-                        "The service deployed, but CashPilotClub could not save its settings: {e}"
-                    )
-                })?;
+            #[cfg(test)]
+            if let Some(hook) = self.before_deploy_save.lock().unwrap().as_ref() {
+                hook();
+            }
+            let saves = self.app.lock_explicit_credential_saves()?;
+            if saves.get(slug).copied().unwrap_or(0) == start_saves {
+                let (to_save, keep_key) = deploy_rules::credentials_to_save(&svc, values);
+                self.app
+                    .save_credentials_keeping(slug, &to_save, &keep_key)
+                    .map_err(|e| {
+                        // Go go.app.credentials.deployedNotSaved.
+                        format!(
+                            "The service deployed, but CashPilotClub could not save its settings: {e}"
+                        )
+                    })?;
+            }
+            drop(saves);
         }
         Ok(record)
     }
@@ -1364,7 +1389,11 @@ impl ServiceManager {
                 self.record_once(rec, RESULT_AVAILABLE).err(),
             );
         }
-        let mut why = self.image_update_blocker(slug, &svc);
+        // Read for each app right after its check, as Go does (`app_image_updates.go:266-273`):
+        // an earlier app's update takes minutes, and the owner can redeploy meanwhile.
+        let shapes = runtime.container_shapes(cancel.clone()).await.ok();
+        let mut why =
+            self.image_update_blocker(slug, &svc, &details.container_id, shapes.as_deref());
         if why.is_none() && details.status != "running" {
             // Go go.imageupdates.notRunning.
             why = Some("it is not running, and an update would start it".to_owned());
@@ -1434,10 +1463,16 @@ impl ServiceManager {
     }
 
     /// Why `slug` is not updated by itself, or `None` (Go `imageUpdateBlocker`,
-    /// `app_image_updates.go:318-364`, with its English texts). Drift and loose folders
-    /// need the engine's container shapes, which `ContainerRuntime` does not give: a custom
-    /// service is therefore refused as unread, the safe side.
-    fn image_update_blocker(&self, slug: &str, svc: &ServiceRecord) -> Option<String> {
+    /// `app_image_updates.go:318-364`, with its English texts). `shapes` is what the
+    /// runtime said about its containers (`None` when it could not say), and
+    /// `container_id` is the container the update would replace.
+    fn image_update_blocker(
+        &self,
+        slug: &str,
+        svc: &ServiceRecord,
+        container_id: &str,
+        shapes: Option<&[cashpilot_desktop_app::ContainerShape]>,
+    ) -> Option<String> {
         let dep = match lifecycle::get_deployment(&self.app, slug) {
             Ok(Some(dep)) => dep,
             _ => return Some("this computer has no deployment record of it".to_owned()),
@@ -1474,11 +1509,38 @@ impl ServiceManager {
         if has_route {
             return Some("it runs through a proxy".to_owned());
         }
+        // Go `ContainerDrift` (`internal/services/container_drift.go:20-47`): the app's
+        // first container that differs from what a redeploy builds. Shapes that cannot be
+        // read find no drift, as in Go.
+        if let Some(shape) = shapes.and_then(|all| all.iter().find(|s| s.slug == slug)) {
+            let found = cashpilot_docker_engine::shape_drift(&svc.docker, shape, &dep.custom_image);
+            if !found.is_empty() {
+                // Go go.imageupdates.blocker.drift.
+                return Some(format!(
+                    "it differs from what a redeploy builds ({}). Redeploy it once from its page",
+                    found.join("; ")
+                ));
+            }
+        }
         if svc.custom || is_custom_slug(slug) {
-            return Some(
-                "its folders could not be read, and a new container could start one of them empty"
-                    .to_owned(),
-            );
+            // The container the update replaces, not another one of the app's. Unknown is
+            // not clean: the replacement would leave an anonymous volume behind.
+            let loose = shapes
+                .and_then(|all| all.iter().find(|s| s.id == container_id))
+                .map(|shape| cashpilot_docker_engine::loose_mounts(&svc.docker, shape));
+            return match loose {
+                // Go go.imageupdates.blocker.mountsUnread.
+                None => Some(
+                    "its folders could not be read, and a new container could start one of them empty"
+                        .to_owned(),
+                ),
+                // Go go.imageupdates.blocker.imageVolume.
+                Some(paths) if !paths.is_empty() => Some(format!(
+                    "it keeps data at {}, outside its data path, and a new container would start that folder empty. Set that folder as its data path and redeploy it",
+                    paths.join(", ")
+                )),
+                Some(_) => None,
+            };
         }
         None
     }
@@ -2864,6 +2926,51 @@ requirements:
         v
     }
 
+    /// Go `saveLocalDeployCredentials` (`app_credentials.go:153-168`): a deploy saves its
+    /// form only when no explicit save came after it began. An explicit save made while
+    /// a deploy runs is kept; with no such save, the deploy's form is stored.
+    #[tokio::test]
+    async fn an_explicit_save_during_a_deploy_is_kept() {
+        let h = setup_real_catalog_harness();
+        let dir = |v: &str| {
+            let mut values = sia_values();
+            values.insert("SIA_STORAGE_DIR".to_owned(), v.to_owned());
+            values
+        };
+        let stored = |h: &TestHarness| {
+            h.app.get_credentials("sia-hostd").unwrap()["SIA_STORAGE_DIR"].clone()
+        };
+
+        h.mgr
+            .deploy_service("sia-hostd", &dir("/mnt/first"), DeployOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(stored(&h), "/mnt/first");
+
+        // The explicit save lands after this deploy read its start count, as the
+        // earnings side saves: under the shared lock, counting the save.
+        let app = h.app.clone();
+        *h.mgr.before_deploy_save.lock().unwrap() = Some(Box::new(move || {
+            let mut saves = app.lock_explicit_credential_saves().unwrap();
+            app.save_credentials("sia-hostd", &dir("/mnt/explicit"))
+                .unwrap();
+            *saves.entry("sia-hostd".to_owned()).or_insert(0) += 1;
+        }));
+        h.mgr
+            .deploy_service("sia-hostd", &dir("/mnt/stale"), DeployOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(stored(&h), "/mnt/explicit");
+
+        // The next deploy starts after that save, so its form is stored again.
+        *h.mgr.before_deploy_save.lock().unwrap() = None;
+        h.mgr
+            .deploy_service("sia-hostd", &dir("/mnt/later"), DeployOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(stored(&h), "/mnt/later");
+    }
+
     /// R3-2 (Go services/wallet.go:40-54, app_credentials.go:121-124): the real sia-hostd
     /// entry keeps its seed in a file, so a typed seed is never stored, the keep key is the
     /// seed key, and a redeploy with the form's values keeps a legacy stored seed.
@@ -3193,6 +3300,65 @@ requirements:
             .await
             .unwrap();
         assert_eq!(details.image, "honeygain/honeygain:0.9.0");
+    }
+
+    /// Go `imageUpdateBlocker` drift (`app_image_updates.go:346-348`): a container that
+    /// differs from what a redeploy builds is left alone; with no drift the update runs.
+    #[tokio::test]
+    async fn a_drifted_container_is_not_replaced_by_an_automatic_update() {
+        let h = setup_real_catalog_harness();
+        h.fence.set_status(active_fence_status());
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        h.mgr
+            .deploy_service("honeygain", &vals, DeployOptions::default())
+            .await
+            .unwrap();
+        h.mgr
+            .save_image_updates(MODE_AUTO, 0, &BTreeMap::new())
+            .unwrap();
+        h.runtime.set_digests(
+            "honeygain/honeygain:0.9.0",
+            None,
+            Some("sha256:newbuild".to_owned()),
+        );
+
+        // The running container has a device a redeploy would not pass in.
+        h.runtime
+            .set_shapes(Some(vec![cashpilot_desktop_app::ContainerShape {
+                slug: "honeygain".to_owned(),
+                instance: 1,
+                devices: vec!["/dev/sda".to_owned()],
+                ..Default::default()
+            }]));
+        let before = h.runtime.calls().len();
+        let outcomes = h.mgr.run_image_updates(true).await.unwrap();
+        assert_eq!(
+            outcomes.get("honeygain").map(String::as_str),
+            Some(RESULT_SKIPPED)
+        );
+        let view = h.mgr.get_image_updates().unwrap();
+        let row = view.history.iter().find(|r| r.slug == "honeygain").unwrap();
+        assert!(
+            row.detail.contains("differs from what a redeploy builds"),
+            "{}",
+            row.detail
+        );
+        assert!(
+            !h.runtime.calls()[before..]
+                .iter()
+                .any(|c| c.starts_with("deploy:")),
+            "a drifted app is never replaced"
+        );
+
+        // No drift: the update replaces the container.
+        h.runtime.set_shapes(Some(Vec::new()));
+        let outcomes = h.mgr.run_image_updates(true).await.unwrap();
+        assert_eq!(
+            outcomes.get("honeygain").map(String::as_str),
+            Some(RESULT_UPDATED)
+        );
     }
 
     /// The fake runtime, with `deploy` failing the way `DockerEngine` fails an image

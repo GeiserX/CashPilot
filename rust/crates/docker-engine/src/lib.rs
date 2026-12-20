@@ -233,6 +233,13 @@ impl BoundContainerSession for DockerBoundSession {
 }
 
 impl ContainerRuntime for DockerEngine {
+    fn container_shapes(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<Vec<ContainerShape>, ContainerError>> {
+        Box::pin(DockerEngine::container_shapes(self, cancel))
+    }
+
     fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, RuntimeStatus> {
         Box::pin(async move {
             if cancel.is_cancelled() {

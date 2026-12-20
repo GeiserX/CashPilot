@@ -283,6 +283,11 @@ pub struct DesktopApp {
     #[cfg(test)]
     test_pause_before_effects: Mutex<Option<TestPause>>,
     post_save_hooks: Mutex<Vec<PostSaveHook>>,
+    /// Go `App.credentialsMu` with each service's `explicitSaves` (`app.go:91-92`,
+    /// `:1821`): how many explicit credential saves each service has had. The earnings
+    /// side counts its saves under this lock, and a deploy saves its form under it only
+    /// if no explicit save came after the deploy began (`app_credentials.go:153-168`).
+    explicit_credential_saves: Mutex<BTreeMap<String, u64>>,
     cancel: CancellationToken,
 }
 
@@ -340,8 +345,20 @@ impl DesktopApp {
             #[cfg(test)]
             test_pause_before_effects: Mutex::new(None),
             post_save_hooks: Mutex::new(Vec::new()),
+            explicit_credential_saves: Mutex::new(BTreeMap::new()),
             cancel: CancellationToken::new(),
         }
+    }
+
+    /// The shared credentials lock and its per-service explicit-save counts (Go
+    /// `credentialsMu` and `deployCredentialsLock.explicitSaves`). Hold the guard across
+    /// a credential write that must not race an explicit save.
+    pub fn lock_explicit_credential_saves(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, BTreeMap<String, u64>>, String> {
+        self.explicit_credential_saves
+            .lock()
+            .map_err(|_| "credentials lock poisoned".to_owned())
     }
 
     fn commit_context(&self) -> CommitContext {

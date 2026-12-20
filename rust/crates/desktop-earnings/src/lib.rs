@@ -115,7 +115,6 @@ pub struct EarningsApp {
     pub(crate) checker: Option<Arc<dyn CredentialChecker>>,
     pub(crate) clock: Arc<dyn Clock>,
     /// Go `credentialsMu` with each slug's `explicitSaves`.
-    pub(crate) credentials_mu: Mutex<BTreeMap<String, u64>>,
     /// Go `credentialChecks.last`, Unix ms.
     pub(crate) credential_checks: Mutex<BTreeMap<String, i64>>,
     pub(crate) sched: collect::SchedulerState,
@@ -133,7 +132,6 @@ impl EarningsApp {
             collectors: deps.collectors,
             checker: deps.checker,
             clock: deps.clock,
-            credentials_mu: Mutex::new(BTreeMap::new()),
             credential_checks: Mutex::new(BTreeMap::new()),
             sched: collect::SchedulerState::default(),
             stalls: stall::StallAlerts::for_app(Arc::clone(&app)),

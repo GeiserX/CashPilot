@@ -215,10 +215,8 @@ impl EarningsApp {
         values: &BTreeMap<String, String>,
     ) -> Result<(), String> {
         self.app.ready()?;
-        let mut saves = self
-            .credentials_mu
-            .lock()
-            .map_err(|_| "credentials lock poisoned".to_owned())?;
+        // The lock a deploy's form save also takes (Go `credentialsMu`).
+        let mut saves = self.app.lock_explicit_credential_saves()?;
         let creds = self.with_saved_secrets(slug, values, false)?;
         self.save_prepared(slug, &creds)?;
         *saves.entry(slug.to_owned()).or_insert(0) += 1;
@@ -230,8 +228,8 @@ impl EarningsApp {
     /// Go `deployCredentialsLock.explicitSaves`: how many explicit saves the
     /// service has had, so a deploy saves its form only if none came after it.
     pub fn explicit_saves(&self, slug: &str) -> u64 {
-        self.credentials_mu
-            .lock()
+        self.app
+            .lock_explicit_credential_saves()
             .map(|m| m.get(slug).copied().unwrap_or(0))
             .unwrap_or(0)
     }
