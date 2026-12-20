@@ -1,0 +1,424 @@
+//! Live Docker adapter integration tests for `desktop-activity` (D09).
+
+use cashpilot_desktop_activity::{
+    ActivityEngine, ActivityRunner, Deltas, DockerActivityEngine, HELPER_IMAGE, ProbeSpec,
+};
+use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Default)]
+struct MockDockerState {
+    image_present: bool,
+    wait_status: i64,
+    fail_remove: bool,
+    removed_ids: Vec<String>,
+    created_bodies: Vec<serde_json::Value>,
+    probe_stdout: Vec<u8>,
+}
+
+fn docker_mux_frame(stream_type: u8, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + payload.len());
+    out.push(stream_type);
+    out.extend_from_slice(&[0, 0, 0]);
+    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
+async fn read_full_http_request(
+    stream: &mut tokio::net::TcpStream,
+) -> Option<(String, String, Vec<u8>)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end;
+    loop {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            header_end = pos + 4;
+            break;
+        }
+    }
+    let header_str = String::from_utf8_lossy(&buf[..header_end]).to_string();
+    let mut content_len = 0usize;
+    for line in header_str.lines() {
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case("content-length")
+        {
+            content_len = v.trim().parse().unwrap_or(0);
+        }
+    }
+    while buf.len() < header_end + content_len {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let first_line = header_str.lines().next()?;
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next()?.to_owned();
+    let target = parts.next()?.to_owned();
+    let body = buf[header_end..header_end + content_len].to_vec();
+    Some((method, target, body))
+}
+
+async fn start_mock_docker() -> (
+    Arc<DockerEngine>,
+    Arc<Mutex<MockDockerState>>,
+    tokio::task::JoinHandle<()>,
+) {
+    let sample_probe_json = serde_json::json!({
+        "v": 1,
+        "netns": "net:[4026532999]",
+        "classified": true,
+        "attribution": "netns",
+        "reason": "",
+        "snmp_end": {
+            "tcp": {
+                "ActiveOpens": 10,
+                "PassiveOpens": 0,
+                "AttemptFails": 1,
+                "EstabResets": 0,
+                "CurrEstab": 2
+            },
+            "udp": {
+                "InDatagrams": 2,
+                "OutDatagrams": 3
+            }
+        },
+        "summary": {
+            "est_max": 2,
+            "syn_sent_max": 0,
+            "udp_bound": 1,
+            "remotes_total": 1,
+            "truncated": false,
+            "listen_ports": [],
+            "out": [
+                ["tcp", "1.1.1.1", 443, "public", 5, {"est": 5}]
+            ],
+            "in": []
+        }
+    })
+    .to_string();
+
+    let mut muxed = docker_mux_frame(2, b"stderr noise must be ignored\n");
+    muxed.extend_from_slice(&docker_mux_frame(1, sample_probe_json.as_bytes()));
+
+    let state = Arc::new(Mutex::new(MockDockerState {
+        image_present: false,
+        wait_status: 0,
+        fail_remove: false,
+        removed_ids: Vec::new(),
+        created_bodies: Vec::new(),
+        probe_stdout: muxed,
+    }));
+    let state_srv = Arc::clone(&state);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let st = Arc::clone(&state_srv);
+            tokio::spawn(async move {
+                while let Some((method, target, body)) = read_full_http_request(&mut stream).await {
+                    let (path_only, query) = target.split_once('?').unwrap_or((&target, ""));
+                    let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
+
+                    let (status, extra_headers, resp_body): (&str, &str, Vec<u8>) =
+                        match (method.as_str(), stripped) {
+                            ("GET", "/_ping") => {
+                                ("200 OK", "API-Version: 1.45\r\n", b"OK".to_vec())
+                            }
+                            ("GET", "/info") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                serde_json::json!({
+                                    "ID": "MOCK-ACT-1",
+                                    "Runtimes": {
+                                        "runc": { "path": "/usr/bin/runc" },
+                                        "runsc": { "path": "/usr/bin/runsc" }
+                                    }
+                                })
+                                .to_string()
+                                .into_bytes(),
+                            ),
+                            ("GET", "/containers/json") => {
+                                if query.contains("cashpilot.probe") {
+                                    (
+                                        "200 OK",
+                                        "Content-Type: application/json\r\n",
+                                        serde_json::json!([
+                                            {
+                                                "Id": "stale-probe-1",
+                                                "Names": ["/cashpilot-activity-probe-old"],
+                                                "State": "exited",
+                                                "Created": 1700000000,
+                                                "Labels": {
+                                                    "cashpilot.probe": "activity",
+                                                    "cashpilot.probe.worker": "desktop-test"
+                                                }
+                                            }
+                                        ])
+                                        .to_string()
+                                        .into_bytes(),
+                                    )
+                                } else {
+                                    (
+                                        "200 OK",
+                                        "Content-Type: application/json\r\n",
+                                        serde_json::json!([
+                                            {
+                                                "Id": "earner-aaa111222333",
+                                                "Names": ["/cashpilot-honeygain"],
+                                                "State": "running",
+                                                "Labels": {
+                                                    "cashpilot.managed": "true",
+                                                    "cashpilot.runtime": "existing-docker",
+                                                    "cashpilot.service": "honeygain"
+                                                }
+                                            }
+                                        ])
+                                        .to_string()
+                                        .into_bytes(),
+                                    )
+                                }
+                            }
+                            ("GET", "/containers/earner-aaa111222333/json") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                serde_json::json!({
+                                    "Id": "earner-aaa111222333",
+                                    "Name": "/cashpilot-honeygain",
+                                    "Config": {
+                                        "Labels": {
+                                            "cashpilot.managed": "true",
+                                            "cashpilot.runtime": "existing-docker",
+                                            "cashpilot.service": "honeygain"
+                                        }
+                                    },
+                                    "HostConfig": {
+                                        "NetworkMode": "bridge",
+                                        "Runtime": "runc",
+                                        "Dns": ["1.1.1.1"]
+                                    },
+                                    "NetworkSettings": {
+                                        "Networks": {
+                                            "bridge": {
+                                                "NetworkID": "net-bridge-1",
+                                                "Gateway": "172.17.0.1",
+                                                "IPAddress": "172.17.0.2",
+                                                "IPPrefixLen": 16
+                                            }
+                                        }
+                                    }
+                                })
+                                .to_string()
+                                .into_bytes(),
+                            ),
+                            ("GET", "/containers/stale-probe-1/json") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                serde_json::json!({
+                                    "Id": "stale-probe-1",
+                                    "Name": "/cashpilot-activity-probe-old",
+                                    "State": { "FinishedAt": "2026-12-01T00:00:00Z" }
+                                })
+                                .to_string()
+                                .into_bytes(),
+                            ),
+                            ("GET", "/networks/net-bridge-1") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                serde_json::json!({
+                                    "Driver": "bridge",
+                                    "Containers": {
+                                        "earner-aaa111222333": {
+                                            "Name": "cashpilot-honeygain",
+                                            "IPv4Address": "172.17.0.2/16",
+                                            "IPv6Address": ""
+                                        }
+                                    }
+                                })
+                                .to_string()
+                                .into_bytes(),
+                            ),
+                            ("GET", p) if p.starts_with("/images/") && p.ends_with("/json") => {
+                                if st.lock().unwrap().image_present {
+                                    (
+                                        "200 OK",
+                                        "Content-Type: application/json\r\n",
+                                        b"{}".to_vec(),
+                                    )
+                                } else {
+                                    (
+                                        "404 Not Found",
+                                        "Content-Type: application/json\r\n",
+                                        br#"{"message":"no such image"}"#.to_vec(),
+                                    )
+                                }
+                            }
+                            ("POST", "/images/create") => {
+                                st.lock().unwrap().image_present = true;
+                                (
+                                    "200 OK",
+                                    "Content-Type: application/json\r\n",
+                                    br#"{"status":"Downloaded newer image"}"#.to_vec(),
+                                )
+                            }
+                            ("POST", "/containers/create") => {
+                                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
+                                    st.lock().unwrap().created_bodies.push(v);
+                                }
+                                (
+                                    "201 Created",
+                                    "Content-Type: application/json\r\n",
+                                    br#"{"Id":"probe-cid-1"}"#.to_vec(),
+                                )
+                            }
+                            ("POST", "/containers/probe-cid-1/start") => {
+                                ("204 No Content", "", Vec::new())
+                            }
+                            ("POST", "/containers/probe-cid-1/wait") => {
+                                let code = st.lock().unwrap().wait_status;
+                                (
+                                    "200 OK",
+                                    "Content-Type: application/json\r\n",
+                                    serde_json::json!({"StatusCode": code})
+                                        .to_string()
+                                        .into_bytes(),
+                                )
+                            }
+                            ("GET", "/containers/probe-cid-1/logs") => (
+                                "200 OK",
+                                "Content-Type: application/octet-stream\r\n",
+                                st.lock().unwrap().probe_stdout.clone(),
+                            ),
+                            ("DELETE", p) if p.starts_with("/containers/") => {
+                                let id = p.trim_start_matches("/containers/");
+                                let mut g = st.lock().unwrap();
+                                if g.fail_remove && id == "probe-cid-1" {
+                                    (
+                                        "500 Internal Server Error",
+                                        "Content-Type: application/json\r\n",
+                                        br#"{"message":"remove refused"}"#.to_vec(),
+                                    )
+                                } else {
+                                    g.removed_ids.push(id.to_owned());
+                                    ("204 No Content", "", Vec::new())
+                                }
+                            }
+                            _ => (
+                                "404 Not Found",
+                                "Content-Type: application/json\r\n",
+                                br#"{"message":"not found"}"#.to_vec(),
+                            ),
+                        };
+
+                    let header = format!(
+                        "HTTP/1.1 {status}\r\n{extra_headers}Content-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                        resp_body.len()
+                    );
+                    if stream.write_all(header.as_bytes()).await.is_err()
+                        || stream.write_all(&resp_body).await.is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    let endpoint = ResolvedEndpoint {
+        target: EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        },
+        context: "test-ctx".to_owned(),
+        api_version: "1.45".to_owned(),
+        named: true,
+        given: format!("tcp://127.0.0.1:{}", addr.port()),
+    };
+    (
+        Arc::new(DockerEngine::with_endpoint(endpoint, ResolveEnv::default())),
+        state,
+        handle,
+    )
+}
+
+#[tokio::test]
+async fn docker_activity_engine_runs_full_round_and_sweeps_stale_probes() {
+    let (docker, state, handle) = start_mock_docker().await;
+    let engine = Arc::new(DockerActivityEngine::new(docker));
+    let cancel = CancellationToken::new();
+
+    // Direct method checks
+    let rts = engine.runtimes(cancel.clone()).await;
+    assert_eq!(rts["runc"].path, "/usr/bin/runc");
+    assert_eq!(rts["runsc"].path, "/usr/bin/runsc");
+
+    let earners_set: BTreeSet<String> = ["cashpilot-honeygain".to_owned()].into_iter().collect();
+    let net = engine
+        .network("net-bridge-1", &earners_set, cancel.clone())
+        .await;
+    assert_eq!(net.driver, "bridge");
+    assert_eq!(net.earner_ips, vec!["172.17.0.2"]);
+
+    // Full ActivityRunner round end-to-end over mock Docker daemon
+    let runner = ActivityRunner::new(
+        engine.clone(),
+        "desktop-test".to_owned(),
+        Arc::new(Deltas::new()),
+    );
+    let window = runner.round(cancel.clone(), 1_760_000_300).await.unwrap();
+    assert_eq!(window.worker_status, "ok");
+    assert!(window.leftover_probes.is_empty());
+    assert_eq!(window.samples.len(), 1);
+    assert_eq!(window.samples[0].container, "cashpilot-honeygain");
+    assert_eq!(window.samples[0].status, "ok");
+    assert_eq!(window.samples[0].out.len(), 1);
+    assert_eq!(window.samples[0].out[0].ip, "1.1.1.1");
+
+    // Verify hardened container config and cleanup
+    {
+        let st = state.lock().unwrap();
+        assert!(st.removed_ids.iter().any(|id| id == "stale-probe-1"));
+        assert!(st.removed_ids.iter().any(|id| id == "probe-cid-1"));
+        assert_eq!(st.created_bodies.len(), 1);
+        assert_eq!(st.created_bodies[0]["Image"], HELPER_IMAGE);
+        assert_eq!(st.created_bodies[0]["User"], "65534:65534");
+        assert_eq!(st.created_bodies[0]["HostConfig"]["ReadonlyRootfs"], true);
+        assert_eq!(st.created_bodies[0]["HostConfig"]["Privileged"], false);
+    }
+
+    // Non-zero exit and failed cleanup report exit_nonzero + leftover = true
+    {
+        let mut g = state.lock().unwrap();
+        g.wait_status = 1;
+        g.fail_remove = true;
+    }
+    let spec = ProbeSpec {
+        name: "cashpilot-activity-probe-test".to_owned(),
+        owner_id: "earner-aaa111222333".to_owned(),
+        kind: "netns".to_owned(),
+        worker: "desktop-test".to_owned(),
+        context: Default::default(),
+    };
+    let (_out, leftover, err) = engine.run_probe(&spec, cancel).await;
+    assert!(leftover);
+    assert_eq!(err.unwrap().reason, "exit_nonzero");
+
+    handle.abort();
+}

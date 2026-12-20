@@ -1288,16 +1288,19 @@ name = "cashpilot-desktop-activity"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bytes",
  "cashpilot-activity-api",
  "cashpilot-desktop-activity",
  "cashpilot-desktop-app",
  "cashpilot-desktop-runtime",
  "cashpilot-desktop-usage",
+ "cashpilot-docker-engine",
  "cashpilot-store-desktop",
  "chrono",
  "flate2",
  "fs2",
  "hex",
+ "http",
  "reqwest",
  "rusqlite",
  "rustls",
@@ -1338,15 +1341,18 @@ name = "cashpilot-desktop-backup"
 version = "0.1.0"
 dependencies = [
  "cashpilot-backup",
+ "cashpilot-catalog",
  "cashpilot-desktop-app",
  "cashpilot-earnings",
  "cashpilot-income-export",
  "cashpilot-store-desktop",
  "getrandom 0.3.4",
+ "regex",
  "rpassword",
  "rusqlite",
  "serde",
  "serde_json",
+ "serde_norway",
  "sha2 0.10.9",
  "subtle",
  "tempfile",
@@ -1479,10 +1485,14 @@ dependencies = [
 name = "cashpilot-desktop-health"
 version = "0.1.0"
 dependencies = [
+ "cashpilot-catalog",
  "cashpilot-desktop-app",
+ "cashpilot-docker-engine",
  "cashpilot-reading-health",
  "cashpilot-store-desktop",
+ "chrono",
  "hex",
+ "http",
  "if-addrs",
  "regex",
  "rusqlite",
@@ -1660,7 +1670,9 @@ name = "cashpilot-desktop-usage"
 version = "0.1.0"
 dependencies = [
  "cashpilot-desktop-app",
+ "cashpilot-docker-engine",
  "cashpilot-store-desktop",
+ "http",
  "rusqlite",
  "serde",
  "serde_json",

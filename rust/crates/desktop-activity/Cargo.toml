@@ -10,15 +10,18 @@ default = []
 fakes = ["cashpilot-desktop-app/fakes"]
 
 [dependencies]
+bytes = "1"
 cashpilot-activity-api = { path = "../activity-api" }
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-desktop-usage = { path = "../desktop-usage" }
+cashpilot-docker-engine = { path = "../docker-engine" }
 cashpilot-store-desktop = { path = "../store-desktop" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 flate2 = "1"
 fs2 = "0.4"
 hex = "0.4"
+http = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }

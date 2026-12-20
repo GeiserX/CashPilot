@@ -5,10 +5,13 @@
 
 #![deny(unsafe_code)]
 
+pub mod docker;
 pub mod ipgeo;
 pub mod probe;
 pub mod service;
 pub mod store;
+
+pub use docker::DockerActivityEngine;
 
 pub use ipgeo::{
     AsRow, ERR_DOWNLOAD_BUSY, Geo, IPGEO_FILE_NAME, IPGEO_LOCK_NAME, IPGEO_MAX_AGE, IPGEO_MAX_BAD,

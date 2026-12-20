@@ -1,0 +1,642 @@
+//! Parity and error-handling tests for B19h rows B08 (`PreviewImport`) and B09 (`ApplyImport`).
+
+use cashpilot_catalog::Catalog;
+use cashpilot_desktop_backup::host::AppContext;
+use cashpilot_desktop_backup::importers::{
+    FIELD_IMPORTED, FIELD_INVALID, FIELD_PLACEHOLDER, FIELD_RETYPE, ImportApplyRequest,
+    ImportCatalogEnvVar, ImportCatalogService, ImportFile, ImportHost, ImportRequest, MAX_FILES,
+    MAX_JSON_DEPTH, MAX_TOTAL_BYTES, ROW_INVALID, ROW_MISSING_FIELDS, ROW_READY, apply_import,
+    catalog_service_from_catalog, preview_import, run_import,
+};
+use rusqlite::Connection;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+struct FakeApp {
+    ready_err: Option<String>,
+    creds: RefCell<BTreeMap<String, BTreeMap<String, String>>>,
+}
+
+impl FakeApp {
+    fn new() -> Self {
+        Self {
+            ready_err: None,
+            creds: RefCell::new(BTreeMap::new()),
+        }
+    }
+
+    fn set_creds(&self, slug: &str, vals: BTreeMap<String, String>) {
+        self.creds.borrow_mut().insert(slug.to_owned(), vals);
+    }
+}
+
+impl AppContext for FakeApp {
+    fn ready(&self) -> Result<(), String> {
+        match &self.ready_err {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
+    }
+    fn locale(&self) -> String {
+        "en".to_owned()
+    }
+    fn now(&self) -> i64 {
+        1_760_000_000
+    }
+    fn hostname(&self) -> String {
+        "test-host".to_owned()
+    }
+    fn with_conn<T>(&self, _f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
+        Err("unused in importer tests".to_owned())
+    }
+    fn credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
+        Ok(self.creds.borrow().get(slug).cloned().unwrap_or_default())
+    }
+    fn emit_error(&self, _scope: &str, _err: &str) {}
+}
+
+struct FakeImportHost {
+    services: BTreeMap<String, ImportCatalogService>,
+    deployed: BTreeSet<String>,
+    fail_save_slug: Option<String>,
+    saved: RefCell<BTreeMap<String, BTreeMap<String, String>>>,
+    cleared_removed: RefCell<Vec<String>>,
+}
+
+impl FakeImportHost {
+    fn sample() -> Self {
+        let mut services = BTreeMap::new();
+        services.insert(
+            "honeygain".to_owned(),
+            ImportCatalogService {
+                slug: "honeygain".to_owned(),
+                name: "Honeygain".to_owned(),
+                status: "active".to_owned(),
+                custom: false,
+                manual_only: false,
+                env: vec![
+                    ImportCatalogEnvVar {
+                        key: "HONEYGAIN_EMAIL".to_owned(),
+                        label: "Email".to_owned(),
+                        secret: false,
+                        required: true,
+                        default: String::new(),
+                        pattern: r"^[^@\s]+@[^@\s]+\.[^@\s]+$".to_owned(),
+                    },
+                    ImportCatalogEnvVar {
+                        key: "HONEYGAIN_PASSWORD".to_owned(),
+                        label: "Account phrase".to_owned(),
+                        secret: true,
+                        required: true,
+                        default: String::new(),
+                        pattern: String::new(),
+                    },
+                ],
+            },
+        );
+        services.insert(
+            "iproyal".to_owned(),
+            ImportCatalogService {
+                slug: "iproyal".to_owned(),
+                name: "Pawns.app".to_owned(),
+                status: "active".to_owned(),
+                custom: false,
+                manual_only: false,
+                env: vec![
+                    ImportCatalogEnvVar {
+                        key: "IPROYALPAWNS_EMAIL".to_owned(),
+                        label: "Email".to_owned(),
+                        secret: false,
+                        required: true,
+                        default: String::new(),
+                        pattern: r"^[^@\s]+@[^@\s]+\.[^@\s]+$".to_owned(),
+                    },
+                    ImportCatalogEnvVar {
+                        key: "IPROYALPAWNS_PASSWORD".to_owned(),
+                        label: "Account phrase".to_owned(),
+                        secret: true,
+                        required: true,
+                        default: String::new(),
+                        pattern: String::new(),
+                    },
+                ],
+            },
+        );
+        services.insert(
+            "earnapp".to_owned(),
+            ImportCatalogService {
+                slug: "earnapp".to_owned(),
+                name: "EarnApp".to_owned(),
+                status: "active".to_owned(),
+                custom: false,
+                manual_only: false,
+                env: vec![ImportCatalogEnvVar {
+                    key: "EARNAPP_UUID".to_owned(),
+                    label: "Device UUID".to_owned(),
+                    secret: false,
+                    required: true,
+                    default: String::new(),
+                    pattern: r"^sdk-node-[A-Za-z0-9]+$".to_owned(),
+                }],
+            },
+        );
+        services.insert(
+            "packetstream".to_owned(),
+            ImportCatalogService {
+                slug: "packetstream".to_owned(),
+                name: "PacketStream".to_owned(),
+                status: "active".to_owned(),
+                custom: false,
+                manual_only: false,
+                env: vec![ImportCatalogEnvVar {
+                    key: "PACKETSTREAM_CID".to_owned(),
+                    label: "CID".to_owned(),
+                    secret: false,
+                    required: true,
+                    default: String::new(),
+                    pattern: String::new(),
+                }],
+            },
+        );
+        Self {
+            services,
+            deployed: ["honeygain".to_owned()].into_iter().collect(),
+            fail_save_slug: None,
+            saved: RefCell::new(BTreeMap::new()),
+            cleared_removed: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl ImportHost for FakeImportHost {
+    fn get_service(&self, slug: &str) -> Option<ImportCatalogService> {
+        self.services.get(slug).cloned()
+    }
+    fn is_deployed(&self, slug: &str) -> bool {
+        self.deployed.contains(slug)
+    }
+    fn validate_credentials(
+        &self,
+        _slug: &str,
+        _values: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    fn save_credentials(
+        &self,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        if self.fail_save_slug.as_deref() == Some(slug) {
+            return Err("disk full".to_owned());
+        }
+        self.saved
+            .borrow_mut()
+            .insert(slug.to_owned(), values.clone());
+        Ok(())
+    }
+    fn clear_removed_mark(&self, slug: &str) {
+        self.cleared_removed.borrow_mut().push(slug.to_owned());
+    }
+}
+
+#[test]
+fn b08_preview_money4band_masks_secrets_and_marks_existing() {
+    let app = FakeApp::new();
+    let mut existing = BTreeMap::new();
+    existing.insert(
+        "HONEYGAIN_EMAIL".to_owned(),
+        "old@example.invalid".to_owned(),
+    );
+    app.set_creds("honeygain", existing);
+
+    let host = FakeImportHost::sample();
+    let json_cfg = serde_json::json!({
+        "apps": {
+            "honeygain": {
+                "enabled": true,
+                "email": "alice@example.invalid",
+                "password": "alpha-phrase-value"
+            },
+            "iproyalpawns": {
+                "enabled": false,
+                "email": "<your-email>",
+                "password": ""
+            },
+            "UNKNOWN_APP": {
+                "enabled": true,
+                "foo": "bar"
+            }
+        },
+        "proxies": { "enabled": true }
+    })
+    .to_string();
+
+    let preview = preview_import(
+        &app,
+        &host,
+        &ImportRequest {
+            source: "auto".to_owned(),
+            files: vec![ImportFile {
+                name: "user-config.json".to_owned(),
+                content: json_cfg,
+            }],
+        },
+    )
+    .unwrap();
+
+    assert_eq!(preview.source, "money4band");
+    assert_eq!(preview.rows.len(), 1);
+    let hg = &preview.rows[0];
+    assert_eq!(hg.slug, "honeygain");
+    assert_eq!(hg.state, ROW_READY);
+    assert!(hg.existing.configured);
+    assert!(hg.existing.deployed);
+    // Preview strips env and hides secret values.
+    assert!(hg.env.is_empty());
+    let pw_field = hg
+        .fields
+        .iter()
+        .find(|f| f.key == "HONEYGAIN_PASSWORD")
+        .unwrap();
+    assert!(pw_field.secret);
+    assert_eq!(pw_field.state, FIELD_IMPORTED);
+    assert!(pw_field.value.is_empty());
+    let email_field = hg
+        .fields
+        .iter()
+        .find(|f| f.key == "HONEYGAIN_EMAIL")
+        .unwrap();
+    assert_eq!(email_field.value, "alice@example.invalid");
+
+    // Skipped unknown app and enabled proxies, plus proxy notice.
+    assert!(preview.not_imported.iter().any(|s| s.key == "UNKNOWN_APP"));
+    assert!(preview.not_imported.iter().any(|s| s.key == "proxies"));
+    assert!(preview.notices.len() >= 2);
+}
+
+#[test]
+fn b08_internetincome_shell_retype_and_device_files() {
+    let host = FakeImportHost::sample();
+    let props = r#"
+INTERNET_INCOME=true
+HONEYGAIN_EMAIL=bob@example.invalid
+HONEYGAIN_PASSWORD=$EXPANDED_VAR
+PACKETSTREAM_CID=cid12345
+"#;
+    let earnapp_txt = "\
+2026-12-01 10:00:00 https://earnapp.com/r/sdk-node-abc12345
+2026-12-01 10:01:00 https://earnapp.com/r/sdk-node-def67890
+";
+    let proxies_txt = "socks5://10.0.0.1:1080\n";
+
+    let preview = run_import(
+        &[
+            ImportFile {
+                name: "properties.conf".to_owned(),
+                content: props.to_owned(),
+            },
+            ImportFile {
+                name: "earnapp.txt".to_owned(),
+                content: earnapp_txt.to_owned(),
+            },
+            ImportFile {
+                name: "proxies.txt".to_owned(),
+                content: proxies_txt.to_owned(),
+            },
+        ],
+        "auto",
+        |s| host.get_service(s),
+        None,
+        "en",
+    )
+    .unwrap();
+
+    assert_eq!(preview.source, "internetincome");
+    let ea = preview.rows.iter().find(|r| r.slug == "earnapp").unwrap();
+    assert_eq!(ea.state, ROW_READY);
+    assert_eq!(
+        ea.env.get("EARNAPP_UUID").map(String::as_str),
+        Some("sdk-node-abc12345")
+    );
+
+    let hg = preview.rows.iter().find(|r| r.slug == "honeygain").unwrap();
+    assert_eq!(hg.state, ROW_MISSING_FIELDS);
+    let pw = hg
+        .fields
+        .iter()
+        .find(|f| f.key == "HONEYGAIN_PASSWORD")
+        .unwrap();
+    assert_eq!(pw.state, FIELD_RETYPE);
+
+    // Extra devices notice for the 2nd earnapp.txt line + proxies notice.
+    assert!(preview.notices.iter().any(|n| n.contains("earnapp.txt")));
+    assert!(preview.not_imported.iter().any(|s| s.key == "proxies.txt"));
+}
+
+#[test]
+fn b08_refuses_hostile_or_encrypted_inputs() {
+    let host = FakeImportHost::sample();
+    // Empty files
+    assert!(run_import(&[], "auto", |s| host.get_service(s), None, "en").is_err());
+    // Too many files
+    let too_many: Vec<ImportFile> = (0..=MAX_FILES)
+        .map(|i| ImportFile {
+            name: format!("f{i}.env"),
+            content: "A=1".to_owned(),
+        })
+        .collect();
+    assert!(run_import(&too_many, "auto", |s| host.get_service(s), None, "en").is_err());
+    // Too large
+    assert!(
+        run_import(
+            &[ImportFile {
+                name: "big.env".to_owned(),
+                content: "A".repeat(MAX_TOTAL_BYTES + 1),
+            }],
+            "auto",
+            |s| host.get_service(s),
+            None,
+            "en"
+        )
+        .is_err()
+    );
+    // M4B_ENCRYPTED:
+    assert!(
+        run_import(
+            &[ImportFile {
+                name: "user-config.json".to_owned(),
+                content: "M4B_ENCRYPTED:gAAAAAB...".to_owned(),
+            }],
+            "auto",
+            |s| host.get_service(s),
+            None,
+            "en"
+        )
+        .is_err()
+    );
+    // NUL byte
+    assert!(
+        run_import(
+            &[ImportFile {
+                name: "bin.env".to_owned(),
+                content: "A=1\0B=2".to_owned(),
+            }],
+            "auto",
+            |s| host.get_service(s),
+            None,
+            "en"
+        )
+        .is_err()
+    );
+    // JSON depth > MAX_JSON_DEPTH
+    let deep = format!(
+        "{}{}",
+        "{\"a\":".repeat(MAX_JSON_DEPTH + 2),
+        "1".to_owned() + &"}".repeat(MAX_JSON_DEPTH + 2)
+    );
+    assert!(
+        run_import(
+            &[ImportFile {
+                name: "deep.json".to_owned(),
+                content: deep,
+            }],
+            "money4band",
+            |s| host.get_service(s),
+            None,
+            "en"
+        )
+        .is_err()
+    );
+    // Unknown source
+    assert!(
+        run_import(
+            &[ImportFile {
+                name: ".env".to_owned(),
+                content: "A=1".to_owned(),
+            }],
+            "bogus",
+            |s| host.get_service(s),
+            None,
+            "en"
+        )
+        .is_err()
+    );
+    // Invalid field pattern marks row invalid
+    let bad_email = serde_json::json!({
+        "apps": {
+            "honeygain": {
+                "enabled": true,
+                "email": "not-an-email",
+                "password": "alpha-phrase-value"
+            }
+        }
+    })
+    .to_string();
+    let prev = run_import(
+        &[ImportFile {
+            name: "user-config.json".to_owned(),
+            content: bad_email,
+        }],
+        "auto",
+        |s| host.get_service(s),
+        None,
+        "en",
+    )
+    .unwrap();
+    assert_eq!(prev.rows[0].state, ROW_INVALID);
+    assert_eq!(prev.rows[0].fields[0].state, FIELD_INVALID);
+    // Placeholder detection
+    let placeholder_json = serde_json::json!({
+        "apps": {
+            "honeygain": {
+                "enabled": true,
+                "email": "yourEMAIL",
+                "password": "alpha-phrase-value"
+            }
+        }
+    })
+    .to_string();
+    let prev2 = run_import(
+        &[ImportFile {
+            name: "user-config.json".to_owned(),
+            content: placeholder_json,
+        }],
+        "auto",
+        |s| host.get_service(s),
+        None,
+        "en",
+    )
+    .unwrap();
+    assert_eq!(prev2.rows[0].fields[0].state, FIELD_PLACEHOLDER);
+}
+
+#[test]
+fn b09_apply_import_validates_all_refuses_mixed_accounts_and_saves_cleanly() {
+    let app = FakeApp::new();
+    let host = FakeImportHost::sample();
+
+    let json_cfg = serde_json::json!({
+        "apps": {
+            "honeygain": {
+                "enabled": true,
+                "email": "alice@example.invalid",
+                "password": "alpha-phrase-value"
+            },
+            "iproyalpawns": {
+                "enabled": true,
+                "email": "pawns@example.invalid",
+                "password": ""
+            }
+        }
+    })
+    .to_string();
+
+    // 1. Empty slugs refused
+    let err = apply_import(
+        &app,
+        &host,
+        &ImportApplyRequest {
+            source: "auto".to_owned(),
+            files: vec![ImportFile {
+                name: "user-config.json".to_owned(),
+                content: json_cfg.clone(),
+            }],
+            slugs: vec![],
+            extra: BTreeMap::new(),
+        },
+    )
+    .unwrap_err();
+    assert!(err.0.saved.is_empty());
+
+    // 2. If second slug is not ready, NOTHING is saved (all-or-nothing pre-check)
+    let err = apply_import(
+        &app,
+        &host,
+        &ImportApplyRequest {
+            source: "auto".to_owned(),
+            files: vec![ImportFile {
+                name: "user-config.json".to_owned(),
+                content: json_cfg.clone(),
+            }],
+            slugs: vec!["honeygain".to_owned(), "iproyal".to_owned()],
+            extra: BTreeMap::new(),
+        },
+    )
+    .unwrap_err();
+    assert!(err.0.saved.is_empty());
+    assert!(host.saved.borrow().is_empty());
+
+    // 3. Mixed-account refusal: existing email differs while password would be filled from file.
+    let mut partial = BTreeMap::new();
+    partial.insert(
+        "HONEYGAIN_EMAIL".to_owned(),
+        "other@example.invalid".to_owned(),
+    );
+    app.set_creds("honeygain", partial);
+    let err = apply_import(
+        &app,
+        &host,
+        &ImportApplyRequest {
+            source: "auto".to_owned(),
+            files: vec![ImportFile {
+                name: "user-config.json".to_owned(),
+                content: json_cfg.clone(),
+            }],
+            slugs: vec!["honeygain".to_owned()],
+            extra: BTreeMap::new(),
+        },
+    )
+    .unwrap_err();
+    assert!(err.0.saved.is_empty());
+    assert!(host.saved.borrow().is_empty());
+
+    // 4. All fields already set with different values -> kept (nothing overwritten, nothing mixed)
+    let mut full_existing = BTreeMap::new();
+    full_existing.insert(
+        "HONEYGAIN_EMAIL".to_owned(),
+        "other@example.invalid".to_owned(),
+    );
+    full_existing.insert(
+        "HONEYGAIN_PASSWORD".to_owned(),
+        "existing-phrase".to_owned(),
+    );
+    app.set_creds("honeygain", full_existing);
+
+    let mut extra = BTreeMap::new();
+    let mut pawns_extra = BTreeMap::new();
+    pawns_extra.insert(
+        "IPROYALPAWNS_PASSWORD".to_owned(),
+        "typed-phrase".to_owned(),
+    );
+    extra.insert("iproyal".to_owned(), pawns_extra);
+
+    let res = apply_import(
+        &app,
+        &host,
+        &ImportApplyRequest {
+            source: "auto".to_owned(),
+            files: vec![ImportFile {
+                name: "user-config.json".to_owned(),
+                content: json_cfg.clone(),
+            }],
+            slugs: vec![
+                "honeygain".to_owned(),
+                "iproyal".to_owned(),
+                "iproyal".to_owned(),
+            ],
+            extra: extra.clone(),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(res.saved, vec!["honeygain", "iproyal"]);
+    assert_eq!(
+        res.kept.get("honeygain"),
+        Some(&vec![
+            "HONEYGAIN_EMAIL".to_owned(),
+            "HONEYGAIN_PASSWORD".to_owned()
+        ])
+    );
+    assert_eq!(
+        host.saved.borrow()["honeygain"]["HONEYGAIN_EMAIL"],
+        "other@example.invalid"
+    );
+    assert_eq!(
+        host.saved.borrow()["iproyal"]["IPROYALPAWNS_PASSWORD"],
+        "typed-phrase"
+    );
+    assert_eq!(*host.cleared_removed.borrow(), vec!["honeygain", "iproyal"]);
+
+    // 5. Partial save failure reports which slugs were already saved.
+    let mut failing_host = FakeImportHost::sample();
+    failing_host.fail_save_slug = Some("iproyal".to_owned());
+    let (partial_res, msg) = apply_import(
+        &app,
+        &failing_host,
+        &ImportApplyRequest {
+            source: "auto".to_owned(),
+            files: vec![ImportFile {
+                name: "user-config.json".to_owned(),
+                content: json_cfg,
+            }],
+            slugs: vec!["honeygain".to_owned(), "iproyal".to_owned()],
+            extra,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(partial_res.saved, vec!["honeygain"]);
+    assert!(msg.contains("honeygain"));
+}
+
+#[test]
+fn catalog_service_projection_reads_real_catalog_entry() {
+    let services_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+    let cat = Catalog::load(&services_dir).unwrap();
+    let svc = catalog_service_from_catalog(&cat, "honeygain").unwrap();
+    assert_eq!(svc.slug, "honeygain");
+    assert!(!svc.name.is_empty());
+    assert!(!svc.manual_only);
+    assert!(svc.env.iter().any(|e| e.key == "HONEYGAIN_EMAIL"));
+}

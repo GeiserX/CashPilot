@@ -1,0 +1,249 @@
+//! Live Docker adapter integration tests for `desktop-usage` (D02/D03).
+
+use cashpilot_desktop_app::{
+    DesktopApp, Engines, FakeCatalogProvider, FakeKeychain, NoopEventSink, NoopSchedulerProvider,
+    NoopUpstreamProvider, StartupOptions, UnavailableFirewall, UnavailableLanFence,
+    UnavailablePairingEnroller, UnavailableServiceRegistrar,
+};
+use cashpilot_desktop_usage::{
+    docker_proxied_units_reader, get_usage_at, read_proxied_units, sample_usage_once,
+};
+use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+
+#[derive(Default)]
+struct MockState {
+    fail_list: bool,
+    tunnel_rx: u64,
+    tunnel_tx: u64,
+    requests: Vec<String>,
+}
+
+async fn read_full_http_request(stream: &mut tokio::net::TcpStream) -> Option<(String, String)> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let header_end;
+    loop {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            return None;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            header_end = pos + 4;
+            break;
+        }
+    }
+    let header_str = String::from_utf8_lossy(&buf[..header_end]).to_string();
+    let mut content_len = 0usize;
+    for line in header_str.lines() {
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case("content-length")
+        {
+            content_len = v.trim().parse().unwrap_or(0);
+        }
+    }
+    while buf.len() < header_end + content_len {
+        let n = stream.read(&mut chunk).await.ok()?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    let first_line = header_str.lines().next()?;
+    let mut parts = first_line.split_whitespace();
+    let method = parts.next()?.to_owned();
+    let path = parts.next()?.to_owned();
+    Some((method, path))
+}
+
+async fn start_mock_docker() -> (
+    Arc<DockerEngine>,
+    Arc<Mutex<MockState>>,
+    tokio::task::JoinHandle<()>,
+) {
+    let state = Arc::new(Mutex::new(MockState {
+        fail_list: false,
+        tunnel_rx: 120_000,
+        tunnel_tx: 45_000,
+        requests: Vec::new(),
+    }));
+    let state_srv = Arc::clone(&state);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let st = Arc::clone(&state_srv);
+            tokio::spawn(async move {
+                while let Some((method, target)) = read_full_http_request(&mut stream).await {
+                    let path_only = target.split('?').next().unwrap_or(&target);
+                    let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
+                    st.lock()
+                        .unwrap()
+                        .requests
+                        .push(format!("{method} {stripped}"));
+
+                    let (status, extra_headers, body) = match (method.as_str(), stripped) {
+                        ("GET", "/_ping") => ("200 OK", "API-Version: 1.45\r\n", "OK".to_owned()),
+                        ("GET", "/info") => (
+                            "200 OK",
+                            "Content-Type: application/json\r\n",
+                            r#"{"ID":"MOCK-USAGE-1","Name":"mock-host"}"#.to_owned(),
+                        ),
+                        ("GET", "/containers/json") => {
+                            if st.lock().unwrap().fail_list {
+                                (
+                                    "500 Internal Server Error",
+                                    "Content-Type: application/json\r\n",
+                                    r#"{"message":"daemon error"}"#.to_owned(),
+                                )
+                            } else {
+                                (
+                                    "200 OK",
+                                    "Content-Type: application/json\r\n",
+                                    serde_json::json!([
+                                        {
+                                            "Id": "earner-proxied-1",
+                                            "Names": ["/cashpilot-honeygain-p7"],
+                                            "State": "running",
+                                            "Labels": {
+                                                "cashpilot.managed": "true",
+                                                "cashpilot.runtime": "existing-docker",
+                                                "cashpilot.service": "honeygain",
+                                                "cashpilot.proxy": "7"
+                                            }
+                                        },
+                                        {
+                                            "Id": "tunnel-id-7",
+                                            "Names": ["/cashpilot-tunnel-honeygain-p7"],
+                                            "State": "running",
+                                            "Labels": {
+                                                "cashpilot.managed": "true",
+                                                "cashpilot.runtime": "existing-docker",
+                                                "cashpilot.service": "honeygain",
+                                                "cashpilot.proxy": "7",
+                                                "cashpilot.role": "tunnel"
+                                            }
+                                        }
+                                    ])
+                                    .to_string(),
+                                )
+                            }
+                        }
+                        ("GET", "/containers/tunnel-id-7/stats") => {
+                            let (rx, tx) = {
+                                let g = st.lock().unwrap();
+                                (g.tunnel_rx, g.tunnel_tx)
+                            };
+                            (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                serde_json::json!({
+                                    "networks": {
+                                        "lo": { "rx_bytes": 9999, "tx_bytes": 9999 },
+                                        "eth0": { "rx_bytes": rx, "tx_bytes": tx }
+                                    }
+                                })
+                                .to_string(),
+                            )
+                        }
+                        _ => (
+                            "404 Not Found",
+                            "Content-Type: application/json\r\n",
+                            r#"{"message":"not found"}"#.to_owned(),
+                        ),
+                    };
+
+                    let resp = format!(
+                        "HTTP/1.1 {status}\r\n{extra_headers}Content-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",
+                        body.len()
+                    );
+                    if stream.write_all(resp.as_bytes()).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    let endpoint = ResolvedEndpoint {
+        target: EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        },
+        context: "test-ctx".to_owned(),
+        api_version: "1.45".to_owned(),
+        named: true,
+        given: format!("tcp://127.0.0.1:{}", addr.port()),
+    };
+    (
+        Arc::new(DockerEngine::with_endpoint(endpoint, ResolveEnv::default())),
+        state,
+        handle,
+    )
+}
+
+#[tokio::test]
+async fn docker_proxied_units_reads_tunnel_stats_and_folds_into_usage() {
+    let (engine, state, handle) = start_mock_docker().await;
+    let cancel = CancellationToken::new();
+
+    let units = read_proxied_units(&engine, cancel.clone()).await.unwrap();
+    assert_eq!(units.len(), 1);
+    assert_eq!(units[0].slug, "honeygain");
+    assert_eq!(units[0].name, "cashpilot-honeygain-p7");
+    assert_eq!(units[0].container_id, "tunnel-id-7");
+    assert_eq!(units[0].net_rx_bytes, Some(120_000));
+    assert_eq!(units[0].net_tx_bytes, Some(45_000));
+    assert!(!units[0].cpu_known);
+    assert!(!units[0].memory_known);
+
+    // Wire the live DockerEngine as both runtime and ExtraUnitsReader into DesktopApp.
+    let dir = tempfile::tempdir().unwrap();
+    let engines = Engines {
+        runtime: Arc::clone(&engine) as Arc<dyn cashpilot_desktop_app::ContainerRuntime>,
+        lan_fence: Arc::new(UnavailableLanFence),
+        keychain: Arc::new(FakeKeychain::default()),
+        registrar: Arc::new(UnavailableServiceRegistrar),
+        firewall: Arc::new(UnavailableFirewall),
+        pairing: Arc::new(UnavailablePairingEnroller),
+        catalog: Arc::new(FakeCatalogProvider::default()),
+        scheduler: Arc::new(NoopSchedulerProvider),
+        upstream: Arc::new(NoopUpstreamProvider),
+    };
+    let app = DesktopApp::new(engines, Arc::new(NoopEventSink));
+    app.startup(StartupOptions::new(dir.path())).unwrap();
+
+    let extra = docker_proxied_units_reader(Arc::clone(&engine));
+    let t0 = 1_760_000_400.0;
+    sample_usage_once(&app, Some(&extra), None, cancel.clone(), t0).await;
+    {
+        let mut g = state.lock().unwrap();
+        g.tunnel_rx = 180_000;
+        g.tunnel_tx = 65_000;
+    }
+    sample_usage_once(&app, Some(&extra), None, cancel.clone(), t0 + 300.0).await;
+
+    let view = get_usage_at(&app, 7, "cashpilot-honeygain-p7", (t0 + 300.0) as i64).unwrap();
+    assert_eq!(view.containers.len(), 1);
+    assert_eq!(view.containers[0].name, "cashpilot-honeygain-p7");
+    let total_rx: i64 = view.rx_bytes.iter().flatten().sum();
+    let total_tx: i64 = view.tx_bytes.iter().flatten().sum();
+    assert_eq!(total_rx, 60_000);
+    assert_eq!(total_tx, 20_000);
+
+    // Fail-closed: if Docker listing fails, read_proxied_units returns Err.
+    state.lock().unwrap().fail_list = true;
+    assert!(read_proxied_units(&engine, cancel).await.is_err());
+
+    handle.abort();
+}

@@ -4,10 +4,12 @@
 
 #![deny(unsafe_code)]
 
+pub mod docker;
 pub mod sampler;
 pub mod store;
 pub mod usage;
 
+pub use docker::{docker_proxied_units_reader, read_proxied_units};
 pub use sampler::{
     ExtraUnitsReader, StallHook, USAGE_SAMPLE_INTERVAL, UsageSampler, get_usage, get_usage_at,
     sample_usage_once, sample_usage_once_with_clock,

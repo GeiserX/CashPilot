@@ -6,10 +6,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+cashpilot-catalog = { path = "../catalog" }
 cashpilot-desktop-app = { path = "../desktop-app" }
+cashpilot-docker-engine = { path = "../docker-engine" }
 cashpilot-reading-health = { path = "../reading-health" }
 cashpilot-store-desktop = { path = "../store-desktop" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 hex = "0.4"
+http = "1"
 if-addrs = "0.16"
 regex = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }

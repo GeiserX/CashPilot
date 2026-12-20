@@ -23,6 +23,7 @@
 mod archive_windows;
 pub mod cpbackup;
 pub mod host;
+pub mod importers;
 pub mod income;
 pub mod restore;
 pub mod split;

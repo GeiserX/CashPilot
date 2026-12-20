@@ -228,6 +228,19 @@ impl ActivityService {
         Self::with_geo_url(app, data_dir, engine, IPGEO_URL)
     }
 
+    /// Construct an [`ActivityService`] wired to a live [`cashpilot_docker_engine::DockerEngine`].
+    pub fn with_docker(
+        app: Arc<DesktopApp>,
+        data_dir: impl Into<PathBuf>,
+        docker: Arc<cashpilot_docker_engine::DockerEngine>,
+    ) -> Self {
+        Self::new(
+            app,
+            data_dir,
+            Arc::new(crate::docker::DockerActivityEngine::new(docker)),
+        )
+    }
+
     pub fn with_geo_url(
         app: Arc<DesktopApp>,
         data_dir: impl Into<PathBuf>,

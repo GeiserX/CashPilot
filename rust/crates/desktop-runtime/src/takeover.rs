@@ -49,6 +49,114 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const TAKEOVER_LOCK_FILE: &str = ".takeover.lock";
 pub const TAKEOVER_STATE_REL: &str = "data/takeover.json";
+/// Relative path inside `<appDir>` for the append-only auditable takeover consent log (R5-1).
+pub const TAKEOVER_LOG_REL: &str = "data/takeover.log";
+/// Fixed confirmation token required for the user-confirmed R5-1 `backup_missing` recovery
+/// path ("Continue without a backup").
+pub const BACKUP_MISSING_CONSENT_TOKEN: &str = "continue-without-backup";
+
+/// Explicit user confirmation for the R5-1 `backup_missing` recovery path
+/// ("Continue without a backup").
+///
+/// Automatic launches leave this `None` on [`TakeoverContext`], preserving the fail-closed
+/// refusal where a helper signal alone never stops helpers. Only an explicit user choice
+/// that supplies [`BACKUP_MISSING_CONSENT_TOKEN`] and a non-empty `acknowledged_loss`
+/// statement naming what is lost is accepted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupMissingConsent {
+    pub token: String,
+    pub acknowledged_loss: String,
+}
+
+impl BackupMissingConsent {
+    pub fn new(acknowledged_loss: impl Into<String>) -> Self {
+        Self {
+            token: BACKUP_MISSING_CONSENT_TOKEN.to_owned(),
+            acknowledged_loss: acknowledged_loss.into(),
+        }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.token == BACKUP_MISSING_CONSENT_TOKEN && !self.acknowledged_loss.trim().is_empty()
+    }
+}
+
+/// One auditable consent record written as a JSON line to `<appDir>/data/takeover.log` (R5-1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakeoverConsentLogEntry {
+    pub event: String,
+    pub at: String,
+    pub at_ms: u64,
+    pub token: String,
+    pub acknowledged_loss: String,
+    pub role: String,
+    pub own_pid: u32,
+    pub own_exe: String,
+}
+
+/// Read all recorded consent entries from `<appDir>/data/takeover.log`.
+pub fn read_takeover_consent_log(app_dir: &Path) -> Result<Vec<TakeoverConsentLogEntry>, String> {
+    let path = app_dir.join(TAKEOVER_LOG_REL);
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    let mut out = Vec::new();
+    for line in raw.lines().filter(|l| !l.trim().is_empty()) {
+        let entry: TakeoverConsentLogEntry = serde_json::from_str(line)
+            .map_err(|e| format!("cannot parse consent entry in {}: {e}", path.display()))?;
+        out.push(entry);
+    }
+    Ok(out)
+}
+
+fn append_takeover_consent_log(
+    ctx: &TakeoverContext<'_>,
+    consent: &BackupMissingConsent,
+) -> Result<(), String> {
+    use std::io::Write;
+    let path = ctx.app_dir.join(TAKEOVER_LOG_REL);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let role_str = match ctx.role {
+        CallerRole::Window => "window",
+        CallerRole::Daemon => "daemon",
+    };
+    let entry = TakeoverConsentLogEntry {
+        event: "backup_missing_continue_without_backup".to_owned(),
+        at: ctx.clock.now_rfc3339(),
+        at_ms: ctx.clock.now_ms(),
+        token: consent.token.clone(),
+        acknowledged_loss: consent.acknowledged_loss.trim().to_owned(),
+        role: role_str.to_owned(),
+        own_pid: ctx.own_pid,
+        own_exe: ctx.own_exe.to_owned(),
+    };
+    let mut line = serde_json::to_string(&entry)
+        .map_err(|e| format!("cannot serialize consent entry: {e}"))?;
+    line.push('\n');
+
+    let mut opts = fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(&path)
+        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
+    file.write_all(line.as_bytes())
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    file.sync_all()
+        .map_err(|e| format!("cannot sync {}: {e}", path.display()))?;
+    Ok(())
+}
 pub const TAKEOVER_RUN_DIR: &str = ".takeover.run";
 pub const PROCESSES_3X_FILE: &str = "3x-processes.json";
 /// Executables the old registration named before the Step 5c fence rewrote it. Step 6
@@ -343,6 +451,22 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(())
     }
 
+    /// Roll back a Step 5c fence after a post-fence failure (such as Step 6b snapshot
+    /// failure) before migration has modified any data (D12).
+    ///
+    /// Restores the prior on-disk registration (`prior_content`, when `had_registration`
+    /// is true) and reloads/restarts the prior service so the old install is not left
+    /// fenced with no helper running. Returns `Ok(true)` when restored to the pre-fence
+    /// state, `Ok(false)` when there was nothing to restore, or `Err(msg)` on failure.
+    fn rollback_fence(
+        &self,
+        _prior_content: Option<&str>,
+        _had_registration: bool,
+        _unregistered_unloaded: bool,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
+
     /// Rewrite the helper registration on disk without stopping/restarting the job.
     /// When `force_reload` is true (takeover not yet `done`), Linux still runs
     /// `systemctl --user daemon-reload` even if the unit file is byte-equal (Finding 10).
@@ -427,6 +551,9 @@ pub enum TakeoverFault {
     SnapshotMarkerWriteFailure,
     /// Fail to refresh the marker while discarding a failed snapshot.
     SnapshotDiscardMarkerWriteFailure,
+    /// A concurrent writer commits a row into the Accounts database at the fence/stop
+    /// boundary (between Step 5c and Step 6), proving Step 6b captures it under quiescence (D12).
+    CommitAtFenceBoundary,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -483,6 +610,9 @@ pub struct TakeoverContext<'a> {
     pub poll_interval: Duration,
     /// Optional override for available disk bytes (for deterministic tests; `None` queries real OS).
     pub free_disk_bytes_override: Option<Result<u64, String>>,
+    /// Explicit user confirmation for the R5-1 `backup_missing` recovery path.
+    /// Always `None` on automatic launches so a helper signal alone never stops helpers.
+    pub backup_missing_consent: Option<BackupMissingConsent>,
     #[cfg(any(test, feature = "fault-injection"))]
     pub fault: TakeoverFault,
 }
@@ -523,9 +653,16 @@ impl<'a> TakeoverContext<'a> {
             stop_timeout: DEFAULT_HELPER_STOP_TIMEOUT,
             poll_interval: DEFAULT_POLL_INTERVAL,
             free_disk_bytes_override: None,
+            backup_missing_consent: None,
             #[cfg(any(test, feature = "fault-injection"))]
             fault: TakeoverFault::None,
         }
+    }
+
+    /// Supply an explicit user confirmation to continue without a pre-3.0.0 backup (R5-1).
+    pub fn with_backup_missing_consent(mut self, consent: BackupMissingConsent) -> Self {
+        self.backup_missing_consent = Some(consent);
+        self
     }
 
     pub fn with_legacy_hostname(mut self, host: &'a str) -> Self {
@@ -2559,6 +2696,12 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     // helper or daemon signal and no valid pre-3.0.0 backup exists, refuse BEFORE any
     // stop and WITHOUT overwriting the existing Done record so a transient or false-positive
     // signal can never leave the install permanently refused.
+    //
+    // Explicit user-confirmed recovery ("Continue without a backup"): only when the caller
+    // supplies a valid [`BackupMissingConsent`] naming what is lost do we record an
+    // auditable consent entry in `<appDir>/data/takeover.log` and allow demotion to stop
+    // helpers and proceed.
+    let mut consented_without_backup = false;
     if helper_or_daemon_only_demotion {
         match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
             (BackupState::Complete, verified) => {
@@ -2581,17 +2724,24 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 }
             }
             (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
-                return Ok(TakeoverOutcome {
-                    state: TakeoverState::Refused,
-                    reason: "backup_missing".to_owned(),
-                    detail:
-                        "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
-                            .to_owned(),
-                    registration: RegistrationStatus::Unchanged,
-                    migrated: false,
-                    stopped_pids: Vec::new(),
-                    undecryptable_rows: 0,
-                });
+                if let Some(consent) = ctx.backup_missing_consent.as_ref()
+                    && consent.is_valid()
+                {
+                    append_takeover_consent_log(ctx, consent)?;
+                    consented_without_backup = true;
+                } else {
+                    return Ok(TakeoverOutcome {
+                        state: TakeoverState::Refused,
+                        reason: "backup_missing".to_owned(),
+                        detail:
+                            "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
+                                .to_owned(),
+                        registration: RegistrationStatus::Unchanged,
+                        migrated: false,
+                        stopped_pids: Vec::new(),
+                        undecryptable_rows: 0,
+                    });
+                }
             }
             (BackupState::CorruptManifest(msg), _) => {
                 return Ok(TakeoverOutcome {
@@ -2698,12 +2848,18 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             }
         }
         (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
-            if let Err(msg) = check_room_for_final_snapshot(ctx) {
-                return refuse(ctx, "insufficient_disk_space", msg, Vec::new());
+            if consented_without_backup {
+                // User explicitly confirmed "Continue without a backup" (R5-1): proceed
+                // without staging a pre-3.0.0 snapshot.
+                AccountsDbCoverage::InSnapshot
+            } else {
+                if let Err(msg) = check_room_for_final_snapshot(ctx) {
+                    return refuse(ctx, "insufficient_disk_space", msg, Vec::new());
+                }
+                write_snapshot = true;
+                // Decided again by Step 6b from the snapshot it writes.
+                AccountsDbCoverage::InSnapshot
             }
-            write_snapshot = true;
-            // Decided again by Step 6b from the snapshot it writes.
-            AccountsDbCoverage::InSnapshot
         }
         (BackupState::CorruptManifest(msg), _) => {
             return refuse(ctx, "corrupt_backup", msg, Vec::new());
@@ -2882,6 +3038,20 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
 
     // Step 6: Stop old helper process(es) — and ONLY unrecorded same-path processes
     // started strictly before us. Never calls systemctl stop or schtasks /end.
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::CommitAtFenceBoundary {
+        // Simulate a still-running old helper committing a row to the SQLite DB at the
+        // fence/stop boundary (just before Step 6 stops it). Because Step 6b takes the
+        // snapshot strictly AFTER writer quiescence, the snapshot MUST capture this commit.
+        let conn =
+            rusqlite::Connection::open(&accounts_db).map_err(|e| format!("fault open db: {e}"))?;
+        conn.execute(
+            "INSERT INTO runtime_events(slug, event, detail, created_at) \
+             VALUES ('d12', 'boundary_commit', 'committed-at-fence-boundary', '2026-12-20T19:00:00Z')",
+            [],
+        )
+        .map_err(|e| format!("fault insert row: {e}"))?;
+    }
     let stopped_pids = match step_stop_old_helpers(ctx) {
         Ok(pids) => pids,
         Err((reason, detail, pids)) => {
@@ -2897,7 +3067,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
 
     // Step 6b (c2): write the final pre-3.0.0 snapshot now that no old helper can write the
     // folder, verify it restores, and decide coverage from it, under the `.migrate.lock`
-    // Step 4b took.
+    // Step 4b took. Strictly AFTER Step 5c + Step 6 (writer quiescence); on failure, roll
+    // back the Step 5c fence so the old registration and service are restored cleanly (D12).
     if write_snapshot {
         match write_and_check_final_snapshot(ctx, &migrate_lock, &accounts_db) {
             Ok((seen, coverage)) => {
@@ -2905,8 +3076,38 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 admitted_empty = coverage == AccountsDbCoverage::PendingAndEmpty;
                 accounts_db_seen = seen;
             }
-            Err((reason, detail)) => {
-                return refuse_with(ctx, reason, detail, stopped_pids, fence_status);
+            Err((reason, mut detail)) => {
+                let final_status =
+                    if fenced == RewriteResult::Rewritten || unregistered_job_unloaded {
+                        let prior_content = before_fence
+                            .as_ref()
+                            .and_then(|(_, _, content)| content.as_deref());
+                        match ctx.registrar.rollback_fence(
+                            prior_content,
+                            registration_on_disk,
+                            unregistered_job_unloaded,
+                        ) {
+                            Ok(true) => {
+                                let _ = fs::remove_file(
+                                    ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE),
+                                );
+                                if unregistered_job_unloaded {
+                                    let _ = fs::remove_file(&intent_path);
+                                }
+                                RegistrationStatus::Unchanged
+                            }
+                            Ok(false) => fence_status,
+                            Err(rb_err) => {
+                                detail.push_str(&format!(
+                                    "; rollback of fenced helper registration failed: {rb_err}"
+                                ));
+                                published_status(ctx, &before_fence, fence_status)
+                            }
+                        }
+                    } else {
+                        fence_status
+                    };
+                return refuse_with(ctx, reason, detail, stopped_pids, final_status);
             }
         }
     }
@@ -5887,6 +6088,102 @@ impl HelperRegistrar for OsHelperRegistrar {
         #[cfg(not(target_os = "macos"))]
         {
             self.rewrite_in_place(exec_path, args, true)
+        }
+    }
+
+    fn rollback_fence(
+        &self,
+        prior_content: Option<&str>,
+        had_registration: bool,
+        _unregistered_unloaded: bool,
+    ) -> Result<bool, String> {
+        if !had_registration {
+            return Ok(false);
+        }
+        let Some(raw) = prior_content else {
+            return Ok(false);
+        };
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set for LaunchAgent rollback".to_owned())?;
+            let plist = Path::new(&home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist"));
+            write_private_atomic(&plist, raw.as_bytes()).map_err(|e| e.to_string())?;
+            bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)?;
+            Ok(true)
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let tmp = std::env::temp_dir().join(format!(
+                "cashpilot-task-rollback-{}.xml",
+                std::process::id()
+            ));
+            fs::write(&tmp, utf16le_with_bom(raw)).map_err(|e| e.to_string())?;
+            let mut create = std::process::Command::new("schtasks");
+            create.args([
+                "/create",
+                "/tn",
+                WINDOWS_TASK_NAME,
+                "/xml",
+                &tmp.to_string_lossy(),
+                "/f",
+            ]);
+            let create_out = crate::helper::run_command_with_timeout(
+                create,
+                SUPERVISOR_COMMAND_TIMEOUT,
+                "schtasks /create (rollback)",
+            );
+            let _ = fs::remove_file(&tmp);
+            let out = create_out?;
+            if !out.status.success() {
+                return Err(format!(
+                    "schtasks /create rollback failed: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+            let mut run = std::process::Command::new("schtasks");
+            run.args(["/run", "/tn", WINDOWS_TASK_NAME]);
+            let _ = crate::helper::run_command_with_timeout(
+                run,
+                SUPERVISOR_COMMAND_TIMEOUT,
+                "schtasks /run (rollback)",
+            );
+            Ok(true)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let home = std::env::var("HOME")
+                .map_err(|_| "HOME not set for systemd unit rollback".to_owned())?;
+            let unit = Path::new(&home)
+                .join(".config")
+                .join("systemd")
+                .join("user")
+                .join(LINUX_UNIT_NAME);
+            write_private_atomic(&unit, raw.as_bytes()).map_err(|e| e.to_string())?;
+            let mut reload = std::process::Command::new("systemctl");
+            reload.args(["--user", "daemon-reload"]);
+            let reload_out = crate::helper::run_command_with_timeout(
+                reload,
+                SUPERVISOR_COMMAND_TIMEOUT,
+                "systemctl --user daemon-reload (rollback)",
+            )?;
+            if !reload_out.status.success() {
+                return Err(format!(
+                    "systemctl daemon-reload rollback failed: {}",
+                    String::from_utf8_lossy(&reload_out.stderr).trim()
+                ));
+            }
+            let mut start = std::process::Command::new("systemctl");
+            start.args(["--user", "start", LINUX_UNIT_NAME]);
+            let _ = crate::helper::run_command_with_timeout(
+                start,
+                SUPERVISOR_COMMAND_TIMEOUT,
+                "systemctl --user start (rollback)",
+            );
+            Ok(true)
         }
     }
 
