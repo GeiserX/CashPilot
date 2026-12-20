@@ -13,7 +13,7 @@ use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_shell::helper::{
     BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, LAUNCH_AGENT_MODE, ReplaceOps,
     background_helper_status, helper_is_current, install_background_helper,
-    remove_background_helper, replace_older_helper, replace_with, same_path, write_atomic,
+    remove_background_helper, replace_older_helper, replace_with, same_path,
     write_helper_run_record,
 };
 
@@ -512,7 +512,7 @@ fn write_atomic_never_keeps_the_mode_of_a_stale_temporary_file() {
         .join(format!("agent.plist.{}.tmp", std::process::id()));
     std::fs::write(&tmp, "stale").unwrap();
     std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o644)).unwrap();
-    write_atomic(&path, b"new", 0o600).unwrap();
+    cashpilot_desktop_shell::helper::write_atomic(&path, b"new", 0o600).unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
     assert_eq!(std::fs::read(&path).unwrap(), b"new");
