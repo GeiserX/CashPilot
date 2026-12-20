@@ -28,8 +28,8 @@ use crate::{
     collector_routes::catalog_device_masks,
     eligibility::{
         Eligibility, PlacementSpec, WorkerRecord, compute_eligibility, is_android, is_desktop,
-        load_workers, missing_deployments, parse_json_array, parse_json_object, routed_entries,
-        sqlite_time,
+        load_workers, missing_deployments, parse_json_array, parse_json_object, py_truthy,
+        routed_entries, sqlite_time,
     },
     live_routes::{LiveState, load_catalog, resolve_locale},
     store_bridge::COLLECTOR_ARGS,
@@ -148,17 +148,6 @@ fn layers_fence(container: &Map<String, Value>, info: &Map<String, Value>) -> Op
     }
     let op_net = iso.and_then(|i| i.get("network")).and_then(Value::as_str);
     Some(mode == "operator" && op_net == Some(network))
-}
-
-fn py_truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
 }
 
 /// Port of `app/main.py:15746-15756` (`_android_app_status`).
@@ -606,7 +595,7 @@ fn load_health_scores_7d(
     now: DateTime<Utc>,
 ) -> BTreeMap<String, HealthSummary> {
     let mut map = BTreeMap::new();
-    let _ = store.with_connection(|conn| -> rusqlite::Result<()> {
+    let result = store.with_connection(|conn| -> rusqlite::Result<()> {
         let mut stmt = conn.prepare(
             "SELECT slug, SUM(event = 'restart'), SUM(event = 'crash'), SUM(event = 'stop'), \
              SUM(event = 'check_ok'), SUM(event IN ('check_ok', 'check_down')) \
@@ -633,11 +622,16 @@ fn load_health_scores_7d(
                 },
             ))
         })?;
-        for row in rows.flatten() {
-            map.insert(row.0, row.1);
+        for row in rows {
+            let (slug, summary) = row?;
+            map.insert(slug, summary);
         }
         Ok(())
     });
+    if result.is_err() {
+        eprintln!("Could not load deployment health scores");
+        return BTreeMap::new();
+    }
     map
 }
 
@@ -651,8 +645,10 @@ fn load_deployment_spec(store: &ServerStore, slug: &str, worker_id: i64) -> Opti
             )
             .optional()
         })
-        .ok()
-        .flatten()
+        .unwrap_or_else(|_| {
+            eprintln!("Could not load deployment spec");
+            None
+        })
         .flatten();
     let blob = raw.filter(|s| !s.is_empty())?;
     let plain = store.fernet().decrypt_value(&blob).ok()?;
@@ -675,7 +671,10 @@ fn load_custom_images(store: &ServerStore, slug: &str) -> BTreeMap<i64, String> 
             }
             Ok(out)
         })
-        .unwrap_or_default();
+        .unwrap_or_else(|_| {
+            eprintln!("Could not load custom images");
+            Vec::new()
+        });
     for (wid, blob) in rows {
         if blob.is_empty() {
             continue;
@@ -708,7 +707,10 @@ fn load_custom_services(store: &ServerStore) -> BTreeMap<String, Map<String, Val
             }
             Ok(out)
         })
-        .unwrap_or_default();
+        .unwrap_or_else(|_| {
+            eprintln!("Could not load custom services");
+            Vec::new()
+        });
     for (slug, blob) in rows {
         if blob.is_empty() {
             continue;
@@ -751,6 +753,7 @@ pub(crate) async fn get_services_deployed(
             let ns = NotificationStore::new(conn, masks)?;
             ns.bell(false, now, 0, 60)
         })
+        .inspect_err(|_| eprintln!("Could not restore deployment alerts"))
         .ok();
 
     let mut alert_slugs: BTreeSet<String> = BTreeSet::new();
@@ -786,8 +789,10 @@ pub(crate) async fn get_services_deployed(
             let read_at = state
                 .store
                 .get_config(&format!("_balance_read_at:{}", s.slug))
-                .ok()
-                .flatten()
+                .unwrap_or_else(|_| {
+                    eprintln!("Could not read balance timestamp");
+                    None
+                })
                 .as_deref()
                 .and_then(|raw| parse_docker_time(Some(raw)));
             let active = match (refused_at, read_at) {
@@ -805,43 +810,33 @@ pub(crate) async fn get_services_deployed(
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let present_slugs: BTreeSet<String> = statuses.iter().map(|s| s.slug.clone()).collect();
+    let Ok(balances) = state
+        .store
+        .current_balances(None, Some(&now.date_naive().to_string()))
+    else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
     let in_use = compute_eligibility(
         &state.store,
         cat,
         Some(&workers),
         Some(&deployments),
         Some(&present_slugs),
+        &balances,
     );
 
     // Latest earnings per platform
     let mut balance_map: BTreeMap<String, f64> = BTreeMap::new();
     let mut currency_map: BTreeMap<String, String> = BTreeMap::new();
-    let _ = state.store.with_connection(|conn| -> rusqlite::Result<()> {
-        let mut stmt = conn.prepare(
-            "SELECT e.platform, e.balance, COALESCE(e.currency, 'USD') \
-             FROM earnings e \
-             INNER JOIN ( \
-                 SELECT platform, currency, MAX(id) AS max_id \
-                 FROM earnings GROUP BY platform, currency \
-             ) latest ON e.id = latest.max_id \
-             ORDER BY e.platform, e.currency",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, f64>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })?;
-        for row in rows.flatten() {
-            balance_map.insert(row.0.clone(), row.1);
-            currency_map.insert(row.0, row.2);
-        }
-        Ok(())
-    });
+    for row in balances {
+        balance_map.insert(row.platform.clone(), row.balance);
+        currency_map.insert(row.platform, row.currency);
+    }
 
     let health_map = load_health_scores_7d(&state.store, now);
-    let config = state.store.get_all_config().unwrap_or_default();
+    let Ok(config) = state.store.get_all_config() else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
 
     // Aggregate by slug preserving first-seen order (matches Python dict insertion order).
     struct Agg {
@@ -914,7 +909,10 @@ pub(crate) async fn get_services_deployed(
                 }
                 Ok(out)
             })
-            .unwrap_or_default();
+            .unwrap_or_else(|_| {
+                eprintln!("Could not load deployment specs");
+                Vec::new()
+            });
         missing_slugs = missing_deployments(&deployments, &placement_specs, &workers, now);
     }
 
@@ -930,7 +928,11 @@ pub(crate) async fn get_services_deployed(
 
     let drift_on = drift_warnings_enabled();
     let drift_ignored = if drift_on {
-        state.store.get_drift_ignored().unwrap_or_default()
+        state
+            .store
+            .get_drift_ignored()
+            .inspect_err(|_| eprintln!("Could not load ignored drift warnings"))
+            .unwrap_or_default()
     } else {
         BTreeMap::new()
     };

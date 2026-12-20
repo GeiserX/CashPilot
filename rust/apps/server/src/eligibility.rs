@@ -89,7 +89,7 @@ pub(crate) fn is_desktop(info: &Map<String, Value>) -> bool {
     info.get("device_type").and_then(Value::as_str) == Some("desktop")
 }
 
-fn py_truthy(v: Option<&Value>) -> bool {
+pub(crate) fn py_truthy(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
@@ -663,6 +663,7 @@ pub(crate) fn compute_eligibility(
     workers_opt: Option<&[WorkerRecord]>,
     deployments_opt: Option<&[DeploymentRow]>,
     present_container_slugs: Option<&BTreeSet<String>>,
+    balances: &[cashpilot_store_server::ops::CurrentBalance],
 ) -> Eligibility {
     let mut all_unknown = false;
     let mut tracking = BTreeSet::new();
@@ -677,6 +678,7 @@ pub(crate) fn compute_eligibility(
                 &owned_workers
             }
             Err(_) => {
+                eprintln!("Eligibility: could not read workers");
                 all_unknown = true;
                 owned_workers = Vec::new();
                 &owned_workers
@@ -710,6 +712,7 @@ pub(crate) fn compute_eligibility(
                 &owned_deps
             }
             Err(_) => {
+                eprintln!("Eligibility: could not read deployments");
                 all_unknown = true;
                 owned_deps = Vec::new();
                 &owned_deps
@@ -732,48 +735,19 @@ pub(crate) fn compute_eligibility(
     }
 
     let mut holding = BTreeSet::new();
-    match store.with_connection(|conn| -> rusqlite::Result<Vec<(String, f64)>> {
-        let mut stmt = conn.prepare(
-            "SELECT e.platform, e.balance \
-             FROM earnings e \
-             INNER JOIN ( \
-                 SELECT platform, currency, MAX(id) AS max_id \
-                 FROM earnings GROUP BY platform, currency \
-             ) latest ON e.id = latest.max_id",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
-            ))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            out.push(row?);
+    for row in balances {
+        if row.balance > 0.0 {
+            holding.insert(row.platform.clone());
         }
-        Ok(out)
-    }) {
-        Ok(rows) => {
-            let mut summary_platforms = BTreeSet::new();
-            for (platform, balance) in rows {
-                if balance > 0.0 {
-                    holding.insert(platform.clone());
-                }
-                summary_platforms.insert(platform);
-            }
-            for slug in tracking.intersection(&summary_platforms) {
-                running.insert(slug.clone());
-                strict_running.insert(slug.clone());
-            }
-        }
-        Err(_) => {
-            all_unknown = true;
+        if tracking.contains(&row.platform) {
+            strict_running.insert(row.platform.clone());
         }
     }
 
     let removed: BTreeSet<String> = match store.list_removed_deployments() {
         Ok(rows) => rows.into_iter().map(|(slug, _)| slug).collect(),
         Err(_) => {
+            eprintln!("Eligibility: could not read removed deployments");
             for slug in holding.difference(&running) {
                 unknown.insert(slug.clone());
             }
@@ -815,6 +789,7 @@ pub(crate) fn compute_eligibility(
     {
         Ok((off, unreadable)) => (off, unreadable, true),
         Err(_) => {
+            eprintln!("Eligibility: could not read account settings");
             let off: BTreeSet<String> = check_set
                 .iter()
                 .filter(|slug| !account_fields(slug, catalog).is_empty())

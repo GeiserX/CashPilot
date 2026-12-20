@@ -7,7 +7,7 @@
   - GET  /api/services/deployed (owner + reader)
 
 Run from repo root with the 3.x virtualenv, e.g.:
-  /Volumes/Data/scratch/cp-b8-fix/p3t3/.venv/bin/python \
+  /Volumes/Data/scratch/cp-b8-fix/p3-train-venv/bin/python \
       rust/apps/server/tests/fixtures/generate_s2_oracle.py
 """
 
@@ -25,7 +25,6 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(REPO_ROOT))
-os.chdir(REPO_ROOT)
 
 FROZEN_NOW = datetime(2026, 12, 20, 12, 0, 0, tzinfo=UTC)
 FROZEN_NOW_SQL = "2026-12-20 12:00:00"
@@ -37,15 +36,9 @@ def _seed_db(db_path: Path, encrypt_fn: Any, bitping_fp: str) -> None:
     cur = conn.cursor()
 
     # Users (owner id=1, viewer id=2, writer id=3)
-    cur.execute(
-        "INSERT INTO users (id, username, password, role) VALUES (1, 'owner1', 'unused', 'owner')"
-    )
-    cur.execute(
-        "INSERT INTO users (id, username, password, role) VALUES (2, 'viewer1', 'unused', 'viewer')"
-    )
-    cur.execute(
-        "INSERT INTO users (id, username, password, role) VALUES (3, 'writer1', 'unused', 'writer')"
-    )
+    cur.execute("INSERT INTO users (id, username, password, role) VALUES (1, 'owner1', 'unused', 'owner')")
+    cur.execute("INSERT INTO users (id, username, password, role) VALUES (2, 'viewer1', 'unused', 'viewer')")
+    cur.execute("INSERT INTO users (id, username, password, role) VALUES (3, 'writer1', 'unused', 'writer')")
 
     # Config: collector creds, balance_read_at, drift_ignored, notification prefs
     cur.execute(
@@ -309,6 +302,90 @@ def _seed_db(db_path: Path, encrypt_fn: Any, bitping_fp: str) -> None:
     conn.close()
 
 
+def extra_retention(conn, enc):
+    conn.execute(
+        "INSERT INTO alerts (kind, subject, message, category, push_pending, created_at) "
+        "VALUES ('retention', 'earnings', 'Retention stopped: a purge would change a report', NULL, 0, '2026-12-20 11:20:00')"
+    )
+
+
+def extra_proxy_cap(conn, enc):
+    conn.execute(
+        "INSERT INTO proxies (id, definition_encrypted, state) VALUES (1, ?, ?)",
+        (
+            enc(json.dumps({"name": "Home exit", "url": "socks5://203.0.113.5:1080"})),
+            json.dumps({"capped_at": "2026-12-20 11:00:00"}),
+        ),
+    )
+
+
+def extra_tz_utc(conn, enc):
+    conn.execute("INSERT INTO user_preferences (user_id, timezone) VALUES (1, 'UTC')")
+
+
+def extra_tz_space(conn, enc):
+    conn.execute("INSERT INTO user_preferences (user_id, timezone) VALUES (1, ' Europe/Madrid')")
+
+
+def extra_tax_zero(conn, enc):
+    conn.execute("DELETE FROM earnings")
+    conn.execute(
+        "INSERT INTO earnings (platform, balance, currency, date, source) VALUES ('honeygain', 0.0, 'USD', '2026-06-01', 'server')"
+    )
+
+
+def extra_tax_payout(conn, enc):
+    conn.execute("DELETE FROM earnings")
+    conn.execute(
+        "INSERT INTO payouts (platform, amount, currency, confirmed, detected_at) "
+        "VALUES ('honeygain', 20.0, 'USD', 1, '2026-07-01 10:00:00')"
+    )
+
+
+def extra_balances(conn, enc):
+    # grass: a backfilled older reading written after the current one (higher id, older date).
+    conn.execute(
+        "INSERT INTO earnings (platform, balance, currency, date, source) VALUES ('grass', 100.0, 'POINTS', '2026-12-01', 'server')"
+    )
+
+
+def extra_claim_paused(conn, enc):
+    conn.execute(
+        "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES ('mysterium_email', 'my@example.com', '2026-12-20 12:00:00')"
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES ('mysterium_password', ?, '2026-12-20 12:00:00')",
+        (enc("my-pass"),),
+    )
+    conn.execute(
+        "INSERT INTO deployments (slug, container_id, status, deployed_at) VALUES ('mysterium', '', 'external', '2026-12-19 00:00:00')"
+    )
+    conn.execute(
+        "INSERT INTO earnings (platform, balance, currency, date, source) VALUES ('mysterium', 1.5, 'MYST', '2026-12-20', 'server')"
+    )
+    conn.commit()
+    from app import database
+    from app.collectors import login_fingerprint
+
+    cfg = asyncio.run(database.get_config())
+    fp = login_fingerprint("mysterium", cfg)
+    conn.execute(
+        "INSERT INTO claim_state (slug, auto_enabled, enabled_by, enabled_at, paused, login_fp) "
+        "VALUES ('mysterium', 1, 1, '2026-12-19 00:00:00', 'captcha', ?)",
+        (fp,),
+    )
+    return fp
+
+
+def extra_accounts(conn, enc):
+    conn.executemany(
+        "INSERT INTO earnings (platform, balance, currency, date, source, account_id) "
+        "VALUES ('grass', ?, 'POINTS', '2026-12-20', 'server', ?)",
+        [(35, "one"), (65, "two"), (300, "old")],
+    )
+    conn.execute("UPDATE source_accounts SET retired=1 WHERE account_id='old'")
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="cp-s2-oracle-") as tmp:
         data_dir = Path(tmp)
@@ -329,7 +406,8 @@ def main() -> None:
 
         from fastapi.testclient import TestClient
 
-        from app import auth, catalog, database, drift, main as app_main, notify_prefs
+        from app import auth, catalog, database, drift, notify_prefs
+        from app import main as app_main
 
         # Init DB schema
         asyncio.run(database.init_db())
@@ -338,8 +416,28 @@ def main() -> None:
         _seed_db(Path(database.DB_PATH), database.encrypt_value, bitping_fp)
 
         # Freeze clock & restore alerts in app_main
-        app_main._now_utc = lambda: FROZEN_NOW
-        app_main._obligations_now = lambda: asyncio.sleep(0, result=FROZEN_NOW)
+        from app.routers import claims
+
+        now = FROZEN_NOW
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return now.astimezone(tz) if tz else now.replace(tzinfo=None)
+
+        # Preserve the app's real timezone chain and 24-hour activity filter.
+        app_main.datetime = Clock
+        app_main._now_utc = lambda: now
+        claims._now = lambda: now
+
+        # Health scores and account rules use SQLite's independent wall clock.
+        execute = database._BorrowedConnection.execute
+
+        def frozen_execute(self, sql, *args, **kwargs):
+            stamp = now.strftime("%Y-%m-%d %H:%M:%S")
+            return execute(self, sql.replace("'now'", f"'{stamp}'"), *args, **kwargs)
+
+        database._BorrowedConnection.execute = frozen_execute
         app_main._spawn = lambda coro: coro.close()
         app_main._collection_has_run = True
         app_main._last_collection_finished = 1000.0
@@ -355,7 +453,6 @@ def main() -> None:
 
         client = TestClient(app_main.app, raise_server_exceptions=True)
 
-        admin_hdr = {"Authorization": "Bearer oracle-admin-token"}
         reader_hdr = {"Authorization": "Bearer oracle-reader-token"}
         owner_cookie = {"cashpilot_session": auth.create_session_token(1, "owner1", "owner")}
         viewer_cookie = {"cashpilot_session": auth.create_session_token(2, "viewer1", "viewer")}
@@ -400,11 +497,64 @@ def main() -> None:
             "owner": {"status": r_alerts_owner.status_code, "body": r_alerts_owner.json()},
         }
 
+        # Replay the reviewer's extra rows independently against the same seed.
+        claim_fingerprint = None
+        cases = {}
+        base = sqlite3.connect(":memory:")
+        conn = sqlite3.connect(database.DB_PATH)
+        conn.backup(base)
+        for name, extra in (
+            ("claim_paused", extra_claim_paused),
+            ("retention", extra_retention),
+            ("proxy_cap", extra_proxy_cap),
+            ("tax_zero", extra_tax_zero),
+            ("tax_payout", extra_tax_payout),
+            ("tax_done", None),
+            ("stale", None),
+            ("tz_utc_env", extra_tz_utc),
+            ("tz_space", extra_tz_space),
+            ("balances", extra_balances),
+            ("accounts", extra_accounts),
+        ):
+            if extra:
+                result = extra(conn, database.encrypt_value)
+                if name == "claim_paused":
+                    claim_fingerprint = result
+            if name == "tax_done":
+                conn.execute("INSERT INTO config(key,value) VALUES ('tax_export_reminder_done','2027-01-02 12:00:00')")
+            conn.commit()
+            now = datetime(2027, 1, 15, 12, tzinfo=UTC) if name.startswith("tax_") else FROZEN_NOW
+            app_main._last_collection_finished = 1042.0 - (4501 if name == "stale" else 42)
+            asyncio.run(app_main._warm_collector_alerts())
+            asyncio.run(app_main._refresh_activity_bell())
+            if name.startswith("tz_"):
+                if name == "tz_utc_env":
+                    os.environ["TZ"] = "America/New_York"
+                body = client.get("/api/notifications", cookies=owner_cookie).json()
+                cases[name] = {key: body[key] for key in ("timezone", "quiet_now")}
+                os.environ.pop("TZ", None)
+            elif name in ("balances", "accounts"):
+                body = client.get("/api/services/deployed", cookies=owner_cookie).json()
+                cases[name] = next(row for row in body if row["slug"] == "grass")
+            else:
+                cases[name] = {"owner": client.get("/api/collector-alerts", cookies=owner_cookie).json()}
+                if name in ("retention", "proxy_cap", "claim_paused"):
+                    cases[name]["viewer"] = client.get("/api/collector-alerts", cookies=viewer_cookie).json()
+                if name == "claim_paused":
+                    conn.execute("UPDATE config SET value='other@example.com' WHERE key='mysterium_email'")
+                    conn.commit()
+                    cases[name]["changed_login"] = client.get("/api/collector-alerts", cookies=owner_cookie).json()
+            base.backup(conn)
+        base.close()
+        conn.close()
+        now = FROZEN_NOW
+        app_main._last_collection_finished = 1000.0
+        asyncio.run(app_main._warm_collector_alerts())
+        asyncio.run(app_main._refresh_activity_bell())
+
         # 3. GET / PUT /api/notifications
         r_notif_get = client.get("/api/notifications", cookies=owner_cookie)
-        r_notif_get_es = client.get(
-            "/api/notifications", cookies=owner_cookie, headers={"Accept-Language": "es"}
-        )
+        r_notif_get_es = client.get("/api/notifications", cookies=owner_cookie, headers={"Accept-Language": "es"})
         r_notif_viewer = client.get("/api/notifications", cookies=viewer_cookie)
         r_notif_put_bad_time = client.put(
             "/api/notifications",
@@ -422,9 +572,7 @@ def main() -> None:
                 "let_through": "urgent",
             },
         }
-        r_notif_put_ok = client.put(
-            "/api/notifications", cookies=owner_cookie, headers=origin_hdr, json=put_payload
-        )
+        r_notif_put_ok = client.put("/api/notifications", cookies=owner_cookie, headers=origin_hdr, json=put_payload)
         r_alerts_after_badge_off = client.get("/api/collector-alerts", cookies=owner_cookie)
 
         vectors["notifications"] = {
@@ -444,14 +592,54 @@ def main() -> None:
         # 4. GET /api/services/deployed (owner + reader)
         r_dep_owner = client.get("/api/services/deployed", cookies=owner_cookie)
         r_dep_reader = client.get("/api/services/deployed", headers=reader_hdr)
-        _ = admin_hdr
         vectors["get_services_deployed"] = {
             "anon_status": client.get("/api/services/deployed").status_code,
             "owner": {"status": r_dep_owner.status_code, "body": r_dep_owner.json()},
             "reader": {"status": r_dep_reader.status_code, "body": r_dep_reader.json()},
         }
 
+        vectors["claim_fingerprint"] = claim_fingerprint
+        vectors["cases"] = cases
+        variants = vectors["put_variants"] = []
+        for raw in (
+            "",
+            "{not-json",
+            '{"quiet": {"on": tru}}',
+            "NaN",
+            "Infinity",
+            "-Infinity",
+            '{"quiet":{"on":NaN}}',
+            '{"quiet":{"days":[Infinity]}}',
+            '{"quiet":{"days":[1NaN]}}',
+            '{"quiet":{"on":-NaN}}',
+            '{"quiet":{"from":"NaN"}}',
+            "[]",
+            "null",
+            '{"é": 1,\n "quiet": fals}',
+            '{"x":}',
+            '{"x":1}junk',
+            '{"quiet":{"from":"21:00\\n"}}',
+            '{"quiet":{"days":[100000000000000000000]}}',
+            '{"quiet":{"days":[1.0]}}',
+            '{"quiet":{"days":[true]}}',
+            '{"kinds":{"payouts":{"badge":1}}}',
+            '{"kinds":null}',
+            '{"kinds":{"payouts":null}}',
+            '{"quiet":{"to":"21:00"}}',
+            '{"quiet":{"let_through":["alerts"]}}',
+            '{"quiet":{"days":[3,1,1]},"bogus":1}',
+            '{"quiet":{"days":[-1]}}',
+            '{"kinds":{"reminders":{"push":false,"badge":false}},"quiet":{"on":false}}',
+        ):
+            r = client.put("/api/notifications", cookies=owner_cookie, headers=origin_hdr, content=raw)
+            variants.append({"raw": raw, "status": r.status_code, "body": r.json()})
+
         _time.monotonic = _orig_monotonic
+        # TestClient creates short-lived loops. Their shared SQLite worker threads
+        # otherwise keep this standalone script alive after writing the fixture.
+        for shared in database._shared_conns.values():
+            asyncio.run(shared.close())
+        database._shared_conns.clear()
 
     FIXTURE_OUT.write_text(json.dumps(vectors, indent=2, sort_keys=False) + "\n", encoding="utf-8")
     print(f"Wrote {FIXTURE_OUT} ({FIXTURE_OUT.stat().st_size} bytes)")

@@ -105,6 +105,7 @@ fn all_snapshot_kinds_belong_to_exactly_one_group() {
         "collector",
         "notice",
         "account_disabled",
+        "retention",
         "flatline",
         "stall",
         "container",
