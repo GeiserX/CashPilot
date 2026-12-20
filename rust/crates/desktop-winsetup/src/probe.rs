@@ -663,11 +663,10 @@ mod win_impl {
     }
 
     fn service_start_type(name: &str) -> String {
-        let Ok((scm, svc)) = open_service(name, SERVICE_QUERY_CONFIG) else {
-            return match open_service(name, SERVICE_QUERY_CONFIG) {
-                Err((true, _)) => "absent".to_owned(),
-                _ => "unknown".to_owned(),
-            };
+        let (scm, svc) = match open_service(name, SERVICE_QUERY_CONFIG) {
+            Ok(handles) => handles,
+            Err((true, _)) => return "absent".to_owned(),
+            Err((false, _)) => return "unknown".to_owned(),
         };
         let mut needed: u32 = 0;
         unsafe { QueryServiceConfigW(svc, ptr::null_mut(), 0, &mut needed) };
