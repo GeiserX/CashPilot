@@ -11,7 +11,7 @@ pub use lifecycle::int_text;
 mod landing;
 pub mod lenient_json;
 mod lifecycle;
-mod observations;
+pub mod observations;
 mod proxied;
 mod updates;
 

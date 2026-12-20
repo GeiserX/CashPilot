@@ -2,6 +2,7 @@
 //! 45 Python 3.x worker routes behind constant-time worker/fleet Bearer auth.
 #![forbid(unsafe_code)]
 
+pub mod catalog;
 pub mod container_routes;
 pub mod docs;
 pub mod guards;
@@ -11,10 +12,14 @@ pub mod i18n;
 pub mod isolation_routes;
 pub mod lenient;
 pub mod lifecycle;
+pub mod node_reads;
 pub mod proxied_routes;
 pub mod read_routes;
 pub mod state;
+pub mod state_backup;
 pub mod step_up;
+pub mod tar;
+pub mod wallet_seed;
 
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -355,6 +360,12 @@ pub async fn bind(
         .dns(Some(state::ISOLATION_NETWORK))
         .map(|servers| servers.map(<[String]>::to_vec))
         .map_err(|_| ());
+    let services_dir = env
+        .raw("CASHPILOT_SERVICES_DIR")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from);
+    state.catalog = catalog::load(services_dir.as_deref());
     if let Ok(cid) = std::fs::read_to_string(data_dir.join(".worker_id")) {
         let trimmed = cid.trim();
         if !trimmed.is_empty() {

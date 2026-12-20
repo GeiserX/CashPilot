@@ -1142,6 +1142,66 @@ impl DockerClient {
         Ok(demux_docker_stream(&resp.body))
     }
 
+    /// Run a command inside a container and return `(exit_code, output)`, as docker-py's
+    /// `container.exec_run(cmd)` does: stdout and stderr demultiplexed into one text, and the
+    /// exit code read back from the exec's inspect (`None` when Docker reports none).
+    pub async fn exec_run(
+        &self,
+        id_or_name: &str,
+        cmd: &[String],
+    ) -> Result<(Option<i64>, String), DockerError> {
+        let exec_id = self.exec_create(id_or_name, cmd).await?;
+        let output = self.exec_start(&exec_id).await?;
+        let inspect = self.exec_inspect(&exec_id).await?;
+        Ok((inspect.get("ExitCode").and_then(Value::as_i64), output))
+    }
+
+    /// Read a container path as Docker's tar archive (`GET /containers/{id}/archive?path=`),
+    /// refusing an archive larger than `max_bytes` with [`DockerError::ResponseTooLarge`].
+    pub async fn get_archive(
+        &self,
+        id_or_name: &str,
+        path: &str,
+        max_bytes: usize,
+    ) -> Result<Bytes, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let query: String = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("path", path)
+            .finish();
+        let capped = self.clone().with_max_response_bytes(max_bytes);
+        let resp = Self::check_status(
+            capped
+                .request(
+                    Method::GET,
+                    &format!("/containers/{seg}/archive?{query}"),
+                    None,
+                )
+                .await?,
+            id_or_name,
+        )?;
+        Ok(resp.body)
+    }
+
+    /// Pause a running container (`POST /containers/{id}/pause`).
+    pub async fn pause_container(&self, id_or_name: &str) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let resp = self
+            .request(Method::POST, &format!("/containers/{seg}/pause"), None)
+            .await?;
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
+    /// Unpause a paused container (`POST /containers/{id}/unpause`).
+    pub async fn unpause_container(&self, id_or_name: &str) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let resp = self
+            .request(Method::POST, &format!("/containers/{seg}/unpause"), None)
+            .await?;
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
+    }
+
     /// Inspect an exec instance (`GET /exec/{id}/json`).
     pub async fn exec_inspect(&self, exec_id: &str) -> Result<Value, DockerError> {
         let seg = encode_path_segment(exec_id);
