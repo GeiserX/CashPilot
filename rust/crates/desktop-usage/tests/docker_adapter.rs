@@ -247,3 +247,154 @@ async fn docker_proxied_units_reads_tunnel_stats_and_folds_into_usage() {
 
     handle.abort();
 }
+
+#[tokio::test]
+async fn d02_finding9_excludes_staged_next_tunnels_in_both_orders_and_emits_tunnel_only_copy() {
+    for staged_last in [true, false] {
+        let live_tunnel = serde_json::json!({
+            "Id": "tunnel-live-7",
+            "Names": ["/cashpilot-tunnel-honeygain-p7"],
+            "State": "running",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.runtime": "existing-docker",
+                "cashpilot.service": "honeygain",
+                "cashpilot.proxy": "7",
+                "cashpilot.role": "tunnel"
+            }
+        });
+        let staged_tunnel = serde_json::json!({
+            "Id": "tunnel-staged-7",
+            "Names": ["/cashpilot-tunnel-honeygain-p7-next"],
+            "State": "running",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.runtime": "existing-docker",
+                "cashpilot.service": "honeygain",
+                "cashpilot.proxy": "7",
+                "cashpilot.role": "tunnel"
+            }
+        });
+        let earner = serde_json::json!({
+            "Id": "earner-7",
+            "Names": ["/cashpilot-honeygain-p7"],
+            "State": "running",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.runtime": "existing-docker",
+                "cashpilot.service": "honeygain",
+                "cashpilot.proxy": "7"
+            }
+        });
+        let orphan_tunnel = serde_json::json!({
+            "Id": "tunnel-only-9",
+            "Names": ["/cashpilot-tunnel-earnapp-p9"],
+            "State": "running",
+            "Labels": {
+                "cashpilot.managed": "true",
+                "cashpilot.runtime": "existing-docker",
+                "cashpilot.service": "earnapp",
+                "cashpilot.proxy": "9",
+                "cashpilot.role": "tunnel"
+            }
+        });
+
+        let list_payload = if staged_last {
+            serde_json::json!([earner, live_tunnel, staged_tunnel, orphan_tunnel]).to_string()
+        } else {
+            serde_json::json!([staged_tunnel, live_tunnel, earner, orphan_tunnel]).to_string()
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let lp = list_payload.clone();
+                tokio::spawn(async move {
+                    while let Some((method, target)) = read_full_http_request(&mut stream).await {
+                        let path_only = target.split('?').next().unwrap_or(&target);
+                        let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
+                        let (status, extra_headers, body) = match (method.as_str(), stripped) {
+                            ("GET", "/_ping") => {
+                                ("200 OK", "API-Version: 1.45\r\n", "OK".to_owned())
+                            }
+                            ("GET", "/info") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                r#"{"ID":"MOCK-USAGE-9"}"#.to_owned(),
+                            ),
+                            ("GET", "/containers/json") => {
+                                ("200 OK", "Content-Type: application/json\r\n", lp.clone())
+                            }
+                            ("GET", "/containers/tunnel-live-7/stats") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                r#"{"networks":{"eth0":{"rx_bytes":5000,"tx_bytes":1000}}}"#
+                                    .to_owned(),
+                            ),
+                            ("GET", "/containers/tunnel-staged-7/stats") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                r#"{"networks":{"eth0":{"rx_bytes":999999,"tx_bytes":999999}}}"#
+                                    .to_owned(),
+                            ),
+                            ("GET", "/containers/tunnel-only-9/stats") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                r#"{"networks":{"eth0":{"rx_bytes":777,"tx_bytes":333}}}"#
+                                    .to_owned(),
+                            ),
+                            _ => (
+                                "404 Not Found",
+                                "Content-Type: application/json\r\n",
+                                "{}".to_owned(),
+                            ),
+                        };
+                        let resp = format!(
+                            "HTTP/1.1 {status}\r\n{extra_headers}Content-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",
+                            body.len()
+                        );
+                        if stream.write_all(resp.as_bytes()).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let endpoint = ResolvedEndpoint {
+            target: EndpointTarget::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: addr.port(),
+                base_path: String::new(),
+                tls: None,
+            },
+            context: "test-ctx".to_owned(),
+            api_version: "1.45".to_owned(),
+            named: true,
+            given: format!("tcp://127.0.0.1:{}", addr.port()),
+        };
+        let engine = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
+        let units = read_proxied_units(&engine, CancellationToken::new())
+            .await
+            .unwrap();
+        assert_eq!(units.len(), 2, "staged_last={staged_last}: {units:?}");
+
+        let hg = units.iter().find(|u| u.slug == "honeygain").unwrap();
+        assert_eq!(hg.container_id, "tunnel-live-7");
+        assert_eq!(hg.net_rx_bytes, Some(5000));
+        assert_eq!(hg.net_tx_bytes, Some(1000));
+
+        let ea = units.iter().find(|u| u.slug == "earnapp").unwrap();
+        assert_eq!(ea.name, "cashpilot-earnapp-p9");
+        assert_eq!(ea.status, "missing");
+        assert_eq!(ea.container_id, "tunnel-only-9");
+        assert_eq!(ea.net_rx_bytes, Some(777));
+        assert_eq!(ea.net_tx_bytes, Some(333));
+
+        srv.abort();
+    }
+}

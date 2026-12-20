@@ -640,3 +640,196 @@ fn catalog_service_projection_reads_real_catalog_entry() {
     assert!(!svc.manual_only);
     assert!(svc.env.iter().any(|e| e.key == "HONEYGAIN_EMAIL"));
 }
+
+#[test]
+fn b09_finding5_refuses_concurrent_credential_update_during_apply() {
+    struct InterleavingHost {
+        inner: FakeImportHost,
+        app_creds: std::rc::Rc<RefCell<BTreeMap<String, BTreeMap<String, String>>>>,
+    }
+    struct SharedApp {
+        creds: std::rc::Rc<RefCell<BTreeMap<String, BTreeMap<String, String>>>>,
+    }
+    impl AppContext for SharedApp {
+        fn ready(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn locale(&self) -> String {
+            "en".to_owned()
+        }
+        fn now(&self) -> i64 {
+            1_760_000_000
+        }
+        fn hostname(&self) -> String {
+            "test-host".to_owned()
+        }
+        fn with_conn<T>(&self, _f: impl FnOnce(&Connection) -> T) -> Result<T, String> {
+            Err("unused".to_owned())
+        }
+        fn credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
+            Ok(self.creds.borrow().get(slug).cloned().unwrap_or_default())
+        }
+        fn emit_error(&self, _scope: &str, _err: &str) {}
+    }
+    impl ImportHost for InterleavingHost {
+        fn get_service(&self, slug: &str) -> Option<ImportCatalogService> {
+            self.inner.get_service(slug)
+        }
+        fn is_deployed(&self, slug: &str) -> bool {
+            self.inner.is_deployed(slug)
+        }
+        fn validate_credentials(
+            &self,
+            slug: &str,
+            values: &BTreeMap<String, String>,
+        ) -> Result<(), String> {
+            // Simulate a concurrent credential save updating honeygain's phrase during validation!
+            let mut updated = BTreeMap::new();
+            updated.insert(
+                "HONEYGAIN_EMAIL".to_owned(),
+                "alice@example.invalid".to_owned(),
+            );
+            updated.insert(
+                "HONEYGAIN_PASSWORD".to_owned(),
+                "concurrently-updated-phrase".to_owned(),
+            );
+            self.app_creds
+                .borrow_mut()
+                .insert("honeygain".to_owned(), updated);
+            self.inner.validate_credentials(slug, values)
+        }
+        fn save_credentials(
+            &self,
+            slug: &str,
+            values: &BTreeMap<String, String>,
+        ) -> Result<(), String> {
+            self.inner.save_credentials(slug, values)
+        }
+        fn clear_removed_mark(&self, slug: &str) {
+            self.inner.clear_removed_mark(slug);
+        }
+    }
+
+    let creds = std::rc::Rc::new(RefCell::new(BTreeMap::new()));
+    let app = SharedApp {
+        creds: std::rc::Rc::clone(&creds),
+    };
+    let host = InterleavingHost {
+        inner: FakeImportHost::sample(),
+        app_creds: creds,
+    };
+    let json_cfg = serde_json::json!({
+        "apps": {
+            "honeygain": {
+                "enabled": true,
+                "email": "alice@example.invalid",
+                "password": "older-file-phrase"
+            }
+        }
+    })
+    .to_string();
+
+    let (res, err) = apply_import(
+        &app,
+        &host,
+        &ImportApplyRequest {
+            source: "auto".to_owned(),
+            files: vec![ImportFile {
+                name: "user-config.json".to_owned(),
+                content: json_cfg,
+            }],
+            slugs: vec!["honeygain".to_owned()],
+            extra: BTreeMap::new(),
+        },
+    )
+    .unwrap_err();
+    assert!(res.saved.is_empty());
+    assert!(
+        err.contains("concurrently"),
+        "expected conflict error: {err}"
+    );
+    assert!(
+        host.inner.saved.borrow().is_empty(),
+        "concurrently updated credentials must never be overwritten"
+    );
+}
+
+#[test]
+fn b08_finding10_rejects_duplicate_json_keys_overwritten_deep_subtree_and_redacts_debug() {
+    let host = FakeImportHost::sample();
+
+    // 1. 1,001 duplicate keys (all collapse to "a" in a Map, but must be counted while decoding).
+    let mut dup_json = String::from("{");
+    for i in 0..1001 {
+        if i > 0 {
+            dup_json.push(',');
+        }
+        dup_json.push_str("\"a\":1");
+    }
+    dup_json.push('}');
+    assert!(
+        run_import(
+            &[ImportFile {
+                name: "dup.json".to_owned(),
+                content: dup_json,
+            }],
+            "money4band",
+            |s| host.get_service(s),
+            None,
+            "en"
+        )
+        .is_err(),
+        "1001 duplicate JSON keys must be refused during decoding"
+    );
+
+    // 2. Deep subtree (depth 22) overwritten by a later shallow key "a": 1.
+    let deep_sub = format!(
+        "{}1{}",
+        "{\"x\":".repeat(MAX_JSON_DEPTH + 2),
+        "}".repeat(MAX_JSON_DEPTH + 2)
+    );
+    let overwritten_deep = format!("{{\"a\":{deep_sub},\"a\":1}}");
+    assert!(
+        run_import(
+            &[ImportFile {
+                name: "deep_dup.json".to_owned(),
+                content: overwritten_deep,
+            }],
+            "money4band",
+            |s| host.get_service(s),
+            None,
+            "en"
+        )
+        .is_err(),
+        "overwritten deep JSON subtree must be refused during decoding"
+    );
+
+    // 3. Debug formatting redacts raw file contents, extra values, and row.env values.
+    let sentinel = "sentinel-never-in-debug-output";
+    let file = ImportFile {
+        name: "user-config.json".to_owned(),
+        content: sentinel.to_owned(),
+    };
+    let req = ImportRequest {
+        source: "auto".to_owned(),
+        files: vec![file.clone()],
+    };
+    let mut extra_map = BTreeMap::new();
+    let mut inner_extra = BTreeMap::new();
+    inner_extra.insert("HONEYGAIN_PASSWORD".to_owned(), sentinel.to_owned());
+    extra_map.insert("honeygain".to_owned(), inner_extra);
+    let apply_req = ImportApplyRequest {
+        source: "auto".to_owned(),
+        files: vec![file.clone()],
+        slugs: vec!["honeygain".to_owned()],
+        extra: extra_map,
+    };
+    let mut row = cashpilot_desktop_backup::importers::ImportRow::default();
+    row.env
+        .insert("HONEYGAIN_PASSWORD".to_owned(), sentinel.to_owned());
+
+    assert!(!format!("{file:?}").contains(sentinel));
+    assert!(!format!("{req:?}").contains(sentinel));
+    assert!(!format!("{apply_req:?}").contains(sentinel));
+    assert!(!format!("{row:?}").contains(sentinel));
+}

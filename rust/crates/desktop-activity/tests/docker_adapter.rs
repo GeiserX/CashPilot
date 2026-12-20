@@ -422,3 +422,128 @@ async fn docker_activity_engine_runs_full_round_and_sweeps_stale_probes() {
 
     handle.abort();
 }
+
+#[tokio::test]
+async fn d09_finding7_cancel_during_create_still_runs_cleanup_and_reports_leftover() {
+    use tokio::sync::Notify;
+
+    let create_received = Arc::new(Notify::new());
+    let create_received_srv = Arc::clone(&create_received);
+    let cleanup_seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let cleanup_seen_srv = Arc::clone(&cleanup_seen);
+    let fail_cleanup = Arc::new(Mutex::new(true));
+    let fail_cleanup_srv = Arc::clone(&fail_cleanup);
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let handle = tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let notified = Arc::clone(&create_received_srv);
+            let cleaned = Arc::clone(&cleanup_seen_srv);
+            let fail_rm = Arc::clone(&fail_cleanup_srv);
+            tokio::spawn(async move {
+                while let Some((method, target, _body)) = read_full_http_request(&mut stream).await
+                {
+                    let (path_only, _q) = target.split_once('?').unwrap_or((&target, ""));
+                    let stripped = path_only.strip_prefix("/v1.45").unwrap_or(path_only);
+                    let (status, extra_headers, resp_body): (&str, &str, Vec<u8>) =
+                        match (method.as_str(), stripped) {
+                            ("GET", "/_ping") => {
+                                ("200 OK", "API-Version: 1.45\r\n", b"OK".to_vec())
+                            }
+                            ("GET", "/info") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                br#"{"ID":"MOCK-ACT-CANCEL"}"#.to_vec(),
+                            ),
+                            ("POST", "/containers/create") => {
+                                // Daemon accepts create, notifies test, and holds response while caller cancels.
+                                notified.notify_one();
+                                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                                (
+                                    "201 Created",
+                                    "Content-Type: application/json\r\n",
+                                    br#"{"Id":"probe-cid-late"}"#.to_vec(),
+                                )
+                            }
+                            ("DELETE", p) if p.starts_with("/containers/") => {
+                                let id = p.trim_start_matches("/containers/").to_owned();
+                                cleaned.lock().unwrap().push(id);
+                                if *fail_rm.lock().unwrap() {
+                                    (
+                                        "500 Internal Server Error",
+                                        "Content-Type: application/json\r\n",
+                                        br#"{"message":"remove failed"}"#.to_vec(),
+                                    )
+                                } else {
+                                    ("204 No Content", "", Vec::new())
+                                }
+                            }
+                            _ => ("404 Not Found", "", Vec::new()),
+                        };
+                    let header = format!(
+                        "HTTP/1.1 {status}\r\n{extra_headers}Content-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                        resp_body.len()
+                    );
+                    if stream.write_all(header.as_bytes()).await.is_err()
+                        || stream.write_all(&resp_body).await.is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    let endpoint = ResolvedEndpoint {
+        target: EndpointTarget::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port: addr.port(),
+            base_path: String::new(),
+            tls: None,
+        },
+        context: "test-ctx".to_owned(),
+        api_version: "1.45".to_owned(),
+        named: true,
+        given: format!("tcp://127.0.0.1:{}", addr.port()),
+    };
+    let docker = Arc::new(DockerEngine::with_endpoint(endpoint, ResolveEnv::default()));
+    let engine = DockerActivityEngine::new(docker);
+
+    let spec = ProbeSpec {
+        name: "cashpilot-activity-probe-cancel".to_owned(),
+        owner_id: "earner-123".to_owned(),
+        kind: "netns".to_owned(),
+        worker: "desktop-test".to_owned(),
+        context: Default::default(),
+    };
+    let cancel = CancellationToken::new();
+    let cancel_trigger = cancel.clone();
+    tokio::spawn(async move {
+        create_received.notified().await;
+        cancel_trigger.cancel();
+    });
+
+    let (_out, leftover, err) = engine.run_probe(&spec, cancel).await;
+    assert_eq!(err.unwrap().reason, "run_error");
+    // Cleanup MUST have been attempted for spec.name after cancel during create, and
+    // failed cleanup MUST be reported as leftover = true!
+    assert!(
+        leftover,
+        "failed cleanup after cancel-during-create must report leftover=true"
+    );
+    let seen = cleanup_seen.lock().unwrap();
+    assert!(
+        seen.iter()
+            .filter(|n| n.as_str() == "cashpilot-activity-probe-cancel")
+            .count()
+            >= 2,
+        "expected both pre-remove and post-cancel cleanup DELETE calls, got {seen:?}"
+    );
+
+    handle.abort();
+}

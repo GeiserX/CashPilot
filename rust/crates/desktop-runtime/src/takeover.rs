@@ -97,17 +97,47 @@ pub struct TakeoverConsentLogEntry {
 }
 
 /// Read all recorded consent entries from `<appDir>/data/takeover.log`.
+///
+/// Rejects symlinks, FIFOs, and other non-regular files, and fails closed if any line
+/// (including a torn trailing line) is not valid JSON.
 pub fn read_takeover_consent_log(app_dir: &Path) -> Result<Vec<TakeoverConsentLogEntry>, String> {
     let path = app_dir.join(TAKEOVER_LOG_REL);
-    let raw = match fs::read_to_string(&path) {
-        Ok(s) => s,
+    match fs::symlink_metadata(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
-    };
+        Err(e) => return Err(format!("cannot stat {}: {e}", path.display())),
+        Ok(meta) => {
+            if !meta.file_type().is_file() {
+                return Err(format!(
+                    "{} is not a regular file; refusing to trust consent log",
+                    path.display()
+                ));
+            }
+        }
+    }
+    let raw = crate::crypto::read_regular_file_nonblocking(&path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if !raw.is_empty() && !raw.ends_with('\n') {
+        return Err(format!(
+            "{} has a truncated trailing line (missing newline); refusing to trust consent log",
+            path.display()
+        ));
+    }
     let mut out = Vec::new();
-    for line in raw.lines().filter(|l| !l.trim().is_empty()) {
-        let entry: TakeoverConsentLogEntry = serde_json::from_str(line)
-            .map_err(|e| format!("cannot parse consent entry in {}: {e}", path.display()))?;
+    for (idx, line) in raw.lines().enumerate() {
+        if line.trim().is_empty() {
+            return Err(format!(
+                "{} contains an empty line at line {}; refusing to trust consent log",
+                path.display(),
+                idx + 1
+            ));
+        }
+        let entry: TakeoverConsentLogEntry = serde_json::from_str(line).map_err(|e| {
+            format!(
+                "cannot parse consent entry at line {} in {}: {e}",
+                idx + 1,
+                path.display()
+            )
+        })?;
         out.push(entry);
     }
     Ok(out)
@@ -117,12 +147,14 @@ fn append_takeover_consent_log(
     ctx: &TakeoverContext<'_>,
     consent: &BackupMissingConsent,
 ) -> Result<(), String> {
-    use std::io::Write;
     let path = ctx.app_dir.join(TAKEOVER_LOG_REL);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
+    // Validate every existing entry (including torn tails and non-regular files) BEFORE
+    // publishing the new entry, so an untrustworthy log fails closed before stopping helpers.
+    let mut entries = read_takeover_consent_log(ctx.app_dir)?;
     let role_str = match ctx.role {
         CallerRole::Window => "window",
         CallerRole::Daemon => "daemon",
@@ -137,24 +169,75 @@ fn append_takeover_consent_log(
         own_pid: ctx.own_pid,
         own_exe: ctx.own_exe.to_owned(),
     };
-    let mut line = serde_json::to_string(&entry)
-        .map_err(|e| format!("cannot serialize consent entry: {e}"))?;
-    line.push('\n');
+    entries.push(entry.clone());
 
-    let mut opts = fs::OpenOptions::new();
-    opts.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+    let mut payload = String::new();
+    for item in &entries {
+        let line = serde_json::to_string(item)
+            .map_err(|e| format!("cannot serialize consent entry: {e}"))?;
+        payload.push_str(&line);
+        payload.push('\n');
     }
-    let mut file = opts
-        .open(&path)
-        .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    file.write_all(line.as_bytes())
+    // Crash-safe private publication (exclusive temp file, 0o600 / private ACL, sync_all,
+    // atomic rename, and parent dir sync).
+    write_private_atomic(&path, payload.as_bytes())
+        .map_err(|e| format!("cannot publish {}: {e}", path.display()))?;
+    if let Some(parent) = path.parent() {
+        let _ = crate::client_id::sync_dir(parent);
+    }
+    // Re-read and verify the persisted log ends with the exact entry we just published.
+    let verified = read_takeover_consent_log(ctx.app_dir)?;
+    if verified.last() != Some(&entry) {
+        return Err(format!(
+            "consent log verification failed after writing {}",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Persisted pre-fence launch authority state in `.takeover.run/fence-rollback.json` so
+/// rollback and retries after a partial fence never lose the original registration or
+/// active service state (D12).
+pub const FENCE_ROLLBACK_FILE: &str = "fence-rollback.json";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FenceRollbackState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior_exe: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior_content: Option<String>,
+    pub had_registration: bool,
+    pub prior_service_active: bool,
+    #[serde(default)]
+    pub unloaded_job: bool,
+}
+
+fn read_fence_rollback_state(app_dir: &Path) -> Result<Option<FenceRollbackState>, String> {
+    let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCE_ROLLBACK_FILE);
+    match crate::crypto::read_regular_file_nonblocking(&path) {
+        Ok(raw) => serde_json::from_str(&raw)
+            .map(Some)
+            .map_err(|e| format!("cannot parse {}: {e}", path.display())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
+    }
+}
+
+fn write_fence_rollback_state(app_dir: &Path, state: &FenceRollbackState) -> Result<(), String> {
+    let path = app_dir.join(TAKEOVER_RUN_DIR).join(FENCE_ROLLBACK_FILE);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let bytes = serde_json::to_vec(state)
+        .map_err(|e| format!("cannot serialize {}: {e}", path.display()))?;
+    write_private_atomic(&path, &bytes)
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    file.sync_all()
-        .map_err(|e| format!("cannot sync {}: {e}", path.display()))?;
+    if let Some(parent) = path.parent() {
+        let _ = crate::client_id::sync_dir(parent);
+    }
     Ok(())
 }
 pub const TAKEOVER_RUN_DIR: &str = ".takeover.run";
@@ -451,19 +534,48 @@ pub trait HelperRegistrar: Send + Sync {
         Ok(())
     }
 
+    /// Capture the exact prior registration and active service state BEFORE fencing (D12).
+    ///
+    /// Must fail closed if a registration exists on disk but cannot be read, so takeover
+    /// never fences an authority it cannot restore.
+    fn capture_rollback_state(&self) -> Result<FenceRollbackState, String> {
+        let exe = self.registered_exe()?;
+        let had_registration = exe.is_some();
+        let prior_content = if had_registration {
+            self.registration_content()?
+        } else {
+            None
+        };
+        Ok(FenceRollbackState {
+            prior_exe: exe,
+            prior_content,
+            had_registration,
+            prior_service_active: had_registration,
+            unloaded_job: false,
+        })
+    }
+
+    /// Fence launch authority and report both whether the on-disk registration changed
+    /// and whether a loaded supervisor job was unloaded (even if on-disk content was
+    /// already current and returned [`RewriteResult::Unchanged`]).
+    fn fence_launch_authority_detailed(
+        &self,
+        exec_path: &str,
+        args: &[String],
+    ) -> Result<(RewriteResult, bool), String> {
+        let res = self.fence_launch_authority(exec_path, args)?;
+        Ok((res, res == RewriteResult::Rewritten))
+    }
+
     /// Roll back a Step 5c fence after a post-fence failure (such as Step 6b snapshot
     /// failure) before migration has modified any data (D12).
     ///
-    /// Restores the prior on-disk registration (`prior_content`, when `had_registration`
-    /// is true) and reloads/restarts the prior service so the old install is not left
-    /// fenced with no helper running. Returns `Ok(true)` when restored to the pre-fence
-    /// state, `Ok(false)` when there was nothing to restore, or `Err(msg)` on failure.
-    fn rollback_fence(
-        &self,
-        _prior_content: Option<&str>,
-        _had_registration: bool,
-        _unregistered_unloaded: bool,
-    ) -> Result<bool, String> {
+    /// Restores the prior on-disk registration (`state.prior_content`, when
+    /// `state.had_registration` is true) and reloads/restarts the prior service ONLY when
+    /// `state.prior_service_active` was true, checking command results and service
+    /// identity. Returns `Ok(true)` when restored to the pre-fence state, `Ok(false)`
+    /// when there was nothing to restore, or `Err(msg)` on incomplete restoration.
+    fn rollback_fence(&self, _state: &FenceRollbackState) -> Result<bool, String> {
         Ok(false)
     }
 
@@ -554,6 +666,9 @@ pub enum TakeoverFault {
     /// A concurrent writer commits a row into the Accounts database at the fence/stop
     /// boundary (between Step 5c and Step 6), proving Step 6b captures it under quiescence (D12).
     CommitAtFenceBoundary,
+    /// Step 6b publishes `manifest.json` and then fails (like a post-manifest directory
+    /// sync failure), proving D12 durably invalidates the manifest before resuming writers.
+    SnapshotPostManifestFailure,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -2724,10 +2839,23 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 }
             }
             (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
-                if let Some(consent) = ctx.backup_missing_consent.as_ref()
+                if ctx.role == CallerRole::Window
+                    && let Some(consent) = ctx.backup_missing_consent.as_ref()
                     && consent.is_valid()
                 {
-                    append_takeover_consent_log(ctx, consent)?;
+                    if let Err(err) = append_takeover_consent_log(ctx, consent) {
+                        return Ok(TakeoverOutcome {
+                            state: TakeoverState::Refused,
+                            reason: "consent_log_error".to_owned(),
+                            detail: format!(
+                                "could not durably record backup-missing consent before stopping helpers: {err}"
+                            ),
+                            registration: RegistrationStatus::Unchanged,
+                            migrated: false,
+                            stopped_pids: Vec::new(),
+                            undecryptable_rows: 0,
+                        });
+                    }
                     consented_without_backup = true;
                 } else {
                     return Ok(TakeoverOutcome {
@@ -2970,6 +3098,71 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         return refuse(ctx, "old_helper_alive", err, Vec::new());
     }
     let before_fence = registration_snapshot(ctx);
+    // Capture or reload the durable pre-fence rollback state BEFORE Step 5c touches
+    // launch authority (D12). If a prior attempt left `fence-rollback.json` after a
+    // partial fence, preserve that original authority instead of overwriting it.
+    let mut rollback_state = if !serves_another_folder {
+        match read_fence_rollback_state(ctx.app_dir) {
+            Ok(Some(saved)) => saved,
+            Ok(None) => match ctx.registrar.capture_rollback_state() {
+                Ok(captured) => {
+                    if captured.had_registration && captured.prior_content.is_none() {
+                        // A test double that does not model raw content keeps `None`;
+                        // real OS registrars always populate `prior_content` or return `Err`.
+                    }
+                    captured
+                }
+                Err(err) => {
+                    return refuse(
+                        ctx,
+                        "registration_failed",
+                        format!(
+                            "cannot capture prior helper launch authority before fencing: {err}"
+                        ),
+                        Vec::new(),
+                    );
+                }
+            },
+            Err(err) => {
+                return refuse(
+                    ctx,
+                    "registration_failed",
+                    format!("cannot read prior fence rollback state: {err}"),
+                    Vec::new(),
+                );
+            }
+        }
+    } else {
+        FenceRollbackState::default()
+    };
+
+    // On macOS, a loaded job with NO plist on disk cannot be re-bootstrapped if Step 6b
+    // snapshot creation fails after unloading it; refuse BEFORE unloading when a snapshot
+    // is still required (D12).
+    if write_snapshot
+        && !serves_another_folder
+        && !registration_on_disk
+        && !rollback_state.had_registration
+        && rollback_state.prior_service_active
+    {
+        return refuse(
+            ctx,
+            "registration_failed",
+            "a background helper job is loaded with no registration file on disk, so its launch authority could not be restored if pre-3.0.0 backup creation fails; refusing before unloading it".to_owned(),
+            Vec::new(),
+        );
+    }
+
+    if !serves_another_folder
+        && (registration_on_disk
+            || rollback_state.had_registration
+            || rollback_state.prior_service_active)
+        && let Err(err) = write_fence_rollback_state(ctx.app_dir, &rollback_state)
+    {
+        return refuse(ctx, "registration_failed", err, Vec::new());
+    }
+
+    let mut fenced_unloaded_job = false;
     let fenced = if serves_another_folder {
         if let Err(err) = ctx
             .registrar
@@ -2988,9 +3181,16 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     } else if registration_on_disk {
         match ctx
             .registrar
-            .fence_launch_authority(ctx.own_exe, &replacement_args)
+            .fence_launch_authority_detailed(ctx.own_exe, &replacement_args)
         {
-            Ok(result) => result,
+            Ok((result, unloaded)) => {
+                fenced_unloaded_job = unloaded;
+                if unloaded {
+                    rollback_state.unloaded_job = true;
+                    let _ = write_fence_rollback_state(ctx.app_dir, &rollback_state);
+                }
+                result
+            }
             Err(err) => {
                 return refuse_with(
                     ctx,
@@ -3013,7 +3213,13 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             .registrar
             .fence_unregistered_launch_authority(ctx.own_exe, &record_intent)
         {
-            Ok(unloaded) => unregistered_job_unloaded = unloaded || owed_replacement,
+            Ok(unloaded) => {
+                unregistered_job_unloaded = unloaded || owed_replacement;
+                if unloaded {
+                    rollback_state.unloaded_job = true;
+                    let _ = write_fence_rollback_state(ctx.app_dir, &rollback_state);
+                }
+            }
             Err(err) => {
                 return refuse(
                     ctx,
@@ -3076,37 +3282,46 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 admitted_empty = coverage == AccountsDbCoverage::PendingAndEmpty;
                 accounts_db_seen = seen;
             }
-            Err((reason, mut detail)) => {
-                let final_status =
-                    if fenced == RewriteResult::Rewritten || unregistered_job_unloaded {
-                        let prior_content = before_fence
-                            .as_ref()
-                            .and_then(|(_, _, content)| content.as_deref());
-                        match ctx.registrar.rollback_fence(
-                            prior_content,
-                            registration_on_disk,
-                            unregistered_job_unloaded,
-                        ) {
-                            Ok(true) => {
-                                let _ = fs::remove_file(
-                                    ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE),
-                                );
-                                if unregistered_job_unloaded {
-                                    let _ = fs::remove_file(&intent_path);
-                                }
-                                RegistrationStatus::Unchanged
+            Err((reason, mut detail, snapshot_invalidated)) => {
+                let needs_rollback = fenced == RewriteResult::Rewritten
+                    || fenced_unloaded_job
+                    || unregistered_job_unloaded
+                    || rollback_state.unloaded_job;
+                let final_status = if !snapshot_invalidated {
+                    detail.push_str(
+                        "; leaving helper fenced because the failed snapshot could not be durably invalidated",
+                    );
+                    published_status(ctx, &before_fence, fence_status)
+                } else if needs_rollback {
+                    match ctx.registrar.rollback_fence(&rollback_state) {
+                        Ok(true) => {
+                            let _ = fs::remove_file(
+                                ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE),
+                            );
+                            let _ = fs::remove_file(
+                                ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCE_ROLLBACK_FILE),
+                            );
+                            if unregistered_job_unloaded {
+                                let _ = fs::remove_file(&intent_path);
                             }
-                            Ok(false) => fence_status,
-                            Err(rb_err) => {
-                                detail.push_str(&format!(
-                                    "; rollback of fenced helper registration failed: {rb_err}"
-                                ));
-                                published_status(ctx, &before_fence, fence_status)
-                            }
+                            RegistrationStatus::Unchanged
                         }
-                    } else {
-                        fence_status
-                    };
+                        Ok(false) => {
+                            detail.push_str(
+                                "; prior helper launch authority could not be restored automatically",
+                            );
+                            published_status(ctx, &before_fence, fence_status)
+                        }
+                        Err(rb_err) => {
+                            detail.push_str(&format!(
+                                "; rollback of fenced helper registration failed: {rb_err}"
+                            ));
+                            published_status(ctx, &before_fence, fence_status)
+                        }
+                    }
+                } else {
+                    fence_status
+                };
                 return refuse_with(ctx, reason, detail, stopped_pids, final_status);
             }
         }
@@ -3331,6 +3546,7 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     }
     // Every old helper is stopped; a stale list would only widen a later Step 6.
     let _ = fs::remove_file(ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE));
+    let _ = fs::remove_file(ctx.app_dir.join(TAKEOVER_RUN_DIR).join(FENCE_ROLLBACK_FILE));
 
     Ok(TakeoverOutcome {
         state: TakeoverState::Done,
@@ -6091,17 +6307,115 @@ impl HelperRegistrar for OsHelperRegistrar {
         }
     }
 
-    fn rollback_fence(
+    fn capture_rollback_state(&self) -> Result<FenceRollbackState, String> {
+        let prior_exe = self.registered_exe()?;
+        let had_registration = prior_exe.is_some();
+        let prior_content = if had_registration {
+            let content = self.registration_content()?;
+            if content.is_none() {
+                return Err(
+                    "helper registration exists but its content could not be read before fencing"
+                        .to_owned(),
+                );
+            }
+            content
+        } else {
+            None
+        };
+        #[cfg(target_os = "macos")]
+        let prior_service_active = {
+            let print = launchctl_print_helper(LAUNCHCTL_TIMEOUT);
+            match crate::helper::classify_loaded_launch_agent(print, "")? {
+                LoadedLaunchAgent::NotLoaded => false,
+                LoadedLaunchAgent::Ours | LoadedLaunchAgent::Foreign(_) => true,
+            }
+        };
+        #[cfg(target_os = "windows")]
+        let prior_service_active = {
+            if !had_registration {
+                false
+            } else {
+                let mut cmd = std::process::Command::new("powershell");
+                cmd.args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    &format!(
+                        "(Get-ScheduledTask -TaskName '{}' -ErrorAction Stop).State.value__",
+                        WINDOWS_TASK_NAME
+                    ),
+                ]);
+                match crate::helper::run_command_with_timeout(
+                    cmd,
+                    SUPERVISOR_COMMAND_TIMEOUT,
+                    "Get-ScheduledTask State",
+                ) {
+                    Ok(out) if out.status.success() => {
+                        let text = String::from_utf8_lossy(&out.stdout);
+                        parse_windows_task_state(&text)?.is_running()
+                    }
+                    _ => false,
+                }
+            }
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let prior_service_active = {
+            if !had_registration {
+                false
+            } else {
+                let mut cmd = std::process::Command::new("systemctl");
+                cmd.args(["--user", "is-active", LINUX_UNIT_NAME]);
+                match crate::helper::run_command_with_timeout(
+                    cmd,
+                    SUPERVISOR_COMMAND_TIMEOUT,
+                    "systemctl --user is-active",
+                ) {
+                    Ok(out) => {
+                        let st = String::from_utf8_lossy(&out.stdout);
+                        matches!(st.trim(), "active" | "activating" | "reloading")
+                    }
+                    Err(_) => false,
+                }
+            }
+        };
+        Ok(FenceRollbackState {
+            prior_exe,
+            prior_content,
+            had_registration,
+            prior_service_active,
+            unloaded_job: false,
+        })
+    }
+
+    fn fence_launch_authority_detailed(
         &self,
-        prior_content: Option<&str>,
-        had_registration: bool,
-        _unregistered_unloaded: bool,
-    ) -> Result<bool, String> {
-        if !had_registration {
+        exec_path: &str,
+        args: &[String],
+    ) -> Result<(RewriteResult, bool), String> {
+        #[cfg(target_os = "macos")]
+        {
+            let unloaded = unload_foreign_launch_agent(
+                exec_path,
+                &|print| self.verify_loaded_job_serves_this_folder(print),
+                &|| Ok(()),
+                LAUNCHCTL_TIMEOUT,
+            )?;
+            let res = self.rewrite_in_place(exec_path, args, false)?;
+            Ok((res, unloaded))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let res = self.rewrite_in_place(exec_path, args, true)?;
+            Ok((res, res == RewriteResult::Rewritten))
+        }
+    }
+
+    fn rollback_fence(&self, state: &FenceRollbackState) -> Result<bool, String> {
+        if !state.had_registration {
             return Ok(false);
         }
-        let Some(raw) = prior_content else {
-            return Ok(false);
+        let Some(raw) = state.prior_content.as_deref() else {
+            return Err("prior helper registration content was not captured".to_owned());
         };
         #[cfg(target_os = "macos")]
         {
@@ -6112,16 +6426,52 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("LaunchAgents")
                 .join(format!("{DEFAULT_LABEL}.plist"));
             write_private_atomic(&plist, raw.as_bytes()).map_err(|e| e.to_string())?;
-            bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)?;
+            if let Some(parent) = plist.parent() {
+                let _ = crate::client_id::sync_dir(parent);
+            }
+            if state.prior_service_active {
+                bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)?;
+                if let Some(expected_exe) = state.prior_exe.as_deref() {
+                    let loaded = loaded_launch_agent(expected_exe, LAUNCHCTL_TIMEOUT)?;
+                    if loaded != LoadedLaunchAgent::Ours {
+                        return Err(format!(
+                            "LaunchAgent rollback did not restore expected executable {expected_exe} (state: {loaded:?})"
+                        ));
+                    }
+                }
+            }
             Ok(true)
         }
         #[cfg(target_os = "windows")]
         {
-            let tmp = std::env::temp_dir().join(format!(
-                "cashpilot-task-rollback-{}.xml",
-                std::process::id()
-            ));
-            fs::write(&tmp, utf16le_with_bom(raw)).map_err(|e| e.to_string())?;
+            use std::io::Write;
+            struct TempCleanup(PathBuf);
+            impl Drop for TempCleanup {
+                fn drop(&mut self) {
+                    let _ = fs::remove_file(&self.0);
+                }
+            }
+            let stage_dir = self.app_dir.join(TAKEOVER_RUN_DIR);
+            fs::create_dir_all(&stage_dir).map_err(|e| e.to_string())?;
+            let mut nonce = [0u8; 16];
+            getrandom::fill(&mut nonce)
+                .map_err(|e| format!("cannot generate rollback staging nonce: {e}"))?;
+            let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
+            let tmp = stage_dir.join(format!("task-rollback-{hex}.xml"));
+            let _cleanup = TempCleanup(tmp.clone());
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&tmp)
+                .map_err(|e| {
+                    format!("cannot create private staging file {}: {e}", tmp.display())
+                })?;
+            file.write_all(&utf16le_with_bom(raw))
+                .map_err(|e| format!("cannot write staging XML: {e}"))?;
+            file.sync_all()
+                .map_err(|e| format!("cannot sync staging XML: {e}"))?;
+            drop(file);
+
             let mut create = std::process::Command::new("schtasks");
             create.args([
                 "/create",
@@ -6131,26 +6481,40 @@ impl HelperRegistrar for OsHelperRegistrar {
                 &tmp.to_string_lossy(),
                 "/f",
             ]);
-            let create_out = crate::helper::run_command_with_timeout(
+            let out = crate::helper::run_command_with_timeout(
                 create,
                 SUPERVISOR_COMMAND_TIMEOUT,
                 "schtasks /create (rollback)",
-            );
-            let _ = fs::remove_file(&tmp);
-            let out = create_out?;
+            )?;
             if !out.status.success() {
                 return Err(format!(
                     "schtasks /create rollback failed: {}",
                     String::from_utf8_lossy(&out.stderr).trim()
                 ));
             }
-            let mut run = std::process::Command::new("schtasks");
-            run.args(["/run", "/tn", WINDOWS_TASK_NAME]);
-            let _ = crate::helper::run_command_with_timeout(
-                run,
-                SUPERVISOR_COMMAND_TIMEOUT,
-                "schtasks /run (rollback)",
-            );
+            if let Some(expected_exe) = state.prior_exe.as_deref() {
+                let current_exe = query_windows_registered_exe()?;
+                if current_exe.as_deref() != Some(expected_exe) {
+                    return Err(format!(
+                        "Windows task rollback restored {current_exe:?}, expected {expected_exe:?}"
+                    ));
+                }
+            }
+            if state.prior_service_active {
+                let mut run = std::process::Command::new("schtasks");
+                run.args(["/run", "/tn", WINDOWS_TASK_NAME]);
+                let run_out = crate::helper::run_command_with_timeout(
+                    run,
+                    SUPERVISOR_COMMAND_TIMEOUT,
+                    "schtasks /run (rollback)",
+                )?;
+                if !run_out.status.success() {
+                    return Err(format!(
+                        "schtasks /run rollback failed: {}",
+                        String::from_utf8_lossy(&run_out.stderr).trim()
+                    ));
+                }
+            }
             Ok(true)
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -6163,6 +6527,9 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join("user")
                 .join(LINUX_UNIT_NAME);
             write_private_atomic(&unit, raw.as_bytes()).map_err(|e| e.to_string())?;
+            if let Some(parent) = unit.parent() {
+                let _ = crate::client_id::sync_dir(parent);
+            }
             let mut reload = std::process::Command::new("systemctl");
             reload.args(["--user", "daemon-reload"]);
             let reload_out = crate::helper::run_command_with_timeout(
@@ -6176,13 +6543,43 @@ impl HelperRegistrar for OsHelperRegistrar {
                     String::from_utf8_lossy(&reload_out.stderr).trim()
                 ));
             }
-            let mut start = std::process::Command::new("systemctl");
-            start.args(["--user", "start", LINUX_UNIT_NAME]);
-            let _ = crate::helper::run_command_with_timeout(
-                start,
-                SUPERVISOR_COMMAND_TIMEOUT,
-                "systemctl --user start (rollback)",
-            );
+            if let Some(expected_exe) = state.prior_exe.as_deref() {
+                let current_exe = linux_registered_exe_from_path(&unit)?;
+                if current_exe.as_deref() != Some(expected_exe) {
+                    return Err(format!(
+                        "systemd unit rollback restored {current_exe:?}, expected {expected_exe:?}"
+                    ));
+                }
+            }
+            if state.prior_service_active {
+                let mut start = std::process::Command::new("systemctl");
+                start.args(["--user", "start", LINUX_UNIT_NAME]);
+                let start_out = crate::helper::run_command_with_timeout(
+                    start,
+                    SUPERVISOR_COMMAND_TIMEOUT,
+                    "systemctl --user start (rollback)",
+                )?;
+                if !start_out.status.success() {
+                    return Err(format!(
+                        "systemctl --user start rollback failed: {}",
+                        String::from_utf8_lossy(&start_out.stderr).trim()
+                    ));
+                }
+                let mut check = std::process::Command::new("systemctl");
+                check.args(["--user", "is-active", LINUX_UNIT_NAME]);
+                let check_out = crate::helper::run_command_with_timeout(
+                    check,
+                    SUPERVISOR_COMMAND_TIMEOUT,
+                    "systemctl --user is-active (rollback verify)",
+                )?;
+                let active_state = String::from_utf8_lossy(&check_out.stdout);
+                if !matches!(active_state.trim(), "active" | "activating") {
+                    return Err(format!(
+                        "systemd service did not become active after rollback (state: {})",
+                        active_state.trim()
+                    ));
+                }
+            }
             Ok(true)
         }
     }
@@ -6772,7 +7169,7 @@ fn write_and_check_final_snapshot(
     ctx: &TakeoverContext<'_>,
     lock: &cashpilot_backup::MigrateLock,
     accounts_db: &Path,
-) -> Result<(Option<AccountsDbIdentity>, AccountsDbCoverage), (&'static str, String)> {
+) -> Result<(Option<AccountsDbIdentity>, AccountsDbCoverage), (&'static str, String, bool)> {
     use crate::final_backup::{SnapshotError, verify_snapshot_restores, write_final_snapshot};
     let version = read_helper_record_strict(ctx.app_dir)
         .ok()
@@ -6794,22 +7191,23 @@ fn write_and_check_final_snapshot(
     let marker_write_failure = ctx.fault == TakeoverFault::SnapshotMarkerWriteFailure;
     #[cfg(not(any(test, feature = "fault-injection")))]
     let marker_write_failure = false;
-    if marker_write_failure {
-        return Err((
-            "backup_failed",
-            format!(
-                "cannot write the pre-3.0.0 verification marker {}: injected failure",
-                verification_marker.display()
-            ),
-        ));
-    }
-    if let Err(e) = write_private_atomic(&verification_marker, b"snapshot verification pending\n") {
+    let marked = if marker_write_failure {
+        Err(std::io::Error::other("injected failure"))
+    } else {
+        write_private_atomic(&verification_marker, b"snapshot verification pending\n")
+    };
+    if let Err(e) = marked {
+        // Nothing was published under the marker, and Step 4 found no admissible snapshot,
+        // so a marker that did reach the disk protects nothing. Left behind it would make
+        // every later launch refuse a backup that does not exist.
+        let _ = fs::remove_file(&verification_marker);
         return Err((
             "backup_failed",
             format!(
                 "cannot write the pre-3.0.0 verification marker {}: {e}",
                 verification_marker.display()
             ),
+            true,
         ));
     }
     let written = write_final_snapshot(
@@ -6828,37 +7226,36 @@ fn write_and_check_final_snapshot(
         ctx.fault == TakeoverFault::SnapshotDiscardMarkerWriteFailure;
     #[cfg(not(any(test, feature = "fault-injection")))]
     let discard_marker_write_failure = false;
+    let fail = |reason: &'static str, msg: String| {
+        let (detail, invalidated) = discard_failed_snapshot(
+            ctx.app_dir,
+            msg,
+            cleanup_failure,
+            discard_marker_write_failure,
+        );
+        Err((reason, detail, invalidated))
+    };
     match written {
         Ok(_) => {}
-        Err(SnapshotError::Write(msg)) => {
-            return Err((
-                "backup_failed",
-                discard_failed_snapshot(
-                    ctx.app_dir,
-                    msg,
-                    cleanup_failure,
-                    discard_marker_write_failure,
-                ),
-            ));
-        }
-        Err(SnapshotError::Verify(msg)) => {
-            return Err((
-                "corrupt_backup",
-                discard_failed_snapshot(
-                    ctx.app_dir,
-                    msg,
-                    cleanup_failure,
-                    discard_marker_write_failure,
-                ),
-            ));
-        }
+        Err(SnapshotError::Write(msg)) => return fail("backup_failed", msg),
+        Err(SnapshotError::Verify(msg)) => return fail("corrupt_backup", msg),
     }
     #[cfg(any(test, feature = "fault-injection"))]
     if ctx.fault == TakeoverFault::SnapshotCrashAfterManifest {
         return Err((
             "backup_failed",
             "fault: stopped after publishing the snapshot manifest".to_owned(),
+            false,
         ));
+    }
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::SnapshotPostManifestFailure {
+        // Simulates a post-manifest sync failure (like `backup/src/pre_upgrade.rs` failing
+        // on directory sync AFTER `manifest.json` was published).
+        return fail(
+            "backup_failed",
+            "fault: simulated post-manifest directory sync failure".to_owned(),
+        );
     }
     #[cfg(any(test, feature = "fault-injection"))]
     if matches!(
@@ -6866,62 +7263,65 @@ fn write_and_check_final_snapshot(
         TakeoverFault::SnapshotDamagedAfterWrite
             | TakeoverFault::SnapshotCleanupFailure
             | TakeoverFault::SnapshotDiscardMarkerWriteFailure
-    ) {
-        fault_damage_snapshot_database(ctx.app_dir).map_err(|e| ("backup_failed", e))?;
+    ) && let Err(e) = fault_damage_snapshot_database(ctx.app_dir)
+    {
+        return fail("backup_failed", e);
     }
     let manifest = match inspect_pre_300_backup_with_marker(ctx.app_dir) {
         (BackupState::Complete, Some(manifest)) => manifest,
-        (BackupState::CorruptManifest(msg), _) => {
-            return Err((
-                "corrupt_backup",
-                discard_failed_snapshot(
-                    ctx.app_dir,
-                    msg,
-                    cleanup_failure,
-                    discard_marker_write_failure,
-                ),
-            ));
-        }
+        (BackupState::CorruptManifest(msg), _) => return fail("corrupt_backup", msg),
         (state, _) => {
-            return Err((
+            return fail(
                 "corrupt_backup",
-                discard_failed_snapshot(
-                    ctx.app_dir,
-                    format!("the pre-3.0.0 backup just written is not complete ({state:?})"),
-                    cleanup_failure,
-                    discard_marker_write_failure,
-                ),
-            ));
+                format!("the pre-3.0.0 backup just written is not complete ({state:?})"),
+            );
         }
     };
     if let Err(err) = verify_snapshot_restores(ctx.app_dir, &manifest) {
-        return Err((
-            "corrupt_backup",
-            discard_failed_snapshot(
-                ctx.app_dir,
-                err,
-                cleanup_failure,
-                discard_marker_write_failure,
-            ),
-        ));
+        return fail("corrupt_backup", err);
     }
-    let coverage = check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest)
-        .map_err(|e| ("corrupt_backup", e))?;
-    let seen = observe_accounts_db(accounts_db).map_err(|e| ("corrupt_backup", e))?;
+    let coverage = match check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest) {
+        Ok(c) => c,
+        Err(e) => return fail("corrupt_backup", e),
+    };
+    let seen = match observe_accounts_db(accounts_db) {
+        Ok(s) => s,
+        Err(e) => return fail("corrupt_backup", e),
+    };
     if let Err(err) = clear_snapshot_verification_marker(ctx.app_dir) {
-        return Err(("backup_failed", err));
+        return fail("backup_failed", err);
     }
     Ok((seen, coverage))
 }
 
 /// Remove a snapshot that this handoff just wrote but could not admit. Leaving its
 /// manifest published would make the next launch treat a rejected snapshot as complete.
+///
+/// Returns the refusal text and whether the snapshot is durably gone. Only then may the
+/// old helper write again (D12): once it does, the snapshot no longer matches the folder,
+/// so one that could still come back would lose what the helper wrote.
 fn discard_failed_snapshot(
     app_dir: &Path,
     detail: String,
     force_cleanup_failure: bool,
     force_marker_write_failure: bool,
-) -> String {
+) -> (String, bool) {
+    discard_failed_snapshot_with(
+        app_dir,
+        detail,
+        force_cleanup_failure,
+        force_marker_write_failure,
+        cashpilot_backup::sync_dir,
+    )
+}
+
+fn discard_failed_snapshot_with(
+    app_dir: &Path,
+    detail: String,
+    force_cleanup_failure: bool,
+    force_marker_write_failure: bool,
+    sync_dir: impl Fn(&Path) -> std::io::Result<()>,
+) -> (String, bool) {
     let backups_root = app_dir.join("backups");
     let verification_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
     let mut errors = Vec::new();
@@ -6938,37 +7338,57 @@ fn discard_failed_snapshot(
             verification_marker.display()
         ));
     }
-    let backup_dir = app_dir
-        .join("backups")
-        .join(crate::upgrade::BACKUP_DIR_NAME);
+    let backup_dir = backups_root.join(crate::upgrade::BACKUP_DIR_NAME);
     // Unpublish the manifest first. If directory cleanup is interrupted, the
     // next launch still sees the rejection marker and cannot admit the snapshot.
     let manifest = backup_dir.join(crate::upgrade::BACKUP_MANIFEST_FILE);
-    if let Err(err) = fs::remove_file(&manifest)
-        && err.kind() != ErrorKind::NotFound
-    {
-        errors.push(format!(
+    match fs::remove_file(&manifest) {
+        Ok(()) => {
+            if let Err(err) = sync_dir(&backup_dir) {
+                errors.push(format!(
+                    "could not sync {} after removing its manifest: {err}",
+                    backup_dir.display()
+                ));
+            }
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => errors.push(format!(
             "could not remove manifest {}: {err}",
             manifest.display()
-        ));
+        )),
     }
     let cleanup_result = if force_cleanup_failure {
         Err(std::io::Error::other("injected snapshot cleanup failure"))
     } else {
-        fs::remove_dir_all(&backup_dir)
+        match fs::remove_dir_all(&backup_dir) {
+            // The write failed before it made the folder: there is nothing to remove.
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
     };
-    if let Err(err) = cleanup_result {
-        errors.push(format!(
-            "could not remove failed pre-3.0.0 backup {}: {err}",
-            backup_dir.display()
-        ));
-    } else if let Err(err) = cashpilot_backup::sync_dir(&backups_root) {
-        errors.push(format!(
-            "could not sync the backups directory {} after cleanup: {err}",
-            backups_root.display()
-        ));
-    }
-    if errors.is_empty() {
+    let gone = match cleanup_result {
+        Err(err) => {
+            errors.push(format!(
+                "could not remove failed pre-3.0.0 backup {}: {err}",
+                backup_dir.display()
+            ));
+            false
+        }
+        Ok(()) => match sync_dir(&backups_root) {
+            Ok(()) => true,
+            Err(err) => {
+                errors.push(format!(
+                    "could not sync the backups directory {} after cleanup: {err}",
+                    backups_root.display()
+                ));
+                false
+            }
+        },
+    };
+    // The marker guards a snapshot that may still be there. Once the snapshot is durably
+    // gone it guards nothing, and left behind (a full disk fails the marker write above
+    // too) it would refuse every later launch.
+    if gone {
         if let Err(err) = fs::remove_file(&verification_marker)
             && err.kind() != ErrorKind::NotFound
         {
@@ -6976,10 +7396,7 @@ fn discard_failed_snapshot(
                 "could not remove the rejected snapshot marker {}: {err}",
                 verification_marker.display()
             ));
-        }
-        if errors.is_empty()
-            && let Err(err) = cashpilot_backup::sync_dir(&backups_root)
-        {
+        } else if let Err(err) = sync_dir(&backups_root) {
             errors.push(format!(
                 "could not sync the backups directory {} after marker removal: {err}",
                 backups_root.display()
@@ -6987,9 +7404,9 @@ fn discard_failed_snapshot(
         }
     }
     if errors.is_empty() {
-        detail
+        (detail, gone)
     } else {
-        format!("{detail}; {}", errors.join("; "))
+        (format!("{detail}; {}", errors.join("; ")), gone)
     }
 }
 
@@ -7018,6 +7435,70 @@ fn clear_snapshot_verification_marker(app_dir: &Path) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod d12_invalidation_tests {
+    use super::*;
+    use crate::upgrade::{BACKUP_DIR_NAME, BACKUP_MANIFEST_FILE};
+
+    fn published_snapshot() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let app = tempfile::TempDir::new().unwrap();
+        let backups = app.path().join("backups");
+        let backup_dir = backups.join(BACKUP_DIR_NAME);
+        fs::create_dir_all(&backup_dir).unwrap();
+        fs::write(backup_dir.join(BACKUP_MANIFEST_FILE), b"manifest").unwrap();
+        let marker = backups.join(BACKUP_VERIFICATION_MARKER);
+        fs::write(&marker, b"pending").unwrap();
+        (app, backup_dir, marker)
+    }
+
+    #[test]
+    fn sync_failure_withholds_rollback_and_keeps_the_marker() {
+        let (app, backup_dir, marker) = published_snapshot();
+        let (detail, invalidated) = discard_failed_snapshot_with(
+            app.path(),
+            "snapshot failed".to_owned(),
+            false,
+            false,
+            |_path| Err(std::io::Error::other("injected sync failure")),
+        );
+        assert!(
+            !invalidated,
+            "rollback must remain withheld after sync failure"
+        );
+        assert!(detail.contains("injected sync failure"));
+        assert!(!backup_dir.join(BACKUP_MANIFEST_FILE).exists());
+        assert!(marker.is_file(), "the marker still guards the snapshot");
+    }
+
+    /// A full disk fails the marker write as well. The snapshot is still durably gone, so
+    /// the old helper may resume and the next launch may try again.
+    #[test]
+    fn a_failed_marker_write_leaves_no_marker_once_the_snapshot_is_gone() {
+        let (app, backup_dir, marker) = published_snapshot();
+        let (detail, invalidated) =
+            discard_failed_snapshot(app.path(), "disk full".to_owned(), false, true);
+        assert!(invalidated, "{detail}");
+        assert!(detail.contains("could not mark"), "{detail}");
+        assert!(!backup_dir.exists());
+        assert!(!marker.exists(), "nothing is left for the marker to guard");
+    }
+
+    /// The snapshot write can fail before its folder exists. That is a clean discard.
+    #[test]
+    fn a_snapshot_that_never_got_a_folder_is_gone() {
+        let app = tempfile::TempDir::new().unwrap();
+        let (detail, invalidated) =
+            discard_failed_snapshot(app.path(), "no room".to_owned(), false, false);
+        assert_eq!((detail.as_str(), invalidated), ("no room", true));
+        assert!(
+            !app.path()
+                .join("backups")
+                .join(BACKUP_VERIFICATION_MARKER)
+                .exists()
+        );
+    }
 }
 
 /// Flip one byte of the snapshot's copy of the Accounts database, as disk damage would.

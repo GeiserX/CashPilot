@@ -7,7 +7,7 @@ use crate::sampler::ExtraUnitsReader;
 use cashpilot_desktop_app::ContainerInfo;
 use cashpilot_docker_engine::{
     DESKTOP_RUNTIME_LABEL, DockerEngine, LABEL_MANAGED, LABEL_PROXY, LABEL_ROLE, LABEL_RUNTIME,
-    LABEL_SERVICE, ROLE_TUNNEL,
+    LABEL_SERVICE, ROLE_TUNNEL, container_name, is_desktop_container,
 };
 use http::Method;
 use serde::Deserialize;
@@ -18,6 +18,8 @@ use tokio_util::sync::CancellationToken;
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(15);
 const STATS_TIMEOUT: Duration = Duration::from_secs(10);
+/// Staged tunnel/earner suffix excluded until promoted (`internal/runtime/proxied.go:321,1795`).
+const STAGED_SUFFIX: &str = "-next";
 
 #[derive(Debug, Deserialize)]
 struct ContainerSummary {
@@ -120,12 +122,32 @@ async fn read_proxied_units_on_session(
     let summaries: Vec<ContainerSummary> =
         serde_json::from_slice(&resp.body).map_err(|e| format!("decode containers: {e}"))?;
 
-    // Index tunnels by (slug, proxy_id) -> (tunnel_id, tunnel_running).
-    let mut tunnels: BTreeMap<(String, i64), (String, bool)> = BTreeMap::new();
-    let mut earners: Vec<(String, i64, String, String)> = Vec::new();
+    #[derive(Default)]
+    struct ProxiedPair {
+        earner_name: Option<String>,
+        earner_status: Option<String>,
+        tunnel_id: Option<String>,
+        tunnel_running: bool,
+    }
+
+    // Group containers by `(slug, proxy_id)` matching Go `proxiedPairs`
+    // (`internal/runtime/proxied.go:1792-1813`): exclude staged `-next` containers and
+    // emit one unit per pair, including tunnel-only copies with `status = "missing"`.
+    let mut pairs: BTreeMap<(String, i64), ProxiedPair> = BTreeMap::new();
 
     for c in summaries {
         let labels = c.labels.unwrap_or_default();
+        if !is_desktop_container(&labels) {
+            continue;
+        }
+        let name = c
+            .names
+            .first()
+            .map(|n| n.trim_start_matches('/').to_owned())
+            .unwrap_or_default();
+        if name.ends_with(STAGED_SUFFIX) {
+            continue;
+        }
         let Some(proxy_raw) = labels.get(LABEL_PROXY) else {
             continue;
         };
@@ -136,34 +158,35 @@ async fn read_proxied_units_on_session(
             continue;
         }
         let slug = labels.get(LABEL_SERVICE).cloned().unwrap_or_default();
-        let name = c
-            .names
-            .first()
-            .map(|n| n.trim_start_matches('/').to_owned())
-            .unwrap_or_default();
-        if slug.is_empty() || name.is_empty() {
+        if slug.is_empty() {
             continue;
         }
+        let entry = pairs.entry((slug, proxy_id)).or_default();
         let role = labels.get(LABEL_ROLE).map(String::as_str).unwrap_or("");
         if role == ROLE_TUNNEL {
-            let running = c.state.eq_ignore_ascii_case("running");
-            tunnels.insert((slug, proxy_id), (c.id, running));
-        } else {
-            earners.push((slug, proxy_id, name, c.state.to_ascii_lowercase()));
+            entry.tunnel_id = Some(c.id);
+            entry.tunnel_running = c.state.eq_ignore_ascii_case("running");
+        } else if !name.is_empty() {
+            entry.earner_name = Some(name);
+            entry.earner_status = Some(c.state.to_ascii_lowercase());
         }
     }
 
-    let mut out = Vec::with_capacity(earners.len());
-    for (slug, proxy_id, name, status) in earners {
+    let mut out = Vec::with_capacity(pairs.len());
+    for ((slug, proxy_id), pair) in pairs {
         if cancel.is_cancelled() {
             return Err("cancelled".to_owned());
         }
-        let (tunnel_id, rx_bytes, tx_bytes) = match tunnels.get(&(slug.clone(), proxy_id)) {
-            Some((tid, true)) => {
-                let (rx, tx) = read_tunnel_net_bytes(session, tid, &cancel).await;
-                (tid.clone(), rx, tx)
+        let name = pair
+            .earner_name
+            .unwrap_or_else(|| format!("{}-p{proxy_id}", container_name(&slug, 1)));
+        let status = pair.earner_status.unwrap_or_else(|| "missing".to_owned());
+        let (tunnel_id, rx_bytes, tx_bytes) = match pair.tunnel_id {
+            Some(tid) if pair.tunnel_running => {
+                let (rx, tx) = read_tunnel_net_bytes(session, &tid, &cancel).await;
+                (tid, rx, tx)
             }
-            Some((tid, false)) => (tid.clone(), None, None),
+            Some(tid) => (tid, None, None),
             None => (String::new(), None, None),
         };
         out.push(ContainerInfo {

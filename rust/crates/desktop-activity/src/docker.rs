@@ -9,17 +9,21 @@ use crate::probe::{
 use bytes::Bytes;
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_docker_engine::{
-    DESKTOP_RUNTIME_LABEL, DockerEngine, EngineSession, LABEL_MANAGED, LABEL_RUNTIME,
-    check_pull_stream_errors,
+    DESKTOP_RUNTIME_LABEL, DockerEngine, EndpointTarget, EngineSession, LABEL_MANAGED,
+    LABEL_RUNTIME, check_pull_stream_errors,
 };
 use chrono::{DateTime, Datelike};
 use http::{Method, StatusCode};
+use http_body_util::{BodyExt, Empty};
+use hyper::client::conn::http1;
+use hyper_util::rt::TokioIo;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -733,60 +737,73 @@ impl ActivityEngine for DockerActivityEngine {
             };
 
             let create_path = format!("/containers/create?name={}", percent_encode(&spec.name));
-            let create_resp = tokio::select! {
-                biased;
-                () = cancel.cancelled() => {
-                    session.close().await;
-                    return (Vec::new(), false, Some(ProbeError::new("run_error")));
+            // Always route through cleanup once create is attempted, even if cancellation
+            // wins while Docker is processing the create request (Finding 7, Go `docker.go:330-345`).
+            let mut create_cancelled = false;
+            let container_id = if cancel.is_cancelled() {
+                create_cancelled = true;
+                String::new()
+            } else {
+                let create_resp = tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => {
+                        create_cancelled = true;
+                        None
+                    }
+                    r = session.request(
+                        Method::POST,
+                        &create_path,
+                        Some(Bytes::from(body_bytes)),
+                        Some("application/json"),
+                        LIST_TIMEOUT,
+                    ) => Some(r),
+                };
+                match create_resp {
+                    Some(Ok(resp)) if resp.status.is_success() => {
+                        serde_json::from_slice::<CreateContainerResp>(&resp.body)
+                            .ok()
+                            .map(|c| c.id)
+                            .unwrap_or_default()
+                    }
+                    _ => String::new(),
                 }
-                r = session.request(
-                    Method::POST,
-                    &create_path,
-                    Some(Bytes::from(body_bytes)),
-                    Some("application/json"),
-                    LIST_TIMEOUT,
-                ) => r,
-            };
-            let container_id = match create_resp {
-                Ok(resp) if resp.status.is_success() => {
-                    serde_json::from_slice::<CreateContainerResp>(&resp.body)
-                        .ok()
-                        .map(|c| c.id)
-                        .unwrap_or_default()
-                }
-                _ => String::new(),
             };
 
-            let outcome = if container_id.is_empty() {
+            let outcome = if create_cancelled || container_id.is_empty() {
                 Err(ProbeError::new("run_error"))
             } else {
-                run_created_probe(&session, &container_id, &cancel).await
+                run_created_probe(&self.engine, &session, &container_id, &cancel).await
             };
 
-            // Guaranteed cleanup on every path (Go `docker.go:332-342`), bounded by 15s
-            // on a fresh uncancelled timeout so a cancelled caller never leaks a probe.
+            // Guaranteed cleanup on every path (Go `docker.go:332-342`), bounded by a single
+            // shared 15s deadline so total cleanup (including optional reconnect) never
+            // exceeds `REMOVE_TIMEOUT` and fits cleanly inside `ActivityRunner`'s 30s drain.
             let target = if container_id.is_empty() {
                 spec.name.as_str()
             } else {
                 container_id.as_str()
             };
-            let cleanup_ok = match remove_on_session(&session, target, REMOVE_TIMEOUT, None).await {
-                Ok(()) => true,
-                Err(_) => {
-                    // Retry once on a fresh session in case the previous connection broke
-                    // during a timed-out wait.
-                    match self.engine.open_engine_session().await {
-                        Ok(s2) => {
-                            let ok = remove_on_session(&s2, target, REMOVE_TIMEOUT, None)
-                                .await
-                                .is_ok();
-                            s2.close().await;
-                            ok
-                        }
-                        Err(_) => false,
-                    }
+            let cleanup_ok = tokio::time::timeout(REMOVE_TIMEOUT, async {
+                if !create_cancelled
+                    && remove_on_session(&session, target, REMOVE_TIMEOUT, None)
+                        .await
+                        .is_ok()
+                {
+                    return true;
                 }
-            };
+                match self.engine.open_engine_session().await {
+                    Ok(s2) => {
+                        let ok = remove_on_session(&s2, target, REMOVE_TIMEOUT, None)
+                            .await
+                            .is_ok();
+                        s2.close().await;
+                        ok
+                    }
+                    Err(_) => false,
+                }
+            })
+            .await
+            .unwrap_or(false);
             session.close().await;
             let leftover = !cleanup_ok;
 
@@ -798,7 +815,142 @@ impl ActivityEngine for DockerActivityEngine {
     }
 }
 
+async fn read_bounded_http_get<S>(
+    stream: S,
+    host_header: &str,
+    full_path: &str,
+    limit: usize,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>, ()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let io = TokioIo::new(stream);
+    let (mut sender, conn) = http1::handshake(io).await.map_err(|_| ())?;
+    let conn_task = tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    let req = hyper::Request::builder()
+        .method(Method::GET)
+        .uri(full_path)
+        .header("Host", host_header)
+        .header("Connection", "close")
+        .body(Empty::<Bytes>::new())
+        .map_err(|_| ())?;
+    let mut resp = tokio::select! {
+        biased;
+        () = cancel.cancelled() => {
+            conn_task.abort();
+            return Err(());
+        }
+        r = sender.send_request(req) => r.map_err(|_| ())?,
+    };
+    if !resp.status().is_success() {
+        conn_task.abort();
+        return Err(());
+    }
+    let mut buf = Vec::new();
+    while let Some(frame_res) = tokio::select! {
+        biased;
+        () = cancel.cancelled() => {
+            conn_task.abort();
+            return Err(());
+        }
+        f = resp.body_mut().frame() => f,
+    } {
+        let frame = frame_res.map_err(|_| ())?;
+        if let Some(data) = frame.data_ref() {
+            let room = limit.saturating_sub(buf.len());
+            if room == 0 {
+                break;
+            }
+            buf.extend_from_slice(&data[..data.len().min(room)]);
+            if buf.len() >= limit {
+                break;
+            }
+        }
+    }
+    conn_task.abort();
+    Ok(buf)
+}
+
+async fn fetch_probe_logs_bounded(
+    engine: &DockerEngine,
+    session: &EngineSession,
+    id: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>, ProbeError> {
+    let logs_path = format!("/containers/{}/logs?stdout=1&stderr=0", percent_encode(id));
+    let ver = session.engine_ref().api_version.trim_start_matches('v');
+    let versioned = if ver.is_empty() {
+        logs_path.clone()
+    } else {
+        format!("/v{ver}{logs_path}")
+    };
+    let raw_opt = match &engine.endpoint().target {
+        EndpointTarget::Tcp {
+            host,
+            port,
+            base_path,
+            tls: None,
+        } => {
+            let full_path = format!("{}{}", base_path.trim_end_matches('/'), versioned);
+            let host_header = format!("{host}:{port}");
+            let stream = tokio::time::timeout(
+                LOGS_TIMEOUT,
+                tokio::net::TcpStream::connect((host.as_str(), *port)),
+            )
+            .await
+            .map_err(|_| ProbeError::new("bad_output"))?
+            .map_err(|_| ProbeError::new("bad_output"))?;
+            let bytes = tokio::time::timeout(
+                LOGS_TIMEOUT,
+                read_bounded_http_get(stream, &host_header, &full_path, MAX_PROBE_STDOUT, cancel),
+            )
+            .await
+            .map_err(|_| ProbeError::new("bad_output"))?
+            .map_err(|()| ProbeError::new("bad_output"))?;
+            Some(bytes)
+        }
+        #[cfg(unix)]
+        EndpointTarget::Unix { path } => {
+            let stream = tokio::time::timeout(LOGS_TIMEOUT, tokio::net::UnixStream::connect(path))
+                .await
+                .map_err(|_| ProbeError::new("bad_output"))?
+                .map_err(|_| ProbeError::new("bad_output"))?;
+            let bytes = tokio::time::timeout(
+                LOGS_TIMEOUT,
+                read_bounded_http_get(stream, "localhost", &versioned, MAX_PROBE_STDOUT, cancel),
+            )
+            .await
+            .map_err(|_| ProbeError::new("bad_output"))?
+            .map_err(|()| ProbeError::new("bad_output"))?;
+            Some(bytes)
+        }
+        _ => None,
+    };
+
+    let raw = match raw_opt {
+        Some(bytes) => bytes,
+        None => {
+            let logs_resp = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(ProbeError::new("bad_output")),
+                r = session.request(Method::GET, &logs_path, None, None, LOGS_TIMEOUT) => {
+                    r.map_err(|_| ProbeError::new("bad_output"))?
+                }
+            };
+            if !logs_resp.status.is_success() {
+                return Err(ProbeError::new("bad_output"));
+            }
+            logs_resp.body[..logs_resp.body.len().min(MAX_PROBE_STDOUT)].to_vec()
+        }
+    };
+    demux_stdout_only(&raw, MAX_PROBE_STDOUT).map_err(|()| ProbeError::new("bad_output"))
+}
+
 async fn run_created_probe(
+    engine: &DockerEngine,
     session: &EngineSession,
     id: &str,
     cancel: &CancellationToken,
@@ -846,16 +998,5 @@ async fn run_created_probe(
         Err(_) => return Err(ProbeError::new("timeout")),
     }
 
-    let logs_path = format!("/containers/{}/logs?stdout=1&stderr=0", percent_encode(id));
-    let logs_resp = tokio::select! {
-        biased;
-        () = cancel.cancelled() => return Err(ProbeError::new("bad_output")),
-        r = session.request(Method::GET, &logs_path, None, None, LOGS_TIMEOUT) => {
-            r.map_err(|_| ProbeError::new("bad_output"))?
-        }
-    };
-    if !logs_resp.status.is_success() {
-        return Err(ProbeError::new("bad_output"));
-    }
-    demux_stdout_only(&logs_resp.body, MAX_PROBE_STDOUT).map_err(|()| ProbeError::new("bad_output"))
+    fetch_probe_logs_bounded(engine, session, id, cancel).await
 }

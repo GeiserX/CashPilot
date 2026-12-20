@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+bytes = "1"
 cashpilot-catalog = { path = "../catalog" }
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-docker-engine = { path = "../docker-engine" }
@@ -14,13 +15,16 @@ cashpilot-store-desktop = { path = "../store-desktop" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 hex = "0.4"
 http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 if-addrs = "0.16"
 regex = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7"
 
 [dev-dependencies]

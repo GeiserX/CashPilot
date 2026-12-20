@@ -82,7 +82,7 @@ fn is_source(name: &str) -> bool {
 }
 
 /// One uploaded or pasted file (`internal/importers/read.go:57-60`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportFile {
     #[serde(default)]
     pub name: String,
@@ -90,8 +90,17 @@ pub struct ImportFile {
     pub content: String,
 }
 
+impl std::fmt::Debug for ImportFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImportFile")
+            .field("name", &self.name)
+            .field("content_len", &self.content.len())
+            .finish()
+    }
+}
+
 /// Request payload for `PreviewImport` (`importers_binding.go:15-18`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportRequest {
     #[serde(default)]
     pub source: String,
@@ -99,8 +108,17 @@ pub struct ImportRequest {
     pub files: Vec<ImportFile>,
 }
 
+impl std::fmt::Debug for ImportRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImportRequest")
+            .field("source", &self.source)
+            .field("files", &self.files)
+            .finish()
+    }
+}
+
 /// Request payload for `ApplyImport` (`importers_binding.go:23-28`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportApplyRequest {
     #[serde(default)]
     pub source: String,
@@ -110,6 +128,22 @@ pub struct ImportApplyRequest {
     pub slugs: Vec<String>,
     #[serde(default)]
     pub extra: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl std::fmt::Debug for ImportApplyRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let extra_keys: BTreeMap<&str, Vec<&str>> = self
+            .extra
+            .iter()
+            .map(|(slug, m)| (slug.as_str(), m.keys().map(String::as_str).collect()))
+            .collect();
+        f.debug_struct("ImportApplyRequest")
+            .field("source", &self.source)
+            .field("files", &self.files)
+            .field("slugs", &self.slugs)
+            .field("extra_keys", &extra_keys)
+            .finish()
+    }
 }
 
 /// Result of `ApplyImport` (`importers_binding.go:32-35`).
@@ -140,7 +174,7 @@ pub struct ExistingState {
 }
 
 /// One CashPilot service row in a preview (`internal/importers/preview.go:44-59`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportRow {
     pub slug: String,
@@ -152,9 +186,27 @@ pub struct ImportRow {
     pub reason: String,
     pub fields: Vec<ImportField>,
     pub existing: ExistingState,
-    /// Credentials to save; never serialized to JSON (`json:"-"` in Go).
+    /// Credentials to save; never serialized to JSON (`json:"-"` in Go) and redacted in `Debug`.
     #[serde(skip)]
     pub env: BTreeMap<String, String>,
+}
+
+impl std::fmt::Debug for ImportRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let env_keys: Vec<&str> = self.env.keys().map(String::as_str).collect();
+        f.debug_struct("ImportRow")
+            .field("slug", &self.slug)
+            .field("name", &self.name)
+            .field("app", &self.app)
+            .field("selected", &self.selected)
+            .field("off_in_source", &self.off_in_source)
+            .field("state", &self.state)
+            .field("reason", &self.reason)
+            .field("fields", &self.fields)
+            .field("existing", &self.existing)
+            .field("env_keys", &env_keys)
+            .finish()
+    }
 }
 
 /// One setting from the files that was not imported (`internal/importers/preview.go:69-72`).
@@ -644,43 +696,125 @@ fn parse_env(text: &str, shell: bool) -> EnvMap {
     env
 }
 
-fn check_json_limits(
-    val: &JsonValue,
-    name: &str,
-    locale: &str,
+/// Streaming JSON decoder enforcing [`MAX_JSON_DEPTH`] and [`MAX_JSON_KEYS`] DURING
+/// decoding — counting duplicate object keys and overwritten subtrees before they collapse
+/// (`internal/importers/read.go:251-342`).
+struct CountingJsonSeed<'a> {
     depth: usize,
-    keys: &mut usize,
-) -> Result<(), String> {
-    if depth > MAX_JSON_DEPTH {
-        return Err(i18n::t(
-            locale,
-            "go.importers.refuse.tooDeep",
-            &[("name", name)],
-        ));
+    keys: &'a mut usize,
+    limit_err: &'a mut Option<String>,
+    name: &'a str,
+    locale: &'a str,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for CountingJsonSeed<'_> {
+    type Value = JsonValue;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        if self.depth > MAX_JSON_DEPTH {
+            if self.limit_err.is_none() {
+                *self.limit_err = Some(i18n::t(
+                    self.locale,
+                    "go.importers.refuse.tooDeep",
+                    &[("name", self.name)],
+                ));
+            }
+            return Err(serde::de::Error::custom("json depth limit exceeded"));
+        }
+        deserializer.deserialize_any(self)
     }
-    match val {
-        JsonValue::Object(map) => {
-            for (_, v) in map {
-                *keys += 1;
-                if *keys > MAX_JSON_KEYS {
-                    let max_s = MAX_JSON_KEYS.to_string();
-                    return Err(i18n::t(
-                        locale,
+}
+
+impl<'de> serde::de::Visitor<'de> for CountingJsonSeed<'_> {
+    type Value = JsonValue;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("any valid JSON value")
+    }
+
+    fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
+        Ok(JsonValue::Bool(v))
+    }
+
+    fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(JsonValue::Number(v.into()))
+    }
+
+    fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(JsonValue::Number(v.into()))
+    }
+
+    fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E> {
+        Ok(serde_json::Number::from_f64(v)
+            .map(JsonValue::Number)
+            .unwrap_or(JsonValue::Null))
+    }
+
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(JsonValue::String(v.to_owned()))
+    }
+
+    fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+        Ok(JsonValue::String(v))
+    }
+
+    fn visit_none<E>(self) -> Result<Self::Value, E> {
+        Ok(JsonValue::Null)
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(JsonValue::Null)
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: serde::de::SeqAccess<'de>,
+    {
+        let mut arr = Vec::new();
+        while let Some(elem) = seq.next_element_seed(CountingJsonSeed {
+            depth: self.depth + 1,
+            keys: self.keys,
+            limit_err: self.limit_err,
+            name: self.name,
+            locale: self.locale,
+        })? {
+            arr.push(elem);
+        }
+        Ok(JsonValue::Array(arr))
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: serde::de::MapAccess<'de>,
+    {
+        let mut obj = serde_json::Map::new();
+        while let Some(k) = map.next_key::<String>()? {
+            *self.keys += 1;
+            if *self.keys > MAX_JSON_KEYS {
+                let max_s = MAX_JSON_KEYS.to_string();
+                if self.limit_err.is_none() {
+                    *self.limit_err = Some(i18n::t(
+                        self.locale,
                         "go.importers.refuse.tooManyKeys",
-                        &[("name", name), ("max", &max_s)],
+                        &[("name", self.name), ("max", &max_s)],
                     ));
                 }
-                check_json_limits(v, name, locale, depth + 1, keys)?;
+                return Err(serde::de::Error::custom("json key limit exceeded"));
             }
+            let v = map.next_value_seed(CountingJsonSeed {
+                depth: self.depth + 1,
+                keys: self.keys,
+                limit_err: self.limit_err,
+                name: self.name,
+                locale: self.locale,
+            })?;
+            obj.insert(k, v);
         }
-        JsonValue::Array(arr) => {
-            for v in arr {
-                check_json_limits(v, name, locale, depth + 1, keys)?;
-            }
-        }
-        _ => {}
+        Ok(JsonValue::Object(obj))
     }
-    Ok(())
 }
 
 fn parse_json(
@@ -688,10 +822,38 @@ fn parse_json(
     text: &str,
     locale: &str,
 ) -> Result<serde_json::Map<String, JsonValue>, String> {
-    let val: JsonValue = serde_json::from_str(text)
-        .map_err(|_| i18n::t(locale, "go.importers.refuse.badJSON", &[("name", name)]))?;
     let mut keys = 0usize;
-    check_json_limits(&val, name, locale, 0, &mut keys)?;
+    let mut limit_err: Option<String> = None;
+    let mut de = serde_json::Deserializer::from_str(text);
+    let seed = CountingJsonSeed {
+        depth: 0,
+        keys: &mut keys,
+        limit_err: &mut limit_err,
+        name,
+        locale,
+    };
+    let val = match serde::de::DeserializeSeed::deserialize(seed, &mut de) {
+        Ok(v) => {
+            if de.end().is_err() {
+                return Err(i18n::t(
+                    locale,
+                    "go.importers.refuse.badJSON",
+                    &[("name", name)],
+                ));
+            }
+            v
+        }
+        Err(_) => {
+            if let Some(err) = limit_err {
+                return Err(err);
+            }
+            return Err(i18n::t(
+                locale,
+                "go.importers.refuse.badJSON",
+                &[("name", name)],
+            ));
+        }
+    };
     match val {
         JsonValue::Object(map) => Ok(map),
         _ => Err(i18n::t(
@@ -1450,6 +1612,11 @@ where
 pub trait ImportHost {
     fn get_service(&self, slug: &str) -> Option<ImportCatalogService>;
     fn is_deployed(&self, slug: &str) -> bool;
+    /// Hold the shared credential writer lock across the read-validate-save sequence
+    /// (Go `a.credentialsMu.Lock()`, `importers_binding.go:79-80`).
+    fn with_credentials_lock<R>(&self, f: impl FnOnce() -> R) -> R {
+        f()
+    }
     fn validate_credentials(
         &self,
         slug: &str,
@@ -1523,102 +1690,126 @@ pub fn apply_import(
 
     struct Pending {
         slug: String,
+        expected_stored: BTreeMap<String, String>,
         values: BTreeMap<String, String>,
         kept: Vec<String>,
     }
 
-    let mut todo: Vec<Pending> = Vec::new();
-    let mut seen: HashSet<&str> = HashSet::new();
+    // Hold the shared credential lock from the first read through the entire save loop
+    // (Go `importers_binding.go:79-80`), and additionally re-check stored credentials
+    // before each write so an interleaved update can never be silently overwritten.
+    host.with_credentials_lock(|| {
+        let mut todo: Vec<Pending> = Vec::new();
+        let mut seen: HashSet<&str> = HashSet::new();
 
-    for slug in &req.slugs {
-        if !seen.insert(slug.as_str()) {
-            continue;
-        }
-        let Some(&row) = by_slug.get(slug.as_str()) else {
-            let short: String = slug.chars().take(60).collect();
-            return Err((
-                ImportResult::default(),
-                i18n::t(&locale, "go.app.import.notInFiles", &[("slug", &short)]),
-            ));
-        };
-        if row.state != ROW_READY {
-            return Err((
-                ImportResult::default(),
-                i18n::t(
-                    &locale,
-                    "go.app.import.notReady",
-                    &[("name", &row.name), ("reason", &row.reason)],
-                ),
-            ));
-        }
-        let stored = app.credentials(slug).map_err(|e| {
-            let prefix = i18n::t(&locale, "go.app.import.readFailed", &[("name", &row.name)]);
-            (ImportResult::default(), format!("{prefix}: {e}"))
-        })?;
-        let mut merged = stored;
-        let mut kept: Vec<String> = Vec::new();
-        let mut filled = false;
-        for (k, v) in &row.env {
-            if let Some(existing) = merged.get(k)
-                && !existing.is_empty()
-            {
-                if existing != v {
-                    kept.push(k.clone());
-                }
+        for slug in &req.slugs {
+            if !seen.insert(slug.as_str()) {
                 continue;
             }
-            merged.insert(k.clone(), v.clone());
-            filled = true;
-        }
-        kept.sort();
-        // A saved value that differs from the file next to a value filled from the file
-        // would pair one account's email with another's password (`importers_binding.go:125-129`).
-        if filled && !kept.is_empty() {
-            let fields_str = kept.join(", ");
-            return Err((
-                ImportResult::default(),
-                i18n::t(
-                    &locale,
-                    "go.app.import.differs",
-                    &[("name", &row.name), ("fields", &fields_str)],
-                ),
-            ));
-        }
-        if let Err(err) = host.validate_credentials(slug, &merged) {
-            return Err((ImportResult::default(), format!("{}: {err}", row.name)));
-        }
-        todo.push(Pending {
-            slug: slug.clone(),
-            values: merged,
-            kept,
-        });
-    }
-
-    let mut result = ImportResult::default();
-    for p in todo {
-        if let Err(err) = host.save_credentials(&p.slug, &p.values) {
-            let done = if result.saved.is_empty() {
-                i18n::t(&locale, "go.app.import.nothingSaved", &[])
-            } else {
-                let slugs_str = result.saved.join(", ");
-                i18n::t(
-                    &locale,
-                    "go.app.import.alreadySaved",
-                    &[("slugs", &slugs_str)],
-                )
+            let Some(&row) = by_slug.get(slug.as_str()) else {
+                let short: String = slug.chars().take(60).collect();
+                return Err((
+                    ImportResult::default(),
+                    i18n::t(&locale, "go.app.import.notInFiles", &[("slug", &short)]),
+                ));
             };
-            let msg = i18n::t(
-                &locale,
-                "go.app.import.saveFailed",
-                &[("slug", &p.slug), ("done", &done)],
-            );
-            return Err((result, format!("{msg}: {err}")));
+            if row.state != ROW_READY {
+                return Err((
+                    ImportResult::default(),
+                    i18n::t(
+                        &locale,
+                        "go.app.import.notReady",
+                        &[("name", &row.name), ("reason", &row.reason)],
+                    ),
+                ));
+            }
+            let stored = app.credentials(slug).map_err(|e| {
+                let prefix = i18n::t(&locale, "go.app.import.readFailed", &[("name", &row.name)]);
+                (ImportResult::default(), format!("{prefix}: {e}"))
+            })?;
+            let expected_stored = stored.clone();
+            let mut merged = stored;
+            let mut kept: Vec<String> = Vec::new();
+            let mut filled = false;
+            for (k, v) in &row.env {
+                if let Some(existing) = merged.get(k)
+                    && !existing.is_empty()
+                {
+                    if existing != v {
+                        kept.push(k.clone());
+                    }
+                    continue;
+                }
+                merged.insert(k.clone(), v.clone());
+                filled = true;
+            }
+            kept.sort();
+            // A saved value that differs from the file next to a value filled from the file
+            // would pair one account's email with another's password (`importers_binding.go:125-129`).
+            if filled && !kept.is_empty() {
+                let fields_str = kept.join(", ");
+                return Err((
+                    ImportResult::default(),
+                    i18n::t(
+                        &locale,
+                        "go.app.import.differs",
+                        &[("name", &row.name), ("fields", &fields_str)],
+                    ),
+                ));
+            }
+            if let Err(err) = host.validate_credentials(slug, &merged) {
+                return Err((ImportResult::default(), format!("{}: {err}", row.name)));
+            }
+            todo.push(Pending {
+                slug: slug.clone(),
+                expected_stored,
+                values: merged,
+                kept,
+            });
         }
-        host.clear_removed_mark(&p.slug);
-        result.saved.push(p.slug.clone());
-        if !p.kept.is_empty() {
-            result.kept.insert(p.slug, p.kept);
+
+        let mut result = ImportResult::default();
+        for p in todo {
+            // Re-verify stored credentials have not changed since pre-check (atomic conflict detection).
+            let current = app.credentials(&p.slug).map_err(|e| {
+                (
+                    result.clone(),
+                    format!("credentials for {} became unreadable before save: {e}", p.slug),
+                )
+            })?;
+            if current != p.expected_stored {
+                return Err((
+                    result,
+                    format!(
+                        "credentials for {} changed concurrently during import; refusing to overwrite",
+                        p.slug
+                    ),
+                ));
+            }
+            if let Err(err) = host.save_credentials(&p.slug, &p.values) {
+                let done = if result.saved.is_empty() {
+                    i18n::t(&locale, "go.app.import.nothingSaved", &[])
+                } else {
+                    let slugs_str = result.saved.join(", ");
+                    i18n::t(
+                        &locale,
+                        "go.app.import.alreadySaved",
+                        &[("slugs", &slugs_str)],
+                    )
+                };
+                let msg = i18n::t(
+                    &locale,
+                    "go.app.import.saveFailed",
+                    &[("slug", &p.slug), ("done", &done)],
+                );
+                return Err((result, format!("{msg}: {err}")));
+            }
+            host.clear_removed_mark(&p.slug);
+            result.saved.push(p.slug.clone());
+            if !p.kept.is_empty() {
+                result.kept.insert(p.slug, p.kept);
+            }
         }
-    }
-    Ok(result)
+        Ok(result)
+    })
 }

@@ -1301,6 +1301,9 @@ dependencies = [
  "fs2",
  "hex",
  "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "reqwest",
  "rusqlite",
  "rustls",
@@ -1485,6 +1488,7 @@ dependencies = [
 name = "cashpilot-desktop-health"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "cashpilot-catalog",
  "cashpilot-desktop-app",
  "cashpilot-docker-engine",
@@ -1493,6 +1497,9 @@ dependencies = [
  "chrono",
  "hex",
  "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "if-addrs",
  "regex",
  "rusqlite",
