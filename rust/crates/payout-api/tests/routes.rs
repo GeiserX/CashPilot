@@ -159,7 +159,11 @@ async fn pending_is_scoped_and_confirmation_keeps_the_original_date_amount_and_f
         200,
     )
     .await;
-    assert_eq!(answer, json!({"ok":true,"id":1,"confirmed":true}));
+    // The first confirmed payout arms the one-time star note, as 3.x app/main.py:13301-13303.
+    assert_eq!(
+        answer,
+        json!({"ok":true,"id":1,"confirmed":true,"star_prompt":true})
+    );
     for path in [CONFIRM, REJECT] {
         assert_eq!(
             call(&app, writer, "POST", path, "", 404).await["detail"],

@@ -420,15 +420,18 @@ pub(crate) fn docker_host_has_port(raw: &str) -> bool {
     if let Some(port) = parsed.port() {
         return port > 0;
     }
-    if parsed.scheme() == "http" {
-        let after_scheme = normalized.split_once("://").map_or("", |(_, rest)| rest);
-        let authority = after_scheme
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or_default();
-        return authority.ends_with(":80");
-    }
-    false
+    // `url::Url` strips a scheme's default port from `port()`. Recover an
+    // explicitly written numeric port so padded forms such as `:02375` and
+    // `http://host:080` remain accepted when they are non-zero.
+    let after_scheme = normalized.split_once("://").map_or("", |(_, rest)| rest);
+    let authority = after_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    authority
+        .rsplit_once(':')
+        .and_then(|(_, port)| port.parse::<u16>().ok())
+        .is_some_and(|port| port > 0)
 }
 
 /// What an address shows as when it cannot be redacted with certainty.
@@ -691,6 +694,13 @@ impl<'e> Ctx<'e> {
             used: BTreeMap::new(),
             reads: Reads::default(),
         }
+    }
+
+    /// Whether a consulted environment value was present but not UTF-8.
+    /// Callers use this to preserve fail-closed distinctions without reading
+    /// the environment outside the grammar context.
+    pub fn unreadable(&self, name: &str) -> bool {
+        self.env.raw(name).is_some() && !self.env.utf8(name)
     }
 
     /// Records how the environment sets every other key `role` reads, so

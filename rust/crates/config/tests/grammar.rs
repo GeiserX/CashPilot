@@ -282,6 +282,20 @@ fn the_switches_3x_read_differently_are_meaning_changes() {
 }
 
 #[test]
+fn plain_tcp_and_http_docker_hosts_with_a_port_are_accepted() {
+    let host = Box_::new();
+    for raw in [
+        "tcp://nas.lan:2375",
+        "http://10.0.0.5:2375",
+        "TCP://docker:2376",
+    ] {
+        let (report, w) = check::worker(&host.env(&[("DOCKER_HOST", raw)]), "node");
+        assert_eq!(report.exit_code(), 0, "{raw}: {:?}", report.findings);
+        assert!(w.is_some(), "{raw}");
+    }
+}
+
+#[test]
 fn urls_take_credentials_queries_and_docker_addresses() {
     let host = Box_::new();
     let (report, w) = check::worker(

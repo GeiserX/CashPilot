@@ -14,6 +14,11 @@ pub struct Containers {
     pub docker_host: String,
     pub docker_tls_verify: Option<String>,
     pub docker_cert_path: Option<String>,
+    /// The variable was present but could not be decoded as UTF-8. Keep this
+    /// separate from `None`, because a TCP/HTTP endpoint must fail closed in
+    /// that case instead of treating the variable as absent.
+    pub docker_tls_verify_unreadable: bool,
+    pub docker_cert_path_unreadable: bool,
     pub pids_limit: u64,
     pub network: String,
     pub runtime: String,
@@ -63,6 +68,8 @@ impl Containers {
                 }),
         };
         let docker_host = ctx.url("DOCKER_HOST").unwrap_or_default();
+        let docker_tls_verify_unreadable = ctx.unreadable("DOCKER_TLS_VERIFY");
+        let docker_cert_path_unreadable = ctx.unreadable("DOCKER_CERT_PATH");
         let docker_tls_verify = ctx.text("DOCKER_TLS_VERIFY");
         let docker_cert_path = ctx.text("DOCKER_CERT_PATH");
         ctx.consult("DOCKER_CONFIG");
@@ -104,6 +111,8 @@ impl Containers {
             docker_host,
             docker_tls_verify,
             docker_cert_path,
+            docker_tls_verify_unreadable,
+            docker_cert_path_unreadable,
             pids_limit,
             network,
             runtime,

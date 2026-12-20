@@ -68,7 +68,7 @@ fn worker(reg: &mut Registry, row: &Value, now: f64) {
     }
 }
 
-fn normalize(path: &str) -> String {
+pub(crate) fn normalize(path: &str) -> String {
     static SERVICE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(/api/(?:services|deploy|stop|restart|remove|compose))/[^/]+").unwrap()
     });
@@ -131,7 +131,9 @@ pub(crate) fn populate(reg: &mut Registry, data: &Value) {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("dev");
-    reg.series("info", &["CashPilot", version]).value = 1.0;
+    // 3.x app/metrics.py:335-340 labels the Info family with FastAPI's title.
+    let title = data["title"].as_str().unwrap_or("CashPilotClub");
+    reg.series("info", &[title, version]).value = 1.0;
     for key in [
         "uptime_seconds",
         "collection_last_success_timestamp",
@@ -140,7 +142,10 @@ pub(crate) fn populate(reg: &mut Registry, data: &Value) {
         "notify_last_success_timestamp",
         "services_available_total",
     ] {
-        reg.series(key, &[]).value = data[key].as_f64().unwrap_or_default();
+        // A key the snapshot leaves out keeps the live value (zero when unset).
+        if let Some(value) = data[key].as_f64() {
+            reg.series(key, &[]).value = value;
+        }
     }
     if let Some(methods) = data["http_requests_in_progress"].as_object() {
         for (method, count) in methods {

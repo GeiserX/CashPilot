@@ -713,8 +713,109 @@ async fn bearer_logout_skips_session_revocation_and_redirects() {
 }
 
 #[tokio::test]
-async fn metrics_enabled_returns_501_after_token_check() {
+async fn metrics_serves_the_3x_exposition_after_token_check() {
     let env = setup_server(false, true);
+    env.store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (client_id, name, status, containers, system_info, last_heartbeat) \
+             VALUES ('c-1', 'node-a', 'online', \
+                     '[{\"slug\":\"earnapp\",\"status\":\"running\",\"cpu_percent\":1.5,\"memory_mb\":40}]', \
+                     '{\"docker_available\": true}', datetime('now'))",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO health_events (slug, event) VALUES ('earnapp', 'check_ok')",
+            [],
+        )
+        .unwrap();
+    });
+    // 3.x app/metrics.py:345-346: no or wrong token gives a plain 401 naming Bearer.
+    for auth in [None, Some("Bearer wrong")] {
+        let mut request = Request::get("/metrics");
+        if let Some(value) = auth {
+            request = request.header(header::AUTHORIZATION, value);
+        }
+        let response = env
+            .app
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
+        let body = to_bytes(response.into_body(), 16 * 1024).await.unwrap();
+        assert_eq!(body.as_ref(), b"Unauthorized");
+    }
+    let response = env
+        .app
+        .oneshot(
+            Request::get("/metrics")
+                .header(header::AUTHORIZATION, format!("bearer {METRICS_KEY}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/plain; version=1.0.0; charset=utf-8"
+    );
+    let body = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+    let text = String::from_utf8_lossy(&body);
+    assert!(text.contains(&format!(
+        "cashpilot_info{{title=\"CashPilotClub\",version=\"{}\"}} 1.0\n",
+        env!("CARGO_PKG_VERSION")
+    )));
+    for line in [
+        "cashpilot_workers_total{status=\"online\"} 1.0\n",
+        "cashpilot_worker_docker_available{worker=\"node-a\"} 1.0\n",
+        "cashpilot_worker_containers_count{worker=\"node-a\"} 1.0\n",
+        "cashpilot_containers_total{node=\"node-a\",status=\"running\"} 1.0\n",
+        "cashpilot_container_cpu_percent{node=\"node-a\",service=\"earnapp\"} 1.5\n",
+        "cashpilot_health_score{service=\"earnapp\"} 100.0\n",
+        "cashpilot_health_uptime_percent{service=\"earnapp\"} 100.0\n",
+        "cashpilot_earnings_total_usd 0.0\n",
+        "cashpilot_services_deployed_total 0.0\n",
+        "# TYPE cashpilot_login_captcha_failed_total counter\n",
+    ] {
+        assert!(text.contains(line), "missing {line:?} in\n{text}");
+    }
+    assert!(text.contains("cashpilot_worker_last_heartbeat_seconds{worker=\"node-a\"} "));
+    // 36 families as in 3.x _init_metrics; the scrape itself is never an HTTP sample.
+    let families = text
+        .lines()
+        .filter(|l| l.starts_with("# TYPE cashpilot_") && !l.contains("_created "))
+        .count();
+    assert_eq!(families, 36);
+    assert!(!text.contains("path=\"/metrics\""));
+}
+
+/// 3.x counts route-level auth refusals (its metrics middleware wraps the routes)
+/// and redirects `/metrics/` to `/metrics` with a 307 (Starlette redirect_slashes).
+#[tokio::test]
+async fn metrics_count_refused_requests_and_redirect_the_trailing_slash() {
+    let env = setup_server(false, true);
+    let refused = env
+        .app
+        .clone()
+        .oneshot(Request::get("/api/identities").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = refused.status().as_u16();
+    assert!(
+        status == 401 || status == 403,
+        "expected an auth refusal, got {status}"
+    );
+    let redirect = env
+        .app
+        .clone()
+        .oneshot(Request::get("/metrics/?x=1").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(redirect.status(), StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(redirect.headers()[header::LOCATION], "/metrics?x=1");
     let response = env
         .app
         .oneshot(
@@ -725,9 +826,19 @@ async fn metrics_enabled_returns_501_after_token_check() {
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
-    let body = to_bytes(response.into_body(), 16 * 1024).await.unwrap();
-    assert!(String::from_utf8_lossy(&body).contains("metrics_snapshot_not_available_in_rust"));
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+    let text = String::from_utf8_lossy(&body);
+    let refused_line = format!(
+        "cashpilot_http_requests_total{{method=\"GET\",path=\"/api/identities\",status=\"{status}\"}} "
+    );
+    assert!(
+        text.contains(&refused_line),
+        "missing {refused_line:?} in\n{text}"
+    );
+    assert!(text.contains(
+        "cashpilot_http_requests_total{method=\"GET\",path=\"/metrics/\",status=\"307\"} "
+    ));
 }
 
 /// Blocker 4 & 10: Earnings import (`readings[].slug`, own-key required, refuses `server`,

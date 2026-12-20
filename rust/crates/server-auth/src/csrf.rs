@@ -1,6 +1,5 @@
 //! Same-origin CSRF check matching `app/main.py:4209-4260`.
 use axum::http::{HeaderMap, Method, header};
-use url::Url;
 
 use crate::session::SessionManager;
 
@@ -11,26 +10,43 @@ pub fn is_unsafe_method(method: &Method) -> bool {
     )
 }
 
-fn authority(scheme: &str, raw: &str) -> Option<(String, u16)> {
-    let scheme = scheme.trim().to_ascii_lowercase();
-    let raw = raw.trim();
-    if raw.is_empty() || raw.contains('/') || raw.contains('@') {
-        return None;
+/// `app/main.py::_without_default_port`: lowercase, then drop a trailing `:80` or `:443`
+/// whatever the scheme.
+fn without_default_port(netloc: &str) -> String {
+    let netloc = netloc.trim().to_ascii_lowercase();
+    for port in [":80", ":443"] {
+        if let Some(stripped) = netloc.strip_suffix(port) {
+            return stripped.to_owned();
+        }
     }
-    let parsed = Url::parse(&format!("{scheme}://{raw}")).ok()?;
-    let host = parsed.host_str()?.to_ascii_lowercase();
-    let port = match parsed.port() {
-        Some(port) => port,
-        None => match scheme.as_str() {
-            "http" => 80,
-            "https" => 443,
-            _ => return None,
-        },
-    };
-    Some((host, port))
+    netloc
 }
 
-/// Port of `app/main.py::_is_same_origin`.
+/// The `netloc` Python's `urllib.parse.urlsplit` returns for an Origin value.
+fn origin_netloc(origin: &str) -> &str {
+    let Some((scheme, rest)) = origin.split_once(':') else {
+        return "";
+    };
+    let valid_scheme = scheme
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic())
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    match rest.strip_prefix("//") {
+        Some(after) if valid_scheme => {
+            let end = after.find(['/', '?', '#']).unwrap_or(after.len());
+            &after[..end]
+        }
+        _ => "",
+    }
+}
+
+/// Port of `app/main.py::_is_same_origin` (`app/main.py:4209-4231`): the Origin netloc,
+/// without a default port, must equal the Host or an X-Forwarded-Host entry. The scheme is
+/// not compared, except for one rule stricter than 3.x: when X-Forwarded-Proto is present,
+/// the Origin scheme must match it.
 pub fn is_same_origin(headers: &HeaderMap) -> bool {
     if let Some(site) = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()) {
         return matches!(site, "same-origin" | "none");
@@ -38,50 +54,42 @@ pub fn is_same_origin(headers: &HeaderMap) -> bool {
     let Some(origin_raw) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
         return true;
     };
-    let Ok(parsed) = Url::parse(origin_raw) else {
-        return false;
-    };
-    if !matches!(parsed.scheme(), "http" | "https") {
+    let netloc = without_default_port(origin_netloc(origin_raw));
+    if netloc.is_empty() {
         return false;
     }
-    let Some(origin_host) = parsed.host_str() else {
-        return false;
-    };
-    let Some(origin_port) = parsed.port().or_else(|| match parsed.scheme() {
-        "http" => Some(80),
-        "https" => Some(443),
-        _ => None,
-    }) else {
-        return false;
-    };
-    let origin_authority = (origin_host.to_ascii_lowercase(), origin_port);
 
-    let request_scheme = headers
+    if let Some(proto) = headers
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(',').next_back())
-        .map(str::trim)
-        .filter(|v| matches!(*v, "http" | "https"))
-        .unwrap_or(parsed.scheme());
-
-    let mut allowed = Vec::new();
-    if let Some(host_hdr) = headers.get(header::HOST).and_then(|v| v.to_str().ok())
-        && let Some(value) = authority(request_scheme, host_hdr)
+        .map(|v| v.trim().to_ascii_lowercase())
+        .filter(|v| matches!(v.as_str(), "http" | "https"))
     {
-        allowed.push(value);
-    }
-    if let Some(xfh) = headers
-        .get("x-forwarded-host")
-        .and_then(|v| v.to_str().ok())
-    {
-        for entry in xfh.split(',') {
-            if let Some(value) = authority(request_scheme, entry) {
-                allowed.push(value);
-            }
+        let origin_scheme = origin_raw
+            .split_once(':')
+            .map(|(s, _)| s)
+            .unwrap_or_default();
+        if !origin_scheme.eq_ignore_ascii_case(&proto) {
+            return false;
         }
     }
-    parsed.scheme().eq_ignore_ascii_case(request_scheme)
-        && allowed.iter().any(|h| h == &origin_authority)
+
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if without_default_port(host) == netloc {
+        return true;
+    }
+    // Starlette's `headers.get` reads the first X-Forwarded-Host header only.
+    headers
+        .get("x-forwarded-host")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|entry| without_default_port(entry) == netloc)
+        })
 }
 
 /// Returns `true` when the request must be refused as a cross-site cookie write.

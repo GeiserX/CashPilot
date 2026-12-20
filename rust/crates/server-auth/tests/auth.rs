@@ -726,3 +726,223 @@ fn rate_limiter_cap_admits_past_locked_buckets_and_evicts_unlocked_buckets() {
         "old unlocked buckets are evicted"
     );
 }
+
+fn signing_secret() -> Secret {
+    Secret::new(["sign", "ing-for-b18-tests"].concat())
+}
+
+#[test]
+fn unreadable_revocation_state_refuses_startup() {
+    let (_dir, store) = test_store();
+    store.with_connection(|conn| {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS session_revocations ( \
+                user_id INTEGER PRIMARY KEY, \
+                revoked_before REAL NOT NULL \
+             ); \
+             INSERT INTO session_revocations (user_id, revoked_before) VALUES (7, 'garbage');",
+        )
+        .unwrap();
+    });
+    let built = AuthState::new(
+        store,
+        signing_secret(),
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    );
+    assert!(
+        matches!(
+            built,
+            Err(cashpilot_server_auth::AuthInitError::RevocationState(_))
+        ),
+        "a revocation cutoff that cannot be read must stop startup"
+    );
+}
+
+#[test]
+fn revocation_cutoff_never_moves_backwards() {
+    let (_dir, store) = test_store();
+    let state = AuthState::new(
+        store,
+        signing_secret(),
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    )
+    .unwrap();
+    state.sessions.set_user_pwd_epoch(7, 5_000.0);
+    // A stale, overlapping logout arrives last.
+    state.sessions.set_user_pwd_epoch(7, 3_000.0);
+    assert_eq!(state.sessions.user_pwd_epoch(7), 5_000.0);
+    let token = state
+        .sessions
+        .create_token_at(7, "alice", Role::Owner, 4_000.0);
+    assert!(state.sessions.decode_token_at(&token, 4_100.0).is_none());
+}
+
+#[test]
+fn failed_setup_token_save_rolls_back() {
+    let (_dir, store) = test_store();
+    let state = AuthState::new(
+        store.clone(),
+        signing_secret(),
+        test_keys(),
+        0.0,
+        SecureCookiePolicy::Never,
+        false,
+    )
+    .unwrap();
+    store.with_connection(|conn| {
+        conn.execute_batch(
+            "CREATE TRIGGER refuse_setup_token BEFORE INSERT ON config \
+             WHEN NEW.key = '_setup_token' BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+    });
+    assert!(state.arm_setup_token_if_needed().is_none());
+    assert!(
+        store.with_connection(|conn| conn.is_autocommit()),
+        "a failed save must not leave the shared connection in a transaction"
+    );
+    store.with_connection(|conn| {
+        conn.execute_batch("DROP TRIGGER refuse_setup_token")
+            .unwrap()
+    });
+    assert!(state.arm_setup_token_if_needed().is_some());
+}
+
+#[test]
+fn cookie_path_is_the_exact_prefix_like_3x() {
+    use cashpilot_server_auth::SessionManager;
+    assert_eq!(SessionManager::cookie_path(""), "/");
+    assert_eq!(SessionManager::cookie_path("/ingress"), "/ingress");
+    assert_eq!(SessionManager::cookie_path("/ingress/"), "/ingress");
+}
+
+#[test]
+fn public_probes_reach_their_method_guard() {
+    for p in ["/api/health", "/api/version", "/api/health/"] {
+        assert_eq!(classify_server_route(&Method::HEAD, p), AccessClass::Public);
+        assert_eq!(classify_server_route(&Method::POST, p), AccessClass::Public);
+    }
+}
+
+#[test]
+fn private_setup_range_matches_python_ipaddress() {
+    use cashpilot_server_auth::is_private_or_loopback;
+    use std::net::IpAddr;
+    let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+    for public in ["192.0.0.9", "192.0.0.10", "8.8.8.8", "100.64.0.1"] {
+        assert!(!is_private_or_loopback(ip(public)), "{public}");
+    }
+    for private in [
+        "192.0.0.8",
+        "192.0.0.170",
+        "192.0.2.5",
+        "198.51.100.1",
+        "203.0.113.9",
+        "240.0.0.1",
+        "255.255.255.255",
+        "0.1.2.3",
+        "10.0.0.1",
+    ] {
+        assert!(is_private_or_loopback(ip(private)), "{private}");
+    }
+}
+
+#[test]
+fn private_setup_range_matches_python_ipaddress_v6() {
+    use cashpilot_server_auth::is_private_or_loopback;
+    use std::net::IpAddr;
+    let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+    // One address inside each CPython 3.15 `_IPv6Constants._private_networks` entry.
+    for private in [
+        "::1",
+        "::",
+        "::ffff:10.0.0.1",
+        "64:ff9b:1::5",
+        "100::1",
+        "2001::1",
+        "2001:10::1",
+        "2001:db8::1",
+        "2002::1",
+        "3fff::1",
+        "3fff:fff::1",
+        "fd00::1",
+        "fe80::1",
+    ] {
+        assert!(is_private_or_loopback(ip(private)), "{private}");
+    }
+    // The exceptions, an IPv4-mapped public address and plain public addresses.
+    for public in [
+        "2001:1::1",
+        "2001:1::2",
+        "2001:3::1",
+        "2001:4:112::1",
+        "2001:20::1",
+        "2001:30::1",
+        "::ffff:8.8.8.8",
+        "::ffff:192.0.0.9",
+        "2606:4700::1111",
+        "3fff:1000::1",
+        "2001:200::1",
+        "100::1:0:0:0:1",
+    ] {
+        assert!(!is_private_or_loopback(ip(public)), "{public}");
+    }
+}
+
+#[test]
+fn same_origin_compares_netloc_without_default_port_like_3x() {
+    let mut h = axum::http::HeaderMap::new();
+    // 3.x strips :80 and :443 whatever the scheme, then compares the netloc only.
+    h.insert(header::HOST, "example.local:443".parse().unwrap());
+    h.insert(header::ORIGIN, "http://example.local".parse().unwrap());
+    assert!(is_same_origin(&h));
+    h.insert(header::HOST, "example.local:80".parse().unwrap());
+    h.insert(header::ORIGIN, "https://Example.Local".parse().unwrap());
+    assert!(is_same_origin(&h));
+    // X-Forwarded-Host entries count too; a different port does not.
+    h.insert(header::HOST, "10.0.0.5:8080".parse().unwrap());
+    h.insert(
+        "x-forwarded-host",
+        "other.example, example.local".parse().unwrap(),
+    );
+    assert!(is_same_origin(&h));
+    h.insert(
+        header::ORIGIN,
+        "https://example.local:8443".parse().unwrap(),
+    );
+    assert!(!is_same_origin(&h));
+    // An opaque Origin has no netloc.
+    h.insert(header::ORIGIN, "null".parse().unwrap());
+    assert!(!is_same_origin(&h));
+    // The one stricter rule: with X-Forwarded-Proto, the Origin scheme must match it.
+    h.insert(header::ORIGIN, "http://example.local".parse().unwrap());
+    h.insert("x-forwarded-proto", "https".parse().unwrap());
+    assert!(!is_same_origin(&h));
+    h.insert("x-forwarded-proto", "http".parse().unwrap());
+    assert!(is_same_origin(&h));
+}
+
+#[test]
+fn rate_limiter_never_evicts_a_bucket_locked_at_its_configured_limit() {
+    let limiter = cashpilot_server_auth::LoginRateLimiter::with_cap(
+        std::time::Duration::from_secs(60),
+        2,
+        30,
+        2,
+    );
+    assert!(limiter.reserve_attempt("10.7.0.1", "alice").is_ok());
+    assert!(limiter.reserve_attempt("10.7.0.1", "alice").is_ok());
+    assert!(limiter.reserve_attempt("10.7.0.1", "alice").is_err());
+    // A new pair needs room; only the unlocked IP bucket may go.
+    assert!(limiter.reserve_attempt("10.7.0.2", "bob").is_ok());
+    assert!(
+        limiter.reserve_attempt("10.7.0.1", "alice").is_err(),
+        "eviction must not reset a locked account bucket"
+    );
+}

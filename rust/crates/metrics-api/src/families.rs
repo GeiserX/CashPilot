@@ -1,16 +1,16 @@
-//! Registration order, label keys and bucket bounds from app/metrics.py at c3c833f.
+//! Registration order, label keys and bucket bounds from app/metrics.py at 1e104ddb (help texts renamed in ac7b13f7).
 use super::Kind::{self, Counter, Gauge, Histogram};
 
 pub(super) const FAMILIES: &[(&str, &str, Kind, &[&str])] = &[
     (
         "info",
-        "CashPilot build information",
+        "CashPilotClub build information",
         Gauge,
         &["title", "version"],
     ),
     (
         "uptime_seconds",
-        "Seconds since CashPilot process started",
+        "Seconds since CashPilotClub process started",
         Gauge,
         &[],
     ),
