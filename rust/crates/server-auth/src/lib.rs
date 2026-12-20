@@ -132,7 +132,8 @@ pub fn client_ip(
 /// Return true if `ip` is loopback or private, matching Python `ip.is_loopback or ip.is_private`.
 pub fn is_private_or_loopback(ip: IpAddr) -> bool {
     match ip {
-        // Python 3.11.18 `ipaddress` `_private_networks` minus `_private_networks_exceptions`.
+        // CPython 3.15 `ipaddress` `_IPv4Constants._private_networks` minus its exceptions
+        // (the image runs `python:3.15-alpine`).
         IpAddr::V4(v4) => {
             let o = v4.octets();
             if matches!(o, [192, 0, 0, 9 | 10]) {
@@ -154,17 +155,92 @@ pub fn is_private_or_loopback(ip: IpAddr) -> bool {
                 )
         }
         IpAddr::V6(v6) => {
+            // `IPv6Address.is_private`: an IPv4-mapped address takes its IPv4 answer.
             if let Some(mapped) = v6.to_ipv4_mapped() {
                 return is_private_or_loopback(IpAddr::V4(mapped));
             }
-            let seg0 = v6.segments()[0];
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || (seg0 & 0xfe00) == 0xfc00 // fc00::/7 unique local
-                || (seg0 & 0xffc0) == 0xfe80 // fe80::/10 link-local
+            let bits = u128::from(v6);
+            let within = |&(base, len): &(u128, u32)| {
+                let mask = u128::MAX << (128 - len);
+                bits & mask == base & mask
+            };
+            V6_PRIVATE.iter().any(within) && !V6_PRIVATE_EXCEPTIONS.iter().any(within)
         }
     }
 }
+
+/// CPython 3.15 `ipaddress` `_IPv6Constants._private_networks` (the image runs
+/// `python:3.15-alpine`). `::ffff:0:0/96` is handled by the IPv4-mapped branch.
+const V6_PRIVATE: &[(u128, u32)] = &[
+    (
+        std::net::Ipv6Addr::new(0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1).to_bits(),
+        128,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        128,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x64, 0xff9b, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        48,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x100, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        64,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x2001, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        23,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x2001, 0xdb8, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        32,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x2002, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        16,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x3fff, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        20,
+    ),
+    (
+        std::net::Ipv6Addr::new(0xfc00, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        7,
+    ),
+    (
+        std::net::Ipv6Addr::new(0xfe80, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        10,
+    ),
+];
+
+/// CPython 3.15 `_IPv6Constants._private_networks_exceptions`.
+const V6_PRIVATE_EXCEPTIONS: &[(u128, u32)] = &[
+    (
+        std::net::Ipv6Addr::new(0x2001, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0, 0x1).to_bits(),
+        128,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x2001, 0x1, 0x0, 0x0, 0x0, 0x0, 0x0, 0x2).to_bits(),
+        128,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x2001, 0x3, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        32,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x2001, 0x4, 0x112, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        48,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x2001, 0x20, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        28,
+    ),
+    (
+        std::net::Ipv6Addr::new(0x2001, 0x30, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0).to_bits(),
+        28,
+    ),
+];
 
 /// Why [`AuthState::new`] refused to start cookie and bearer authentication.
 #[derive(Debug)]

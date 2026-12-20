@@ -852,3 +852,97 @@ fn private_setup_range_matches_python_ipaddress() {
         assert!(is_private_or_loopback(ip(private)), "{private}");
     }
 }
+
+#[test]
+fn private_setup_range_matches_python_ipaddress_v6() {
+    use cashpilot_server_auth::is_private_or_loopback;
+    use std::net::IpAddr;
+    let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+    // One address inside each CPython 3.15 `_IPv6Constants._private_networks` entry.
+    for private in [
+        "::1",
+        "::",
+        "::ffff:10.0.0.1",
+        "64:ff9b:1::5",
+        "100::1",
+        "2001::1",
+        "2001:10::1",
+        "2001:db8::1",
+        "2002::1",
+        "3fff::1",
+        "3fff:fff::1",
+        "fd00::1",
+        "fe80::1",
+    ] {
+        assert!(is_private_or_loopback(ip(private)), "{private}");
+    }
+    // The exceptions, an IPv4-mapped public address and plain public addresses.
+    for public in [
+        "2001:1::1",
+        "2001:1::2",
+        "2001:3::1",
+        "2001:4:112::1",
+        "2001:20::1",
+        "2001:30::1",
+        "::ffff:8.8.8.8",
+        "::ffff:192.0.0.9",
+        "2606:4700::1111",
+        "3fff:1000::1",
+        "2001:200::1",
+        "100::1:0:0:0:1",
+    ] {
+        assert!(!is_private_or_loopback(ip(public)), "{public}");
+    }
+}
+
+#[test]
+fn same_origin_compares_netloc_without_default_port_like_3x() {
+    let mut h = axum::http::HeaderMap::new();
+    // 3.x strips :80 and :443 whatever the scheme, then compares the netloc only.
+    h.insert(header::HOST, "example.local:443".parse().unwrap());
+    h.insert(header::ORIGIN, "http://example.local".parse().unwrap());
+    assert!(is_same_origin(&h));
+    h.insert(header::HOST, "example.local:80".parse().unwrap());
+    h.insert(header::ORIGIN, "https://Example.Local".parse().unwrap());
+    assert!(is_same_origin(&h));
+    // X-Forwarded-Host entries count too; a different port does not.
+    h.insert(header::HOST, "10.0.0.5:8080".parse().unwrap());
+    h.insert(
+        "x-forwarded-host",
+        "other.example, example.local".parse().unwrap(),
+    );
+    assert!(is_same_origin(&h));
+    h.insert(
+        header::ORIGIN,
+        "https://example.local:8443".parse().unwrap(),
+    );
+    assert!(!is_same_origin(&h));
+    // An opaque Origin has no netloc.
+    h.insert(header::ORIGIN, "null".parse().unwrap());
+    assert!(!is_same_origin(&h));
+    // The one stricter rule: with X-Forwarded-Proto, the Origin scheme must match it.
+    h.insert(header::ORIGIN, "http://example.local".parse().unwrap());
+    h.insert("x-forwarded-proto", "https".parse().unwrap());
+    assert!(!is_same_origin(&h));
+    h.insert("x-forwarded-proto", "http".parse().unwrap());
+    assert!(is_same_origin(&h));
+}
+
+#[test]
+fn rate_limiter_never_evicts_a_bucket_locked_at_its_configured_limit() {
+    let limiter = cashpilot_server_auth::LoginRateLimiter::with_cap(
+        std::time::Duration::from_secs(60),
+        2,
+        30,
+        2,
+    );
+    assert!(limiter.reserve_attempt("10.7.0.1", "alice").is_ok());
+    assert!(limiter.reserve_attempt("10.7.0.1", "alice").is_ok());
+    assert!(limiter.reserve_attempt("10.7.0.1", "alice").is_err());
+    // A new pair needs room; only the unlocked IP bucket may go.
+    assert!(limiter.reserve_attempt("10.7.0.2", "bob").is_ok());
+    assert!(
+        limiter.reserve_attempt("10.7.0.1", "alice").is_err(),
+        "eviction must not reset a locked account bucket"
+    );
+}
