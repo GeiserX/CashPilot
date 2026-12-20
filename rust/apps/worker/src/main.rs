@@ -3,7 +3,7 @@ use cashpilot_config::{Env, Redacted, WorkerSettings, check};
 use cashpilot_health::{Worker, run_disposable};
 use cashpilot_socket_policy::{Profile, digest, patch_compose, policy, write_digest_file};
 use cashpilot_worker_runtime::{
-    DEFAULT_DOCKER_HOST, WorkerRuntime, WorkerRuntimeError, digest_path_for_endpoint,
+    DEFAULT_DOCKER_HOST, WorkerRuntime, WorkerRuntimeError, digest_path_for_endpoint, owner_migrate,
 };
 use std::{
     fs,
@@ -380,14 +380,17 @@ fn run_policy_compose_patch(args: &[String]) -> u8 {
     }
 }
 
-/// `migrate-owners`: honest non-zero refusal until volume relabelling lands in B17b part3 train2b.
+/// `migrate-owners`: the one-shot owner-label migration (3.x `python -m app.owner_migrate`), and
+/// `migrate-copy`, the copy helper it starts in a throwaway container. Both ignore further
+/// arguments, as 3.x does.
 fn migrate_owners_command() -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
-    if args.next()? != "migrate-owners" {
-        return None;
-    }
-    eprintln!("migrate-owners is not implemented in this build yet; your volumes were not changed");
-    Some(ExitCode::FAILURE)
+    let code = match args.next()?.to_str()? {
+        "migrate-owners" => owner_migrate::cli::migrate_owners(),
+        "migrate-copy" => owner_migrate::cli::migrate_copy(),
+        _ => return None,
+    };
+    Some(ExitCode::from(code))
 }
 
 /// `serve`: open the real `WorkerStore` (keeping the store and its process-lifetime lock alive
