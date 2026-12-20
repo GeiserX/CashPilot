@@ -29,6 +29,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 /// Docker container labels matching Go `internal/runtime/runtime.go:38-42`, `desktop_containers.go:21`,
 /// `copies.go:29`, `proxied.go:74-78`, and `runtime.go:1590`.
@@ -2355,11 +2356,30 @@ pub async fn plan_container_removal(
     })
 }
 
+/// Run one engine step under the caller's cancellation: checked before it starts and
+/// raced while it runs, as Go passes ctx into every engine call (runtime.go:1037-1089,
+/// copies.go:254-310, proxied.go:1593-1617). A cancelled step is
+/// [`ContainerError::Cancelled`] and the sequence goes no further.
+pub async fn cancellable<T>(
+    cancel: &CancellationToken,
+    step: impl std::future::Future<Output = Result<T, ContainerError>>,
+) -> Result<T, ContainerError> {
+    if cancel.is_cancelled() {
+        return Err(ContainerError::Cancelled);
+    }
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(ContainerError::Cancelled),
+        res = step => res,
+    }
+}
+
 pub async fn remove_container_with_plan(
     session: &EngineSession,
     plan: &RemovalPlan,
     instance: u32,
     opts: RemoveOptions,
+    cancel: &CancellationToken,
 ) -> Result<(), ContainerError> {
     if opts.delete_data && plan.has_critical() && !opts.allow_critical {
         return Err(ContainerError::Conflict(format!(
@@ -2375,14 +2395,14 @@ pub async fn remove_container_with_plan(
         .or_else(|| (!plan.container_id.is_empty()).then_some(plan.container_id.as_str()));
 
     // N6: verify Desktop ownership before removing (Go desktop_containers.go:73-82, runtime.go:2103-2113).
-    match inspect_raw(session, &name).await {
+    match cancellable(cancel, inspect_raw(session, &name)).await {
         Ok(raw) => check_desktop_owned(&name, &raw.config.labels)?,
         Err(ContainerError::NotFound(_)) => {}
         Err(err) => return Err(err),
     }
 
     if let Some(want_id) = expected_id {
-        let live = inspect_container(session, &plan.slug, instance).await?;
+        let live = cancellable(cancel, inspect_container(session, &plan.slug, instance)).await?;
         if live.container_id != want_id {
             return Err(ContainerError::Conflict(format!(
                 "stale removal plan for {}: expected container {want_id}, found {}",
@@ -2394,25 +2414,111 @@ pub async fn remove_container_with_plan(
     if let Some(stop_secs) = opts.stop_timeout_secs
         && stop_secs > 0
     {
-        let _ = stop_container_by_name(session, &name, stop_secs).await;
+        // Go ignores the stop's error (runtime.go:1056-1059); a cancel stops the sequence
+        // at the next step.
+        let _ = cancellable(cancel, stop_container_by_name(session, &name, stop_secs)).await;
     }
     // The container a deploy that did not finish set aside goes first, so a removal that
     // fails here can be retried. A removal by ID takes its one container only
     // (Go runtime.go:1061-1070).
     if opts.container_id.as_deref().unwrap_or("").is_empty() {
-        remove_set_aside(session, &name, opts.delete_data).await?;
+        cancellable(cancel, remove_set_aside(session, &name, opts.delete_data)).await?;
     }
     // m8: pass v=1 when delete_data is true so anonymous volumes are also removed (Go runtime.go:1075-1079).
-    remove_container_by_name(session, &name, true, opts.delete_data).await?;
+    cancellable(
+        cancel,
+        remove_container_by_name(session, &name, true, opts.delete_data),
+    )
+    .await?;
 
     if opts.delete_data {
+        // The first volume Docker refuses ends the removal, as Go's Remove does
+        // (runtime.go:1081-1089).
         for v in &plan.volumes {
             if v.volume && !v.source.is_empty() {
-                remove_volume(session, &v.source).await?;
+                cancellable(cancel, remove_volume(session, &v.source)).await?;
             }
         }
     }
     Ok(())
+}
+
+/// Start of the message of a copy that was removed while one or more of its own volumes
+/// stayed on disk (Go `*VolumesLeftError`, copies.go:312-327). The copy is gone, so the
+/// caller tells it apart from a copy that did not go: a retry would find no copy to take
+/// the volumes with. Test it with [`is_volumes_left`].
+pub const VOLUMES_LEFT_PREFIX: &str = "copy removed, volumes left on disk: ";
+
+/// Report whether `err` says only that a removed copy's own volumes stayed on disk (Go
+/// `errors.As(err, &*runtime.VolumesLeftError)`, services/manager.go:703, :1061).
+pub fn is_volumes_left(err: &ContainerError) -> bool {
+    matches!(err, ContainerError::Failed(msg) if msg.starts_with(VOLUMES_LEFT_PREFIX))
+}
+
+/// Remove copy `copy_index` of `slug` and the requested volumes it really mounts (Go
+/// `removeCopyWith`, copies.go:254-288): stop it with its grace period, remove its
+/// set-aside leftover, remove it, then its own volumes. Each step runs under `cancel`.
+pub async fn remove_copy(
+    session: &EngineSession,
+    slug: &str,
+    copy_index: u32,
+    stop_timeout_secs: u32,
+    volumes: &[String],
+    cancel: &CancellationToken,
+) -> Result<(), ContainerError> {
+    let (name, mounted) = cancellable(
+        cancel,
+        managed_copy_mounted_volumes(session, slug, copy_index),
+    )
+    .await?;
+    // Only requested volumes this copy actually mounts (M8, Go ownCopyVolumes, copies.go:333-347).
+    let own: Vec<String> = volumes
+        .iter()
+        .filter(|v| !v.is_empty() && mounted.contains(*v))
+        .cloned()
+        .collect();
+    if stop_timeout_secs > 0 {
+        // Go ignores the stop's error (copies.go:277-278).
+        let _ = cancellable(
+            cancel,
+            stop_container_by_name(session, &name, stop_timeout_secs),
+        )
+        .await;
+    }
+    // Its set-aside leftover first, as a removal does (Go copies.go:279-282).
+    cancellable(cancel, remove_set_aside(session, &name, false)).await?;
+    cancellable(
+        cancel,
+        remove_container_by_name(session, &name, true, false),
+    )
+    .await?;
+    remove_copy_volumes(session, &own, cancel).await
+}
+
+/// Delete the volumes `own` of a copy that is already gone (Go `removeCopyVolumes`,
+/// copies.go:290-310). Every volume is tried; one already gone is no failure. The ones
+/// Docker refuses are reported together as a volumes-left error ([`is_volumes_left`]).
+pub async fn remove_copy_volumes(
+    session: &EngineSession,
+    own: &[String],
+    cancel: &CancellationToken,
+) -> Result<(), ContainerError> {
+    let mut left = Vec::new();
+    for volume in own {
+        match cancellable(cancel, remove_volume(session, volume)).await {
+            Ok(()) => {}
+            Err(ContainerError::Cancelled) => return Err(ContainerError::Cancelled),
+            Err(err) => left.push(format!("could not delete volume {volume}: {err}")),
+        }
+    }
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(ContainerError::Failed(format!(
+            "{VOLUMES_LEFT_PREFIX}{}",
+            left.join("; ")
+        )))
+    }
 }
 
 pub async fn fetch_container_logs(
@@ -2587,6 +2693,7 @@ pub async fn list_copy_indices(
 pub async fn remove_all_proxied_for_slug(
     session: &EngineSession,
     slug: &str,
+    cancel: &CancellationToken,
 ) -> Result<Vec<String>, ContainerError> {
     let filters = json!({
         "label": [
@@ -2598,10 +2705,13 @@ pub async fn remove_all_proxied_for_slug(
     })
     .to_string();
     let path = format!("/containers/json?all=1&filters={}", encode_seg(&filters));
-    let resp = session
-        .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
-        .await
-        .map_err(map_transport_err)?;
+    let resp = cancellable(cancel, async {
+        session
+            .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
+            .await
+            .map_err(map_transport_err)
+    })
+    .await?;
     check_status(&resp, &format!("list proxied {slug}"))?;
     let items: Vec<ApiContainerSummary> = serde_json::from_slice(&resp.body)
         .map_err(|e| ContainerError::Failed(format!("invalid proxied list JSON: {e}")))?;
@@ -2613,7 +2723,11 @@ pub async fn remove_all_proxied_for_slug(
         if item.labels.get(LABEL_SERVICE).map(String::as_str) != Some(slug) {
             continue;
         }
-        remove_container_by_name(session, &item.id, true, false).await?;
+        cancellable(
+            cancel,
+            remove_container_by_name(session, &item.id, true, false),
+        )
+        .await?;
         removed.push(item.id);
     }
     Ok(removed)

@@ -24,8 +24,8 @@ pub use api::{
     normalize_instance, other_owner, parse_memory_bytes,
 };
 pub use api::{
-    DeployContext, FENCE_DNS, FENCE_NETWORK, LABEL_NETWORK_MODE_HINT, only_on_fence,
-    recover_set_aside, remove_set_aside,
+    DeployContext, FENCE_DNS, FENCE_NETWORK, LABEL_NETWORK_MODE_HINT, VOLUMES_LEFT_PREFIX,
+    is_volumes_left, only_on_fence, recover_set_aside, remove_set_aside,
 };
 pub use drift::{
     CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, ContainerShape,
@@ -173,7 +173,7 @@ impl BoundContainerSession for DockerBoundSession {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(&plan.slug)?;
-            api::remove_container_with_plan(&self.session, plan, instance, opts).await
+            api::remove_container_with_plan(&self.session, plan, instance, opts, &cancel).await
         })
     }
 
@@ -200,22 +200,15 @@ impl BoundContainerSession for DockerBoundSession {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            let (name, mounted) =
-                api::managed_copy_mounted_volumes(&self.session, slug, copy_index).await?;
-            if stop_timeout_secs > 0 {
-                let _ = api::stop_container_by_name(&self.session, &name, stop_timeout_secs).await;
-            }
-            check_cancel(&cancel)?;
-            // Its set-aside leftover first, as a removal does (Go copies.go:279-282).
-            api::remove_set_aside(&self.session, &name, false).await?;
-            api::remove_container_by_name(&self.session, &name, true, false).await?;
-            // Only delete requested volumes that this copy actually mounted (M8, Go ownCopyVolumes).
-            for vol in volumes {
-                if !vol.is_empty() && mounted.contains(vol) {
-                    api::remove_volume(&self.session, vol).await?;
-                }
-            }
-            Ok(())
+            api::remove_copy(
+                &self.session,
+                slug,
+                copy_index,
+                stop_timeout_secs,
+                volumes,
+                &cancel,
+            )
+            .await
         })
     }
 
@@ -228,7 +221,7 @@ impl BoundContainerSession for DockerBoundSession {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            api::remove_all_proxied_for_slug(&self.session, slug).await
+            api::remove_all_proxied_for_slug(&self.session, slug, &cancel).await
         })
     }
 }
@@ -527,7 +520,8 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(&plan.slug)?;
             let session = self.open_engine_session().await?;
-            let res = api::remove_container_with_plan(&session, plan, instance, opts).await;
+            let res =
+                api::remove_container_with_plan(&session, plan, instance, opts, &cancel).await;
             session.close().await;
             res
         })
@@ -624,6 +618,14 @@ mod tests {
         /// A pull is held this long before its answer.
         pull_hold: Option<std::time::Duration>,
         pulls_started: usize,
+        /// Named volumes every container mounts besides `vol-data`.
+        extra_mounts: Vec<String>,
+        /// Volume deletes the daemon refuses.
+        refuse_volumes: Vec<String>,
+        /// A request whose `METHOD path` contains this is held this long before its answer.
+        hold: Option<(String, std::time::Duration)>,
+        /// Every request as `METHOD path`, in arrival order.
+        requests: Vec<String>,
     }
 
     fn mock_image_id(g: &MockDaemonState) -> String {
@@ -661,6 +663,17 @@ mod tests {
                                     let query = req.uri().query().unwrap_or("").to_owned();
                                     let body_bytes =
                                         req.into_body().collect().await.unwrap().to_bytes();
+                                    let line = format!("{method} {path}");
+                                    let held = {
+                                        let mut g = st.lock().unwrap();
+                                        g.requests.push(line.clone());
+                                        g.hold
+                                            .clone()
+                                            .filter(|(pat, _)| line.contains(pat.as_str()))
+                                    };
+                                    if let Some((_, hold)) = held {
+                                        tokio::time::sleep(hold).await;
+                                    }
                                     if path.ends_with("/images/create") {
                                         let hold = {
                                             let mut g = st.lock().unwrap();
@@ -847,6 +860,14 @@ mod tests {
                     .get(target)
                     .or_else(|| g.containers.values().find(|c| c["Id"] == target));
                 if let Some(c) = found {
+                    let mut mounts = vec![json!(
+                        {"Type": "volume", "Name": "vol-data", "Destination": "/data", "RW": true}
+                    )];
+                    for v in &g.extra_mounts {
+                        mounts.push(json!(
+                            {"Type": "volume", "Name": v, "Destination": format!("/{v}"), "RW": true}
+                        ));
+                    }
                     json_resp(
                         StatusCode::OK,
                         json!({
@@ -865,9 +886,7 @@ mod tests {
                             },
                             "HostConfig": c["HostConfig"],
                             "NetworkSettings": {"Networks": {"bridge": {}}},
-                            "Mounts": [
-                                {"Type": "volume", "Name": "vol-data", "Destination": "/data", "RW": true}
-                            ]
+                            "Mounts": mounts
                         }),
                     )
                 } else {
@@ -987,7 +1006,11 @@ mod tests {
             }
             (Method::DELETE, p) if p.starts_with("/volumes/") => {
                 let vol = p.trim_start_matches("/volumes/").to_owned();
-                st.lock().unwrap().volumes_deleted.push(vol);
+                let mut g = st.lock().unwrap();
+                if g.refuse_volumes.contains(&vol) {
+                    return json_resp(StatusCode::CONFLICT, json!({"message": "volume is in use"}));
+                }
+                g.volumes_deleted.push(vol);
                 hyper::Response::builder()
                     .status(StatusCode::NO_CONTENT)
                     .body(Full::new(Bytes::new()))
@@ -1267,6 +1290,224 @@ mod tests {
             "remove_copy must never delete a volume not mounted by the copy"
         );
 
+        handle.abort();
+    }
+
+    /// Deploy copy `instance` of pawns on the mock and return its session.
+    async fn deployed_pawns(
+        engine: &DockerEngine,
+        held: &HeldSlug,
+        instance: u32,
+    ) -> Box<dyn BoundContainerSession> {
+        let cancel = CancellationToken::new();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        spec.instance = instance;
+        engine
+            .deploy(held, &spec, &|_| {}, cancel.clone())
+            .await
+            .unwrap();
+        engine.open_session(cancel).await.unwrap()
+    }
+
+    /// Cancel `cancel` once a request containing `pat` reached the mock.
+    async fn cancel_when_seen(
+        state: &Arc<Mutex<MockDaemonState>>,
+        pat: &str,
+        cancel: &CancellationToken,
+    ) {
+        for _ in 0..500 {
+            if state
+                .lock()
+                .unwrap()
+                .requests
+                .iter()
+                .any(|r| r.contains(pat))
+            {
+                cancel.cancel();
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("request {pat} never arrived");
+    }
+
+    fn requests_with(state: &Arc<Mutex<MockDaemonState>>, pat: &str) -> usize {
+        state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.contains(pat))
+            .count()
+    }
+
+    /// Go removeCopyVolumes (copies.go:290-310): after the copy is gone every own volume
+    /// is tried, and the ones Docker refused come back as a volumes-left error that names
+    /// them, told apart from a copy that did not go.
+    #[tokio::test]
+    async fn remove_copy_tries_every_own_volume_and_reports_the_ones_left() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = deployed_pawns(&engine, &held, 2).await;
+        {
+            let mut g = state.lock().unwrap();
+            g.extra_mounts = vec!["copy2-a".to_owned(), "copy2-b".to_owned()];
+            g.refuse_volumes = vec!["copy2-a".to_owned()];
+        }
+        let err = sess
+            .remove_copy(
+                &held,
+                "pawns",
+                2,
+                10,
+                &["copy2-a".to_owned(), "copy2-b".to_owned()],
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap_err();
+        assert!(is_volumes_left(&err), "not a volumes-left error: {err}");
+        let msg = err.to_string();
+        assert!(msg.contains("could not delete volume copy2-a"), "{msg}");
+        assert!(!msg.contains("copy2-b"), "{msg}");
+        let g = state.lock().unwrap();
+        assert_eq!(
+            g.volumes_deleted,
+            vec!["copy2-b"],
+            "every own volume is tried"
+        );
+        assert!(
+            !g.containers.contains_key("cashpilot-pawns-2"),
+            "the copy went"
+        );
+        drop(g);
+        // A copy that did not go is not a volumes-left error.
+        assert!(!is_volumes_left(&ContainerError::Failed("boom".to_owned())));
+        handle.abort();
+    }
+
+    /// Go passes ctx into every engine call of RemoveCopy (copies.go:254-288): a cancel
+    /// during the stop ends the removal before the copy is removed.
+    #[tokio::test]
+    async fn cancel_during_copy_stop_ends_the_copy_removal() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = deployed_pawns(&engine, &held, 2).await;
+        state.lock().unwrap().hold = Some(("/stop".to_owned(), std::time::Duration::from_secs(30)));
+        let cancel = CancellationToken::new();
+        let started = std::time::Instant::now();
+        let (res, ()) = tokio::join!(
+            sess.remove_copy(&held, "pawns", 2, 10, &[], cancel.clone()),
+            cancel_when_seen(&state, "/stop", &cancel),
+        );
+        assert_eq!(res, Err(ContainerError::Cancelled));
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(
+            requests_with(&state, "DELETE /"),
+            0,
+            "nothing removed after the cancel"
+        );
+        assert!(
+            state
+                .lock()
+                .unwrap()
+                .containers
+                .contains_key("cashpilot-pawns-2")
+        );
+        handle.abort();
+    }
+
+    /// Go Remove (runtime.go:1019-1089) passes ctx into every engine call: a cancel during
+    /// the stop ends the removal before the container is removed.
+    #[tokio::test]
+    async fn cancel_during_remove_stop_ends_the_removal() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = deployed_pawns(&engine, &held, 1).await;
+        let plan = engine
+            .plan_removal("pawns", 1, None, CancellationToken::new())
+            .await
+            .unwrap();
+        state.lock().unwrap().hold = Some(("/stop".to_owned(), std::time::Duration::from_secs(30)));
+        let mut opts = RemoveOptions::default();
+        opts.stop_timeout_secs = Some(10);
+        let cancel = CancellationToken::new();
+        let started = std::time::Instant::now();
+        let (res, ()) = tokio::join!(
+            sess.remove(&held, &plan, 1, opts, cancel.clone()),
+            cancel_when_seen(&state, "/stop", &cancel),
+        );
+        assert_eq!(res, Err(ContainerError::Cancelled));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the cancel aborts the step in flight"
+        );
+        assert_eq!(
+            requests_with(&state, "DELETE /"),
+            0,
+            "nothing removed after the cancel"
+        );
+        assert!(
+            state
+                .lock()
+                .unwrap()
+                .containers
+                .contains_key("cashpilot-pawns")
+        );
+        handle.abort();
+    }
+
+    /// Go removeAllProxied (proxied.go:1593-1617) passes ctx into every removal: a cancel
+    /// while one proxied copy is being removed leaves the next one alone.
+    #[tokio::test]
+    async fn cancel_during_proxied_removal_leaves_the_rest() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            for n in [7, 8] {
+                g.containers.insert(
+                    format!("cashpilot-pawns-p{n}"),
+                    json!({
+                        "Id": format!("proxied-{n}"),
+                        "Name": format!("/cashpilot-pawns-p{n}"),
+                        "Image": "iproyal/pawns-cli:latest",
+                        "Status": "running",
+                        "Env": [],
+                        "Labels": {
+                            "cashpilot.managed": "true",
+                            "cashpilot.runtime": "existing-docker",
+                            "cashpilot.service": "pawns",
+                            "cashpilot.proxy": n.to_string()
+                        },
+                        "HostConfig": {}
+                    }),
+                );
+            }
+            g.hold = Some(("DELETE /".to_owned(), std::time::Duration::from_secs(30)));
+        }
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = engine.open_session(CancellationToken::new()).await.unwrap();
+        let cancel = CancellationToken::new();
+        let started = std::time::Instant::now();
+        let (res, ()) = tokio::join!(
+            sess.remove_all_proxied(&held, "pawns", cancel.clone()),
+            cancel_when_seen(&state, "DELETE /", &cancel),
+        );
+        assert_eq!(res, Err(ContainerError::Cancelled));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "the cancel aborts the step in flight"
+        );
+        assert_eq!(
+            requests_with(&state, "DELETE /"),
+            1,
+            "the next removal never starts"
+        );
         handle.abort();
     }
 

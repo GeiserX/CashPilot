@@ -52,7 +52,7 @@ use cashpilot_docker_engine::{
 use cashpilot_docker_engine::{
     ENV_WALLET_PHRASE, ENV_WALLET_STORED, IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT,
     LABEL_NETWORK_MODE_HINT, LABEL_SEED_FILE_HINT, LABEL_SERVICE, LABEL_WALLET_MODE_HINT,
-    check_wallet_request, only_on_fence,
+    check_wallet_request, is_volumes_left, only_on_fence,
 };
 use chrono::Local;
 use rusqlite::OptionalExtension;
@@ -517,13 +517,21 @@ impl ServiceManager {
             .copies(slug, cancel.clone())
             .await
             .map_err(|e| e.to_string())?;
+        // A copy's own volume Docker kept when the copy went: the copy is gone, so the
+        // scale-down goes on and the deploy answers with it at the end (Go
+        // manager.go:696-716, app.go:1911-1914).
+        let mut volumes_left: Vec<String> = Vec::new();
         for idx in copies {
             if idx > instances {
                 let own_vols = svc.docker.own_copy_volumes(idx);
-                session
+                match session
                     .remove_copy(&held, slug, idx, stop_secs, &own_vols, cancel.clone())
                     .await
-                    .map_err(|e| e.to_string())?;
+                {
+                    Ok(()) => {}
+                    Err(e) if is_volumes_left(&e) => volumes_left.push(e.to_string()),
+                    Err(e) => return Err(with_volumes_left(e.to_string(), &volumes_left).into()),
+                }
             }
         }
 
@@ -568,6 +576,9 @@ impl ServiceManager {
                     })?;
             }
             drop(saves);
+        }
+        if !volumes_left.is_empty() {
+            return Err(volumes_left.join("\n").into());
         }
         Ok(record)
     }
@@ -856,6 +867,7 @@ impl ServiceManager {
             .copies(slug, cancel.clone())
             .await
             .map_err(|e| e.to_string())?;
+        let mut volumes_left: Vec<String> = Vec::new();
         for idx in copies {
             // M9: pass OwnCopyVolumes(idx) when delete_data is true (Go manager.go:1062, 1131-1150).
             let copy_vols: Vec<String> = if delete_data {
@@ -866,18 +878,28 @@ impl ServiceManager {
             } else {
                 Vec::new()
             };
-            session
+            // The copy is gone and the removal goes on; the volume left on disk is
+            // reported at the end (Go manager.go:1060-1073).
+            match session
                 .remove_copy(&held, slug, idx, stop_secs, &copy_vols, cancel.clone())
                 .await
-                .map_err(|e| e.to_string())?;
+            {
+                Ok(()) => {}
+                Err(e) if is_volumes_left(&e) => volumes_left.push(e.to_string()),
+                Err(e) => return Err(with_volumes_left(e.to_string(), &volumes_left)),
+            }
         }
         session
             .remove(&held, &plan, 1, opts, cancel.clone())
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| with_volumes_left(e.to_string(), &volumes_left))?;
 
-        lifecycle::delete_deployment_record(&self.app, slug)?;
+        lifecycle::delete_deployment_record(&self.app, slug)
+            .map_err(|e| with_volumes_left(e, &volumes_left))?;
         lifecycle::record_runtime_event(&self.app, slug, "removed", "");
+        if !volumes_left.is_empty() {
+            return Err(volumes_left.join("\n"));
+        }
         Ok(())
     }
 
@@ -1813,6 +1835,15 @@ fn build_deploy_spec(
         .to_owned(),
     );
     Ok(spec)
+}
+
+/// `err` with the copies' volumes left on disk so far joined after it (Go
+/// `withVolumesLeft`, services/manager.go:1124-1126, `errors.Join`).
+fn with_volumes_left(err: String, volumes_left: &[String]) -> String {
+    std::iter::once(err)
+        .chain(volumes_left.iter().cloned())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -3368,6 +3399,65 @@ requirements:
         inner: Arc<FakeContainerRuntime>,
         undo: std::sync::atomic::AtomicBool,
         deploys: std::sync::atomic::AtomicUsize,
+        /// Every copy removal reports, after the copy went, that its volume stayed.
+        leave_volumes: std::sync::atomic::AtomicBool,
+    }
+
+    /// A bound session whose copy removals remove the copy, then fail the way
+    /// `DockerEngine` fails a volume Docker kept (docker-engine `remove_copy_volumes`, Go
+    /// `*VolumesLeftError`, copies.go:290-310).
+    struct LeavingSession {
+        inner: Box<dyn ct::BoundContainerSession>,
+    }
+
+    impl ct::BoundContainerSession for LeavingSession {
+        fn session_id(&self) -> &str {
+            self.inner.session_id()
+        }
+        fn remove<'a>(
+            &'a self,
+            held: &'a ct::HeldSlug,
+            plan: &'a ct::RemovalPlan,
+            instance: u32,
+            opts: ct::RemoveOptions,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            self.inner.remove(held, plan, instance, opts, cancel)
+        }
+        fn copies<'a>(
+            &'a self,
+            slug: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<Vec<u32>, ContainerError>> {
+            self.inner.copies(slug, cancel)
+        }
+        fn remove_copy<'a>(
+            &'a self,
+            held: &'a ct::HeldSlug,
+            slug: &'a str,
+            copy_index: u32,
+            stop_timeout_secs: u32,
+            volumes: &'a [String],
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<(), ContainerError>> {
+            Box::pin(async move {
+                self.inner
+                    .remove_copy(held, slug, copy_index, stop_timeout_secs, volumes, cancel)
+                    .await?;
+                Err(ContainerError::Failed(format!(
+                    "{}could not delete volume {slug}-copy{copy_index}: volume is in use",
+                    cashpilot_docker_engine::VOLUMES_LEFT_PREFIX
+                )))
+            })
+        }
+        fn remove_all_proxied<'a>(
+            &'a self,
+            held: &'a ct::HeldSlug,
+            slug: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>> {
+            self.inner.remove_all_proxied(held, slug, cancel)
+        }
     }
 
     impl ContainerRuntime for UndoingRuntime {
@@ -3517,8 +3607,130 @@ requirements:
             &self,
             cancel: CancellationToken,
         ) -> BoxFuture<'_, Result<Box<dyn ct::BoundContainerSession>, ContainerError>> {
-            self.inner.open_session(cancel)
+            Box::pin(async move {
+                let inner = self.inner.open_session(cancel).await?;
+                if self.leave_volumes.load(std::sync::atomic::Ordering::SeqCst) {
+                    Ok(Box::new(LeavingSession { inner }) as Box<dyn ct::BoundContainerSession>)
+                } else {
+                    Ok(inner)
+                }
+            })
         }
+    }
+
+    /// Go Deploy scale-down (services/manager.go:696-716, app.go:1911-1914): a copy that
+    /// went while its volume stayed on disk does not stop the scale-down. Every extra copy
+    /// goes, the record is written at the new count, and the answer names the volumes.
+    #[tokio::test]
+    async fn scale_down_goes_on_after_a_copy_volume_stays() {
+        let wrapped = std::sync::Mutex::new(None::<Arc<UndoingRuntime>>);
+        let h = setup_real_catalog_harness_with(Some(&|inner| {
+            let rt = Arc::new(UndoingRuntime {
+                inner,
+                undo: std::sync::atomic::AtomicBool::new(false),
+                deploys: std::sync::atomic::AtomicUsize::new(0),
+                leave_volumes: std::sync::atomic::AtomicBool::new(false),
+            });
+            *wrapped.lock().unwrap() = Some(rt.clone());
+            rt
+        }));
+        let rt = wrapped.lock().unwrap().clone().unwrap();
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        let deploy = |n: u32| DeployOptions {
+            instances: Some(n),
+            ..DeployOptions::default()
+        };
+        h.mgr
+            .deploy_service("honeygain", &vals, deploy(3))
+            .await
+            .unwrap();
+        rt.leave_volumes
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+
+        let err = h
+            .mgr
+            .deploy_service("honeygain", &vals, deploy(1))
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("could not delete volume honeygain-copy2"),
+            "{err}"
+        );
+        assert!(
+            err.contains("could not delete volume honeygain-copy3"),
+            "{err}"
+        );
+        let record = lifecycle::get_deployment(&h.app, "honeygain")
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.instances, 1);
+        let left = h.runtime.list(CancellationToken::new()).await.unwrap();
+        assert_eq!(
+            left.iter().filter(|c| c.slug == "honeygain").count(),
+            1,
+            "only the primary stays: {left:?}"
+        );
+    }
+
+    /// Go Remove (services/manager.go:1060-1073, app.go:2034-2038): a copy that went while
+    /// its volume stayed on disk does not stop the removal. The other copies and the
+    /// primary go, the record goes, and the answer names the volume left.
+    #[tokio::test]
+    async fn remove_goes_on_after_a_copy_volume_stays() {
+        let wrapped = std::sync::Mutex::new(None::<Arc<UndoingRuntime>>);
+        let h = setup_real_catalog_harness_with(Some(&|inner| {
+            let rt = Arc::new(UndoingRuntime {
+                inner,
+                undo: std::sync::atomic::AtomicBool::new(false),
+                deploys: std::sync::atomic::AtomicUsize::new(0),
+                leave_volumes: std::sync::atomic::AtomicBool::new(false),
+            });
+            *wrapped.lock().unwrap() = Some(rt.clone());
+            rt
+        }));
+        let rt = wrapped.lock().unwrap().clone().unwrap();
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        h.mgr
+            .deploy_service(
+                "honeygain",
+                &vals,
+                DeployOptions {
+                    instances: Some(3),
+                    ..DeployOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        rt.leave_volumes
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+
+        let err = h
+            .mgr
+            .remove_service("honeygain", true, false)
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("could not delete volume honeygain-copy2"),
+            "{err}"
+        );
+        assert!(
+            err.contains("could not delete volume honeygain-copy3"),
+            "{err}"
+        );
+        assert!(
+            lifecycle::get_deployment(&h.app, "honeygain")
+                .unwrap()
+                .is_none()
+        );
+        let left = h.runtime.list(CancellationToken::new()).await.unwrap();
+        assert!(
+            left.iter().all(|c| c.slug != "honeygain"),
+            "every copy and the primary went: {left:?}"
+        );
     }
 
     /// R4-2 (Go app_image_updates.go:291-293 `errors.As(err, &undone)` and
@@ -3534,6 +3746,7 @@ requirements:
                 inner,
                 undo: std::sync::atomic::AtomicBool::new(false),
                 deploys: std::sync::atomic::AtomicUsize::new(0),
+                leave_volumes: std::sync::atomic::AtomicBool::new(false),
             });
             *undoing.lock().unwrap() = Some(rt.clone());
             rt
