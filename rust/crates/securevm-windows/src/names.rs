@@ -13,8 +13,10 @@ pub const GUARD_TASK: &str = r"\CashPilot\VMGuard";
 pub const DATA_DIR: &str = r"C:\ProgramData\CashPilot";
 /// names.go `MaxLabInstance`.
 pub const MAX_LAB_INSTANCE: u32 = 9;
-/// A non-default instance's data folder is `DATA_DIR\SecureVM-<slug>`.
-pub const INSTANCE_DIR_PREFIX: &str = "SecureVM-";
+/// A non-default instance's data folder is `C:\ProgramData\CashPilot-SecureVM-<slug>`:
+/// beside the product's `DATA_DIR`, never inside it, so nothing that deletes
+/// the default's folder can reach another instance's.
+pub const INSTANCE_DIR_PREFIX: &str = r"C:\ProgramData\CashPilot-SecureVM-";
 
 /// names.go `Names`.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -60,7 +62,7 @@ pub fn lab_names(n: u32) -> Result<Names, String> {
 /// another is `CashPilot-VM-<slug>` for every Hyper-V object (at most 32
 /// characters, as `objectName` allows), `CashPilotVM-<slug>` for the
 /// firewall group, `\CashPilot\VMGuard-<slug>` for the task and
-/// `C:\ProgramData\CashPilot\SecureVM-<slug>` for the data folder.
+/// `C:\ProgramData\CashPilot-SecureVM-<slug>` for the data folder.
 pub fn instance_names(id: &InstanceId) -> Names {
     let Some(slug) = id.slug() else {
         return product_names();
@@ -72,7 +74,7 @@ pub fn instance_names(id: &InstanceId) -> Names {
         nat: vm,
         firewall_group: format!("CashPilotVM-{slug}"),
         guard_task: format!("{GUARD_TASK}-{slug}"),
-        data_dir: format!(r"{DATA_DIR}\{INSTANCE_DIR_PREFIX}{slug}"),
+        data_dir: format!("{INSTANCE_DIR_PREFIX}{slug}"),
     }
 }
 
@@ -152,10 +154,10 @@ pub fn guard_dir(dir: &str) -> Result<String, String> {
             return Ok(n.data_dir.clone());
         }
     }
-    let prefix = format!(r"{DATA_DIR}\{INSTANCE_DIR_PREFIX}");
+    let prefix = INSTANCE_DIR_PREFIX;
     if clean.len() > prefix.len()
         && clean.is_char_boundary(prefix.len())
-        && clean[..prefix.len()].eq_ignore_ascii_case(&prefix)
+        && clean[..prefix.len()].eq_ignore_ascii_case(prefix)
         && let Ok(id) = InstanceId::parse(&clean[prefix.len()..].to_ascii_lowercase())
         && !id.is_default()
     {
@@ -197,7 +199,15 @@ mod tests {
         assert_eq!(b.vm, "CashPilot-VM-work-2");
         assert_eq!(b.firewall_group, "CashPilotVM-work-2");
         assert_eq!(b.guard_task, r"\CashPilot\VMGuard-work-2");
-        assert_eq!(b.data_dir, r"C:\ProgramData\CashPilot\SecureVM-work-2");
+        assert_eq!(b.data_dir, r"C:\ProgramData\CashPilot-SecureVM-work-2");
+        // Beside the default's folder, not under it: a recursive delete of
+        // C:\ProgramData\CashPilot (or anything under it) never reaches it.
+        let under = format!(r"{}\", a.data_dir.to_ascii_lowercase());
+        assert!(!b.data_dir.to_ascii_lowercase().starts_with(&under));
+        for i in 1..=MAX_LAB_INSTANCE {
+            let lab = format!(r"{}\", lab_names(i).unwrap().data_dir.to_ascii_lowercase());
+            assert!(!b.data_dir.to_ascii_lowercase().starts_with(&lab));
+        }
         for (x, y) in [
             (&a.vm, &b.vm),
             (&a.switch, &b.switch),
@@ -228,14 +238,16 @@ mod tests {
             r"C:\ProgramData\CashPilot\lab\cpd-svm-2"
         );
         assert_eq!(
-            guard_dir(r"C:\ProgramData\CashPilot\securevm-Work-2").unwrap(),
-            r"C:\ProgramData\CashPilot\SecureVM-work-2"
+            guard_dir(r"C:\ProgramData\cashpilot-securevm-Work-2").unwrap(),
+            r"C:\ProgramData\CashPilot-SecureVM-work-2"
         );
         assert_eq!(
             guard_dir(r"C:\Users\me").unwrap_err(),
             r#""C:\\Users\\me" is not the Secure VM's data folder"#
         );
-        assert!(guard_dir(r"C:\ProgramData\CashPilot\SecureVM-default").is_err());
+        assert!(guard_dir(r"C:\ProgramData\CashPilot-SecureVM-default").is_err());
+        // The old nested place is no data folder.
+        assert!(guard_dir(r"C:\ProgramData\CashPilot\SecureVM-work-2").is_err());
         assert!(guard_dir(r"C:\ProgramData\CashPilot\lab\cpd-svm-10").is_err());
         assert_eq!(win_clean(r"C:\a\.\b\..\c\"), r"C:\a\c");
     }

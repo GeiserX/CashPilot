@@ -26,7 +26,7 @@ use cashpilot_desktop_runtime::{
     },
     uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
     upgrade::{CheckFinding, CheckReport, UpgradeContext, run_preflight},
-    vm_roles::{VmGuardOnce, check_macvm_root, parse_macvm_args, validate_guard_dir},
+    vm_roles::{VmGuardOnce, validate_guard_dir},
 };
 use std::path::Path;
 use std::process::ExitCode;
@@ -214,32 +214,12 @@ fn run_uninstall_cmd(opts: UninstallOptions, data_dir: Option<&Path>) -> ExitCod
     ExitCode::from(report.exit_code)
 }
 
-/// `--macvm <role>` (M5): validates root & arguments, then fails closed (exit 2)
-/// until the macOS Secure VM daemon/admin implementation is ported. Never prints
-/// `{"removed":true}` without removing anything.
+/// `--macvm daemon|install|remove` (Go `runMacVMMain`): the root check, flags,
+/// exit codes and stderr text are Go's; off macOS it prints `--macvm runs only
+/// on macOS` and exits 2.
 fn run_macvm_cmd(role: &str, args: &[String]) -> ExitCode {
-    #[cfg(unix)]
-    let is_root = std::process::Command::new("id")
-        .arg("-u")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0");
-    #[cfg(not(unix))]
-    let is_root = false;
-
-    if let Err(msg) = check_macvm_root(is_root) {
-        eprintln!("{msg}");
-        return ExitCode::from(2);
-    }
-    if let Err(msg) = parse_macvm_args(role, args, env!("CARGO_PKG_VERSION")) {
-        eprintln!("macvm: {msg}");
-        return ExitCode::from(2);
-    }
-    eprintln!(
-        "macvm: --macvm {role} is not implemented in this build; leaving installed Secure VM components untouched"
-    );
-    ExitCode::from(2)
+    let rc = cashpilot_securevm_macos::macvm_main(role, args, env!("CARGO_PKG_VERSION"));
+    ExitCode::from(u8::try_from(rc).unwrap_or(1))
 }
 
 /// `--vm-guard <dir> [--once boot|pass]` (M5): validates OS, allowlisted dir,
@@ -280,7 +260,9 @@ where
     // scan already tells them from a window by their arguments, so they write nothing.
     if matches!(
         cmd,
-        cli::Command::MacVm { .. } | cli::Command::VmGuard { .. }
+        cli::Command::MacVm { .. }
+            | cli::Command::VmGuard { .. }
+            | cli::Command::VmEarnerPassword { .. }
     ) {
         return None;
     }
@@ -375,6 +357,10 @@ fn main() -> ExitCode {
         }
         Ok(cli::Command::MacVm { role, args }) => return run_macvm_cmd(&role, &args),
         Ok(cli::Command::VmGuard { dir, once }) => return run_vm_guard_cmd(&dir, once.as_deref()),
+        Ok(cli::Command::VmEarnerPassword { bad_args }) => {
+            let rc = cashpilot_securevm_windows::vm_earner_password_product(bad_args);
+            return ExitCode::from(u8::try_from(rc).unwrap_or(1));
+        }
         Err(mode) => {
             eprintln!("CashPilotClub Desktop: --{mode} is unsupported in this build");
             return ExitCode::from(2);

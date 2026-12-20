@@ -24,6 +24,11 @@ pub fn parse_instance_flag(args: &[String]) -> Result<(InstanceId, Vec<String>),
     let mut i = 0;
     while i < args.len() {
         let a = &args[i];
+        // Go's flag package stops at `--`: it and all after it are left.
+        if a == "--" {
+            rest.extend_from_slice(&args[i..]);
+            break;
+        }
         let value = if let Some(v) = a
             .strip_prefix("--instance=")
             .or_else(|| a.strip_prefix("-instance="))
@@ -66,5 +71,9 @@ mod tests {
         assert!(id.is_default());
         assert!(parse_instance_flag(&a(&["--instance"])).is_err());
         assert!(parse_instance_flag(&a(&["--instance", "Bad"])).is_err());
+        let (id, rest) =
+            parse_instance_flag(&a(&["--owner", "u", "--", "--instance", "second"])).unwrap();
+        assert!(id.is_default());
+        assert_eq!(rest, a(&["--owner", "u", "--", "--instance", "second"]));
     }
 }

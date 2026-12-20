@@ -95,34 +95,53 @@ pub const ECHO_SERVICES: [&str; 3] = [
     "https://checkip.amazonaws.com",
 ];
 
+/// daemon.go:212: an address is at most 15 bytes and a newline; Go reads
+/// 65 and refuses more than 64.
+pub const ECHO_READ_LIMIT: usize = 65;
+
+/// The `curl` arguments for one echo service.
+pub fn curl_args(u: &str) -> Vec<String> {
+    [
+        "-q",
+        "-fsSL",
+        "-m",
+        "10",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--max-filesize",
+        "64",
+        u,
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect()
+}
+
 impl MacHost for RealMacHost {
     fn pid(&self) -> u32 {
         std::process::id()
     }
 
     /// daemon.go:189 `PublicIPv4`. Go's `net/http` client is `curl` here,
-    /// with the same services, 10-second cap, 64-byte answer cap and IPv4
-    /// check; `-f` refuses an error page as Go's status check does.
+    /// with the same services, 10-second cap and IPv4 check. `-q` comes first
+    /// so no `.curlrc` is read as root; redirects stay on https; `-f` refuses
+    /// an error page as Go's status check does; and [`ECHO_READ_LIMIT`] bounds
+    /// the body whatever its transfer encoding, as Go's `LimitReader` does.
     fn public_ips(&self, ctx: &Ctx) -> Option<Result<Vec<Ipv4Addr>, String>> {
         let mut out: Vec<Ipv4Addr> = Vec::new();
         let mut last = String::new();
         for u in ECHO_SERVICES {
-            let r = self.exec.run(
-                ctx,
-                "/usr/bin/curl",
-                &[
-                    "-fsSL",
-                    "-m",
-                    "10",
-                    "--proto",
-                    "=https",
-                    "--max-filesize",
-                    "64",
-                    u,
-                ],
-            );
+            let r = self
+                .exec
+                .run_capped(ctx, "/usr/bin/curl", &curl_args(u), ECHO_READ_LIMIT);
             let b = match r {
                 Ok(b) => b,
+                Err(e) if e.exit_code.is_none() && e.message.contains(": output passed ") => {
+                    last = format!("{u} gave no IPv4 address");
+                    continue;
+                }
                 Err(e) => {
                     last = e.message;
                     continue;
@@ -209,6 +228,10 @@ impl MacHost for RealMacHost {
 
     fn chown(&self, path: &Path, uid: i64, gid: i64) -> std::io::Result<()> {
         std::os::unix::fs::chown(path, id(uid), id(gid))
+    }
+
+    fn fchown(&self, f: &std::fs::File, uid: i64, gid: i64) -> std::io::Result<()> {
+        std::os::unix::fs::fchown(f, id(uid), id(gid))
     }
 
     fn lchown(&self, path: &Path, uid: i64, gid: i64) -> std::io::Result<()> {
@@ -326,11 +349,14 @@ struct Seen {
     want: BTreeMap<String, usize>,
 }
 
-/// proof.go:99 `canary`. One dual-stack socket per protocol listens on every
-/// address, as Go's tcp4+tcp6 and udp4+udp6 pairs do.
+/// proof.go:99 `canary`: four sockets, as Go opens them (proof.go:108-129):
+/// `tcp4`, `tcp6`, `udp4` and `udp6` on every address. The IPv6 ones are
+/// IPv6-only, so the IPv4 ones hear IPv4 whatever `net.inet6.ip6.v6only`
+/// says. Any one that cannot open fails the canary, as in Go.
 struct RealCanary {
     seen: Arc<Mutex<Seen>>,
     stop: Arc<AtomicBool>,
+    threads: Vec<std::thread::JoinHandle<()>>,
 }
 
 fn note(seen: &Mutex<Seen>, b: &[u8]) {
@@ -355,48 +381,94 @@ fn note(seen: &Mutex<Seen>, b: &[u8]) {
     }
 }
 
+/// One canary socket: Go's `net.Listen`/`net.ListenPacket` on `:port`.
+fn canary_socket(v6: bool, stream: bool, port: u16) -> std::io::Result<socket2::Socket> {
+    use socket2::{Domain, Protocol, SockAddr, Socket, Type};
+    let (dom, addr): (Domain, std::net::SocketAddr) = if v6 {
+        (Domain::IPV6, (std::net::Ipv6Addr::UNSPECIFIED, port).into())
+    } else {
+        (Domain::IPV4, (Ipv4Addr::UNSPECIFIED, port).into())
+    };
+    let (ty, proto) = if stream {
+        (Type::STREAM, Protocol::TCP)
+    } else {
+        (Type::DGRAM, Protocol::UDP)
+    };
+    let s = Socket::new(dom, ty, Some(proto))?;
+    if v6 {
+        s.set_only_v6(true)?;
+    }
+    if stream {
+        s.set_reuse_address(true)?;
+    }
+    s.bind(&SockAddr::from(addr))?;
+    if stream {
+        s.listen(128)?;
+    }
+    Ok(s)
+}
+
+/// How often a canary thread looks at its stop flag: drop waits for every
+/// thread, so the ports are free when drop returns.
+const CANARY_POLL: Duration = Duration::from_millis(20);
+
 impl RealCanary {
     fn open(port: u16) -> Result<Self, String> {
-        let tcp =
-            TcpListener::bind(("::", port)).map_err(|e| format!("listen tcp :{port}: {e}"))?;
-        let udp = UdpSocket::bind(("::", port)).map_err(|e| format!("listen udp :{port}: {e}"))?;
-        tcp.set_nonblocking(true).map_err(|e| e.to_string())?;
-        udp.set_read_timeout(Some(Duration::from_millis(100)))
-            .map_err(|e| e.to_string())?;
+        let mut socks = Vec::new();
+        for (nw, v6, stream) in [
+            ("tcp4", false, true),
+            ("tcp6", true, true),
+            ("udp4", false, false),
+            ("udp6", true, false),
+        ] {
+            let s =
+                canary_socket(v6, stream, port).map_err(|e| format!("listen {nw} :{port}: {e}"))?;
+            socks.push((stream, s));
+        }
         let seen = Arc::new(Mutex::new(Seen::default()));
         let stop = Arc::new(AtomicBool::new(false));
-        {
+        let mut threads = Vec::new();
+        for (stream, s) in socks {
             let (seen, stop) = (seen.clone(), stop.clone());
-            std::thread::spawn(move || {
-                while !stop.load(Ordering::SeqCst) {
-                    match tcp.accept() {
-                        Ok((mut c, _)) => {
-                            let seen = seen.clone();
-                            std::thread::spawn(move || {
-                                let _ = c.set_nonblocking(false);
-                                let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
-                                let mut b = [0u8; 256];
-                                let n = c.read(&mut b).unwrap_or(0);
-                                note(&seen, &b[..n]);
-                            });
+            if stream {
+                let l: TcpListener = s.into();
+                l.set_nonblocking(true).map_err(|e| e.to_string())?;
+                threads.push(std::thread::spawn(move || {
+                    while !stop.load(Ordering::SeqCst) {
+                        match l.accept() {
+                            Ok((mut c, _)) => {
+                                let seen = seen.clone();
+                                std::thread::spawn(move || {
+                                    let _ = c.set_nonblocking(false);
+                                    let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
+                                    let mut b = [0u8; 256];
+                                    let n = c.read(&mut b).unwrap_or(0);
+                                    note(&seen, &b[..n]);
+                                });
+                            }
+                            Err(_) => std::thread::sleep(CANARY_POLL),
                         }
-                        Err(_) => std::thread::sleep(Duration::from_millis(20)),
                     }
-                }
-            });
-        }
-        {
-            let (seen, stop) = (seen.clone(), stop.clone());
-            std::thread::spawn(move || {
-                let mut b = [0u8; 512];
-                while !stop.load(Ordering::SeqCst) {
-                    if let Ok((n, _)) = udp.recv_from(&mut b) {
-                        note(&seen, &b[..n]);
+                }));
+            } else {
+                let u: UdpSocket = s.into();
+                u.set_read_timeout(Some(CANARY_POLL))
+                    .map_err(|e| e.to_string())?;
+                threads.push(std::thread::spawn(move || {
+                    let mut b = [0u8; 512];
+                    while !stop.load(Ordering::SeqCst) {
+                        if let Ok((n, _)) = u.recv_from(&mut b) {
+                            note(&seen, &b[..n]);
+                        }
                     }
-                }
-            });
+                }));
+            }
         }
-        Ok(Self { seen, stop })
+        Ok(Self {
+            seen,
+            stop,
+            threads,
+        })
     }
 }
 
@@ -416,8 +488,12 @@ impl Canary for RealCanary {
 }
 
 impl Drop for RealCanary {
+    /// proof.go:200 `close`: the sockets close before drop returns.
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        for t in self.threads.drain(..) {
+            let _ = t.join();
+        }
     }
 }
 
@@ -554,5 +630,56 @@ impl Capture for RealCapture {
             return Err(format!("could not read the packet capture: {e}"));
         }
         Ok(self.seen.lock().unwrap().clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn curl_reads_no_curlrc_and_stays_on_https() {
+        let a = curl_args("https://api.ipify.org");
+        assert_eq!(a[0], "-q");
+        assert_eq!(
+            a,
+            [
+                "-q",
+                "-fsSL",
+                "-m",
+                "10",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "--max-filesize",
+                "64",
+                "https://api.ipify.org"
+            ]
+        );
+    }
+
+    #[test]
+    fn canary_hears_the_host_control_and_frees_its_ports_on_drop() {
+        let net = RealNet;
+        let port = net.random_port();
+        let c = net.canary(port).expect("canary");
+        let tok = net.new_token();
+        c.expect(&tok);
+        net.send_control(port, &tok);
+        let end = Instant::now() + Duration::from_secs(5);
+        while c.arrived(&tok).len() < 2 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(c.arrived(&tok), ["control/tcp", "control/udp"]);
+        // A token nobody registered is not kept.
+        let stranger = format!("cpm-{}", "f".repeat(16));
+        net.send_control(port, &stranger);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(c.arrived(&stranger).is_empty());
+        drop(c);
+        // Every port is free again the moment drop returns.
+        let again = net.canary(port).expect("ports released on drop");
+        drop(again);
     }
 }

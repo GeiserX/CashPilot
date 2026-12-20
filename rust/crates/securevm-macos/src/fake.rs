@@ -130,6 +130,9 @@ impl MacHost for FakeHost {
     fn chown(&self, _: &Path, _: i64, _: i64) -> std::io::Result<()> {
         Ok(())
     }
+    fn fchown(&self, _: &std::fs::File, _: i64, _: i64) -> std::io::Result<()> {
+        Ok(())
+    }
     fn lchown(&self, _: &Path, _: i64, _: i64) -> std::io::Result<()> {
         Ok(())
     }

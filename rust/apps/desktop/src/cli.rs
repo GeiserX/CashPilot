@@ -38,6 +38,11 @@ pub enum Command {
         dir: String,
         once: Option<String>,
     },
+    /// `--vm-earner-password`: `bad_args` is Go's `parseErr != nil ||
+    /// fs.NArg() != 0`, here an operand beside the flag.
+    VmEarnerPassword {
+        bad_args: bool,
+    },
 }
 
 impl Command {
@@ -52,7 +57,7 @@ impl Command {
             | Self::UninstallCleanup { data_dir, .. } => data_dir.as_deref(),
             #[cfg(feature = "headless")]
             Self::Disposable => None,
-            Self::MacVm { .. } | Self::VmGuard { .. } => None,
+            Self::MacVm { .. } | Self::VmGuard { .. } | Self::VmEarnerPassword { .. } => None,
         }
     }
 }
@@ -60,13 +65,7 @@ impl Command {
 // Service roles not yet implemented in Desktop 3.0. Only fixed names ever
 // reach diagnostics: no paths, role arguments or unrecognized launcher
 // arguments are returned to the caller.
-const UNSUPPORTED: &[&str] = &[
-    "vm-inspect",
-    "vm-setup",
-    "vm-remove",
-    "vm-earner-password",
-    "disposable",
-];
+const UNSUPPORTED: &[&str] = &["vm-inspect", "vm-setup", "vm-remove", "disposable"];
 
 // Single-instance callback flags that must never fall through to a GUI window.
 #[cfg(any(feature = "gui", test))]
@@ -168,6 +167,8 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     let mut once: Option<String> = None;
     let mut unsupported_hit: Option<&'static str> = None;
     let mut positional = false;
+    let mut vm_earner_password = false;
+    let mut operands = false;
 
     let mut i = 0;
     while i < raw.len() {
@@ -178,6 +179,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             continue;
         }
         let Some(flag) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
+            operands = true;
             i += 1;
             continue;
         };
@@ -186,6 +188,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             None => (flag, None),
         };
         if positional && name != "disposable" {
+            operands = true;
             i += 1;
             continue;
         }
@@ -261,6 +264,9 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
                 };
                 once = Some(val);
             }
+            "vm-earner-password" => {
+                vm_earner_password = parse_bool_flag(value, "vm-earner-password")?;
+            }
             "macvm" => {
                 return Err("macvm");
             }
@@ -283,6 +289,9 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             return Err("vm-guard");
         }
         return Ok(Command::VmGuard { dir, once });
+    }
+    if vm_earner_password {
+        return Ok(Command::VmEarnerPassword { bad_args: operands });
     }
     if once.is_some() {
         return Err("once");
@@ -587,7 +596,16 @@ mod tests {
                 data_dir: Some(PathBuf::from(win_path)),
             })
         );
+        assert_eq!(
+            command(["--vm-earner-password"]),
+            Ok(Command::VmEarnerPassword { bad_args: false })
+        );
+        assert_eq!(
+            command(["--vm-earner-password", "extra"]),
+            Ok(Command::VmEarnerPassword { bad_args: true })
+        );
         for args in [
+            vec!["--vm-earner-password"],
             vec!["--daemon"],
             vec!["--uninstall-cleanup"],
             vec!["--macvm", "daemon"],
@@ -604,7 +622,6 @@ mod tests {
             (vec!["--vm-inspect=desired.json"], "vm-inspect"),
             (vec!["--vm-setup", "params.json"], "vm-setup"),
             (vec!["--vm-remove", "folder"], "vm-remove"),
-            (vec!["--vm-earner-password"], "vm-earner-password"),
             (vec!["--once", "pass"], "once"),
             (vec!["--remove-earners"], "remove-earners"),
             (vec!["--delete-data"], "delete-data"),

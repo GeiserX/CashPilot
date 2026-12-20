@@ -113,9 +113,10 @@ pub fn safe_write<H: MacHost>(
     }
     let mut f = open_nofollow(&path, true, perm).map_err(|e| path_err("open", &path, &e))?;
     f.write_all(b).map_err(|e| path_err("write", &path, &e))?;
-    h.chown(&path, 0, 0)
+    // files.go:111-115: chown and chmod the open file, not the path.
+    h.fchown(&f, 0, 0)
         .map_err(|e| path_err("chown", &path, &e))?;
-    set_perm(&path, perm).map_err(|e| path_err("chmod", &path, &e))?;
+    set_file_perm(&f, perm).map_err(|e| path_err("chmod", &path, &e))?;
     Ok(())
 }
 
@@ -134,7 +135,7 @@ pub fn copy_file(src: &Path, dst: &Path, perm: u32) -> Result<(), String> {
 /// files.go:13 `openLog`: truncated, mode `perm`, never through a link.
 pub fn open_log(path: &Path, perm: u32) -> io::Result<fs::File> {
     let f = open_trunc_nofollow(path, perm)?;
-    set_perm(path, perm)?;
+    set_file_perm(&f, perm)?;
     Ok(f)
 }
 
@@ -148,6 +149,20 @@ fn mkdir(p: &Path, perm: u32) -> io::Result<()> {
     {
         let _ = perm;
         fs::create_dir(p)
+    }
+}
+
+/// `(*os.File).Chmod`.
+fn set_file_perm(f: &fs::File, perm: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(fs::Permissions::from_mode(perm))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (f, perm);
+        Ok(())
     }
 }
 

@@ -6,7 +6,7 @@ use crate::image::{ipsw_path, tools_at};
 use crate::install::remove_all;
 use crate::names::{DAEMON_EXE, PF_TOKEN, SHARING_ORIG, SOFTNET_EXE, tart_exe};
 use crate::status::Install;
-use cashpilot_securevm_core::{Ctx, write_atomic};
+use cashpilot_securevm_core::{Ctx, valid_slug, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -180,60 +180,77 @@ impl<H: MacHost> Daemon<H> {
         }
         let sp = p.sharing_plist.display().to_string();
         let orig_path = self.state(SHARING_ORIG);
-        match std::fs::read(&orig_path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                keep_state = true;
-                push(
-                    &mut rep.left,
-                    format!(
-                        "{} could not be read, so CashPilotClub kept it: open {}: {}",
-                        orig_path.display(),
-                        orig_path.display(),
-                        errno(&e)
-                    ),
-                );
+        // The sharing plist and the IPSW and tool caches serve every
+        // instance on this Mac. While another instance's root is there, they
+        // stay, and that instance inherits the original plist when it has none.
+        let others = self.other_roots();
+        if !others.is_empty() {
+            if let Ok(orig) = std::fs::read(&orig_path) {
+                for o in &others {
+                    let st = o.join("state");
+                    let dst = st.join(SHARING_ORIG);
+                    if st.is_dir() && std::fs::symlink_metadata(&dst).is_err() {
+                        let _ = write_atomic(&dst, &orig, 0o600);
+                    }
+                }
             }
-            Ok(orig) if orig == b"absent" => match std::fs::remove_file(&sp) {
-                Ok(()) => {
-                    push(&mut rep.removed, format!("softnet's DHCP setting in {sp}"));
-                    if std::fs::remove_file(&orig_path).is_err() {
-                        keep_state = true;
-                    }
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                    push(&mut rep.removed, format!("softnet's DHCP setting in {sp}"));
-                    if std::fs::remove_file(&orig_path).is_err() {
-                        keep_state = true;
-                    }
-                }
-                Err(e) => {
+            push(&mut rep.kept, format!("{sp}: {SHARED_KEPT}"));
+        } else {
+            match std::fs::read(&orig_path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
                     keep_state = true;
                     push(
                         &mut rep.left,
-                        format!("{sp} could not be removed: remove {sp}: {}", errno(&e)),
-                    );
-                }
-            },
-            Ok(orig) => match write_atomic(Path::new(&sp), &orig, 0o644) {
-                Ok(()) => {
-                    push(&mut rep.removed, format!("put back {sp} as it was"));
-                    if std::fs::remove_file(&orig_path).is_err() {
-                        keep_state = true;
-                    }
-                }
-                Err(e) => {
-                    keep_state = true;
-                    push(&mut rep.left, format!("{sp} could not be put back: {e}"));
-                }
-            },
-            Err(_) => {
-                if std::fs::symlink_metadata(&sp).is_ok() {
-                    push(
-                        &mut rep.kept,
                         format!(
-                            "{sp}: it was there before CashPilotClub's Secure VM, so it stays. It sets the DHCP lease time of macOS's virtual networks. To remove it: sudo rm '{sp}'"
+                            "{} could not be read, so CashPilotClub kept it: open {}: {}",
+                            orig_path.display(),
+                            orig_path.display(),
+                            errno(&e)
                         ),
                     );
+                }
+                Ok(orig) if orig == b"absent" => match std::fs::remove_file(&sp) {
+                    Ok(()) => {
+                        push(&mut rep.removed, format!("softnet's DHCP setting in {sp}"));
+                        if std::fs::remove_file(&orig_path).is_err() {
+                            keep_state = true;
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                        push(&mut rep.removed, format!("softnet's DHCP setting in {sp}"));
+                        if std::fs::remove_file(&orig_path).is_err() {
+                            keep_state = true;
+                        }
+                    }
+                    Err(e) => {
+                        keep_state = true;
+                        push(
+                            &mut rep.left,
+                            format!("{sp} could not be removed: remove {sp}: {}", errno(&e)),
+                        );
+                    }
+                },
+                Ok(orig) => match write_atomic(Path::new(&sp), &orig, 0o644) {
+                    Ok(()) => {
+                        push(&mut rep.removed, format!("put back {sp} as it was"));
+                        if std::fs::remove_file(&orig_path).is_err() {
+                            keep_state = true;
+                        }
+                    }
+                    Err(e) => {
+                        keep_state = true;
+                        push(&mut rep.left, format!("{sp} could not be put back: {e}"));
+                    }
+                },
+                Err(_) => {
+                    if std::fs::symlink_metadata(&sp).is_ok() {
+                        push(
+                            &mut rep.kept,
+                            format!(
+                                "{sp}: it was there before CashPilotClub's Secure VM, so it stays. It sets the DHCP lease time of macOS's virtual networks. To remove it: sudo rm '{sp}'"
+                            ),
+                        );
+                    }
                 }
             }
         }
@@ -249,14 +266,17 @@ impl<H: MacHost> Daemon<H> {
         }
         let mut owned: Vec<PathBuf> = Vec::new();
         if !req.tart_home.is_empty() {
-            let th = Path::new(&req.tart_home);
-            let ipsw = ipsw_path(th);
-            owned.push(self.n.vm_dir(th));
-            owned.push(PathBuf::from(format!("{}.part", ipsw.display())));
-            owned.insert(1, ipsw);
+            owned.push(self.n.vm_dir(Path::new(&req.tart_home)));
         }
-        if !req.tools.is_empty() {
-            owned.push(PathBuf::from(&req.tools));
+        for shared in shared_caches(&req) {
+            if others.is_empty() {
+                owned.push(shared);
+            } else if std::fs::symlink_metadata(&shared).is_ok() {
+                push(
+                    &mut rep.kept,
+                    format!("{}: {SHARED_KEPT}", shared.display()),
+                );
+            }
         }
         for path in owned {
             let tart_root = if path == Path::new(&req.tools) {
@@ -355,29 +375,49 @@ impl<H: MacHost> Daemon<H> {
             Ok(ps) => {
                 let softnet = p.bin.join(SOFTNET_EXE).display().to_string();
                 let daemon = p.bin.join(DAEMON_EXE).display().to_string();
-                let run = format!("tart run {}", self.n.vm);
                 for l in ps.split('\n') {
-                    if l.contains(&run) || l.contains(&softnet) || l.contains(&daemon) {
+                    if runs_vm(l, &self.n.vm) || l.contains(&softnet) || l.contains(&daemon) {
                         left.push(format!("a process: {}", l.trim()));
                     }
                 }
             }
         }
         if !req.tart_home.is_empty() {
-            let th = Path::new(&req.tart_home);
-            let ipsw = ipsw_path(th);
-            for path in [
-                self.n.vm_dir(th),
-                ipsw.clone(),
-                PathBuf::from(format!("{}.part", ipsw.display())),
-            ] {
+            exists(&mut left, &self.n.vm_dir(Path::new(&req.tart_home)));
+        }
+        if self.other_roots().is_empty() {
+            for path in shared_caches(req) {
                 exists(&mut left, &path);
             }
         }
-        if !req.tools.is_empty() {
-            exists(&mut left, Path::new(&req.tools));
-        }
         left
+    }
+
+    /// The roots of the other Secure VM instances on this Mac: `SecureVM`
+    /// or `SecureVM-<slug>` folders beside this instance's root.
+    pub fn other_roots(&self) -> Vec<PathBuf> {
+        let root = &self.n.paths.root;
+        let (Some(parent), Some(base)) = (root.parent(), root.file_name()) else {
+            return Vec::new();
+        };
+        let Ok(rd) = std::fs::read_dir(parent) else {
+            return Vec::new();
+        };
+        let mut out: Vec<PathBuf> = rd
+            .flatten()
+            .filter(|e| {
+                let n = e.file_name();
+                let n = n.to_string_lossy();
+                n != base.to_string_lossy()
+                    && (n == ROOT_BASE
+                        || n.strip_prefix(&format!("{ROOT_BASE}-"))
+                            .is_some_and(valid_slug))
+                    && e.file_type().is_ok_and(|t| t.is_dir())
+            })
+            .map(|e| e.path())
+            .collect();
+        out.sort();
+        out
     }
 }
 
@@ -387,6 +427,38 @@ pub fn our_tart_run(bin: &Path, vm: &str) -> String {
         "^{}( |$)",
         quote_meta(&format!("{} run {vm}", tart_exe(bin).display()))
     )
+}
+
+/// Why a shared resource stays when another instance is installed.
+pub const SHARED_KEPT: &str =
+    "another Secure VM on this Mac still uses it, so it stays until the last one is removed";
+
+/// The base name of the default root (`ROOT_DIR`'s last part).
+const ROOT_BASE: &str = "SecureVM";
+
+/// The IPSW, its partial download and the tool cache: one copy per owner,
+/// whatever instance asked for them (remove.go:171-178).
+fn shared_caches(req: &RemoveRequest) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if !req.tart_home.is_empty() {
+        let ipsw = ipsw_path(Path::new(&req.tart_home));
+        v.push(PathBuf::from(format!("{}.part", ipsw.display())));
+        v.insert(0, ipsw);
+    }
+    if !req.tools.is_empty() {
+        v.push(PathBuf::from(&req.tools));
+    }
+    v
+}
+
+/// Whether a process line runs `tart run <vm>` for exactly this VM name: the
+/// name ends at a space or the end of the line, so `CashPilot-VM-work` is
+/// not the default's `CashPilot-VM` (Go's `strings.Contains` at remove.go:304
+/// had one instance to tell apart).
+pub fn runs_vm(line: &str, vm: &str) -> bool {
+    let needle = format!("tart run {vm}");
+    line.match_indices(&needle)
+        .any(|(i, _)| matches!(line.as_bytes().get(i + needle.len()), None | Some(b' ')))
 }
 
 /// Go's `regexp.QuoteMeta`: escapes only `\.+*?()|[]{}^$`, so the pattern

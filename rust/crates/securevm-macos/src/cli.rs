@@ -344,6 +344,126 @@ mod tests {
         );
     }
 
+    /// `--macvm remove` of the default instance on a fake host whose
+    /// process list answers `ps`.
+    fn remove_default(d: &Path, args: &[&str], ps: &str) -> (i32, String) {
+        let (mut o, mut e) = (Vec::new(), Vec::new());
+        let home = d.display().to_string();
+        let host = |id: &InstanceId| {
+            let (n, mut h) = at(d)(id);
+            h.uid = ("501".into(), home);
+            h.answer("/bin/launchctl print", Err((113, "gone")));
+            h.answer("/bin/ps -axww -o args=", Ok(ps));
+            (n, h)
+        };
+        let rc = main_with(
+            "remove",
+            &a(args),
+            "4.0.0",
+            0,
+            host,
+            &Ctx::background(),
+            Box::new(|_| {}),
+            &mut o,
+            &mut e,
+        );
+        assert!(e.is_empty(), "{}", String::from_utf8_lossy(&e));
+        (rc, String::from_utf8(o).unwrap())
+    }
+
+    fn installed_default(d: &Path) {
+        let root = d.join("SecureVM");
+        std::fs::create_dir_all(root.join("state")).unwrap();
+        std::fs::write(root.join("state/internet-sharing.orig"), "absent").unwrap();
+        std::fs::write(d.join("org.cashpilot.securevm.plist"), "x").unwrap();
+        std::fs::write(d.join("sharing.plist"), "y").unwrap();
+    }
+
+    #[test]
+    fn remove_of_default_does_not_report_a_sibling_vm_as_its_leftover() {
+        let d = tempfile::tempdir().unwrap();
+        installed_default(d.path());
+        let sibling =
+            "/opt/tart run CashPilot-VM-work --no-audio\n/opt/tart run CashPilot-VM-work\n";
+        let (rc, out) = remove_default(d.path(), &[], sibling);
+        assert_eq!(rc, 0);
+        let s = d.path().display().to_string();
+        // Byte for byte Go's report for a clean removal.
+        assert_eq!(
+            out,
+            format!(
+                "{{\"removed\":[\"the guard daemon org.cashpilot.securevm\",\"the pf anchor com.apple/cashpilot-vm\",\"softnet's DHCP setting in {s}/sharing.plist\",\"{s}/org.cashpilot.securevm.plist\",\"{s}/SecureVM\"],\"kept\":null,\"left\":null}}\n"
+            )
+        );
+        // Positive control: the default's own VM still counts.
+        let d = tempfile::tempdir().unwrap();
+        installed_default(d.path());
+        let ours = "/opt/tart run CashPilot-VM --no-audio\n/opt/tart run CashPilot-VM\n";
+        let (_, out) = remove_default(d.path(), &[], ours);
+        assert!(
+            out.ends_with(
+                "\"left\":[\"a process: /opt/tart run CashPilot-VM --no-audio\",\"a process: /opt/tart run CashPilot-VM\"]}\n"
+            ),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn shared_plist_and_caches_stay_while_another_instance_is_installed() {
+        for other in [true, false] {
+            let d = tempfile::tempdir().unwrap();
+            let d = d.path().canonicalize().unwrap();
+            installed_default(&d);
+            let tart = d.join("tart");
+            let tools = d.join("tools");
+            let ipsw = crate::image::ipsw_path(&tart);
+            std::fs::create_dir_all(ipsw.parent().unwrap()).unwrap();
+            std::fs::write(&ipsw, "i").unwrap();
+            std::fs::create_dir_all(&tools).unwrap();
+            let work_state = d.join("SecureVM-work/state");
+            if other {
+                std::fs::create_dir_all(&work_state).unwrap();
+            }
+            let (t, tl) = (tart.display().to_string(), tools.display().to_string());
+            let args = ["--owner", "alice", "--tart-home", &t, "--tools", &tl];
+            let (rc, out) = remove_default(&d, &args, "");
+            assert_eq!(rc, 0, "{out}");
+            let sp = d.join("sharing.plist");
+            let rep: crate::RemoveReport = serde_json::from_str(&out).unwrap();
+            let removed = rep.removed.clone().unwrap_or_default();
+            let kept = rep.kept.clone().unwrap_or_default();
+            let is = |v: &[String], p: &Path| v.iter().any(|x| x == &p.display().to_string());
+            assert!(!d.join("SecureVM").exists(), "{out}");
+            if other {
+                assert!(sp.exists(), "{out}");
+                assert_eq!(
+                    std::fs::read_to_string(work_state.join("internet-sharing.orig")).unwrap(),
+                    "absent"
+                );
+                assert_eq!(
+                    kept,
+                    vec![
+                        format!("{}: {}", sp.display(), crate::remove::SHARED_KEPT),
+                        format!("{}: {}", ipsw.display(), crate::remove::SHARED_KEPT),
+                        format!("{tl}: {}", crate::remove::SHARED_KEPT),
+                    ],
+                    "{out}"
+                );
+                assert!(!is(&removed, &ipsw) && !is(&removed, &tools), "{out}");
+                assert!(!out.contains("softnet's DHCP setting"), "{out}");
+                assert!(rep.left.is_none(), "{out}");
+            } else {
+                assert!(!sp.exists(), "{out}");
+                assert!(rep.kept.is_none(), "{out}");
+                assert!(is(&removed, &ipsw) && is(&removed, &tools), "{out}");
+                assert!(
+                    removed.contains(&format!("softnet's DHCP setting in {}", sp.display())),
+                    "{out}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn std_log_line_like_go() {
         use chrono::TimeZone;

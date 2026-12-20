@@ -115,6 +115,9 @@ pub trait MacHost: Runner + Clock {
     fn lookup_user(&self, name: &str) -> Result<(String, String), String>;
     /// `os.Chown(path, uid, gid)`; -1 leaves one unchanged.
     fn chown(&self, path: &Path, uid: i64, gid: i64) -> std::io::Result<()>;
+    /// `(*os.File).Chown`: through the open file, so a swapped path cannot
+    /// redirect it (files.go:111).
+    fn fchown(&self, f: &std::fs::File, uid: i64, gid: i64) -> std::io::Result<()>;
     /// `os.Lchown`.
     fn lchown(&self, path: &Path, uid: i64, gid: i64) -> std::io::Result<()>;
     /// sys_unix.go:36 `rootLock`.
