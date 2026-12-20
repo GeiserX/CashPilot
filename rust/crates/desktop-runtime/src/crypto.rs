@@ -573,7 +573,7 @@ fn windows_long_path(path: &Path) -> std::io::Result<std::ffi::OsString> {
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
+pub(crate) fn create_private_windows_file(path: &Path) -> std::io::Result<fs::File> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::{FromRawHandle, RawHandle};

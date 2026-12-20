@@ -214,6 +214,7 @@ impl HelperRegistrar for FakeRegistrar {
             had_registration,
             prior_service_active,
             unloaded_job: false,
+            fence_pending: false,
         })
     }
 

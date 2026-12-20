@@ -14,7 +14,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 /// Byte-for-byte copy of `app/importers/sources.yml` (`internal/importers/sources.go:26`).
 pub const SOURCES_YAML: &str = include_str!("../../../../app/importers/sources.yml");
@@ -154,7 +154,7 @@ pub struct ImportResult {
 }
 
 /// One catalog field of a preview row (`internal/importers/preview.go:33-41`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportField {
     pub key: String,
     pub label: String,
@@ -164,6 +164,27 @@ pub struct ImportField {
     pub pattern: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub value: String,
+}
+
+impl std::fmt::Debug for ImportField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImportField")
+            .field("key", &self.key)
+            .field("label", &self.label)
+            .field("secret", &self.secret)
+            .field("required", &self.required)
+            .field("state", &self.state)
+            .field("pattern", &self.pattern)
+            .field(
+                "value",
+                &if self.value.is_empty() {
+                    ""
+                } else {
+                    "<redacted>"
+                },
+            )
+            .finish()
+    }
 }
 
 /// Existing local state of a service (`internal/importers/preview.go:63-66`).
@@ -491,13 +512,29 @@ fn load_sources() -> &'static SourcesFile {
 
 // --- Parsing & detection (`internal/importers/read.go`) ---
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 struct ReadValue {
     text: String,
     retype: bool,
 }
 
-#[derive(Debug, Default)]
+impl std::fmt::Debug for ReadValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReadValue")
+            .field(
+                "text",
+                &if self.text.is_empty() {
+                    ""
+                } else {
+                    "<redacted>"
+                },
+            )
+            .field("retype", &self.retype)
+            .finish()
+    }
+}
+
+#[derive(Default)]
 struct EnvMap {
     keys: Vec<String>,
     values: HashMap<String, ReadValue>,
@@ -516,13 +553,38 @@ impl EnvMap {
     }
 }
 
-#[derive(Debug)]
+impl std::fmt::Debug for EnvMap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let keys: Vec<&str> = self.keys.iter().map(String::as_str).collect();
+        f.debug_struct("EnvMap")
+            .field("keys", &keys)
+            .field("value_count", &self.values.len())
+            .finish()
+    }
+}
+
 struct FileSettings {
     name: String,
     kind: &'static str, // "json" | "env" | "devices" | "proxies"
     env: EnvMap,
     json: Option<serde_json::Map<String, JsonValue>>,
     extra_lines: usize,
+}
+
+impl std::fmt::Debug for FileSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let json_keys = self
+            .json
+            .as_ref()
+            .map(|m| m.keys().map(String::as_str).collect::<Vec<_>>());
+        f.debug_struct("FileSettings")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("env", &self.env)
+            .field("json_keys", &json_keys)
+            .field("extra_lines", &self.extra_lines)
+            .finish()
+    }
 }
 
 /// Split lines like Python's `str.splitlines` (`internal/importers/read.go:106-131`).
@@ -1615,6 +1677,9 @@ pub trait ImportHost {
     /// Hold the shared credential writer lock across the read-validate-save sequence
     /// (Go `a.credentialsMu.Lock()`, `importers_binding.go:79-80`).
     fn with_credentials_lock<R>(&self, f: impl FnOnce() -> R) -> R {
+        static CREDENTIALS_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        let lock = CREDENTIALS_LOCK.get_or_init(|| Mutex::new(()));
+        let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         f()
     }
     fn validate_credentials(

@@ -511,6 +511,16 @@ pub fn probe_config(spec: &ProbeSpec) -> Result<ProbeContainerConfig, String> {
     let mut labels = BTreeMap::new();
     labels.insert(PROBE_LABEL.to_owned(), PROBE_KIND.to_owned());
     labels.insert(WORKER_LABEL.to_owned(), spec.worker.clone());
+    // Mark probes as Desktop-owned so cancellation cleanup can never delete a
+    // same-name container belonging to another caller or Docker context.
+    labels.insert(
+        cashpilot_docker_engine::LABEL_MANAGED.to_owned(),
+        "true".to_owned(),
+    );
+    labels.insert(
+        cashpilot_docker_engine::LABEL_RUNTIME.to_owned(),
+        cashpilot_docker_engine::DESKTOP_RUNTIME_LABEL.to_owned(),
+    );
     let mut tmpfs = BTreeMap::new();
     tmpfs.insert("/data".to_owned(), "size=64k".to_owned());
 

@@ -10,7 +10,7 @@ use bytes::Bytes;
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_docker_engine::{
     DESKTOP_RUNTIME_LABEL, DockerEngine, EndpointTarget, EngineSession, LABEL_MANAGED,
-    LABEL_RUNTIME, check_pull_stream_errors,
+    LABEL_RUNTIME, check_pull_stream_errors, is_desktop_container,
 };
 use chrono::{DateTime, Datelike};
 use http::{Method, StatusCode};
@@ -341,6 +341,21 @@ async fn remove_on_session(
         resp.status,
         body.trim()
     ))
+}
+
+async fn owned_probe_id_on_session(session: &EngineSession, name: &str) -> Option<String> {
+    let inspected =
+        inspect_raw_on_session(session, name, INSPECT_TIMEOUT, &CancellationToken::new()).await?;
+    let labels = inspected
+        .config
+        .as_ref()
+        .and_then(|config| config.labels.as_ref())?;
+    if !is_desktop_container(labels)
+        || labels.get(PROBE_LABEL).map(String::as_str) != Some(PROBE_KIND)
+    {
+        return None;
+    }
+    Some(inspected.id)
 }
 
 impl ActivityEngine for DockerActivityEngine {
@@ -702,8 +717,13 @@ impl ActivityEngine for DockerActivityEngine {
                 return (Vec::new(), false, Some(ProbeError::new("run_error")));
             };
 
-            // A helper of ours left from a crashed round would hold the name.
-            let _ = remove_on_session(&session, &spec.name, REMOVE_TIMEOUT, Some(&cancel)).await;
+            // A helper of ours left from a crashed round would hold the name. Inspect
+            // labels first and remove by the inspected ID, so a same-name unrelated
+            // container is never touched during cancellation cleanup.
+            if let Some(leftover_id) = owned_probe_id_on_session(&session, &spec.name).await {
+                let _ =
+                    remove_on_session(&session, &leftover_id, REMOVE_TIMEOUT, Some(&cancel)).await;
+            }
 
             let mut host_config = json!({
                 "NetworkMode": cfg.network_mode,
@@ -779,13 +799,16 @@ impl ActivityEngine for DockerActivityEngine {
             // shared 15s deadline so total cleanup (including optional reconnect) never
             // exceeds `REMOVE_TIMEOUT` and fits cleanly inside `ActivityRunner`'s 30s drain.
             let target = if container_id.is_empty() {
-                spec.name.as_str()
+                owned_probe_id_on_session(&session, &spec.name)
+                    .await
+                    .unwrap_or_default()
             } else {
-                container_id.as_str()
+                container_id.clone()
             };
             let cleanup_ok = tokio::time::timeout(REMOVE_TIMEOUT, async {
-                if !create_cancelled
-                    && remove_on_session(&session, target, REMOVE_TIMEOUT, None)
+                if !target.is_empty()
+                    && !create_cancelled
+                    && remove_on_session(&session, &target, REMOVE_TIMEOUT, None)
                         .await
                         .is_ok()
                 {
@@ -793,9 +816,21 @@ impl ActivityEngine for DockerActivityEngine {
                 }
                 match self.engine.open_engine_session().await {
                     Ok(s2) => {
-                        let ok = remove_on_session(&s2, target, REMOVE_TIMEOUT, None)
-                            .await
-                            .is_ok();
+                        if !s2.engine_ref().same_as(session.engine_ref()) {
+                            s2.close().await;
+                            return false;
+                        }
+                        let retry_target = if target.is_empty() {
+                            owned_probe_id_on_session(&s2, &spec.name).await
+                        } else {
+                            Some(target.clone())
+                        };
+                        let ok = match retry_target {
+                            Some(id) => remove_on_session(&s2, &id, REMOVE_TIMEOUT, None)
+                                .await
+                                .is_ok(),
+                            None => false,
+                        };
                         s2.close().await;
                         ok
                     }
@@ -815,13 +850,65 @@ impl ActivityEngine for DockerActivityEngine {
     }
 }
 
+async fn fetch_probe_logs_bounded(
+    engine: &DockerEngine,
+    session: &EngineSession,
+    id: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<u8>, ProbeError> {
+    let logs_path = format!("/containers/{}/logs?stdout=1&stderr=0", percent_encode(id));
+    let mut raw = Vec::new();
+    let mut cancelled = false;
+    let ver = session.engine_ref().api_version.trim_start_matches('v');
+    let versioned = if ver.is_empty() {
+        logs_path.clone()
+    } else {
+        format!("/v{ver}{logs_path}")
+    };
+    let (host, path) = match &engine.endpoint().target {
+        EndpointTarget::Tcp {
+            host,
+            port,
+            base_path,
+            ..
+        } => (
+            format!("{host}:{port}"),
+            format!("{}{}", base_path.trim_end_matches('/'), versioned),
+        ),
+        EndpointTarget::Ssh { .. } => return Err(ProbeError::new("bad_output")),
+        _ => ("localhost".to_owned(), versioned),
+    };
+    let stream = cashpilot_docker_engine::transport::dial_target(&engine.endpoint().target)
+        .await
+        .map_err(|_| ProbeError::new("bad_output"))?;
+    let status = read_bounded_http_get(stream, &host, &path, MAX_PROBE_STDOUT, cancel, |chunk| {
+        if cancel.is_cancelled() {
+            cancelled = true;
+            return false;
+        }
+        let room = MAX_PROBE_STDOUT.saturating_sub(raw.len());
+        if room == 0 {
+            return false;
+        }
+        raw.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        raw.len() < MAX_PROBE_STDOUT
+    })
+    .await
+    .map_err(|_| ProbeError::new("bad_output"))?;
+    if cancelled || cancel.is_cancelled() || !status {
+        return Err(ProbeError::new("bad_output"));
+    }
+    demux_stdout_only(&raw, MAX_PROBE_STDOUT).map_err(|()| ProbeError::new("bad_output"))
+}
+
 async fn read_bounded_http_get<S>(
     stream: S,
     host_header: &str,
     full_path: &str,
     limit: usize,
     cancel: &CancellationToken,
-) -> Result<Vec<u8>, ()>
+    mut on_chunk: impl FnMut(&[u8]) -> bool,
+) -> Result<bool, ()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -839,114 +926,35 @@ where
         .map_err(|_| ())?;
     let mut resp = tokio::select! {
         biased;
-        () = cancel.cancelled() => {
-            conn_task.abort();
-            return Err(());
-        }
+        () = cancel.cancelled() => { conn_task.abort(); return Err(()); }
         r = sender.send_request(req) => r.map_err(|_| ())?,
     };
     if !resp.status().is_success() {
         conn_task.abort();
-        return Err(());
+        return Ok(false);
     }
-    let mut buf = Vec::new();
+    let mut received = 0usize;
     while let Some(frame_res) = tokio::select! {
         biased;
-        () = cancel.cancelled() => {
-            conn_task.abort();
-            return Err(());
-        }
+        () = cancel.cancelled() => { conn_task.abort(); return Err(()); }
         f = resp.body_mut().frame() => f,
     } {
         let frame = frame_res.map_err(|_| ())?;
         if let Some(data) = frame.data_ref() {
-            let room = limit.saturating_sub(buf.len());
+            let room = limit.saturating_sub(received);
             if room == 0 {
                 break;
             }
-            buf.extend_from_slice(&data[..data.len().min(room)]);
-            if buf.len() >= limit {
+            let take = data.len().min(room);
+            let chunk = &data[..take];
+            if !on_chunk(chunk) {
                 break;
             }
+            received += chunk.len();
         }
     }
     conn_task.abort();
-    Ok(buf)
-}
-
-async fn fetch_probe_logs_bounded(
-    engine: &DockerEngine,
-    session: &EngineSession,
-    id: &str,
-    cancel: &CancellationToken,
-) -> Result<Vec<u8>, ProbeError> {
-    let logs_path = format!("/containers/{}/logs?stdout=1&stderr=0", percent_encode(id));
-    let ver = session.engine_ref().api_version.trim_start_matches('v');
-    let versioned = if ver.is_empty() {
-        logs_path.clone()
-    } else {
-        format!("/v{ver}{logs_path}")
-    };
-    let raw_opt = match &engine.endpoint().target {
-        EndpointTarget::Tcp {
-            host,
-            port,
-            base_path,
-            tls: None,
-        } => {
-            let full_path = format!("{}{}", base_path.trim_end_matches('/'), versioned);
-            let host_header = format!("{host}:{port}");
-            let stream = tokio::time::timeout(
-                LOGS_TIMEOUT,
-                tokio::net::TcpStream::connect((host.as_str(), *port)),
-            )
-            .await
-            .map_err(|_| ProbeError::new("bad_output"))?
-            .map_err(|_| ProbeError::new("bad_output"))?;
-            let bytes = tokio::time::timeout(
-                LOGS_TIMEOUT,
-                read_bounded_http_get(stream, &host_header, &full_path, MAX_PROBE_STDOUT, cancel),
-            )
-            .await
-            .map_err(|_| ProbeError::new("bad_output"))?
-            .map_err(|()| ProbeError::new("bad_output"))?;
-            Some(bytes)
-        }
-        #[cfg(unix)]
-        EndpointTarget::Unix { path } => {
-            let stream = tokio::time::timeout(LOGS_TIMEOUT, tokio::net::UnixStream::connect(path))
-                .await
-                .map_err(|_| ProbeError::new("bad_output"))?
-                .map_err(|_| ProbeError::new("bad_output"))?;
-            let bytes = tokio::time::timeout(
-                LOGS_TIMEOUT,
-                read_bounded_http_get(stream, "localhost", &versioned, MAX_PROBE_STDOUT, cancel),
-            )
-            .await
-            .map_err(|_| ProbeError::new("bad_output"))?
-            .map_err(|()| ProbeError::new("bad_output"))?;
-            Some(bytes)
-        }
-        _ => None,
-    };
-
-    let raw = match raw_opt {
-        Some(bytes) => bytes,
-        None => {
-            let logs_resp = tokio::select! {
-                biased;
-                () = cancel.cancelled() => return Err(ProbeError::new("bad_output")),
-                r = session.request(Method::GET, &logs_path, None, None, LOGS_TIMEOUT) => {
-                    r.map_err(|_| ProbeError::new("bad_output"))?
-                }
-            };
-            if !logs_resp.status.is_success() {
-                return Err(ProbeError::new("bad_output"));
-            }
-            logs_resp.body[..logs_resp.body.len().min(MAX_PROBE_STDOUT)].to_vec()
-        }
-    };
-    demux_stdout_only(&raw, MAX_PROBE_STDOUT).map_err(|()| ProbeError::new("bad_output"))
+    Ok(true)
 }
 
 async fn run_created_probe(

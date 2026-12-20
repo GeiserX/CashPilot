@@ -183,7 +183,8 @@ fn append_takeover_consent_log(
     write_private_atomic(&path, payload.as_bytes())
         .map_err(|e| format!("cannot publish {}: {e}", path.display()))?;
     if let Some(parent) = path.parent() {
-        let _ = crate::client_id::sync_dir(parent);
+        crate::client_id::sync_dir(parent)
+            .map_err(|e| format!("cannot sync {} after publishing consent log: {e}", parent.display()))?;
     }
     // Re-read and verify the persisted log ends with the exact entry we just published.
     let verified = read_takeover_consent_log(ctx.app_dir)?;
@@ -212,6 +213,11 @@ pub struct FenceRollbackState {
     pub prior_service_active: bool,
     #[serde(default)]
     pub unloaded_job: bool,
+    /// A fence/reload was published or left partially published. This obligation is
+    /// durable so an identical retry still rolls the original authority back if the
+    /// snapshot step fails.
+    #[serde(default)]
+    pub fence_pending: bool,
 }
 
 fn read_fence_rollback_state(app_dir: &Path) -> Result<Option<FenceRollbackState>, String> {
@@ -236,7 +242,8 @@ fn write_fence_rollback_state(app_dir: &Path, state: &FenceRollbackState) -> Res
     write_private_atomic(&path, &bytes)
         .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     if let Some(parent) = path.parent() {
-        let _ = crate::client_id::sync_dir(parent);
+        crate::client_id::sync_dir(parent)
+            .map_err(|e| format!("cannot sync {} after writing rollback state: {e}", parent.display()))?;
     }
     Ok(())
 }
@@ -552,6 +559,7 @@ pub trait HelperRegistrar: Send + Sync {
             had_registration,
             prior_service_active: had_registration,
             unloaded_job: false,
+            fence_pending: false,
         })
     }
 
@@ -3162,6 +3170,20 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         return refuse(ctx, "registration_failed", err, Vec::new());
     }
 
+    // Persist the rollback obligation before touching launch authority. A systemd
+    // daemon-reload can fail after the unit file was written, leaving an identical
+    // retry to report `Unchanged`; the marker must still force rollback later.
+    if !serves_another_folder
+        && (registration_on_disk
+            || rollback_state.had_registration
+            || rollback_state.prior_service_active)
+    {
+        rollback_state.fence_pending = true;
+        if let Err(err) = write_fence_rollback_state(ctx.app_dir, &rollback_state) {
+            return refuse(ctx, "registration_failed", err, Vec::new());
+        }
+    }
+
     let mut fenced_unloaded_job = false;
     let fenced = if serves_another_folder {
         if let Err(err) = ctx
@@ -3187,7 +3209,9 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 fenced_unloaded_job = unloaded;
                 if unloaded {
                     rollback_state.unloaded_job = true;
-                    let _ = write_fence_rollback_state(ctx.app_dir, &rollback_state);
+                    if let Err(err) = write_fence_rollback_state(ctx.app_dir, &rollback_state) {
+                        return refuse(ctx, "registration_failed", err, Vec::new());
+                    }
                 }
                 result
             }
@@ -3217,7 +3241,9 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 unregistered_job_unloaded = unloaded || owed_replacement;
                 if unloaded {
                     rollback_state.unloaded_job = true;
-                    let _ = write_fence_rollback_state(ctx.app_dir, &rollback_state);
+                    if let Err(err) = write_fence_rollback_state(ctx.app_dir, &rollback_state) {
+                        return refuse(ctx, "registration_failed", err, Vec::new());
+                    }
                 }
             }
             Err(err) => {
@@ -3286,7 +3312,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
                 let needs_rollback = fenced == RewriteResult::Rewritten
                     || fenced_unloaded_job
                     || unregistered_job_unloaded
-                    || rollback_state.unloaded_job;
+                    || rollback_state.unloaded_job
+                    || rollback_state.fence_pending;
                 let final_status = if !snapshot_invalidated {
                     detail.push_str(
                         "; leaving helper fenced because the failed snapshot could not be durably invalidated",
@@ -5665,6 +5692,20 @@ fn format_unix_rfc3339(secs: u64) -> String {
 #[cfg(target_os = "macos")]
 const LAUNCHCTL_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[cfg(target_os = "macos")]
+fn launchctl_job_is_running(print: &str) -> Result<bool, String> {
+    let state = print
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("state = "))
+        .map(str::trim)
+        .ok_or_else(|| "launchctl print named no job state".to_owned())?;
+    match state {
+        "running" | "active" | "launching" => Ok(true),
+        "exited" | "stopped" | "waiting" | "suspended" => Ok(false),
+        other => Err(format!("unknown launchd job state {other:?}")),
+    }
+}
+
 /// Deadline for one Task Scheduler or `systemctl --user` command. A stalled supervisor
 /// command fails instead of holding `.takeover.lock` and the registration lock forever.
 #[cfg(not(target_os = "macos"))]
@@ -6325,9 +6366,20 @@ impl HelperRegistrar for OsHelperRegistrar {
         #[cfg(target_os = "macos")]
         let prior_service_active = {
             let print = launchctl_print_helper(LAUNCHCTL_TIMEOUT);
-            match crate::helper::classify_loaded_launch_agent(print, "")? {
-                LoadedLaunchAgent::NotLoaded => false,
-                LoadedLaunchAgent::Ours | LoadedLaunchAgent::Foreign(_) => true,
+            match &print {
+                Ok((_, stdout, _)) => {
+                    match crate::helper::classify_loaded_launch_agent(print.clone(), "")? {
+                        LoadedLaunchAgent::NotLoaded => false,
+                        LoadedLaunchAgent::Ours | LoadedLaunchAgent::Foreign(_) => {
+                            launchctl_job_is_running(stdout)?
+                        }
+                    }
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "cannot determine launchd job state before fencing: {e}"
+                    ));
+                }
             }
         };
         #[cfg(target_os = "windows")]
@@ -6335,14 +6387,22 @@ impl HelperRegistrar for OsHelperRegistrar {
             if !had_registration {
                 false
             } else {
+                let (task_path, task_name) = match WINDOWS_TASK_NAME.rfind('\\') {
+                    Some(i) => (
+                        format!("\\{}\\", WINDOWS_TASK_NAME[..i].trim_matches('\\')),
+                        &WINDOWS_TASK_NAME[i + 1..],
+                    ),
+                    None => ("\\".to_owned(), WINDOWS_TASK_NAME),
+                };
                 let mut cmd = std::process::Command::new("powershell");
                 cmd.args([
                     "-NoProfile",
                     "-NonInteractive",
                     "-Command",
                     &format!(
-                        "(Get-ScheduledTask -TaskName '{}' -ErrorAction Stop).State.value__",
-                        WINDOWS_TASK_NAME
+                        "(Get-ScheduledTask -TaskPath '{}' -TaskName '{}' -ErrorAction Stop).State.value__",
+                        task_path.replace('\'', "''"),
+                        task_name.replace('\'', "''")
                     ),
                 ]);
                 match crate::helper::run_command_with_timeout(
@@ -6352,9 +6412,23 @@ impl HelperRegistrar for OsHelperRegistrar {
                 ) {
                     Ok(out) if out.status.success() => {
                         let text = String::from_utf8_lossy(&out.stdout);
-                        parse_windows_task_state(&text)?.is_running()
+                        parse_windows_task_state(&text)
+                            .map(|state| state.is_running())
+                            .map_err(|e| {
+                                format!("cannot determine scheduled task state before fencing: {e}")
+                            })?
                     }
-                    _ => false,
+                    Ok(out) => {
+                        return Err(format!(
+                            "cannot determine scheduled task state before fencing: {}",
+                            String::from_utf8_lossy(&out.stderr).trim()
+                        ));
+                    }
+                    Err(e) => {
+                        return Err(format!(
+                            "cannot determine scheduled task state before fencing: {e}"
+                        ));
+                    }
                 }
             }
         };
@@ -6370,11 +6444,29 @@ impl HelperRegistrar for OsHelperRegistrar {
                     SUPERVISOR_COMMAND_TIMEOUT,
                     "systemctl --user is-active",
                 ) {
-                    Ok(out) => {
+                    Ok(out) if out.status.success() => {
                         let st = String::from_utf8_lossy(&out.stdout);
-                        matches!(st.trim(), "active" | "activating" | "reloading")
+                        match st.trim() {
+                            "active" | "activating" | "reloading" => true,
+                            "inactive" | "deactivating" | "failed" => false,
+                            other => {
+                                return Err(format!(
+                                    "cannot determine systemd service state before fencing: {other:?}"
+                                ));
+                            }
+                        }
                     }
-                    Err(_) => false,
+                    Ok(out) => {
+                        return Err(format!(
+                            "cannot determine systemd service state before fencing: {}",
+                            String::from_utf8_lossy(&out.stderr).trim()
+                        ));
+                    }
+                    Err(e) => {
+                        return Err(format!(
+                            "cannot determine systemd service state before fencing: {e}"
+                        ));
+                    }
                 }
             }
         };
@@ -6384,6 +6476,7 @@ impl HelperRegistrar for OsHelperRegistrar {
             had_registration,
             prior_service_active,
             unloaded_job: false,
+            fence_pending: false,
         })
     }
 
@@ -6427,7 +6520,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join(format!("{DEFAULT_LABEL}.plist"));
             write_private_atomic(&plist, raw.as_bytes()).map_err(|e| e.to_string())?;
             if let Some(parent) = plist.parent() {
-                let _ = crate::client_id::sync_dir(parent);
+                crate::client_id::sync_dir(parent).map_err(|e| e.to_string())?;
             }
             if state.prior_service_active {
                 bootstrap_launch_agent(&plist, LAUNCHCTL_TIMEOUT)?;
@@ -6458,14 +6551,13 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .map_err(|e| format!("cannot generate rollback staging nonce: {e}"))?;
             let hex: String = nonce.iter().map(|b| format!("{b:02x}")).collect();
             let tmp = stage_dir.join(format!("task-rollback-{hex}.xml"));
+            // Create exclusively with the owner-only Windows DACL. Arm cleanup only
+            // after ownership of the path has been acquired, so a collision can never
+            // make rollback delete another process's file.
+            let mut file = crate::crypto::create_private_windows_file(&tmp).map_err(|e| {
+                format!("cannot create private staging file {}: {e}", tmp.display())
+            })?;
             let _cleanup = TempCleanup(tmp.clone());
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&tmp)
-                .map_err(|e| {
-                    format!("cannot create private staging file {}: {e}", tmp.display())
-                })?;
             file.write_all(&utf16le_with_bom(raw))
                 .map_err(|e| format!("cannot write staging XML: {e}"))?;
             file.sync_all()
@@ -6528,7 +6620,7 @@ impl HelperRegistrar for OsHelperRegistrar {
                 .join(LINUX_UNIT_NAME);
             write_private_atomic(&unit, raw.as_bytes()).map_err(|e| e.to_string())?;
             if let Some(parent) = unit.parent() {
-                let _ = crate::client_id::sync_dir(parent);
+                crate::client_id::sync_dir(parent).map_err(|e| e.to_string())?;
             }
             let mut reload = std::process::Command::new("systemctl");
             reload.args(["--user", "daemon-reload"]);
@@ -6572,8 +6664,14 @@ impl HelperRegistrar for OsHelperRegistrar {
                     SUPERVISOR_COMMAND_TIMEOUT,
                     "systemctl --user is-active (rollback verify)",
                 )?;
+                if !check_out.status.success() {
+                    return Err(format!(
+                        "systemctl --user is-active rollback verification failed: {}",
+                        String::from_utf8_lossy(&check_out.stderr).trim()
+                    ));
+                }
                 let active_state = String::from_utf8_lossy(&check_out.stdout);
-                if !matches!(active_state.trim(), "active" | "activating") {
+                if active_state.trim() != "active" {
                     return Err(format!(
                         "systemd service did not become active after rollback (state: {})",
                         active_state.trim()

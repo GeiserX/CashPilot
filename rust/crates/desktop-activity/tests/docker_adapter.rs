@@ -460,6 +460,11 @@ async fn d09_finding7_cancel_during_create_still_runs_cleanup_and_reports_leftov
                                 "Content-Type: application/json\r\n",
                                 br#"{"ID":"MOCK-ACT-CANCEL"}"#.to_vec(),
                             ),
+                            ("GET", p) if p.starts_with("/containers/") && p.ends_with("/json") => (
+                                "200 OK",
+                                "Content-Type: application/json\r\n",
+                                br#"{"Id":"probe-cid-old","Config":{"Labels":{"cashpilot.managed":"true","cashpilot.runtime":"existing-docker","cashpilot.probe":"activity"}}}"#.to_vec(),
+                            ),
                             ("POST", "/containers/create") => {
                                 // Daemon accepts create, notifies test, and holds response while caller cancels.
                                 notified.notify_one();
@@ -539,7 +544,7 @@ async fn d09_finding7_cancel_during_create_still_runs_cleanup_and_reports_leftov
     let seen = cleanup_seen.lock().unwrap();
     assert!(
         seen.iter()
-            .filter(|n| n.as_str() == "cashpilot-activity-probe-cancel")
+            .filter(|n| n.as_str() == "probe-cid-old")
             .count()
             >= 2,
         "expected both pre-remove and post-cancel cleanup DELETE calls, got {seen:?}"

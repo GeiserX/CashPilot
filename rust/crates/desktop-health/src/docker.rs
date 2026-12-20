@@ -13,7 +13,6 @@ use crate::windowed::{
     CopyRestarter, CopyWindowReader, LogReader, Restarter, RunLogReader, ServiceLookup,
     WindowReader,
 };
-use bytes::Bytes;
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{BoxFuture, ContainerRuntime, DesktopApp, SlugLocker};
 use cashpilot_docker_engine::{
@@ -347,15 +346,11 @@ where
         .uri(full_path)
         .header("Host", host_header)
         .header("Connection", "close")
-        .body(Empty::<Bytes>::new())
+        .body(Empty::<bytes::Bytes>::new())
         .map_err(|e| format!("build request: {e}"))?;
-
     let mut resp = tokio::select! {
         biased;
-        () = cancel.cancelled() => {
-            conn_task.abort();
-            return Err("cancelled".to_owned());
-        }
+        () = cancel.cancelled() => { conn_task.abort(); return Err("cancelled".to_owned()); }
         r = sender.send_request(req) => r.map_err(|e| format!("send request: {e}"))?,
     };
     if !resp.status().is_success() {
@@ -364,10 +359,7 @@ where
     }
     while let Some(frame_res) = tokio::select! {
         biased;
-        () = cancel.cancelled() => {
-            conn_task.abort();
-            return Err("cancelled".to_owned());
-        }
+        () = cancel.cancelled() => { conn_task.abort(); return Err("cancelled".to_owned()); }
         f = resp.body_mut().frame() => f,
     } {
         let frame = frame_res.map_err(|e| format!("read log frame: {e}"))?;
@@ -523,61 +515,40 @@ impl DockerHealthAdapter {
     /// session fallback (TLS/npipe), or `Err` on transport/HTTP failure.
     async fn stream_logs_if_supported(
         &self,
+        _session: &EngineSession,
         api_version: &str,
         path_and_query: &str,
         cancel: &CancellationToken,
         on_chunk: impl FnMut(&[u8]) -> bool,
     ) -> Result<bool, String> {
+        let _ = cancel;
         let ver = api_version.trim_start_matches('v');
         let versioned = if ver.is_empty() {
             path_and_query.to_owned()
         } else {
             format!("/v{ver}{path_and_query}")
         };
-        match &self.engine.endpoint().target {
+        let (host, path) = match &self.engine.endpoint().target {
             EndpointTarget::Tcp {
                 host,
                 port,
                 base_path,
-                tls: None,
-            } => {
-                let full_path = format!("{}{}", base_path.trim_end_matches('/'), versioned);
-                let host_header = format!("{host}:{port}");
-                let stream = tokio::time::timeout(
-                    LOGS_TIMEOUT,
-                    tokio::net::TcpStream::connect((host.as_str(), *port)),
-                )
-                .await
-                .map_err(|_| "connect timeout".to_owned())?
-                .map_err(|e| format!("connect {host_header}: {e}"))?;
-                tokio::time::timeout(
-                    LOGS_TIMEOUT,
-                    send_streaming_get(stream, &host_header, &full_path, cancel, on_chunk),
-                )
-                .await
-                .map_err(|_| "docker logs stream timeout".to_owned())??;
-                Ok(true)
-            }
-            #[cfg(unix)]
-            EndpointTarget::Unix { path } => {
-                let stream =
-                    tokio::time::timeout(LOGS_TIMEOUT, tokio::net::UnixStream::connect(path))
-                        .await
-                        .map_err(|_| "connect timeout".to_owned())?
-                        .map_err(|e| format!("connect unix {}: {e}", path.display()))?;
-                tokio::time::timeout(
-                    LOGS_TIMEOUT,
-                    send_streaming_get(stream, "localhost", &versioned, cancel, on_chunk),
-                )
-                .await
-                .map_err(|_| "docker logs stream timeout".to_owned())??;
-                Ok(true)
-            }
+                ..
+            } => (
+                format!("{host}:{port}"),
+                format!("{}{}", base_path.trim_end_matches('/'), versioned),
+            ),
             EndpointTarget::Ssh { .. } => {
-                Err("windowed and last-run log streaming refuses SSH Docker contexts".to_owned())
+                return Err("LogsMatching refuses SSH Docker contexts".to_owned());
             }
-            _ => Ok(false),
-        }
+            _ => ("localhost".to_owned(), versioned),
+        };
+        let stream =
+            cashpilot_docker_engine::transport::dial_target(&self.engine.endpoint().target)
+                .await
+                .map_err(|e| e.to_string())?;
+        send_streaming_get(stream, &host, &path, cancel, on_chunk).await?;
+        Ok(true)
     }
 
     async fn logs_matching_named(
@@ -619,7 +590,7 @@ impl DockerHealthAdapter {
         let mut demux = StreamingDockerDemux::new();
         let mut line_filter = StreamingLineFilter::new(filter, lines);
         let streamed = self
-            .stream_logs_if_supported(&api_version, &path, &cancel, |chunk| {
+            .stream_logs_if_supported(&session, &api_version, &path, &cancel, |chunk| {
                 demux.push(chunk, |payload| line_filter.push_bytes(payload));
                 true
             })
@@ -635,28 +606,8 @@ impl DockerHealthAdapter {
                 Err(e)
             }
             Ok(false) => {
-                let resp = tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => {
-                        session.close().await;
-                        return Err("cancelled".to_owned());
-                    }
-                    r = session.request(Method::GET, &path, None, None, LOGS_TIMEOUT) => {
-                        match r {
-                            Ok(resp) => resp,
-                            Err(e) => {
-                                session.close().await;
-                                return Err(e.to_string());
-                            }
-                        }
-                    }
-                };
                 session.close().await;
-                if !resp.status.is_success() {
-                    return Err(format!("docker logs {name} returned {}", resp.status));
-                }
-                let text = demux_docker_logs(&resp.body);
-                Ok(filter_lines(&text, filter, lines))
+                Err("Docker log streaming was not available".to_owned())
             }
         }
     }
@@ -882,7 +833,7 @@ impl RunLogReader for DockerHealthAdapter {
             );
             let mut raw_buf: Vec<u8> = Vec::new();
             let streamed = self
-                .stream_logs_if_supported(&api_version, &logs_path, &cancel, |chunk| {
+                .stream_logs_if_supported(&session, &api_version, &logs_path, &cancel, |chunk| {
                     let room = MAX_LAST_RUN_LOG_BYTES.saturating_sub(raw_buf.len());
                     if room == 0 {
                         return false;
@@ -902,29 +853,8 @@ impl RunLogReader for DockerHealthAdapter {
                     Err(e)
                 }
                 Ok(false) => {
-                    let logs_resp = tokio::select! {
-                        biased;
-                        () = cancel.cancelled() => {
-                            session.close().await;
-                            return Err("cancelled".to_owned());
-                        }
-                        r = session.request(Method::GET, &logs_path, None, None, LOGS_TIMEOUT) => {
-                            match r {
-                                Ok(resp) => resp,
-                                Err(e) => {
-                                    session.close().await;
-                                    return Err(e.to_string());
-                                }
-                            }
-                        }
-                    };
                     session.close().await;
-                    if !logs_resp.status.is_success() {
-                        return Err(format!("docker logs {name} returned {}", logs_resp.status));
-                    }
-                    let capped =
-                        &logs_resp.body[..logs_resp.body.len().min(MAX_LAST_RUN_LOG_BYTES)];
-                    Ok(demux_docker_logs(capped))
+                    Err("Docker log streaming was not available".to_owned())
                 }
             }
         })
