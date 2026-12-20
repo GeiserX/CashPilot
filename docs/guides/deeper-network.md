@@ -4,7 +4,7 @@
 >
 > **Website:** [Deeper shop](https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -36,11 +36,11 @@ Deeper Network is a decentralized VPN and web3 infrastructure project. Primarily
 
 Get a Deeper Connect device from the [Deeper shop](https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA) (coupon `SERGIO` takes 5% off). Follow the setup instructions that came with the device.
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub
 
-CashPilot cannot deploy Deeper Network. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. The Deeper Connect device is the node, so there is nothing to run on your servers. CashPilot does not read Deeper Network earnings either, so check them in the provider's dashboard.
+CashPilotClub cannot deploy Deeper Network. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. The Deeper Connect device is the node, so there is nothing to run on your servers. CashPilotClub does not read Deeper Network earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 

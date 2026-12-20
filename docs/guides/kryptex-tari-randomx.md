@@ -2,11 +2,11 @@
 
 [Create a Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Use your mining username from Profile.
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 Run XMRig on your CPU to mine Tari RandomX.
 
-In CashPilot, open Catalog, select Mining, then choose Kryptex Pool (Tari RandomX). Enter your mining username and a worker name, then deploy.
+In CashPilotClub, open Catalog, select Mining, then choose Kryptex Pool (Tari RandomX). Enter your mining username and a worker name, then deploy.
 
 Check accepted shares in Kryptex Pool’s stats for your mining username.
 

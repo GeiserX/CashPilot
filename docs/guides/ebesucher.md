@@ -4,7 +4,7 @@
 >
 > **Website:** [eBesucher](https://www.ebesucher.com/?ref=geiserx)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -37,12 +37,12 @@ Ebesucher is a traffic exchange platform where you earn credits by visiting webs
 
 Sign up at [Ebesucher](https://www.ebesucher.com/?ref=geiserx).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Install the app
 
 Install the Ebesucher surfbar browser extension; it is the only client.
 
-### 3. CashPilot
+### 3. CashPilotClub
 
-There is no Docker image, so CashPilot cannot deploy Ebesucher, and its catalog row has only a **Visit** link. CashPilot has no earnings collector for it either; check your balance on the Ebesucher dashboard.
+There is no Docker image, so CashPilotClub cannot deploy Ebesucher, and its catalog row has only a **Visit** link. CashPilotClub has no earnings collector for it either; check your balance on the Ebesucher dashboard.

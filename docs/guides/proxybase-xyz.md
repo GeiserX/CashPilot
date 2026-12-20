@@ -4,7 +4,7 @@
 >
 > **Website:** [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -43,9 +43,9 @@ Source: [ProxyBase's referral program rules](https://proxybase.xyz/referrals).
 
 ## Setup Instructions
 
-### 1. Deploy with CashPilot
+### 1. Deploy with CashPilotClub
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **ProxyBase Markets** row, or click **+ Add service** in the top bar and pick it there. Then click **Deploy ProxyBase Markets**. No account signup or credentials are needed: the container auto-generates a secp256k1 wallet (BIP-39), authenticates via ECDSA challenge-response against the ProxyBase backend, creates a default seller config for direct-only mode, and starts relaying traffic.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **ProxyBase Markets** row, or click **+ Add service** in the top bar and pick it there. Then click **Deploy ProxyBase Markets**. No account signup or credentials are needed: the container auto-generates a secp256k1 wallet (BIP-39), authenticates via ECDSA challenge-response against the ProxyBase backend, creates a default seller config for direct-only mode, and starts relaying traffic.
 
 ### 2. Check the wallet address
 
