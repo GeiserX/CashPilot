@@ -595,6 +595,8 @@ mod tests {
         next_id: u64,
         pull_error: Option<String>,
         fail_create: bool,
+        /// A create makes the container but answers 500, as when the reply is lost.
+        create_lost_reply: bool,
         /// ID of the image a pull leaves under any tag (default `sha256:img1`).
         image_id: Option<String>,
         /// A container started from this image ID exits at once.
@@ -808,6 +810,12 @@ mod tests {
                         .unwrap_or_else(|| mock_image_id(&g))
                 );
                 g.containers.insert(name, payload);
+                if g.create_lost_reply {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected lost create reply"}),
+                    );
+                }
                 json_resp(StatusCode::CREATED, json!({"Id": id}))
             }
             (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/rename") => {
@@ -822,6 +830,13 @@ mod tests {
                     .find(|(n, c)| n.as_str() == target || c["Id"] == target)
                     .map(|(n, _)| n.clone());
                 if let Some(old_key) = key {
+                    // Docker refuses a name another container holds.
+                    if old_key != new_name && g.containers.contains_key(&new_name) {
+                        return json_resp(
+                            StatusCode::CONFLICT,
+                            json!({"message": "name is already in use"}),
+                        );
+                    }
                     let mut val = g.containers.remove(&old_key).unwrap();
                     val["Name"] = json!(format!("/{new_name}"));
                     g.containers.insert(new_name, val);
@@ -1826,6 +1841,43 @@ mod tests {
         );
         assert_eq!(g.containers.len(), 1);
         drop(g);
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn create_with_a_lost_reply_removes_the_new_container_and_puts_the_old_one_back() {
+        // Go runtime.go:656-671: Docker made the replacement, but its reply never came.
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let old_id = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        state.lock().unwrap().create_lost_reply = true;
+        let err = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("injected lost create reply"), "{err}");
+        {
+            let g = state.lock().unwrap();
+            let back = &g.containers["cashpilot-pawns"];
+            assert_eq!(back["Id"].as_str(), Some(old_id.as_str()));
+            assert_eq!(back["Status"], json!("running"));
+            assert!(!g.containers.contains_key("cashpilot-pawns-replaced"));
+            assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        }
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
         handle.abort();
     }
 

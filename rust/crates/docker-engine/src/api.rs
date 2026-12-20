@@ -1951,7 +1951,30 @@ async fn replace_container(
         Err(err) => {
             // Go runtime.go:673: a GPU error at create says what to do.
             let err = with_gpu_hint(err, std::env::consts::OS);
-            return Err(roll_back(session, err, None, set_aside.as_ref(), fence_gated, name).await);
+            // Go runtime.go:656-671: a create can fail after Docker made the container (a
+            // reply that never arrived). One of ours under the name that does not run is
+            // that one, so the roll-back removes it before it puts the old one back.
+            let mut made_id = None;
+            if let Some(aside) = set_aside.as_ref() {
+                if let Ok(made) = inspect_raw(session, name).await {
+                    if made.id != aside.old.id
+                        && !made.state.runs_or_restarts()
+                        && made.config.labels.get(LABEL_SERVICE) == labels.get(LABEL_SERVICE)
+                        && instance_of(&made.config.labels) == instance_of(&labels)
+                    {
+                        made_id = Some(made.id);
+                    }
+                }
+            }
+            return Err(roll_back(
+                session,
+                err,
+                made_id.as_deref(),
+                set_aside.as_ref(),
+                fence_gated,
+                name,
+            )
+            .await);
         }
     };
 
