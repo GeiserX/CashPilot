@@ -967,15 +967,56 @@ impl ServiceManager {
     // --- S20: RefreshDeployments ---
 
     /// S20: Reconcile live container states from `ContainerRuntime::list` into SQLite `deployments`.
+    ///
+    /// It writes a service only under that service's lock, tried without waiting, so a
+    /// removal or deploy that holds the lock is never overwritten by an older read; a busy
+    /// service keeps its row and the next refresh records it (Go manager.go:1320-1456).
     pub async fn refresh_deployments(&self) -> Result<Vec<DeploymentRecord>, String> {
         self.app.ready()?;
-        let live = self
+        let mut guards: BTreeMap<String, cashpilot_desktop_app::SlugReleaseGuard> =
+            BTreeMap::new();
+        let mut busy: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut hold = |slug: &str| -> bool {
+            if slug.is_empty() || guards.contains_key(slug) || busy.contains(slug) {
+                return false;
+            }
+            match self.locker.try_lock(slug) {
+                Ok((_held, guard)) => {
+                    guards.insert(slug.to_owned(), guard);
+                    true
+                }
+                Err(_) => {
+                    busy.insert(slug.to_owned());
+                    false
+                }
+            }
+        };
+        // Go manager.go:1351-1353: the services with a row, before the read.
+        for dep in lifecycle::list_deployments(&self.app)? {
+            hold(&dep.slug);
+        }
+        let mut live = self
             .app
             .engines()
             .runtime
             .list(self.app.cancellation_token())
             .await
             .map_err(|e| e.to_string())?;
+        // Go manager.go:1372-1385: a service first seen in this read is locked, then the
+        // runtime is read again so its row too comes from a read under its lock.
+        let mut again = false;
+        for c in &live {
+            again |= hold(&c.slug);
+        }
+        if again {
+            live = self
+                .app
+                .engines()
+                .runtime
+                .list(self.app.cancellation_token())
+                .await
+                .map_err(|e| e.to_string())?;
+        }
 
         let mut by_slug: BTreeMap<String, (cashpilot_desktop_app::ContainerInfo, u32)> =
             BTreeMap::new();
@@ -993,11 +1034,15 @@ impl ServiceManager {
 
         let existing = lifecycle::list_deployments(&self.app)?;
         for dep in &existing {
-            if !by_slug.contains_key(&dep.slug) {
+            if guards.contains_key(&dep.slug) && !by_slug.contains_key(&dep.slug) {
                 let _ = lifecycle::update_deployment_status(&self.app, &dep.slug, "missing");
             }
         }
         for (slug, (primary, instances)) in by_slug {
+            // Go manager.go:1416-1424: only a service whose lock this refresh holds.
+            if !guards.contains_key(&slug) {
+                continue;
+            }
             let custom_img = existing
                 .iter()
                 .find(|d| d.slug == slug)
@@ -2131,6 +2176,43 @@ requirements:
             .await
             .unwrap();
         assert!(yaml.contains("- driver: nvidia"), "{yaml}");
+    }
+
+    /// A refresh never writes over a removal that holds the service's lock, and still
+    /// records a free service (Go manager.go:1320-1456).
+    #[tokio::test]
+    async fn refresh_does_not_restore_a_slug_held_by_a_removal() {
+        let h = setup_harness();
+        let mut vals = BTreeMap::new();
+        vals.insert("PAWNS_EMAIL".to_owned(), "user@example.com".to_owned());
+        h.mgr
+            .deploy_service("pawns", &vals, DeployOptions::default())
+            .await
+            .unwrap();
+        lifecycle::delete_deployment_record(&h.app, "pawns").unwrap();
+        let tombstones = || -> i64 {
+            h.app
+                .with_store(|store| {
+                    store
+                        .connection()
+                        .query_row(
+                            "SELECT COUNT(*) FROM removed_services WHERE slug = 'pawns'",
+                            [],
+                            |row| row.get(0),
+                        )
+                        .unwrap()
+                })
+                .unwrap()
+        };
+
+        let (_held, guard) = h.mgr.locker().try_lock("pawns").unwrap();
+        h.mgr.refresh_deployments().await.unwrap();
+        assert!(lifecycle::get_deployment(&h.app, "pawns").unwrap().is_none());
+        assert_eq!(tombstones(), 1);
+
+        drop(guard);
+        h.mgr.refresh_deployments().await.unwrap();
+        assert!(lifecycle::get_deployment(&h.app, "pawns").unwrap().is_some());
     }
 
     #[tokio::test]
