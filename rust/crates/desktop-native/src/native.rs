@@ -2095,11 +2095,10 @@ mod tests {
         assert!(p.read_registry().unwrap().entries.is_empty());
         std::fs::create_dir_all(p.base_dir()).unwrap();
         std::fs::write(p.state_path(), "null").unwrap();
-        let err = p
-            .read_registry()
-            .err()
-            .expect("a null registry is refused")
-            .to_string();
+        let Err(err) = p.read_registry() else {
+            panic!("a null registry is refused");
+        };
+        let err = err.to_string();
         assert!(err.contains("(the file holds null)"), "{err}");
         assert!(
             p.mutate_registry(|_| {}).is_err(),
@@ -2346,8 +2345,10 @@ mod tests {
             p.deploy(&held, &spec, None).await.unwrap_err().to_string(),
             "Demo runs as a program on this computer, not in a container: this runtime cannot name the container a deploy would replace"
         );
-        let mut other = NativeService::default();
-        other.name = "X".into();
+        let other = NativeService {
+            name: "X".into(),
+            ..Default::default()
+        };
         let spec = NativeDeploySpec {
             slug: "demo".into(),
             service: other,

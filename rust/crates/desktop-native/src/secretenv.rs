@@ -434,6 +434,8 @@ mod tests {
         .to_vec()
     }
 
+    // Go's table helper takes each input on its own.
+    #[allow(clippy::too_many_arguments)]
     fn plan(
         mode: &str,
         svc: &SecretService,
