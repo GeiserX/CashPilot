@@ -14,27 +14,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::RwLock;
 
-/// The language of the GPU messages below. Go reads them through `i18n.T`, which follows
-/// the window's current language; the app sets this one when its language changes.
-/// Empty reads as English.
-static LOCALE: RwLock<String> = RwLock::new(String::new());
-
-/// Set the language of the GPU messages (Go `i18n.T`'s current language).
-pub fn set_locale(locale: &str) {
-    *LOCALE.write().unwrap_or_else(|e| e.into_inner()) = locale.to_owned();
-}
-
-/// Go's message `key` in the current language, with English as the fallback.
+/// Go's message `key` in the app's current language (Go `i18n.T`, i18n.go:164), with
+/// English as the fallback. The app sets that language when it settles it.
 fn tr(key: &str, args: &[(&str, &str)]) -> String {
-    let locale = LOCALE.read().unwrap_or_else(|e| e.into_inner()).clone();
-    let locale = if locale.trim().is_empty() {
-        "en"
-    } else {
-        locale.as_str()
-    };
-    cashpilot_desktop_app::i18n::t(locale, key, args)
+    use cashpilot_desktop_app::i18n;
+    i18n::t(&i18n::current(), key, args)
 }
 
 /// Where Go sends a user who needs the NVIDIA Container Toolkit (`gpu.go:55`).

@@ -37,7 +37,7 @@ pub use gpu::{
     KFD_DEVICE, NVIDIA_VISIBLE_DEVICES, NVIDIA_VISIBLE_VOID, apply_nvidia_void_stamp,
     build_gpu_resources, host_gpu_devices, host_gpu_devices_on, is_allowed_device,
     is_allowed_render_node, is_serial_device, local_daemon_host, read_host_gpus,
-    read_host_gpus_from, same_kernel, set_locale, stamp_gpu_env, with_gpu_hint,
+    read_host_gpus_from, same_kernel, stamp_gpu_env, with_gpu_hint,
 };
 pub use host::{
     DEFAULT_PODMAN_SOCKET, DEFAULT_UNIX_SOCKET, DEFAULT_WINDOWS_NPIPE, EndpointTarget, HostError,

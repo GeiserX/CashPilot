@@ -610,6 +610,8 @@ impl DesktopApp {
 
         let (system_locale, active_locale) =
             resolve_active_locale(&cfg.language, &opts.os_locales, &[]);
+        // Go applyLanguage (i18n_app.go:64): backend text follows the active language.
+        crate::i18n::set_current(&active_locale);
         if let Some(ref w) = log_writer {
             w.log_line(&format!(
                 "i18n: OS languages {:?}, matched {:?}, saved {:?}, using {}",
@@ -878,6 +880,7 @@ impl DesktopApp {
         let (system, active) =
             resolve_active_locale(&core.config.language, &core.os_locales, webview);
         core.active_locale = active.clone();
+        crate::i18n::set_current(&active);
         let override_msgs = core.translations.get(&active).cloned();
         Ok(build_language_state(
             &core.config.language,
@@ -929,6 +932,7 @@ impl DesktopApp {
             let (system, active) =
                 resolve_active_locale(&core.config.language, &core.os_locales, webview);
             core.active_locale = active.clone();
+            crate::i18n::set_current(&active);
             if let Err((true, err)) = write_res {
                 return Err(err);
             }
@@ -6655,6 +6659,35 @@ mod tests {
         assert!(res.is_err());
         assert!(ran.load(Ordering::SeqCst), "the later hook was skipped");
         assert_eq!(app.shutdown(), res, "later callers get the settled result");
+    }
+
+    /// Go applyLanguage sets the process language at startup and on every change
+    /// (i18n_app.go:64), so backend text such as the GPU hints follows the window.
+    #[test]
+    fn set_language_updates_process_locale_for_backend_messages() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let app = DesktopApp::new(test_engines().0, Arc::new(crate::events::NoopEventSink));
+        crate::i18n::set_current("fr");
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+        assert_eq!(
+            crate::i18n::current(),
+            "en",
+            "startup sets the active language"
+        );
+        app.set_language("es", &[]).unwrap();
+        assert_eq!(crate::i18n::current(), "es");
+        let key = "go.runtime.gpu.reason.wsl";
+        assert_ne!(
+            crate::i18n::t(&crate::i18n::current(), key, &[]),
+            crate::i18n::t("en", key, &[])
+        );
+        crate::i18n::set_current("de");
+        app.get_language_state(&[]).unwrap();
+        assert_eq!(
+            crate::i18n::current(),
+            "es",
+            "the language state reapplies it"
+        );
     }
 
     /// A language change that waited on the config lock while shutdown finished is
