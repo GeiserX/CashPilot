@@ -82,6 +82,8 @@ pub struct ServerSettings {
     pub accept_unreadable_credentials: bool,
     pub captcha_provider: Option<CaptchaProvider>,
     pub captcha_site_key: Option<String>,
+    /// Resolved by `check::server`, which refuses a provider without it.
+    pub captcha_secret_key: Option<Secret>,
     pub strict_worker_urls: bool,
     pub worker_allow_metadata: bool,
     pub worker_allowed_hosts: AllowedHosts,
@@ -263,6 +265,7 @@ impl ServerSettings {
             accept_unreadable_credentials,
             captcha_provider,
             captcha_site_key,
+            captcha_secret_key: None,
             strict_worker_urls,
             worker_allow_metadata,
             worker_allowed_hosts,

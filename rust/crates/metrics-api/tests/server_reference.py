@@ -18,8 +18,8 @@ if version("prometheus-client") != "0.26.0":
 
 source = Path(sys.argv[1]) / "app" / "metrics.py"
 raw = source.read_bytes()
-if hashlib.sha256(raw).hexdigest() != "5b3c3187eaf1305e2280671515d070726a39b116241a51ee77696a82f88106de":
-    raise ValueError("expected app/metrics.py at c3c833f")
+if hashlib.sha256(raw).hexdigest() != "75159d9f895fe2aa344ab2efcb2d47aaaf15a85deb5789be75595357c58a9544":
+    raise ValueError("expected app/metrics.py at 1e104ddb")
 
 tree = ast.parse(raw)
 tree.body = [
@@ -49,7 +49,10 @@ def render(data):
     )
     app = SimpleNamespace(
         database=db,
-        exchange_rates=SimpleNamespace(to_usd=lambda amount, currency: amount if currency == "USD" else None),
+        exchange_rates=SimpleNamespace(
+            to_usd=lambda amount, currency: amount if currency == "USD" else None,
+            UNPRICED_BY_DESIGN=frozenset({"GRASS"}),
+        ),
     )
     catalog = SimpleNamespace(get_services=lambda: [None] * data.get("services_available_total", 0))
     with (
@@ -58,7 +61,7 @@ def render(data):
     ):
         env["_init_metrics"]()
         metrics = env["_metrics"]
-        metrics["build_info"].info({"title": "CashPilot", "version": "dev"})
+        metrics["build_info"].info({"title": "CashPilotClub", "version": data.get("version", "dev")})
         metrics["uptime_seconds"].set(data.get("uptime_seconds", 0))
         for group, op in (("counters", "inc"), ("observations", "observe")):
             for entry in data.get(group, []):

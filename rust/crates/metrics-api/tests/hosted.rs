@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use tower::ServiceExt;
 
 #[tokio::test]
-#[ignore = "needs CASHPILOT_SERVER_REFERENCE at c3c833f and Python with prometheus-client 0.26.0"]
+#[ignore = "needs CASHPILOT_SERVER_REFERENCE at 1e104ddb and Python with prometheus-client 0.26.0"]
 async fn pinned_registry_and_text_encoder() {
     let inputs = [
         json!({}),
@@ -29,7 +29,10 @@ async fn pinned_registry_and_text_encoder() {
             "workers":[{"name":"sample","status":"online","last_heartbeat":"1970-01-01 00:01:00",
                         "containers":"[{\"slug\":\"a\",\"status\":\"running\",\"cpu_percent\":0,\"memory_mb\":9}]"},
                        {"name":"other","status":"offline","last_heartbeat":"bad","client_id":"stable"}],
-            "earnings_summary":[{"platform":"a","balance":2.5},{"platform":"b","balance":3,"currency":"UNKNOWN"}],
+            "version":"4.0.0",
+            "earnings_summary":[{"platform":"a","balance":2.5},{"platform":"b","balance":3,"currency":"UNKNOWN"},
+                                {"platform":"c","balance":20,"currency":"MYST","priced_usd":1.5},
+                                {"platform":"g","balance":7,"currency":"GRASS","priced_usd":9}],
             "deployments":[{}],"services_available_total":3,"health_scores":[{"slug":"a","score":75,"uptime_pct":80}]
         }),
     ];

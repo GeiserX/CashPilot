@@ -21,26 +21,37 @@ fn run(args: &[OsString]) -> (Option<i32>, String) {
     (out.status.code(), text)
 }
 
-fn run_with_captcha(args: &[OsString]) -> (Option<i32>, String) {
+fn run_with_captcha(args: &[OsString], keys: &[(&str, String)]) -> (Option<i32>, String) {
     let dir = std::env::temp_dir().join(format!("cashpilot-captcha-cli-{}", std::process::id()));
-    let site_key = ["site", "-", "runtime", "-", "key"].concat();
-    let secret_key = ["secret", "-", "runtime", "-", "key"].concat();
-    let out = Command::new(BIN)
-        .args(args)
+    let mut cmd = Command::new(BIN);
+    cmd.args(args)
         .env_clear()
         .env("CASHPILOT_DATA_DIR", dir.join("data"))
         .env("CASHPILOT_FLEET_DIR", dir.join("fleet"))
-        .env("CASHPILOT_CAPTCHA_PROVIDER", "turnstile")
-        .env("CASHPILOT_CAPTCHA_SITE_KEY", site_key)
-        .env("CASHPILOT_CAPTCHA_SECRET_KEY", secret_key)
-        .output()
-        .unwrap();
+        .env("CASHPILOT_CAPTCHA_PROVIDER", "turnstile");
+    for (name, value) in keys {
+        cmd.env(name, value);
+    }
+    let out = cmd.output().unwrap();
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
     (out.status.code(), text)
+}
+
+fn both_keys() -> Vec<(&'static str, String)> {
+    vec![
+        (
+            "CASHPILOT_CAPTCHA_SITE_KEY",
+            ["site", "-", "runtime", "-", "key"].concat(),
+        ),
+        (
+            "CASHPILOT_CAPTCHA_SECRET_KEY",
+            ["secret", "-", "runtime", "-", "key"].concat(),
+        ),
+    ]
 }
 
 /// "x" and one unit that is not text: a 0xFF byte on Unix, and an unpaired
@@ -65,27 +76,45 @@ fn check_with_an_argument_that_is_not_utf8_is_a_usage_error() {
     assert!(text.contains("usage: cashpilot-server check"), "{text}");
 }
 
+// The CAPTCHA is ported (app/captcha.py), so a working setting passes check.
 #[test]
-fn check_refuses_configured_captcha() {
-    let (code, text) = run_with_captcha(&["check".into()]);
-    assert_ne!(code, Some(0), "{text}");
+fn check_accepts_configured_captcha() {
+    let (code, text) = run_with_captcha(&["check".into()], &both_keys());
+    assert_ne!(code, Some(1), "{text}");
+    assert!(!text.contains("not supported yet"), "{text}");
+    assert!(!text.contains("CASHPILOT_CAPTCHA_SITE_KEY: "), "{text}");
+    assert!(!text.contains("CASHPILOT_CAPTCHA_SECRET_KEY: "), "{text}");
+}
+
+// check reads the provider through the settings parse, and a provider
+// without a key is still refused there (app/captcha.py:load_config).
+#[test]
+fn check_sees_the_provider_from_settings_and_refuses_a_missing_key() {
+    let keys = &both_keys()[..1];
+    let (code, text) = run_with_captcha(&["check".into()], keys);
+    assert_eq!(code, Some(1), "{text}");
     assert!(
-        text.contains("configured CAPTCHA verification is not supported yet"),
+        text.contains("CASHPILOT_CAPTCHA_SECRET_KEY: expected a secret key"),
+        "{text}"
+    );
+    let keys = &both_keys()[1..];
+    let (code, text) = run_with_captcha(&["check".into()], keys);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("CASHPILOT_CAPTCHA_SITE_KEY: expected a site key"),
         "{text}"
     );
 }
 
+// An example key cannot work, so 3.x refuses it at startup; check does too.
 #[test]
-fn start_refuses_configured_captcha() {
-    let args = [
-        OsString::from("serve"),
-        OsString::from("--port"),
-        OsString::from("0"),
-    ];
-    let (code, text) = run_with_captcha(&args);
-    assert_ne!(code, Some(0), "{text}");
+fn check_refuses_a_placeholder_key() {
+    let mut keys = both_keys();
+    keys[0].1 = "<your site key>".into();
+    let (code, text) = run_with_captcha(&["check".into()], &keys);
+    assert_eq!(code, Some(1), "{text}");
     assert!(
-        text.contains("configured CAPTCHA verification is not supported yet"),
+        text.contains("CASHPILOT_CAPTCHA_SITE_KEY: still an example value"),
         "{text}"
     );
 }

@@ -404,7 +404,21 @@ impl DockerClient {
         };
         let resp = Self::check_status(self.request(Method::GET, &path, None).await?, "containers")?;
         match resp.json()? {
-            Value::Array(items) => Ok(items),
+            Value::Array(items) => {
+                for item in &items {
+                    let valid = item
+                        .as_object()
+                        .and_then(|object| object.get("Id"))
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| !id.is_empty());
+                    if !valid {
+                        return Err(DockerError::Protocol(
+                            "missing or empty Id in /containers/json response".into(),
+                        ));
+                    }
+                }
+                Ok(items)
+            }
             _ => Err(DockerError::Protocol(
                 "expected JSON array from /containers/json".into(),
             )),
@@ -421,21 +435,32 @@ impl DockerClient {
                 "expected JSON object from container inspect".into(),
             ));
         }
+        let valid = value
+            .get("Id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| !id.is_empty());
+        if !valid {
+            return Err(DockerError::Protocol(
+                "missing or empty Id in container inspect response".into(),
+            ));
+        }
         Ok(value)
     }
 
     /// Compute the HTTP client timeout for a container stop request.
-    /// Defaults to `self.timeout + t` (60 + t with default timeout, matching docker-py),
+    /// Defaults to `self.timeout + t`, or `self.timeout + 10 s` without `t`
+    /// (70 s with the default timeout, matching docker-py),
     /// or at least `stop_timeout` when configured explicitly (e.g. `MIGRATOR_STOP_TIMEOUT` = 900 s).
     pub fn stop_request_timeout(&self, stop_seconds: Option<u64>) -> Duration {
         let base = self
             .timeout
-            .saturating_add(Duration::from_secs(stop_seconds.unwrap_or(0)));
+            .saturating_add(Duration::from_secs(stop_seconds.unwrap_or(10)));
         self.stop_timeout.map_or(base, |floor| base.max(floor))
     }
 
-    /// Stop a container. Uses `self.timeout + t` by default (60 + t with default timeout,
-    /// matching docker-py), or at least `stop_timeout` when set explicitly via `with_stop_timeout`.
+    /// Stop a container. Uses `self.timeout + t` by default, or `self.timeout + 10 s` without
+    /// `t` (70 s with default timeout, matching docker-py), or at least `stop_timeout` when set
+    /// explicitly via `with_stop_timeout`.
     pub async fn stop_container(
         &self,
         id_or_name: &str,
