@@ -5,7 +5,8 @@ use std::{
 };
 
 use axum::{
-    Form, Router,
+    Form, Json, Router,
+    body::Bytes,
     extract::{ConnectInfo, Extension, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
@@ -54,6 +55,227 @@ impl LoginForm {
             _ => None,
         }
     }
+}
+
+#[derive(Default)]
+struct RawLoginFields {
+    username: Option<String>,
+    password: Option<String>,
+    next: Option<String>,
+    turnstile_response: Option<String>,
+    hcaptcha_response: Option<String>,
+    recaptcha_response: Option<String>,
+}
+
+impl RawLoginFields {
+    fn set(&mut self, name: &str, value: String) {
+        match name {
+            "username" => self.username = Some(value),
+            "password" => self.password = Some(value),
+            "next" => self.next = Some(value),
+            "cf-turnstile-response" => self.turnstile_response = Some(value),
+            "h-captcha-response" => self.hcaptcha_response = Some(value),
+            "g-recaptcha-response" => self.recaptcha_response = Some(value),
+            _ => {}
+        }
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn into_login_form(self) -> Result<LoginForm, Response> {
+        let mut missing = Vec::new();
+        if self.username.is_none() {
+            missing.push(json!({
+                "type": "missing",
+                "loc": ["body", "username"],
+                "msg": "Field required",
+                "input": null,
+            }));
+        }
+        if self.password.is_none() {
+            missing.push(json!({
+                "type": "missing",
+                "loc": ["body", "password"],
+                "msg": "Field required",
+                "input": null,
+            }));
+        }
+        if !missing.is_empty() {
+            return Err((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "detail": missing })),
+            )
+                .into_response());
+        }
+        Ok(LoginForm {
+            username: self.username.unwrap_or_default(),
+            password: self.password.unwrap_or_default(),
+            next: self.next.unwrap_or_default(),
+            turnstile_response: self.turnstile_response,
+            hcaptcha_response: self.hcaptcha_response,
+            recaptcha_response: self.recaptcha_response,
+        })
+    }
+}
+
+fn bad_multipart_body() -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({ "detail": "There was an error parsing the body" })),
+    )
+        .into_response()
+}
+
+fn extract_header_param(header_val: &str, target: &str) -> Option<String> {
+    for part in header_val.split(';').skip(1) {
+        let Some((k, v)) = part.trim().split_once('=') else {
+            continue;
+        };
+        if !k.trim().eq_ignore_ascii_case(target) {
+            continue;
+        }
+        let v = v.trim();
+        let unquoted = if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
+            &v[1..v.len() - 1]
+        } else {
+            v
+        };
+        return Some(unquoted.to_owned());
+    }
+    None
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn find_header_end(buf: &[u8]) -> Option<(usize, usize)> {
+    let crlf = find_subslice(buf, b"\r\n\r\n").map(|p| (p, 4));
+    let lf = find_subslice(buf, b"\n\n").map(|p| (p, 2));
+    match (crlf, lf) {
+        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+fn find_next_boundary(buf: &[u8], delim: &[u8]) -> Option<(usize, usize)> {
+    let mut offset = 0;
+    while let Some(rel) = find_subslice(&buf[offset..], delim) {
+        let pos = offset + rel;
+        let after = pos + delim.len();
+        let valid_after = after == buf.len()
+            || buf[after..].starts_with(b"\r\n")
+            || buf[after..].starts_with(b"\n")
+            || buf[after..].starts_with(b"--");
+        if valid_after {
+            if pos >= 2 && &buf[pos - 2..pos] == b"\r\n" {
+                return Some((pos - 2, after));
+            }
+            if pos >= 1 && buf[pos - 1] == b'\n' {
+                return Some((pos - 1, after));
+            }
+            if pos == 0 {
+                return Some((0, after));
+            }
+        }
+        offset = pos + 1;
+    }
+    None
+}
+
+#[allow(clippy::result_large_err)]
+fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, Response> {
+    let delim = format!("--{boundary}");
+    let delim_bytes = delim.as_bytes();
+    let Some(first) = find_subslice(body, delim_bytes) else {
+        return Err(bad_multipart_body());
+    };
+    let mut rest = &body[first + delim_bytes.len()..];
+    let mut fields = RawLoginFields::default();
+
+    loop {
+        if rest.starts_with(b"--") {
+            return Ok(fields);
+        }
+        if let Some(stripped) = rest.strip_prefix(b"\r\n") {
+            rest = stripped;
+        } else if let Some(stripped) = rest.strip_prefix(b"\n") {
+            rest = stripped;
+        } else {
+            return Err(bad_multipart_body());
+        }
+
+        let Some((hdr_end, sep_len)) = find_header_end(rest) else {
+            return Err(bad_multipart_body());
+        };
+        let hdr_bytes = &rest[..hdr_end];
+        let after_hdrs = &rest[hdr_end + sep_len..];
+
+        let Some((val_end, next_after_delim)) = find_next_boundary(after_hdrs, delim_bytes) else {
+            return Err(bad_multipart_body());
+        };
+        let val_bytes = &after_hdrs[..val_end];
+        rest = &after_hdrs[next_after_delim..];
+
+        let hdr_text = std::str::from_utf8(hdr_bytes).map_err(|_| bad_multipart_body())?;
+        let mut field_name: Option<String> = None;
+        let mut is_file = false;
+        for line in hdr_text.lines() {
+            let line = line.trim_end_matches('\r');
+            if let Some((k, v)) = line.split_once(':')
+                && k.trim().eq_ignore_ascii_case("content-disposition")
+            {
+                field_name = extract_header_param(v, "name");
+                is_file = extract_header_param(v, "filename").is_some();
+            }
+        }
+        if !is_file && let Some(name) = field_name {
+            let value = std::str::from_utf8(val_bytes)
+                .map_err(|_| bad_multipart_body())?
+                .to_owned();
+            fields.set(&name, value);
+        }
+    }
+}
+
+/// Parse `POST /login` matching FastAPI `Form(...)` (`app/routers/auth.py:126-132`):
+/// accepts `application/x-www-form-urlencoded` and `multipart/form-data`, returns 400
+/// on malformed multipart / missing boundary, and returns 422 on missing required fields
+/// or unsupported content types (never 415).
+#[allow(clippy::result_large_err)]
+fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Response> {
+    let ct_raw = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let media_type = ct_raw
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+
+    let mut fields = RawLoginFields::default();
+    if media_type == "application/x-www-form-urlencoded" {
+        for (k, v) in url::form_urlencoded::parse(body) {
+            fields.set(&k, v.into_owned());
+        }
+    } else if media_type == "multipart/form-data" {
+        let Some(boundary) = extract_header_param(ct_raw, "boundary").filter(|b| !b.is_empty())
+        else {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "detail": "Missing boundary in multipart." })),
+            )
+                .into_response());
+        };
+        fields = parse_multipart_login(body, &boundary)?;
+    }
+    fields.into_login_form()
 }
 
 #[derive(Deserialize)]
@@ -284,7 +506,7 @@ async fn post_login(
     connect_info: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     base: Option<Extension<RequestBasePath>>,
-    Form(form): Form<LoginForm>,
+    body: Bytes,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
     let peer = connect_info.map(|ci| ci.0.0);
@@ -296,6 +518,10 @@ async fn post_login(
             &json!({}),
         );
     }
+    let form = match parse_login_form(&headers, &body) {
+        Ok(form) => form,
+        Err(resp) => return resp,
+    };
     let resolved_ip =
         client_ip(&headers, peer, auth.trusted_proxy).unwrap_or_else(|| "unknown".to_owned());
     let next_safe = safe_next(Some(&form.next));

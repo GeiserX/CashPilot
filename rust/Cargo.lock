@@ -2163,6 +2163,8 @@ dependencies = [
  "cashpilot-socket-policy",
  "cashpilot-star-prompt-api",
  "cashpilot-store-server",
+ "cashpilot-supporter-api",
+ "cashpilot-updates-api",
  "cashpilot-web",
  "chrono",
  "flate2",

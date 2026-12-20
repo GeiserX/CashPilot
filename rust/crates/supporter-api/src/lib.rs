@@ -52,12 +52,12 @@ impl IntoResponse for Failure {
     }
 }
 
-fn owner(caller: Option<Extension<Caller>>) -> Result<(), Failure> {
+fn owner(caller: Option<Extension<Caller>>) -> Result<Caller, Failure> {
     let Some(Extension(caller)) = caller else {
         return Err(Failure(StatusCode::UNAUTHORIZED, "Not authenticated"));
     };
     let detail = match caller.role.as_str() {
-        "owner" => return Ok(()),
+        "owner" => return Ok(caller),
         "reader" => "Read-only token",
         "fleet" => "The fleet key only enrolls workers",
         _ => "Owner access required",
@@ -161,9 +161,22 @@ struct StoreState {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct SaveKey {
     key: String,
+}
+
+fn record_audit_best_effort(store: &ServerStore, action: &str, caller: &Caller) {
+    // Best-effort audit log matching `app/routers/supporter.py:21-25`: the key change
+    // is already committed and a failed audit write must not turn the response into 500.
+    let actor = if caller.uid == 0 { "api-key" } else { "owner" };
+    let actor_uid = (caller.uid > 0).then_some(caller.uid);
+    let _ = store.with_connection_mut(|conn| {
+        conn.execute(
+            "INSERT INTO audit_events (action, target, outcome, actor, actor_uid) \
+             VALUES (?1, ?2, 'ok', ?3, ?4)",
+            (action, verify::CONFIG_KEY, actor, actor_uid),
+        )
+    });
 }
 
 /// Real `ServerStore`-backed `/api/supporter-key` routes using the production Ed25519 keys.
@@ -194,12 +207,12 @@ async fn handle_store(
     if !matches!(method, Method::GET | Method::PUT | Method::DELETE) {
         return Ok((
             StatusCode::METHOD_NOT_ALLOWED,
-            [(header::ALLOW, "GET")],
+            [(header::ALLOW, "GET, PUT, DELETE")],
             Json(json!({"detail": "Method Not Allowed"})),
         )
             .into_response());
     }
-    owner(caller)?;
+    let caller = owner(caller)?;
     let key_refs: BTreeMap<&str, &str> = state
         .keys
         .iter()
@@ -230,19 +243,15 @@ async fn handle_store(
                 .store
                 .set_supporter_key(&normalized)
                 .map_err(|_| Failure(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"))?;
+            record_audit_best_effort(&state.store, "supporter_key_saved", &caller);
             Ok(Json(verify::view_with_keys(Some(&normalized), &key_refs)).into_response())
         }
         Method::DELETE => {
-            let body = to_bytes(request.into_body(), 1024)
-                .await
-                .map_err(|_| INVALID)?;
-            if !body.is_empty() {
-                return Err(INVALID);
-            }
             state
                 .store
                 .clear_supporter_key()
                 .map_err(|_| Failure(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"))?;
+            record_audit_best_effort(&state.store, "supporter_key_removed", &caller);
             Ok(Json(View::default()).into_response())
         }
         _ => unreachable!(),
