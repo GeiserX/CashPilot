@@ -70,7 +70,13 @@ impl SeedService {
     pub fn from_catalog(data: &serde_json::Value) -> Self {
         let docker = &data["docker"];
         let strs = |v: &serde_json::Value| -> Vec<String> {
-            v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default()
+            v.as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
         };
         let s = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
         Self {
@@ -127,10 +133,14 @@ impl SeedService {
                 targets.insert(parts[1].trim_end_matches('/').to_owned());
             }
         }
-        if !spec.path.starts_with('/') || spec.path.ends_with('/') || path_clean(&spec.path) != spec.path {
+        if !spec.path.starts_with('/')
+            || spec.path.ends_with('/')
+            || path_clean(&spec.path) != spec.path
+        {
             problems.push("seed_file.path must be an absolute file path".into());
         } else if !targets.contains(&path_dir(&spec.path)) {
-            problems.push("seed_file.path must sit directly in a folder docker.volumes mounts".into());
+            problems
+                .push("seed_file.path must sit directly in a folder docker.volumes mounts".into());
         }
         if spec.key.trim().is_empty() {
             problems.push("seed_file.key must name the YAML key that holds the phrase".into());
@@ -141,14 +151,19 @@ impl SeedService {
         if spec.generate.is_empty() {
             problems.push("seed_file.generate must be a command".into());
         }
-        for (name, pattern) in [("phrase_pattern", &spec.phrase_pattern), ("address_pattern", &spec.address_pattern)] {
+        for (name, pattern) in [
+            ("phrase_pattern", &spec.phrase_pattern),
+            ("address_pattern", &spec.address_pattern),
+        ] {
             match regex::Regex::new(pattern) {
                 Ok(re) if !pattern.is_empty() => {
                     if re.captures_len() - 1 != 1 {
                         problems.push(format!("seed_file.{name} must have exactly one group"));
                     }
                 }
-                _ => problems.push(format!("seed_file.{name} must be a valid regular expression")),
+                _ => problems.push(format!(
+                    "seed_file.{name} must be a valid regular expression"
+                )),
             }
         }
         if problems.is_empty() {
@@ -223,7 +238,10 @@ pub enum SeedError {
 
 impl SeedError {
     fn wallet(code: &str, message: String) -> Self {
-        Self::Wallet { code: code.to_owned(), message }
+        Self::Wallet {
+            code: code.to_owned(),
+            message,
+        }
     }
     /// The WalletError code, through any wrapping (Go `errors.As`).
     pub fn code(&self) -> Option<&str> {
@@ -301,16 +319,31 @@ pub trait SeedClient: Send + Sync {
     /// Force-removes the container with its anonymous volumes.
     fn remove<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), String>>;
     fn inspect<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<Inspected>, String>>;
-    fn copy_to<'a>(&'a self, id: &'a str, dest: &'a str, archive: Vec<u8>) -> BoxFuture<'a, Result<(), String>>;
-    fn copy_from<'a>(&'a self, id: &'a str, src: &'a str) -> BoxFuture<'a, Result<Option<Vec<u8>>, String>>;
+    fn copy_to<'a>(
+        &'a self,
+        id: &'a str,
+        dest: &'a str,
+        archive: Vec<u8>,
+    ) -> BoxFuture<'a, Result<(), String>>;
+    fn copy_from<'a>(
+        &'a self,
+        id: &'a str,
+        src: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Vec<u8>>, String>>;
 }
 
 /// Go `StripSeedVars` (seedfile.go:149-164).
-pub fn strip_seed_vars(svc: &SeedService, env: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+pub fn strip_seed_vars(
+    svc: &SeedService,
+    env: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
     let Some(item) = svc.seed_var() else {
         return env.clone();
     };
-    env.iter().filter(|(k, _)| **k != item.key).map(|(k, v)| (k.clone(), v.clone())).collect()
+    env.iter()
+        .filter(|(k, _)| **k != item.key)
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
 }
 
 /// Go `walletAddress` (seedfile.go:168-177).
@@ -325,31 +358,46 @@ pub fn wallet_address(svc: &SeedService, phrase: &str) -> String {
 fn check_phrase(phrase: &str, words: i64) -> Result<(), SeedError> {
     let problem = siaseed::problem(phrase, usize::try_from(words).unwrap_or(0));
     if !problem.is_empty() {
-        return Err(SeedError::wallet("wallet_phrase", ts("go.runtime.wallet.badPhrase", &[("problem", &problem)])));
+        return Err(SeedError::wallet(
+            "wallet_phrase",
+            ts("go.runtime.wallet.badPhrase", &[("problem", &problem)]),
+        ));
     }
     Ok(())
 }
 
 /// Go `CheckWalletRequest` (seedfile.go:189-207).
-pub fn check_wallet_request(svc: &SeedService, req: Option<&WalletRequest>) -> Result<(), SeedError> {
+pub fn check_wallet_request(
+    svc: &SeedService,
+    req: Option<&WalletRequest>,
+) -> Result<(), SeedError> {
     let (Some(item), Some(req)) = (svc.seed_var(), req) else {
         return Ok(());
     };
     let problem = svc.seed_file_problem();
     if !problem.is_empty() {
-        return Err(SeedError::Text(ts("go.runtime.wallet.badSeedFile", &[("problem", &problem)])));
+        return Err(SeedError::Text(ts(
+            "go.runtime.wallet.badSeedFile",
+            &[("problem", &problem)],
+        )));
     }
     match req.mode.as_str() {
         WALLET_GENERATE | WALLET_KEEP | "" => Ok(()),
         WALLET_IMPORT => {
             if req.phrase.trim().is_empty() {
-                return Err(SeedError::wallet("wallet_phrase", t("go.runtime.wallet.pastePhrase", &[])));
+                return Err(SeedError::wallet(
+                    "wallet_phrase",
+                    t("go.runtime.wallet.pastePhrase", &[]),
+                ));
             }
             check_phrase(&req.phrase, item.spec.words)
         }
         other => Err(SeedError::wallet(
             "wallet_mode",
-            ts("go.runtime.wallet.unknownMode", &[("mode", &go_quote(other))]),
+            ts(
+                "go.runtime.wallet.unknownMode",
+                &[("mode", &go_quote(other))],
+            ),
         )),
     }
 }
@@ -364,7 +412,9 @@ fn go_quote(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\x{:02x}", c as u32))
+            }
             c => out.push(c),
         }
     }
@@ -410,7 +460,9 @@ impl WalletResult {
     /// deploy then failed with `cause`, and answers the error to return.
     pub async fn undo(&self, cli: &dyn SeedClient, cause: SeedError) -> SeedError {
         match &self.undo {
-            Some(u) => undo_wallet(cli, &u.image, &u.name, &u.volume, &u.spec, &u.prior, cause).await,
+            Some(u) => {
+                undo_wallet(cli, &u.image, &u.name, &u.volume, &u.spec, &u.prior, cause).await
+            }
             None => cause,
         }
     }
@@ -435,7 +487,10 @@ pub async fn prepare_wallet(
     check_wallet_request(svc, req)?;
     let problem = svc.seed_file_problem();
     if !problem.is_empty() {
-        return Err(SeedError::Text(ts("go.runtime.wallet.badSeedFile", &[("problem", &problem)])));
+        return Err(SeedError::Text(ts(
+            "go.runtime.wallet.badSeedFile",
+            &[("problem", &problem)],
+        )));
     }
     let spec = item.spec.clone();
     let (mut mode, mut pasted, mut stored) = (WALLET_KEEP.to_owned(), String::new(), String::new());
@@ -448,15 +503,27 @@ pub async fn prepare_wallet(
     }
 
     let folder = path_dir(&spec.path);
-    let Some(volume) = mounts.iter().find(|m| m.target.trim_end_matches('/') == folder).cloned() else {
+    let Some(volume) = mounts
+        .iter()
+        .find(|m| m.target.trim_end_matches('/') == folder)
+        .cloned()
+    else {
         return Err(SeedError::wallet(
             "wallet_volume",
-            ts("go.runtime.wallet.noMount", &[("folder", &folder), ("name", &svc.name)]),
+            ts(
+                "go.runtime.wallet.noMount",
+                &[("folder", &folder), ("name", &svc.name)],
+            ),
         ));
     };
 
-    let helper = create_file_helper(cli, image, &format!("{name}-wallet"), &volume, &folder).await?;
-    let result = prepare_in_helper(cli, svc, image, name, &volume, &spec, &helper, &mode, &pasted, &stored, live_seed, progress).await;
+    let helper =
+        create_file_helper(cli, image, &format!("{name}-wallet"), &volume, &folder).await?;
+    let result = prepare_in_helper(
+        cli, svc, image, name, &volume, &spec, &helper, &mode, &pasted, &stored, live_seed,
+        progress,
+    )
+    .await;
     remove_helper(cli, &helper).await;
     result.map(Some)
 }
@@ -476,16 +543,27 @@ async fn prepare_in_helper(
     live_seed: &str,
     progress: Option<&(dyn Fn(String) + Send + Sync)>,
 ) -> Result<WalletResult, SeedError> {
-    let raw = read_container_file(cli, helper, &spec.path).await.map_err(|e| {
-        SeedError::Text(ts("go.runtime.wallet.readFailedDeploy", &[("name", &svc.name), ("error", &e)]))
-    })?;
+    let raw = read_container_file(cli, helper, &spec.path)
+        .await
+        .map_err(|e| {
+            SeedError::Text(ts(
+                "go.runtime.wallet.readFailedDeploy",
+                &[("name", &svc.name), ("error", &e)],
+            ))
+        })?;
     let (data, current) = parse_seed_file(raw.as_deref(), &spec.key)?;
     if !current.is_empty() {
         check_phrase(&current, spec.words)?;
         if mode == WALLET_IMPORT && pasted != current {
-            return Err(SeedError::wallet("wallet_exists", t("go.runtime.wallet.existsReveal", &[])));
+            return Err(SeedError::wallet(
+                "wallet_exists",
+                t("go.runtime.wallet.existsReveal", &[]),
+            ));
         }
-        return Ok(WalletResult { address: wallet_address(svc, &current), ..Default::default() });
+        return Ok(WalletResult {
+            address: wallet_address(svc, &current),
+            ..Default::default()
+        });
     }
 
     // The file has no phrase. What the node ran with before (the replaced container's
@@ -497,13 +575,19 @@ async fn prepare_in_helper(
         .unwrap_or_default();
     let (phrase, mut address, migrated);
     if !legacy.is_empty() && mode == WALLET_IMPORT && pasted != legacy {
-        return Err(SeedError::wallet("wallet_exists", t("go.runtime.wallet.existsLegacy", &[])));
+        return Err(SeedError::wallet(
+            "wallet_exists",
+            t("go.runtime.wallet.existsLegacy", &[]),
+        ));
     } else if !legacy.is_empty() {
         (phrase, address, migrated) = (legacy, String::new(), true);
     } else if mode == WALLET_IMPORT {
         (phrase, address, migrated) = (pasted.to_owned(), String::new(), false);
     } else if mode == WALLET_KEEP {
-        return Err(SeedError::wallet("wallet_missing", ts("go.runtime.wallet.missing", &[("name", &svc.name)])));
+        return Err(SeedError::wallet(
+            "wallet_missing",
+            ts("go.runtime.wallet.missing", &[("name", &svc.name)]),
+        ));
     } else {
         if let Some(p) = progress {
             p(t("go.runtime.wallet.creating", &[]));
@@ -513,8 +597,12 @@ async fn prepare_in_helper(
     }
 
     let mut data = data.unwrap_or_default();
-    data.insert(spec.key.clone(), serde_norway::Value::String(phrase.clone()));
-    let content = yaml_v3_marshal(&data).ok_or_else(|| SeedError::Text(t("go.runtime.wallet.writeFailed", &[])))?;
+    data.insert(
+        serde_norway::Value::String(spec.key.clone()),
+        serde_norway::Value::String(phrase.clone()),
+    );
+    let content = yaml_v3_marshal(&data)
+        .ok_or_else(|| SeedError::Text(t("go.runtime.wallet.writeFailed", &[])))?;
     let archive = secret_file_tar(&path_base(&spec.path), &content);
     if let Some(p) = progress {
         p(ts("go.runtime.wallet.writing", &[("name", &svc.name)]));
@@ -523,27 +611,39 @@ async fn prepare_in_helper(
     let prior = raw.unwrap_or_else(|| b"{}\n".to_vec());
     let folder = path_dir(&spec.path);
     if let Err(e) = cli.copy_to(helper, &folder, archive).await {
-        let cause = SeedError::wallet("wallet_write", ts("go.runtime.wallet.dockerWriteFailed", &[("error", &e)]));
+        let cause = SeedError::wallet(
+            "wallet_write",
+            ts("go.runtime.wallet.dockerWriteFailed", &[("error", &e)]),
+        );
         return Err(restore_seed_file(cli, helper, spec, &prior, cause).await);
     }
     let back = match read_container_file(cli, helper, &spec.path).await {
         Ok(b) => b,
         Err(e) => {
-            let cause = SeedError::wallet("wallet_write", ts("go.runtime.wallet.readBackFailed", &[("error", &e)]));
+            let cause = SeedError::wallet(
+                "wallet_write",
+                ts("go.runtime.wallet.readBackFailed", &[("error", &e)]),
+            );
             return Err(restore_seed_file(cli, helper, spec, &prior, cause).await);
         }
     };
     match parse_seed_file(back.as_deref(), &spec.key) {
         Ok((_, got)) if got == phrase => {}
         _ => {
-            let cause = SeedError::wallet("wallet_write", t("go.runtime.wallet.readBackDiffers", &[]));
+            let cause =
+                SeedError::wallet("wallet_write", t("go.runtime.wallet.readBackDiffers", &[]));
             return Err(restore_seed_file(cli, helper, spec, &prior, cause).await);
         }
     }
     if address.is_empty() {
         address = wallet_address(svc, &phrase);
     }
-    let mut result = WalletResult { created: true, migrated, address, ..Default::default() };
+    let mut result = WalletResult {
+        created: true,
+        migrated,
+        address,
+        ..Default::default()
+    };
     if mode == WALLET_GENERATE && !migrated {
         result.phrase = phrase;
     }
@@ -571,7 +671,15 @@ async fn undo_wallet(
     prior: &[u8],
     cause: SeedError,
 ) -> SeedError {
-    let helper = match create_file_helper(cli, image, &format!("{name}-wallet"), volume, &path_dir(&spec.path)).await {
+    let helper = match create_file_helper(
+        cli,
+        image,
+        &format!("{name}-wallet"),
+        volume,
+        &path_dir(&spec.path),
+    )
+    .await
+    {
         Ok(h) => h,
         Err(_) => return wallet_kept(cause, &spec.path),
     };
@@ -581,9 +689,19 @@ async fn undo_wallet(
 }
 
 /// Go `restoreSeedFile` (seedfile.go:380-398).
-async fn restore_seed_file(cli: &dyn SeedClient, helper: &str, spec: &SeedFileSpec, prior: &[u8], cause: SeedError) -> SeedError {
+async fn restore_seed_file(
+    cli: &dyn SeedClient,
+    helper: &str,
+    spec: &SeedFileSpec,
+    prior: &[u8],
+    cause: SeedError,
+) -> SeedError {
     let archive = secret_file_tar(&path_base(&spec.path), prior);
-    if cli.copy_to(helper, &path_dir(&spec.path), archive).await.is_ok() {
+    if cli
+        .copy_to(helper, &path_dir(&spec.path), archive)
+        .await
+        .is_ok()
+    {
         return cause;
     }
     let Ok(raw) = read_container_file(cli, helper, &spec.path).await else {
@@ -599,8 +717,14 @@ async fn restore_seed_file(cli: &dyn SeedClient, helper: &str, spec: &SeedFileSp
 
 /// Go `walletKept` (seedfile.go:401-403).
 fn wallet_kept(cause: SeedError, file: &str) -> SeedError {
-    let text = ts("go.runtime.wallet.kept", &[("error", &cause.to_string()), ("file", file)]);
-    SeedError::Wrapped { text, cause: Box::new(cause) }
+    let text = ts(
+        "go.runtime.wallet.kept",
+        &[("error", &cause.to_string()), ("file", file)],
+    );
+    SeedError::Wrapped {
+        text,
+        cause: Box::new(cause),
+    }
 }
 
 /// Go `helperHostConfig` (seedfile.go:434-444).
@@ -618,7 +742,13 @@ pub fn helper_host_config(mounts: Vec<Mount>) -> HelperHostConfig {
 }
 
 /// Go `createFileHelper` (seedfile.go:408-428).
-async fn create_file_helper(cli: &dyn SeedClient, image: &str, name: &str, volume: &Mount, folder: &str) -> Result<String, SeedError> {
+async fn create_file_helper(
+    cli: &dyn SeedClient,
+    image: &str,
+    name: &str,
+    volume: &Mount,
+    folder: &str,
+) -> Result<String, SeedError> {
     remove_leftover_helper(cli, name).await?;
     let mut volume = volume.clone();
     volume.target = folder.to_owned();
@@ -642,11 +772,23 @@ async fn remove_leftover_helper(cli: &dyn SeedClient, name: &str) -> Result<(), 
     let got = match cli.inspect(name).await {
         Ok(None) => return Ok(()),
         Ok(Some(g)) => g,
-        Err(e) => return Err(SeedError::Text(ts("go.runtime.wallet.checkFailed", &[("name", name), ("error", &e)]))),
+        Err(e) => {
+            return Err(SeedError::Text(ts(
+                "go.runtime.wallet.checkFailed",
+                &[("name", name), ("error", &e)],
+            )));
+        }
     };
-    let ours = got.labels.as_ref().and_then(|l| l.get(LABEL_WALLET_HELPER)).is_some_and(|v| !v.is_empty());
+    let ours = got
+        .labels
+        .as_ref()
+        .and_then(|l| l.get(LABEL_WALLET_HELPER))
+        .is_some_and(|v| !v.is_empty());
     if !ours {
-        return Err(SeedError::Text(ts("go.runtime.wallet.helperNameTaken", &[("name", name)])));
+        return Err(SeedError::Text(ts(
+            "go.runtime.wallet.helperNameTaken",
+            &[("name", name)],
+        )));
     }
     remove_helper(cli, &got.id).await;
     Ok(())
@@ -658,7 +800,12 @@ async fn remove_helper(cli: &dyn SeedClient, id: &str) {
 }
 
 /// Go `generateWallet` (seedfile.go:474-543).
-async fn generate_wallet(cli: &dyn SeedClient, image: &str, name: &str, spec: &SeedFileSpec) -> Result<(String, String), SeedError> {
+async fn generate_wallet(
+    cli: &dyn SeedClient,
+    image: &str,
+    name: &str,
+    spec: &SeedFileSpec,
+) -> Result<(String, String), SeedError> {
     remove_leftover_helper(cli, name).await?;
     let mut host = helper_host_config(Vec::new());
     host.tmpfs.insert(path_dir(&spec.path), "size=16m".into());
@@ -673,42 +820,71 @@ async fn generate_wallet(cli: &dyn SeedClient, image: &str, name: &str, spec: &S
         ..Default::default()
     };
     let id = cli.create(&opts).await.map_err(|e| {
-        SeedError::wallet("wallet_generate", ts("go.runtime.wallet.generate.createFailed", &[("error", &e)]))
+        SeedError::wallet(
+            "wallet_generate",
+            ts("go.runtime.wallet.generate.createFailed", &[("error", &e)]),
+        )
     })?;
     let out = run_generator(cli, &id, spec).await;
     remove_helper(cli, &id).await;
     out
 }
 
-async fn run_generator(cli: &dyn SeedClient, id: &str, spec: &SeedFileSpec) -> Result<(String, String), SeedError> {
+async fn run_generator(
+    cli: &dyn SeedClient,
+    id: &str,
+    spec: &SeedFileSpec,
+) -> Result<(String, String), SeedError> {
     // Registered before the start, so an exit that comes at once is not missed.
     let wait = cli.wait(id);
     if let Err(e) = cli.start(id).await {
-        return Err(SeedError::wallet("wallet_generate", ts("go.runtime.wallet.generate.startFailed", &[("error", &e)])));
+        return Err(SeedError::wallet(
+            "wallet_generate",
+            ts("go.runtime.wallet.generate.startFailed", &[("error", &e)]),
+        ));
     }
     match tokio::time::timeout(WALLET_GENERATE_TIMEOUT, wait).await {
         Ok(Ok(0)) => {}
         Ok(Ok(code)) => {
-            return Err(SeedError::wallet("wallet_generate", t("go.runtime.wallet.generate.exit", &[("code", Arg::N(code))])));
+            return Err(SeedError::wallet(
+                "wallet_generate",
+                t("go.runtime.wallet.generate.exit", &[("code", Arg::N(code))]),
+            ));
         }
         Ok(Err(e)) => {
-            return Err(SeedError::wallet("wallet_generate", ts("go.runtime.wallet.generate.unfinished", &[("error", &e)])));
+            return Err(SeedError::wallet(
+                "wallet_generate",
+                ts("go.runtime.wallet.generate.unfinished", &[("error", &e)]),
+            ));
         }
         Err(_) => {
             return Err(SeedError::wallet(
                 "wallet_generate",
-                ts("go.runtime.wallet.generate.unfinished", &[("error", "context deadline exceeded")]),
+                ts(
+                    "go.runtime.wallet.generate.unfinished",
+                    &[("error", "context deadline exceeded")],
+                ),
             ));
         }
     }
     let logs = cli.logs(id).await.map_err(|e| {
-        SeedError::wallet("wallet_generate", ts("go.runtime.wallet.generate.readFailed", &[("error", &e)]))
+        SeedError::wallet(
+            "wallet_generate",
+            ts("go.runtime.wallet.generate.readFailed", &[("error", &e)]),
+        )
     })?;
     let limited = &logs[..logs.len().min(MAX_SEED_FILE_BYTES)];
-    let stdout = std_copy(limited)
-        .map_err(|_| SeedError::wallet("wallet_generate", t("go.runtime.wallet.generate.readEmpty", &[])))?;
+    let stdout = std_copy(limited).map_err(|_| {
+        SeedError::wallet(
+            "wallet_generate",
+            t("go.runtime.wallet.generate.readEmpty", &[]),
+        )
+    })?;
     let output = String::from_utf8_lossy(&stdout).into_owned();
-    let (Ok(phrase_re), Ok(address_re)) = (regex::Regex::new(&spec.phrase_pattern), regex::Regex::new(&spec.address_pattern)) else {
+    let (Ok(phrase_re), Ok(address_re)) = (
+        regex::Regex::new(&spec.phrase_pattern),
+        regex::Regex::new(&spec.address_pattern),
+    ) else {
         return Err(SeedError::Text(t("go.runtime.wallet.patternsBroken", &[])));
     };
     // Go FindStringSubmatch with len(m) == 2: exactly one group.
@@ -717,8 +893,13 @@ async fn run_generator(cli: &dyn SeedClient, id: &str, spec: &SeedFileSpec) -> R
         .filter(|c| c.len() == 2)
         .map(|c| siaseed::normalize(c.get(1).map_or("", |m| m.as_str())))
         .unwrap_or_default();
-    if phrase.is_empty() || !siaseed::problem(&phrase, usize::try_from(spec.words).unwrap_or(0)).is_empty() {
-        return Err(SeedError::wallet("wallet_generate", t("go.runtime.wallet.generate.unreadable", &[])));
+    if phrase.is_empty()
+        || !siaseed::problem(&phrase, usize::try_from(spec.words).unwrap_or(0)).is_empty()
+    {
+        return Err(SeedError::wallet(
+            "wallet_generate",
+            t("go.runtime.wallet.generate.unreadable", &[]),
+        ));
     }
     let address = address_re
         .captures(&output)
@@ -745,7 +926,12 @@ pub fn std_copy(mut src: &[u8]) -> Result<Vec<u8>, String> {
         match stream {
             0 | 1 => out.extend_from_slice(payload),
             2 => {}
-            3 => return Err(format!("error from daemon in stream: {}", String::from_utf8_lossy(payload))),
+            3 => {
+                return Err(format!(
+                    "error from daemon in stream: {}",
+                    String::from_utf8_lossy(payload)
+                ));
+            }
             other => return Err(format!("Unrecognized input header: {other}")),
         }
         src = &src[8 + size..];
@@ -753,7 +939,11 @@ pub fn std_copy(mut src: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// Go `readContainerFile` (seedfile.go:546-572): the file at `p`, `None` when there is none.
-pub async fn read_container_file(cli: &dyn SeedClient, id: &str, p: &str) -> Result<Option<Vec<u8>>, String> {
+pub async fn read_container_file(
+    cli: &dyn SeedClient,
+    id: &str,
+    p: &str,
+) -> Result<Option<Vec<u8>>, String> {
     let Some(raw) = cli.copy_from(id, p).await? else {
         return Ok(None);
     };
@@ -775,12 +965,20 @@ pub async fn read_container_file(cli: &dyn SeedClient, id: &str, p: &str) -> Res
 
 /// Go `parseSeedFile` (seedfile.go:577-587): the YAML mapping and the phrase under
 /// key. A file that is not a mapping is refused rather than overwritten.
-pub fn parse_seed_file(raw: Option<&[u8]>, key: &str) -> Result<(Option<serde_norway::Mapping>, String), SeedError> {
+pub fn parse_seed_file(
+    raw: Option<&[u8]>,
+    key: &str,
+) -> Result<(Option<serde_norway::Mapping>, String), SeedError> {
     let raw = raw.unwrap_or_default();
     if raw.iter().all(u8::is_ascii_whitespace) {
         return Ok((None, String::new()));
     }
-    let refused = || SeedError::wallet("wallet_file_invalid", t("go.runtime.wallet.configNotMapping", &[]));
+    let refused = || {
+        SeedError::wallet(
+            "wallet_file_invalid",
+            t("go.runtime.wallet.configNotMapping", &[]),
+        )
+    };
     let value: serde_norway::Value = serde_norway::from_slice(raw).map_err(|_| refused())?;
     let data = match value {
         // yaml.v3 decodes null into a nil map without an error.
@@ -793,7 +991,11 @@ pub fn parse_seed_file(raw: Option<&[u8]>, key: &str) -> Result<(Option<serde_no
         }
         _ => return Err(refused()),
     };
-    let phrase = data.get(key).and_then(|v| v.as_str()).map(siaseed::normalize).unwrap_or_default();
+    let phrase = data
+        .get(key)
+        .and_then(|v| v.as_str())
+        .map(siaseed::normalize)
+        .unwrap_or_default();
     Ok((Some(data), phrase))
 }
 
@@ -814,7 +1016,10 @@ fn scalar(v: &serde_norway::Value) -> Option<String> {
 }
 
 fn emit_mapping(out: &mut String, m: &serde_norway::Mapping, indent: usize) -> Option<()> {
-    let mut keys: Vec<(&str, &serde_norway::Value)> = m.iter().filter_map(|(k, v)| k.as_str().map(|k| (k, v))).collect();
+    let mut keys: Vec<(&str, &serde_norway::Value)> = m
+        .iter()
+        .filter_map(|(k, v)| k.as_str().map(|k| (k, v)))
+        .collect();
     keys.sort_by(|a, b| a.0.cmp(b.0));
     for (k, v) in keys {
         let key = scalar(&serde_norway::Value::String(k.to_owned()))?;
@@ -834,7 +1039,12 @@ fn emit_value(out: &mut String, head: &str, v: &serde_norway::Value, indent: usi
             out.push_str(head);
             out.push('\n');
             for item in s {
-                emit_value(out, &format!("{}-", " ".repeat(indent + 4)), item, indent + 4)?;
+                emit_value(
+                    out,
+                    &format!("{}-", " ".repeat(indent + 4)),
+                    item,
+                    indent + 4,
+                )?;
             }
             Some(())
         }
@@ -876,33 +1086,59 @@ pub fn container_name(slug: &str) -> String {
 }
 
 /// Go `readWalletSeed` (seedfile.go:621-649): the phrase in slug's seed file.
-pub async fn read_wallet_seed(cli: &dyn SeedClient, slug: &str, svc: &SeedService) -> Result<String, SeedError> {
+pub async fn read_wallet_seed(
+    cli: &dyn SeedClient,
+    slug: &str,
+    svc: &SeedService,
+) -> Result<String, SeedError> {
     let Some(item) = svc.seed_var() else {
-        return Err(SeedError::wallet("wallet_none", ts("go.runtime.wallet.none", &[("name", &svc.name)])));
+        return Err(SeedError::wallet(
+            "wallet_none",
+            ts("go.runtime.wallet.none", &[("name", &svc.name)]),
+        ));
     };
     let name = container_name(slug);
     let got = match cli.inspect(&name).await {
         Ok(None) => {
-            return Err(SeedError::wallet("wallet_missing", ts("go.runtime.wallet.notDeployed", &[("name", &svc.name)])));
+            return Err(SeedError::wallet(
+                "wallet_missing",
+                ts("go.runtime.wallet.notDeployed", &[("name", &svc.name)]),
+            ));
         }
         Ok(Some(g)) => g,
         Err(e) => {
-            return Err(SeedError::Text(format!("{}: {e}", ts("go.runtime.wallet.reveal.checkFailed", &[("name", &name)]))));
+            return Err(SeedError::Text(format!(
+                "{}: {e}",
+                ts("go.runtime.wallet.reveal.checkFailed", &[("name", &name)])
+            )));
         }
     };
-    let ours = got
-        .labels
-        .as_ref()
-        .is_some_and(|l| is_desktop_container(l) && l.get(LABEL_SERVICE).map(String::as_str) == Some(slug));
+    let ours = got.labels.as_ref().is_some_and(|l| {
+        is_desktop_container(l) && l.get(LABEL_SERVICE).map(String::as_str) == Some(slug)
+    });
     if !ours {
-        return Err(SeedError::Text(ts("go.runtime.wallet.reveal.foreign", &[("name", &name)])));
+        return Err(SeedError::Text(ts(
+            "go.runtime.wallet.reveal.foreign",
+            &[("name", &name)],
+        )));
     }
     let raw = read_container_file(cli, &got.id, &item.spec.path)
         .await
-        .map_err(|e| SeedError::Text(format!("{}: {e}", ts("go.runtime.wallet.reveal.readFailed", &[("name", &svc.name)]))))?;
+        .map_err(|e| {
+            SeedError::Text(format!(
+                "{}: {e}",
+                ts(
+                    "go.runtime.wallet.reveal.readFailed",
+                    &[("name", &svc.name)]
+                )
+            ))
+        })?;
     let (_, phrase) = parse_seed_file(raw.as_deref(), &item.spec.key)?;
     if phrase.is_empty() {
-        return Err(SeedError::wallet("wallet_missing", ts("go.runtime.wallet.noFileYet", &[("name", &svc.name)])));
+        return Err(SeedError::wallet(
+            "wallet_missing",
+            ts("go.runtime.wallet.noFileYet", &[("name", &svc.name)]),
+        ));
     }
     Ok(phrase)
 }
@@ -945,7 +1181,11 @@ pub mod fake {
             let o = st.containers.get(&name_of(id))?;
             o.host.mounts.iter().find_map(|m| {
                 (p == m.target || p.starts_with(&format!("{}/", m.target))).then(|| {
-                    format!("{}/{}", m.source, p.trim_start_matches(&m.target).trim_start_matches('/'))
+                    format!(
+                        "{}/{}",
+                        m.source,
+                        p.trim_start_matches(&m.target).trim_start_matches('/')
+                    )
                 })
             })
         }
@@ -970,11 +1210,17 @@ pub mod fake {
             Box::pin(async move {
                 let mut st = self.state.lock().unwrap();
                 st.calls.push(format!("start {}", name_of(id)));
-                st.fail.get(&format!("start {}", name_of(id))).map_or(Ok(()), |e| Err(e.clone()))
+                st.fail
+                    .get(&format!("start {}", name_of(id)))
+                    .map_or(Ok(()), |e| Err(e.clone()))
             })
         }
         fn wait<'a>(&'a self, _id: &'a str) -> BoxFuture<'a, Result<i64, String>> {
-            let r = self.with(|st| st.fail.get("wait").map_or(Ok(st.exit_code), |e| Err(e.clone())));
+            let r = self.with(|st| {
+                st.fail
+                    .get("wait")
+                    .map_or(Ok(st.exit_code), |e| Err(e.clone()))
+            });
             Box::pin(async move { r })
         }
         fn logs<'a>(&'a self, _id: &'a str) -> BoxFuture<'a, Result<Vec<u8>, String>> {
@@ -999,7 +1245,10 @@ pub mod fake {
                 Ok(())
             })
         }
-        fn inspect<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<Inspected>, String>> {
+        fn inspect<'a>(
+            &'a self,
+            name: &'a str,
+        ) -> BoxFuture<'a, Result<Option<Inspected>, String>> {
             Box::pin(async move {
                 let st = self.state.lock().unwrap();
                 let name = name_of(name);
@@ -1012,7 +1261,12 @@ pub mod fake {
                 }))
             })
         }
-        fn copy_to<'a>(&'a self, id: &'a str, dest: &'a str, archive: Vec<u8>) -> BoxFuture<'a, Result<(), String>> {
+        fn copy_to<'a>(
+            &'a self,
+            id: &'a str,
+            dest: &'a str,
+            archive: Vec<u8>,
+        ) -> BoxFuture<'a, Result<(), String>> {
             Box::pin(async move {
                 let mut st = self.state.lock().unwrap();
                 st.writes += 1;
@@ -1028,7 +1282,11 @@ pub mod fake {
                 Ok(())
             })
         }
-        fn copy_from<'a>(&'a self, id: &'a str, src: &'a str) -> BoxFuture<'a, Result<Option<Vec<u8>>, String>> {
+        fn copy_from<'a>(
+            &'a self,
+            id: &'a str,
+            src: &'a str,
+        ) -> BoxFuture<'a, Result<Option<Vec<u8>>, String>> {
             Box::pin(async move {
                 let mut st = self.state.lock().unwrap();
                 st.reads += 1;
@@ -1054,7 +1312,8 @@ mod tests {
     use super::fake::FakeSeedDaemon;
     use super::*;
 
-    const PHRASE_A: &str = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+    const PHRASE_A: &str =
+        "legal winner thank year wave sausage worth useful legal winner thank yellow";
     const PHRASE_B: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
     const FILE: &str = "sia-hostd-data/hostd.yml";
 
@@ -1064,7 +1323,10 @@ mod tests {
             name: "Sia (hostd)".into(),
             slug: "sia-hostd".into(),
             payout_chain: "sia".into(),
-            volumes: vec!["sia-hostd-data:/data".into(), "${SIA_STORAGE_DIR}:/storage".into()],
+            volumes: vec![
+                "sia-hostd-data:/data".into(),
+                "${SIA_STORAGE_DIR}:/storage".into(),
+            ],
             seed_vars: vec![SeedVar {
                 key: "HOSTD_WALLET_SEED".into(),
                 secret: true,
@@ -1081,15 +1343,39 @@ mod tests {
     }
 
     fn seed_mounts() -> Vec<Mount> {
-        vec![Mount { kind: "volume".into(), source: "sia-hostd-data".into(), target: "/data".into(), read_only: false }]
+        vec![Mount {
+            kind: "volume".into(),
+            source: "sia-hostd-data".into(),
+            target: "/data".into(),
+            read_only: false,
+        }]
     }
 
     fn req(mode: &str, phrase: &str, stored: &str) -> WalletRequest {
-        WalletRequest { mode: mode.into(), phrase: phrase.into(), stored: stored.into() }
+        WalletRequest {
+            mode: mode.into(),
+            phrase: phrase.into(),
+            stored: stored.into(),
+        }
     }
 
-    async fn prepare(f: &FakeSeedDaemon, name: &str, r: Option<&WalletRequest>, live: &str) -> Result<Option<WalletResult>, SeedError> {
-        prepare_wallet(f, &seed_service(), "img", name, &seed_mounts(), r, live, None).await
+    async fn prepare(
+        f: &FakeSeedDaemon,
+        name: &str,
+        r: Option<&WalletRequest>,
+        live: &str,
+    ) -> Result<Option<WalletResult>, SeedError> {
+        prepare_wallet(
+            f,
+            &seed_service(),
+            "img",
+            name,
+            &seed_mounts(),
+            r,
+            live,
+            None,
+        )
+        .await
     }
 
     // Go: seedfile_test.go:260-285.
@@ -1097,14 +1383,24 @@ mod tests {
     async fn the_running_wallet_wins_over_a_stored_one_and_a_new_one() {
         let f = FakeSeedDaemon::default();
         let r = req(WALLET_GENERATE, "", PHRASE_B);
-        let result = prepare(&f, "cashpilot-sia-hostd", Some(&r), PHRASE_A).await.unwrap().unwrap();
+        let result = prepare(&f, "cashpilot-sia-hostd", Some(&r), PHRASE_A)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(result.created && result.migrated && result.phrase.is_empty());
         assert!(result.undo.is_none());
         f.with(|st| {
             // The file Go writes: yaml.v3 of {recoveryPhrase: <phrase>}.
-            assert_eq!(String::from_utf8(st.files[FILE].clone()).unwrap(), format!("recoveryPhrase: {PHRASE_A}\n"));
+            assert_eq!(
+                String::from_utf8(st.files[FILE].clone()).unwrap(),
+                format!("recoveryPhrase: {PHRASE_A}\n")
+            );
             assert_eq!(st.modes[FILE], 0o600);
-            assert!(!st.calls.iter().any(|c| c.contains("wallet-new")), "{:?}", st.calls);
+            assert!(
+                !st.calls.iter().any(|c| c.contains("wallet-new")),
+                "{:?}",
+                st.calls
+            );
             assert_eq!(st.removed, ["cashpilot-sia-hostd-wallet"]);
             // The helper Go creates: never started, no network, nothing to escalate with.
             assert_eq!(st.calls, ["create cashpilot-sia-hostd-wallet"]);
@@ -1115,13 +1411,20 @@ mod tests {
     #[tokio::test]
     async fn the_file_helper_is_created_as_go_creates_it() {
         let f = FakeSeedDaemon::default();
-        f.with(|st| st.files.insert(FILE.into(), format!("recoveryPhrase: {PHRASE_A}\n").into_bytes()));
+        f.with(|st| {
+            st.files.insert(
+                FILE.into(),
+                format!("recoveryPhrase: {PHRASE_A}\n").into_bytes(),
+            )
+        });
         // Keep the created options: make remove a no-op on the record by reading first.
         let opts = {
             let r = req(WALLET_KEEP, "", "");
             let cli = &f;
             remove_leftover_helper(cli, "n-wallet").await.unwrap();
-            let id = create_file_helper(cli, "img", "n-wallet", &seed_mounts()[0], "/data").await.unwrap();
+            let id = create_file_helper(cli, "img", "n-wallet", &seed_mounts()[0], "/data")
+                .await
+                .unwrap();
             assert_eq!(id, "id-n-wallet");
             let o = f.with(|st| st.containers["n-wallet"].clone());
             remove_helper(cli, &id).await;
@@ -1143,13 +1446,19 @@ mod tests {
     #[tokio::test]
     async fn the_nodes_config_file_is_never_clobbered() {
         let f = FakeSeedDaemon::default();
-        f.with(|st| st.files.insert(FILE.into(), b"http:\n  address: :9980\n".to_vec()));
+        f.with(|st| {
+            st.files
+                .insert(FILE.into(), b"http:\n  address: :9980\n".to_vec())
+        });
         let r = req(WALLET_IMPORT, PHRASE_A, "");
         let result = prepare(&f, "n", Some(&r), "").await.unwrap().unwrap();
         assert!(result.created);
         let got = f.with(|st| String::from_utf8(st.files[FILE].clone()).unwrap());
         // yaml.v3 re-indents the nested block by four spaces.
-        assert_eq!(got, format!("http:\n    address: :9980\nrecoveryPhrase: {PHRASE_A}\n"));
+        assert_eq!(
+            got,
+            format!("http:\n    address: :9980\nrecoveryPhrase: {PHRASE_A}\n")
+        );
 
         let f = FakeSeedDaemon::default();
         f.with(|st| st.files.insert(FILE.into(), b"- just\n- a list\n".to_vec()));
@@ -1170,12 +1479,22 @@ mod tests {
         });
         let r = req(WALLET_GENERATE, "", "");
         let err = prepare(&f, "n", Some(&r), "").await.unwrap_err();
-        assert_eq!(err.to_string(), "The node's image could not make a wallet (exit 2). Nothing was deployed.");
+        assert_eq!(
+            err.to_string(),
+            "The node's image could not make a wallet (exit 2). Nothing was deployed."
+        );
         assert!(!err.to_string().contains("abandon"));
         f.with(|st| {
             assert_eq!(st.writes, 0);
             assert!(st.containers.is_empty(), "{:?}", st.containers.keys());
-            assert_eq!(st.calls, ["create n-wallet", "create n-wallet-new", "start n-wallet-new"]);
+            assert_eq!(
+                st.calls,
+                [
+                    "create n-wallet",
+                    "create n-wallet-new",
+                    "start n-wallet-new"
+                ]
+            );
         });
 
         let f = FakeSeedDaemon::default();
@@ -1193,16 +1512,38 @@ mod tests {
         let r = req(WALLET_GENERATE, "", "");
         let progress = std::sync::Mutex::new(Vec::new());
         let push = |l: String| progress.lock().unwrap().push(l);
-        let result = prepare_wallet(&f, &seed_service(), "img", "n", &seed_mounts(), Some(&r), "", Some(&push)).await.unwrap().unwrap();
+        let result = prepare_wallet(
+            &f,
+            &seed_service(),
+            "img",
+            "n",
+            &seed_mounts(),
+            Some(&r),
+            "",
+            Some(&push),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert!(result.created && !result.migrated);
         assert_eq!(result.phrase, PHRASE_B);
         assert_eq!(result.address, addr);
         assert_eq!(
             *progress.lock().unwrap(),
-            ["Creating a new wallet, offline", "Writing the wallet into Sia (hostd)'s data volume"]
+            [
+                "Creating a new wallet, offline",
+                "Writing the wallet into Sia (hostd)'s data volume"
+            ]
         );
         let gen_opts = f.with(|st| st.calls.clone());
-        assert_eq!(gen_opts, ["create n-wallet", "create n-wallet-new", "start n-wallet-new"]);
+        assert_eq!(
+            gen_opts,
+            [
+                "create n-wallet",
+                "create n-wallet-new",
+                "start n-wallet-new"
+            ]
+        );
     }
 
     // Go: seedfile_test.go:337-346.
@@ -1212,11 +1553,18 @@ mod tests {
         f.with(|st| {
             st.containers.insert(
                 "n-wallet".into(),
-                CreateOptions { name: "n-wallet".into(), labels: [("owner".to_owned(), "someone".to_owned())].into(), ..Default::default() },
+                CreateOptions {
+                    name: "n-wallet".into(),
+                    labels: [("owner".to_owned(), "someone".to_owned())].into(),
+                    ..Default::default()
+                },
             )
         });
         let err = prepare(&f, "n", None, "").await.unwrap_err();
-        assert_eq!(err.to_string(), "n-wallet belongs to something else, so the wallet helper cannot use the name. Remove or rename it. Nothing was deployed");
+        assert_eq!(
+            err.to_string(),
+            "n-wallet belongs to something else, so the wallet helper cannot use the name. Remove or rename it. Nothing was deployed"
+        );
         assert!(f.with(|st| st.removed.is_empty()));
     }
 
@@ -1232,25 +1580,47 @@ mod tests {
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .into();
         f.with(|st| {
-            st.files.insert(FILE.into(), format!("recoveryPhrase: {PHRASE_A}\n").into_bytes());
+            st.files.insert(
+                FILE.into(),
+                format!("recoveryPhrase: {PHRASE_A}\n").into_bytes(),
+            );
             st.containers.insert(
                 "cashpilot-sia-hostd".into(),
                 CreateOptions {
                     name: "cashpilot-sia-hostd".into(),
                     labels,
-                    host: HelperHostConfig { mounts: seed_mounts(), ..Default::default() },
+                    host: HelperHostConfig {
+                        mounts: seed_mounts(),
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
             );
         });
-        assert_eq!(read_wallet_seed(&f, "sia-hostd", &seed_service()).await.unwrap(), PHRASE_A);
-        f.with(|st| st.containers.get_mut("cashpilot-sia-hostd").unwrap().labels.clear());
         assert_eq!(
-            read_wallet_seed(&f, "sia-hostd", &seed_service()).await.unwrap_err().to_string(),
+            read_wallet_seed(&f, "sia-hostd", &seed_service())
+                .await
+                .unwrap(),
+            PHRASE_A
+        );
+        f.with(|st| {
+            st.containers
+                .get_mut("cashpilot-sia-hostd")
+                .unwrap()
+                .labels
+                .clear()
+        });
+        assert_eq!(
+            read_wallet_seed(&f, "sia-hostd", &seed_service())
+                .await
+                .unwrap_err()
+                .to_string(),
             "cashpilot-sia-hostd belongs to something else, so it was not read"
         );
         let empty = FakeSeedDaemon::default();
-        let err = read_wallet_seed(&empty, "sia-hostd", &seed_service()).await.unwrap_err();
+        let err = read_wallet_seed(&empty, "sia-hostd", &seed_service())
+            .await
+            .unwrap_err();
         assert_eq!(err.code(), Some("wallet_missing"));
     }
 
@@ -1260,14 +1630,19 @@ mod tests {
         for (live, stored) in [(PHRASE_A, ""), ("", PHRASE_A)] {
             let f = FakeSeedDaemon::default();
             let r = req(WALLET_IMPORT, PHRASE_B, stored);
-            let err = prepare(&f, "cashpilot-sia-hostd", Some(&r), live).await.unwrap_err();
+            let err = prepare(&f, "cashpilot-sia-hostd", Some(&r), live)
+                .await
+                .unwrap_err();
             assert_eq!(err.code(), Some("wallet_exists"));
             assert!(!err.to_string().contains("legal") && !err.to_string().contains("abandon"));
             assert!(f.with(|st| !st.files.contains_key(FILE)));
 
             let f = FakeSeedDaemon::default();
             let r = req(WALLET_IMPORT, PHRASE_A, stored);
-            let result = prepare(&f, "cashpilot-sia-hostd", Some(&r), live).await.unwrap().unwrap();
+            let result = prepare(&f, "cashpilot-sia-hostd", Some(&r), live)
+                .await
+                .unwrap()
+                .unwrap();
             assert!(result.migrated);
         }
     }
@@ -1277,11 +1652,17 @@ mod tests {
     async fn a_failed_deploy_takes_its_new_wallet_back_out() {
         let cause = SeedError::Text("port is taken".into());
         let f = FakeSeedDaemon::default();
-        f.with(|st| st.files.insert(FILE.into(), b"http:\n  address: :9980\n".to_vec()));
+        f.with(|st| {
+            st.files
+                .insert(FILE.into(), b"http:\n  address: :9980\n".to_vec())
+        });
         let r = req(WALLET_IMPORT, PHRASE_A, "");
         let result = prepare(&f, "n", Some(&r), "").await.unwrap().unwrap();
         assert_eq!(result.undo(&f, cause.clone()).await, cause);
-        assert_eq!(f.with(|st| st.files[FILE].clone()), b"http:\n  address: :9980\n");
+        assert_eq!(
+            f.with(|st| st.files[FILE].clone()),
+            b"http:\n  address: :9980\n"
+        );
 
         let f = FakeSeedDaemon::default();
         let result = prepare(&f, "n", Some(&r), "").await.unwrap().unwrap();
@@ -1293,7 +1674,10 @@ mod tests {
         let result = prepare(&f, "n", Some(&r), "").await.unwrap().unwrap();
         assert!(result.migrated);
         let _ = result.undo(&f, cause.clone()).await;
-        assert!(f.with(|st| String::from_utf8(st.files[FILE].clone()).unwrap()).contains(PHRASE_A));
+        assert!(
+            f.with(|st| String::from_utf8(st.files[FILE].clone()).unwrap())
+                .contains(PHRASE_A)
+        );
         assert_eq!(WalletResult::default().undo(&f, cause.clone()).await, cause);
     }
 
@@ -1305,7 +1689,9 @@ mod tests {
         f.with(|st| {
             st.fail.insert("copyto".into(), "disk full".into());
         });
-        let got = result.undo(&f, SeedError::Text("port is taken".into())).await;
+        let got = result
+            .undo(&f, SeedError::Text("port is taken".into()))
+            .await;
         assert_eq!(
             got.to_string(),
             "port is taken. The new wallet stays in /data/hostd.yml in the node's data volume and its seed phrase was not shown: deploy again and keep this node's wallet, then reveal its seed phrase from the service's card"
@@ -1318,11 +1704,21 @@ mod tests {
         assert!(check_wallet_request(&svc, None).is_ok());
         assert!(check_wallet_request(&svc, Some(&req("", "", ""))).is_ok());
         let e = check_wallet_request(&svc, Some(&req("swap", "", ""))).unwrap_err();
-        assert_eq!((e.code(), e.to_string().as_str()), (Some("wallet_mode"), "Unknown wallet choice \"swap\". Nothing was deployed."));
+        assert_eq!(
+            (e.code(), e.to_string().as_str()),
+            (
+                Some("wallet_mode"),
+                "Unknown wallet choice \"swap\". Nothing was deployed."
+            )
+        );
         let e = check_wallet_request(&svc, Some(&req(WALLET_IMPORT, "  ", ""))).unwrap_err();
         assert_eq!(e.code(), Some("wallet_phrase"));
-        let e = check_wallet_request(&svc, Some(&req(WALLET_IMPORT, "abandon abandon", ""))).unwrap_err();
-        assert_eq!(e.to_string(), "That seed phrase cannot be used: a seed phrase has 12 words; this one has 2. Nothing was deployed.");
+        let e = check_wallet_request(&svc, Some(&req(WALLET_IMPORT, "abandon abandon", "")))
+            .unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "That seed phrase cannot be used: a seed phrase has 12 words; this one has 2. Nothing was deployed."
+        );
         let mut bad = svc.clone();
         bad.seed_vars[0].secret = false;
         bad.seed_vars[0].spec.words = 24;
@@ -1335,11 +1731,29 @@ mod tests {
 
     #[test]
     fn strip_and_env_value_are_gos() {
-        let env: BTreeMap<String, String> =
-            [("HOSTD_WALLET_SEED", "x"), ("A", "1")].map(|(k, v)| (k.to_owned(), v.to_owned())).into();
-        assert_eq!(strip_seed_vars(&seed_service(), &env).keys().collect::<Vec<_>>(), ["A"]);
-        assert_eq!(seed_env_value(&["A=1".into(), "HOSTD_WALLET_SEED=a=b".into()], "HOSTD_WALLET_SEED"), "a=b");
-        assert_eq!(std_copy(&[2, 0, 0, 0, 0, 0, 0, 1, b'e', 1, 0, 0, 0, 0, 0, 0, 2, b'o', b'k']).unwrap(), b"ok");
+        let env: BTreeMap<String, String> = [("HOSTD_WALLET_SEED", "x"), ("A", "1")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .into();
+        assert_eq!(
+            strip_seed_vars(&seed_service(), &env)
+                .keys()
+                .collect::<Vec<_>>(),
+            ["A"]
+        );
+        assert_eq!(
+            seed_env_value(
+                &["A=1".into(), "HOSTD_WALLET_SEED=a=b".into()],
+                "HOSTD_WALLET_SEED"
+            ),
+            "a=b"
+        );
+        assert_eq!(
+            std_copy(&[
+                2, 0, 0, 0, 0, 0, 0, 1, b'e', 1, 0, 0, 0, 0, 0, 0, 2, b'o', b'k'
+            ])
+            .unwrap(),
+            b"ok"
+        );
         assert_eq!(path_dir("/data/hostd.yml"), "/data");
         assert_eq!(path_base("/data/hostd.yml"), "hostd.yml");
     }

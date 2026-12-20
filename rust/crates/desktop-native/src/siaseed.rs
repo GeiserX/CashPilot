@@ -18,13 +18,23 @@ const ENGLISH_LIST: &str = include_str!("english.txt");
 
 fn wordlist() -> &'static HashMap<&'static str, usize> {
     static INDEX: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
-    INDEX.get_or_init(|| ENGLISH_LIST.split_whitespace().enumerate().map(|(i, w)| (w, i)).collect())
+    INDEX.get_or_init(|| {
+        ENGLISH_LIST
+            .split_whitespace()
+            .enumerate()
+            .map(|(i, w)| (w, i))
+            .collect()
+    })
 }
 
 /// Go `Normalize` (siaseed.go:54-56): lowercase words, one space apart. Go's
 /// `strings.Fields` splits on Unicode white space, as `split_whitespace` does.
 pub fn normalize(phrase: &str) -> String {
-    phrase.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
+    phrase
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Go `Problem` (siaseed.go:60-66): why phrase is not valid, or "".
@@ -44,14 +54,20 @@ fn blake(data: &[u8]) -> [u8; 32] {
 /// Go `entropy` (siaseed.go:69-106).
 fn entropy(phrase: &str, words: usize) -> Result<[u8; 16], String> {
     if words != WORDS {
-        return Err(t("go.siaseed.onlyWords", &[("words", Arg::N(WORDS as i64))]));
+        return Err(t(
+            "go.siaseed.onlyWords",
+            &[("words", Arg::N(WORDS as i64))],
+        ));
     }
     let normalized = normalize(phrase);
     let found: Vec<&str> = normalized.split_whitespace().collect();
     if found.len() != words {
         return Err(t(
             "go.siaseed.wordCount",
-            &[("want", Arg::N(words as i64)), ("got", Arg::N(found.len() as i64))],
+            &[
+                ("want", Arg::N(words as i64)),
+                ("got", Arg::N(found.len() as i64)),
+            ],
         ));
     }
     let list = wordlist();
@@ -65,7 +81,10 @@ fn entropy(phrase: &str, words: usize) -> Result<[u8; 16], String> {
         let sep = t("go.siaseed.wordSeparator", &[]);
         return Err(t(
             "go.siaseed.unknownWords",
-            &[("count", Arg::N(unknown.len() as i64)), ("words", Arg::S(&unknown.join(&sep)))],
+            &[
+                ("count", Arg::N(unknown.len() as i64)),
+                ("words", Arg::S(&unknown.join(&sep))),
+            ],
         ));
     }
     // 12 words x 11 bits = 132 bits: 128 of entropy, then 4 of checksum.
@@ -102,7 +121,9 @@ pub fn address(phrase: &str) -> Result<String, String> {
     let h = Sha512::digest(key_seed);
     let mut scalar = [0u8; 32];
     scalar.copy_from_slice(&h[..32]);
-    let public = curve25519_dalek::EdwardsPoint::mul_base_clamped(scalar).compress().to_bytes();
+    let public = curve25519_dalek::EdwardsPoint::mul_base_clamped(scalar)
+        .compress()
+        .to_bytes();
 
     let leaf = |data: &[u8]| {
         let mut v = Vec::with_capacity(data.len() + 1);
@@ -123,7 +144,10 @@ pub fn address(phrase: &str) -> Result<String, String> {
     key.extend_from_slice(&specifier);
     key.extend_from_slice(&(public.len() as u64).to_le_bytes());
     key.extend_from_slice(&public);
-    let root = node(node(leaf(&0u64.to_le_bytes()), leaf(&key)), leaf(&1u64.to_le_bytes()));
+    let root = node(
+        node(leaf(&0u64.to_le_bytes()), leaf(&key)),
+        leaf(&1u64.to_le_bytes()),
+    );
     let checksum = blake(&root);
     Ok(hex::encode(root) + &hex::encode(&checksum[..6]))
 }
@@ -158,7 +182,8 @@ mod tests {
     // Go: siaseed_test.go:35-47.
     #[test]
     fn phrase_is_read_as_hostd_reads_it() {
-        let messy = "  Legal WINNER thank year\twave sausage worth\nuseful legal winner thank yellow ";
+        let messy =
+            "  Legal WINNER thank year\twave sausage worth\nuseful legal winner thank yellow ";
         assert_eq!(problem(messy, WORDS), "");
         assert_eq!(address(messy).unwrap(), VECTORS[1].1);
         assert_eq!(normalize(messy), VECTORS[1].0);
@@ -167,21 +192,33 @@ mod tests {
     // Go: siaseed_test.go:49-73, with the English messages in full.
     #[test]
     fn problem_names_what_is_wrong_without_repeating_a_word() {
-        assert_eq!(problem("abandon abandon abandon", WORDS), "a seed phrase has 12 words; this one has 3");
+        assert_eq!(
+            problem("abandon abandon abandon", WORDS),
+            "a seed phrase has 12 words; this one has 3"
+        );
         assert_eq!(
             problem(&"abandon ".repeat(12), WORDS),
             "the words are all valid, but the phrase does not check out. One of them is probably wrong"
         );
         assert_eq!(
-            problem("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon qwertyzz about", WORDS),
+            problem(
+                "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon qwertyzz about",
+                WORDS
+            ),
             "word 11 is not a BIP-39 word. Check its spelling"
         );
         assert_eq!(
-            problem("zzzz abandon abandon abandon abandon abandon abandon abandon abandon abandon qwertyzz about", WORDS),
+            problem(
+                "zzzz abandon abandon abandon abandon abandon abandon abandon abandon abandon qwertyzz about",
+                WORDS
+            ),
             "words 1, 11 are not BIP-39 words. Check their spelling"
         );
         assert!(address(&"abandon ".repeat(12)).is_err());
-        assert_eq!(problem(VECTORS[0].0, 24), "only 12-word phrases are supported");
+        assert_eq!(
+            problem(VECTORS[0].0, 24),
+            "only 12-word phrases are supported"
+        );
     }
 
     // Go: siaseed_test.go:76-84.

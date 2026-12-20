@@ -68,7 +68,10 @@ fn valid_name(name: &[u8]) -> bool {
         return false;
     }
     name.iter().enumerate().all(|(i, &r)| {
-        r == b'_' || r.is_ascii_uppercase() || r.is_ascii_lowercase() || (r.is_ascii_digit() && i > 0)
+        r == b'_'
+            || r.is_ascii_uppercase()
+            || r.is_ascii_lowercase()
+            || (r.is_ascii_digit() && i > 0)
     })
 }
 
@@ -163,7 +166,11 @@ mod tests {
         let vars = parse(b"A=1\x00B_2=x=y\x00EMPTY=\x00").unwrap();
         assert_eq!(
             vars,
-            vec![Var::new("A", "1"), Var::new("B_2", "x=y"), Var::new("EMPTY", "")]
+            vec![
+                Var::new("A", "1"),
+                Var::new("B_2", "x=y"),
+                Var::new("EMPTY", "")
+            ]
         );
     }
 
@@ -172,16 +179,34 @@ mod tests {
     fn parse_refuses_a_broken_file() {
         let cases: Vec<(Vec<u8>, &str)> = vec![
             (b"A=1".to_vec(), "the env file does not end in a NUL byte"),
-            (b"A\x00".to_vec(), "record 1 of the env file is not NAME=value"),
-            (b"=1\x00".to_vec(), "record 1 of the env file is not NAME=value"),
-            (b"A B=1\x00".to_vec(), "record 1 of the env file is not NAME=value"),
-            (b"1A=1\x00".to_vec(), "record 1 of the env file is not NAME=value"),
-            ("A=1\x00".repeat(MAX_VARS + 1).into_bytes(), "the env file holds too many variables"),
+            (
+                b"A\x00".to_vec(),
+                "record 1 of the env file is not NAME=value",
+            ),
+            (
+                b"=1\x00".to_vec(),
+                "record 1 of the env file is not NAME=value",
+            ),
+            (
+                b"A B=1\x00".to_vec(),
+                "record 1 of the env file is not NAME=value",
+            ),
+            (
+                b"1A=1\x00".to_vec(),
+                "record 1 of the env file is not NAME=value",
+            ),
+            (
+                "A=1\x00".repeat(MAX_VARS + 1).into_bytes(),
+                "the env file holds too many variables",
+            ),
             (
                 format!("A={}\x00", "x".repeat(MAX_FILE)).into_bytes(),
                 "the env file is too large",
             ),
-            (b"A=1\x00\xc3\xa9=2\x00".to_vec(), "record 2 of the env file is not NAME=value"),
+            (
+                b"A=1\x00\xc3\xa9=2\x00".to_vec(),
+                "record 2 of the env file is not NAME=value",
+            ),
         ];
         for (data, want) in cases {
             assert_eq!(parse(&data).unwrap_err(), want);
@@ -217,12 +242,25 @@ mod tests {
             Var::new("ID", "a"),
             Var::new("PASS", "${PW}"),
         ];
-        for arg in ["-pass", "password", "passpassword", "--x=pass,a", "plain", "", "$$pass{}", "${NOT_IN_FILE}"] {
+        for arg in [
+            "-pass",
+            "password",
+            "passpassword",
+            "--x=pass,a",
+            "plain",
+            "",
+            "$$pass{}",
+            "${NOT_IN_FILE}",
+        ] {
             let hidden = hide_str(arg, &vars);
             assert_eq!(expand_str(&hidden, &vars), arg, "hidden {hidden}");
             for v in &vars {
                 let value = String::from_utf8(v.value.clone()).unwrap();
-                assert!(!(arg.contains(&value) && hidden == arg), "{arg} kept {}", v.name);
+                assert!(
+                    !(arg.contains(&value) && hidden == arg),
+                    "{arg} kept {}",
+                    v.name
+                );
             }
         }
         assert_eq!(hide_str("password", &vars), "${LONG}");

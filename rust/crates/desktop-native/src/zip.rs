@@ -94,7 +94,9 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
         offset = u64_at(data, at + 48);
     }
     let start = usize::try_from(offset).map_err(|_| ERR_FORMAT)?;
-    let end = start.checked_add(usize::try_from(size).map_err(|_| ERR_FORMAT)?).ok_or(ERR_FORMAT)?;
+    let end = start
+        .checked_add(usize::try_from(size).map_err(|_| ERR_FORMAT)?)
+        .ok_or(ERR_FORMAT)?;
     if end > data.len() {
         return Err(ERR_FORMAT.into());
     }
@@ -109,7 +111,11 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
         let crc32 = u32_at(data, p + 16);
         let mut compressed = u64::from(u32_at(data, p + 20));
         let mut uncompressed = u64::from(u32_at(data, p + 24));
-        let (nl, el, cl) = (usize::from(u16_at(data, p + 28)), usize::from(u16_at(data, p + 30)), usize::from(u16_at(data, p + 32)));
+        let (nl, el, cl) = (
+            usize::from(u16_at(data, p + 28)),
+            usize::from(u16_at(data, p + 30)),
+            usize::from(u16_at(data, p + 32)),
+        );
         let external = u32_at(data, p + 38);
         let mut header_offset = u64::from(u32_at(data, p + 42));
         let rec_end = p + 46 + nl + el + cl;
@@ -136,7 +142,17 @@ pub fn entries(data: &[u8]) -> Result<Vec<File>, String> {
             extra = &extra[4 + len..];
         }
         let (mode, is_dir, is_symlink) = mode_of(creator, external, &name);
-        out.push(File { name, method, crc32, compressed, uncompressed, header_offset, mode, is_dir, is_symlink });
+        out.push(File {
+            name,
+            method,
+            crc32,
+            compressed,
+            uncompressed,
+            header_offset,
+            mode,
+            is_dir,
+            is_symlink,
+        });
         p = rec_end;
     }
     Ok(out)
@@ -151,14 +167,17 @@ pub fn read(data: &[u8], f: &File, limit: u64) -> Result<Vec<u8>, String> {
         return Err(ERR_FORMAT.into());
     }
     let body = at + 30 + usize::from(u16_at(data, at + 26)) + usize::from(u16_at(data, at + 28));
-    let end = body.checked_add(usize::try_from(f.compressed).map_err(|_| ERR_FORMAT)?).ok_or(ERR_FORMAT)?;
+    let end = body
+        .checked_add(usize::try_from(f.compressed).map_err(|_| ERR_FORMAT)?)
+        .ok_or(ERR_FORMAT)?;
     if end > data.len() {
         return Err("unexpected EOF".into());
     }
     let raw = &data[body..end];
     let mut out = Vec::new();
     match f.method {
-        0 => out.extend_from_slice(&raw[..raw.len().min(usize::try_from(limit).unwrap_or(usize::MAX))]),
+        0 => out
+            .extend_from_slice(&raw[..raw.len().min(usize::try_from(limit).unwrap_or(usize::MAX))]),
         8 => {
             flate2::read::DeflateDecoder::new(raw)
                 .take(limit)
@@ -199,7 +218,8 @@ pub mod build {
             let mut crc = flate2::Crc::new();
             crc.update(e.data);
             let body = if e.deflate {
-                let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+                let mut enc =
+                    flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
                 enc.write_all(e.data).unwrap();
                 enc.finish().unwrap()
             } else {
@@ -255,25 +275,61 @@ mod tests {
     #[test]
     fn reads_go_shaped_entries() {
         let data = zip(&[
-            Entry { name: "bin/", data: b"", unix_mode: 0o040_755, deflate: false },
-            Entry { name: "bin/earner", data: b"#!/bin/sh\necho hi\n", unix_mode: 0o100_755, deflate: true },
-            Entry { name: "README", data: b"plain", unix_mode: 0o100_644, deflate: false },
-            Entry { name: "link", data: b"/etc/passwd", unix_mode: 0o120_777, deflate: false },
+            Entry {
+                name: "bin/",
+                data: b"",
+                unix_mode: 0o040_755,
+                deflate: false,
+            },
+            Entry {
+                name: "bin/earner",
+                data: b"#!/bin/sh\necho hi\n",
+                unix_mode: 0o100_755,
+                deflate: true,
+            },
+            Entry {
+                name: "README",
+                data: b"plain",
+                unix_mode: 0o100_644,
+                deflate: false,
+            },
+            Entry {
+                name: "link",
+                data: b"/etc/passwd",
+                unix_mode: 0o120_777,
+                deflate: false,
+            },
         ]);
         let files = entries(&data).unwrap();
-        assert_eq!(files.iter().map(|f| (f.name.as_str(), f.mode, f.is_dir, f.is_symlink)).collect::<Vec<_>>(), [
-            ("bin/", 0o755, true, false),
-            ("bin/earner", 0o755, false, false),
-            ("README", 0o644, false, false),
-            ("link", 0o777, false, true),
-        ]);
-        assert_eq!(read(&data, &files[1], 1 << 20).unwrap(), b"#!/bin/sh\necho hi\n");
-        assert_eq!(read(&data, &files[2], 3).unwrap(), b"pla", "the limit cuts the read short");
+        assert_eq!(
+            files
+                .iter()
+                .map(|f| (f.name.as_str(), f.mode, f.is_dir, f.is_symlink))
+                .collect::<Vec<_>>(),
+            [
+                ("bin/", 0o755, true, false),
+                ("bin/earner", 0o755, false, false),
+                ("README", 0o644, false, false),
+                ("link", 0o777, false, true),
+            ]
+        );
+        assert_eq!(
+            read(&data, &files[1], 1 << 20).unwrap(),
+            b"#!/bin/sh\necho hi\n"
+        );
+        assert_eq!(
+            read(&data, &files[2], 3).unwrap(),
+            b"pla",
+            "the limit cuts the read short"
+        );
         let mut bad = data.clone();
         let at = files[2].header_offset as usize + 30 + "README".len();
         bad[at] ^= 0xff;
         assert_eq!(read(&bad, &files[2], 1 << 20).unwrap_err(), ERR_CHECKSUM);
-        assert_eq!(entries(b"not a zip at all, clearly").unwrap_err(), ERR_FORMAT);
+        assert_eq!(
+            entries(b"not a zip at all, clearly").unwrap_err(),
+            ERR_FORMAT
+        );
         assert_eq!(mode_of(0, 0x01, "A.EXE"), (0o444, false, false));
     }
 }

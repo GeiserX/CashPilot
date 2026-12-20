@@ -24,7 +24,10 @@ pub fn firewall_rule_name(slug: &str, program: &str) -> String {
 /// Go `validFirewallNetworks` (firewall.go:41-51): every entry as a canonical IPv4 CIDR.
 pub fn valid_firewall_networks(nets: &[String]) -> Result<Vec<String>, String> {
     nets.iter()
-        .map(|n| parse_ipv4_cidr(n.trim()).ok_or_else(|| format!("firewall_block entry {} is not an IPv4 CIDR", go_quote(n))))
+        .map(|n| {
+            parse_ipv4_cidr(n.trim())
+                .ok_or_else(|| format!("firewall_block entry {} is not an IPv4 CIDR", go_quote(n)))
+        })
         .collect()
 }
 
@@ -32,15 +35,26 @@ pub fn valid_firewall_networks(nets: &[String]) -> Result<Vec<String>, String> {
 fn parse_ipv4_cidr(s: &str) -> Option<String> {
     let (addr, bits) = s.split_once('/')?;
     let ip: std::net::Ipv4Addr = parse_go_ipv4(addr)?;
-    if bits.is_empty() || bits.len() > 2 || !bits.bytes().all(|b| b.is_ascii_digit()) || (bits.len() > 1 && bits.starts_with('0')) {
+    if bits.is_empty()
+        || bits.len() > 2
+        || !bits.bytes().all(|b| b.is_ascii_digit())
+        || (bits.len() > 1 && bits.starts_with('0'))
+    {
         return None;
     }
     let ones: u32 = bits.parse().ok()?;
     if ones > 32 {
         return None;
     }
-    let mask = if ones == 0 { 0 } else { u32::MAX << (32 - ones) };
-    Some(format!("{}/{ones}", std::net::Ipv4Addr::from(u32::from(ip) & mask)))
+    let mask = if ones == 0 {
+        0
+    } else {
+        u32::MAX << (32 - ones)
+    };
+    Some(format!(
+        "{}/{ones}",
+        std::net::Ipv4Addr::from(u32::from(ip) & mask)
+    ))
 }
 
 /// Go `net.ParseIP(...).To4()` for a dotted IPv4 (an IPv4-mapped IPv6 also counts).
@@ -132,7 +146,8 @@ pub struct FirewallState {
 pub fn parse_firewall_state(out: &[u8]) -> Result<FirewallState, String> {
     let text = String::from_utf8_lossy(out);
     let trimmed = text.trim();
-    serde_json::from_str(trimmed).map_err(|e| format!("could not read the firewall check: {e}: {trimmed:?}"))
+    serde_json::from_str(trimmed)
+        .map_err(|e| format!("could not read the firewall check: {e}: {trimmed:?}"))
 }
 
 impl FirewallState {
@@ -149,7 +164,12 @@ impl FirewallState {
 
     /// Go `matches` (firewall.go:149-163).
     pub fn matches(&self, program: &str, nets: &[String]) -> bool {
-        if !self.found || !self.enabled || self.direction != 2 || self.action != 0 || self.profiles != 0x7FFF_FFFF {
+        if !self.found
+            || !self.enabled
+            || self.direction != 2
+            || self.action != 0
+            || self.profiles != 0x7FFF_FFFF
+        {
             return false;
         }
         if clean(&self.program).to_lowercase() != clean(program).to_lowercase() {
@@ -187,7 +207,11 @@ fn clean(p: &str) -> String {
         }
     }
     let body = parts.join("\\");
-    let out = if rooted { format!("{prefix}\\{body}") } else { format!("{prefix}{body}") };
+    let out = if rooted {
+        format!("{prefix}\\{body}")
+    } else {
+        format!("{prefix}{body}")
+    };
     if out.is_empty() { ".".into() } else { out }
 }
 
@@ -210,8 +234,15 @@ pub fn windows_remote_addresses(s: &str) -> Option<Vec<String>> {
             }
             ones = m.leading_ones();
         }
-        let mask = if ones == 0 { 0 } else { u32::MAX << (32 - ones) };
-        out.push(format!("{}/{ones}", std::net::Ipv4Addr::from(u32::from(ip) & mask)));
+        let mask = if ones == 0 {
+            0
+        } else {
+            u32::MAX << (32 - ones)
+        };
+        out.push(format!(
+            "{}/{ones}",
+            std::net::Ipv4Addr::from(u32::from(ip) & mask)
+        ));
     }
     out.sort();
     (!out.is_empty()).then_some(out)
@@ -277,8 +308,13 @@ impl std::error::Error for FirewallError {}
 /// Go `NameAdminApproval` (firewall_consent.go:55-61).
 pub fn name_admin_approval(err: FirewallError, name: &str) -> FirewallError {
     match err {
-        FirewallError::AdminApprovalNeeded { slug, name: n } if !name.is_empty() && n.is_empty() => {
-            FirewallError::AdminApprovalNeeded { slug, name: name.to_owned() }
+        FirewallError::AdminApprovalNeeded { slug, name: n }
+            if !name.is_empty() && n.is_empty() =>
+        {
+            FirewallError::AdminApprovalNeeded {
+                slug,
+                name: name.to_owned(),
+            }
         }
         other => other,
     }
@@ -318,12 +354,18 @@ impl FirewallHost for NoWindowsFirewall {
         Err("Windows Firewall rules can only be read on Windows".into())
     }
     fn run_elevated(&self, _script: &str) -> Result<(), ElevatedError> {
-        Err(ElevatedError { exit_code: None, message: "admin scripts run only on Windows".into() })
+        Err(ElevatedError {
+            exit_code: None,
+            message: "admin scripts run only on Windows".into(),
+        })
     }
 }
 
 fn what(slug: &str, nets: &[String]) -> String {
-    ts("go.runtime.firewall.what", &[("slug", slug), ("networks", &nets.join(", "))])
+    ts(
+        "go.runtime.firewall.what",
+        &[("slug", slug), ("networks", &nets.join(", "))],
+    )
 }
 
 /// Go `[a b]` formatting of a string slice (the `%v` firewall_other.go prints).
@@ -332,26 +374,45 @@ fn go_slice(v: &[String]) -> String {
 }
 
 /// Go `ensureFirewallRule` (firewall_consent.go:133-152).
-pub fn ensure_firewall_rule(host: &dyn FirewallHost, slug: &str, program: &str, nets: &[String], may_elevate: bool) -> Result<(), FirewallError> {
+pub fn ensure_firewall_rule(
+    host: &dyn FirewallHost,
+    slug: &str,
+    program: &str,
+    nets: &[String],
+    may_elevate: bool,
+) -> Result<(), FirewallError> {
     let name = firewall_rule_name(slug, program);
     let what = what(slug, nets);
-    let st = host
-        .read_rule(&name)
-        .map_err(|e| FirewallError::Text(format!("{}: {e}", ts("go.runtime.firewall.readBeforeFailed", &[("what", &what)]))))?;
+    let st = host.read_rule(&name).map_err(|e| {
+        FirewallError::Text(format!(
+            "{}: {e}",
+            ts("go.runtime.firewall.readBeforeFailed", &[("what", &what)])
+        ))
+    })?;
     if !firewall_next(&st, slug, program, nets, may_elevate, &what)? {
         return Ok(());
     }
     if let Err(e) = host.run_elevated(&firewall_create_script(&name, program, nets)) {
         return Err(firewall_create_failed(slug, nets, &what, &e));
     }
-    let st = host
-        .read_rule(&name)
-        .map_err(|e| FirewallError::Text(format!("{}: {e}", ts("go.runtime.firewall.verifyFailed", &[("what", &what)]))))?;
+    let st = host.read_rule(&name).map_err(|e| {
+        FirewallError::Text(format!(
+            "{}: {e}",
+            ts("go.runtime.firewall.verifyFailed", &[("what", &what)])
+        ))
+    })?;
     verify_created_firewall_rule(&st, program, nets, &what)
 }
 
 /// Go `firewallNext` (firewall_consent.go:157-168).
-pub fn firewall_next(st: &FirewallState, slug: &str, program: &str, nets: &[String], may_elevate: bool, what: &str) -> Result<bool, FirewallError> {
+pub fn firewall_next(
+    st: &FirewallState,
+    slug: &str,
+    program: &str,
+    nets: &[String],
+    may_elevate: bool,
+    what: &str,
+) -> Result<bool, FirewallError> {
     let why = st.not_enforced();
     if !why.is_empty() {
         return Err(firewall_not_enforced(what, &why));
@@ -360,13 +421,21 @@ pub fn firewall_next(st: &FirewallState, slug: &str, program: &str, nets: &[Stri
         return Ok(false);
     }
     if !may_elevate {
-        return Err(FirewallError::AdminApprovalNeeded { slug: slug.to_owned(), name: String::new() });
+        return Err(FirewallError::AdminApprovalNeeded {
+            slug: slug.to_owned(),
+            name: String::new(),
+        });
     }
     Ok(true)
 }
 
 /// Go `firewallReadiness` (firewall_consent.go:172-177).
-pub fn firewall_readiness(st: &FirewallState, program: &str, nets: &[String], what: &str) -> Result<bool, FirewallError> {
+pub fn firewall_readiness(
+    st: &FirewallState,
+    program: &str,
+    nets: &[String],
+    what: &str,
+) -> Result<bool, FirewallError> {
     let why = st.not_enforced();
     if !why.is_empty() {
         return Err(firewall_not_enforced(what, &why));
@@ -375,97 +444,182 @@ pub fn firewall_readiness(st: &FirewallState, program: &str, nets: &[String], wh
 }
 
 fn firewall_not_enforced(what: &str, why: &str) -> FirewallError {
-    FirewallError::Text(ts("go.runtime.firewall.notEnforced", &[("what", what), ("why", why)]))
+    FirewallError::Text(ts(
+        "go.runtime.firewall.notEnforced",
+        &[("what", what), ("why", why)],
+    ))
 }
 
 /// Go `firewallCreateFailed` (firewall_consent.go:190-195).
-fn firewall_create_failed(slug: &str, nets: &[String], what: &str, err: &ElevatedError) -> FirewallError {
+fn firewall_create_failed(
+    slug: &str,
+    nets: &[String],
+    what: &str,
+    err: &ElevatedError,
+) -> FirewallError {
     if err.exit_code == Some(EXIT_CANCELLED) {
-        return FirewallError::Text(ts("go.runtime.firewall.declined", &[("slug", slug), ("networks", &nets.join(", "))]));
+        return FirewallError::Text(ts(
+            "go.runtime.firewall.declined",
+            &[("slug", slug), ("networks", &nets.join(", "))],
+        ));
     }
-    FirewallError::Text(ts("go.runtime.firewall.createFailed", &[("what", what), ("error", &err.message)]))
+    FirewallError::Text(ts(
+        "go.runtime.firewall.createFailed",
+        &[("what", what), ("error", &err.message)],
+    ))
 }
 
 /// Go `firewallRemoveFailed` (firewall_consent.go:197-202).
 fn firewall_remove_failed(name: &str, err: &ElevatedError) -> FirewallError {
     if err.exit_code == Some(EXIT_CANCELLED) {
-        return FirewallError::Text(ts("go.runtime.firewall.removeDeclined", &[("rule", &go_quote(name))]));
+        return FirewallError::Text(ts(
+            "go.runtime.firewall.removeDeclined",
+            &[("rule", &go_quote(name))],
+        ));
     }
     FirewallError::Text(format!(
         "{}: {}",
-        ts("go.runtime.firewall.removeFailed", &[("rule", &go_quote(name)), ("command", &ps_quote(name))]),
+        ts(
+            "go.runtime.firewall.removeFailed",
+            &[("rule", &go_quote(name)), ("command", &ps_quote(name))]
+        ),
         err.message
     ))
 }
 
 /// Go `verifyCreatedFirewallRule` (firewall_consent.go:204-213).
-fn verify_created_firewall_rule(st: &FirewallState, program: &str, nets: &[String], what: &str) -> Result<(), FirewallError> {
+fn verify_created_firewall_rule(
+    st: &FirewallState,
+    program: &str,
+    nets: &[String],
+    what: &str,
+) -> Result<(), FirewallError> {
     if !st.matches(program, nets) {
-        return Err(FirewallError::Text(ts("go.runtime.firewall.notInPlace", &[("what", what)])));
+        return Err(FirewallError::Text(ts(
+            "go.runtime.firewall.notInPlace",
+            &[("what", what)],
+        )));
     }
     let why = st.not_enforced();
     if !why.is_empty() {
-        return Err(FirewallError::Text(ts("go.runtime.firewall.switchedOff", &[("what", what), ("why", &why)])));
+        return Err(FirewallError::Text(ts(
+            "go.runtime.firewall.switchedOff",
+            &[("what", what), ("why", &why)],
+        )));
     }
     Ok(())
 }
 
 /// Go `ensureFirewallBlockWith` (firewall_windows.go:109-115, firewall_other.go:20-23).
-pub fn ensure_firewall_block_with(host: &dyn FirewallHost, slug: &str, program: &str, nets: &[String], may_elevate: bool) -> Result<(), FirewallError> {
+pub fn ensure_firewall_block_with(
+    host: &dyn FirewallHost,
+    slug: &str,
+    program: &str,
+    nets: &[String],
+    may_elevate: bool,
+) -> Result<(), FirewallError> {
     if !host.is_windows() {
-        return Err(FirewallError::Text(ts("go.runtime.firewall.windowsOnly", &[("slug", slug), ("networks", &go_slice(nets))])));
+        return Err(FirewallError::Text(ts(
+            "go.runtime.firewall.windowsOnly",
+            &[("slug", slug), ("networks", &go_slice(nets))],
+        )));
     }
     let nets = valid_firewall_networks(nets).map_err(FirewallError::Text)?;
     ensure_firewall_rule(host, slug, program, &nets, may_elevate)
 }
 
 /// Go `firewallReady` (firewall_windows.go:120-128, firewall_other.go:27-29).
-pub fn firewall_ready(host: &dyn FirewallHost, slug: &str, program: &str, nets: &[String]) -> Result<(bool, bool), FirewallError> {
+pub fn firewall_ready(
+    host: &dyn FirewallHost,
+    slug: &str,
+    program: &str,
+    nets: &[String],
+) -> Result<(bool, bool), FirewallError> {
     if !host.is_windows() {
-        return Err(FirewallError::Text(ts("go.runtime.firewall.windowsOnly", &[("slug", slug), ("networks", &go_slice(nets))])));
+        return Err(FirewallError::Text(ts(
+            "go.runtime.firewall.windowsOnly",
+            &[("slug", slug), ("networks", &go_slice(nets))],
+        )));
     }
     let what = what(slug, nets);
     let st = host
         .read_rule(&firewall_rule_name(slug, program))
-        .map_err(|e| FirewallError::Text(format!("{}: {e}", ts("go.runtime.firewall.readBeforeFailed", &[("what", &what)]))))?;
+        .map_err(|e| {
+            FirewallError::Text(format!(
+                "{}: {e}",
+                ts("go.runtime.firewall.readBeforeFailed", &[("what", &what)])
+            ))
+        })?;
     let ready = firewall_readiness(&st, program, nets, &what)?;
     Ok((ready, st.found))
 }
 
 /// Go `firewallBlockExists` (firewall_windows.go:131-134, firewall_other.go:32-34).
-pub fn firewall_block_exists(host: &dyn FirewallHost, slug: &str, program: &str) -> Result<bool, FirewallError> {
+pub fn firewall_block_exists(
+    host: &dyn FirewallHost,
+    slug: &str,
+    program: &str,
+) -> Result<bool, FirewallError> {
     if !host.is_windows() {
         return Ok(false);
     }
-    host.read_rule(&firewall_rule_name(slug, program)).map(|s| s.found).map_err(FirewallError::Text)
+    host.read_rule(&firewall_rule_name(slug, program))
+        .map(|s| s.found)
+        .map_err(FirewallError::Text)
 }
 
 /// Go `removeFirewallBlock` (firewall_windows.go:138-151, firewall_other.go:37-39).
-pub fn remove_firewall_block(host: &dyn FirewallHost, slug: &str, program: &str, may_elevate: bool) -> Result<(), FirewallError> {
+pub fn remove_firewall_block(
+    host: &dyn FirewallHost,
+    slug: &str,
+    program: &str,
+    may_elevate: bool,
+) -> Result<(), FirewallError> {
     if !firewall_block_exists(host, slug, program)? {
         return Ok(());
     }
     if !may_elevate {
-        return Err(FirewallError::AdminApprovalNeeded { slug: slug.to_owned(), name: String::new() });
+        return Err(FirewallError::AdminApprovalNeeded {
+            slug: slug.to_owned(),
+            name: String::new(),
+        });
     }
     let name = firewall_rule_name(slug, program);
-    host.run_elevated(&firewall_remove_script(&name)).map_err(|e| firewall_remove_failed(&name, &e))
+    host.run_elevated(&firewall_remove_script(&name))
+        .map_err(|e| firewall_remove_failed(&name, &e))
 }
 
 /// The firewall seams of the native provider (Go NativeProcessProvider's
 /// ensureFirewall, removeFirewall, firewallExists, firewallReady).
 pub trait NativeFirewall: Send + Sync {
-    fn ensure(&self, slug: &str, program: &str, nets: &[String], may_elevate: bool) -> Result<(), FirewallError>;
+    fn ensure(
+        &self,
+        slug: &str,
+        program: &str,
+        nets: &[String],
+        may_elevate: bool,
+    ) -> Result<(), FirewallError>;
     fn remove(&self, slug: &str, program: &str, may_elevate: bool) -> Result<(), FirewallError>;
     fn exists(&self, slug: &str, program: &str) -> Result<bool, FirewallError>;
-    fn ready(&self, slug: &str, program: &str, nets: &[String]) -> Result<(bool, bool), FirewallError>;
+    fn ready(
+        &self,
+        slug: &str,
+        program: &str,
+        nets: &[String],
+    ) -> Result<(bool, bool), FirewallError>;
 }
 
 /// The production seams over a [`FirewallHost`].
 pub struct HostFirewall<H: FirewallHost>(pub H);
 
 impl<H: FirewallHost> NativeFirewall for HostFirewall<H> {
-    fn ensure(&self, slug: &str, program: &str, nets: &[String], may_elevate: bool) -> Result<(), FirewallError> {
+    fn ensure(
+        &self,
+        slug: &str,
+        program: &str,
+        nets: &[String],
+        may_elevate: bool,
+    ) -> Result<(), FirewallError> {
         ensure_firewall_block_with(&self.0, slug, program, nets, may_elevate)
     }
     fn remove(&self, slug: &str, program: &str, may_elevate: bool) -> Result<(), FirewallError> {
@@ -474,21 +628,38 @@ impl<H: FirewallHost> NativeFirewall for HostFirewall<H> {
     fn exists(&self, slug: &str, program: &str) -> Result<bool, FirewallError> {
         firewall_block_exists(&self.0, slug, program)
     }
-    fn ready(&self, slug: &str, program: &str, nets: &[String]) -> Result<(bool, bool), FirewallError> {
+    fn ready(
+        &self,
+        slug: &str,
+        program: &str,
+        nets: &[String],
+    ) -> Result<(bool, bool), FirewallError> {
         firewall_ready(&self.0, slug, program, nets)
     }
 }
 
 /// Go `obsoleteFirewallProgram` (firewall_consent.go:82-87).
-pub fn obsolete_firewall_program(prev_firewall: Option<(&[String], &str)>, program: &str, nets: &[String]) -> String {
+pub fn obsolete_firewall_program(
+    prev_firewall: Option<(&[String], &str)>,
+    program: &str,
+    nets: &[String],
+) -> String {
     match prev_firewall {
-        Some((block, bin)) if !block.is_empty() && (nets.is_empty() || bin != program) => bin.to_owned(),
+        Some((block, bin)) if !block.is_empty() && (nets.is_empty() || bin != program) => {
+            bin.to_owned()
+        }
         _ => String::new(),
     }
 }
 
 /// Go `firewallAdminStep` (firewall_consent.go:89-121).
-pub fn firewall_admin_step(fw: &dyn NativeFirewall, slug: &str, program: &str, nets: &[String], old_program: &str) -> Result<AdminStep, FirewallError> {
+pub fn firewall_admin_step(
+    fw: &dyn NativeFirewall,
+    slug: &str,
+    program: &str,
+    nets: &[String],
+    old_program: &str,
+) -> Result<AdminStep, FirewallError> {
     let mut step = AdminStep::default();
     if !nets.is_empty() {
         let nets = valid_firewall_networks(nets).map_err(FirewallError::Text)?;
@@ -532,7 +703,13 @@ pub mod fake {
         }
         fn read_rule(&self, name: &str) -> Result<FirewallState, String> {
             self.reads.lock().unwrap().push(name.to_owned());
-            let mut st = self.rules.lock().unwrap().get(name).cloned().unwrap_or_default();
+            let mut st = self
+                .rules
+                .lock()
+                .unwrap()
+                .get(name)
+                .cloned()
+                .unwrap_or_default();
             st.firewall_off = *self.firewall_off.lock().unwrap();
             Ok(st)
         }
@@ -542,9 +719,18 @@ pub mod fake {
                 return Err(e);
             }
             // Apply what the script asks for, as Windows would.
-            let name = script.split("-DisplayName '").nth(1).and_then(|r| r.split('\'').next()).unwrap_or_default().to_owned();
+            let name = script
+                .split("-DisplayName '")
+                .nth(1)
+                .and_then(|r| r.split('\'').next())
+                .unwrap_or_default()
+                .to_owned();
             if script.contains("New-NetFirewallRule") {
-                let program = script.split("-Program '").nth(1).and_then(|r| r.split('\'').next()).unwrap_or_default();
+                let program = script
+                    .split("-Program '")
+                    .nth(1)
+                    .and_then(|r| r.split('\'').next())
+                    .unwrap_or_default();
                 let remote = script
                     .split("-RemoteAddress ")
                     .nth(1)
@@ -556,7 +742,11 @@ pub mod fake {
                     .map(|c| {
                         let (a, bits) = c.split_once('/').unwrap_or((c, "32"));
                         let bits: u32 = bits.parse().unwrap_or(32);
-                        let m = if bits == 0 { 0 } else { u32::MAX << (32 - bits) };
+                        let m = if bits == 0 {
+                            0
+                        } else {
+                            u32::MAX << (32 - bits)
+                        };
                         format!("{a}/{}", std::net::Ipv4Addr::from(m))
                     })
                     .collect::<Vec<_>>()
@@ -595,7 +785,10 @@ mod tests {
 
     #[test]
     fn networks_are_canonical_cidrs() {
-        assert_eq!(valid_firewall_networks(&[" 10.1.2.3/8 ".into(), "192.168.0.0/16".into()]).unwrap(), nets());
+        assert_eq!(
+            valid_firewall_networks(&[" 10.1.2.3/8 ".into(), "192.168.0.0/16".into()]).unwrap(),
+            nets()
+        );
         assert_eq!(
             valid_firewall_networks(&["fd00::/8".into()]).unwrap_err(),
             "firewall_block entry \"fd00::/8\" is not an IPv4 CIDR"
@@ -628,7 +821,9 @@ mod tests {
             firewall_remove_script("R"),
             "$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\nGet-NetFirewallRule -DisplayName 'R' -ErrorAction SilentlyContinue | Remove-NetFirewallRule\n"
         );
-        assert!(firewall_check_script("R").contains("try { $r = $fw.Rules.Item('R') } catch { }\n"));
+        assert!(
+            firewall_check_script("R").contains("try { $r = $fw.Rules.Item('R') } catch { }\n")
+        );
     }
 
     // Go firewall_consent_test: an admin step is needed until the rule matches, and the
@@ -650,35 +845,57 @@ mod tests {
         assert!(!step.approved_by(None));
 
         let err = fw.ensure("mysterium", PROGRAM, &nets(), false).unwrap_err();
-        assert_eq!(err, FirewallError::AdminApprovalNeeded { slug: "mysterium".into(), name: String::new() });
+        assert_eq!(
+            err,
+            FirewallError::AdminApprovalNeeded {
+                slug: "mysterium".into(),
+                name: String::new()
+            }
+        );
         assert_eq!(
             name_admin_approval(err, "Mysterium").to_string(),
             "Mysterium was not started: it needs a Windows Firewall rule change, and Windows asks for admin rights to make it. CashPilotClub explains that prompt before it shows: open Mysterium in Catalog and click Deploy"
         );
         fw.ensure("mysterium", PROGRAM, &nets(), true).unwrap();
-        assert_eq!(*fw.0.scripts.lock().unwrap(), [firewall_create_script(&name, PROGRAM, &nets())]);
+        assert_eq!(
+            *fw.0.scripts.lock().unwrap(),
+            [firewall_create_script(&name, PROGRAM, &nets())]
+        );
         let step = firewall_admin_step(&fw, "mysterium", PROGRAM, &nets(), "").unwrap();
-        assert_eq!(serde_json::to_value(&step).unwrap(), serde_json::json!({"needed": false}));
+        assert_eq!(
+            serde_json::to_value(&step).unwrap(),
+            serde_json::json!({"needed": false})
+        );
 
         // A No at the prompt is the person's choice.
         let host = FakeFirewallHost::default();
-        *host.elevate_error.lock().unwrap() = Some(ElevatedError { exit_code: Some(EXIT_CANCELLED), message: "exit status 1223".into() });
-        assert!(ensure_firewall_block_with(&host, "mysterium", PROGRAM, &nets(), true)
-            .unwrap_err()
-            .to_string()
-            .starts_with("mysterium is not running: you chose No at the Windows permission prompt"));
+        *host.elevate_error.lock().unwrap() = Some(ElevatedError {
+            exit_code: Some(EXIT_CANCELLED),
+            message: "exit status 1223".into(),
+        });
+        assert!(
+            ensure_firewall_block_with(&host, "mysterium", PROGRAM, &nets(), true)
+                .unwrap_err()
+                .to_string()
+                .starts_with(
+                    "mysterium is not running: you chose No at the Windows permission prompt"
+                )
+        );
         // A firewall that is off would ignore the rule.
         let host = FakeFirewallHost::default();
         *host.firewall_off.lock().unwrap() = true;
         assert_eq!(
-            ensure_firewall_block_with(&host, "mysterium", PROGRAM, &nets(), true).unwrap_err().to_string(),
+            ensure_firewall_block_with(&host, "mysterium", PROGRAM, &nets(), true)
+                .unwrap_err()
+                .to_string(),
             "mysterium was not started: it needs a Windows Firewall rule that blocks it from 10.0.0.0/8, 192.168.0.0/16, and Windows Firewall is off for the network this computer is on, so the rule would do nothing. Fix that, then click Deploy again"
         );
     }
 
     #[test]
     fn outside_windows_a_block_refuses() {
-        let err = ensure_firewall_block_with(&NoWindowsFirewall, "mysterium", "/x", &nets(), true).unwrap_err();
+        let err = ensure_firewall_block_with(&NoWindowsFirewall, "mysterium", "/x", &nets(), true)
+            .unwrap_err();
         assert_eq!(
             err.to_string(),
             "mysterium was not started: firewall_block [10.0.0.0/8 192.168.0.0/16] is only implemented on Windows"
@@ -699,7 +916,10 @@ mod tests {
         assert!(step.needed && step.rule_name.is_empty());
         assert_eq!(
             fw.remove("m", PROGRAM, false).unwrap_err(),
-            FirewallError::AdminApprovalNeeded { slug: "m".into(), name: String::new() }
+            FirewallError::AdminApprovalNeeded {
+                slug: "m".into(),
+                name: String::new()
+            }
         );
         fw.remove("m", PROGRAM, true).unwrap();
         assert!(!fw.exists("m", PROGRAM).unwrap());
@@ -707,9 +927,19 @@ mod tests {
 
     #[test]
     fn state_parses_go_json() {
-        let st = parse_firewall_state(b" {\"firewallOff\":false,\"localIgnored\":true,\"found\":false}\r\n").unwrap();
+        let st = parse_firewall_state(
+            b" {\"firewallOff\":false,\"localIgnored\":true,\"found\":false}\r\n",
+        )
+        .unwrap();
         assert!(st.local_ignored && !st.found);
-        assert_eq!(st.not_enforced(), "group policy makes Windows Firewall ignore rules created on this computer");
-        assert!(parse_firewall_state(b"oops").unwrap_err().starts_with("could not read the firewall check: "));
+        assert_eq!(
+            st.not_enforced(),
+            "group policy makes Windows Firewall ignore rules created on this computer"
+        );
+        assert!(
+            parse_firewall_state(b"oops")
+                .unwrap_err()
+                .starts_with("could not read the firewall check: ")
+        );
     }
 }

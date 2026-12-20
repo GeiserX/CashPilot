@@ -1307,6 +1307,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -1434,12 +1435,13 @@ dependencies = [
 name = "cashpilot-desktop-proxies"
 version = "0.1.0"
 dependencies = [
- "cashpilot-desktop-app",
- "cashpilot-proxy-directory-api",
+ "cashpilot-desktop-native",
+ "cashpilot-store-desktop",
+ "regex",
+ "rusqlite",
  "serde",
  "serde_json",
- "tokio",
- "tokio-util",
+ "tempfile",
 ]
 
 [[package]]

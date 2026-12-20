@@ -49,7 +49,10 @@ pub struct FileConfig {
 
 impl FileConfig {
     pub fn new(app_dir: PathBuf) -> Self {
-        Self { app_dir, mu: Mutex::new(()) }
+        Self {
+            app_dir,
+            mu: Mutex::new(()),
+        }
     }
 }
 
@@ -64,13 +67,21 @@ impl ConfigStore for FileConfig {
 
 /// The consents config.json holds now.
 pub fn consents_of(cfg: &DesktopConfig) -> Consents {
-    cfg.extra.get(CONFIG_KEY).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+    cfg.extra
+        .get(CONFIG_KEY)
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default()
 }
 
 /// Go `offComputer` (session_consent_binding.go:100-110): an empty list fails closed.
 pub fn off_computer(platforms: &[String]) -> bool {
     !platforms.is_empty()
-        && platforms.iter().all(|p| matches!(p.trim().to_lowercase().as_str(), "android" | "ios" | "hardware"))
+        && platforms.iter().all(|p| {
+            matches!(
+                p.trim().to_lowercase().as_str(),
+                "android" | "ios" | "hardware"
+            )
+        })
 }
 
 /// Go `checkConsentVersion` (session_consent_binding.go:112-124). Go's `len` counts
@@ -80,7 +91,9 @@ pub fn check_consent_version(version: &str) -> Result<(), String> {
         return Err("the disclosure version is missing".into());
     }
     if version.len() > MAX_CONSENT_VERSION {
-        return Err(format!("the disclosure version is longer than {MAX_CONSENT_VERSION} characters"));
+        return Err(format!(
+            "the disclosure version is longer than {MAX_CONSENT_VERSION} characters"
+        ));
     }
     if version.chars().any(char::is_control) {
         return Err("the disclosure version holds a control character".into());
@@ -124,7 +137,11 @@ pub fn accept_session_risk(
 
 /// Go `RevokeSessionRisk` (session_consent_binding.go:53-58): any slug, and a
 /// consent that does not exist is no error.
-pub fn revoke_session_risk(ready: bool, cfg: &dyn ConfigStore, slug: &str) -> Result<Consents, String> {
+pub fn revoke_session_risk(
+    ready: bool,
+    cfg: &dyn ConfigStore,
+    slug: &str,
+) -> Result<Consents, String> {
     if !ready {
         return Err(ERR_STILL_STARTING.into());
     }
@@ -135,7 +152,10 @@ pub fn revoke_session_risk(ready: bool, cfg: &dyn ConfigStore, slug: &str) -> Re
 
 /// Go `updateSessionConsent` (session_consent_binding.go:63-89): an empty map is
 /// stored as nothing (`omitempty`).
-fn update_session_consent(cfg: &dyn ConfigStore, mut change: impl FnMut(&mut Consents)) -> Result<Consents, String> {
+fn update_session_consent(
+    cfg: &dyn ConfigStore,
+    mut change: impl FnMut(&mut Consents),
+) -> Result<Consents, String> {
     let mut next = Consents::new();
     cfg.update(&mut |c: &mut DesktopConfig| {
         next = consents_of(c);
@@ -143,7 +163,10 @@ fn update_session_consent(cfg: &dyn ConfigStore, mut change: impl FnMut(&mut Con
         if next.is_empty() {
             c.extra.remove(CONFIG_KEY);
         } else {
-            c.extra.insert(CONFIG_KEY.into(), serde_json::to_value(&next).unwrap_or_default());
+            c.extra.insert(
+                CONFIG_KEY.into(),
+                serde_json::to_value(&next).unwrap_or_default(),
+            );
         }
     })?;
     Ok(next)
@@ -154,12 +177,26 @@ mod tests {
     use super::*;
 
     fn catalog(slug: &str) -> Option<ConsentService> {
-        let s = |name: &str| ConsentService { name: name.into(), manual_only: true, ..Default::default() };
+        let s = |name: &str| ConsentService {
+            name: name.into(),
+            manual_only: true,
+            ..Default::default()
+        };
         match slug {
             "grass" => Some(s("Grass")),
-            "honeygain" => Some(ConsentService { manual_only: false, ..s("Honeygain") }),
-            "rig" => Some(ConsentService { category: "mining".into(), collector_type: "manual".into(), ..s("Rig") }),
-            "phone" => Some(ConsentService { platforms: vec!["Android".into(), " ios ".into()], ..s("Phone") }),
+            "honeygain" => Some(ConsentService {
+                manual_only: false,
+                ..s("Honeygain")
+            }),
+            "rig" => Some(ConsentService {
+                category: "mining".into(),
+                collector_type: "manual".into(),
+                ..s("Rig")
+            }),
+            "phone" => Some(ConsentService {
+                platforms: vec!["Android".into(), " ios ".into()],
+                ..s("Phone")
+            }),
             _ => None,
         }
     }
@@ -168,35 +205,75 @@ mod tests {
     fn the_gates_and_their_go_texts() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = FileConfig::new(dir.path().to_path_buf());
-        let accept = |slug: &str, v: &str| accept_session_risk(true, &cfg, catalog, slug, v, 1_766_188_800);
-        assert_eq!(accept_session_risk(false, &cfg, catalog, "grass", "v1", 0).unwrap_err(), "app is still starting");
+        let accept =
+            |slug: &str, v: &str| accept_session_risk(true, &cfg, catalog, slug, v, 1_766_188_800);
+        assert_eq!(
+            accept_session_risk(false, &cfg, catalog, "grass", "v1", 0).unwrap_err(),
+            "app is still starting"
+        );
         assert_eq!(accept("nope", "v1").unwrap_err(), "unknown service: nope");
         assert_eq!(
             accept("honeygain", "v1").unwrap_err(),
             "Honeygain runs in a container that CashPilotClub manages, so it has no desktop app to accept"
         );
-        assert_eq!(accept("rig", "v1").unwrap_err(), "This disclosure applies to bandwidth sharing. Rig is a mining service.");
-        assert_eq!(accept("phone", "v1").unwrap_err(), "Phone runs only on a phone or its own hardware, so it has no desktop app to accept");
-        assert_eq!(accept("grass", "  ").unwrap_err(), "the disclosure version is missing");
-        assert_eq!(accept("grass", &"x".repeat(65)).unwrap_err(), "the disclosure version is longer than 64 characters");
-        assert_eq!(accept("grass", "v\u{7}").unwrap_err(), "the disclosure version holds a control character");
+        assert_eq!(
+            accept("rig", "v1").unwrap_err(),
+            "This disclosure applies to bandwidth sharing. Rig is a mining service."
+        );
+        assert_eq!(
+            accept("phone", "v1").unwrap_err(),
+            "Phone runs only on a phone or its own hardware, so it has no desktop app to accept"
+        );
+        assert_eq!(
+            accept("grass", "  ").unwrap_err(),
+            "the disclosure version is missing"
+        );
+        assert_eq!(
+            accept("grass", &"x".repeat(65)).unwrap_err(),
+            "the disclosure version is longer than 64 characters"
+        );
+        assert_eq!(
+            accept("grass", "v\u{7}").unwrap_err(),
+            "the disclosure version holds a control character"
+        );
         assert!(!off_computer(&[]), "an empty list fails closed");
-        assert!(!dir.path().join("config.json").exists(), "no refused call writes the config");
+        assert!(
+            !dir.path().join("config.json").exists(),
+            "no refused call writes the config"
+        );
     }
 
     #[test]
     fn accept_and_revoke_write_gos_config_shape() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = FileConfig::new(dir.path().to_path_buf());
-        let got = accept_session_risk(true, &cfg, catalog, "grass", "2026-11-24", 1_766_188_800).unwrap();
-        assert_eq!(serde_json::to_value(&got).unwrap(), serde_json::json!({"grass": {"textVersion": "2026-11-24", "acceptedAt": "2025-12-20T00:00:00Z"}}));
-        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("config.json")).unwrap()).unwrap();
-        assert_eq!(raw["sessionConsent"], serde_json::json!({"grass": {"textVersion": "2026-11-24", "acceptedAt": "2025-12-20T00:00:00Z"}}));
+        let got =
+            accept_session_risk(true, &cfg, catalog, "grass", "2026-11-24", 1_766_188_800).unwrap();
+        assert_eq!(
+            serde_json::to_value(&got).unwrap(),
+            serde_json::json!({"grass": {"textVersion": "2026-11-24", "acceptedAt": "2025-12-20T00:00:00Z"}})
+        );
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("config.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            raw["sessionConsent"],
+            serde_json::json!({"grass": {"textVersion": "2026-11-24", "acceptedAt": "2025-12-20T00:00:00Z"}})
+        );
         // Revoke works for a slug the catalog no longer lists, and twice.
-        assert!(revoke_session_risk(true, &cfg, "gone").unwrap().contains_key("grass"));
+        assert!(
+            revoke_session_risk(true, &cfg, "gone")
+                .unwrap()
+                .contains_key("grass")
+        );
         assert!(revoke_session_risk(true, &cfg, "grass").unwrap().is_empty());
         assert!(revoke_session_risk(true, &cfg, "grass").unwrap().is_empty());
-        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.path().join("config.json")).unwrap()).unwrap();
-        assert!(raw.get("sessionConsent").is_none(), "an empty map is omitted, as Go's omitempty does");
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("config.json")).unwrap())
+                .unwrap();
+        assert!(
+            raw.get("sessionConsent").is_none(),
+            "an empty map is omitted, as Go's omitempty does"
+        );
     }
 }

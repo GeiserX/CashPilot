@@ -35,7 +35,10 @@ pub fn has_seed_file(svc: Option<&SeedService>) -> bool {
 
 /// Go `Manager.CredentialsToSave` (services/wallet.go:44-54): values without a typed
 /// seed, and the legacy seed key ("" when the service has no seed file).
-pub fn credentials_to_save(svc: Option<&SeedService>, values: &BTreeMap<String, String>) -> (BTreeMap<String, String>, String) {
+pub fn credentials_to_save(
+    svc: Option<&SeedService>,
+    values: &BTreeMap<String, String>,
+) -> (BTreeMap<String, String>, String) {
     let Some(svc) = svc else {
         return (values.clone(), String::new());
     };
@@ -59,7 +62,10 @@ pub fn wallet_for(
     if key.is_empty() {
         return Ok((None, credentials.clone()));
     }
-    let mut req = WalletRequest { mode: seedfile::WALLET_KEEP.to_owned(), ..Default::default() };
+    let mut req = WalletRequest {
+        mode: seedfile::WALLET_KEEP.to_owned(),
+        ..Default::default()
+    };
     if let Some(asked) = asked {
         req.mode = asked.mode.clone();
         req.phrase = asked.phrase.clone();
@@ -78,12 +84,21 @@ pub fn wallet_for(
 }
 
 /// Go `Manager.afterWallet` (services/wallet.go:96-112).
-pub fn after_wallet(store: &dyn WalletStore, slug: &str, svc: &SeedService, result: Option<&WalletResult>) {
+pub fn after_wallet(
+    store: &dyn WalletStore,
+    slug: &str,
+    svc: &SeedService,
+    result: Option<&WalletResult>,
+) {
     let Some(result) = result else {
         return;
     };
     if let Err(e) = store.set_wallet_address(slug, &result.address) {
-        store.record_event(slug, "wallet_error", &format!("the wallet address could not be recorded: {e}"));
+        store.record_event(
+            slug,
+            "wallet_error",
+            &format!("the wallet address could not be recorded: {e}"),
+        );
     }
     forget_stored_seed(store, slug, svc, &result.address);
     if result.migrated {
@@ -93,9 +108,17 @@ pub fn after_wallet(store: &dyn WalletStore, slug: &str, svc: &SeedService, resu
             "the wallet seed phrase moved out of the app and the container's settings into the node's data volume",
         );
     } else if result.created && !result.phrase.is_empty() {
-        store.record_event(slug, "wallet_created", "a new wallet was created in the node's data volume");
+        store.record_event(
+            slug,
+            "wallet_created",
+            "a new wallet was created in the node's data volume",
+        );
     } else if result.created {
-        store.record_event(slug, "wallet_imported", "the pasted wallet seed phrase was written into the node's data volume");
+        store.record_event(
+            slug,
+            "wallet_imported",
+            "the pasted wallet seed phrase was written into the node's data volume",
+        );
     }
 }
 
@@ -111,10 +134,15 @@ pub fn forget_stored_seed(store: &dyn WalletStore, slug: &str, svc: &SeedService
     let Some(value) = stored.get(&key) else {
         return;
     };
-    let words = svc.seed_var().map_or(0, |v| usize::try_from(v.spec.words).unwrap_or(0));
+    let words = svc
+        .seed_var()
+        .map_or(0, |v| usize::try_from(v.spec.words).unwrap_or(0));
     if siaseed::problem(value, words).is_empty() {
         let same = siaseed::address(value);
-        if same.as_ref().map_or(true, |s| address.is_empty() || s != address) {
+        if same
+            .as_ref()
+            .map_or(true, |s| address.is_empty() || s != address)
+        {
             store.record_event(
                 slug,
                 "wallet_stored_differs",
@@ -146,13 +174,22 @@ pub async fn manager_reveal_wallet_seed(
     reader: Option<&dyn SeedClient>,
 ) -> Result<String, SeedError> {
     let Some(svc) = svc else {
-        return Err(SeedError::Text(ts("go.services.unknownService", &[("slug", slug)])));
+        return Err(SeedError::Text(ts(
+            "go.services.unknownService",
+            &[("slug", slug)],
+        )));
     };
     if seed_key(svc).is_empty() {
-        return Err(SeedError::Text(ts("go.services.wallet.noSeed", &[("name", &svc.name)])));
+        return Err(SeedError::Text(ts(
+            "go.services.wallet.noSeed",
+            &[("name", &svc.name)],
+        )));
     }
     let Some(reader) = reader else {
-        return Err(SeedError::Text(format!("this runtime cannot read {}'s wallet file", svc.name)));
+        return Err(SeedError::Text(format!(
+            "this runtime cannot read {}'s wallet file",
+            svc.name
+        )));
     };
     seedfile::read_wallet_seed(reader, slug, svc).await
 }
@@ -183,12 +220,19 @@ pub struct WalletDeployResult<D> {
 
 /// Go `DeployServiceWallet` (wallet_app.go:46-60). `deploy` is Go's
 /// `a.deployService(slug, values, DeployOptions{Image, Instances, Wallet}, true)`.
-pub async fn deploy_service_wallet<D, F, Fut>(choice: WalletChoice, deploy: F) -> Result<WalletDeployResult<D>, String>
+pub async fn deploy_service_wallet<D, F, Fut>(
+    choice: WalletChoice,
+    deploy: F,
+) -> Result<WalletDeployResult<D>, String>
 where
     F: FnOnce(WalletRequest) -> Fut,
     Fut: std::future::Future<Output = Result<(D, Option<WalletResult>), String>>,
 {
-    let request = WalletRequest { mode: choice.mode, phrase: choice.phrase, stored: String::new() };
+    let request = WalletRequest {
+        mode: choice.mode,
+        phrase: choice.phrase,
+        stored: String::new(),
+    };
     let (deployment, wallet) = deploy(request).await?;
     Ok(WalletDeployResult {
         deployment,
@@ -215,7 +259,11 @@ pub struct RateLimiter {
 
 impl RateLimiter {
     pub fn new(limit: usize, window: Duration) -> Self {
-        Self { hits: Mutex::new(HashMap::new()), limit, window }
+        Self {
+            hits: Mutex::new(HashMap::new()),
+            limit,
+            window,
+        }
     }
 
     /// Go `allow`.
@@ -229,7 +277,10 @@ impl RateLimiter {
                 !ts.is_empty()
             });
         }
-        let kept: Vec<Instant> = hits.get(key).map(|ts| ts.iter().copied().filter(live).collect()).unwrap_or_default();
+        let kept: Vec<Instant> = hits
+            .get(key)
+            .map(|ts| ts.iter().copied().filter(live).collect())
+            .unwrap_or_default();
         if kept.len() >= self.limit {
             hits.insert(key.to_owned(), kept);
             return false;
@@ -257,7 +308,12 @@ pub fn still_starting() -> Result<(), String> {
 }
 
 /// Go `App.RevealWalletSeed` (wallet_app.go:79-106).
-pub async fn reveal_wallet_seed(app: &WalletReveal<'_>, slug: &str, typed_name: &str, now: Instant) -> Result<String, String> {
+pub async fn reveal_wallet_seed(
+    app: &WalletReveal<'_>,
+    slug: &str,
+    typed_name: &str,
+    now: Instant,
+) -> Result<String, String> {
     app.ready.clone()?;
     let Some(svc) = app.svc else {
         return Err(ts("go.app.unknownService", &[("slug", slug)]));
@@ -266,27 +322,40 @@ pub async fn reveal_wallet_seed(app: &WalletReveal<'_>, slug: &str, typed_name: 
         return Err(ts("go.app.wallet.noSeed", &[("name", &svc.name)]));
     }
     if !app.limiter.allow(slug, now) {
-        app.store.record_event(slug, "wallet_reveal_refused", "too many tries");
+        app.store
+            .record_event(slug, "wallet_reveal_refused", "too many tries");
         return Err(t(
             "go.app.wallet.tooMany",
             &[
                 ("times", Arg::N(WALLET_REVEAL_LIMIT as i64)),
-                ("minutes", Arg::N((WALLET_REVEAL_WINDOW.as_secs() / 60) as i64)),
+                (
+                    "minutes",
+                    Arg::N((WALLET_REVEAL_WINDOW.as_secs() / 60) as i64),
+                ),
             ],
         ));
     }
     let typed = typed_name.trim();
     if !eq_fold(typed, &svc.name) && !eq_fold(typed, slug) {
-        app.store.record_event(slug, "wallet_reveal_refused", "the typed name did not match");
+        app.store.record_event(
+            slug,
+            "wallet_reveal_refused",
+            "the typed name did not match",
+        );
         return Err(t("go.app.wallet.revealName", &[]));
     }
     match manager_reveal_wallet_seed(Some(svc), slug, app.reader).await {
         Ok(phrase) => {
-            app.store.record_event(slug, "wallet_revealed", "the wallet seed phrase was shown in the window");
+            app.store.record_event(
+                slug,
+                "wallet_revealed",
+                "the wallet seed phrase was shown in the window",
+            );
             Ok(phrase)
         }
         Err(e) => {
-            app.store.record_event(slug, "wallet_reveal_error", &e.to_string());
+            app.store
+                .record_event(slug, "wallet_reveal_error", &e.to_string());
             Err(e.to_string())
         }
     }
@@ -313,14 +382,26 @@ pub mod fake {
 
     impl WalletStore for FakeWalletStore {
         fn get_credentials(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
-            Ok(self.credentials.lock().unwrap().get(slug).cloned().unwrap_or_default())
+            Ok(self
+                .credentials
+                .lock()
+                .unwrap()
+                .get(slug)
+                .cloned()
+                .unwrap_or_default())
         }
         fn set_wallet_address(&self, slug: &str, address: &str) -> Result<(), String> {
-            self.addresses.lock().unwrap().insert(slug.into(), address.into());
+            self.addresses
+                .lock()
+                .unwrap()
+                .insert(slug.into(), address.into());
             Ok(())
         }
         fn record_event(&self, slug: &str, event: &str, detail: &str) {
-            self.events.lock().unwrap().push((slug.into(), event.into(), detail.into()));
+            self.events
+                .lock()
+                .unwrap()
+                .push((slug.into(), event.into(), detail.into()));
         }
         fn scrub_credential(&self, slug: &str, key: &str) -> Result<(bool, bool), String> {
             if let Some(r) = self.scrub_result.lock().unwrap().clone() {
@@ -340,7 +421,8 @@ mod tests {
     use crate::seedfile::fake::FakeSeedDaemon;
     use crate::seedfile::{CreateOptions, HelperHostConfig, Mount, SeedFileSpec, SeedVar};
 
-    const PHRASE_A: &str = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+    const PHRASE_A: &str =
+        "legal winner thank year wave sausage worth useful legal winner thank yellow";
     const PHRASE_B: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
     fn svc() -> SeedService {
@@ -365,7 +447,12 @@ mod tests {
     }
 
     fn events(s: &FakeWalletStore) -> Vec<(String, String)> {
-        s.events.lock().unwrap().iter().map(|(_, e, d)| (e.clone(), d.clone())).collect()
+        s.events
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, e, d)| (e.clone(), d.clone()))
+            .collect()
     }
 
     // Go wallet.go:96-112 with forgetStoredSeed: the DB rows a move leaves.
@@ -374,13 +461,24 @@ mod tests {
         let store = FakeWalletStore::default();
         store.credentials.lock().unwrap().insert(
             "sia-hostd".into(),
-            [("HOSTD_WALLET_SEED".to_owned(), PHRASE_A.to_owned()), ("X".to_owned(), "1".to_owned())].into(),
+            [
+                ("HOSTD_WALLET_SEED".to_owned(), PHRASE_A.to_owned()),
+                ("X".to_owned(), "1".to_owned()),
+            ]
+            .into(),
         );
-        let result = WalletResult { created: true, migrated: true, address: siaseed::address(PHRASE_A).unwrap(), ..Default::default() };
+        let result = WalletResult {
+            created: true,
+            migrated: true,
+            address: siaseed::address(PHRASE_A).unwrap(),
+            ..Default::default()
+        };
         after_wallet(&store, "sia-hostd", &svc(), Some(&result));
         assert_eq!(store.addresses.lock().unwrap()["sia-hostd"], result.address);
         assert_eq!(
-            store.credentials.lock().unwrap()["sia-hostd"].keys().collect::<Vec<_>>(),
+            store.credentials.lock().unwrap()["sia-hostd"]
+                .keys()
+                .collect::<Vec<_>>(),
             ["X"],
             "the stored seed is scrubbed"
         );
@@ -396,28 +494,45 @@ mod tests {
     #[test]
     fn a_different_stored_wallet_is_kept() {
         let store = FakeWalletStore::default();
-        store
-            .credentials
-            .lock()
-            .unwrap()
-            .insert("sia-hostd".into(), [("HOSTD_WALLET_SEED".to_owned(), PHRASE_B.to_owned())].into());
-        let result = WalletResult { created: true, phrase: PHRASE_A.into(), address: siaseed::address(PHRASE_A).unwrap(), ..Default::default() };
+        store.credentials.lock().unwrap().insert(
+            "sia-hostd".into(),
+            [("HOSTD_WALLET_SEED".to_owned(), PHRASE_B.to_owned())].into(),
+        );
+        let result = WalletResult {
+            created: true,
+            phrase: PHRASE_A.into(),
+            address: siaseed::address(PHRASE_A).unwrap(),
+            ..Default::default()
+        };
         after_wallet(&store, "sia-hostd", &svc(), Some(&result));
         assert!(store.credentials.lock().unwrap()["sia-hostd"].contains_key("HOSTD_WALLET_SEED"));
         assert_eq!(
-            events(&store).iter().map(|e| e.0.as_str()).collect::<Vec<_>>(),
+            events(&store)
+                .iter()
+                .map(|e| e.0.as_str())
+                .collect::<Vec<_>>(),
             ["wallet_stored_differs", "wallet_created"]
         );
         let store = FakeWalletStore::default();
-        store
-            .credentials
-            .lock()
-            .unwrap()
-            .insert("sia-hostd".into(), [("HOSTD_WALLET_SEED".to_owned(), "junk".to_owned())].into());
+        store.credentials.lock().unwrap().insert(
+            "sia-hostd".into(),
+            [("HOSTD_WALLET_SEED".to_owned(), "junk".to_owned())].into(),
+        );
         *store.scrub_result.lock().unwrap() = Some(Ok((true, true)));
-        after_wallet(&store, "sia-hostd", &svc(), Some(&WalletResult { created: true, ..Default::default() }));
+        after_wallet(
+            &store,
+            "sia-hostd",
+            &svc(),
+            Some(&WalletResult {
+                created: true,
+                ..Default::default()
+            }),
+        );
         assert_eq!(
-            events(&store).iter().map(|e| e.0.as_str()).collect::<Vec<_>>(),
+            events(&store)
+                .iter()
+                .map(|e| e.0.as_str())
+                .collect::<Vec<_>>(),
             ["wallet_error", "wallet_imported"]
         );
     }
@@ -425,21 +540,39 @@ mod tests {
     #[test]
     fn wallet_for_asks_the_store_and_strips_the_seed() {
         let store = FakeWalletStore::default();
-        store
-            .credentials
-            .lock()
-            .unwrap()
-            .insert("sia-hostd".into(), [("HOSTD_WALLET_SEED".to_owned(), PHRASE_A.to_owned())].into());
-        let creds: BTreeMap<String, String> = [("HOSTD_API_PASSWORD".to_owned(), "x".to_owned())].into();
+        store.credentials.lock().unwrap().insert(
+            "sia-hostd".into(),
+            [("HOSTD_WALLET_SEED".to_owned(), PHRASE_A.to_owned())].into(),
+        );
+        let creds: BTreeMap<String, String> =
+            [("HOSTD_API_PASSWORD".to_owned(), "x".to_owned())].into();
         let (req, rest) = wallet_for(&store, &svc(), "sia-hostd", &creds, None).unwrap();
-        assert_eq!(req.unwrap(), WalletRequest { mode: "keep".into(), phrase: String::new(), stored: PHRASE_A.into() });
+        assert_eq!(
+            req.unwrap(),
+            WalletRequest {
+                mode: "keep".into(),
+                phrase: String::new(),
+                stored: PHRASE_A.into()
+            }
+        );
         assert_eq!(rest, creds);
-        let asked = WalletRequest { mode: "bogus".into(), ..Default::default() };
-        assert_eq!(wallet_for(&store, &svc(), "sia-hostd", &creds, Some(&asked)).unwrap_err().code(), Some("wallet_mode"));
+        let asked = WalletRequest {
+            mode: "bogus".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            wallet_for(&store, &svc(), "sia-hostd", &creds, Some(&asked))
+                .unwrap_err()
+                .code(),
+            Some("wallet_mode")
+        );
         let (none, same) = wallet_for(&store, &SeedService::default(), "x", &creds, None).unwrap();
         assert!(none.is_none());
         assert_eq!(same, creds);
-        let (kept, key) = credentials_to_save(Some(&svc()), &[("HOSTD_WALLET_SEED".to_owned(), "x".to_owned())].into());
+        let (kept, key) = credentials_to_save(
+            Some(&svc()),
+            &[("HOSTD_WALLET_SEED".to_owned(), "x".to_owned())].into(),
+        );
         assert!(kept.is_empty());
         assert_eq!(key, "HOSTD_WALLET_SEED");
     }
@@ -447,20 +580,49 @@ mod tests {
     // Go wallet_app.go:46-60: the JSON the window gets.
     #[tokio::test]
     async fn deploy_service_wallet_answers_go_json() {
-        let got = deploy_service_wallet(WalletChoice { mode: "generate".into(), phrase: String::new() }, |req| async move {
-            assert_eq!(req.mode, "generate");
-            Ok((serde_json::json!({"slug": "sia-hostd"}), Some(WalletResult { created: true, address: "ab".into(), phrase: PHRASE_B.into(), ..Default::default() })))
-        })
+        let got = deploy_service_wallet(
+            WalletChoice {
+                mode: "generate".into(),
+                phrase: String::new(),
+            },
+            |req| async move {
+                assert_eq!(req.mode, "generate");
+                Ok((
+                    serde_json::json!({"slug": "sia-hostd"}),
+                    Some(WalletResult {
+                        created: true,
+                        address: "ab".into(),
+                        phrase: PHRASE_B.into(),
+                        ..Default::default()
+                    }),
+                ))
+            },
+        )
         .await
         .unwrap();
         assert_eq!(
             serde_json::to_value(&got).unwrap(),
             serde_json::json!({"deployment": {"slug": "sia-hostd"}, "wallet": {"created": true, "migrated": false, "address": "ab", "phrase": PHRASE_B}})
         );
-        let none = deploy_service_wallet(WalletChoice::default(), |_| async { Ok((serde_json::json!({}), None)) }).await.unwrap();
-        assert_eq!(serde_json::to_value(&none).unwrap(), serde_json::json!({"deployment": {}, "wallet": null}));
-        let moved = WalletOutcome { created: true, migrated: true, address: "a".into(), phrase: String::new() };
-        assert_eq!(serde_json::to_value(&moved).unwrap(), serde_json::json!({"created": true, "migrated": true, "address": "a"}));
+        let none = deploy_service_wallet(WalletChoice::default(), |_| async {
+            Ok((serde_json::json!({}), None))
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&none).unwrap(),
+            serde_json::json!({"deployment": {}, "wallet": null})
+        );
+        let moved = WalletOutcome {
+            created: true,
+            migrated: true,
+            address: "a".into(),
+            phrase: String::new(),
+        };
+        assert_eq!(
+            serde_json::to_value(&moved).unwrap(),
+            serde_json::json!({"created": true, "migrated": true, "address": "a"})
+        );
     }
 
     // Go wallet_app.go:79-118: name gate, three tries in ten minutes, history rows.
@@ -476,14 +638,21 @@ mod tests {
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
         .into();
         daemon.with(|st| {
-            st.files.insert("vol/hostd.yml".into(), format!("recoveryPhrase: {PHRASE_A}\n").into_bytes());
+            st.files.insert(
+                "vol/hostd.yml".into(),
+                format!("recoveryPhrase: {PHRASE_A}\n").into_bytes(),
+            );
             st.containers.insert(
                 "cashpilot-sia-hostd".into(),
                 CreateOptions {
                     name: "cashpilot-sia-hostd".into(),
                     labels,
                     host: HelperHostConfig {
-                        mounts: vec![Mount { source: "vol".into(), target: "/data".into(), ..Default::default() }],
+                        mounts: vec![Mount {
+                            source: "vol".into(),
+                            target: "/data".into(),
+                            ..Default::default()
+                        }],
                         ..Default::default()
                     },
                     ..Default::default()
@@ -492,41 +661,120 @@ mod tests {
         });
         let limiter = RateLimiter::new(WALLET_REVEAL_LIMIT, WALLET_REVEAL_WINDOW);
         let s = svc();
-        let app = WalletReveal { ready: Ok(()), svc: Some(&s), store: &store, reader: Some(&daemon), limiter: &limiter };
+        let app = WalletReveal {
+            ready: Ok(()),
+            svc: Some(&s),
+            store: &store,
+            reader: Some(&daemon),
+            limiter: &limiter,
+        };
         let now = Instant::now();
         assert_eq!(
-            reveal_wallet_seed(&app, "sia-hostd", "wrong", now).await.unwrap_err(),
+            reveal_wallet_seed(&app, "sia-hostd", "wrong", now)
+                .await
+                .unwrap_err(),
             "type the service's name exactly as shown to reveal its seed phrase"
         );
-        assert_eq!(reveal_wallet_seed(&app, "sia-hostd", " sia (HOSTD) ", now).await.unwrap(), PHRASE_A);
-        assert_eq!(reveal_wallet_seed(&app, "sia-hostd", "SIA-HOSTD", now).await.unwrap(), PHRASE_A);
         assert_eq!(
-            reveal_wallet_seed(&app, "sia-hostd", "Sia (hostd)", now).await.unwrap_err(),
-            "the seed phrase was asked for 3 times in 10 minutes. Wait a few minutes, then try again"
-        );
-        assert_eq!(
-            reveal_wallet_seed(&app, "sia-hostd", "Sia (hostd)", now + WALLET_REVEAL_WINDOW + Duration::from_secs(1)).await.unwrap(),
+            reveal_wallet_seed(&app, "sia-hostd", " sia (HOSTD) ", now)
+                .await
+                .unwrap(),
             PHRASE_A
         );
         assert_eq!(
-            events(&store).iter().map(|e| e.0.as_str()).collect::<Vec<_>>(),
-            ["wallet_reveal_refused", "wallet_revealed", "wallet_revealed", "wallet_reveal_refused", "wallet_revealed"]
+            reveal_wallet_seed(&app, "sia-hostd", "SIA-HOSTD", now)
+                .await
+                .unwrap(),
+            PHRASE_A
         );
-        assert!(store.events.lock().unwrap().iter().all(|(_, _, d)| !d.contains("legal")));
-        let starting = WalletReveal { ready: still_starting(), ..app };
-        assert_eq!(reveal_wallet_seed(&starting, "sia-hostd", "x", now).await.unwrap_err(), "app is still starting");
-        let no_svc = WalletReveal { ready: Ok(()), svc: None, store: &store, reader: None, limiter: &limiter };
-        assert_eq!(reveal_wallet_seed(&no_svc, "nope", "x", now).await.unwrap_err(), "unknown service: nope");
-        let plain = SeedService { name: "Plain".into(), ..Default::default() };
-        let no_seed = WalletReveal { ready: Ok(()), svc: Some(&plain), store: &store, reader: None, limiter: &limiter };
-        assert_eq!(reveal_wallet_seed(&no_seed, "plain", "x", now).await.unwrap_err(), "Plain keeps no wallet seed");
+        assert_eq!(
+            reveal_wallet_seed(&app, "sia-hostd", "Sia (hostd)", now)
+                .await
+                .unwrap_err(),
+            "the seed phrase was asked for 3 times in 10 minutes. Wait a few minutes, then try again"
+        );
+        assert_eq!(
+            reveal_wallet_seed(
+                &app,
+                "sia-hostd",
+                "Sia (hostd)",
+                now + WALLET_REVEAL_WINDOW + Duration::from_secs(1)
+            )
+            .await
+            .unwrap(),
+            PHRASE_A
+        );
+        assert_eq!(
+            events(&store)
+                .iter()
+                .map(|e| e.0.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "wallet_reveal_refused",
+                "wallet_revealed",
+                "wallet_revealed",
+                "wallet_reveal_refused",
+                "wallet_revealed"
+            ]
+        );
+        assert!(
+            store
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|(_, _, d)| !d.contains("legal"))
+        );
+        let starting = WalletReveal {
+            ready: still_starting(),
+            ..app
+        };
+        assert_eq!(
+            reveal_wallet_seed(&starting, "sia-hostd", "x", now)
+                .await
+                .unwrap_err(),
+            "app is still starting"
+        );
+        let no_svc = WalletReveal {
+            ready: Ok(()),
+            svc: None,
+            store: &store,
+            reader: None,
+            limiter: &limiter,
+        };
+        assert_eq!(
+            reveal_wallet_seed(&no_svc, "nope", "x", now)
+                .await
+                .unwrap_err(),
+            "unknown service: nope"
+        );
+        let plain = SeedService {
+            name: "Plain".into(),
+            ..Default::default()
+        };
+        let no_seed = WalletReveal {
+            ready: Ok(()),
+            svc: Some(&plain),
+            store: &store,
+            reader: None,
+            limiter: &limiter,
+        };
+        assert_eq!(
+            reveal_wallet_seed(&no_seed, "plain", "x", now)
+                .await
+                .unwrap_err(),
+            "Plain keeps no wallet seed"
+        );
     }
 
     #[tokio::test]
     async fn a_runtime_without_a_seed_reader_says_so() {
         let s = svc();
         assert_eq!(
-            manager_reveal_wallet_seed(Some(&s), "sia-hostd", None).await.unwrap_err().to_string(),
+            manager_reveal_wallet_seed(Some(&s), "sia-hostd", None)
+                .await
+                .unwrap_err()
+                .to_string(),
             "this runtime cannot read Sia (hostd)'s wallet file"
         );
     }

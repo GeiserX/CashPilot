@@ -98,7 +98,11 @@ impl NativeService {
                             args: s(&b["args"]),
                             firewall_block: b["firewall_block"]
                                 .as_array()
-                                .map(|n| n.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                                .map(|n| {
+                                    n.iter()
+                                        .filter_map(|x| x.as_str().map(str::to_owned))
+                                        .collect()
+                                })
                                 .unwrap_or_default(),
                         })
                         .collect()
@@ -113,7 +117,10 @@ impl NativeService {
                 .as_array()
                 .map(|a| {
                     a.iter()
-                        .filter(|e| e.get("seed_file").is_some_and(|f| !f.is_null()) && !s(&e["key"]).is_empty())
+                        .filter(|e| {
+                            e.get("seed_file").is_some_and(|f| !f.is_null())
+                                && !s(&e["key"]).is_empty()
+                        })
                         .map(|e| s(&e["key"]))
                         .take(1)
                         .collect()
@@ -129,21 +136,30 @@ impl NativeService {
 
     /// Go `NativeBinaryFor` (catalog.go:975-982).
     pub fn native_binary_for(&self, goos: &str, goarch: &str) -> Option<&NativeBinary> {
-        self.binaries.iter().find(|b| b.os == goos && b.arch == goarch)
+        self.binaries
+            .iter()
+            .find(|b| b.os == goos && b.arch == goarch)
     }
 }
 
 /// Go `StopTimeoutSeconds` (mounts.go:23-28).
 pub fn stop_timeout_seconds(svc: &NativeService) -> i64 {
-    if svc.stop_timeout > 0 { svc.stop_timeout } else { DEFAULT_STOP_TIMEOUT }
+    if svc.stop_timeout > 0 {
+        svc.stop_timeout
+    } else {
+        DEFAULT_STOP_TIMEOUT
+    }
 }
 
-static SUBSTITUTE_VAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}").unwrap());
+static SUBSTITUTE_VAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}").unwrap());
 
 /// Go `substitute` (runtime.go:2132-2140): one pass, each placeholder once.
 pub fn substitute(value: &str, env: &BTreeMap<String, String>) -> String {
     SUBSTITUTE_VAR
-        .replace_all(value, |c: &regex::Captures<'_>| env.get(&c[1]).cloned().unwrap_or_else(|| c[0].to_owned()))
+        .replace_all(value, |c: &regex::Captures<'_>| {
+            env.get(&c[1]).cloned().unwrap_or_else(|| c[0].to_owned())
+        })
         .into_owned()
 }
 
@@ -154,9 +170,17 @@ pub fn tokenize_command(s: &str) -> Vec<String> {
     let (mut started, mut in_single, mut in_double) = (false, false, false);
     for r in s.chars() {
         if in_single {
-            if r == '\'' { in_single = false } else { cur.push(r) }
+            if r == '\'' {
+                in_single = false
+            } else {
+                cur.push(r)
+            }
         } else if in_double {
-            if r == '"' { in_double = false } else { cur.push(r) }
+            if r == '"' {
+                in_double = false
+            } else {
+                cur.push(r)
+            }
         } else if r == '\'' {
             in_single = true;
             started = true;
@@ -181,7 +205,10 @@ pub fn tokenize_command(s: &str) -> Vec<String> {
 
 /// Go `buildCommandArgs` (runtime.go:2236-2246).
 pub fn build_command_args(template: &str, env: &BTreeMap<String, String>) -> Vec<String> {
-    tokenize_command(template).iter().map(|t| substitute(t, env)).collect()
+    tokenize_command(template)
+        .iter()
+        .map(|t| substitute(t, env))
+        .collect()
 }
 
 /// Go `envSlice` (runtime.go:2302-2308). Go walks the map in random order; this
@@ -194,7 +221,11 @@ pub fn env_slice(env: &BTreeMap<String, String>) -> Vec<String> {
 pub use cashpilot_desktop_app::device_hostname;
 
 /// Go `buildNativeEnv` (native.go:994-1012).
-pub fn build_native_env(svc: &NativeService, overrides: &BTreeMap<String, String>, hostname: &str) -> BTreeMap<String, String> {
+pub fn build_native_env(
+    svc: &NativeService,
+    overrides: &BTreeMap<String, String>,
+    hostname: &str,
+) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
     for (key, default) in &svc.env {
         if !default.is_empty() {
@@ -239,7 +270,10 @@ pub fn parse_memory_bytes(s: &str) -> Result<i64, String> {
     if multiplier != 1 {
         raw.pop();
     }
-    let value: f64 = raw.trim().parse().map_err(|_| format!("{s:?} is not a valid size: invalid syntax"))?;
+    let value: f64 = raw
+        .trim()
+        .parse()
+        .map_err(|_| format!("{s:?} is not a valid size: invalid syntax"))?;
     if value <= 0.0 || value.is_nan() {
         return Err(format!("{s:?} must be a positive size"));
     }
@@ -256,7 +290,9 @@ pub enum NativeError {
     Text(String),
     Firewall(FirewallError),
     /// Go `*DeployTargetChanged`.
-    DeployTargetChanged { actual: String },
+    DeployTargetChanged {
+        actual: String,
+    },
     /// Go `ErrNoDeployTarget` wrapped with the service's line.
     NoDeployTarget(String),
     /// Go `errStopRequested`.
@@ -317,14 +353,22 @@ pub struct NativeDeploySpec {
 /// Downloads one artifact (the HTTP part of Go `download`). Answers the status and up
 /// to `max + 1` body bytes; the HTTPS and checksum rules stay in [`NativeProvider`].
 pub trait Downloader: Send + Sync {
-    fn get<'a>(&'a self, url: &'a str, max: u64) -> cashpilot_desktop_app::BoxFuture<'a, Result<(u16, Vec<u8>), String>>;
+    fn get<'a>(
+        &'a self,
+        url: &'a str,
+        max: u64,
+    ) -> cashpilot_desktop_app::BoxFuture<'a, Result<(u16, Vec<u8>), String>>;
 }
 
 /// No downloader wired: every download fails closed.
 pub struct NoDownloader;
 
 impl Downloader for NoDownloader {
-    fn get<'a>(&'a self, _url: &'a str, _max: u64) -> cashpilot_desktop_app::BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+    fn get<'a>(
+        &'a self,
+        _url: &'a str,
+        _max: u64,
+    ) -> cashpilot_desktop_app::BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
         Box::pin(async { Err("no downloader is wired in this build".to_owned()) })
     }
 }
@@ -342,7 +386,10 @@ struct ProcIdentity {
 }
 
 fn identity_of(e: Option<&NativeRegistryEntry>) -> ProcIdentity {
-    e.map_or_else(ProcIdentity::default, |e| ProcIdentity { pid: e.pid, created: e.create_time })
+    e.map_or_else(ProcIdentity::default, |e| ProcIdentity {
+        pid: e.pid,
+        created: e.create_time,
+    })
 }
 
 struct ManagedInner {
@@ -422,7 +469,9 @@ pub fn go_os_arch() -> (&'static str, &'static str) {
 /// The production pid identity (Go `gopsutilIdentity`, native.go:1041-1055).
 pub fn os_identity(pid: i32) -> Option<(String, i64)> {
     match cashpilot_desktop_runtime::process_probe::probe_pid(pid) {
-        cashpilot_desktop_runtime::process_probe::LiveProcessProbe::Alive(id) => Some((id.exe_path, id.create_time_ms)),
+        cashpilot_desktop_runtime::process_probe::LiveProcessProbe::Alive(id) => {
+            Some((id.exe_path, id.create_time_ms))
+        }
         _ => None,
     }
 }
@@ -441,7 +490,11 @@ fn linux_rss_mb(pid: i32) -> f64 {
     let Ok(statm) = std::fs::read_to_string(format!("/proc/{pid}/statm")) else {
         return 0.0;
     };
-    let pages: f64 = statm.split_whitespace().nth(1).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let pages: f64 = statm
+        .split_whitespace()
+        .nth(1)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
     pages * 4096.0 / 1024.0 / 1024.0
 }
 
@@ -452,7 +505,11 @@ pub fn os_signal(pid: u32, kill: bool) -> Result<(), String> {
 
 impl NativeProvider {
     /// Go `NewNativeProcessProvider` (native.go:164-192).
-    pub fn new(app_dir: &Path, firewall: Arc<dyn NativeFirewall>, downloader: Arc<dyn Downloader>) -> Self {
+    pub fn new(
+        app_dir: &Path,
+        firewall: Arc<dyn NativeFirewall>,
+        downloader: Arc<dyn Downloader>,
+    ) -> Self {
         let base = app_dir.join("native");
         let (os, arch) = go_os_arch();
         Self {
@@ -490,10 +547,16 @@ impl NativeProvider {
     pub fn set_stat_fn(&mut self, f: impl Fn(i32) -> (f64, f64, bool) + Send + Sync + 'static) {
         self.stat_fn = Arc::new(f);
     }
-    pub fn set_identity_fn(&mut self, f: impl Fn(i32) -> Option<(String, i64)> + Send + Sync + 'static) {
+    pub fn set_identity_fn(
+        &mut self,
+        f: impl Fn(i32) -> Option<(String, i64)> + Send + Sync + 'static,
+    ) {
         self.identity_fn = Arc::new(f);
     }
-    pub fn set_signal_fn(&mut self, f: impl Fn(u32, bool) -> Result<(), String> + Send + Sync + 'static) {
+    pub fn set_signal_fn(
+        &mut self,
+        f: impl Fn(u32, bool) -> Result<(), String> + Send + Sync + 'static,
+    ) {
         self.signal_fn = Arc::new(f);
     }
     pub fn base_dir(&self) -> &Path {
@@ -536,7 +599,12 @@ impl NativeProvider {
                 bin.bin
             )));
         }
-        let program = self.base_dir.join(slug).join(from_slash(&bin.bin)).to_string_lossy().into_owned();
+        let program = self
+            .base_dir
+            .join(slug)
+            .join(from_slash(&bin.bin))
+            .to_string_lossy()
+            .into_owned();
         let reg = self.read_registry()?;
         let prev = reg.entries.get(slug);
         let old = firewall::obsolete_firewall_program(
@@ -544,7 +612,13 @@ impl NativeProvider {
             &program,
             &bin.firewall_block,
         );
-        Ok(firewall::firewall_admin_step(self.firewall.as_ref(), slug, &program, &bin.firewall_block, &old)?)
+        Ok(firewall::firewall_admin_step(
+            self.firewall.as_ref(),
+            slug,
+            &program,
+            &bin.firewall_block,
+            &old,
+        )?)
     }
 
     /// Go `hasProgram` (deploy_target.go:77-89).
@@ -552,9 +626,12 @@ impl NativeProvider {
         if self.procs.lock().unwrap().contains_key(slug) {
             return Ok(true);
         }
-        let reg = self
-            .read_registry()
-            .map_err(|e| NativeError::Text(format!("{}: {e}", ts("go.runtime.target.registryUnread", &[]))))?;
+        let reg = self.read_registry().map_err(|e| {
+            NativeError::Text(format!(
+                "{}: {e}",
+                ts("go.runtime.target.registryUnread", &[])
+            ))
+        })?;
         Ok(reg.entries.contains_key(slug))
     }
 
@@ -565,20 +642,30 @@ impl NativeProvider {
         spec: &NativeDeploySpec,
         progress: Option<&(dyn Fn(String) + Send + Sync)>,
     ) -> Result<NativeInfo, NativeError> {
-        held.verify(&spec.slug).map_err(|e| NativeError::Text(e.to_string()))?;
+        held.verify(&spec.slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
         let svc = &spec.service;
         let Some(bin) = svc.native_binary_for(&self.goos, &self.goarch).cloned() else {
             return Err(NativeError::Text(ts(
                 "go.runtime.native.noBinary",
-                &[("name", &svc.name), ("os", &self.goos), ("arch", &self.goarch)],
+                &[
+                    ("name", &svc.name),
+                    ("os", &self.goos),
+                    ("arch", &self.goarch),
+                ],
             )));
         };
         if let Some(expected) = &spec.expected_container {
             if self.has_program(&spec.slug)? {
-                return Err(NativeError::NoDeployTarget(ts("go.runtime.native.noContainer", &[("name", &svc.name)])));
+                return Err(NativeError::NoDeployTarget(ts(
+                    "go.runtime.native.noContainer",
+                    &[("name", &svc.name)],
+                )));
             }
             if expected != NO_CONTAINER {
-                return Err(NativeError::DeployTargetChanged { actual: NO_CONTAINER.into() });
+                return Err(NativeError::DeployTargetChanged {
+                    actual: NO_CONTAINER.into(),
+                });
             }
         }
         let slug_dir = self.base_dir.join(&spec.slug);
@@ -596,16 +683,31 @@ impl NativeProvider {
             &bin_path,
             &bin.firewall_block,
         );
-        let step = firewall::firewall_admin_step(self.firewall.as_ref(), &spec.slug, &bin_path, &bin.firewall_block, &old)?;
+        let step = firewall::firewall_admin_step(
+            self.firewall.as_ref(),
+            &spec.slug,
+            &bin_path,
+            &bin.firewall_block,
+            &old,
+        )?;
         let may_elevate = step.approved_by(spec.admin_approval.as_ref());
         if step.needed && !may_elevate {
-            return Err(FirewallError::AdminApprovalNeeded { slug: spec.slug.clone(), name: svc.name.clone() }.into());
+            return Err(FirewallError::AdminApprovalNeeded {
+                slug: spec.slug.clone(),
+                name: svc.name.clone(),
+            }
+            .into());
         }
 
-        self.stop_internal(&spec.slug, false, self.grace_for(stop_timeout_seconds(svc))).await?;
+        self.stop_internal(&spec.slug, false, self.grace_for(stop_timeout_seconds(svc)))
+            .await?;
         if !old.is_empty() {
             self.firewall
-                .remove(&spec.slug, &old, may_elevate && !step.remove_rule_name.is_empty())
+                .remove(
+                    &spec.slug,
+                    &old,
+                    may_elevate && !step.remove_rule_name.is_empty(),
+                )
                 .map_err(|e| NativeError::Firewall(firewall::name_admin_approval(e, &svc.name)))?;
         }
         if let Some(p) = progress {
@@ -618,10 +720,20 @@ impl NativeProvider {
             firewall_block: bin.firewall_block.clone(),
         };
         let mp = self
-            .launch_process(&spec.slug, &bin_path, args, env_slice(&env), svc.resources.clone(), may_elevate && !step.rule_name.is_empty(), desc)
+            .launch_process(
+                &spec.slug,
+                &bin_path,
+                args,
+                env_slice(&env),
+                svc.resources.clone(),
+                may_elevate && !step.rule_name.is_empty(),
+                desc,
+            )
             .await
             .map_err(|e| match e {
-                NativeError::Firewall(f) => NativeError::Firewall(firewall::name_admin_approval(f, &svc.name)),
+                NativeError::Firewall(f) => {
+                    NativeError::Firewall(firewall::name_admin_approval(f, &svc.name))
+                }
                 other => other,
             })?;
         Ok(NativeInfo {
@@ -635,8 +747,13 @@ impl NativeProvider {
     }
 
     /// Go `Start` (native.go:408-437).
-    pub async fn start(self: &Arc<Self>, held: &cashpilot_desktop_app::HeldSlug, slug: &str) -> Result<(), NativeError> {
-        held.verify(slug).map_err(|e| NativeError::Text(e.to_string()))?;
+    pub async fn start(
+        self: &Arc<Self>,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+    ) -> Result<(), NativeError> {
+        held.verify(slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
         let mp = self.procs.lock().unwrap().get(slug).cloned();
         if let Some(mp) = mp {
             if self.proc_alive(&mp) {
@@ -645,10 +762,16 @@ impl NativeProvider {
         }
         let reg = self.read_registry()?;
         let Some(e) = reg.entries.get(slug) else {
-            return Err(NativeError::Text(ts("go.runtime.native.notDeployed", &[("slug", &format!("{slug:?}"))])));
+            return Err(NativeError::Text(ts(
+                "go.runtime.native.notDeployed",
+                &[("slug", &format!("{slug:?}"))],
+            )));
         };
         if e.bin_path.is_empty() || !file_exists(Path::new(&e.bin_path)) {
-            return Err(NativeError::Text(ts("go.runtime.native.binaryMissing", &[("slug", &format!("{slug:?}"))])));
+            return Err(NativeError::Text(ts(
+                "go.runtime.native.binaryMissing",
+                &[("slug", &format!("{slug:?}"))],
+            )));
         }
         if self.entry_is_ours(Some(e)) {
             return Ok(());
@@ -659,20 +782,40 @@ impl NativeProvider {
             archive: e.archive.clone(),
             firewall_block: e.firewall_block.clone(),
         };
-        self.launch_process(slug, &e.bin_path.clone(), e.args.clone(), e.env.clone(), ResourceLimits::default(), false, desc)
-            .await
-            .map(|_| ())
+        self.launch_process(
+            slug,
+            &e.bin_path.clone(),
+            e.args.clone(),
+            e.env.clone(),
+            ResourceLimits::default(),
+            false,
+            desc,
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Go `Stop` (native.go:442-464).
-    pub async fn stop(&self, held: &cashpilot_desktop_app::HeldSlug, slug: &str, stop_timeout_seconds: i64) -> Result<(), NativeError> {
-        held.verify(slug).map_err(|e| NativeError::Text(e.to_string()))?;
-        if self.stop_managed(slug, self.grace_for(stop_timeout_seconds)).await {
+    pub async fn stop(
+        &self,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+        stop_timeout_seconds: i64,
+    ) -> Result<(), NativeError> {
+        held.verify(slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
+        if self
+            .stop_managed(slug, self.grace_for(stop_timeout_seconds))
+            .await
+        {
             return self.mutate_registry(|reg| mark_stopped(reg, slug));
         }
         let reg = self.read_registry()?;
         let Some(e) = reg.entries.get(slug) else {
-            return Err(NativeError::Text(ts("go.runtime.native.notRunning", &[("slug", &format!("{slug:?}"))])));
+            return Err(NativeError::Text(ts(
+                "go.runtime.native.notRunning",
+                &[("slug", &format!("{slug:?}"))],
+            )));
         };
         if e.pid > 0 && self.entry_is_ours(Some(e)) {
             self.signal_pid(e.pid, false).await;
@@ -681,18 +824,31 @@ impl NativeProvider {
     }
 
     /// Go `Restart` (native.go:467-475).
-    pub async fn restart(self: &Arc<Self>, held: &cashpilot_desktop_app::HeldSlug, slug: &str, stop_timeout_seconds: i64) -> Result<(), NativeError> {
-        held.verify(slug).map_err(|e| NativeError::Text(e.to_string()))?;
+    pub async fn restart(
+        self: &Arc<Self>,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+        stop_timeout_seconds: i64,
+    ) -> Result<(), NativeError> {
+        held.verify(slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
         self.stop(held, slug, stop_timeout_seconds).await?;
         self.start(held, slug).await
     }
 
     /// Go `Remove` (native.go:489-512).
-    pub async fn remove(&self, held: &cashpilot_desktop_app::HeldSlug, slug: &str, stop_timeout_seconds: i64) -> Result<(), NativeError> {
-        held.verify(slug).map_err(|e| NativeError::Text(e.to_string()))?;
+    pub async fn remove(
+        &self,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+        stop_timeout_seconds: i64,
+    ) -> Result<(), NativeError> {
+        held.verify(slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
         let reg = self.read_registry()?;
         let e = reg.entries.get(slug).cloned();
-        self.stop_internal(slug, true, self.grace_for(stop_timeout_seconds)).await?;
+        self.stop_internal(slug, true, self.grace_for(stop_timeout_seconds))
+            .await?;
         match std::fs::remove_dir_all(self.base_dir.join(slug)) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
@@ -755,7 +911,8 @@ impl NativeProvider {
     ) -> Result<Arc<Managed>, NativeError> {
         // Fail closed: a binary that declares firewall_block never runs without its rule.
         if !desc.firewall_block.is_empty() {
-            self.firewall.ensure(slug, bin_path, &desc.firewall_block, may_elevate)?;
+            self.firewall
+                .ensure(slug, bin_path, &desc.firewall_block, may_elevate)?;
         }
         let mp = Arc::new(Managed {
             slug: slug.to_owned(),
@@ -763,8 +920,16 @@ impl NativeProvider {
             args,
             env,
             res,
-            log: Arc::new(RotatingLog::new(self.base_dir.join(slug).join("log"), self.log_cap)),
-            inner: Mutex::new(ManagedInner { pid: None, child: None, stopping: false, recorded: ProcIdentity::default() }),
+            log: Arc::new(RotatingLog::new(
+                self.base_dir.join(slug).join("log"),
+                self.log_cap,
+            )),
+            inner: Mutex::new(ManagedInner {
+                pid: None,
+                child: None,
+                stopping: false,
+                recorded: ProcIdentity::default(),
+            }),
             stop: CancellationToken::new(),
             done: CancellationToken::new(),
         });
@@ -772,7 +937,10 @@ impl NativeProvider {
             mp.log.close();
             return Err(e);
         }
-        self.procs.lock().unwrap().insert(slug.to_owned(), Arc::clone(&mp));
+        self.procs
+            .lock()
+            .unwrap()
+            .insert(slug.to_owned(), Arc::clone(&mp));
         if let Err(e) = self.persist_running(&mp, &desc) {
             // A child the registry does not name would outlive the app untracked.
             {
@@ -813,7 +981,9 @@ impl NativeProvider {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(false);
-        let mut child = cmd.spawn().map_err(|e| NativeError::Text(format!("fork/exec {}: {}", mp.bin_path, errno_text(&e))))?;
+        let mut child = cmd.spawn().map_err(|e| {
+            NativeError::Text(format!("fork/exec {}: {}", mp.bin_path, errno_text(&e)))
+        })?;
         let pid = child.id();
         if let Some(out) = child.stdout.take() {
             tokio::spawn(pump(out, Arc::clone(&mp.log)));
@@ -913,9 +1083,19 @@ impl NativeProvider {
     }
 
     /// Go `respawnHeld` (native.go:779-820).
-    fn respawn_held(&self, held: &cashpilot_desktop_app::HeldSlug, mp: &Arc<Managed>) -> Result<bool, NativeError> {
-        held.verify(&mp.slug).map_err(|e| NativeError::Text(e.to_string()))?;
-        let current = self.procs.lock().unwrap().get(&mp.slug).is_some_and(|m| Arc::ptr_eq(m, mp));
+    fn respawn_held(
+        &self,
+        held: &cashpilot_desktop_app::HeldSlug,
+        mp: &Arc<Managed>,
+    ) -> Result<bool, NativeError> {
+        held.verify(&mp.slug)
+            .map_err(|e| NativeError::Text(e.to_string()))?;
+        let current = self
+            .procs
+            .lock()
+            .unwrap()
+            .get(&mp.slug)
+            .is_some_and(|m| Arc::ptr_eq(m, mp));
         if !current {
             return Ok(false);
         }
@@ -955,7 +1135,11 @@ impl NativeProvider {
 
     /// Go `graceFor` (native.go:843-848).
     pub fn grace_for(&self, seconds: i64) -> Duration {
-        if seconds > 0 { Duration::from_secs(seconds as u64) } else { self.stop_timeout }
+        if seconds > 0 {
+            Duration::from_secs(seconds as u64)
+        } else {
+            self.stop_timeout
+        }
     }
 
     /// Go `stopManaged` (native.go:853-868).
@@ -987,7 +1171,12 @@ impl NativeProvider {
     }
 
     /// Go `stopInternal` (native.go:874-888).
-    async fn stop_internal(&self, slug: &str, force: bool, grace: Duration) -> Result<(), NativeError> {
+    async fn stop_internal(
+        &self,
+        slug: &str,
+        force: bool,
+        grace: Duration,
+    ) -> Result<(), NativeError> {
         if self.stop_managed(slug, grace).await {
             return Ok(());
         }
@@ -1053,7 +1242,12 @@ impl NativeProvider {
     }
 
     /// Go `ensureBinary` (native.go:1071-1121).
-    async fn ensure_binary(&self, slug_dir: &Path, bin: &NativeBinary, progress: Option<&(dyn Fn(String) + Send + Sync)>) -> Result<String, NativeError> {
+    async fn ensure_binary(
+        &self,
+        slug_dir: &Path,
+        bin: &NativeBinary,
+        progress: Option<&(dyn Fn(String) + Send + Sync)>,
+    ) -> Result<String, NativeError> {
         create_dir_all_mode(slug_dir).map_err(|e| io_text(&e))?;
         if bin.bin.is_empty() || !is_local(&bin.bin) {
             return Err(NativeError::Text(format!(
@@ -1063,7 +1257,10 @@ impl NativeProvider {
         }
         let target = slug_dir.join(from_slash(&bin.bin));
         if target != slug_dir && !target.starts_with(slug_dir) {
-            return Err(NativeError::Text(format!("refusing native binary path {:?}: it escapes the service directory", bin.bin)));
+            return Err(NativeError::Text(format!(
+                "refusing native binary path {:?}: it escapes the service directory",
+                bin.bin
+            )));
         }
         let marker = slug_dir.join(".verified-sha256");
         if is_hex_sha256(&bin.sha256) && file_exists(&target) {
@@ -1082,29 +1279,44 @@ impl NativeProvider {
         }
         extract_artifact(&bin.archive, &data, slug_dir, &target, self.max_extract)?;
         if !file_exists(&target) {
-            return Err(NativeError::Text(format!("native binary {:?} not found after extracting {}", bin.bin, bin.url)));
+            return Err(NativeError::Text(format!(
+                "native binary {:?} not found after extracting {}",
+                bin.bin, bin.url
+            )));
         }
         set_mode(&target, 0o700).map_err(|e| io_text(&e))?;
-        write_mode(&marker, bin.sha256.trim().to_lowercase().as_bytes(), 0o600).map_err(|e| io_text(&e))?;
+        write_mode(&marker, bin.sha256.trim().to_lowercase().as_bytes(), 0o600)
+            .map_err(|e| io_text(&e))?;
         Ok(target.to_string_lossy().into_owned())
     }
 
     /// Go `download` (native.go:1126-1158).
     async fn download(&self, url: &str, expected: &str) -> Result<Vec<u8>, NativeError> {
         if !is_https(url) {
-            return Err(NativeError::Text(format!("refusing non-HTTPS native binary URL {url:?}")));
+            return Err(NativeError::Text(format!(
+                "refusing non-HTTPS native binary URL {url:?}"
+            )));
         }
         if !is_hex_sha256(expected) {
             return Err(NativeError::Text(format!(
                 "native binary {url:?} has no valid SHA-256 checksum (got {expected:?}); refusing to download an unverified binary"
             )));
         }
-        let (status, data) = self.downloader.get(url, self.max_download).await.map_err(NativeError::Text)?;
+        let (status, data) = self
+            .downloader
+            .get(url, self.max_download)
+            .await
+            .map_err(NativeError::Text)?;
         if status != 200 {
-            return Err(NativeError::Text(format!("downloading {url:?}: HTTP {status}")));
+            return Err(NativeError::Text(format!(
+                "downloading {url:?}: HTTP {status}"
+            )));
         }
         if data.len() as u64 > self.max_download {
-            return Err(NativeError::Text(format!("native binary {url:?} exceeds the {}-byte download cap", self.max_download)));
+            return Err(NativeError::Text(format!(
+                "native binary {url:?} exceeds the {}-byte download cap",
+                self.max_download
+            )));
         }
         let got = hex::encode(Sha256::digest(&data));
         if !got.eq_ignore_ascii_case(expected.trim()) {
@@ -1179,7 +1391,10 @@ impl NativeProvider {
                 },
             );
         })?;
-        mp.inner.lock().unwrap().recorded = ProcIdentity { pid, created: create_time };
+        mp.inner.lock().unwrap().recorded = ProcIdentity {
+            pid,
+            created: create_time,
+        };
         Ok(())
     }
 
@@ -1196,7 +1411,10 @@ impl NativeProvider {
                 e.desired = "running".into();
             }
         })?;
-        mp.inner.lock().unwrap().recorded = ProcIdentity { pid, created: create_time };
+        mp.inner.lock().unwrap().recorded = ProcIdentity {
+            pid,
+            created: create_time,
+        };
         Ok(())
     }
 }
@@ -1224,7 +1442,9 @@ pub fn container_name(slug: &str) -> String {
 }
 
 fn rfc3339_now() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs()) as i64;
     rfc3339_utc(secs)
 }
 
@@ -1233,7 +1453,12 @@ pub fn rfc3339_utc(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let (y, m, d) = civil_from_days(days);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
@@ -1312,7 +1537,10 @@ pub fn apply_native_resource_limits(pid: u32, res: &ResourceLimits) {
     #[cfg(target_os = "linux")]
     {
         if let Some(adj) = res.oom_score_adj {
-            let _ = std::fs::write(format!("/proc/{pid}/oom_score_adj"), adj.clamp(-1000, 1000).to_string());
+            let _ = std::fs::write(
+                format!("/proc/{pid}/oom_score_adj"),
+                adj.clamp(-1000, 1000).to_string(),
+            );
         }
         if let Ok(max) = parse_memory_bytes(&res.mem_limit) {
             if max > 0 {
@@ -1329,8 +1557,13 @@ pub fn apply_native_resource_limits(pid: u32, res: &ResourceLimits) {
 #[cfg(target_os = "linux")]
 fn apply_cgroup_memory_max(pid: u32, max: i64) -> io::Result<()> {
     let data = std::fs::read_to_string(format!("/proc/{pid}/cgroup"))?;
-    let rel = parse_cgroup_v2_path(&data).ok_or_else(|| io::Error::other("no cgroup v2 (unified) hierarchy for process"))?;
-    cgroup_memory_max_at(&Path::new("/sys/fs/cgroup").join(rel.trim_start_matches('/')), pid, max)
+    let rel = parse_cgroup_v2_path(&data)
+        .ok_or_else(|| io::Error::other("no cgroup v2 (unified) hierarchy for process"))?;
+    cgroup_memory_max_at(
+        &Path::new("/sys/fs/cgroup").join(rel.trim_start_matches('/')),
+        pid,
+        max,
+    )
 }
 
 /// Go `cgroupMemoryMaxAt` (resource_limits_linux.go).
@@ -1348,7 +1581,9 @@ pub fn cgroup_memory_max_at(parent: &Path, pid: u32, max: i64) -> io::Result<()>
 
 /// Go `parseCgroupV2Path` (resource_limits_linux.go).
 pub fn parse_cgroup_v2_path(content: &str) -> Option<String> {
-    content.split('\n').find_map(|l| l.strip_prefix("0::").map(|r| r.trim().to_owned()))
+    content
+        .split('\n')
+        .find_map(|l| l.strip_prefix("0::").map(|r| r.trim().to_owned()))
 }
 
 fn file_exists(p: &Path) -> bool {
@@ -1393,14 +1628,24 @@ pub fn is_local(p: &str) -> bool {
 
 fn is_reserved_windows_name(s: &str) -> bool {
     s.split(['/', '\\']).any(|part| {
-        let base = part.split('.').next().unwrap_or_default().to_ascii_uppercase();
+        let base = part
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_uppercase();
         matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-            || (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.as_bytes()[3].is_ascii_digit())
+            || (base.len() == 4
+                && (base.starts_with("COM") || base.starts_with("LPT"))
+                && base.as_bytes()[3].is_ascii_digit())
     })
 }
 
 fn from_slash(p: &str) -> PathBuf {
-    if cfg!(windows) { PathBuf::from(p.replace('/', "\\")) } else { PathBuf::from(p) }
+    if cfg!(windows) {
+        PathBuf::from(p.replace('/', "\\"))
+    } else {
+        PathBuf::from(p)
+    }
 }
 
 /// Go `os.MkdirAll(p, 0o700)`: new folders get 0700, existing ones keep their mode.
@@ -1434,7 +1679,13 @@ fn write_mode(p: &Path, data: &[u8], mode: u32) -> io::Result<()> {
 }
 
 /// Go `extractArtifact` (native.go:1196-1210).
-pub fn extract_artifact(archive: &str, data: &[u8], dest: &Path, target: &Path, max_extract: u64) -> Result<(), NativeError> {
+pub fn extract_artifact(
+    archive: &str,
+    data: &[u8],
+    dest: &Path,
+    target: &Path,
+    max_extract: u64,
+) -> Result<(), NativeError> {
     match archive.trim().to_lowercase().as_str() {
         "" | "none" | "raw" | "binary" => {
             if let Some(parent) = target.parent() {
@@ -1444,7 +1695,9 @@ pub fn extract_artifact(archive: &str, data: &[u8], dest: &Path, target: &Path, 
         }
         "tar.gz" | "tgz" | "targz" => extract_tar_gz(data, dest, max_extract),
         "zip" => extract_zip(data, dest, max_extract),
-        _ => Err(NativeError::Text(format!("unsupported native archive format {archive:?}"))),
+        _ => Err(NativeError::Text(format!(
+            "unsupported native archive format {archive:?}"
+        ))),
     }
 }
 
@@ -1490,7 +1743,8 @@ fn extract_zip(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), NativeE
         if f.is_symlink {
             continue;
         }
-        let body = crate::zip::read(data, &f, (remaining.max(0) as u64).saturating_add(1)).map_err(NativeError::Text)?;
+        let body = crate::zip::read(data, &f, (remaining.max(0) as u64).saturating_add(1))
+            .map_err(NativeError::Text)?;
         let mode = if f.mode & 0o111 != 0 { 0o700 } else { 0o600 };
         write_extracted_file(&target, &body, mode, &mut remaining, max_extract)?;
     }
@@ -1498,9 +1752,17 @@ fn extract_zip(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), NativeE
 }
 
 /// Go `writeExtractedFile` (native.go:1291-1312).
-fn write_extracted_file(target: &Path, src: &[u8], mode: u32, remaining: &mut i64, max_extract: u64) -> Result<(), NativeError> {
+fn write_extracted_file(
+    target: &Path,
+    src: &[u8],
+    mode: u32,
+    remaining: &mut i64,
+    max_extract: u64,
+) -> Result<(), NativeError> {
     if *remaining <= 0 {
-        return Err(NativeError::Text(format!("archive exceeds the {max_extract}-byte extraction cap")));
+        return Err(NativeError::Text(format!(
+            "archive exceeds the {max_extract}-byte extraction cap"
+        )));
     }
     if let Some(parent) = target.parent() {
         create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
@@ -1509,7 +1771,9 @@ fn write_extracted_file(target: &Path, src: &[u8], mode: u32, remaining: &mut i6
     write_mode(target, &src[..n as usize], mode).map_err(|e| io_text(&e))?;
     *remaining -= n;
     if *remaining < 0 {
-        return Err(NativeError::Text(format!("archive exceeds the {max_extract}-byte extraction cap")));
+        return Err(NativeError::Text(format!(
+            "archive exceeds the {max_extract}-byte extraction cap"
+        )));
     }
     Ok(())
 }
@@ -1517,7 +1781,11 @@ fn write_extracted_file(target: &Path, src: &[u8], mode: u32, remaining: &mut i6
 /// Go `sanitizeExtractPath` (native.go:1317-1328).
 pub fn sanitize_extract_path(dest: &Path, name: &str) -> Option<PathBuf> {
     // Go filepath.FromSlash: only Windows reads a backslash as a separator.
-    let name = if cfg!(windows) { name.replace('\\', "/") } else { name.to_owned() };
+    let name = if cfg!(windows) {
+        name.replace('\\', "/")
+    } else {
+        name.to_owned()
+    };
     let cleaned = crate::seedfile::path_clean(&format!("/{name}"));
     let clean = cleaned.trim_start_matches('/');
     if clean.is_empty() || clean == "." {
@@ -1542,7 +1810,15 @@ struct LogState {
 
 impl RotatingLog {
     pub fn new(path: PathBuf, cap: u64) -> Self {
-        Self { path, cap, state: Mutex::new(LogState { f: None, size: 0, closed: false }) }
+        Self {
+            path,
+            cap,
+            state: Mutex::new(LogState {
+                f: None,
+                size: 0,
+                closed: false,
+            }),
+        }
     }
 
     pub fn write(&self, p: &[u8]) -> io::Result<usize> {
@@ -1605,7 +1881,10 @@ fn open_truncate(p: &Path) -> io::Result<std::fs::File> {
 pub fn read_log_tail(base: &Path, lines: usize) -> String {
     let lines = if lines == 0 { 200 } else { lines };
     let mut buf = Vec::new();
-    for p in [PathBuf::from(format!("{}.1", base.to_string_lossy())), base.to_path_buf()] {
+    for p in [
+        PathBuf::from(format!("{}.1", base.to_string_lossy())),
+        base.to_path_buf(),
+    ] {
         if let Ok(raw) = read_file_tail(&p, MAX_LOG_BYTES) {
             buf.extend(raw);
         }
@@ -1647,7 +1926,11 @@ mod tests {
     struct MapDownloader(Mutex<BTreeMap<String, Vec<u8>>>, Mutex<Vec<String>>);
 
     impl Downloader for MapDownloader {
-        fn get<'a>(&'a self, url: &'a str, _max: u64) -> cashpilot_desktop_app::BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+        fn get<'a>(
+            &'a self,
+            url: &'a str,
+            _max: u64,
+        ) -> cashpilot_desktop_app::BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
             self.1.lock().unwrap().push(url.to_owned());
             let got = self.0.lock().unwrap().get(url).cloned();
             Box::pin(async move { Ok(got.map_or((404, Vec::new()), |b| (200, b))) })
@@ -1658,9 +1941,17 @@ mod tests {
         format!("#!/bin/sh\n{body}\n").into_bytes()
     }
 
-    fn provider(dir: &Path, files: &[(&str, Vec<u8>)]) -> (Arc<NativeProvider>, Arc<MapDownloader>) {
+    fn provider(
+        dir: &Path,
+        files: &[(&str, Vec<u8>)],
+    ) -> (Arc<NativeProvider>, Arc<MapDownloader>) {
         let dl = Arc::new(MapDownloader(
-            Mutex::new(files.iter().map(|(u, b)| ((*u).to_owned(), b.clone())).collect()),
+            Mutex::new(
+                files
+                    .iter()
+                    .map(|(u, b)| ((*u).to_owned(), b.clone()))
+                    .collect(),
+            ),
             Mutex::new(Vec::new()),
         ));
         let mut p = NativeProvider::new(dir, Arc::new(HostFirewall(NoWindowsFirewall)), dl.clone());
@@ -1688,23 +1979,36 @@ mod tests {
                 firewall_block: vec![],
             }],
             command: command.into(),
-            env: vec![("NAME".into(), "{hostname}-${ID}".into()), ("EMPTY".into(), String::new())],
+            env: vec![
+                ("NAME".into(), "{hostname}-${ID}".into()),
+                ("EMPTY".into(), String::new()),
+            ],
             ..Default::default()
         }
     }
 
     #[test]
     fn tokenize_and_substitute_are_gos() {
-        assert_eq!(tokenize_command(r#"run -x 'a b' foo"c d" "" "#), ["run", "-x", "a b", "fooc d", ""]);
+        assert_eq!(
+            tokenize_command(r#"run -x 'a b' foo"c d" "" "#),
+            ["run", "-x", "a b", "fooc d", ""]
+        );
         let env: BTreeMap<String, String> = [("PW".to_owned(), "a b;$(x)".to_owned())].into();
-        assert_eq!(build_command_args("-p ${PW} ${NOPE}", &env), ["-p", "a b;$(x)", "${NOPE}"]);
+        assert_eq!(
+            build_command_args("-p ${PW} ${NOPE}", &env),
+            ["-p", "a b;$(x)", "${NOPE}"]
+        );
         assert!(build_command_args("   ", &env).is_empty());
         let svc = NativeService {
             env: vec![("NAME".into(), "{hostname}-${ID}".into())],
             seed_keys: vec!["SEED".into()],
             ..Default::default()
         };
-        let over: BTreeMap<String, String> = [("ID".to_owned(), "7".to_owned()), ("SEED".to_owned(), "x".to_owned())].into();
+        let over: BTreeMap<String, String> = [
+            ("ID".to_owned(), "7".to_owned()),
+            ("SEED".to_owned(), "x".to_owned()),
+        ]
+        .into();
         assert_eq!(
             env_slice(&build_native_env(&svc, &over, "box")),
             ["ID=7", "NAME=box-7"]
@@ -1712,7 +2016,10 @@ mod tests {
         assert_eq!(parse_memory_bytes("768mb").unwrap(), 768 << 20);
         assert_eq!(parse_memory_bytes("1.5g").unwrap(), 3 << 29);
         assert!(parse_memory_bytes("0").is_err());
-        assert_eq!(parse_cgroup_v2_path("1:name=x:/a\n0::/user.slice/x\n").unwrap(), "/user.slice/x");
+        assert_eq!(
+            parse_cgroup_v2_path("1:name=x:/a\n0::/user.slice/x\n").unwrap(),
+            "/user.slice/x"
+        );
     }
 
     #[test]
@@ -1722,7 +2029,10 @@ mod tests {
         assert!(!is_local("/abs"));
         assert!(!is_local(""));
         let d = Path::new("/base");
-        assert_eq!(sanitize_extract_path(d, "../../etc/passwd").unwrap(), Path::new("/base/etc/passwd"));
+        assert_eq!(
+            sanitize_extract_path(d, "../../etc/passwd").unwrap(),
+            Path::new("/base/etc/passwd")
+        );
         assert!(sanitize_extract_path(d, "./").is_none());
         assert_eq!(last_lines("a\nb\nc\n", 2), "b\nc");
         assert_eq!(rfc3339_utc(0), "1970-01-01T00:00:00Z");
@@ -1737,21 +2047,46 @@ mod tests {
         let sha = hex::encode(Sha256::digest(&body));
         let (p, dl) = provider(dir.path(), &[("https://x/earner", body.clone())]);
         assert_eq!(
-            p.download("http://x/earner", &sha).await.unwrap_err().to_string(),
+            p.download("http://x/earner", &sha)
+                .await
+                .unwrap_err()
+                .to_string(),
             "refusing non-HTTPS native binary URL \"http://x/earner\""
         );
         assert_eq!(
-            p.download("https://x/earner", "TODO-verify").await.unwrap_err().to_string(),
+            p.download("https://x/earner", "TODO-verify")
+                .await
+                .unwrap_err()
+                .to_string(),
             "native binary \"https://x/earner\" has no valid SHA-256 checksum (got \"TODO-verify\"); refusing to download an unverified binary"
         );
-        assert!(dl.1.lock().unwrap().is_empty(), "no request before the checks");
+        assert!(
+            dl.1.lock().unwrap().is_empty(),
+            "no request before the checks"
+        );
         let wrong = "0".repeat(64);
         assert_eq!(
-            p.download("https://x/earner", &wrong).await.unwrap_err().to_string(),
-            format!("native binary \"https://x/earner\" failed SHA-256 verification: got {sha}, want {wrong}")
+            p.download("https://x/earner", &wrong)
+                .await
+                .unwrap_err()
+                .to_string(),
+            format!(
+                "native binary \"https://x/earner\" failed SHA-256 verification: got {sha}, want {wrong}"
+            )
         );
-        assert_eq!(p.download("https://x/missing", &sha).await.unwrap_err().to_string(), "downloading \"https://x/missing\": HTTP 404");
-        assert_eq!(p.download("https://x/earner", &sha.to_uppercase()).await.unwrap(), body);
+        assert_eq!(
+            p.download("https://x/missing", &sha)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "downloading \"https://x/missing\": HTTP 404"
+        );
+        assert_eq!(
+            p.download("https://x/earner", &sha.to_uppercase())
+                .await
+                .unwrap(),
+            body
+        );
     }
 
     #[test]
@@ -1761,9 +2096,16 @@ mod tests {
         assert!(p.read_registry().unwrap().entries.is_empty());
         std::fs::create_dir_all(p.base_dir()).unwrap();
         std::fs::write(p.state_path(), "null").unwrap();
-        let err = p.read_registry().unwrap_err().to_string();
+        let err = p
+            .read_registry()
+            .err()
+            .expect("a null registry is refused")
+            .to_string();
         assert!(err.contains("(the file holds null)"), "{err}");
-        assert!(p.mutate_registry(|_| {}).is_err(), "a registry it cannot read is never written over");
+        assert!(
+            p.mutate_registry(|_| {}).is_err(),
+            "a registry it cannot read is never written over"
+        );
     }
 
     #[cfg(unix)]
@@ -1791,47 +2133,89 @@ mod tests {
         assert_eq!(info.name, "cashpilot-demo");
         assert_eq!(
             *progress.lock().unwrap(),
-            ["Downloading https://x/earner", "Verified SHA-256; extracting", "Starting native process"]
+            [
+                "Downloading https://x/earner",
+                "Verified SHA-256; extracting",
+                "Starting native process"
+            ]
         );
         // state.json in Go's shape: plaintext env records.
-        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
         let e = &raw["entries"]["demo"];
         assert_eq!(e["env"], serde_json::json!(["ID=42", "NAME=box-42"]));
-        assert_eq!(e["args"], serde_json::json!(["--global", "run", "--id", "42"]));
+        assert_eq!(
+            e["args"],
+            serde_json::json!(["--global", "run", "--id", "42"])
+        );
         assert_eq!(e["desired"], "running");
         assert_eq!(e["url"], "https://x/earner");
         assert_eq!(e["archive"], "none");
         let bin = Path::new(e["binPath"].as_str().unwrap());
         assert_eq!(bin, p.base_dir().join("demo").join("earner"));
-        assert_eq!(std::fs::read_to_string(p.base_dir().join("demo/.verified-sha256")).unwrap(), sha);
+        assert_eq!(
+            std::fs::read_to_string(p.base_dir().join("demo/.verified-sha256")).unwrap(),
+            sha
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(p.state_path()).unwrap().permissions().mode() & 0o777, 0o600);
-            assert_eq!(std::fs::metadata(p.base_dir()).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(
+                std::fs::metadata(p.state_path())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+            assert_eq!(
+                std::fs::metadata(p.base_dir())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o700
+            );
         }
         // The supervisor records each crash and each respawn.
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let got = events.lock().unwrap().clone();
             if got.iter().filter(|(e, _)| e == "restarted").count() >= 2 {
-                assert_eq!(got[0], ("process_error".to_owned(), "exited: exit status 3".to_owned()));
-                assert_eq!(got[1], ("restarted".to_owned(), "native supervisor respawn".to_owned()));
+                assert_eq!(
+                    got[0],
+                    (
+                        "process_error".to_owned(),
+                        "exited: exit status 3".to_owned()
+                    )
+                );
+                assert_eq!(
+                    got[1],
+                    (
+                        "restarted".to_owned(),
+                        "native supervisor respawn".to_owned()
+                    )
+                );
                 break;
             }
             assert!(Instant::now() < deadline, "no restarts: {got:?}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let log = p.logs("demo", 2);
-        assert!(log.contains("args=--global run --id 42") || log.contains("name=box-42"), "{log}");
+        assert!(
+            log.contains("args=--global run --id 42") || log.contains("name=box-42"),
+            "{log}"
+        );
         p.stop(&held, "demo", 1).await.unwrap();
-        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
         assert_eq!(raw["entries"]["demo"]["desired"], "stopped");
         assert_eq!(raw["entries"]["demo"]["pid"], 0);
         assert_eq!(p.list().unwrap()[0].status, "stopped");
         p.remove(&held, "demo", 1).await.unwrap();
         assert!(!p.base_dir().join("demo").exists());
-        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
         assert_eq!(raw, serde_json::json!({"entries": {}}));
     }
 
@@ -1843,7 +2227,11 @@ mod tests {
         let sha = hex::encode(Sha256::digest(&body));
         let (p, _) = provider(dir.path(), &[("https://x/earner", body)]);
         let held = HeldSlug::mint_for_test("demo");
-        let spec = NativeDeploySpec { slug: "demo".into(), service: svc("https://x/earner", &sha, ""), ..Default::default() };
+        let spec = NativeDeploySpec {
+            slug: "demo".into(),
+            service: svc("https://x/earner", &sha, ""),
+            ..Default::default()
+        };
         p.deploy(&held, &spec, None).await.unwrap();
         assert_eq!(p.list().unwrap()[0].status, "running");
         p.stop(&held, "demo", 5).await.unwrap();
@@ -1865,7 +2253,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let body = script("trap 'exit 0' TERM; while true; do sleep 0.05; done");
         let sha = hex::encode(Sha256::digest(&body));
-        let dl = Arc::new(MapDownloader(Mutex::new([("https://x/earner".to_owned(), body)].into()), Mutex::new(Vec::new())));
+        let dl = Arc::new(MapDownloader(
+            Mutex::new([("https://x/earner".to_owned(), body)].into()),
+            Mutex::new(Vec::new()),
+        ));
         let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
         let mut p = NativeProvider::new(dir.path(), fw.clone(), dl);
         let (os, arch) = go_os_arch();
@@ -1874,27 +2265,60 @@ mod tests {
         let mut service = svc("https://x/earner", &sha, "");
         service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
         let step = p.admin_step(&service, "demo").unwrap();
-        let program = p.base_dir().join("demo").join("earner").to_string_lossy().into_owned();
+        let program = p
+            .base_dir()
+            .join("demo")
+            .join("earner")
+            .to_string_lossy()
+            .into_owned();
         assert_eq!(
             serde_json::to_value(&step).unwrap(),
             serde_json::json!({"needed": true, "kind": "firewall-rule", "ruleName": firewall::firewall_rule_name("demo", &program), "program": program, "networks": ["10.0.0.0/8"]})
         );
         let held = HeldSlug::mint_for_test("demo");
-        let mut spec = NativeDeploySpec { slug: "demo".into(), service: service.clone(), ..Default::default() };
+        let mut spec = NativeDeploySpec {
+            slug: "demo".into(),
+            service: service.clone(),
+            ..Default::default()
+        };
         let err = p.deploy(&held, &spec, None).await.unwrap_err();
-        assert_eq!(err, NativeError::Firewall(FirewallError::AdminApprovalNeeded { slug: "demo".into(), name: "Demo".into() }));
-        assert!(fw.0.scripts.lock().unwrap().is_empty(), "no prompt without the approval");
+        assert_eq!(
+            err,
+            NativeError::Firewall(FirewallError::AdminApprovalNeeded {
+                slug: "demo".into(),
+                name: "Demo".into()
+            })
+        );
+        assert!(
+            fw.0.scripts.lock().unwrap().is_empty(),
+            "no prompt without the approval"
+        );
         spec.admin_approval = Some(step.clone());
         p.deploy(&held, &spec, None).await.unwrap();
         assert_eq!(
             *fw.0.scripts.lock().unwrap(),
-            [firewall::firewall_create_script(&firewall::firewall_rule_name("demo", &program), &program, &["10.0.0.0/8".to_owned()])]
+            [firewall::firewall_create_script(
+                &firewall::firewall_rule_name("demo", &program),
+                &program,
+                &["10.0.0.0/8".to_owned()]
+            )]
         );
-        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
-        assert_eq!(raw["entries"]["demo"]["firewallBlock"], serde_json::json!(["10.0.0.0/8"]));
-        assert_eq!(serde_json::to_value(p.admin_step(&service, "demo").unwrap()).unwrap(), serde_json::json!({"needed": false}));
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(p.state_path()).unwrap()).unwrap();
+        assert_eq!(
+            raw["entries"]["demo"]["firewallBlock"],
+            serde_json::json!(["10.0.0.0/8"])
+        );
+        assert_eq!(
+            serde_json::to_value(p.admin_step(&service, "demo").unwrap()).unwrap(),
+            serde_json::json!({"needed": false})
+        );
         p.remove(&held, "demo", 1).await.unwrap();
-        assert_eq!(fw.0.scripts.lock().unwrap().len(), 2, "Remove deletes the rule");
+        assert_eq!(
+            fw.0.scripts.lock().unwrap().len(),
+            2,
+            "Remove deletes the rule"
+        );
         assert!(fw.0.scripts.lock().unwrap()[1].contains("Remove-NetFirewallRule"));
     }
 
@@ -1903,7 +2327,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (p, _) = provider(dir.path(), &[]);
         p.mutate_registry(|r| {
-            r.entries.insert("demo".into(), NativeRegistryEntry { slug: "demo".into(), ..Default::default() });
+            r.entries.insert(
+                "demo".into(),
+                NativeRegistryEntry {
+                    slug: "demo".into(),
+                    ..Default::default()
+                },
+            );
         })
         .unwrap();
         let held = HeldSlug::mint_for_test("demo");
@@ -1919,7 +2349,11 @@ mod tests {
         );
         let mut other = NativeService::default();
         other.name = "X".into();
-        let spec = NativeDeploySpec { slug: "demo".into(), service: other, ..Default::default() };
+        let spec = NativeDeploySpec {
+            slug: "demo".into(),
+            service: other,
+            ..Default::default()
+        };
         let (os, arch) = go_os_arch();
         assert_eq!(
             p.deploy(&held, &spec, None).await.unwrap_err().to_string(),
@@ -1934,7 +2368,10 @@ mod tests {
         let log = RotatingLog::new(path.clone(), 10);
         log.write(b"0123456\n").unwrap();
         log.write(b"abcdef\n").unwrap();
-        assert_eq!(std::fs::read(format!("{}.1", path.display())).unwrap(), b"0123456\n");
+        assert_eq!(
+            std::fs::read(format!("{}.1", path.display())).unwrap(),
+            b"0123456\n"
+        );
         assert_eq!(std::fs::read(&path).unwrap(), b"abcdef\n");
         assert_eq!(read_log_tail(&path, 0), "0123456\nabcdef");
         log.close();

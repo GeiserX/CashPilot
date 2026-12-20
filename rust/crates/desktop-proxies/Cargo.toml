@@ -6,12 +6,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-cashpilot-desktop-app = { path = "../desktop-app" }
-cashpilot-proxy-directory-api = { path = "../proxy-directory-api" }
+cashpilot-desktop-native = { path = "../desktop-native" }
+cashpilot-store-desktop = { path = "../store-desktop" }
+regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["sync", "time"] }
-tokio-util = "0.7"
 
 [dev-dependencies]
-serde_json = "1"
+tempfile = "3"

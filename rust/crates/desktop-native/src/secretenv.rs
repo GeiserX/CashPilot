@@ -40,7 +40,10 @@ pub fn earner_secrets_mode() -> &'static str {
 
 /// Go `EarnerSecretsReport` (secretenv.go:79-85): "unavailable" when the mode is on and
 /// this build carries no start program for either family.
-pub fn earner_secrets_report(mode: &str, shim_for: &dyn Fn(&str) -> Option<Vec<u8>>) -> &'static str {
+pub fn earner_secrets_report(
+    mode: &str,
+    shim_for: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> &'static str {
     if mode == "file" {
         if shim_for("amd64").is_none() && shim_for("arm64").is_none() {
             return "unavailable";
@@ -185,12 +188,18 @@ pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Optio
     let mut secret = std::collections::BTreeSet::new();
     for v in &vars {
         if v.value.contains(&0) {
-            log(format!("A credential of {slug} holds a NUL byte; it keeps its credentials in its environment"));
+            log(format!(
+                "A credential of {slug} holds a NUL byte; it keeps its credentials in its environment"
+            ));
             return None;
         }
         secret.insert(v.name.clone());
     }
-    let contains = |hay: &str, v: &Var| hay.as_bytes().windows(v.value.len()).any(|w| w == v.value.as_slice());
+    let contains = |hay: &str, v: &Var| {
+        hay.as_bytes()
+            .windows(v.value.len())
+            .any(|w| w == v.value.as_slice())
+    };
     let mut rest = Vec::new();
     for (key, value) in input.env {
         if secret.contains(key) {
@@ -198,7 +207,9 @@ pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Optio
         }
         for v in &vars {
             if contains(value, v) {
-                log(format!("{key} of {slug} holds a credential; it keeps its credentials in its environment"));
+                log(format!(
+                    "{key} of {slug} holds a credential; it keeps its credentials in its environment"
+                ));
                 return None;
             }
         }
@@ -233,7 +244,9 @@ pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Optio
     for token in &base {
         for v in &vars {
             if contains(token, v) {
-                log(format!("The entrypoint of {slug} holds a credential; it keeps its credentials in its environment"));
+                log(format!(
+                    "The entrypoint of {slug} holds a credential; it keeps its credentials in its environment"
+                ));
                 return None;
             }
         }
@@ -245,7 +258,9 @@ pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Optio
     let mut argv = base;
     argv.extend(tokens);
     if argv.is_empty() {
-        log(format!("{slug} has no entrypoint or command to start; it keeps its credentials in its environment"));
+        log(format!(
+            "{slug} has no entrypoint or command to start; it keeps its credentials in its environment"
+        ));
         return None;
     }
     let (uid, mode) = secret_owner(&input.image.user);
@@ -290,8 +305,12 @@ impl SecretPlan {
         cfg.env = self.env.clone();
         cfg.entrypoint = Some(self.entrypoint.clone());
         cfg.cmd = Some(self.cmd.clone());
-        cfg.labels.insert(LABEL_SECRET_KEYS.to_owned(), self.keys.join(","));
-        cfg.labels.insert(LABEL_SECRET_ENTRYPOINT.to_owned(), self.entrypoint_len.to_string());
+        cfg.labels
+            .insert(LABEL_SECRET_KEYS.to_owned(), self.keys.join(","));
+        cfg.labels.insert(
+            LABEL_SECRET_ENTRYPOINT.to_owned(),
+            self.entrypoint_len.to_string(),
+        );
     }
 
     /// Go `archive` (secretenv.go:272-299): the folder as a tar for CopyToContainer at
@@ -300,8 +319,20 @@ impl SecretPlan {
         let dir = SECRET_DIR.trim_start_matches('/');
         let mut w = tar::Writer::new();
         w.dir(&format!("{dir}/"), 0o755, mtime);
-        w.file(&format!("{dir}/{SECRET_SHIM_NAME}"), &self.shim, 0o555, 0, mtime);
-        w.file(&format!("{dir}/{SECRET_ENV_NAME}"), &self.file, self.mode, self.uid, mtime);
+        w.file(
+            &format!("{dir}/{SECRET_SHIM_NAME}"),
+            &self.shim,
+            0o555,
+            0,
+            mtime,
+        );
+        w.file(
+            &format!("{dir}/{SECRET_ENV_NAME}"),
+            &self.file,
+            self.mode,
+            self.uid,
+            mtime,
+        );
         w.finish()
     }
 }
@@ -310,7 +341,9 @@ impl SecretPlan {
 pub fn secret_shaped(cfg: Option<&SecretConfig>) -> bool {
     cfg.is_some_and(|c| {
         c.entrypoint.as_deref() == Some(&[SECRET_SHIM_PATH.to_owned()][..])
-            && c.labels.get(LABEL_SECRET_KEYS).is_some_and(|v| !v.is_empty())
+            && c.labels
+                .get(LABEL_SECRET_KEYS)
+                .is_some_and(|v| !v.is_empty())
     })
 }
 
@@ -324,11 +357,20 @@ pub fn secret_logical_view(cfg: &SecretConfig) -> (Vec<String>, Vec<String>) {
         .and_then(|v| usize::try_from(v).ok())
         .unwrap_or(0);
     let cmd = cfg.cmd.clone().unwrap_or_default();
-    let entrypoint = if n > 0 && n <= cmd.len() { cmd[..n].to_vec() } else { Vec::new() };
+    let entrypoint = if n > 0 && n <= cmd.len() {
+        cmd[..n].to_vec()
+    } else {
+        Vec::new()
+    };
     let keys = cfg
         .labels
         .get(LABEL_SECRET_KEYS)
-        .map(|v| v.split(',').filter(|k| !k.is_empty()).map(str::to_owned).collect())
+        .map(|v| {
+            v.split(',')
+                .filter(|k| !k.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default();
     (entrypoint, keys)
 }
@@ -349,9 +391,19 @@ mod tests {
             custom: false,
             secrets_in_file: None,
             env: vec![
-                EnvItem { key: "HONEYGAIN_EMAIL".into(), ..Default::default() },
-                EnvItem { key: "HONEYGAIN_PASSWORD".into(), secret: true, seed_file: false },
-                EnvItem { key: "HONEYGAIN_DEVICE_NAME".into(), ..Default::default() },
+                EnvItem {
+                    key: "HONEYGAIN_EMAIL".into(),
+                    ..Default::default()
+                },
+                EnvItem {
+                    key: "HONEYGAIN_PASSWORD".into(),
+                    secret: true,
+                    seed_file: false,
+                },
+                EnvItem {
+                    key: "HONEYGAIN_DEVICE_NAME".into(),
+                    ..Default::default()
+                },
             ],
         }
     }
@@ -369,9 +421,17 @@ mod tests {
 
     /// Go buildCommandArgs of the Honeygain template with honeygain_env().
     fn honeygain_cmd() -> Vec<String> {
-        ["-tou-accept", "-email", "me@example.com", "-pass", "p@ss word", "-device", "box"]
-            .map(str::to_owned)
-            .to_vec()
+        [
+            "-tou-accept",
+            "-email",
+            "me@example.com",
+            "-pass",
+            "p@ss word",
+            "-device",
+            "box",
+        ]
+        .map(str::to_owned)
+        .to_vec()
     }
 
     fn plan(
@@ -386,15 +446,39 @@ mod tests {
     ) -> (Option<SecretPlan>, Vec<String>) {
         let mut logs = Vec::new();
         let p = plan_secrets(
-            &PlanInput { mode, svc, slug, env, cmd, entrypoint, image, family, shim_for: &shim_on },
+            &PlanInput {
+                mode,
+                svc,
+                slug,
+                env,
+                cmd,
+                entrypoint,
+                image,
+                family,
+                shim_for: &shim_on,
+            },
             &mut |l| logs.push(l),
         );
         (p, logs)
     }
 
     fn honeygain_plan(user: &str) -> Option<SecretPlan> {
-        let image = ImageRun { entrypoint: vec!["./honeygain".into()], user: user.into(), ..Default::default() };
-        plan("file", &honeygain(), "honeygain", &honeygain_env(), Some(&honeygain_cmd()), None, &image, "amd64").0
+        let image = ImageRun {
+            entrypoint: vec!["./honeygain".into()],
+            user: user.into(),
+            ..Default::default()
+        };
+        plan(
+            "file",
+            &honeygain(),
+            "honeygain",
+            &honeygain_env(),
+            Some(&honeygain_cmd()),
+            None,
+            &image,
+            "amd64",
+        )
+        .0
     }
 
     // Go: secretenv_test.go:54-68.
@@ -405,8 +489,24 @@ mod tests {
         }
         assert_eq!(earner_secrets_mode_of(None), "env");
         assert_eq!(earner_secrets_mode_of(Some(" FILE ")), "file");
-        let image = ImageRun { entrypoint: vec!["./honeygain".into()], ..Default::default() };
-        assert!(plan("env", &honeygain(), "honeygain", &honeygain_env(), Some(&honeygain_cmd()), None, &image, "amd64").0.is_none());
+        let image = ImageRun {
+            entrypoint: vec!["./honeygain".into()],
+            ..Default::default()
+        };
+        assert!(
+            plan(
+                "env",
+                &honeygain(),
+                "honeygain",
+                &honeygain_env(),
+                Some(&honeygain_cmd()),
+                None,
+                &image,
+                "amd64"
+            )
+            .0
+            .is_none()
+        );
         assert!(honeygain_plan("").is_some());
     }
 
@@ -415,7 +515,8 @@ mod tests {
     fn the_password_leaves_the_config_and_the_earner_gets_the_same_arguments() {
         let p = honeygain_plan("appuser").unwrap();
         let mut cfg = SecretConfig::default();
-        cfg.labels.insert("cashpilot.service".into(), "honeygain".into());
+        cfg.labels
+            .insert("cashpilot.service".into(), "honeygain".into());
         p.apply(&mut cfg);
         let entry = cfg.entrypoint.clone().unwrap();
         let cmd = cfg.cmd.clone().unwrap();
@@ -424,24 +525,54 @@ mod tests {
         }
         assert_eq!(entry, vec![SECRET_SHIM_PATH.to_owned()]);
         let vars = secretshim::parse(&p.file).unwrap();
-        let got: Vec<String> = cmd.iter().map(|a| secretshim::expand_str(a, &vars)).collect();
+        let got: Vec<String> = cmd
+            .iter()
+            .map(|a| secretshim::expand_str(a, &vars))
+            .collect();
         assert_eq!(
             got,
-            ["./honeygain", "-tou-accept", "-email", "me@example.com", "-pass", "p@ss word", "-device", "box"]
+            [
+                "./honeygain",
+                "-tou-accept",
+                "-email",
+                "me@example.com",
+                "-pass",
+                "p@ss word",
+                "-device",
+                "box"
+            ]
         );
         // The fixed vector: the config Docker would keep.
         assert_eq!(
             cmd,
-            ["./honeygain", "-tou-accept", "-email", "me@example.com", "-pass", "${HONEYGAIN_PASSWORD}", "-device", "box"]
+            [
+                "./honeygain",
+                "-tou-accept",
+                "-email",
+                "me@example.com",
+                "-pass",
+                "${HONEYGAIN_PASSWORD}",
+                "-device",
+                "box"
+            ]
         );
-        assert_eq!(cfg.env, ["HONEYGAIN_DEVICE_NAME=box", "HONEYGAIN_EMAIL=me@example.com"]);
+        assert_eq!(
+            cfg.env,
+            [
+                "HONEYGAIN_DEVICE_NAME=box",
+                "HONEYGAIN_EMAIL=me@example.com"
+            ]
+        );
         assert_eq!(cfg.labels[LABEL_SECRET_KEYS], "HONEYGAIN_PASSWORD");
         assert_eq!(cfg.labels[LABEL_SECRET_ENTRYPOINT], "1");
         assert_eq!(cfg.labels["cashpilot.service"], "honeygain");
         assert!(secret_shaped(Some(&cfg)));
         assert_eq!(
             secret_logical_view(&cfg),
-            (vec!["./honeygain".to_owned()], vec!["HONEYGAIN_PASSWORD".to_owned()])
+            (
+                vec!["./honeygain".to_owned()],
+                vec!["HONEYGAIN_PASSWORD".to_owned()]
+            )
         );
     }
 
@@ -459,7 +590,14 @@ mod tests {
             let p = honeygain_plan(user).unwrap();
             let entries = tar::read_all(&p.archive(1_700_000_000)).unwrap();
             let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
-            assert_eq!(names, ["run/cashpilot-secret/", "run/cashpilot-secret/cashpilot-env", "run/cashpilot-secret/env"]);
+            assert_eq!(
+                names,
+                [
+                    "run/cashpilot-secret/",
+                    "run/cashpilot-secret/cashpilot-env",
+                    "run/cashpilot-secret/env"
+                ]
+            );
             let env = &entries[2];
             let shim = &entries[1];
             assert_eq!((env.uid, env.gid, env.mode), (uid, uid, mode), "{user}");
@@ -473,19 +611,66 @@ mod tests {
     // Go: secretenv_test.go:170-219, with Go's log line for each refusal.
     #[test]
     fn the_earner_keeps_its_environment_when_the_plan_cannot_work() {
-        let image = ImageRun { entrypoint: vec!["./honeygain".into()], ..Default::default() };
-        let run = |svc: SecretService, slug: &str, env: BTreeMap<String, String>, cmd: Vec<String>, ep: Option<Vec<String>>, family: &str| {
-            plan("file", &svc, slug, &env, Some(&cmd), ep.as_deref(), &image, family)
+        let image = ImageRun {
+            entrypoint: vec!["./honeygain".into()],
+            ..Default::default()
+        };
+        let run = |svc: SecretService,
+                   slug: &str,
+                   env: BTreeMap<String, String>,
+                   cmd: Vec<String>,
+                   ep: Option<Vec<String>>,
+                   family: &str| {
+            plan(
+                "file",
+                &svc,
+                slug,
+                &env,
+                Some(&cmd),
+                ep.as_deref(),
+                &image,
+                family,
+            )
         };
         let mut custom = honeygain();
         custom.custom = true;
-        assert_eq!(run(custom, "custom-honeygain", honeygain_env(), honeygain_cmd(), None, "amd64"), (None, vec![]));
+        assert_eq!(
+            run(
+                custom,
+                "custom-honeygain",
+                honeygain_env(),
+                honeygain_cmd(),
+                None,
+                "amd64"
+            ),
+            (None, vec![])
+        );
         let mut opted = honeygain();
         opted.secrets_in_file = Some(false);
-        assert_eq!(run(opted, "honeygain", honeygain_env(), honeygain_cmd(), None, "amd64"), (None, vec![]));
+        assert_eq!(
+            run(
+                opted,
+                "honeygain",
+                honeygain_env(),
+                honeygain_cmd(),
+                None,
+                "amd64"
+            ),
+            (None, vec![])
+        );
         let mut env = honeygain_env();
         env.insert("HONEYGAIN_PASSWORD".into(), String::new());
-        assert_eq!(run(honeygain(), "honeygain", env, honeygain_cmd(), None, "amd64"), (None, vec![]));
+        assert_eq!(
+            run(
+                honeygain(),
+                "honeygain",
+                env,
+                honeygain_cmd(),
+                None,
+                "amd64"
+            ),
+            (None, vec![])
+        );
         assert_eq!(
             run(honeygain(), "honeygain", honeygain_env(), honeygain_cmd(), None, "arm"),
             (None, vec!["CASHPILOT_EARNER_SECRETS=file is set, but this build has no start program for \"arm\"; honeygain keeps its credentials in its environment".to_owned()])
@@ -513,50 +698,116 @@ mod tests {
             (None, vec!["HONEYGAIN_DEVICE_NAME of honeygain holds a credential; it keeps its credentials in its environment".to_owned()])
         );
         // The positive control.
-        assert!(run(honeygain(), "honeygain", honeygain_env(), honeygain_cmd(), None, "amd64").0.is_some());
+        assert!(
+            run(
+                honeygain(),
+                "honeygain",
+                honeygain_env(),
+                honeygain_cmd(),
+                None,
+                "amd64"
+            )
+            .0
+            .is_some()
+        );
     }
 
     // Go: secretenv_test.go:221-235.
     #[test]
     fn the_image_command_is_kept_when_the_catalog_sets_none() {
         let svc = SecretService {
-            env: vec![EnvItem { key: "RP_API_KEY".into(), secret: true, seed_file: false }],
+            env: vec![EnvItem {
+                key: "RP_API_KEY".into(),
+                secret: true,
+                seed_file: false,
+            }],
             ..Default::default()
         };
-        let env: BTreeMap<String, String> = [("RP_API_KEY".to_owned(), ["fake", "repocket", "api", "key"].join("-"))].into();
+        let env: BTreeMap<String, String> = [(
+            "RP_API_KEY".to_owned(),
+            ["fake", "repocket", "api", "key"].join("-"),
+        )]
+        .into();
         let image = ImageRun {
             entrypoint: vec!["/usr/local/bin/repocket".into()],
             cmd: vec!["--serve".into()],
             ..Default::default()
         };
-        let p = plan("file", &svc, "repocket", &env, None, None, &image, "arm64").0.unwrap();
+        let p = plan("file", &svc, "repocket", &env, None, None, &image, "arm64")
+            .0
+            .unwrap();
         assert_eq!(p.cmd, ["/usr/local/bin/repocket", "--serve"]);
         assert_eq!(p.entrypoint_len, 1);
         assert!(p.env.is_empty());
         let ep = vec!["/bin/run".to_owned()];
-        let p = plan("file", &svc, "repocket", &env, None, Some(&ep), &image, "arm64").0.unwrap();
+        let p = plan(
+            "file",
+            &svc,
+            "repocket",
+            &env,
+            None,
+            Some(&ep),
+            &image,
+            "arm64",
+        )
+        .0
+        .unwrap();
         assert_eq!(p.cmd, ["/bin/run"]);
     }
 
     // Go: secretenv_test.go:237-249.
     #[test]
     fn an_empty_entrypoint_clears_it_and_the_command_runs_first() {
-        let image = ImageRun { entrypoint: vec!["./honeygain".into()], ..Default::default() };
+        let image = ImageRun {
+            entrypoint: vec!["./honeygain".into()],
+            ..Default::default()
+        };
         let empty = vec![String::new()];
-        let p = plan("file", &honeygain(), "honeygain", &honeygain_env(), Some(&honeygain_cmd()), Some(&empty), &image, "amd64").0.unwrap();
+        let p = plan(
+            "file",
+            &honeygain(),
+            "honeygain",
+            &honeygain_env(),
+            Some(&honeygain_cmd()),
+            Some(&empty),
+            &image,
+            "amd64",
+        )
+        .0
+        .unwrap();
         assert_eq!(p.cmd[0], "-tou-accept");
         assert_eq!(p.entrypoint_len, 0);
-        let (p, logs) = plan("file", &honeygain(), "honeygain", &honeygain_env(), None, Some(&empty), &image, "amd64");
+        let (p, logs) = plan(
+            "file",
+            &honeygain(),
+            "honeygain",
+            &honeygain_env(),
+            None,
+            Some(&empty),
+            &image,
+            "amd64",
+        );
         assert!(p.is_none());
-        assert_eq!(logs, ["honeygain has no entrypoint or command to start; it keeps its credentials in its environment"]);
+        assert_eq!(
+            logs,
+            [
+                "honeygain has no entrypoint or command to start; it keeps its credentials in its environment"
+            ]
+        );
     }
 
     // Go: secretenv_test.go:251-267.
     #[test]
     fn the_heartbeat_reports_the_setting() {
         assert_eq!(earner_secrets_report("file", &|_| None), "unavailable");
-        assert_eq!(earner_secrets_report("file", &|_| Some(TEST_SHIM.to_vec())), "file");
-        assert_eq!(earner_secrets_report("env", &|_| Some(TEST_SHIM.to_vec())), "env");
+        assert_eq!(
+            earner_secrets_report("file", &|_| Some(TEST_SHIM.to_vec())),
+            "file"
+        );
+        assert_eq!(
+            earner_secrets_report("env", &|_| Some(TEST_SHIM.to_vec())),
+            "env"
+        );
     }
 
     #[test]

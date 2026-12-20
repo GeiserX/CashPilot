@@ -6,5 +6,6 @@
 pub mod consent;
 pub mod docker;
 pub mod failed_starts;
+pub mod ipquality_job;
 pub mod lanfence;
 pub mod setaside;

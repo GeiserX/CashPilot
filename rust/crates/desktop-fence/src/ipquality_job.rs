@@ -1,0 +1,285 @@
+//! Port of Go `app_ipquality.go` (R43), the hourly IP-checks job: a first look 30
+//! seconds after the start, then one an hour and one on each kick; each run does
+//! nothing while IP checks are off, runs one at a time across the window and the
+//! helper (a lock file), and turning IP checks off cancels the run in progress. The
+//! list engine itself (Go `internal/ipquality`) is the [`IpqEngine`] seam.
+
+use cashpilot_desktop_app::BoxFuture;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+
+/// Go app_ipquality.go:24-27.
+pub const IPQ_CHECK_EVERY: Duration = Duration::from_secs(3600);
+pub const IPQ_FIRST_CHECK: Duration = Duration::from_secs(30);
+/// Go `ipquality.ModeOff`.
+pub const MODE_OFF: &str = "off";
+/// Go `ipquality.ErrBusy`.
+pub const ERR_BUSY: &str = "a list refresh is already running";
+/// Go `activity.ErrDownloadBusy` (activity/ipgeo.go:57).
+pub const ERR_DOWNLOAD_BUSY: &str = "a download is already running";
+
+/// Go `ipquality.Engine`, the calls the job makes.
+pub trait IpqEngine: Send + Sync {
+    /// Go `Due`: the lists to download now.
+    fn due(&self) -> Vec<String>;
+    /// Go `Refresh`: per-list errors, and an error for the whole run.
+    fn refresh<'a>(
+        &'a self,
+        cancel: &'a CancellationToken,
+        due: &'a [String],
+    ) -> BoxFuture<'a, (BTreeMap<String, String>, Option<String>)>;
+}
+
+/// Go `activity` network table, the calls the job makes.
+pub trait NetworkTable: Send + Sync {
+    fn needs_refresh(&self) -> bool;
+    fn refresh<'a>(&'a self, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<(), String>>;
+}
+
+/// One run at a time in this process (Go `ipqRun`).
+static IPQ_RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Go `filelock.Acquire(ctx, path, 0)`: one try, never a wait.
+pub fn try_file_lock(path: &Path) -> Option<std::fs::File> {
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .ok()?;
+    f.try_lock().ok()?;
+    Some(f)
+}
+
+/// The job's state (Go `ipqState`).
+pub struct IpQuality {
+    pub data_dir: PathBuf,
+    pub engine: Option<Arc<dyn IpqEngine>>,
+    pub geo: Option<Arc<dyn NetworkTable>>,
+    mode: Arc<dyn Fn() -> String + Send + Sync>,
+    cancel_run: Mutex<Option<CancellationToken>>,
+    kick: Mutex<Option<tokio::sync::mpsc::Sender<()>>>,
+    stop: Mutex<Option<(CancellationToken, tokio::task::JoinHandle<()>)>>,
+    pub log: Mutex<Vec<String>>,
+}
+
+impl IpQuality {
+    pub fn new(data_dir: PathBuf, mode: impl Fn() -> String + Send + Sync + 'static) -> Self {
+        Self {
+            data_dir,
+            engine: None,
+            geo: None,
+            mode: Arc::new(mode),
+            cancel_run: Mutex::new(None),
+            kick: Mutex::new(None),
+            stop: Mutex::new(None),
+            log: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn mode(&self) -> String {
+        (self.mode)()
+    }
+
+    fn logf(&self, line: String) {
+        self.log.lock().unwrap().push(line);
+    }
+
+    /// Go `startIPQuality` (app_ipquality.go:84-113), with the waits as parameters.
+    pub fn start(self: &Arc<Self>, first: Duration, every: Duration) {
+        let cancel = CancellationToken::new();
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(1);
+        *self.kick.lock().unwrap() = Some(tx);
+        let me = Arc::clone(self);
+        let loop_cancel = cancel.clone();
+        let handle = tokio::spawn(async move {
+            let mut wait = first;
+            loop {
+                tokio::select! {
+                    _ = loop_cancel.cancelled() => return,
+                    _ = tokio::time::sleep(wait) => {}
+                    _ = rx.recv() => {}
+                }
+                me.check(&loop_cancel).await;
+                wait = every;
+            }
+        });
+        *self.stop.lock().unwrap() = Some((cancel, handle));
+    }
+
+    /// Go `stopIPQuality`: waits for the loop to end.
+    pub async fn stop(&self) {
+        let s = self.stop.lock().unwrap().take();
+        if let Some((cancel, handle)) = s {
+            cancel.cancel();
+            let _ = handle.await;
+        }
+    }
+
+    /// Go `ipqKick`: a check at once; one already asked for is enough.
+    pub fn kick(&self) {
+        if let Some(tx) = self.kick.lock().unwrap().as_ref() {
+            let _ = tx.try_send(());
+        }
+    }
+
+    /// Go `ipqCancelRun`: IP checks were turned off.
+    pub fn cancel_run(&self) {
+        if let Some(c) = self.cancel_run.lock().unwrap().as_ref() {
+            c.cancel();
+        }
+    }
+
+    /// Go `ipqCheck` (app_ipquality.go:128-175).
+    pub async fn check(&self, parent: &CancellationToken) {
+        let Some(engine) = self.engine.clone() else {
+            return;
+        };
+        if self.mode() == MODE_OFF {
+            return;
+        }
+        let Ok(_run) = IPQ_RUN.try_lock() else {
+            return;
+        };
+        let cancel = parent.child_token();
+        *self.cancel_run.lock().unwrap() = Some(cancel.clone());
+        let _clear = ClearOnDrop(&self.cancel_run);
+        // Read again now that a save to off can cancel this run.
+        if self.mode() == MODE_OFF {
+            return;
+        }
+        let Some(_lock) = try_file_lock(&self.data_dir.join("ipquality.lock")) else {
+            return;
+        };
+        let due = engine.due();
+        if !due.is_empty() {
+            let (errs, err) = engine.refresh(&cancel, &due).await;
+            if let Some(err) = err {
+                if err != ERR_BUSY {
+                    self.logf(format!("IP checks: {err}"));
+                }
+            }
+            for (id, err) in errs {
+                self.logf(format!("IP checks: list {id} not refreshed: {err}"));
+            }
+        }
+        if cancel.is_cancelled() || self.mode() == MODE_OFF {
+            return;
+        }
+        if let Some(geo) = &self.geo {
+            if geo.needs_refresh() {
+                if let Err(err) = geo.refresh(&cancel).await {
+                    if err != ERR_DOWNLOAD_BUSY {
+                        self.logf(format!("IP checks: network table not refreshed: {err}"));
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct ClearOnDrop<'a>(&'a Mutex<Option<CancellationToken>>);
+
+impl Drop for ClearOnDrop<'_> {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap() = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Engine {
+        refreshes: AtomicUsize,
+        due: Vec<String>,
+    }
+
+    impl IpqEngine for Engine {
+        fn due(&self) -> Vec<String> {
+            self.due.clone()
+        }
+        fn refresh<'a>(
+            &'a self,
+            _c: &'a CancellationToken,
+            _due: &'a [String],
+        ) -> BoxFuture<'a, (BTreeMap<String, String>, Option<String>)> {
+            self.refreshes.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async {
+                (
+                    [("spamhaus".to_owned(), "HTTP 503".to_owned())].into(),
+                    None,
+                )
+            })
+        }
+    }
+
+    // Go app_ipquality_test.go: the first look after 30 s, then hourly, a kick at
+    // once, nothing while off, and stop waits for the loop.
+    #[tokio::test(start_paused = true)]
+    async fn the_job_runs_at_gos_times() {
+        let dir = tempfile::tempdir().unwrap();
+        let mode = Arc::new(Mutex::new("on".to_owned()));
+        let m = mode.clone();
+        let engine = Arc::new(Engine {
+            refreshes: AtomicUsize::new(0),
+            due: vec!["spamhaus".into()],
+        });
+        let mut job = IpQuality::new(dir.path().to_path_buf(), move || m.lock().unwrap().clone());
+        job.engine = Some(engine.clone());
+        let job = Arc::new(job);
+        job.start(IPQ_FIRST_CHECK, IPQ_CHECK_EVERY);
+        let settle = || async {
+            for _ in 0..20 {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::advance(Duration::from_secs(29)).await;
+        settle().await;
+        assert_eq!(engine.refreshes.load(Ordering::SeqCst), 0);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        settle().await;
+        assert_eq!(engine.refreshes.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            *job.log.lock().unwrap(),
+            ["IP checks: list spamhaus not refreshed: HTTP 503"]
+        );
+        job.kick();
+        settle().await;
+        assert_eq!(engine.refreshes.load(Ordering::SeqCst), 2);
+        *mode.lock().unwrap() = MODE_OFF.into();
+        tokio::time::advance(IPQ_CHECK_EVERY).await;
+        settle().await;
+        assert_eq!(
+            engine.refreshes.load(Ordering::SeqCst),
+            2,
+            "nothing is downloaded while off"
+        );
+        *mode.lock().unwrap() = "on".into();
+        tokio::time::advance(IPQ_CHECK_EVERY).await;
+        settle().await;
+        assert_eq!(engine.refreshes.load(Ordering::SeqCst), 3);
+        job.stop().await;
+        job.kick();
+        settle().await;
+        assert_eq!(
+            engine.refreshes.load(Ordering::SeqCst),
+            3,
+            "a stopped job runs nothing"
+        );
+    }
+
+    #[test]
+    fn one_process_holds_the_lock_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("ipquality.lock");
+        let held = try_file_lock(&p).unwrap();
+        assert!(try_file_lock(&p).is_none());
+        drop(held);
+        assert!(try_file_lock(&p).is_some());
+    }
+}

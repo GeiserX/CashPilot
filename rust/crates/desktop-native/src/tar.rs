@@ -122,7 +122,11 @@ impl<'a> Reader<'a> {
         loop {
             if self.pos + BLOCK > self.data.len() {
                 // A stream that ends without its zero blocks ends here, as Go reads EOF.
-                return if self.pos >= self.data.len() { Ok(None) } else { Err("unexpected EOF".to_owned()) };
+                return if self.pos >= self.data.len() {
+                    Ok(None)
+                } else {
+                    Err("unexpected EOF".to_owned())
+                };
             }
             let h = &self.data[self.pos..self.pos + BLOCK];
             if h.iter().all(|b| *b == 0) {
@@ -139,11 +143,18 @@ impl<'a> Reader<'a> {
             }
             // Go reader.go:145-151: the old regular type becomes a dir or a file.
             if typeflag == 0 {
-                typeflag = if name.ends_with('/') { TYPE_DIR } else { TYPE_REG };
+                typeflag = if name.ends_with('/') {
+                    TYPE_DIR
+                } else {
+                    TYPE_REG
+                };
             }
             let start = self.pos + BLOCK;
-            let len = usize::try_from(size).map_err(|_| "archive/tar: invalid header".to_owned())?;
-            let end = start.checked_add(len).ok_or("archive/tar: invalid header")?;
+            let len =
+                usize::try_from(size).map_err(|_| "archive/tar: invalid header".to_owned())?;
+            let end = start
+                .checked_add(len)
+                .ok_or("archive/tar: invalid header")?;
             if end > self.data.len() {
                 return Err("unexpected EOF".to_owned());
             }
@@ -231,7 +242,13 @@ mod tests {
         let sum: u64 = out[..512]
             .iter()
             .enumerate()
-            .map(|(i, b)| if (148..156).contains(&i) { 32 } else { u64::from(*b) })
+            .map(|(i, b)| {
+                if (148..156).contains(&i) {
+                    32
+                } else {
+                    u64::from(*b)
+                }
+            })
             .sum();
         assert_eq!(&out[148..156], format!("{sum:06o}\0 ").as_bytes());
         assert_eq!(&out[512..517], b"a: b\n");

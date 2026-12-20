@@ -66,12 +66,21 @@ pub fn prepare(args: &[OsString], env_file: &Path) -> Result<Prepared, Die> {
         return Err(Die::new(127, "no program to run".to_owned()));
     }
     let shown = env_file.to_string_lossy().into_owned();
-    let file = std::fs::File::open(env_file)
-        .map_err(|e| Die::new(126, format!("cannot open {shown}: {}", path_error("open", &shown, &e))))?;
+    let file = std::fs::File::open(env_file).map_err(|e| {
+        Die::new(
+            126,
+            format!("cannot open {shown}: {}", path_error("open", &shown, &e)),
+        )
+    })?;
     let mut data = Vec::new();
     file.take(secretshim::MAX_FILE as u64 + 1)
         .read_to_end(&mut data)
-        .map_err(|e| Die::new(126, format!("cannot read {shown}: {}", path_error("read", &shown, &e))))?;
+        .map_err(|e| {
+            Die::new(
+                126,
+                format!("cannot read {shown}: {}", path_error("read", &shown, &e)),
+            )
+        })?;
     let vars = secretshim::parse(&data).map_err(|e| Die::new(126, format!("{shown}: {e}")))?;
     // Go: os.Setenv fails only for a name with "=" or NUL, which parse already refuses.
     let argv = args[1..]
@@ -117,9 +126,16 @@ pub fn main_with(args: Vec<OsString>) -> i32 {
         };
         let program = std::ffi::OsStr::from_bytes(&prepared.argv[0]).to_owned();
         let mut cmd = std::process::Command::new(&program);
-        cmd.args(prepared.argv[1..].iter().map(|a| std::ffi::OsStr::from_bytes(a)));
+        cmd.args(
+            prepared.argv[1..]
+                .iter()
+                .map(|a| std::ffi::OsStr::from_bytes(a)),
+        );
         cmd.envs(prepared.vars.iter().map(|v| {
-            (std::ffi::OsStr::new(&v.name), std::ffi::OsStr::from_bytes(&v.value))
+            (
+                std::ffi::OsStr::new(&v.name),
+                std::ffi::OsStr::from_bytes(&v.value),
+            )
         }));
         let err = cmd.exec();
         let name = program.to_string_lossy();
@@ -178,12 +194,22 @@ mod tests {
         let die = prepare(&args(&["cashpilot-env", "earner"]), &file).unwrap_err();
         assert_eq!(
             die,
-            Die::new(126, format!("{}: the env file does not end in a NUL byte", file.to_string_lossy()))
+            Die::new(
+                126,
+                format!(
+                    "{}: the env file does not end in a NUL byte",
+                    file.to_string_lossy()
+                )
+            )
         );
         // A file one byte past MaxFile is read up to MaxFile+1 and refused as too large.
         std::fs::write(&file, vec![b'x'; secretshim::MAX_FILE + 5]).unwrap();
         let die = prepare(&args(&["cashpilot-env", "earner"]), &file).unwrap_err();
-        assert!(die.message.ends_with(": the env file is too large"), "{}", die.message);
+        assert!(
+            die.message.ends_with(": the env file is too large"),
+            "{}",
+            die.message
+        );
     }
 
     // Go main.go:51-59: every variable is set and each argument expanded.
@@ -192,18 +218,45 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("env");
         std::fs::write(&file, b"PW=s3cr\x00ID=abc\x00").unwrap();
-        let p = prepare(&args(&["cashpilot-env", "/app/earner", "-pass", "${PW}", "--id=${ID}"]), &file).unwrap();
+        let p = prepare(
+            &args(&[
+                "cashpilot-env",
+                "/app/earner",
+                "-pass",
+                "${PW}",
+                "--id=${ID}",
+            ]),
+            &file,
+        )
+        .unwrap();
         assert_eq!(
             p.argv,
-            vec![b"/app/earner".to_vec(), b"-pass".to_vec(), b"s3cr".to_vec(), b"--id=abc".to_vec()]
+            vec![
+                b"/app/earner".to_vec(),
+                b"-pass".to_vec(),
+                b"s3cr".to_vec(),
+                b"--id=abc".to_vec()
+            ]
         );
-        assert_eq!(p.vars, vec![secretshim::Var::new("PW", "s3cr"), secretshim::Var::new("ID", "abc")]);
+        assert_eq!(
+            p.vars,
+            vec![
+                secretshim::Var::new("PW", "s3cr"),
+                secretshim::Var::new("ID", "abc")
+            ]
+        );
     }
 
     #[test]
     fn look_path_errors_are_gos() {
         let nf = io::Error::from(io::ErrorKind::NotFound);
-        assert_eq!(look_path_error("earner", &nf), "exec: \"earner\": executable file not found in $PATH");
-        assert_eq!(look_path_error("./earner", &nf), "exec: \"./earner\": stat ./earner: no such file or directory");
+        assert_eq!(
+            look_path_error("earner", &nf),
+            "exec: \"earner\": executable file not found in $PATH"
+        );
+        assert_eq!(
+            look_path_error("./earner", &nf),
+            "exec: \"./earner\": stat ./earner: no such file or directory"
+        );
     }
 }
