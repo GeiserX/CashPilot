@@ -129,8 +129,9 @@ fn a_first_join_stopped_after_its_marker_is_adopted() {
 }
 
 /// The reverse case: the marker names a revision no staged credential proves (the
-/// key was lost, or the publication was a Leave, which stages none). The marker is
-/// cleared; the old revision is not made live again, and nothing is deleted.
+/// key was lost, or the publication was a Leave, which stages none). As Go's rollback
+/// does, config.json names pairing.json's revision, server and mode again, so the old
+/// pairing stays live with its own key, and nothing is deleted.
 #[test]
 fn a_marker_with_no_proving_credential_is_rolled_back() {
     // A join whose staged key is gone.
@@ -144,12 +145,9 @@ fn a_marker_with_no_proving_credential_is_rolled_back() {
         store.repair_interrupted_publication().unwrap(),
         PublicationRepair::RolledBack
     );
-    assert_eq!(marker(dir.path()), "");
-    assert_eq!(
-        config(dir.path())["upstreamUrl"],
-        NEW,
-        "the 1.x-style choice stays"
-    );
+    assert_eq!(marker(dir.path()), old_rev);
+    assert_eq!(config(dir.path())["upstreamUrl"], OLD);
+    assert_eq!(config(dir.path())["mode"], "follower");
     assert_eq!(
         fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
         pairing_before
@@ -158,10 +156,8 @@ fn a_marker_with_no_proving_credential_is_rolled_back() {
         dir.path().join(FALLBACK_PAIRING_ALT).exists(),
         "the old key is kept"
     );
-    assert!(matches!(
-        store.read_pairing_credential(false),
-        Err(PairingStoreError::Superseded(p)) if p.revision == old_rev
-    ));
+    let (live, key) = store.read_pairing_credential(false).unwrap();
+    assert_eq!((live.revision, key.worker.as_str()), (old_rev, "wk-1"));
 
     // A Leave that stopped after its marker: no credential, so no adoption, and the
     // pairing it left is not brought back.
@@ -185,12 +181,13 @@ fn a_marker_with_no_proving_credential_is_rolled_back() {
         store.repair_interrupted_publication().unwrap(),
         PublicationRepair::RolledBack
     );
-    assert_eq!(marker(dir.path()), "");
-    assert_eq!(config(dir.path())["mode"], "lead");
-    assert!(matches!(
-        store.read_pairing_credential(false),
-        Err(PairingStoreError::Superseded(_))
-    ));
+    assert_eq!(marker(dir.path()), old.revision);
+    assert_eq!(config(dir.path())["upstreamUrl"], OLD);
+    assert_eq!(config(dir.path())["mode"], "follower");
+    assert_eq!(
+        store.read_pairing_credential(false).unwrap().0.revision,
+        old.revision
+    );
 }
 
 /// A staged credential for the marker's revision but tagged for another folder (or
@@ -199,7 +196,7 @@ fn a_marker_with_no_proving_credential_is_rolled_back() {
 fn a_staged_credential_of_another_owner_is_never_adopted() {
     let dir = TempDir::new().unwrap();
     let kc = FakeKeychain::new(true);
-    let (_, new_rev) = stopped_join(&kc, dir.path());
+    let (old_rev, new_rev) = stopped_join(&kc, dir.path());
     let staged = dir.path().join(FALLBACK_PAIRING);
     let mut c: Value = serde_json::from_str(&fs::read_to_string(&staged).unwrap()).unwrap();
     assert_eq!(c["revision"], new_rev.as_str());
@@ -215,7 +212,7 @@ fn a_staged_credential_of_another_owner_is_never_adopted() {
         store.repair_interrupted_publication().unwrap(),
         PublicationRepair::RolledBack
     );
-    assert_eq!(marker(dir.path()), "");
+    assert_eq!(marker(dir.path()), old_rev);
     assert!(staged.exists(), "another folder's key is left alone");
 
     // This folder's own tag, but its client identity is gone: the owner is unknown.

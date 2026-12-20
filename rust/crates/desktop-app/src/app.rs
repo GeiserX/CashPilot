@@ -4532,16 +4532,31 @@ fn complete_interrupted_publication_locked(
 
     // A join goes live only when its staged credential proves it: the slot the
     // publication used holds the marker's revision, tagged with this folder's exact
-    // owner ID. Otherwise the marker is cleared, the revision reads as superseded as
-    // after a 1.x save, and the start decides from config.json (Go `mode.go:411-470`).
-    // A Leave stages no credential and completes. Nothing changes when the owner ID or
+    // owner ID. Otherwise the publication is rolled back and the pairing that was live
+    // stays live. A Leave stages no credential and completes. Nothing changes when the owner ID or
     // a credential store cannot be read, so the next start retries.
     let alternate = !prev.as_ref().is_some_and(|p| p.alternate);
     if !cfg.upstream_url.is_empty()
         && !staged_join_proven(app_dir, backend, alternate, &cfg.pairing_revision)?
     {
+        // Undo the marker as Go's rollback does (`markPairing`'s unmark): config.json
+        // names pairing.json's revision, server and mode again. An empty marker beside
+        // a pairing.json would read as a 1.x save, which this start refuses. A first
+        // publication had no revision, so only its marker goes.
         let mut cfg = cfg;
-        cfg.pairing_revision.clear();
+        match prev.as_ref() {
+            Some(p) => {
+                cfg.pairing_revision = p.revision.clone();
+                cfg.upstream_url = p.server_url.clone();
+                cfg.mode = if p.server_url.is_empty() {
+                    "lead"
+                } else {
+                    "follower"
+                }
+                .to_owned();
+            }
+            None => cfg.pairing_revision.clear(),
+        }
         // The caller holds the config lock.
         cashpilot_desktop_runtime::config::write_config_unlocked(app_dir, &cfg)?;
         return complete_interrupted_publication_locked(
@@ -6645,8 +6660,8 @@ mod tests {
 
     /// A start adopts an interrupted join only when its staged credential proves it:
     /// the marker's revision, in the slot the publication used, tagged with this
-    /// folder's exact owner ID. Anything else clears the marker and keeps the old
-    /// pairing.json. An unreadable client ID fails the start and changes no file.
+    /// folder's exact owner ID. Anything else rolls back to the old pairing, which the
+    /// start then runs on. An unreadable client ID fails the start and changes no file.
     #[test]
     fn interrupted_join_is_adopted_at_startup_only_with_its_proof() {
         use crate::traits::Keychain;
@@ -6715,9 +6730,10 @@ mod tests {
             let pairing = read_pairing_file(dir.path()).unwrap().unwrap();
             assert_eq!(pairing.revision, "rev-old", "{case}: never adopted");
             let (cfg, _) = load_config(dir.path()).unwrap();
-            assert_ne!(
-                cfg.pairing_revision, "rev-new",
-                "{case}: the marker is cleared"
+            assert_eq!(
+                (cfg.pairing_revision.as_str(), cfg.upstream_url.as_str()),
+                ("rev-old", OLD),
+                "{case}: rolled back to the pairing that was live"
             );
             if case == "foreign" {
                 assert_eq!(
@@ -7853,14 +7869,18 @@ mod tests {
 
         let recovered =
             complete_interrupted_publication_locked(dir_b.path(), &kc, &Ok(None), false).unwrap();
-        // The only staged credential is A's, so nothing proves B's join: B rolls its
-        // marker back instead of making rev-b-new live.
+        // The only staged credential is A's, so nothing proves B's join: B rolls back
+        // to rev-b-old instead of making rev-b-new live.
         assert!(recovered.is_none(), "an unproven join is not completed");
         assert_eq!(
             read_pairing_file(dir_b.path()).unwrap().unwrap().revision,
             "rev-b-old"
         );
-        assert_eq!(load_config(dir_b.path()).unwrap().0.pairing_revision, "");
+        let (cfg_b, _) = load_config(dir_b.path()).unwrap();
+        assert_eq!(
+            (cfg_b.pairing_revision.as_str(), cfg_b.upstream_url.as_str()),
+            ("rev-b-old", "https://a.example.test:8443")
+        );
         assert_eq!(
             kc.entry(ACCOUNT_PAIRING_ALT),
             Some(a_entry),

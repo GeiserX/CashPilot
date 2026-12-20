@@ -898,11 +898,11 @@ impl<'a> PairingStore<'a> {
     ///   the slot the publication used holds the marker's revision, tagged with this
     ///   folder's exact owner ID. `pairing.json` then gets the revision the publication
     ///   would have written, and the publication's cleanup runs.
-    /// - Otherwise it clears the marker. The revision then reads as superseded, as after
-    ///   a 1.x save, and the window's start (Go `mode.go:411-470`) decides from
-    ///   `config.json`. The old revision is never marked live again without proof: it
-    ///   may itself have been superseded before the publication, and a Leave must not
-    ///   bring back the pairing it left.
+    /// - Otherwise it undoes the marker as Go's rollback does: `config.json` names
+    ///   pairing.json's revision, server and mode again, so the pairing that was live
+    ///   stays live with its own credential. A first publication (no pairing.json) only
+    ///   loses its marker. An empty marker beside a pairing.json would read as a 1.x
+    ///   save, which the desktop start refuses.
     ///
     /// Nothing changes when the marker, this folder's client ID or a credential store
     /// cannot be read, so the next start retries.
@@ -959,7 +959,22 @@ impl<'a> PairingStore<'a> {
                     }
             };
         if !adopt {
-            cfg.pairing_revision.clear();
+            // Go's rollback (`markPairing`'s unmark, `pairing.go:110-112`): the marker,
+            // server and mode go back to where the publication started, which
+            // pairing.json still holds. A first publication had no revision, so only
+            // its marker goes, and the server it named stays as a 1.x-style choice.
+            if first {
+                cfg.pairing_revision.clear();
+            } else {
+                cfg.pairing_revision = current.revision.clone();
+                cfg.upstream_url = current.server_url.clone();
+                cfg.mode = if current.server_url.is_empty() {
+                    MODE_LEAD
+                } else {
+                    MODE_FOLLOWER
+                }
+                .to_owned();
+            }
             save_config(&self.config_path(), &cfg)?;
             return Ok(PublicationRepair::RolledBack);
         }
@@ -979,7 +994,8 @@ pub enum PublicationRepair {
     Nothing,
     /// The staged credential proved the publication, and `pairing.json` now holds it.
     Adopted(Pairing),
-    /// Nothing proved the publication; the marker was cleared.
+    /// Nothing proved the publication; `config.json` names pairing.json's revision again
+    /// (or no revision, when there is no pairing.json).
     RolledBack,
 }
 
