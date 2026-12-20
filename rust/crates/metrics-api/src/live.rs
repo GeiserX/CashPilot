@@ -288,12 +288,14 @@ const ROUTES_3X: &[&str] = &[
 ];
 
 /// The path label of a finished request. Routed requests keep the 3.x label
-/// (app/metrics.py:362-373). An error answer (400 and above) can come before
-/// routing (the Rust auth layer refuses unknown paths with 401) or from a
-/// handler that rejects a made-up id, so its path may be the client's own
-/// text. It keeps the path only when the folded path is exactly a 3.x route
-/// or a 3.x template; any other path shares the `/{other}` label 3.x gives
-/// probe noise, so no client can add a permanent child per path.
+/// (app/metrics.py:362-373). Any answer that is not a success (300 and
+/// above) can come for a path no route serves: the Rust auth layer answers
+/// unknown paths before routing (401 for the API, a 303 to /login for pages),
+/// and a handler can reject a made-up id. Its path may then be the client's
+/// own text, so it keeps the path only when the folded path is exactly a 3.x
+/// route, a 3.x template, or the `/metrics/` slash redirect. Any other path
+/// shares the `/{other}` label 3.x gives probe noise, so no client can add a
+/// permanent child per path.
 fn path_label(path: &str, status: u16) -> String {
     static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
@@ -302,7 +304,11 @@ fn path_label(path: &str, status: u16) -> String {
         .unwrap()
     });
     let path = normalize(path);
-    if status >= 400 && !TEMPLATE.is_match(&path) && !ROUTES_3X.contains(&path.as_str()) {
+    if status >= 300
+        && path != "/metrics/"
+        && !TEMPLATE.is_match(&path)
+        && !ROUTES_3X.contains(&path.as_str())
+    {
         return "/{other}".into();
     }
     path
@@ -435,6 +441,10 @@ mod tests {
             );
             http_finished("GET", &format!("/api/probe-{i}"), 501, 0.01, 5.0);
         }
+        // An anonymous page request on a made-up path gets a 303 to /login.
+        for i in 0..30 {
+            http_finished("GET", &format!("/login-{i}"), 303, 0.01, 5.0);
+        }
         // A refusal on a real 3.x route keeps its path.
         http_finished("GET", "/api/identities", 401, 0.01, 5.0);
         let text = exposition(&json!({"created_at": 1.0}));
@@ -442,7 +452,7 @@ mod tests {
             .lines()
             .filter(|l| l.starts_with("cashpilot_http_requests_total{"))
             .collect();
-        assert_eq!(totals.len(), 10, "{totals:#?}");
+        assert_eq!(totals.len(), 11, "{totals:#?}");
         for line in [
             "cashpilot_http_requests_total{method=\"OTHER\",path=\"/{other}\",status=\"404\"} 200.0\n",
             "cashpilot_http_requests_total{method=\"GET\",path=\"/api/workers/{id}\",status=\"404\"} 1.0\n",
@@ -455,6 +465,10 @@ mod tests {
         assert!(!text.contains("probe-"));
         assert!(!text.contains("secret-"));
         assert!(!text.contains("p-1") && !text.contains("probe-1"));
+        assert!(!text.contains("login-"));
+        assert!(text.contains(
+            "cashpilot_http_requests_total{method=\"GET\",path=\"/{other}\",status=\"303\"} 30.0\n"
+        ));
         assert!(text.contains(
             "cashpilot_http_requests_total{method=\"GET\",path=\"/api/identities\",status=\"401\"} 1.0\n"
         ));
