@@ -41,7 +41,7 @@ use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, InterruptedPublication, PAIRING_FILE, Pairing,
-    PairingCredential, decide_interrupted_publication, pairing_json,
+    PairingCredential, decide_interrupted_publication, legacy_1x_carry_over_present, pairing_json,
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
@@ -903,7 +903,9 @@ impl<'a> PairingStore<'a> {
     ///   owner ID. Then the publication's cleanup runs.
     /// - Otherwise `config.json` goes back to where the publication started, as Go's
     ///   rollback does: pairing.json's revision, server and mode, or, with no
-    ///   pairing.json, no marker, no server and the mode Go infers for that.
+    ///   pairing.json, no marker, no server and the mode Go infers for that. While a
+    ///   1.x credential file is still here the publication was the 1.x carry-over, so
+    ///   only its marker goes and the 1.x server stays for the carry-over to run again.
     ///
     /// `firewall_needed` is whether this computer uses the server-commands firewall
     /// rule, as a Leave passes it (Go `mode.go:356`). Nothing changes when the marker,
@@ -921,10 +923,13 @@ impl<'a> PairingStore<'a> {
             return Ok(PublicationRepair::Nothing);
         }
         let first = current.revision.is_empty();
-        let decision =
-            decide_interrupted_publication(&cfg, on_disk.as_ref(), firewall_needed, |next| {
-                self.staged_join_proven(&cfg, next)
-            })?;
+        let decision = decide_interrupted_publication(
+            &cfg,
+            on_disk.as_ref(),
+            firewall_needed,
+            legacy_1x_carry_over_present(&self.app_dir),
+            |next| self.staged_join_proven(&cfg, next),
+        )?;
         let mut next = match decision {
             InterruptedPublication::Complete(next) => next,
             InterruptedPublication::RollBack(back) => {

@@ -361,6 +361,15 @@ pub fn pairing_json(p: &Pairing) -> Vec<u8> {
     serde_json::to_vec(p).expect("a Pairing always serializes")
 }
 
+/// Whether this folder still holds a Desktop 1.x credential file, the source Go's
+/// carry-over reads (`mode.go:431-438`) and retires only once `pairing.json` holds the
+/// new revision (`pairing.go:115-127`).
+pub fn legacy_1x_carry_over_present(app_dir: &Path) -> bool {
+    LEGACY_1X_FILES
+        .iter()
+        .any(|name| app_dir.join(name).exists())
+}
+
 /// What a start does with a publication that marked `config.json` but never wrote
 /// `pairing.json` (a process stopped between Go `pairing.go:106` and `:110`).
 /// No `Debug`: a rollback holds a `DesktopConfig`, which never derives it.
@@ -383,11 +392,14 @@ pub enum InterruptedPublication {
 /// A rolled-back publication returns to `pairing.json`'s revision, server and mode.
 /// With no `pairing.json` the folder was not joined, so it returns to no marker, no
 /// server and the mode Go infers for that (`config.go:237-249`: lead once first run
-/// is done).
+/// is done). While a 1.x carry-over source is still present (`carry_over_source`, see
+/// [`legacy_1x_carry_over_present`]), the publication was that carry-over, so only its
+/// marker goes.
 pub fn decide_interrupted_publication<E>(
     cfg: &DesktopConfig,
     current: Option<&Pairing>,
     firewall_needed: bool,
+    carry_over_source: bool,
     join_proven: impl FnOnce(&Pairing) -> Result<bool, E>,
 ) -> Result<InterruptedPublication, E> {
     let left = cfg.upstream_url.is_empty() && current.is_some_and(|p| !p.server_url.is_empty());
@@ -406,6 +418,14 @@ pub fn decide_interrupted_publication<E>(
         return Ok(InterruptedPublication::Complete(next));
     }
     let mut back = cfg.clone();
+    if carry_over_source {
+        // A 1.x carry-over republishes the server config.json already names (Go
+        // `mode.go:431-462`), so it started from this same config with no marker. Only
+        // the marker goes: the 1.x server and mode stay, and the carry-over can run
+        // again (Go `mode.go:411-464`).
+        back.pairing_revision.clear();
+        return Ok(InterruptedPublication::RollBack(Box::new(back)));
+    }
     match current.filter(|p| !p.revision.is_empty()) {
         Some(p) => {
             back.pairing_revision = p.revision.clone();
@@ -1049,7 +1069,8 @@ mod pairing_shape {
 
         // A Leave completes, with `left && firewallRuleNeeded` (Go `mode.go:356`).
         let InterruptedPublication::Complete(next) =
-            decide_interrupted_publication(&marked("", "lead"), Some(&live), true, never).unwrap()
+            decide_interrupted_publication(&marked("", "lead"), Some(&live), true, false, never)
+                .unwrap()
         else {
             panic!("a Leave must complete");
         };
@@ -1062,14 +1083,14 @@ mod pairing_shape {
         let join = marked("http://192.168.1.20:8080", "follower");
         let proven = |p: &Pairing| -> Result<bool, ()> { Ok(!p.alternate) };
         assert!(matches!(
-            decide_interrupted_publication(&join, Some(&live), false, proven),
+            decide_interrupted_publication(&join, Some(&live), false, false, proven),
             Ok(InterruptedPublication::Complete(ref p)) if p.revision == "rev-new"
         ));
 
         // An unproven join goes back to pairing.json's revision, server and mode.
         let unproven = |_: &Pairing| -> Result<bool, ()> { Ok(false) };
         let Ok(InterruptedPublication::RollBack(back)) =
-            decide_interrupted_publication(&join, Some(&live), false, unproven)
+            decide_interrupted_publication(&join, Some(&live), false, false, unproven)
         else {
             panic!("an unproven join must roll back");
         };
@@ -1089,7 +1110,7 @@ mod pairing_shape {
                 ..join.clone()
             };
             let Ok(InterruptedPublication::RollBack(back)) =
-                decide_interrupted_publication(&first, None, false, unproven)
+                decide_interrupted_publication(&first, None, false, false, unproven)
             else {
                 panic!("an unproven first join must roll back");
             };
@@ -1103,8 +1124,28 @@ mod pairing_shape {
             );
         }
 
+        // An unproven 1.x carry-over keeps the 1.x server and mode, with or without a
+        // pairing.json, so the carry-over can run again.
+        for current in [Some(&live), None] {
+            let Ok(InterruptedPublication::RollBack(back)) =
+                decide_interrupted_publication(&join, current, false, true, unproven)
+            else {
+                panic!("an unproven carry-over must roll back");
+            };
+            assert_eq!(
+                (
+                    back.pairing_revision.as_str(),
+                    back.upstream_url.as_str(),
+                    back.mode.as_str()
+                ),
+                ("", "http://192.168.1.20:8080", "follower")
+            );
+        }
+
         // A store that cannot be read stops the decision.
         let unreadable = |_: &Pairing| -> Result<bool, ()> { Err(()) };
-        assert!(decide_interrupted_publication(&join, Some(&live), false, unreadable).is_err());
+        assert!(
+            decide_interrupted_publication(&join, Some(&live), false, false, unreadable).is_err()
+        );
     }
 }

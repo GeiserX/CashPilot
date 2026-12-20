@@ -4540,6 +4540,7 @@ fn complete_interrupted_publication_locked(
         &cfg,
         prev.as_ref(),
         firewall_needed,
+        cashpilot_desktop_runtime::config::legacy_1x_carry_over_present(app_dir),
         |next| staged_join_proven(app_dir, backend, next.alternate, &next.revision),
     )? {
         cashpilot_desktop_runtime::config::InterruptedPublication::Complete(pairing) => pairing,
@@ -6742,6 +6743,38 @@ mod tests {
         res.unwrap();
         assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
         assert!(read_pairing_file(dir.path()).unwrap().is_none());
+
+        // A 1.x carry-over stopped after its marker with no proof (a Go 2.3 carry-over
+        // cut before an upgrade): only the marker goes, so the 1.x server and mode stay,
+        // byte for byte, and the 1.x credential stays for the carry-over to run again.
+        // This build refuses a 1.x folder (D5), on this start and the next, and changes
+        // nothing more.
+        let dir = tempfile::TempDir::new().unwrap();
+        write_config_atomic(
+            dir.path(),
+            &DesktopConfig {
+                mode: "follower".to_owned(),
+                upstream_url: NEW.to_owned(),
+                first_run_complete: true,
+                ..DesktopConfig::default()
+            },
+        )
+        .unwrap();
+        let before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+        let legacy = dir.path().join(".upstream_enrolment_key");
+        std::fs::write(&legacy, ["legacy", "enrol", "value"].join("-")).unwrap();
+        let _ = pairing_owner_id(dir.path());
+        let (mut cfg, _) = load_config(dir.path()).unwrap();
+        cfg.pairing_revision = "rev-carry".to_owned();
+        write_config_atomic(dir.path(), &cfg).unwrap();
+        for _ in 0..2 {
+            let (res, _) = start(dir.path(), None);
+            let err = res.expect_err("a 1.x folder is refused");
+            assert!(err.contains("Desktop 1.x"), "{err}");
+            assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+            assert!(legacy.exists());
+            assert!(read_pairing_file(dir.path()).unwrap().is_none());
+        }
 
         // An unreadable client ID: the start fails and both files are left as they were.
         let (dir, owner) = stopped_join();

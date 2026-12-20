@@ -242,6 +242,45 @@ fn a_first_join_with_no_proof_returns_to_the_pre_join_config() {
     );
 }
 
+/// A 1.x carry-over (Go `mode.go:411-464`) republishes the server config.json already
+/// names. Stopped after its marker with no proof, it keeps that 1.x server and mode:
+/// config.json is back to the exact bytes it had, and the 1.x credential file stays,
+/// so the carry-over can run again.
+#[test]
+fn an_unproven_1x_carry_over_keeps_the_1x_server() {
+    let dir = TempDir::new().unwrap();
+    ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+    let legacy = dir.path().join(".upstream_enrolment_key");
+    fs::write(&legacy, ["legacy", "enrol", "value"].join("-")).unwrap();
+    let before = serde_json::to_vec_pretty(&DesktopConfig {
+        mode: "follower".to_owned(),
+        upstream_url: NEW.to_owned(),
+        first_run_complete: true,
+        ..DesktopConfig::default()
+    })
+    .unwrap();
+    fs::write(dir.path().join(CONFIG_FILE), &before).unwrap();
+    let kc = FakeKeychain::new(true);
+    let store = PairingStore::new(dir.path(), &kc);
+    store.set_stop_after_marker(true);
+    assert!(store.publish_pairing("", NEW, false, cred("wk-1")).is_err());
+    assert_ne!(marker(dir.path()), "");
+    fs::remove_file(dir.path().join(FALLBACK_PAIRING_ALT)).unwrap();
+
+    let store = PairingStore::new(dir.path(), &kc);
+    assert_eq!(
+        store.repair_interrupted_publication(false).unwrap(),
+        PublicationRepair::RolledBack
+    );
+    assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+    assert!(legacy.exists(), "the 1.x credential stays for the retry");
+    assert!(!dir.path().join(PAIRING_FILE).exists());
+    assert_eq!(
+        store.repair_interrupted_publication(false).unwrap(),
+        PublicationRepair::Nothing
+    );
+}
+
 /// A staged credential for the marker's revision but tagged for another folder (or
 /// with this folder's owner unknown) proves nothing: rolled back, never adopted.
 #[test]
