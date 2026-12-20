@@ -6,6 +6,7 @@ pub mod reminders;
 pub mod rewards;
 pub mod schedule;
 mod validation;
+pub use validation::json_decode_error;
 
 use axum::{
     Json, Router,

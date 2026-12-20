@@ -27,6 +27,14 @@ pub const PREFIX_IMPORT_WAITING: &str = "_import_waiting:";
 /// Retention window for IP-check cache answers (`app/ip_quality.py:KEEP_SECONDS = 30 * 86400`).
 pub const IP_CHECK_KEEP_SECONDS: f64 = 30.0 * 86_400.0;
 
+/// Total of the latest readings for active account series in one currency.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CurrentBalance {
+    pub platform: String,
+    pub balance: f64,
+    pub currency: String,
+}
+
 /// Snapshot of a payout-account config row (`app/database.py:PayoutAccount`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PayoutAccount {
@@ -816,24 +824,16 @@ impl ServerStore {
         Ok(updated)
     }
 
-    /// Port of `app/database.py:get_latest_balance`:
-    /// Return the most recent recorded balance for `platform`, scoped by `account_id` and
-    /// `account_key` when provided, and filtered by `currency` (case-insensitive) when provided.
-    ///
-    /// When both `account_key` and `account_id` are `None`, matches 3.x `_LATEST_BALANCES`:
-    /// sums the latest active balance per account stream grouped by `(platform, currency)`,
-    /// and returns `Some(balance)` only when there is exactly one matching currency row.
-    pub fn get_latest_balance(
+    /// 3.x _LATEST_BALANCES. The dashboard and single-platform lookup must
+    /// use the same legacy cutover, retirement, and current account rules.
+    pub fn current_balances(
         &self,
-        platform: &str,
-        currency: Option<&str>,
-        account_key: Option<&str>,
-        account_id: Option<&str>,
-    ) -> Result<Option<f64>, StoreError> {
+        platform: Option<&str>,
+        day: Option<&str>,
+    ) -> Result<Vec<CurrentBalance>, StoreError> {
         let db = self.connection_lock();
-        if account_key.is_none() && account_id.is_none() {
-            let mut stmt = db.prepare(
-                "SELECT SUM(balance) AS balance, currency
+        let mut stmt = db.prepare(
+                "SELECT platform, SUM(balance) AS balance, currency
                  FROM (
                      WITH rules AS (
                          SELECT stream, effective, canonical FROM account_rules
@@ -852,7 +852,7 @@ impl ServerStore {
                          FROM earnings e
                          JOIN source_accounts a USING(platform, source, account_id)
                          LEFT JOIN intervals r
-                           ON r.stream = a.id AND r.effective <= date('now') AND (r.until IS NULL OR r.until > date('now'))
+                           ON r.stream = a.id AND r.effective <= date(COALESCE(?2,'now')) AND (r.until IS NULL OR r.until > date(COALESCE(?2,'now')))
                          LEFT JOIN splits s ON s.prior = r.canonical
                          LEFT JOIN (
                              SELECT platform, source, MAX(date) AS latest_tagged
@@ -874,22 +874,46 @@ impl ServerStore {
                      )
                      SELECT * FROM ranked WHERE rn = 1
                  )
-                 WHERE platform = ?1
+                 WHERE ?1 IS NULL OR platform = ?1
                  GROUP BY platform, currency
-                 ORDER BY MAX(date) DESC, currency",
+                 ORDER BY platform, currency",
             )?;
-            let rows: Vec<(f64, String)> = stmt
-                .query_map([platform], |r| Ok((r.get(0)?, r.get(1)?)))?
-                .collect::<Result<Vec<_>, _>>()?;
+        let rows = stmt.query_map(params![platform, day], |row| {
+            Ok(CurrentBalance {
+                platform: row.get(0)?,
+                balance: row.get(1)?,
+                currency: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Port of `app/database.py:get_latest_balance`:
+    /// Return the most recent recorded balance for `platform`, scoped by `account_id` and
+    /// `account_key` when provided, and filtered by `currency` (case-insensitive) when provided.
+    ///
+    /// When both `account_key` and `account_id` are `None`, matches 3.x `_LATEST_BALANCES`:
+    /// sums the latest active balance per account stream grouped by `(platform, currency)`,
+    /// and returns `Some(balance)` only when there is exactly one matching currency row.
+    pub fn get_latest_balance(
+        &self,
+        platform: &str,
+        currency: Option<&str>,
+        account_key: Option<&str>,
+        account_id: Option<&str>,
+    ) -> Result<Option<f64>, StoreError> {
+        if account_key.is_none() && account_id.is_none() {
+            let rows = self.current_balances(Some(platform), None)?;
             let matches: Vec<f64> = rows
                 .into_iter()
-                .filter(|(_, row_cur)| {
-                    currency.is_none_or(|wanted| row_cur.eq_ignore_ascii_case(wanted))
+                .filter(|row| {
+                    currency.is_none_or(|wanted| row.currency.eq_ignore_ascii_case(wanted))
                 })
-                .map(|(bal, _)| bal)
+                .map(|row| row.balance)
                 .collect();
             return Ok((matches.len() == 1).then(|| matches[0]));
         }
+        let db = self.connection_lock();
         let row: Option<(f64, String)> = db
             .query_row(
                 "SELECT balance, currency FROM earnings WHERE platform = ?1

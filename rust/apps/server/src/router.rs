@@ -23,8 +23,8 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::{
-    auth_routes, base_path, collector_routes, deployed, fleet_admin_routes, fleet_bridge, live_routes,
-    metadata_routes, net_earnings_routes, store_bridge, ui_routes, users_routes,
+    auth_routes, base_path, collector_routes, deployed, fleet_admin_routes, fleet_bridge,
+    live_routes, metadata_routes, net_earnings_routes, store_bridge, ui_routes, users_routes,
 };
 
 /// Configuration for building the authenticated production server routers.

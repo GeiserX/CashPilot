@@ -461,8 +461,9 @@ fn synthetic_catalog_masks_new_alerts_and_legacy_notices() {
         json!({"slug":"app","device_link":{"id_shape":"SAMPLE[0-9]{10}","id_shape_unique":true}});
     let masks = DeviceMasks::from_catalog([&service], None);
     db.execute(
-        "INSERT INTO alerts(kind,subject,message,created_at)
-        VALUES ('notice','app','old SAMPLE1234567890','2026-01-01 00:00:00')",
+        "INSERT INTO alerts(kind,subject,message,category,created_at)
+        VALUES ('collector','other','old SAMPLE1234567890','','2026-01-01 00:00:00'),
+               ('notice','app','old SAMPLE1234567890',NULL,'2026-01-01 00:00:00')",
         [],
     )
     .unwrap();
@@ -477,6 +478,8 @@ fn synthetic_catalog_masks_new_alerts_and_legacy_notices() {
     assert_eq!(store.list_alerts(1).unwrap()[0].message, "new ...7890");
     let bell = store.bell(false, start(), 0, 60).unwrap();
     assert_eq!(bell.alerts[1].error, "old ...7890");
+    assert_eq!(bell.alerts[2].error, "old SAMPLE1234567890");
+    assert_eq!(bell.alerts[2].category, None);
 }
 
 #[test]

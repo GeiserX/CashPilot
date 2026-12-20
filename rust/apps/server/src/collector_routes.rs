@@ -14,11 +14,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use cashpilot_claims_api::{calendar::Facts, reminders};
+use cashpilot_claims_api::{calendar::Facts, reminders, rewards};
 use cashpilot_notification_store::{Error as StoreError, Store as NotificationStore};
 use cashpilot_notifications::{Channels, DeviceMasks, LocalTime};
 use cashpilot_server_auth::{AuthMethod, Principal, Role};
-use cashpilot_store_server::ServerStore;
+use cashpilot_store_server::{ServerStore, StoreError as DataError};
 use chrono::{DateTime, Datelike, NaiveDate, Timelike, Utc};
 use jiff_collector as jiff;
 use rusqlite::OptionalExtension;
@@ -27,13 +27,13 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     deployed::messages_for,
-    eligibility::{Eligibility, compute_eligibility},
+    eligibility::{Eligibility, compute_eligibility, py_truthy},
     live_routes::{catalog_overlay_for, load_catalog, resolve_locale},
 };
 
 const TAX_REMINDER_KEY: &str = "tax_export_reminder_done";
-const TAX_EXPORT_PAGE: &str = "/payouts#income-export";
-const TAX_EXPORT_DOC: &str = "https://github.com/GeiserX/CashPilot/blob/main/docs/tax-export.md";
+const TAX_EXPORT_PAGE: &str = "/payouts#income-export-title";
+const TAX_EXPORT_DOC: &str = "https://geiserx.github.io/CashPilot/income-export/";
 
 #[derive(Clone)]
 pub(crate) struct CollectorState {
@@ -99,27 +99,18 @@ fn obligations_local(
             )
             .optional()
         })
-        .ok()
-        .flatten()
-        .flatten()
-        .filter(|s| !s.trim().is_empty());
-
-    let env_tz = std::env::var("TZ").ok().filter(|s| !s.trim().is_empty());
-
-    let resolved_name = owner_tz
-        .as_deref()
-        .and_then(|name| {
-            jiff::tz::TimeZone::get(name)
-                .ok()
-                .map(|tz| (name.to_owned(), tz))
+        .unwrap_or_else(|_| {
+            eprintln!("Could not read owner timezone");
+            None
         })
-        .or_else(|| {
-            env_tz.as_deref().and_then(|name| {
-                jiff::tz::TimeZone::get(name)
-                    .ok()
-                    .map(|tz| (name.to_owned(), tz))
-            })
-        });
+        .flatten();
+
+    let resolved_name = [owner_tz, std::env::var("TZ").ok()]
+        .into_iter()
+        .flatten()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("UTC"))
+        .find_map(|name| jiff::tz::TimeZone::get(&name).ok().map(|tz| (name, tz)));
 
     if let Some((zone_name, tz)) = resolved_name
         && let Ok(ts) = jiff::Timestamp::from_second(now.timestamp())
@@ -145,9 +136,9 @@ fn obligations_local(
     )
 }
 
-fn load_obligation_state(store: &ServerStore) -> reminders::State {
+fn load_obligation_state(store: &ServerStore) -> rusqlite::Result<reminders::State> {
     let mut state: reminders::State = BTreeMap::new();
-    let _ = store.with_connection(|conn| -> rusqlite::Result<()> {
+    store.with_connection(|conn| -> rusqlite::Result<()> {
         let mut stmt = conn.prepare(
             "SELECT slug, rule, anchor_at, COALESCE(anchor_censored, 0), \
              done_for, done_at, snoozed_until, COALESCE(muted, 0) \
@@ -165,9 +156,9 @@ fn load_obligation_state(store: &ServerStore) -> reminders::State {
                 r.get::<_, i64>(7)?,
             ))
         })?;
-        for row in rows.flatten() {
+        for row in rows {
             let (slug, rule, anchor_at, anchor_censored, done_for, done_at, snoozed_until, muted) =
-                row;
+                row?;
             state.entry(slug).or_default().insert(
                 rule,
                 json!({
@@ -181,44 +172,108 @@ fn load_obligation_state(store: &ServerStore) -> reminders::State {
             );
         }
         Ok(())
-    });
-    state
+    })?;
+    Ok(state)
 }
 
-fn tax_reminder_year(store: &ServerStore, today: NaiveDate) -> Option<i32> {
+fn tax_reminder_year(store: &ServerStore, today: NaiveDate) -> Result<Option<i32>, DataError> {
     if today.month() != 1 {
-        return None;
+        return Ok(None);
     }
-    let done_raw = store.get_config(TAX_REMINDER_KEY).ok().flatten();
-    if let Some(raw) = done_raw
-        && let Ok(done_on) = NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d")
-        && let Some(jan1) = NaiveDate::from_ymd_opt(today.year(), 1, 1)
-        && done_on >= jan1
+    if let Some(raw) = store.get_config(TAX_REMINDER_KEY)?
+        && let Some(date) = raw.get(..10)
+        && let Ok(done_on) = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        && done_on.year() >= today.year()
     {
-        return None;
+        return Ok(None);
     }
     let year = today.year() - 1;
-    let prefix = format!("{year:04}-%");
-    let has_income: bool = store
-        .with_connection(|conn| {
-            let e: bool = conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM earnings WHERE date LIKE ?1)",
-                    [&prefix],
-                    |r| r.get(0),
-                )
-                .unwrap_or(false);
-            if e {
-                return Ok(true);
-            }
-            conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM payouts WHERE confirmed = 1 AND date LIKE ?1)",
-                [&prefix],
-                |r| r.get(0),
+    let bounds = [
+        format!("{year:04}-01-01"),
+        format!("{:04}-01-01", today.year()),
+    ];
+    let has_income: bool = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM earnings WHERE balance > 0 AND date >= ?1 AND date < ?2)
+                 OR EXISTS(SELECT 1 FROM payouts WHERE confirmed = 1 AND detected_at >= ?1 AND detected_at < ?2)",
+            bounds,
+            |r| r.get(0),
+        )
+    })?;
+    Ok(has_income.then_some(year))
+}
+
+// The panel and bell share the same offer and reward URL. A pause for an
+// earlier login must never follow a new account onto the dashboard.
+fn paused_claims(
+    store: &ServerStore,
+    in_use: &Eligibility,
+    locale: &'static str,
+    now: DateTime<Utc>,
+) -> Result<Vec<Value>, DataError> {
+    let paused: BTreeMap<_, _> = store
+        .list_enabled_claims()?
+        .into_iter()
+        .filter(|row| matches!(row.paused.as_deref(), Some("captcha" | "auth" | "failures")))
+        .map(|row| (row.slug.clone(), row))
+        .collect();
+    if paused.is_empty() {
+        return Ok(Vec::new());
+    }
+    let config = store.get_all_config()?;
+    let overlay = catalog_overlay_for(locale);
+    let messages = messages_for(locale);
+    let mut entries = Vec::new();
+    for svc in load_catalog().services() {
+        let slug = svc.slug();
+        let Some(row) = paused.get(slug) else {
+            continue;
+        };
+        if !in_use.claims_in_use.contains(slug)
+            || matches!(
+                svc.data()["status"].as_str(),
+                Some("dead" | "dropped" | "broken")
             )
-        })
-        .unwrap_or(false);
-    has_income.then_some(year)
+        {
+            continue;
+        }
+        let Some(fp) = cashpilot_collectors_live::login_fingerprint(slug, &config) else {
+            continue;
+        };
+        if row.login_fp.as_ref() != Some(&fp) {
+            continue;
+        }
+        let obs = rewards::Observation {
+            adapter: slug == "mysterium", // app.collectors.CLAIM_ADAPTERS
+            account: Some(1),             // the generation whose fingerprint we just verified
+            ..Default::default()
+        };
+        let state = json!({"auto_enabled": row.auto_enabled, "paused": row.paused});
+        let Some(item) = rewards::evaluate(
+            &overlay.localized(svc),
+            now,
+            &state,
+            &rewards::Marks::default(),
+            &obs,
+        ) else {
+            continue;
+        };
+        if item["auto"]["enabled"] != true {
+            continue;
+        }
+        let Some(why) = item["auto"]["paused"].as_str() else {
+            continue;
+        };
+        entries.push(json!({
+            "kind": "reminder",
+            "category": "claim",
+            "platform": item["name"],
+            "error": messages.t(&format!("claims.paused.{why}"), &json!({"name": item["name"]})),
+            "slug": slug,
+            "url": item["url"],
+        }));
+    }
+    Ok(entries)
 }
 
 /// Port of `app/main.py:12330-12398` (`_reminder_bell`).
@@ -228,7 +283,8 @@ fn reminder_bell(
     in_use: &Eligibility,
     locale: &'static str,
     today: NaiveDate,
-) -> Vec<Value> {
+    now: DateTime<Utc>,
+) -> Result<Vec<Value>, DataError> {
     let cat = load_catalog();
     let overlay = catalog_overlay_for(locale);
     let mut entries = Vec::new();
@@ -255,7 +311,7 @@ fn reminder_bell(
         .collect();
 
     if !dated.is_empty() {
-        let mut state = load_obligation_state(store);
+        let mut state = load_obligation_state(store)?;
         let facts: BTreeMap<String, Facts> = in_use
             .money
             .iter()
@@ -292,60 +348,14 @@ fn reminder_bell(
 
     // 2. Auto-claim paused reminders (owner only, `app/routers/claims.py:237-260`)
     if owner {
-        let m = messages_for(locale);
-        let _ = store.with_connection(|conn| -> rusqlite::Result<()> {
-            let mut stmt = conn.prepare(
-                "SELECT slug, paused FROM claim_state \
-                 WHERE enabled = 1 AND paused IN ('captcha', 'auth', 'failures') \
-                 ORDER BY slug",
-            )?;
-            let rows =
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            for row in rows.flatten() {
-                let (slug, why) = row;
-                if !in_use.claims_in_use.contains(&slug) {
-                    continue;
-                }
-                let Some(svc) = cat.get(&slug) else {
-                    continue;
-                };
-                let name = svc
-                    .data()
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&slug);
-                let key = format!("claims.paused.{why}");
-                let text = m.t(&key, &json!({ "name": name }));
-                let url = if in_use.link_shown(&slug, cat) {
-                    svc.data()
-                        .get("daily_reward")
-                        .and_then(|d| d.get("url"))
-                        .and_then(Value::as_str)
-                        .or_else(|| {
-                            svc.data()
-                                .get("cashout")
-                                .and_then(|c| c.get("dashboard_url"))
-                                .and_then(Value::as_str)
-                        })
-                        .unwrap_or("")
-                } else {
-                    ""
-                };
-                entries.push(json!({
-                    "kind": "reminder",
-                    "category": "claim",
-                    "platform": name,
-                    "error": text,
-                    "slug": slug,
-                    "url": url,
-                }));
-            }
-            Ok(())
-        });
+        match paused_claims(store, in_use, locale, now) {
+            Ok(claims) => entries.extend(claims),
+            Err(err) => eprintln!("Bell: could not check auto-claim: {err}"),
+        }
     }
 
     // 3. Yearly tax export reminder (owner only, January)
-    if owner && let Some(year) = tax_reminder_year(store, today) {
+    if owner && let Some(year) = tax_reminder_year(store, today)? {
         let m = messages_for(locale);
         entries.push(json!({
             "kind": "reminder",
@@ -359,7 +369,60 @@ fn reminder_bell(
         }));
     }
 
-    entries
+    Ok(entries)
+}
+
+/// Derive current caps from the proxy state, never from historical alerts.
+fn proxy_caps(store: &ServerStore, locale: &'static str) -> rusqlite::Result<Vec<Value>> {
+    let messages = messages_for(locale);
+    store.with_connection(|conn| {
+        let mut stmt =
+            conn.prepare("SELECT id, definition_encrypted, state FROM proxies ORDER BY id")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut caps = Vec::new();
+        for row in rows {
+            let (id, blob, raw) = row?;
+            let Ok(state) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            if !py_truthy(state.get("capped_at")) {
+                continue;
+            }
+            let Some(Value::Object(def)) = store
+                .fernet()
+                .decrypt_value(&blob)
+                .ok()
+                .and_then(|text| serde_json::from_str(&text).ok())
+            else {
+                eprintln!("Proxy {id} could not be decrypted or read");
+                continue;
+            };
+            let name = def
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("proxy {id}"));
+            let reason = state["cap_reason"]
+                .as_str()
+                .filter(|r| !r.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| messages.t("alert.proxy_cap.reason", &json!({})));
+            let mut error = messages.t("alert.proxy_cap.stopped", &json!({"reason":reason}));
+            if let Some((end, _)) = error.char_indices().nth(200) {
+                error.truncate(end);
+                error.push_str("...");
+            }
+            caps.push(json!({"kind":"proxy_cap","platform":name,"error":error}));
+        }
+        Ok(caps)
+    })
 }
 
 /// Port of `app/main.py:14377-14473` (`GET /api/collector-alerts`).
@@ -392,7 +455,13 @@ async fn get_collector_alerts(
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
-    let in_use = compute_eligibility(&state.store, cat, None, None, None);
+    let Ok(balances) = state
+        .store
+        .current_balances(None, Some(&now.date_naive().to_string()))
+    else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let in_use = compute_eligibility(&state.store, cat, None, None, None, &balances);
 
     let mut alerts: Vec<Value> = bell
         .alerts
@@ -430,22 +499,34 @@ async fn get_collector_alerts(
         })
         .collect();
 
+    // Startup adds caps before disabled accounts, collection failures and activity.
+    let caps = proxy_caps(&state.store, locale).unwrap_or_else(|_| {
+        eprintln!("Could not derive proxy cap alerts");
+        Vec::new()
+    });
+    let capped = !caps.is_empty();
+    let at = bell
+        .alerts
+        .iter()
+        .position(|entry| {
+            entry.kind == "account_disabled"
+                || entry.kind.starts_with("activity_")
+                || entry.platform == "collection"
+        })
+        .unwrap_or(alerts.len());
+    alerts.splice(at..at, caps);
     let (_, today) = obligations_local(&state.store, now);
-    alerts.extend(reminder_bell(&state.store, owner, &in_use, locale, today));
-
-    // 3.x `app/notify_prefs.py:71` includes `"retention"` in the `collection` group.
-    let mut badge_off: Vec<&'static str> = bell.badge_off;
-    if badge_off.contains(&"collector") && !badge_off.contains(&"retention") {
-        badge_off.push("retention");
-        badge_off.sort_unstable();
+    match reminder_bell(&state.store, owner, &in_use, locale, today, now) {
+        Ok(reminders) => alerts.extend(reminders),
+        Err(err) => eprintln!("Bell: could not check the reminders: {err}"),
     }
 
     (
         StatusCode::OK,
         Json(json!({
             "alerts": alerts,
-            "badge_off": badge_off,
-            "collected": bell.collected || sched_collected,
+            "badge_off": bell.badge_off,
+            "collected": bell.collected || sched_collected || capped,
             "last_run_age_seconds": bell.last_run_age_seconds,
             "collection_stale": bell.collection_stale,
         })),
@@ -506,6 +587,65 @@ async fn get_notifications(State(state): State<CollectorState>, headers: HeaderM
     }
 }
 
+// Settings only accept small integers (weekday numbers) and no floats.
+// Preserve the distinction Python makes between an out-of-range integer
+// and a float, including NaN and infinities. Keep widths for diagnostics.
+fn decode_settings_json(mut bytes: Vec<u8>) -> Result<Value, String> {
+    let mut i = 0;
+    while i < bytes.len() {
+        let value_start = i == 0
+            || matches!(
+                bytes[i - 1],
+                b':' | b',' | b'[' | b' ' | b'\t' | b'\n' | b'\r'
+            );
+        match bytes[i] {
+            b'"' => {
+                i += 1;
+                while i < bytes.len() {
+                    match bytes[i] {
+                        b'\\' => i += 2,
+                        b'"' => {
+                            i += 1;
+                            break;
+                        }
+                        _ => i += 1,
+                    }
+                }
+            }
+            b'N' if value_start && bytes[i..].starts_with(b"NaN") => {
+                bytes[i..i + 3].copy_from_slice(b"0.0");
+                i += 3;
+            }
+            b'-' if value_start && bytes[i..].starts_with(b"-Infinity") => {
+                bytes[i..i + 9].copy_from_slice(b"-0.000000");
+                i += 9;
+            }
+            b'I' if value_start && bytes[i..].starts_with(b"Infinity") => {
+                bytes[i..i + 8].copy_from_slice(b"0.000000");
+                i += 8;
+            }
+            b'0'..=b'9' => {
+                let start = i;
+                while i < bytes.len() && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+                if i - start >= 19
+                    && bytes[start] != b'0'
+                    && (start == 0 || !matches!(bytes[start - 1], b'.' | b'e' | b'E' | b'+'))
+                    && !matches!(bytes.get(i), Some(b'.' | b'e' | b'E'))
+                {
+                    bytes[start..i].fill(b' ');
+                    // Seven is the first invalid weekday in both validators.
+                    bytes[start] = b'7';
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|err| cashpilot_claims_api::json_decode_error(&bytes, err))
+}
+
 /// Port of `app/routers/notifications.py:49-60` (`PUT /api/notifications`).
 /// Mounted behind `AccessClass::Owner` (`_require_owner`).
 async fn put_notifications(
@@ -521,21 +661,10 @@ async fn put_notifications(
         )
             .into_response();
     };
-    let raw: Value = match serde_json::from_slice(&bytes) {
-        Ok(v) => v,
-        Err(_) if bytes.is_empty() => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "detail": "Expecting value: line 1 column 1 (char 0)" })),
-            )
-                .into_response();
-        }
-        Err(_) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "detail": "Invalid JSON" })),
-            )
-                .into_response();
+    let raw = match decode_settings_json(bytes.to_vec()) {
+        Ok(value) => value,
+        Err(detail) => {
+            return (StatusCode::BAD_REQUEST, Json(json!({ "detail": detail }))).into_response();
         }
     };
 

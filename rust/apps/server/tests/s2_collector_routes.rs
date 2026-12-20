@@ -386,6 +386,10 @@ fn seed_fixture(store: &ServerStore, bitping_fp: &str) {
 }
 
 async fn setup_env() -> TestEnv {
+    setup_at(false, 42).await
+}
+
+async fn setup_at(january: bool, age: usize) -> TestEnv {
     let vec = oracle();
     let bitping_fp = vec["bitping_fingerprint"].as_str().unwrap();
 
@@ -401,6 +405,8 @@ async fn setup_env() -> TestEnv {
         updates_enabled: false,
         enabled_jobs: Some(&[Job::Collect]),
     };
+    let elapsed = Arc::new(AtomicUsize::new(0));
+    let clock = elapsed.clone();
     let (scheduler, owner) = driver_with_steps(
         sched_cfg,
         &[],
@@ -408,14 +414,15 @@ async fn setup_env() -> TestEnv {
             collect_calls: collect_calls.clone(),
         },
         EmptyStamps,
-        || SchedClock {
+        move || SchedClock {
             wall: Duration::from_secs(1_797_768_000),
-            monotonic: Duration::from_secs(42),
+            monotonic: Duration::from_secs(clock.load(Ordering::SeqCst) as u64),
         },
     );
     let owner_task = tokio::spawn(owner);
     let _ = scheduler.snapshot().await.expect("scheduler ready");
 
+    elapsed.store(age, Ordering::SeqCst);
     let secret = Secret::new(runtime_token("session"));
     let admin_key = runtime_token("admin");
     let reader_key = runtime_token("reader");
@@ -439,7 +446,14 @@ async fn setup_env() -> TestEnv {
         trusted_proxy: false,
         scheduler: Some(scheduler.clone()),
         rates: None,
-        fixed_now: Some(Utc.with_ymd_and_hms(2026, 12, 20, 12, 0, 0).unwrap()),
+        fixed_now: Some(
+            if january {
+                Utc.with_ymd_and_hms(2027, 1, 15, 12, 0, 0)
+            } else {
+                Utc.with_ymd_and_hms(2026, 12, 20, 12, 0, 0)
+            }
+            .unwrap(),
+        ),
     })
     .unwrap();
 
@@ -636,7 +650,7 @@ async fn get_collector_alerts_matches_3x_oracle() {
         expected["reader_status"].as_u64().unwrap() as u16
     );
 
-    let (st, mut viewer_body) = send(
+    let (st, viewer_body) = send(
         &env.app,
         Method::GET,
         "/api/collector-alerts",
@@ -650,13 +664,9 @@ async fn get_collector_alerts_matches_3x_oracle() {
         st.as_u16(),
         expected["viewer"]["status"].as_u64().unwrap() as u16
     );
-    // Normalize monotonic age to match oracle's 42s (both fresh, collection_stale: false).
-    let mut expected_viewer = expected["viewer"]["body"].clone();
-    viewer_body["last_run_age_seconds"] = json!(0);
-    expected_viewer["last_run_age_seconds"] = json!(0);
-    assert_eq!(viewer_body, expected_viewer);
+    assert_eq!(viewer_body, expected["viewer"]["body"]);
 
-    let (st, mut owner_body) = send(
+    let (st, owner_body) = send(
         &env.app,
         Method::GET,
         "/api/collector-alerts",
@@ -670,10 +680,7 @@ async fn get_collector_alerts_matches_3x_oracle() {
         st.as_u16(),
         expected["owner"]["status"].as_u64().unwrap() as u16
     );
-    let mut expected_owner = expected["owner"]["body"].clone();
-    owner_body["last_run_age_seconds"] = json!(0);
-    expected_owner["last_run_age_seconds"] = json!(0);
-    assert_eq!(owner_body, expected_owner);
+    assert_eq!(owner_body, expected["owner"]["body"]);
 
     env.shutdown().await;
 }
@@ -853,7 +860,7 @@ async fn get_services_deployed_matches_3x_oracle_for_owner_and_reader() {
 }
 
 #[tokio::test]
-async fn notifications_edge_cases_method_405_bad_json_and_owner_timezone() {
+async fn notifications_edge_cases_method_405_and_owner_timezone() {
     let env = setup_env().await;
 
     // Unsupported method -> 405
@@ -868,34 +875,6 @@ async fn notifications_edge_cases_method_405_bad_json_and_owner_timezone() {
     )
     .await;
     assert_eq!(st, StatusCode::METHOD_NOT_ALLOWED);
-
-    // Empty body -> 400 matching Python json.loads("")
-    let (st, body) = send(
-        &env.app,
-        Method::PUT,
-        "/api/notifications",
-        None,
-        Some(&env.owner_cookie),
-        &[("Origin", "http://testserver")],
-        None,
-    )
-    .await;
-    assert_eq!(st, StatusCode::BAD_REQUEST);
-    assert_eq!(body["detail"], "Expecting value: line 1 column 1 (char 0)");
-
-    // Invalid JSON -> 400
-    let (st, body) = send(
-        &env.app,
-        Method::PUT,
-        "/api/notifications",
-        None,
-        Some(&env.owner_cookie),
-        &[("Origin", "http://testserver")],
-        Some("{not-json"),
-    )
-    .await;
-    assert_eq!(st, StatusCode::BAD_REQUEST);
-    assert_eq!(body["detail"], "Invalid JSON");
 
     // Owner timezone America/New_York at 2026-12-20T12:00:00Z = 07:00 EST -> inside 21:00..09:00 quiet hours
     env.store
@@ -921,4 +900,272 @@ async fn notifications_edge_cases_method_405_bad_json_and_owner_timezone() {
     assert_eq!(body["quiet_now"], true);
 
     env.shutdown().await;
+}
+
+async fn check_bell(case: &str, sql: &str) {
+    let env = setup_at(
+        case.starts_with("tax_"),
+        if case == "stale" { 4501 } else { 42 },
+    )
+    .await;
+    let vectors = oracle();
+    let encrypt = |text: &str| env.store.fernet().encrypt_value(text).unwrap();
+    env.store.with_connection(|conn| {
+        conn.execute_batch(sql)?;
+        match case {
+            "proxy_cap" => {
+                conn.execute("INSERT INTO proxies(id,definition_encrypted,state) VALUES(1,?1,?2)", [
+                    encrypt(r#"{"name":"Home exit","url":"socks5://203.0.113.5:1080"}"#),
+                    json!({"capped_at":"2026-12-20 11:00:00"}).to_string()])?;
+            }
+            "claim_paused" => {
+                conn.execute("INSERT INTO config(key,value) VALUES('mysterium_password',?1)",[encrypt("my-pass")])?;
+                conn.execute("INSERT INTO claim_state(slug,auto_enabled,enabled_by,enabled_at,paused,login_fp) VALUES('mysterium',1,1,'2026-12-19 00:00:00','captcha',?1)",[vectors["claim_fingerprint"].as_str().unwrap()])?;
+            }
+            _ => {}
+        }
+        Ok::<_,rusqlite::Error>(())
+    }).unwrap();
+    for role in ["owner", "viewer", "changed_login"] {
+        let expected = &vectors["cases"][case][role];
+        if role != "owner" && expected.is_null() {
+            continue;
+        }
+        if role == "changed_login" {
+            env.store
+                .with_connection(|conn| {
+                    conn.execute(
+                        "UPDATE config SET value='other@example.com' WHERE key='mysterium_email'",
+                        [],
+                    )
+                })
+                .unwrap();
+        }
+        let cookie = if role == "viewer" {
+            &env.viewer_cookie
+        } else {
+            &env.owner_cookie
+        };
+        let (status, body) = send(
+            &env.app,
+            Method::GET,
+            "/api/collector-alerts",
+            None,
+            Some(cookie),
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(&body, expected, "{case}/{role}");
+    }
+    env.shutdown().await;
+}
+
+#[tokio::test]
+async fn claim_paused() {
+    check_bell("claim_paused", "INSERT INTO config(key,value) VALUES('mysterium_email','my@example.com');
+        INSERT INTO deployments(slug,container_id,status,deployed_at) VALUES('mysterium','','external','2026-12-19 00:00:00');
+        INSERT INTO earnings(platform,balance,currency,date,source) VALUES('mysterium',1.5,'MYST','2026-12-20','server');").await;
+}
+
+#[tokio::test]
+async fn tax_zero() {
+    check_bell("tax_zero", "DELETE FROM earnings;
+        INSERT INTO earnings(platform,balance,currency,date,source) VALUES('honeygain',0,'USD','2026-06-01','server');").await;
+}
+
+#[tokio::test]
+async fn tax_payout() {
+    check_bell("tax_payout", "DELETE FROM earnings;
+        INSERT INTO payouts(platform,amount,currency,confirmed,detected_at) VALUES('honeygain',20,'USD',1,'2026-07-01 10:00:00');").await;
+}
+
+#[tokio::test]
+async fn tax_done() {
+    check_bell(
+        "tax_done",
+        "INSERT INTO config(key,value) VALUES('tax_export_reminder_done','2027-01-02 12:00:00');",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn retention() {
+    check_bell("retention", "INSERT INTO alerts(kind,subject,message,push_pending,created_at)
+        VALUES('retention','earnings','Retention stopped: a purge would change a report',0,'2026-12-20 11:20:00');").await;
+}
+
+#[tokio::test]
+async fn proxy_cap() {
+    check_bell("proxy_cap", "").await;
+}
+
+#[tokio::test]
+async fn stale() {
+    check_bell("stale", "").await;
+}
+
+#[tokio::test]
+async fn broken_claim_column_surfaces_error() {
+    // Like 3.x, log this failure while keeping the rest of the bell available.
+    if std::env::var_os("S2_COLUMN_CHILD").is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "broken_claim_column_surfaces_error",
+                "--nocapture",
+            ])
+            .env("S2_COLUMN_CHILD", "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        assert!(log.contains("Bell: could not check auto-claim"), "{log}");
+        return;
+    }
+    let env = setup_env().await;
+    env.store
+        .with_connection(|conn| {
+            conn.execute_batch("ALTER TABLE claim_state RENAME COLUMN auto_enabled TO broken")
+        })
+        .unwrap();
+    let (status, _) = send(
+        &env.app,
+        Method::GET,
+        "/api/collector-alerts",
+        None,
+        Some(&env.owner_cookie),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    env.shutdown().await;
+}
+
+#[tokio::test]
+async fn tz_utc_env() {
+    // Set TZ on an isolated child so parallel tests never see a process-wide change.
+    if std::env::var_os("S2_TZ_CHILD").is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tz_utc_env", "--nocapture"])
+            .env("S2_TZ_CHILD", "1")
+            .env("TZ", "America/New_York")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    check_zone("tz_utc_env", "UTC").await;
+}
+
+#[tokio::test]
+async fn tz_space() {
+    check_zone("tz_space", " Europe/Madrid").await;
+}
+
+async fn check_zone(case: &str, zone: &str) {
+    let env = setup_env().await;
+    env.store
+        .with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO user_preferences(user_id,timezone) VALUES(1,?1)",
+                [zone],
+            )
+        })
+        .unwrap();
+    let (status, body) = send(
+        &env.app,
+        Method::GET,
+        "/api/notifications",
+        None,
+        Some(&env.owner_cookie),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        json!({"timezone":body["timezone"],"quiet_now":body["quiet_now"]}),
+        oracle()["cases"][case]
+    );
+    env.shutdown().await;
+}
+
+#[tokio::test]
+async fn balances() {
+    check_balance("balances","INSERT INTO earnings(platform,balance,currency,date,source) VALUES('grass',100,'POINTS','2026-12-01','server');").await;
+}
+
+#[tokio::test]
+async fn accounts() {
+    check_balance("accounts","INSERT INTO earnings(platform,balance,currency,date,source,account_id) VALUES
+        ('grass',35,'POINTS','2026-12-20','server','one'),('grass',65,'POINTS','2026-12-20','server','two'),
+        ('grass',300,'POINTS','2026-12-20','server','old');
+        UPDATE source_accounts SET retired=1 WHERE account_id='old';").await;
+}
+
+async fn check_balance(case: &str, sql: &str) {
+    let env = setup_env().await;
+    env.store
+        .with_connection(|conn| conn.execute_batch(sql))
+        .unwrap();
+    let (status, body) = send(
+        &env.app,
+        Method::GET,
+        "/api/services/deployed",
+        None,
+        Some(&env.owner_cookie),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let grass = body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["slug"] == "grass")
+        .unwrap();
+    assert_eq!(grass, &oracle()["cases"][case]);
+    env.shutdown().await;
+}
+
+#[tokio::test]
+async fn put_variants() {
+    let env = setup_env().await;
+    for case in oracle()["put_variants"].as_array().unwrap() {
+        let raw = case["raw"].as_str().unwrap();
+        let (status, body) = send(
+            &env.app,
+            Method::PUT,
+            "/api/notifications",
+            None,
+            Some(&env.owner_cookie),
+            &[("Origin", "http://testserver")],
+            Some(raw),
+        )
+        .await;
+        assert_eq!(
+            json!([status.as_u16(), body]),
+            json!([case["status"], case["body"]]),
+            "{raw:?}"
+        );
+    }
+    env.shutdown().await;
+}
+
+#[test]
+fn deployed_hints_scope_is_documented() {
+    let plan = include_str!("../../../PLAN.md");
+    let route = plan
+        .lines()
+        .find(|line| line.starts_with("| `GET /api/services/deployed`"))
+        .unwrap();
+    assert!(!route.contains("full 3.x parity"));
+    assert!(
+        plan.lines()
+            .any(|line| line.contains("_windowed_hints") && line.contains("CARRIED"))
+    );
 }
