@@ -372,7 +372,7 @@ pub enum InterruptedPublication {
     /// Write this `config.json` instead: the marker, server and mode go back to where
     /// the publication started, as Go's rollback does (`markPairing`'s unmark,
     /// `pairing.go:178-182`).
-    RollBack(DesktopConfig),
+    RollBack(Box<DesktopConfig>),
 }
 
 /// The one decision both startup repairs (the desktop app's and the fleet's) make for
@@ -423,7 +423,7 @@ pub fn decide_interrupted_publication<E>(
             back.mode = if cfg.first_run_complete { "lead" } else { "" }.to_owned();
         }
     }
-    Ok(InterruptedPublication::RollBack(back))
+    Ok(InterruptedPublication::RollBack(Box::new(back)))
 }
 
 /// Decoded pairing credential from keychain (`upstream-pairing` / `upstream-pairing-alt`).
