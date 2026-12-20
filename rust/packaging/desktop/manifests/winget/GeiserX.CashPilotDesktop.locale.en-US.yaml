@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: GeiserX.CashPilotDesktop
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: GeiserX
+PublisherUrl: https://github.com/GeiserX
+PublisherSupportUrl: https://github.com/GeiserX/CashPilot/issues
+Author: Sergio Fernandez
+PackageName: CashPilotClub Desktop
+PackageUrl: https://github.com/GeiserX/CashPilot
+License: GPL-3.0-or-later
+LicenseUrl: https://github.com/GeiserX/CashPilot/blob/main/LICENSE
+Copyright: Copyright 2026 Sergio Fernandez
+ShortDescription: Needs Docker Desktop or Podman. Deploys and monitors passive-income and DePIN services from one app.
+Description: |-
+  CashPilotClub Desktop needs Docker Desktop or Podman installed; the earning services run as containers there. On first run, a checklist checks what Docker Desktop needs from this PC and guides each step; it never installs Docker for you.
+  It deploys and monitors passive-income and DePIN services from one window: live earnings, service health, container stats and node uptime. It runs either as the full CashPilotClub dashboard or as a Worker Node that joins an existing CashPilotClub instance.
+Moniker: cashpilot-desktop
+Tags:
+- depin
+- docker
+- passive-income
+- podman
+ReleaseNotesUrl: https://github.com/GeiserX/CashPilot/releases/tag/v@VERSION@
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

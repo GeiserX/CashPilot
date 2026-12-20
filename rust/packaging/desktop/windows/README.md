@@ -118,7 +118,28 @@ configuration preference only. WebView2 installation is set to `skip`,
 so a runtime must already exist. The [entry point](../../../apps/desktop/src/main.rs)
 runs the installed-state takeover, the `--daemon` helper and
 `--uninstall-cleanup`. Resume opens the service picker. This portable check
-validates none of them, and no installer exists for the Rust executable.
-No setup asset, upgrade, silent install or either legacy uninstall round
-is validated here. The legacy check changes the profile, scheduled tasks,
-Docker and firewall and is outside this portable check.
+validates none of them.
+
+## Rust installer
+
+[installer/project.nsi](installer/project.nsi) ports the reference setup to the
+Rust executable, with the contract above. Its translated strings are
+[installer/i18n.nsh](installer/i18n.nsh), generated from the app's locale file:
+
+```sh
+cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n            # rewrite
+cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check # CI: fail when stale
+makensis "-DARG_BINARY=<absolute path to the exe>" "-DINFO_PRODUCTVERSION=4.0.0" "-DOUTFILE=<absolute path>\CashPilot-Desktop-windows-amd64-setup.exe" <absolute path>\packaging\desktop\windows\installer\project.nsi
+```
+
+Pass absolute paths: makensis works from the script's folder. Setup does not install WebView2 (the Tauri configuration says `skip`), so the
+runtime must already exist.
+
+[installer_check.ps1](installer_check.ps1) installs the setup on a throwaway
+Windows runner (it refuses to run without `CI=true`) and uninstalls it twice:
+the default uninstall keeps the data, and `/REMOVEEARNERS /DELETEDATA` removes
+it. Each round checks the files, both shortcut names, the user entry, the
+helper task and its process, and the RunOnce value. The desktop workflow runs
+it on every Windows build. Unlike the reference check, it seeds no Docker
+containers and no native earner firewall rule yet: the Rust container engine
+and native earners are still being ported.

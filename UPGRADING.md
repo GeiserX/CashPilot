@@ -307,6 +307,22 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
    you cannot run the worker next to Docker with the socket proxy. Keep the
    3.x images, pinned as `:3.7` or `:3`, until 4.x supports TLS to Docker.
 
+### CashPilotClub Desktop moves into this release
+
+**Affects you if** you run CashPilotClub Desktop 2.x on a computer.
+
+**What changes.**
+- Desktop 4.0 ships in the CashPilotClub release itself, with the same version as the server. Its downloads are on the [CashPilotClub releases page](https://github.com/GeiserX/CashPilot/releases): `CashPilot-Desktop-darwin-arm64.zip`, `CashPilot-Desktop-darwin-amd64.zip`, `CashPilot-Desktop-linux-amd64.tar.gz`, `CashPilot-Desktop-windows-amd64-setup.exe` and the portable `CashPilot-Desktop-windows-amd64.exe`. The release's one `SHA256SUMS` lists them with the compose files. The CashPilot-Desktop repository gets no new releases.
+- Desktop 2.3.0 has no release check, so it cannot learn that 4.0 exists. A 4.0 server shows it instead: on the **Fleet** page, a Desktop that reports an older version gets the newest release and its download link.
+- Desktop 4.0 checks once a day whether a newer CashPilotClub release with Desktop downloads is out, and shows a note you can close. It never downloads or installs anything. **Settings** turns the check off.
+- Desktop still does not update itself. Download the new version and install it over the old one.
+
+**What to do.**
+1. Upgrade the server to 4.0 first.
+2. Download the Desktop file for your computer from the release, and check it: `sha256sum --ignore-missing -c SHA256SUMS`.
+3. Install it over 2.x. The first start takes over the 2.x install: it keeps your data folder, settings, keys and pairing, stops the 2.x background helper and starts the 4.0 one in its place. On Windows, the installer goes to the same folder, `%LOCALAPPDATA%\Programs\CashPilot Desktop`.
+4. Homebrew, winget and AUR users: the 4.0 packages point at the CashPilotClub release. Update the package as usual once it is published.
+
 ---
 
 ## Unraid: follow `:3`, not `:latest`
@@ -964,6 +980,9 @@ the Home Assistant integration with this server.
   in the Desktop's dashboard if you want this server to command it.
 - Desktop does not update itself. Download it from its
   [releases page](https://github.com/GeiserX/CashPilot-Desktop/releases).
+  From 4.0, Desktop ships in the
+  [CashPilotClub release](https://github.com/GeiserX/CashPilot/releases) instead:
+  see "CashPilotClub Desktop moves into this release" under 4.0.
 - **[cashpilot-mcp](https://github.com/GeiserX/cashpilot-mcp) 0.4.1 or later**
   is needed to redeploy a running service, because it sends the confirmation
   that 3.0 asks for.
