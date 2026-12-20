@@ -111,13 +111,23 @@ pub enum PyJson {
 /// overflow the native stack even though parsing itself is iterative.
 impl Drop for PyJson {
     fn drop(&mut self) {
-        let root = std::mem::replace(self, Self::Null);
-        let mut pending = vec![root];
-        while let Some(value) = pending.pop() {
-            match value {
-                Self::Array(items) => pending.extend(items),
+        // Take only the children. Moving `self` itself into the work list
+        // would drop an emptied container here, which re-enters this impl
+        // without end. Each emptied node below drops with no children, so
+        // its own drop returns at once.
+        let mut pending: Vec<Self> = match self {
+            Self::Array(items) => std::mem::take(items),
+            Self::Object(entries) => std::mem::take(entries)
+                .into_iter()
+                .map(|(_, value)| value)
+                .collect(),
+            _ => return,
+        };
+        while let Some(mut value) = pending.pop() {
+            match &mut value {
+                Self::Array(items) => pending.extend(std::mem::take(items)),
                 Self::Object(entries) => {
-                    pending.extend(entries.into_iter().map(|(_, value)| value));
+                    pending.extend(std::mem::take(entries).into_iter().map(|(_, value)| value));
                 }
                 Self::Null
                 | Self::Bool(_)
@@ -221,10 +231,15 @@ fn write_py_float(value: f64, out: &mut String) {
         }
         return;
     }
-    // Rust's Display conversion uses the same shortest-round-trip algorithm
-    // as CPython's repr. Reformat its decimal point and exponent to Python's
-    // notation thresholds below.
-    let shortest = value.to_string();
+    // CPython repr takes the fewest significant digits that read back to the
+    // same float, rounded half to even. Rust's Display shortest form can round
+    // an exact tie the other way (1658206780088562.25 gives ...562.3, CPython
+    // ...562.2). Rust's fixed-precision mode rounds half to even, so take the
+    // first precision that round-trips. Reformat to Python's notation below.
+    let shortest = (0..=16)
+        .map(|precision| format!("{value:.precision$e}"))
+        .find(|text| text.parse::<f64>().ok() == Some(value))
+        .unwrap_or_else(|| format!("{value:e}"));
     let (sign, shortest) = shortest
         .strip_prefix('-')
         .map_or(("", shortest.as_str()), |rest| ("-", rest));

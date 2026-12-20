@@ -301,6 +301,9 @@ pub fn worker(env: &Env, hostname: &str) -> (Report, Option<WorkerSettings>) {
                 "DOCKER_HOST",
                 "DOCKER_HOST: invalid bind address format: port is required for tcp:// and http:// Docker hosts",
             );
+        } else if is_tcp {
+            // tcp:// or http:// with a port and no extra URL parts: accepted,
+            // as docker-py `parse_host` accepts it (a user name is ignored).
         } else if host_lower.starts_with("unix://") {
             if !host[7..].starts_with('/') {
                 refuse(

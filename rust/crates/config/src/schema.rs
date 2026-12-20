@@ -1124,6 +1124,7 @@ static KEYS: &[Key] = &[
     Key {
         default: Default::Value("unix:///var/run/docker.sock"),
         invalid: Invalid::Deferred("Docker calls fail"),
+        bad_value: Some("refuses to start"),
         doc: "How the worker reaches Docker. Compose and the stores set the socket proxy, `unix:///run/cashpilot-docker/docker.sock`; leave that line as it is.",
         example: "unix:///run/cashpilot-docker/docker.sock",
         platforms: platform::NONE,
@@ -1132,7 +1133,7 @@ static KEYS: &[Key] = &[
     Key {
         doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve for tcp:// and http:// hosts (ignored for unix://).",
         bad_value: Some(
-            "refuses to start with a tcp:// or http:// host; a value that is not UTF-8 warns and uses unset",
+            "refuses to start with a tcp:// or http:// host, a value that is not UTF-8 included; ignored with a unix:// host",
         ),
         example: "1",
         platforms: platform::NONE,
@@ -1141,7 +1142,7 @@ static KEYS: &[Key] = &[
     Key {
         doc: "TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve for tcp:// and http:// hosts (ignored for unix://).",
         bad_value: Some(
-            "refuses to start with a tcp:// or http:// host; a value that is not UTF-8 warns and uses unset",
+            "refuses to start with a tcp:// or http:// host, a value that is not UTF-8 included; ignored with a unix:// host",
         ),
         example: "/certs",
         platforms: platform::NONE,

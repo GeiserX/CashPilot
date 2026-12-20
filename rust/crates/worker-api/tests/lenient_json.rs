@@ -100,7 +100,7 @@ fn large_string_parses_in_linear_time() {
         let t0 = Instant::now();
         let parsed_small = parse_python_json(&utf8_small_input).unwrap();
         utf8_small_elapsed = utf8_small_elapsed.min(t0.elapsed());
-        let PyJson::String(PyString::Utf8(s)) = parsed_small else {
+        let PyJson::String(PyString::Utf8(s)) = &parsed_small else {
             panic!("expected utf8 string");
         };
         assert_eq!(s.len(), small_len);
@@ -112,7 +112,7 @@ fn large_string_parses_in_linear_time() {
         let t1 = Instant::now();
         let parsed_large = parse_python_json(&utf8_large_input).unwrap();
         utf8_large_elapsed = utf8_large_elapsed.min(t1.elapsed());
-        let PyJson::String(PyString::Utf8(s)) = parsed_large else {
+        let PyJson::String(PyString::Utf8(s)) = &parsed_large else {
             panic!("expected utf8 string");
         };
         assert_eq!(s.len(), large_len);
@@ -132,7 +132,7 @@ fn large_string_parses_in_linear_time() {
         let t2 = Instant::now();
         let parsed_wtf_small = parse_python_json(&wtf_small_input).unwrap();
         wtf_small_elapsed = wtf_small_elapsed.min(t2.elapsed());
-        let PyJson::String(PyString::Wtf16(units)) = parsed_wtf_small else {
+        let PyJson::String(PyString::Wtf16(units)) = &parsed_wtf_small else {
             panic!("expected wtf16 string");
         };
         assert_eq!(units.len(), 1 + small_len);
@@ -144,7 +144,7 @@ fn large_string_parses_in_linear_time() {
         let t3 = Instant::now();
         let parsed_wtf_large = parse_python_json(&wtf_large_input).unwrap();
         wtf_large_elapsed = wtf_large_elapsed.min(t3.elapsed());
-        let PyJson::String(PyString::Wtf16(units)) = parsed_wtf_large else {
+        let PyJson::String(PyString::Wtf16(units)) = &parsed_wtf_large else {
             panic!("expected wtf16 string");
         };
         assert_eq!(units.len(), 1 + large_len);
@@ -239,6 +239,12 @@ fn float_canonicalization_uses_cpython_shortest_digits() {
         ("1e16", "1e+16"),
         ("1.23e20", "1.23e+20"),
         ("-0.0", "-0.0"),
+        // An exact tie between two 17-digit strings: CPython rounds half to even.
+        ("1658206780088562.25", "1658206780088562.2"),
+        ("9007199254740992.0", "9007199254740992.0"),
+        ("1e22", "1e+22"),
+        ("5e-324", "5e-324"),
+        ("0.30000000000000004", "0.30000000000000004"),
     ];
     for (input, expected) in cases {
         assert_eq!(
