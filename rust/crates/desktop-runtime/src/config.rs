@@ -356,6 +356,76 @@ pub struct Pairing {
     pub remove_firewall: bool,
 }
 
+/// `pairing.json` as Go's `savePairing` writes it: compact `json.Marshal` (`pairing.go:278`).
+pub fn pairing_json(p: &Pairing) -> Vec<u8> {
+    serde_json::to_vec(p).expect("a Pairing always serializes")
+}
+
+/// What a start does with a publication that marked `config.json` but never wrote
+/// `pairing.json` (a process stopped between Go `pairing.go:106` and `:110`).
+/// No `Debug`: a rollback holds a `DesktopConfig`, which never derives it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum InterruptedPublication {
+    /// Write this `pairing.json`: a Leave, which stages no credential and so adopts
+    /// none, or a join whose staged credential proves it.
+    Complete(Pairing),
+    /// Write this `config.json` instead: the marker, server and mode go back to where
+    /// the publication started, as Go's rollback does (`markPairing`'s unmark,
+    /// `pairing.go:178-182`).
+    RollBack(DesktopConfig),
+}
+
+/// The one decision both startup repairs (the desktop app's and the fleet's) make for
+/// an interrupted publication. `cfg` holds the marker, `current` is `pairing.json`
+/// (`None` when there is none), and `join_proven` is asked, only for a join, whether
+/// the staged credential proves the pairing to be written.
+///
+/// A rolled-back publication returns to `pairing.json`'s revision, server and mode.
+/// With no `pairing.json` the folder was not joined, so it returns to no marker, no
+/// server and the mode Go infers for that (`config.go:237-249`: lead once first run
+/// is done).
+pub fn decide_interrupted_publication<E>(
+    cfg: &DesktopConfig,
+    current: Option<&Pairing>,
+    firewall_needed: bool,
+    join_proven: impl FnOnce(&Pairing) -> Result<bool, E>,
+) -> Result<InterruptedPublication, E> {
+    let left = cfg.upstream_url.is_empty() && current.is_some_and(|p| !p.server_url.is_empty());
+    // Go `PublishPairing` (`pairing.go:83-88`), with Leave's `left && firewallRuleNeeded`
+    // (`mode.go:356`).
+    let next = Pairing {
+        revision: cfg.pairing_revision.clone(),
+        server_url: cfg.upstream_url.clone(),
+        suspended: false,
+        alternate: !current.is_some_and(|p| p.alternate),
+        firewall_program: String::new(),
+        remove_firewall: (left && firewall_needed)
+            || current.is_some_and(|p| p.remove_firewall || !p.firewall_program.is_empty()),
+    };
+    if next.server_url.is_empty() || join_proven(&next)? {
+        return Ok(InterruptedPublication::Complete(next));
+    }
+    let mut back = cfg.clone();
+    match current.filter(|p| !p.revision.is_empty()) {
+        Some(p) => {
+            back.pairing_revision = p.revision.clone();
+            back.upstream_url = p.server_url.clone();
+            back.mode = if p.server_url.is_empty() {
+                "lead"
+            } else {
+                "follower"
+            }
+            .to_owned();
+        }
+        None => {
+            back.pairing_revision.clear();
+            back.upstream_url.clear();
+            back.mode = if cfg.first_run_complete { "lead" } else { "" }.to_owned();
+        }
+    }
+    Ok(InterruptedPublication::RollBack(back))
+}
+
 /// Decoded pairing credential from keychain (`upstream-pairing` / `upstream-pairing-alt`).
 /// Never derives `Debug`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -952,7 +1022,89 @@ mod pairing_shape {
         ];
         for (pairing, go) in vectors {
             assert_eq!(serde_json::to_string(&pairing).unwrap(), go);
+            assert_eq!(pairing_json(&pairing), go.as_bytes());
             assert_eq!(serde_json::from_str::<Pairing>(go).unwrap(), pairing);
         }
+    }
+
+    /// The decision both startup repairs share: a Leave completes without asking for
+    /// proof, a proven join completes, and an unproven join goes back to where its
+    /// publication started.
+    #[test]
+    fn interrupted_publication_decision() {
+        let live = Pairing {
+            revision: "rev-old".to_owned(),
+            server_url: "http://192.168.1.10:8080".to_owned(),
+            alternate: true,
+            ..Pairing::default()
+        };
+        let marked = |url: &str, mode: &str| DesktopConfig {
+            pairing_revision: "rev-new".to_owned(),
+            upstream_url: url.to_owned(),
+            mode: mode.to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        };
+        let never = |_: &Pairing| -> Result<bool, ()> { panic!("a Leave needs no proof") };
+
+        // A Leave completes, with `left && firewallRuleNeeded` (Go `mode.go:356`).
+        let InterruptedPublication::Complete(next) =
+            decide_interrupted_publication(&marked("", "lead"), Some(&live), true, never).unwrap()
+        else {
+            panic!("a Leave must complete");
+        };
+        assert_eq!(
+            pairing_json(&next),
+            br#"{"revision":"rev-new","serverUrl":"","removeFirewall":true}"#
+        );
+
+        // A proven join completes in the other slot.
+        let join = marked("http://192.168.1.20:8080", "follower");
+        let proven = |p: &Pairing| -> Result<bool, ()> { Ok(!p.alternate) };
+        assert!(matches!(
+            decide_interrupted_publication(&join, Some(&live), false, proven),
+            Ok(InterruptedPublication::Complete(ref p)) if p.revision == "rev-new"
+        ));
+
+        // An unproven join goes back to pairing.json's revision, server and mode.
+        let unproven = |_: &Pairing| -> Result<bool, ()> { Ok(false) };
+        let Ok(InterruptedPublication::RollBack(back)) =
+            decide_interrupted_publication(&join, Some(&live), false, unproven)
+        else {
+            panic!("an unproven join must roll back");
+        };
+        assert_eq!(
+            (
+                back.pairing_revision.as_str(),
+                back.upstream_url.as_str(),
+                back.mode.as_str()
+            ),
+            ("rev-old", "http://192.168.1.10:8080", "follower")
+        );
+
+        // With no pairing.json, to the not-joined state Go infers (`config.go:237-249`).
+        for (done, mode) in [(true, "lead"), (false, "")] {
+            let first = DesktopConfig {
+                first_run_complete: done,
+                ..join.clone()
+            };
+            let Ok(InterruptedPublication::RollBack(back)) =
+                decide_interrupted_publication(&first, None, false, unproven)
+            else {
+                panic!("an unproven first join must roll back");
+            };
+            assert_eq!(
+                (
+                    back.pairing_revision.as_str(),
+                    back.upstream_url.as_str(),
+                    back.mode.as_str()
+                ),
+                ("", "", mode)
+            );
+        }
+
+        // A store that cannot be read stops the decision.
+        let unreadable = |_: &Pairing| -> Result<bool, ()> { Err(()) };
+        assert!(decide_interrupted_publication(&join, Some(&live), false, unreadable).is_err());
     }
 }

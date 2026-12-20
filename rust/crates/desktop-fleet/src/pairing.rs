@@ -40,7 +40,8 @@ use cashpilot_desktop_app::{BoxFuture, Keychain, KeychainError};
 use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
-    CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, PAIRING_FILE, Pairing, PairingCredential,
+    CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, InterruptedPublication, PAIRING_FILE, Pairing,
+    PairingCredential, decide_interrupted_publication, pairing_json,
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
@@ -335,8 +336,7 @@ impl<'a> PairingStore<'a> {
         {
             return Err(PairingStoreError::Io(msg.clone()));
         }
-        let raw = serde_json::to_vec(p)
-            .map_err(|e| PairingStoreError::Io(format!("encode pairing.json: {e}")))?;
+        let raw = pairing_json(p);
         write_private_atomic(&self.pairing_path(), &raw)
             .map_err(|e| PairingStoreError::Io(format!("write pairing.json: {e}")))
     }
@@ -893,97 +893,90 @@ impl<'a> PairingStore<'a> {
     /// Startup repair for a publication that stopped between its two writes. Go marks
     /// `config.json` before it writes `pairing.json` (`pairing.go:102-112`) and has no
     /// repair, so after a crash there the staged credential is never used. This keeps
-    /// Go's order and file shapes, and finishes or undoes the publication:
-    /// - It adopts the publication only for a join whose staged credential proves it:
-    ///   the slot the publication used holds the marker's revision, tagged with this
-    ///   folder's exact owner ID. `pairing.json` then gets the revision the publication
-    ///   would have written, and the publication's cleanup runs.
-    /// - Otherwise it undoes the marker as Go's rollback does: `config.json` names
-    ///   pairing.json's revision, server and mode again, so the pairing that was live
-    ///   stays live with its own credential. A first publication (no pairing.json) only
-    ///   loses its marker. An empty marker beside a pairing.json would read as a 1.x
-    ///   save, which the desktop start refuses.
+    /// Go's order and file shapes, and makes the same decision as the desktop app's
+    /// startup (`decide_interrupted_publication`):
+    /// - A Leave stages no credential, so it completes: `pairing.json` gets the lead
+    ///   revision it would have written, as the next start would publish it again (Go
+    ///   `mode.go:411-430`).
+    /// - A join completes only when its staged credential proves it: the slot the
+    ///   publication used holds the marker's revision, tagged with this folder's exact
+    ///   owner ID. Then the publication's cleanup runs.
+    /// - Otherwise `config.json` goes back to where the publication started, as Go's
+    ///   rollback does: pairing.json's revision, server and mode, or, with no
+    ///   pairing.json, no marker, no server and the mode Go infers for that.
     ///
-    /// Nothing changes when the marker, this folder's client ID or a credential store
-    /// cannot be read, so the next start retries.
-    pub fn repair_interrupted_publication(&self) -> Result<PublicationRepair, PairingStoreError> {
+    /// `firewall_needed` is whether this computer uses the server-commands firewall
+    /// rule, as a Leave passes it (Go `mode.go:356`). Nothing changes when the marker,
+    /// this folder's client ID or a credential store cannot be read, so the next start
+    /// retries.
+    pub fn repair_interrupted_publication(
+        &self,
+        firewall_needed: bool,
+    ) -> Result<PublicationRepair, PairingStoreError> {
         let _locks = self.lock_both()?;
-        let mut cfg = load_or_default_config(&self.config_path())?;
-        let current = self.read_pairing()?.unwrap_or_default();
+        let cfg = load_or_default_config(&self.config_path())?;
+        let on_disk = self.read_pairing()?;
+        let current = on_disk.clone().unwrap_or_default();
         if cfg.pairing_revision.is_empty() || cfg.pairing_revision == current.revision {
             return Ok(PublicationRepair::Nothing);
         }
-        let revision = cfg.pairing_revision.clone();
         let first = current.revision.is_empty();
-        let next = Pairing {
-            revision: revision.clone(),
-            server_url: cfg.upstream_url.clone(),
-            suspended: false,
-            alternate: !current.alternate,
-            firewall_program: String::new(),
-            // A join passes no removal of its own (Go `mode.go:276`, `:356` with an
-            // address); a first publication retired the prompt record it still finds.
-            remove_firewall: current.remove_firewall
-                || !current.firewall_program.is_empty()
-                || (first && self.app_dir.join(FIREWALL_PROMPT_FILE).exists()),
-        };
-        // An unreadable client ID cannot prove or disprove the join: change nothing.
-        let owner = self.checked_owner_id()?;
-        let proven = |raw: &str| {
-            // A URL-only join stages a credential with no keys (Go `pairing.go:97-101`),
-            // and it proves the join the same way.
-            serde_json::from_str::<StoredCredential>(raw)
-                .is_ok_and(|c| c.revision == revision && c.owner == owner)
-        };
-        let adopt = !owner.is_empty()
-            && !next.server_url.is_empty()
-            && cfg.mode == MODE_FOLLOWER
-            && !self.is_revoked(&revision)?
-            && {
-                // This folder's own file, then the shared entry the desktop app stages
-                // a tagged credential in. A store that cannot be read stops the repair.
-                let unreadable = |e: &dyn fmt::Display| {
-                    PairingStoreError::Io(format!("cannot check the staged pairing key: {e}"))
-                };
-                let (account, _, fallback) = self.credential_slot(&next);
-                let in_file = match fs::read_to_string(&fallback) {
-                    Ok(raw) => proven(&raw),
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-                    Err(e) => return Err(unreadable(&e)),
-                };
-                in_file
-                    || match self.keychain.get(KEYRING_SERVICE, account) {
-                        Ok(secret) => proven(secret.expose()),
-                        Err(KeychainError::NotFound) => false,
-                        Err(e) => return Err(unreadable(&e)),
-                    }
-            };
-        if !adopt {
-            // Go's rollback (`markPairing`'s unmark, `pairing.go:110-112`): the marker,
-            // server and mode go back to where the publication started, which
-            // pairing.json still holds. A first publication had no revision, so only
-            // its marker goes, and the server it named stays as a 1.x-style choice.
-            if first {
-                cfg.pairing_revision.clear();
-            } else {
-                cfg.pairing_revision = current.revision.clone();
-                cfg.upstream_url = current.server_url.clone();
-                cfg.mode = if current.server_url.is_empty() {
-                    MODE_LEAD
-                } else {
-                    MODE_FOLLOWER
-                }
-                .to_owned();
+        let decision =
+            decide_interrupted_publication(&cfg, on_disk.as_ref(), firewall_needed, |next| {
+                self.staged_join_proven(&cfg, next)
+            })?;
+        let mut next = match decision {
+            InterruptedPublication::Complete(next) => next,
+            InterruptedPublication::RollBack(back) => {
+                save_config(&self.config_path(), &back)?;
+                return Ok(PublicationRepair::RolledBack);
             }
-            save_config(&self.config_path(), &cfg)?;
-            return Ok(PublicationRepair::RolledBack);
-        }
+        };
+        // A first publication retired the prompt record it still finds.
+        next.remove_firewall =
+            next.remove_firewall || (first && self.app_dir.join(FIREWALL_PROMPT_FILE).exists());
         self.write_pairing_atomic(&next)?;
-        self.finish_publication(&current, &next, true, first);
+        self.finish_publication(&current, &next, !next.server_url.is_empty(), first);
         if let Ok(account) = self.lock_account() {
             self.retire_owned_shared(&current, &account);
         }
-        Ok(PublicationRepair::Adopted(next))
+        Ok(PublicationRepair::Completed(next))
+    }
+
+    /// Whether the staged credential proves the join to `next`: in the slot the
+    /// publication used, this folder's fallback file or the shared entry the desktop
+    /// app stages a tagged credential in, with `next`'s revision and this folder's
+    /// exact owner tag. A URL-only join stages a credential with no keys (Go
+    /// `pairing.go:97-101`), and it proves the join the same way. An unreadable client
+    /// ID or store is an error, so the repair changes nothing.
+    fn staged_join_proven(
+        &self,
+        cfg: &DesktopConfig,
+        next: &Pairing,
+    ) -> Result<bool, PairingStoreError> {
+        let owner = self.checked_owner_id()?;
+        if owner.is_empty() || cfg.mode != MODE_FOLLOWER || self.is_revoked(&next.revision)? {
+            return Ok(false);
+        }
+        let proven = |raw: &str| {
+            serde_json::from_str::<StoredCredential>(raw)
+                .is_ok_and(|c| c.revision == next.revision && c.owner == owner)
+        };
+        let unreadable = |e: &dyn fmt::Display| {
+            PairingStoreError::Io(format!("cannot check the staged pairing key: {e}"))
+        };
+        let (account, _, fallback) = self.credential_slot(next);
+        match fs::read_to_string(&fallback) {
+            Ok(raw) if proven(&raw) => return Ok(true),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(unreadable(&e)),
+        }
+        match self.keychain.get(KEYRING_SERVICE, account) {
+            Ok(secret) => Ok(proven(secret.expose())),
+            Err(KeychainError::NotFound) => Ok(false),
+            Err(e) => Err(unreadable(&e)),
+        }
     }
 }
 
@@ -992,10 +985,10 @@ impl<'a> PairingStore<'a> {
 pub enum PublicationRepair {
     /// `config.json` and `pairing.json` agree, or no revision is marked.
     Nothing,
-    /// The staged credential proved the publication, and `pairing.json` now holds it.
-    Adopted(Pairing),
-    /// Nothing proved the publication; `config.json` names pairing.json's revision again
-    /// (or no revision, when there is no pairing.json).
+    /// The publication was finished, and `pairing.json` now holds it: a Leave, or a
+    /// join its staged credential proved.
+    Completed(Pairing),
+    /// Nothing proved the join; `config.json` is back where the publication started.
     RolledBack,
 }
 

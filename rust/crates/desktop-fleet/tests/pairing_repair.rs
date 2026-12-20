@@ -4,7 +4,9 @@
 use cashpilot_desktop_app::{FakeKeychain, Keychain, KeychainError};
 use cashpilot_desktop_fleet::{PairingStore, PairingStoreError, PublicationRepair};
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
-use cashpilot_desktop_runtime::config::{CONFIG_FILE, PAIRING_FILE, PairingCredential};
+use cashpilot_desktop_runtime::config::{
+    CONFIG_FILE, DesktopConfig, PAIRING_FILE, PairingCredential,
+};
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_PAIRING, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE, Secret,
 };
@@ -69,8 +71,8 @@ fn a_join_stopped_between_its_two_writes_is_adopted_at_the_next_start() {
         Err(PairingStoreError::Superseded(p)) if p.revision == old_rev
     ));
 
-    let repaired = store.repair_interrupted_publication().unwrap();
-    let PublicationRepair::Adopted(p) = repaired else {
+    let repaired = store.repair_interrupted_publication(false).unwrap();
+    let PublicationRepair::Completed(p) = repaired else {
         panic!("the proven join was not adopted: {repaired:?}");
     };
     assert_eq!(p.revision, new_rev);
@@ -94,7 +96,7 @@ fn a_join_stopped_between_its_two_writes_is_adopted_at_the_next_start() {
         "the old revision's slot is cleared, as after a whole publication"
     );
     assert_eq!(
-        store.repair_interrupted_publication().unwrap(),
+        store.repair_interrupted_publication(false).unwrap(),
         PublicationRepair::Nothing,
         "a second start finds nothing to repair"
     );
@@ -115,8 +117,8 @@ fn a_first_join_stopped_after_its_marker_is_adopted() {
 
     let store = PairingStore::new(dir.path(), &kc);
     assert!(matches!(
-        store.repair_interrupted_publication().unwrap(),
-        PublicationRepair::Adopted(ref p) if p.revision == rev
+        store.repair_interrupted_publication(false).unwrap(),
+        PublicationRepair::Completed(ref p) if p.revision == rev
     ));
     assert_eq!(
         fs::read_to_string(dir.path().join(PAIRING_FILE)).unwrap(),
@@ -128,10 +130,9 @@ fn a_first_join_stopped_after_its_marker_is_adopted() {
     );
 }
 
-/// The reverse case: the marker names a revision no staged credential proves (the
-/// key was lost, or the publication was a Leave, which stages none). As Go's rollback
-/// does, config.json names pairing.json's revision, server and mode again, so the old
-/// pairing stays live with its own key, and nothing is deleted.
+/// The reverse case: the marker names a join no staged credential proves (the key was
+/// lost). As Go's rollback does, config.json names pairing.json's revision, server and
+/// mode again, so the old pairing stays live with its own key, and nothing is deleted.
 #[test]
 fn a_marker_with_no_proving_credential_is_rolled_back() {
     // A join whose staged key is gone.
@@ -142,7 +143,7 @@ fn a_marker_with_no_proving_credential_is_rolled_back() {
     let pairing_before = fs::read(dir.path().join(PAIRING_FILE)).unwrap();
     let store = PairingStore::new(dir.path(), &kc);
     assert_eq!(
-        store.repair_interrupted_publication().unwrap(),
+        store.repair_interrupted_publication(false).unwrap(),
         PublicationRepair::RolledBack
     );
     assert_eq!(marker(dir.path()), old_rev);
@@ -158,11 +159,16 @@ fn a_marker_with_no_proving_credential_is_rolled_back() {
     );
     let (live, key) = store.read_pairing_credential(false).unwrap();
     assert_eq!((live.revision, key.worker.as_str()), (old_rev, "wk-1"));
+}
 
-    // A Leave that stopped after its marker: no credential, so no adoption, and the
-    // pairing it left is not brought back.
+/// A Leave stages no credential, so a Leave that stopped after its marker is completed,
+/// as the desktop start completes it and Go's next start publishes it again
+/// (`mode.go:411-430`). It adopts nothing; the slot of the pairing it left is cleared.
+#[test]
+fn a_stopped_leave_is_completed() {
     let dir = TempDir::new().unwrap();
     ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+    let kc = FakeKeychain::new(true);
     let store = PairingStore::new(dir.path(), &kc);
     let old = store.publish_pairing("", OLD, false, cred("wk-1")).unwrap();
     store.set_stop_after_marker(true);
@@ -176,17 +182,63 @@ fn a_marker_with_no_proving_credential_is_rolled_back() {
             .publish_pairing(&old.revision, "", false, empty)
             .is_err()
     );
+    let left = marker(dir.path());
+    assert_ne!(left, old.revision);
+
+    let store = PairingStore::new(dir.path(), &kc);
+    let PublicationRepair::Completed(p) = store.repair_interrupted_publication(true).unwrap()
+    else {
+        panic!("a stopped Leave must be completed");
+    };
+    assert_eq!(p.revision, left);
+    // Go's bytes: lead (no server), `alternate` back to false, and the Leave's
+    // `left && firewallRuleNeeded` (`mode.go:356`).
+    assert_eq!(
+        fs::read_to_string(dir.path().join(PAIRING_FILE)).unwrap(),
+        format!(r#"{{"revision":"{left}","serverUrl":"","removeFirewall":true}}"#)
+    );
+    assert_eq!(config(dir.path())["mode"], "lead");
+    assert!(
+        !dir.path().join(FALLBACK_PAIRING_ALT).exists(),
+        "the left pairing's key is cleared"
+    );
+    assert_eq!(
+        store.repair_interrupted_publication(true).unwrap(),
+        PublicationRepair::Nothing
+    );
+}
+
+/// A first join (no pairing.json yet) that stopped after its marker with no proof goes
+/// back to the exact config.json it started from, as Go's rollback restores the
+/// marker, server and mode it found.
+#[test]
+fn a_first_join_with_no_proof_returns_to_the_pre_join_config() {
+    let dir = TempDir::new().unwrap();
+    ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+    let before = serde_json::to_vec_pretty(&DesktopConfig {
+        mode: "lead".to_owned(),
+        first_run_complete: true,
+        ..DesktopConfig::default()
+    })
+    .unwrap();
+    fs::write(dir.path().join(CONFIG_FILE), &before).unwrap();
+    let kc = FakeKeychain::new(true);
+    let store = PairingStore::new(dir.path(), &kc);
+    store.set_stop_after_marker(true);
+    assert!(store.publish_pairing("", NEW, false, cred("wk-1")).is_err());
+    assert_eq!(config(dir.path())["mode"], "follower");
+    fs::remove_file(dir.path().join(FALLBACK_PAIRING_ALT)).unwrap();
+
     let store = PairingStore::new(dir.path(), &kc);
     assert_eq!(
-        store.repair_interrupted_publication().unwrap(),
+        store.repair_interrupted_publication(false).unwrap(),
         PublicationRepair::RolledBack
     );
-    assert_eq!(marker(dir.path()), old.revision);
-    assert_eq!(config(dir.path())["upstreamUrl"], OLD);
-    assert_eq!(config(dir.path())["mode"], "follower");
+    assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+    assert!(!dir.path().join(PAIRING_FILE).exists());
     assert_eq!(
-        store.read_pairing_credential(false).unwrap().0.revision,
-        old.revision
+        store.repair_interrupted_publication(false).unwrap(),
+        PublicationRepair::Nothing
     );
 }
 
@@ -209,7 +261,7 @@ fn a_staged_credential_of_another_owner_is_never_adopted() {
 
     let store = PairingStore::new(dir.path(), &kc);
     assert_eq!(
-        store.repair_interrupted_publication().unwrap(),
+        store.repair_interrupted_publication(false).unwrap(),
         PublicationRepair::RolledBack
     );
     assert_eq!(marker(dir.path()), old_rev);
@@ -221,7 +273,7 @@ fn a_staged_credential_of_another_owner_is_never_adopted() {
     fs::remove_dir_all(dir.path().join("data")).unwrap();
     assert_eq!(
         PairingStore::new(dir.path(), &kc)
-            .repair_interrupted_publication()
+            .repair_interrupted_publication(false)
             .unwrap(),
         PublicationRepair::RolledBack
     );
@@ -243,7 +295,7 @@ fn a_tagged_shared_entry_proves_the_join_and_a_locked_keychain_changes_nothing()
 
     kc.set_get_error(Some(KeychainError::LockedOrDenied("locked".to_owned())));
     let store = PairingStore::new(dir.path(), &kc);
-    assert!(store.repair_interrupted_publication().is_err());
+    assert!(store.repair_interrupted_publication(false).is_err());
     assert_eq!(
         fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
         config_before
@@ -251,8 +303,8 @@ fn a_tagged_shared_entry_proves_the_join_and_a_locked_keychain_changes_nothing()
 
     kc.set_get_error(None);
     assert!(matches!(
-        store.repair_interrupted_publication().unwrap(),
-        PublicationRepair::Adopted(ref p) if p.revision == new_rev
+        store.repair_interrupted_publication(false).unwrap(),
+        PublicationRepair::Completed(ref p) if p.revision == new_rev
     ));
 }
 
@@ -277,7 +329,7 @@ fn an_unreadable_client_id_changes_nothing_and_the_next_start_retries() {
         let pairing_before = fs::read(dir.path().join(PAIRING_FILE)).unwrap();
         let store = PairingStore::new(dir.path(), &kc);
         assert!(
-            store.repair_interrupted_publication().is_err(),
+            store.repair_interrupted_publication(false).is_err(),
             "{broken}: must fail closed"
         );
         assert_eq!(
@@ -297,8 +349,8 @@ fn an_unreadable_client_id_changes_nothing_and_the_next_start_retries() {
         }
         fs::write(&id_file, &id_bytes).unwrap();
         assert!(matches!(
-            store.repair_interrupted_publication().unwrap(),
-            PublicationRepair::Adopted(ref p) if p.revision == new_rev
+            store.repair_interrupted_publication(false).unwrap(),
+            PublicationRepair::Completed(ref p) if p.revision == new_rev
         ));
     }
 }
@@ -320,8 +372,8 @@ fn a_url_only_join_is_adopted() {
     assert!(store.publish_pairing("", NEW, false, empty).is_err());
     let rev = marker(dir.path());
     assert!(matches!(
-        PairingStore::new(dir.path(), &kc).repair_interrupted_publication().unwrap(),
-        PublicationRepair::Adopted(ref p) if p.revision == rev && p.server_url == NEW
+        PairingStore::new(dir.path(), &kc).repair_interrupted_publication(false).unwrap(),
+        PublicationRepair::Completed(ref p) if p.revision == rev && p.server_url == NEW
     ));
 }
 
@@ -335,7 +387,7 @@ fn nothing_is_repaired_when_the_marker_agrees_or_is_empty() {
     store.publish_pairing("", OLD, false, cred("wk-1")).unwrap();
     let before = fs::read(dir.path().join(CONFIG_FILE)).unwrap();
     assert_eq!(
-        store.repair_interrupted_publication().unwrap(),
+        store.repair_interrupted_publication(false).unwrap(),
         PublicationRepair::Nothing
     );
     assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
@@ -345,7 +397,7 @@ fn nothing_is_repaired_when_the_marker_agrees_or_is_empty() {
     fs::write(dir.path().join(CONFIG_FILE), c.to_string()).unwrap();
     let before = fs::read(dir.path().join(CONFIG_FILE)).unwrap();
     assert_eq!(
-        store.repair_interrupted_publication().unwrap(),
+        store.repair_interrupted_publication(false).unwrap(),
         PublicationRepair::Nothing
     );
     assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
