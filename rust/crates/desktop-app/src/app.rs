@@ -4542,7 +4542,8 @@ fn complete_interrupted_publication_locked(
     {
         let mut cfg = cfg;
         cfg.pairing_revision.clear();
-        write_config_atomic(app_dir, &cfg)?;
+        // The caller holds the config lock.
+        cashpilot_desktop_runtime::config::write_config_unlocked(app_dir, &cfg)?;
         return complete_interrupted_publication_locked(
             app_dir,
             backend,
