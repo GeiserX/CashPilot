@@ -4,12 +4,29 @@
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{Cashout, ServiceMeta};
 use cashpilot_desktop_obligations::{Rule, When};
+use chrono::TimeZone;
 use tempfile::TempDir;
 
-/// 2026-12-01T10:00:00Z, inside the 60-day warning.
-const WARN_DAY_MS: i64 = 1_796_119_200_000;
-/// 2027-01-21T10:00:00Z, the safe day.
-const SAFE_DAY_MS: i64 = 1_800_525_600_000;
+/// 10:00 local time on the given day. Reminders count calendar days in local
+/// time, so the clock is pinned in local time as Go does with `time.Local`
+/// (`reminders_app_test.go:26`, `:312`).
+fn local_ms(y: i32, m: u32, d: u32) -> i64 {
+    chrono::Local
+        .with_ymd_and_hms(y, m, d, 10, 0, 0)
+        .single()
+        .expect("unambiguous local time")
+        .timestamp_millis()
+}
+
+/// 2026-12-01 10:00 local, inside the 60-day warning.
+fn warn_day_ms() -> i64 {
+    local_ms(2026, 12, 1)
+}
+
+/// 2027-01-21 10:00 local, the safe day.
+fn safe_day_ms() -> i64 {
+    local_ms(2027, 1, 21)
+}
 
 fn grass() -> ServiceMeta {
     ServiceMeta {
@@ -41,7 +58,7 @@ fn grass() -> ServiceMeta {
 }
 
 fn app(dir: &TempDir, deployed: bool) -> Harness {
-    let h = started(dir.path(), vec![grass()], WARN_DAY_MS, &[], &[]);
+    let h = started(dir.path(), vec![grass()], warn_day_ms(), &[], &[]);
     if deployed {
         h.desktop
             .with_store_mut(|s| {
@@ -106,7 +123,7 @@ fn reminder_done_hides_it_and_sticks() {
         .reminder_action("grass", "claim-stage2-usdc", "done", "2027-01-22", 0)
         .unwrap();
     assert!(view.items.is_empty());
-    h.clock.set_ms(SAFE_DAY_MS);
+    h.clock.set_ms(safe_day_ms());
     assert!(h.earnings.get_reminders().unwrap().items.is_empty());
     assert!(
         h.earnings
