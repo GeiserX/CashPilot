@@ -90,6 +90,20 @@ pub fn instance_of(c: &Value) -> i64 {
         .max(1)
 }
 
+/// The container's Docker id.
+pub fn id_of(c: &Value) -> &str {
+    c.get("Id").and_then(Value::as_str).unwrap_or("")
+}
+
+/// The container's state word (`running`, `exited`, ...) from a list or an inspect record.
+pub fn status_of(c: &Value) -> &str {
+    match c.get("State") {
+        Some(Value::String(s)) => s,
+        Some(state) => state.get("Status").and_then(Value::as_str).unwrap_or(""),
+        None => "",
+    }
+}
+
 pub fn is_managed(c: &Value) -> bool {
     label(c, MANAGED_LABEL) == Some("true")
 }

@@ -60,11 +60,17 @@ pub fn routes() -> Router<Arc<WorkerState>> {
             delete(api_remove_instance),
         )
         .route("/api/containers/{slug}/image-check", post(api_image_check))
-        .route("/api/containers/{slug}/wallet-seed", post(api_wallet_seed))
-        .route("/api/containers/{slug}/backup", post(api_backup))
+        .route(
+            "/api/containers/{slug}/wallet-seed",
+            post(crate::wallet_seed::api_wallet_seed),
+        )
+        .route(
+            "/api/containers/{slug}/backup",
+            post(crate::state_backup::api_backup),
+        )
         .route(
             "/api/containers/{slug}/backup/verify",
-            post(api_backup_verify),
+            post(crate::state_backup::api_backup_verify),
         )
         .route("/api/containers/{slug}/restore", post(api_restore))
 }
@@ -346,148 +352,9 @@ async fn api_image_check(
     .into_response()
 }
 
-async fn api_wallet_seed(
-    State(state): State<Arc<WorkerState>>,
-    Path(slug): Path<String>,
-    headers: HeaderMap,
-) -> Response {
-    let token = headers
-        .get(step_up::APPROVAL_HEADER)
-        .and_then(|v| v.to_str().ok());
-    let wk = state.auth.worker_key.as_ref().map(|s| s.expose());
-    let target = step_up::reveal_target(&slug, &state.client_id);
-    if let Err(err) = step_up::check(
-        &state.step_up_nonces,
-        wk,
-        token,
-        step_up::ACTION_REVEAL_WALLET_SEED,
-        &target,
-        None,
-    ) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "detail": {
-                    "error": "step_up_rejected",
-                    "message": format!("{err}. Nothing was read.")
-                }
-            })),
-        )
-            .into_response();
-    }
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({
-            "detail": {
-                "error": "wallet_none",
-                "message": format!("{slug} keeps no wallet seed")
-            }
-        })),
-    )
-        .into_response()
-}
-
-async fn api_backup(
-    State(_state): State<Arc<WorkerState>>,
-    Path(slug): Path<String>,
-    body: Bytes,
-) -> Response {
-    let parsed = match lenient::parse_body(&body) {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
-    };
-    let val = match lenient::pyjson_to_value_strict(&parsed) {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
-    };
-    let Some(obj) = val.as_object() else {
-        return lenient::validation_error(
-            json!(["body"]),
-            "model_attributes_type",
-            "Input should be a valid dictionary or object to extract fields from",
-        )
-        .into_response();
-    };
-    let has_pass = obj
-        .get("passphrase")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty());
-    let has_pub = obj
-        .get("recipient_public_key")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty());
-    if has_pass == has_pub {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({
-                "detail": "Supply either passphrase or recipient_public_key, not both and not neither."
-            })),
-        )
-            .into_response();
-    }
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({
-            "detail": format!("Service {slug} declares no critical volumes to back up")
-        })),
-    )
-        .into_response()
-}
-
-async fn api_backup_verify(
-    State(_state): State<Arc<WorkerState>>,
-    Path(slug): Path<String>,
-    body: Bytes,
-) -> Response {
-    let parsed = match lenient::parse_body(&body) {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
-    };
-    let val = match lenient::pyjson_to_value_strict(&parsed) {
-        Ok(v) => v,
-        Err(err) => return err.into_response(),
-    };
-    let Some(obj) = val.as_object() else {
-        return lenient::validation_error(
-            json!(["body"]),
-            "model_attributes_type",
-            "Input should be a valid dictionary or object to extract fields from",
-        )
-        .into_response();
-    };
-    let bundle_b64 = obj.get("bundle_b64").and_then(Value::as_str).unwrap_or("");
-    if bundle_b64.is_empty() || STANDARD.decode(bundle_b64).is_err() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({"detail": "bundle_b64 is missing or not valid base64"})),
-        )
-            .into_response();
-    }
-    let has_pass = obj
-        .get("passphrase")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty());
-    let has_priv = obj
-        .get("recipient_private_key")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty());
-    if has_pass == has_priv {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({
-                "detail": "Supply either passphrase or recipient_private_key, not both and not neither."
-            })),
-        )
-            .into_response();
-    }
-    (
-        StatusCode::NOT_FOUND,
-        Json(json!({
-            "detail": format!("Service {slug} declares no critical volumes to verify")
-        })),
-    )
-        .into_response()
-}
+/// Whether `api_restore` carries out a restore. Not yet: `orchestrator.restore_state` runs the
+/// deploy checks (`_validate_deploy_spec`), which this worker does not have yet.
+const RESTORE_PORTED: bool = false;
 
 async fn api_restore(
     State(state): State<Arc<WorkerState>>,
@@ -511,6 +378,17 @@ async fn api_restore(
         )
         .into_response();
     };
+    // The restore itself (`orchestrator.restore_state`) is not ported yet. Refuse before the
+    // one-time approval is spent and before Docker is touched, so nothing reads as restored.
+    if !RESTORE_PORTED {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "detail": format!("This worker cannot restore a backup of {slug} yet. Nothing was restored.")
+            })),
+        )
+            .into_response();
+    }
     let bundle_b64 = obj.get("bundle_b64").and_then(Value::as_str).unwrap_or("");
     let Ok(bundle_bytes) = STANDARD.decode(bundle_b64) else {
         return (

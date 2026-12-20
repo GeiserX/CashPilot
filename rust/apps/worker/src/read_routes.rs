@@ -61,9 +61,18 @@ pub fn routes() -> Router<Arc<WorkerState>> {
         .route("/api/containers/{slug}/logs", get(api_container_logs))
         .route("/api/proxied/{slug}/{proxy_id}/logs", get(api_proxied_logs))
         .route("/api/runtimes", get(api_runtimes))
-        .route("/api/payout-addresses", get(api_payout_addresses))
-        .route("/api/node-earnings", get(api_node_earnings))
-        .route("/api/health-probes", get(api_health_probes))
+        .route(
+            "/api/payout-addresses",
+            get(crate::node_reads::api_payout_addresses),
+        )
+        .route(
+            "/api/node-earnings",
+            get(crate::node_reads::api_node_earnings),
+        )
+        .route(
+            "/api/health-probes",
+            get(crate::node_reads::api_health_probes),
+        )
         .route("/api/update/info", get(api_update_info))
 }
 
@@ -704,18 +713,6 @@ async fn api_runtimes(State(state): State<Arc<WorkerState>>) -> Response {
         "note": RUNTIME_NOTE,
     }))
     .into_response()
-}
-
-async fn api_payout_addresses(State(_state): State<Arc<WorkerState>>) -> Json<Value> {
-    Json(json!({"addresses": []}))
-}
-
-async fn api_node_earnings(State(_state): State<Arc<WorkerState>>) -> Json<Value> {
-    Json(json!({"nodes": []}))
-}
-
-async fn api_health_probes(State(_state): State<Arc<WorkerState>>) -> Json<Value> {
-    Json(json!({"probes": []}))
 }
 
 /// `version.current()`: `CASHPILOT_VERSION`, or `dev`.

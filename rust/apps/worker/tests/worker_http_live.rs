@@ -709,7 +709,9 @@ async fn read_routes_match_3x_vectors_against_fake_docker() {
     assert_eq!(body["available"], json!(["runc", "runsc"]));
     assert_eq!(body["supported"], false);
 
-    // GET /api/payout-addresses, /api/node-earnings, /api/health-probes, /api/update/info
+    // GET /api/payout-addresses, /api/node-earnings, /api/health-probes, /api/update/info.
+    // No copy of a service that declares a reader runs here, so 3.x lists none; the reads
+    // themselves are proven in worker_node_state_live.rs.
     let (st, body) = send(&app, Method::GET, "/api/payout-addresses", tok, None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body, json!({"addresses": []}));
@@ -995,7 +997,8 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         Some(r#"{"passphrase":"secret"}"#),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
+    // honeygain declares no critical_volumes: 3.x answers 400 before any read.
+    assert_eq!(st, StatusCode::BAD_REQUEST);
 
     let sample_b64 = STANDARD.encode(b"encrypted-bundle-bytes");
     let (st, _) = send(
@@ -1008,7 +1011,8 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         )),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
+    // Not a bundle: 3.x refuses it before it reads the volume.
+    assert_eq!(st, StatusCode::BAD_REQUEST);
 
     let bundle_sha = hex::encode(Sha256::digest(b"encrypted-bundle-bytes"));
     let restore_approval = step_up::sign(
@@ -1030,8 +1034,12 @@ async fn mutating_container_routes_and_step_up_match_3x_vectors() {
         )),
     )
     .await;
-    assert_eq!(st, StatusCode::NOT_FOUND);
-    assert_eq!(body["restored"], false);
+    // Not ported: refused before the approval is spent, so nothing reads as restored.
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        body["detail"],
+        "This worker cannot restore a backup of honeygain yet. Nothing was restored."
+    );
 
     // DELETE primary with delete_volumes & allow_delete_critical without step-up -> 403
     let (st, body) = send(

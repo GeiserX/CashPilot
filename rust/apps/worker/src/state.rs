@@ -14,6 +14,7 @@ use std::{
 use cashpilot_catalog::Catalog;
 
 use cashpilot_health::{Docker as HealthDocker, Heartbeat, HeartbeatError, Worker as WorkerHealth};
+use cashpilot_worker_api::observations::Resume;
 use cashpilot_worker_runtime::{
     DEFAULT_DOCKER_HOST, DockerClient, DockerEndpoint, DockerError, MANAGED_LABEL,
     PROXY_POLICY_DIGEST_PATH, PROXY_SOCKET_DIR,
@@ -144,6 +145,10 @@ pub struct WorkerState {
     pub route_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// `orchestrator.GATED_DEPLOY_LOCK`.
     pub gated_lock: tokio::sync::Mutex<()>,
+    /// Where the next health-probe batch starts (`health_probe._resume*`).
+    pub probe_resume: tokio::sync::Mutex<Resume>,
+    /// The health probe's reads in flight (`health_probe._slots`).
+    pub probe_slots: Arc<tokio::sync::Semaphore>,
 }
 
 /// The catalog the worker image ships, as 3.x's worker reads `services/`.
@@ -213,6 +218,8 @@ impl WorkerState {
             slug_work: Mutex::new(SlugWork::default()),
             route_locks: Mutex::new(HashMap::new()),
             gated_lock: tokio::sync::Mutex::new(()),
+            probe_resume: tokio::sync::Mutex::new(Resume::default()),
+            probe_slots: Arc::new(tokio::sync::Semaphore::new(4)),
         }
     }
 
