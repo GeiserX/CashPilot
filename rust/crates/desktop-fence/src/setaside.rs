@@ -659,14 +659,20 @@ mod tests {
         let locks = SlugLocker::default();
         let spent = Instant::now();
         assert_eq!(
-            lock_within(&locks, "pawns", spent).await.unwrap_err(),
+            lock_within(&locks, "pawns", spent)
+                .await
+                .err()
+                .unwrap_or_default(),
             "pawns: context deadline exceeded",
             "a free lock is not taken past the budget"
         );
         let (_h, _g) = locks.try_lock("pawns").unwrap();
         let soon = Instant::now() + Duration::from_millis(15);
         assert_eq!(
-            lock_within(&locks, "pawns", soon).await.unwrap_err(),
+            lock_within(&locks, "pawns", soon)
+                .await
+                .err()
+                .unwrap_or_default(),
             "pawns: context deadline exceeded",
             "a held lock is waited for until the budget ends"
         );
