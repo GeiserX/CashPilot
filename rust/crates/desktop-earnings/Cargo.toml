@@ -7,10 +7,11 @@ publish.workspace = true
 
 [features]
 default = []
-fakes = []
+fakes = ["cashpilot-desktop-app/fakes"]
 
 [dependencies]
 cashpilot-collectors-live = { path = "../collectors-live" }
+cashpilot-desktop-accounts = { path = "../desktop-accounts" }
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-obligations = { path = "../desktop-obligations" }
 cashpilot-desktop-periods = { path = "../desktop-periods" }
@@ -21,6 +22,7 @@ cashpilot-pricing = { path = "../pricing" }
 cashpilot-readings = { path = "../readings" }
 cashpilot-store-desktop = { path = "../store-desktop" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+fs2 = "0.4"
 hmac = "0.12"
 regex = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }

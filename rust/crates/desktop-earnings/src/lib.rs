@@ -3,7 +3,7 @@
 //!
 //! Rows: K01–K03 ([`credentials`]), E02 + E15 + E16 ([`summary`]), E03 + E09 +
 //! E10 ([`collect`]), E04–E06 ([`payouts`]), E07–E08 ([`reminders`]),
-//! E11 ([`exchange`]). The bindings
+//! E11 ([`exchange`]), E12 ([`stall`]), E13 ([`noderead`]), E18 ([`history`]). The bindings
 //! run on B19a's [`DesktopApp`]: its readiness gate, its store and K06 for the
 //! saved credentials.
 
@@ -14,10 +14,15 @@ pub mod collect;
 pub mod credentials;
 pub mod exchange;
 pub mod fields;
+pub mod history;
+pub mod noderead;
 pub mod payouts;
 pub mod reminders;
+pub mod stall;
 pub mod store;
 pub mod summary;
+#[cfg(any(test, feature = "fakes"))]
+pub mod testing;
 
 use cashpilot_desktop_app::DesktopApp;
 use std::collections::BTreeMap;

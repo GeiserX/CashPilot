@@ -75,11 +75,16 @@ pub struct ServiceMeta {
     pub obligations: Vec<cashpilot_desktop_obligations::Rule>,
 }
 
-/// Go `catalog.NodeRead`: the command run inside a running container to read a node.
+/// Go `catalog.NodeRead`: the command run inside a running container to read a
+/// node, and the patterns that pick its figures out of the answer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NodeReadSpec {
-    pub reader: String,
     pub command: Vec<String>,
+    pub node: String,
+    pub balance: String,
+    pub lifetime: String,
+    pub settled_net: String,
+    pub settled_fees: String,
 }
 
 impl ServiceMeta {

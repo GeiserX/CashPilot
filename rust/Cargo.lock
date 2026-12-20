@@ -1292,6 +1292,7 @@ name = "cashpilot-desktop-earnings"
 version = "0.1.0"
 dependencies = [
  "cashpilot-collectors-live",
+ "cashpilot-desktop-accounts",
  "cashpilot-desktop-app",
  "cashpilot-desktop-earnings",
  "cashpilot-desktop-obligations",
@@ -1303,6 +1304,7 @@ dependencies = [
  "cashpilot-readings",
  "cashpilot-store-desktop",
  "chrono",
+ "fs2",
  "hmac 0.12.1",
  "regex",
  "rusqlite",
