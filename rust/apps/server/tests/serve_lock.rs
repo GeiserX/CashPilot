@@ -182,6 +182,22 @@ fn serve_command(data_dir: &Path, fleet_dir: &Path, extra_args: &[&str]) -> Comm
         .env("CASHPILOT_FLEET_PORT", "off")
         .env("CASHPILOT_UPDATE_CHECK", "false")
         .stdout(Stdio::null());
+    // Windows keeps SystemRoot (and its siblings): without them Winsock cannot start, so
+    // serve fails to bind (os error 10106) and never reaches the quote refresh.
+    for name in [
+        "SystemRoot",
+        "SYSTEMROOT",
+        "windir",
+        "SystemDrive",
+        "TEMP",
+        "TMP",
+    ] {
+        if cfg!(windows)
+            && let Some(value) = std::env::var_os(name)
+        {
+            cmd.env(name, value);
+        }
+    }
     cmd
 }
 
