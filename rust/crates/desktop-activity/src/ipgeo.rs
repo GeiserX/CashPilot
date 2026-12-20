@@ -275,6 +275,11 @@ impl IpGeo {
         if lock_file.try_lock_exclusive().is_err() {
             return Err(ERR_DOWNLOAD_BUSY.to_owned());
         }
+        // A dropped attempt (the app quit mid-download) leaves its gzip behind. While
+        // this process holds the lock no live attempt owns one, so clear them all here,
+        // the legacy fixed name included; Go truncates its one fixed file each time
+        // (`ipgeo.go:208-210`).
+        remove_stale_gz(&self.dir);
 
         ensure_rustls_provider();
         let source_https = self.url.to_ascii_lowercase().starts_with("https://");
@@ -363,6 +368,24 @@ impl IpGeo {
                 let _ = lock_file.unlock();
                 Err(e)
             }
+        }
+    }
+}
+
+/// Removes every leftover download gzip (`ipgeo.tsv.gz.tmp` and
+/// `ipgeo.tsv.gz.<pid>.<n>.tmp`) in `dir`. Callers must hold `ipgeo.lock`.
+fn remove_stale_gz(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("ipgeo.tsv.gz.")
+            && name.ends_with(".tmp")
+            && entry.file_type().is_ok_and(|t| t.is_file())
+        {
+            let _ = fs::remove_file(entry.path());
         }
     }
 }

@@ -901,3 +901,45 @@ async fn ipgeo_download_does_not_share_a_fixed_temp_path() {
 
     server.abort();
 }
+
+#[tokio::test]
+async fn ipgeo_download_removes_gzip_left_by_a_dropped_attempt() {
+    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+    gz.write_all(ipgeo_table(1200).as_bytes()).unwrap();
+    let gz_bytes = Arc::new(gz.finish().unwrap());
+    let router = Router::new().route(
+        "/ipgeo.tsv.gz",
+        get(move || {
+            let body = gz_bytes.clone();
+            async move { (*body).clone() }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    // Partial gzips left by attempts dropped in earlier runs, plus the legacy name.
+    let dir = tempfile::tempdir().unwrap();
+    for stray in [
+        "ipgeo.tsv.gz.4242.0.tmp",
+        "ipgeo.tsv.gz.7.3.tmp",
+        "ipgeo.tsv.gz.tmp",
+    ] {
+        std::fs::write(dir.path().join(stray), b"partial").unwrap();
+    }
+    std::fs::write(dir.path().join("unrelated.tmp"), b"keep").unwrap();
+    let g = IpGeo::new(dir.path(), format!("http://{addr}/ipgeo.tsv.gz"));
+    assert_eq!(g.download().await, Ok(1202));
+
+    let left: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("ipgeo.tsv.gz") && n.ends_with(".tmp"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    assert!(dir.path().join("unrelated.tmp").exists());
+
+    server.abort();
+}
