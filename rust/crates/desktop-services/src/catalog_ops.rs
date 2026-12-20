@@ -189,8 +189,10 @@ pub fn make_custom_slug(name: &str, taken: &BTreeSet<String>) -> String {
     if base.is_empty() {
         base = "service".to_owned();
     }
-    // Strip trailing `-<digits>` by merging into `<digits>` so it never collides with copy N (`cashpilot-<slug>-N`).
-    if let Some((prefix, suffix)) = base.rsplit_once('-')
+    // Merge every trailing `-<digits>` into `<digits>` so the slug never collides with copy N
+    // (`cashpilot-<slug>-N`). Go strips only one (`custom.go:139`), so "Foo 1 2" stays
+    // `custom-foo-12` there, against the rule its own comment states (`custom.go:124-128`).
+    while let Some((prefix, suffix)) = base.rsplit_once('-')
         && !prefix.is_empty()
         && !suffix.is_empty()
         && suffix.chars().all(|c| c.is_ascii_digit())
@@ -831,6 +833,8 @@ mod tests {
     fn make_custom_slug_avoids_copy_suffix_and_reused_slugs() {
         let mut taken = BTreeSet::new();
         assert_eq!(make_custom_slug("Foo 2", &taken), "custom-foo2");
+        assert_eq!(make_custom_slug("Foo 1 2", &taken), "custom-foo12");
+        assert_eq!(make_custom_slug("a 1 2 3", &taken), "custom-a123");
         let first = make_custom_slug("My App", &taken);
         assert_eq!(first, "custom-my-app");
         taken.insert(first);
