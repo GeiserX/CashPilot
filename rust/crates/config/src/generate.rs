@@ -64,6 +64,9 @@ fn values(key: &Key) -> String {
 }
 
 fn bad_value(key: &Key) -> String {
+    if let Some(text) = key.bad_value {
+        return text.into();
+    }
     if key.secret {
         let file = "an unreadable or empty `_FILE` refuses to start";
         return match key.invalid {
@@ -71,12 +74,6 @@ fn bad_value(key: &Key) -> String {
             Invalid::Deferred(effect) => format!("warns; {effect}; {file}"),
             _ => format!("a value that is not UTF-8 or {file}"),
         };
-    }
-    if matches!(
-        key.name,
-        "DOCKER_HOST" | "DOCKER_TLS_VERIFY" | "DOCKER_CERT_PATH"
-    ) {
-        return "refuses to start".into();
     }
     match key.invalid {
         Invalid::Refuse => "refuses to start".into(),

@@ -59,6 +59,9 @@ struct App {
     db: Mutex<Connection>,
     context: Context,
     progress: BTreeMap<String, Progress>,
+    /// Live server data: a slug without a supplied snapshot reads its progress from the
+    /// account-mapped history, never from the raw-row fixture fallback.
+    live: bool,
     clock: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
 }
 
@@ -110,11 +113,22 @@ pub fn router_with_connection(
     clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
     progress: BTreeMap<String, Progress>,
 ) -> Router {
+    build(db, context, Box::new(clock), progress, true)
+}
+
+fn build(
+    db: Connection,
+    context: Context,
+    clock: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
+    progress: BTreeMap<String, Progress>,
+    live: bool,
+) -> Router {
     let app = Arc::new(App {
         db: Mutex::new(db),
         context,
         progress,
-        clock: Box::new(clock),
+        live,
+        clock,
     });
     Router::new()
         .route(
@@ -151,7 +165,7 @@ pub fn demo_router_with_progress(
 ) -> Result<Router, Box<dyn std::error::Error + Send + Sync>> {
     let db = migrated_memory()?;
     seed(&db)?;
-    Ok(router_with_connection(db, context, clock, progress))
+    Ok(build(db, context, Box::new(clock), progress, false))
 }
 
 async fn disallowed() -> Failure {
@@ -305,6 +319,34 @@ async fn add(State(app): State<Arc<App>>, caller: Role, headers: HeaderMap, body
     ))
 }
 
+/// Port of `app/routers/star_prompt.py:arm`: arm once per install, never re-arm a clicked or
+/// dismissed note, and never fail the recorded payout (any error reads as "do not show").
+fn arm_star_prompt(db: &Connection) -> bool {
+    let read = || {
+        db.query_row(
+            "SELECT value FROM config WHERE key = 'star_prompt'",
+            [],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .optional()
+        .map(Option::flatten)
+    };
+    let armed = (|| -> rusqlite::Result<bool> {
+        let mut state = read()?;
+        if state.is_none() {
+            // `set_config_if_absent` (`app/database.py:3059-3071`).
+            db.execute(
+                "INSERT INTO config (key, value, updated_at) VALUES ('star_prompt', 'armed', datetime('now')) \
+                 ON CONFLICT(key) DO NOTHING",
+                [],
+            )?;
+            state = read()?;
+        }
+        Ok(state.as_deref() == Some("armed"))
+    })();
+    armed.unwrap_or(false)
+}
+
 #[derive(Clone, Copy)]
 enum Action {
     Confirm,
@@ -345,6 +387,8 @@ async fn change(
             changed
         }
     };
+    // The first confirmed payout arms the one-time star note (`app/main.py:13301-13303`).
+    let star_prompt = (changed && matches!(action, Action::Confirm)).then(|| arm_star_prompt(&db));
     if !changed {
         let detail = match action {
             Action::Delete => "No confirmed payout with that id",
@@ -353,7 +397,9 @@ async fn change(
         return Err(Failure(StatusCode::NOT_FOUND, json!(detail)));
     }
     Ok(Json(match action {
-        Action::Confirm => json!({"ok":true,"id":id,"confirmed":true}),
+        Action::Confirm => {
+            json!({"ok":true,"id":id,"confirmed":true,"star_prompt":star_prompt.unwrap_or(false)})
+        }
         _ => json!({"ok":true,"id":id,"removed":true}),
     }))
 }

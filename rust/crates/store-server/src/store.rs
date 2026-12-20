@@ -726,11 +726,23 @@ impl ServerStore {
         value: &str,
         scoped_email: bool,
     ) -> Result<(), StoreError> {
+        let db = self.connection_lock();
+        self.set_config_with_scope_in(&db, key, value, scoped_email)
+    }
+
+    /// [`Self::set_config_with_scope`] on a connection the caller already holds, for example
+    /// inside its own `BEGIN IMMEDIATE` transaction. Never takes the connection lock itself.
+    pub fn set_config_with_scope_in(
+        &self,
+        db: &Connection,
+        key: &str,
+        value: &str,
+        scoped_email: bool,
+    ) -> Result<(), StoreError> {
         // CR-8: Reject secret writes (including empty secrets) under an ephemeral key.
         if self.ephemeral && is_secret_config_key(key) {
             return Err(StoreError::EphemeralKeyRefused);
         }
-        let db = self.connection_lock();
         let (stored, scoped_flag): (SqlValue, bool) = if !value.is_empty()
             && is_secret_config_key(key)
         {
