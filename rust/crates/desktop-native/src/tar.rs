@@ -548,7 +548,9 @@ mod tests {
 
     /// Both readers over `data`: each entry as (name, typeflag, size, mode, bytes), or
     /// the error that stopped the walk.
-    fn walk(data: &[u8]) -> [Result<Vec<(String, u8, u64, u32, Vec<u8>)>, String>; 2] {
+    type Row = (String, u8, u64, u32, Vec<u8>);
+
+    fn walk(data: &[u8]) -> [Result<Vec<Row>, String>; 2] {
         let row = |e: Entry, d: Vec<u8>| (e.name, e.typeflag, e.size, e.mode, d);
         let mut r = Reader::new(data);
         let mut slice = Vec::new();
@@ -602,7 +604,7 @@ mod tests {
         let mut one_zero = good[..1024].to_vec();
         one_zero.extend_from_slice(&[0; BLOCK]);
         for got in walk(&one_zero) {
-            assert_eq!(got.unwrap(), [short.clone()]);
+            assert_eq!(got.unwrap(), std::slice::from_ref(&short));
         }
         // Go accepts the signed sum too (format.go:183), as old writers stored it.
         let mut high = one_file();
