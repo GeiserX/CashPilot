@@ -113,7 +113,9 @@ jobs:
               Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
           $binary = (Resolve-Path target/debug/cashpilot-desktop.exe).Path
           $setup = Join-Path $env:RUNNER_TEMP 'CashPilot-Desktop-windows-amd64-setup.exe'
-          & $makensis -V2 "-DARG_BINARY=$binary" "-DINFO_PRODUCTVERSION=$version" "-DOUTFILE=$setup" packaging/desktop/windows/installer/project.nsi
+          # makensis moves into the script's folder, so ${__FILEDIR__} needs an absolute path.
+          $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
+          & $makensis -V2 "-DARG_BINARY=$binary" "-DINFO_PRODUCTVERSION=$version" "-DOUTFILE=$setup" $script
           if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
           ./packaging/desktop/windows/installer_check.ps1 -Installer $setup
 

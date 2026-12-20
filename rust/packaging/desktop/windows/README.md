@@ -129,10 +129,10 @@ Rust executable, with the contract above. Its translated strings are
 ```sh
 cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n            # rewrite
 cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check # CI: fail when stale
-makensis "-DARG_BINARY=<path to the exe>" "-DINFO_PRODUCTVERSION=4.0.0" "-DOUTFILE=CashPilot-Desktop-windows-amd64-setup.exe" packaging/desktop/windows/installer/project.nsi
+makensis "-DARG_BINARY=<absolute path to the exe>" "-DINFO_PRODUCTVERSION=4.0.0" "-DOUTFILE=<absolute path>\CashPilot-Desktop-windows-amd64-setup.exe" <absolute path>\packaging\desktop\windows\installer\project.nsi
 ```
 
-Setup does not install WebView2 (the Tauri configuration says `skip`), so the
+Pass absolute paths: makensis works from the script's folder. Setup does not install WebView2 (the Tauri configuration says `skip`), so the
 runtime must already exist.
 
 [installer_check.ps1](installer_check.ps1) installs the setup on a throwaway
