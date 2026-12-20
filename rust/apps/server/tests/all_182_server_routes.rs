@@ -1198,7 +1198,7 @@ async fn blockers_6_7_8_9_config_and_workers_parity() {
 }
 
 /// Blocker 13: `/api/health` never hard-codes scheduler_running=true, and unimplemented routes
-/// (like `/api/earnings/net`, `/api/earnings/income.csv`, `/api/collect`) return explicit 501.
+/// (like `/api/collect`, `/api/services/{slug}/start`) return explicit 501.
 #[tokio::test]
 async fn blocker13_no_fake_success_stubs() {
     let env = setup_server(false, true);
@@ -1217,8 +1217,6 @@ async fn blocker13_no_fake_success_stubs() {
 
     // Unimplemented routes return explicit 501 {"detail":"not_implemented_in_rust_yet"}.
     for (method, path) in [
-        (Method::GET, "/api/earnings/net"),
-        (Method::GET, "/api/earnings/income.csv"),
         (Method::POST, "/api/collect"),
         (Method::POST, "/api/services/honeygain/start"),
     ] {

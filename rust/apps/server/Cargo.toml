@@ -10,7 +10,6 @@ demo = [
     "dep:cashpilot-dashboard",
     "dep:cashpilot-dashboard-store",
     "dep:cashpilot-demo",
-    "dep:cashpilot-income-export",
     "dep:cashpilot-web",
     "axum/json",
     "tokio/sync",
@@ -37,6 +36,7 @@ cashpilot-account-history = { path = "../../crates/account-history" }
 cashpilot-earning-accounts-api = { path = "../../crates/earning-accounts-api" }
 cashpilot-earnings = { path = "../../crates/earnings" }
 cashpilot-earnings-api = { path = "../../crates/earnings-api" }
+cashpilot-enrollment-api = { path = "../../crates/enrollment-api" }
 cashpilot-fleet = { path = "../../crates/fleet" }
 cashpilot-fleet-tls = { path = "../../crates/fleet-tls" }
 cashpilot-health = { path = "../../crates/health" }
@@ -48,7 +48,7 @@ cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-i18n = { path = "../../crates/i18n" }
 cashpilot-income-api = { path = "../../crates/income-api" }
 cashpilot-metrics-api = { path = "../../crates/metrics-api" }
-cashpilot-income-export = { path = "../../crates/income-export", optional = true }
+cashpilot-income-export = { path = "../../crates/income-export" }
 cashpilot-net-earnings = { path = "../../crates/net-earnings" }
 cashpilot-notification-api = { path = "../../crates/notification-api" }
 cashpilot-payout-api = { path = "../../crates/payout-api" }

@@ -2132,6 +2132,7 @@ dependencies = [
  "cashpilot-earning-accounts-api",
  "cashpilot-earnings",
  "cashpilot-earnings-api",
+ "cashpilot-enrollment-api",
  "cashpilot-fleet",
  "cashpilot-fleet-tls",
  "cashpilot-health",

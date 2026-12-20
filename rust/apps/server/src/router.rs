@@ -22,7 +22,10 @@ use ipnet::IpNet;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use crate::{auth_routes, base_path, fleet_bridge, live_routes, store_bridge};
+use crate::{
+    auth_routes, base_path, fleet_admin_routes, fleet_bridge, live_routes, metadata_routes,
+    net_earnings_routes, store_bridge, users_routes,
+};
 
 /// Configuration for building the authenticated production server routers.
 pub struct ServerRouterConfig {
@@ -331,6 +334,18 @@ pub fn build_routers_with_setup_token(
             &cfg.secret_key,
         ))
         .merge(cashpilot_star_prompt_api::routes(cfg.store.clone()))
+        .merge(net_earnings_routes::routes(
+            cfg.store.clone(),
+            shared_rates.clone(),
+            fixed_now,
+        ))
+        .merge(users_routes::routes(cfg.store.clone(), auth.clone()))
+        .merge(fleet_admin_routes::routes(
+            cfg.store.clone(),
+            auth.clone(),
+            fixed_now,
+        ))
+        .merge(metadata_routes::routes(cfg.store.clone()))
         .merge(earnings_router)
         .merge(payout_router.reset_fallback())
         .merge(reading_health_router)
