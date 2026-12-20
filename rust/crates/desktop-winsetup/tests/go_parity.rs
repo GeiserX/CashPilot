@@ -1118,7 +1118,11 @@ fn r33_m6_config_journal_store_persists_across_restart() {
         ..FakeHostProbes::default()
     });
     let cache1 = Arc::new(HostFactsCache::new(Arc::new(move || {
-        snapshot(Arc::clone(&probes1), "windows", Duration::from_secs(2))
+        snapshot(
+            Arc::clone(&probes1) as Arc<dyn HostProbes>,
+            "windows",
+            Duration::from_secs(2),
+        )
     })));
     let svc1 = WinSetupService::new(
         "windows",
@@ -1147,7 +1151,11 @@ fn r33_m6_config_journal_store_persists_across_restart() {
         ..FakeHostProbes::default()
     });
     let cache2 = Arc::new(HostFactsCache::new(Arc::new(move || {
-        snapshot(Arc::clone(&probes2), "windows", Duration::from_secs(2))
+        snapshot(
+            Arc::clone(&probes2) as Arc<dyn HostProbes>,
+            "windows",
+            Duration::from_secs(2),
+        )
     })));
     let svc2 = WinSetupService::new(
         "windows",
@@ -1782,17 +1790,18 @@ fn r26_m1_scripts_match_go_vectors_byte_for_byte() {
 }
 
 #[test]
-fn r25_m5_snapshot_keeps_one_worker_per_probe_kind() {
+fn r25_m5_snapshot_keeps_one_wmi_read_per_kind() {
+    // Go lockWMI (internal/winvm/probe_wmi.go:22-33): one cpu and one features read
+    // at a time. Every other probe starts again in each snapshot (probe.go:50-113).
     let mut fake = FakeHostProbes {
         supported: true,
         facts: ready_windows_facts(),
         ..FakeHostProbes::default()
     };
-    // Native calls that cannot be interrupted, longer than two readings.
-    fake.delays
-        .insert("docker".to_owned(), Duration::from_millis(600));
     fake.delays
         .insert("cpu".to_owned(), Duration::from_millis(600));
+    fake.delays
+        .insert("docker".to_owned(), Duration::from_millis(600));
     let probes = Arc::new(fake);
     let read = |timeout| {
         snapshot(
@@ -1804,42 +1813,98 @@ fn r25_m5_snapshot_keeps_one_worker_per_probe_kind() {
 
     let first = read(Duration::from_millis(50));
     assert_eq!(
-        first.problems.get("docker").map(String::as_str),
+        first.problems.get("cpu").map(String::as_str),
         Some("timed out")
     );
-    assert!(probes.slots.busy("docker"));
+    assert!(probes.slots.busy("cpu"));
 
     let second = read(Duration::from_millis(50));
-    assert_eq!(
-        second.problems.get("docker").map(String::as_str),
-        Some("previous read is still running")
-    );
     assert_eq!(
         second.problems.get("cpu").map(String::as_str),
         Some("previous WMI read is still running")
     );
     assert_eq!(
-        probes.call_count("docker"),
+        probes.call_count("cpu"),
         1,
-        "a stalled probe worker must never be started twice"
+        "one WMI read of a kind at a time"
     );
-    assert_eq!(probes.call_count("os"), 2, "the other probes run again");
-
-    // When the stalled worker ends, its slot frees and the next reading runs it.
-    let wait = Instant::now();
-    while (probes.slots.busy("docker") || probes.slots.busy("cpu"))
-        && wait.elapsed() < Duration::from_secs(5)
-    {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    assert!(!probes.slots.busy("docker"));
-    let third = read(Duration::from_secs(3));
-    assert!(
-        !third.problems.contains_key("docker"),
-        "{:?}",
-        third.problems
+    // A non-WMI probe is never held back by its earlier worker.
+    assert_eq!(
+        second.problems.get("docker").map(String::as_str),
+        Some("timed out")
     );
     assert_eq!(probes.call_count("docker"), 2);
+    assert!(!probes.slots.busy("docker"));
+    assert_eq!(probes.call_count("os"), 2, "the other probes run again");
+
+    // When the WMI read ends, its slot frees and the next reading runs it.
+    let wait = Instant::now();
+    while probes.slots.busy("cpu") && wait.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!probes.slots.busy("cpu"));
+    let third = read(Duration::from_secs(3));
+    assert!(!third.problems.contains_key("cpu"), "{:?}", third.problems);
+    assert_eq!(probes.call_count("cpu"), 2);
+}
+
+#[test]
+fn r25_m5_a_native_probe_that_never_returns_never_blocks_a_later_snapshot() {
+    // A registry or service call that hangs for good. Go abandons its goroutine at
+    // the deadline and starts the probe again in the next snapshot
+    // (internal/winvm/probe.go:50-113).
+    let mut fake = FakeHostProbes {
+        supported: true,
+        facts: ready_windows_facts(),
+        ..FakeHostProbes::default()
+    };
+    fake.hangs.insert("services".to_owned());
+    fake.hangs.insert("restart".to_owned());
+    let probes = Arc::new(fake);
+    let read = |timeout| {
+        let start = Instant::now();
+        let facts = snapshot(
+            Arc::clone(&probes) as Arc<dyn HostProbes>,
+            "windows",
+            timeout,
+        );
+        (facts, start.elapsed())
+    };
+
+    for round in 1..=3 {
+        let (facts, took) = read(Duration::from_millis(150));
+        assert!(took < Duration::from_secs(2), "round {round} took {took:?}");
+        for name in ["services", "restart"] {
+            assert_eq!(
+                facts.problems.get(name).map(String::as_str),
+                Some("timed out"),
+                "round {round}: {:?}",
+                facts.problems
+            );
+            assert_eq!(
+                probes.call_count(name),
+                round,
+                "{name} starts again each time"
+            );
+        }
+        assert!(!facts.problems.contains_key("os"), "{:?}", facts.problems);
+        assert_eq!(facts.build, ready_windows_facts().build);
+    }
+
+    // Once the stuck calls return, the next snapshot reads those facts again.
+    probes.release_hangs();
+    let (facts, _) = read(Duration::from_secs(3));
+    assert!(
+        !facts.problems.contains_key("services"),
+        "{:?}",
+        facts.problems
+    );
+    assert!(
+        !facts.problems.contains_key("restart"),
+        "{:?}",
+        facts.problems
+    );
+    assert_eq!(probes.call_count("services"), 4);
 }
 
 /// A WSL probe whose distro calls take `delay` and, like a `wsl.exe` killed at its

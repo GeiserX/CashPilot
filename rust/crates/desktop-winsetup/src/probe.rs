@@ -55,12 +55,14 @@ pub const PROBE_NAMES: [&str; 9] = [
 
 /// One "in flight" flag per probe kind, kept by a long-lived [`HostProbes`] value.
 ///
-/// [`snapshot`] stops waiting for a probe at its deadline, but a native call (a
-/// registry or service read, or COM) cannot be interrupted. A probe kind whose
-/// previous worker is still running is not started again: that reading reports
-/// "previous ... read is still running" instead, so stalled workers never pile up
-/// across refreshes (Go `lockWMI`, `internal/winvm/probe_wmi.go:22-33`, applied to
-/// every probe).
+/// Only the two WMI reads use them, as Go's `lockWMI` does
+/// (`internal/winvm/probe_wmi.go:22-33`): a WMI kind whose previous read is still
+/// running is not started again, and that reading reports "previous WMI read is still
+/// running". In this port both WMI reads are child processes that
+/// [`crate::proc_util::run_command_bounded`] kills at the deadline, so their flag
+/// clears by then. Every other probe starts fresh in each snapshot and is abandoned at
+/// the deadline (Go `snapshot`, `internal/winvm/probe.go:50-113`), so a hung native
+/// call never blocks a later snapshot.
 #[derive(Debug, Default)]
 pub struct ProbeSlots([AtomicBool; 9]);
 
@@ -83,7 +85,8 @@ impl ProbeSlots {
 /// the deadline.
 pub trait HostProbes: Send + Sync {
     fn supported(&self) -> bool;
-    /// Per-kind in-flight flags; `None` turns the one-in-flight rule off.
+    /// In-flight flags for the WMI probes (`cpu`, `features`); `None` turns Go's
+    /// `lockWMI` rule off.
     fn in_flight(&self) -> Option<&ProbeSlots> {
         None
     }
@@ -112,12 +115,12 @@ impl Drop for SlotRelease {
     }
 }
 
-fn still_running_text(name: &str) -> String {
-    match name {
-        // Go's own text for its two WMI reads (probe_wmi.go:28-30).
-        "cpu" | "features" => "previous WMI read is still running".to_owned(),
-        _ => "previous read is still running".to_owned(),
-    }
+/// Go's text when a WMI read of the same kind is still running (probe_wmi.go:28-30).
+const WMI_STILL_RUNNING: &str = "previous WMI read is still running";
+
+/// The probes Go reads over WMI and guards with `lockWMI` (probe_wmi.go:22-33).
+fn is_wmi_probe(name: &str) -> bool {
+    matches!(name, "cpu" | "features")
 }
 
 /// Run all 9 probes concurrently with one hard deadline, leaving any slow probe's facts
@@ -136,18 +139,21 @@ pub fn snapshot(probes: Arc<dyn HostProbes>, goos: &str, timeout: Duration) -> H
     let mut pending: BTreeSet<&'static str> = BTreeSet::new();
 
     for (index, name) in PROBE_NAMES.into_iter().enumerate() {
-        if let Some(slots) = probes.in_flight()
+        let one_in_flight = is_wmi_probe(name);
+        if one_in_flight
+            && let Some(slots) = probes.in_flight()
             && slots.0[index].swap(true, Ordering::SeqCst)
         {
-            f.problems.insert(name.to_owned(), still_running_text(name));
+            f.problems
+                .insert(name.to_owned(), WMI_STILL_RUNNING.to_owned());
             continue;
         }
         pending.insert(name);
         let p = Arc::clone(&probes);
-        let release = SlotRelease {
+        let release = one_in_flight.then(|| SlotRelease {
             probes: Arc::clone(&probes),
             index,
-        };
+        });
         let tx = tx.clone();
         thread::spawn(move || {
             let _release = release;
@@ -368,6 +374,11 @@ pub struct FakeHostProbes {
     pub calls: Arc<Mutex<std::collections::BTreeMap<String, usize>>>,
     /// One-in-flight flags, as the real probes keep them.
     pub slots: ProbeSlots,
+    /// Probes that never return until [`FakeHostProbes::release_hangs`]: a native
+    /// call that ignores every deadline.
+    pub hangs: std::collections::BTreeSet<String>,
+    /// Gate the hung probes wait on (public so `..Default::default()` works).
+    pub hang_gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
 }
 
 impl Default for FakeHostProbes {
@@ -381,11 +392,20 @@ impl Default for FakeHostProbes {
             wsl_probe: None,
             calls: Arc::new(Mutex::new(std::collections::BTreeMap::new())),
             slots: ProbeSlots::default(),
+            hangs: std::collections::BTreeSet::new(),
+            hang_gate: Arc::new((Mutex::new(false), std::sync::Condvar::new())),
         }
     }
 }
 
 impl FakeHostProbes {
+    /// Let every hung probe return (tests call it when they are done).
+    pub fn release_hangs(&self) {
+        let (lock, cvar) = &*self.hang_gate;
+        *lock.lock().unwrap() = true;
+        cvar.notify_all();
+    }
+
     /// Calls made to probe `name` so far.
     pub fn call_count(&self, name: &str) -> usize {
         self.calls.lock().unwrap().get(name).copied().unwrap_or(0)
@@ -400,6 +420,13 @@ impl FakeHostProbes {
             .unwrap()
             .entry(name.to_owned())
             .or_default() += 1;
+        if self.hangs.contains(name) {
+            let (lock, cvar) = &*self.hang_gate;
+            let mut released = lock.lock().unwrap();
+            while !*released {
+                released = cvar.wait(released).unwrap();
+            }
+        }
         if let Some(&d) = self.delays.get(name) {
             thread::sleep(d);
         }
