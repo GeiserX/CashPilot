@@ -87,3 +87,45 @@ pub fn worker_card(reported: &Value, latest: &Value) -> Value {
         "patch_available":comparison == VersionComparison::SameSeries && latest.is_some_and(|t| is_newer(t, running))
     })
 }
+
+/// The first lockstep release: from here on, a CashPilotClub release also ships
+/// Desktop, so the server's newest release is the Desktop reference too.
+pub const DESKTOP_LOCKSTEP_MAJOR: u32 = 4;
+
+/// Where the lockstep release keeps its Desktop downloads.
+pub const DESKTOP_RELEASES: &str = "https://github.com/GeiserX/CashPilot/releases/tag/";
+
+/// The newest release on Desktop's track: the server's own newest release, once it
+/// is a lockstep release. Before 4.0 the server's releases carry no Desktop files,
+/// so there is no reference (as Python's `/api/workers` gives none).
+pub fn desktop_latest(latest: &Value) -> Option<&str> {
+    tag(latest).filter(|t| release(t).is_some_and(|v| v[0] >= DESKTOP_LOCKSTEP_MAJOR))
+}
+
+/// Ledger L33, proposal §7 #33: the Fleet card of a joined Desktop. Desktop 2.3.0
+/// has no release check of its own, so it never learns that 4.0 exists; the server
+/// that sees it report an older version tells the owner, with the download page.
+/// The notice only announces: Desktop is updated from its own installer, never from
+/// the dashboard (`DESKTOP_UPDATE_REFUSAL`).
+pub fn desktop_card(reported: &Value, latest: &Value) -> Value {
+    let running = current(reported);
+    let latest = desktop_latest(latest);
+    let update = latest.is_some_and(|t| is_newer(t, running));
+    let display = |v: &str| v.strip_prefix('v').unwrap_or(v).to_owned();
+    let (url, notice) = match latest.filter(|_| update) {
+        Some(tag) => {
+            let url = format!("{DESKTOP_RELEASES}{tag}");
+            let notice = format!(
+                "CashPilotClub Desktop {} runs on this computer. Desktop {} is out, in the CashPilotClub release. Desktop does not update itself: download it from {url} and install it over the old one.",
+                display(running),
+                display(tag)
+            );
+            (Some(url), Some(notice))
+        }
+        None => (None, None),
+    };
+    json!({
+        "current": running, "latest": latest, "update_available": update,
+        "download_url": url, "notice": notice
+    })
+}

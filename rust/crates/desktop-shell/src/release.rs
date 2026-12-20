@@ -1,0 +1,482 @@
+//! L24 and L25: the release check and `DismissReleaseNotice`.
+//!
+//! Ported from CashPilot-Desktop `internal/releasecheck/releasecheck.go` and
+//! `app_release_check.go` at `9aeb83bc`. Once a day the window asks GitHub for the
+//! newest release and, when it is newer than this build, shows a note the user can
+//! close. It never downloads or installs anything, and the request names nothing
+//! about the user: one unauthenticated GET with a fixed User-Agent and the Accept
+//! header, no version, no ID, no cookie and no query.
+//!
+//! One change from Go, from the lockstep 4.0 release (ledger L24): Desktop ships in
+//! CashPilot's own release, so the check reads `GeiserX/CashPilot/releases/latest`
+//! and accepts a release only when it carries a `CashPilot-Desktop-*` asset. A
+//! server-only release is not a Desktop release.
+//!
+//! The state lives in `config.json` under `updateCheck` (Go `config.UpdateCheck`),
+//! next to `updateCheckOff`, and every change to it is made under `config.json.lock`,
+//! so the window and any other process share the once-a-day limit.
+
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::time::Duration;
+
+use cashpilot_desktop_runtime::config::{DesktopConfig, load_config, update_config};
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
+
+/// GitHub's latest-release endpoint for CashPilot. It leaves out drafts and
+/// pre-releases (Go `LatestURL`, moved to the lockstep repository).
+pub const LATEST_URL: &str = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest";
+
+/// The only place a "what's new" link may point to (Go `ReleasesPrefix`).
+pub const RELEASES_PREFIX: &str = "https://github.com/GeiserX/CashPilot/releases/";
+
+/// A release is a Desktop release only when one of its assets starts with this.
+pub const DESKTOP_ASSET_PREFIX: &str = "CashPilot-Desktop-";
+
+/// The whole User-Agent the request sends. It carries no version (Go `UserAgent`).
+pub const USER_AGENT: &str = "CashPilotClub-Desktop";
+
+/// The least time between two requests (Go `Interval`).
+pub const INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How often the window wakes to see whether a check is due (Go `releaseCheckTick`).
+pub const CHECK_TICK: Duration = Duration::from_secs(60 * 60);
+
+/// The request timeout (Go `releaseHTTP`).
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The event the window gets when the newest release changed (Go `release:changed`).
+pub const EVENT_RELEASE_CHANGED: &str = "release:changed";
+
+/// How much of the answer is read (Go `maxBody`).
+const MAX_BODY: usize = 1 << 20;
+
+const STATE_KEY: &str = "updateCheck";
+const OFF_KEY: &str = "updateCheckOff";
+
+/// The newest published Desktop release: its tag and the page that says what changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Release {
+    pub tag: String,
+    pub url: String,
+}
+
+/// What the release check last saw (Go `config.UpdateCheck`, same JSON names).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheck {
+    /// When the last request was made (RFC 3339), stamped before it goes out.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub last_check: String,
+    /// The newest release tag seen (`v4.1.0`) and its release page.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub latest: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    /// The tag whose note the user closed. A newer tag shows again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dismissed: String,
+}
+
+/// The note the window shows: the new version and its release page (Go `ReleaseNotice`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseNotice {
+    pub version: String,
+    pub url: String,
+}
+
+/// Read a tag the way the web app does: `vMAJOR.MINOR.PATCH`, no leading zeros, at
+/// most nine digits a part, no suffix (Go `tagPattern`).
+fn tag_parts(tag: &str) -> Option<[u32; 3]> {
+    let rest = tag.strip_prefix('v')?;
+    let mut out = [0u32; 3];
+    let mut parts = rest.split('.');
+    for slot in &mut out {
+        let part = parts.next()?;
+        let ok = !part.is_empty()
+            && part.len() <= 9
+            && part.bytes().all(|b| b.is_ascii_digit())
+            && (part == "0" || !part.starts_with('0'));
+        if !ok {
+            return None;
+        }
+        *slot = part.parse().ok()?;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(out)
+}
+
+/// `"v1.2.3"` or `"1.2.3"`; `None` for anything else (Go `version`).
+fn version(s: &str) -> Option<[u32; 3]> {
+    // Go strings.TrimSpace: Unicode White_Space.
+    let s = s.trim();
+    if s.starts_with('v') {
+        tag_parts(s)
+    } else {
+        tag_parts(&format!("v{s}"))
+    }
+}
+
+/// True only when both versions are known and `latest` is above `current`. An
+/// unknown side (`""` on a development build) is never newer (Go `Newer`).
+pub fn newer(latest: &str, current: &str) -> bool {
+    match (version(latest), version(current)) {
+        (Some(l), Some(c)) => l > c,
+        _ => false,
+    }
+}
+
+/// True when no check is recorded, the record does not parse, the clock went back
+/// past it, or a full [`INTERVAL`] has passed (Go `Due`).
+pub fn due(last: &str, now: DateTime<Utc>) -> bool {
+    let Ok(t) = DateTime::parse_from_rfc3339(last) else {
+        return true;
+    };
+    let t = t.with_timezone(&Utc);
+    if t > now {
+        return true;
+    }
+    (now - t)
+        .to_std()
+        .map(|elapsed| elapsed >= INTERVAL)
+        .unwrap_or(true)
+}
+
+/// The stamp a claim writes: Go `now.UTC().Format(time.RFC3339)`.
+pub fn stamp(now: DateTime<Utc>) -> String {
+    now.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+/// `html_url` when it is a page of CashPilot's releases, else the tag's own release
+/// page, because the window opens the link as it is (Go `PageURL`).
+pub fn page_url(tag: &str, html_url: &str) -> String {
+    if html_url.starts_with(RELEASES_PREFIX)
+        && !html_url.contains([' ', '\t', '\r', '\n', '"', '\'', '<', '>'])
+    {
+        html_url.to_owned()
+    } else {
+        format!("{RELEASES_PREFIX}tag/{tag}")
+    }
+}
+
+#[derive(Deserialize)]
+struct RawAsset {
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct RawRelease {
+    #[serde(default)]
+    tag_name: String,
+    #[serde(default)]
+    html_url: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    assets: Vec<RawAsset>,
+}
+
+/// Read GitHub's answer. It refuses a draft, a pre-release, any tag that is not a
+/// plain `vX.Y.Z` and a release without a Desktop asset. A release page outside
+/// CashPilot's releases is replaced by the tag's own page (Go `Parse`).
+pub fn parse(body: &[u8]) -> Result<Release, String> {
+    let raw: RawRelease =
+        serde_json::from_slice(body).map_err(|e| format!("releasecheck: read answer: {e}"))?;
+    if raw.draft || raw.prerelease {
+        return Err(format!(
+            "releasecheck: {:?} is not a published release",
+            raw.tag_name
+        ));
+    }
+    if tag_parts(&raw.tag_name).is_none() {
+        return Err(format!(
+            "releasecheck: {:?} is not a release tag",
+            raw.tag_name
+        ));
+    }
+    if !raw
+        .assets
+        .iter()
+        .any(|a| a.name.starts_with(DESKTOP_ASSET_PREFIX))
+    {
+        return Err(format!(
+            "releasecheck: {:?} has no {DESKTOP_ASSET_PREFIX}* download",
+            raw.tag_name
+        ));
+    }
+    let url = page_url(&raw.tag_name, &raw.html_url);
+    Ok(Release {
+        tag: raw.tag_name,
+        url,
+    })
+}
+
+/// An HTTP client with TLS from rustls on `ring` and the platform's roots, the way
+/// `desktop-fleet` builds its clients, with Go's 10 s request timeout.
+pub fn http_client() -> Result<reqwest::Client, String> {
+    static PROVIDER: std::sync::Once = std::sync::Once::new();
+    PROVIDER.call_once(|| {
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let _ = provider.install_default();
+    });
+    reqwest::Client::builder()
+        .timeout(REQUEST_TIMEOUT)
+        .build()
+        .map_err(|e| format!("releasecheck: {e}"))
+}
+
+/// Ask `url` for the latest release. Any answer other than 200 is an error (Go `Fetch`).
+pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Release, String> {
+    let mut resp = client
+        .get(url)
+        .header(reqwest::header::USER_AGENT, USER_AGENT)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("releasecheck: {e}"))?;
+    if resp.status() != reqwest::StatusCode::OK {
+        return Err(format!(
+            "releasecheck: GitHub answered {}",
+            resp.status().as_u16()
+        ));
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("releasecheck: {e}"))?
+    {
+        let room = MAX_BODY - body.len();
+        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if body.len() >= MAX_BODY {
+            break;
+        }
+    }
+    parse(&body)
+}
+
+/// Where the release comes from. Tests swap it; the window uses [`GithubFetcher`].
+pub trait ReleaseFetcher: Send + Sync {
+    fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<Release, String>> + Send + '_>>;
+}
+
+/// The live fetcher: [`fetch`] against [`LATEST_URL`] (or another URL).
+pub struct GithubFetcher {
+    client: reqwest::Client,
+    url: String,
+}
+
+impl GithubFetcher {
+    pub fn new(url: impl Into<String>) -> Result<Self, String> {
+        Ok(Self {
+            client: http_client()?,
+            url: url.into(),
+        })
+    }
+}
+
+impl ReleaseFetcher for GithubFetcher {
+    fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<Release, String>> + Send + '_>> {
+        Box::pin(fetch(&self.client, &self.url))
+    }
+}
+
+/// Whether the user turned the check off (`updateCheckOff`, read as B19a's Settings
+/// row reads it).
+pub fn check_off(cfg: &DesktopConfig) -> bool {
+    cfg.extra
+        .get(OFF_KEY)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+/// The stored state. A value that is not the Go object shape is an error, so nothing
+/// is claimed or shown from a state this build cannot read.
+pub fn read_state(cfg: &DesktopConfig) -> Result<UpdateCheck, String> {
+    match cfg.extra.get(STATE_KEY) {
+        None | Some(serde_json::Value::Null) => Ok(UpdateCheck::default()),
+        Some(v) => serde_json::from_value(v.clone())
+            .map_err(|e| format!("config.json {STATE_KEY} is not readable: {e}")),
+    }
+}
+
+fn write_state(cfg: &mut DesktopConfig, state: &UpdateCheck) -> Result<(), String> {
+    let value = serde_json::to_value(state).map_err(|e| e.to_string())?;
+    cfg.extra.insert(STATE_KEY.to_owned(), value);
+    Ok(())
+}
+
+fn wait_for_lock(file: &std::fs::File) -> Result<bool, String> {
+    file.lock()
+        .map(|()| true)
+        .map_err(|e| format!("failed to lock config.json.lock: {e}"))
+}
+
+/// The note to show, or `None`: the check is off, this build does not know its
+/// version, the newest release is not newer, or the user closed the note for that
+/// release (Go `releaseNotice`).
+pub fn release_notice(cfg: &DesktopConfig, current_version: &str) -> Option<ReleaseNotice> {
+    if check_off(cfg) {
+        return None;
+    }
+    let state = read_state(cfg).ok()?;
+    if state.latest.is_empty() {
+        return None;
+    }
+    if !newer(&state.latest, current_version) || state.dismissed == state.latest {
+        return None;
+    }
+    Some(ReleaseNotice {
+        version: state.latest[1..].to_owned(),
+        url: page_url(&state.latest, &state.url),
+    })
+}
+
+/// [`release_notice`] for the `config.json` in `app_dir`.
+pub fn release_notice_at(app_dir: &Path, current_version: &str) -> Option<ReleaseNotice> {
+    let (cfg, _) = load_config(app_dir).ok()?;
+    release_notice(&cfg, current_version)
+}
+
+/// Close the note for `version` (`"4.1.0"` or `"v4.1.0"`). It stays closed until a
+/// newer release comes out (Go `DismissReleaseNotice`).
+pub fn dismiss_release_notice(app_dir: &Path, version: &str) -> Result<(), String> {
+    let tag = if !version.is_empty() && !version.starts_with('v') {
+        format!("v{version}")
+    } else {
+        version.to_owned()
+    };
+    let mut failure = None;
+    update_config(app_dir, &wait_for_lock, |cfg, _| {
+        let mut state = match read_state(cfg) {
+            Ok(state) => state,
+            Err(e) => {
+                failure = Some(e);
+                return false;
+            }
+        };
+        state.dismissed = tag;
+        match write_state(cfg, &state) {
+            Ok(()) => true,
+            Err(e) => {
+                failure = Some(e);
+                false
+            }
+        }
+    })?;
+    failure.map_or(Ok(()), Err)
+}
+
+struct Pending {
+    claimed_at: String,
+    release: Release,
+}
+
+/// The window's release check (Go `App.runReleaseCheck` and its mutex).
+pub struct ReleaseChecker {
+    app_dir: PathBuf,
+    pending: tokio::sync::Mutex<Option<Pending>>,
+}
+
+impl ReleaseChecker {
+    pub fn new(app_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            app_dir: app_dir.into(),
+            pending: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// Ask for the newest release when the check is on and due, and report whether
+    /// it did. The day is claimed under the config lock BEFORE the request, so a
+    /// failed request, a crash or a second process never makes a second one.
+    /// `announce` runs when the stored newest release changed.
+    pub async fn run(
+        &self,
+        fetcher: &dyn ReleaseFetcher,
+        now: DateTime<Utc>,
+        announce: &(dyn Fn() + Send + Sync),
+    ) -> bool {
+        let mut pending = self.pending.lock().await;
+        if pending.is_some() {
+            self.save_result(&mut pending, announce);
+            return false;
+        }
+        let claimed_at = stamp(now);
+        let mut claimed = false;
+        let res = update_config(&self.app_dir, &wait_for_lock, |cfg, _| {
+            if check_off(cfg) {
+                return false;
+            }
+            let Ok(mut state) = read_state(cfg) else {
+                return false;
+            };
+            if !due(&state.last_check, now) {
+                return false;
+            }
+            state.last_check = claimed_at.clone();
+            if write_state(cfg, &state).is_err() {
+                return false;
+            }
+            claimed = true;
+            true
+        });
+        if res.is_err() || !claimed {
+            return false;
+        }
+        let Ok(release) = fetcher.fetch().await else {
+            // Unknown: keep what was seen before and say nothing until tomorrow.
+            return true;
+        };
+        *pending = Some(Pending {
+            claimed_at,
+            release,
+        });
+        self.save_result(&mut pending, announce);
+        true
+    }
+
+    /// [`ReleaseChecker::run`] at the current time.
+    pub async fn run_now(
+        &self,
+        fetcher: &dyn ReleaseFetcher,
+        announce: &(dyn Fn() + Send + Sync),
+    ) -> bool {
+        self.run(fetcher, Utc::now(), announce).await
+    }
+
+    /// Called with the pending lock held. A failed write is retried on the next tick;
+    /// a later claim by another process supersedes this result (Go `saveReleaseResult`).
+    fn save_result(&self, pending: &mut Option<Pending>, announce: &(dyn Fn() + Send + Sync)) {
+        let Some(p) = pending.as_ref() else {
+            return;
+        };
+        let mut changed = false;
+        let res = update_config(&self.app_dir, &wait_for_lock, |cfg, _| {
+            let Ok(mut state) = read_state(cfg) else {
+                return false;
+            };
+            if state.last_check != p.claimed_at {
+                return false;
+            }
+            changed = state.latest != p.release.tag || state.url != p.release.url;
+            state.latest = p.release.tag.clone();
+            state.url = p.release.url.clone();
+            write_state(cfg, &state).is_ok()
+        });
+        if res.is_err() {
+            return;
+        }
+        *pending = None;
+        if changed {
+            announce();
+        }
+    }
+}

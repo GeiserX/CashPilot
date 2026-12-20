@@ -1217,6 +1217,7 @@ dependencies = [
  "cashpilot-desktop-app",
  "cashpilot-desktop-core",
  "cashpilot-desktop-runtime",
+ "cashpilot-desktop-shell",
  "cashpilot-i18n",
  "serde",
  "serde_json",
@@ -1408,6 +1409,22 @@ dependencies = [
  "tokio",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "cashpilot-desktop-shell"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "cashpilot-desktop-runtime",
+ "chrono",
+ "libc",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
