@@ -489,7 +489,7 @@ pub fn build_service_ports(
 ///
 /// - Skips `seed_file` items (wallet seeds live in their file, never in container env; N5).
 /// - Passes only catalog-declared keys (orphaned stored credentials never leak; N5).
-/// - Applies submitted empty values as clears, except `ui_port` / `udp_port_range` / `pattern`
+/// - Applies saved and submitted empty values as clears, except `ui_port` / `udp_port_range` / `pattern`
 ///   keys keep their default when cleared (m-c).
 pub fn build_and_validate_env(
     svc: &ServiceRecord,
@@ -535,7 +535,12 @@ pub fn build_and_validate_env(
         {
             continue;
         }
-        if !v.is_empty() {
+        if v.is_empty() {
+            // A saved empty value clears the default as a submitted one does: Go passes
+            // the stored map as is (`app_credentials.go:99-100`) and `buildEnv` applies
+            // every declared override (`runtime.go:1673-1678`).
+            env.remove(k);
+        } else {
             // Go expands `{hostname}` in every value, saved ones too (`runtime.go:1679-1685`).
             let val = if !hostname.is_empty() && v.contains("{hostname}") {
                 v.replace("{hostname}", hostname)
@@ -858,6 +863,46 @@ mod tests {
         let submitted = BTreeMap::from([("DEVICE_NAME".to_owned(), "fixed".to_owned())]);
         let env = build_and_validate_env(&svc, &saved, &submitted, "node1").unwrap();
         assert_eq!(env["DEVICE_NAME"], "fixed");
+    }
+
+    /// A saved empty value clears a default on a deploy with no new values, as Go's
+    /// `buildEnv` applies it (`runtime.go:1673-1678`); a key with a pattern keeps its default.
+    #[test]
+    fn saved_empty_value_clears_default_except_protected() {
+        let svc = ServiceRecord {
+            slug: "example".to_owned(),
+            name: "Example".to_owned(),
+            category: "bandwidth".to_owned(),
+            status: "active".to_owned(),
+            description: String::new(),
+            short_description: String::new(),
+            custom: false,
+            docker: cashpilot_docker_engine::CatalogDockerSpec {
+                image: "example/app:1".to_owned(),
+                env: vec![
+                    cashpilot_docker_engine::CatalogEnvField {
+                        key: "DEVICE_NAME".to_owned(),
+                        default: "cashpilot-{hostname}".to_owned(),
+                        ..Default::default()
+                    },
+                    cashpilot_docker_engine::CatalogEnvField {
+                        key: "HOME".to_owned(),
+                        default: "/data".to_owned(),
+                        pattern: ".+".to_owned(),
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            },
+            raw: serde_json::Value::Null,
+        };
+        let saved = BTreeMap::from([
+            ("DEVICE_NAME".to_owned(), String::new()),
+            ("HOME".to_owned(), String::new()),
+        ]);
+        let env = build_and_validate_env(&svc, &saved, &BTreeMap::new(), "node1").unwrap();
+        assert!(!env.contains_key("DEVICE_NAME"), "{env:?}");
+        assert_eq!(env["HOME"], "/data");
     }
 
     /// Fixed vectors from Go `copyDeviceID` (`internal/runtime/deviceid.go:27-44`), generated
