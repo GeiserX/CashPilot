@@ -452,6 +452,27 @@ impl ReleaseChecker {
         self.run(fetcher, Utc::now(), announce).await
     }
 
+    /// [`ReleaseChecker::run_now`] that stops as soon as `cancelled` resolves, the
+    /// request in flight included (Go passes the window's context to the request,
+    /// `app_release_check.go:91`). Returns `None` when it was cancelled; a day already
+    /// claimed stays claimed, as in Go.
+    pub async fn run_now_until(
+        &self,
+        fetcher: &dyn ReleaseFetcher,
+        announce: &(dyn Fn() + Send + Sync),
+        cancelled: impl Future<Output = ()>,
+    ) -> Option<bool> {
+        let mut run = std::pin::pin!(self.run_now(fetcher, announce));
+        let mut cancelled = std::pin::pin!(cancelled);
+        std::future::poll_fn(|cx| {
+            if cancelled.as_mut().poll(cx).is_ready() {
+                return std::task::Poll::Ready(None);
+            }
+            run.as_mut().poll(cx).map(Some)
+        })
+        .await
+    }
+
     /// Called with the pending lock held. A failed write is retried on the next tick;
     /// a later claim by another process supersedes this result (Go `saveReleaseResult`).
     fn save_result(&self, pending: &mut Option<Pending>, announce: &(dyn Fn() + Send + Sync)) {

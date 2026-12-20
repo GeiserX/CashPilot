@@ -144,7 +144,14 @@ pub fn after_startup(handle: &AppHandle, cli_data_dir: Option<&std::path::Path>)
             if cancel.as_ref().is_some_and(|c| c.is_cancelled()) {
                 return;
             }
-            tauri::async_runtime::block_on(checker.run_now(&fetcher, &announce));
+            // Quitting stops the request in flight too (Go `app_release_check.go:91`).
+            let cancelled = async {
+                match &cancel {
+                    Some(c) => c.cancelled().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tauri::async_runtime::block_on(checker.run_now_until(&fetcher, &announce, cancelled));
             // Sleep one tick in short steps so quitting never waits on it.
             let mut left = release::CHECK_TICK;
             while !left.is_zero() {

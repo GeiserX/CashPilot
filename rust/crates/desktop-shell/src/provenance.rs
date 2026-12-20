@@ -212,7 +212,14 @@ pub fn run(args: &[String]) -> Result<String, String> {
             rest.extend(args[i..].iter().cloned());
             break;
         }
-        let name = a.trim_start_matches('-');
+        // Go's flag package: `-name` or `--name`; a third dash is bad flag syntax.
+        let name = a
+            .strip_prefix("--")
+            .or_else(|| a.strip_prefix('-'))
+            .unwrap_or(a);
+        if name.is_empty() || name.starts_with('-') || name.starts_with('=') {
+            return Err(USAGE.to_owned());
+        }
         let (name, inline) = match name.split_once('=') {
             Some((n, v)) => (n, Some(v.to_owned())),
             None => (name, None),

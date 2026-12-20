@@ -122,3 +122,53 @@ fn the_installer_names_match_the_app_and_2x() {
         assert!(nsi.contains(line), "project.nsi lost {line}");
     }
 }
+
+/// Every recursive delete under a profile folder sits inside a check that the
+/// folder is not empty, so an empty `$APPDATA` or `$LOCALAPPDATA` can never turn
+/// the path into one at the drive root.
+#[test]
+fn recursive_deletes_are_guarded_against_an_empty_profile_folder() {
+    let nsi = project_nsi();
+    let mut guards: Vec<&str> = Vec::new();
+    let mut checked = 0;
+    for line in nsi.lines().map(str::trim) {
+        if line.starts_with("${If}") {
+            guards.push(line);
+        } else if line.starts_with("${EndIf}") {
+            guards.pop();
+        }
+        for var in ["$APPDATA", "$LOCALAPPDATA"] {
+            if line.starts_with("RMDir /r") && line.contains(&format!("\"{var}\\")) {
+                checked += 1;
+                let guard = format!("${{If}} {var} != \"\"");
+                assert!(
+                    guards.iter().any(|g| *g == guard),
+                    "{line} is not inside {guard}"
+                );
+            }
+        }
+    }
+    assert_eq!(checked, 3, "expected the three profile-folder deletes");
+}
+
+/// The generator finds its files from any folder: the defaults hang off the workspace,
+/// never the current folder (Go `cmd/i18nnsis` `-locales`/`-out`, main.go:42-45).
+#[test]
+fn the_generator_paths_do_not_depend_on_the_current_folder() {
+    use cashpilot_desktop_shell::nsis::parse_args;
+    let ws = workspace();
+    let a = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let opts = parse_args(&[], ws).unwrap();
+    assert_eq!(opts.locales, ws.join(LOCALES_PATH));
+    assert_eq!(opts.out, ws.join(OUTPUT_PATH));
+    assert!(opts.locales.is_file() && opts.out.is_file());
+    assert!(!opts.check);
+    assert!(parse_args(&a(&["--check"]), ws).unwrap().check);
+    assert!(parse_args(&a(&["-check"]), ws).unwrap().check);
+    let custom = parse_args(&a(&["-locales", "l.json", "--out=o.nsh"]), ws).unwrap();
+    assert_eq!(custom.locales, std::path::PathBuf::from("l.json"));
+    assert_eq!(custom.out, std::path::PathBuf::from("o.nsh"));
+    for bad in [&["-x"][..], &["---check"], &["-out"], &["stray"]] {
+        assert!(parse_args(&a(bad), ws).is_err(), "{bad:?}");
+    }
+}

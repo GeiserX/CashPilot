@@ -112,3 +112,70 @@ pub fn generate_from_json(json: &str) -> Result<String, String> {
         serde_json::from_str(json).map_err(|e| format!("desktop_messages.json: {e}"))?;
     generate(&locales)
 }
+
+/// What `desktop-nsis-i18n` was asked to do (Go `cmd/i18nnsis` flags).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Options {
+    /// The locale file (`-locales`).
+    pub locales: std::path::PathBuf,
+    /// The file to write or check (`-out`).
+    pub out: std::path::PathBuf,
+    /// Exit 1 when `out` is out of date instead of writing it (`-check`).
+    pub check: bool,
+}
+
+/// The usage line every argument error carries.
+pub const USAGE: &str =
+    "usage: desktop-nsis-i18n [-check] [-locales desktop_messages.json] [-out i18n.nsh]";
+
+/// Read the command line as Go's `flag` package does (`-name`, `--name`, `-name=value`).
+/// The defaults are [`LOCALES_PATH`] and [`OUTPUT_PATH`] under `workspace` (the
+/// `rust/` folder), so the command works from any folder.
+pub fn parse_args(args: &[String], workspace: &std::path::Path) -> Result<Options, String> {
+    let mut opts = Options {
+        locales: workspace.join(LOCALES_PATH),
+        out: workspace.join(OUTPUT_PATH),
+        check: false,
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        let name = a
+            .strip_prefix("--")
+            .or_else(|| a.strip_prefix('-'))
+            .ok_or_else(|| USAGE.to_owned())?;
+        if name.is_empty() || name.starts_with('-') || name.starts_with('=') {
+            return Err(USAGE.to_owned());
+        }
+        let (name, inline) = match name.split_once('=') {
+            Some((n, v)) => (n, Some(v.to_owned())),
+            None => (name, None),
+        };
+        match name {
+            "check" => {
+                opts.check = match inline.as_deref() {
+                    None | Some("true") | Some("1") => true,
+                    Some("false") | Some("0") => false,
+                    Some(_) => return Err(USAGE.to_owned()),
+                }
+            }
+            "locales" | "out" => {
+                let value = match inline {
+                    Some(v) => v,
+                    None => {
+                        i += 1;
+                        args.get(i).cloned().ok_or_else(|| USAGE.to_owned())?
+                    }
+                };
+                if name == "locales" {
+                    opts.locales = value.into();
+                } else {
+                    opts.out = value.into();
+                }
+            }
+            _ => return Err(USAGE.to_owned()),
+        }
+        i += 1;
+    }
+    Ok(opts)
+}

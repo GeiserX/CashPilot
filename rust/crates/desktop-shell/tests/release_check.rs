@@ -416,3 +416,45 @@ fn an_unreadable_state_shows_nothing_and_claims_nothing() {
     assert_eq!(notice(dir.path(), "2.3.0"), None);
     assert!(release::dismiss_release_notice(dir.path(), "4.1.0").is_err());
 }
+
+/// Go passes the window's context to the request (`app_release_check.go:91`): quitting
+/// stops a slow request at once, and the day stays claimed.
+#[tokio::test(flavor = "current_thread")]
+async fn cancelling_stops_the_request_in_flight() {
+    struct Hanging(Mutex<Option<tokio::sync::oneshot::Sender<()>>>);
+    impl ReleaseFetcher for Hanging {
+        fn fetch(
+            &self,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Release, String>> + Send + '_>>
+        {
+            // The user quits while the request waits on GitHub.
+            if let Some(quit) = self.0.lock().unwrap().take() {
+                let _ = quit.send(());
+            }
+            Box::pin(std::future::pending())
+        }
+    }
+    let dir = app_dir();
+    let checker = ReleaseChecker::new(dir.path());
+    let (quit, quitting) = tokio::sync::oneshot::channel();
+    let fetcher = Hanging(Mutex::new(Some(quit)));
+    let cancelled = async {
+        let _ = quitting.await;
+    };
+    let done = checker.run_now_until(&fetcher, &noop, cancelled).await;
+    assert_eq!(done, None, "the request in flight must stop");
+    let (cfg, _) = load_config(dir.path()).unwrap();
+    let state = release::read_state(&cfg).unwrap();
+    assert!(!state.last_check.is_empty(), "the day stays claimed");
+    assert!(state.latest.is_empty());
+
+    // Not cancelled: the same call runs to the end.
+    let dir = app_dir();
+    let checker = ReleaseChecker::new(dir.path());
+    let stub = Stub::new("v2.4.0");
+    let done = checker
+        .run_now_until(&stub, &noop, std::future::pending())
+        .await;
+    assert_eq!(done, Some(true));
+    assert_eq!(stub.hits(), 1);
+}

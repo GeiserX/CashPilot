@@ -339,6 +339,23 @@ pub fn replace_older_helper(
     Ok(true)
 }
 
+/// Windows `CREATE_NO_WINDOW` (Go sets it on the window's Task Scheduler calls,
+/// `agent_windows.go:149,167`): the GUI process starts a console program without
+/// flashing an empty console window.
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// A command that opens no console window on Windows; unchanged elsewhere.
+pub fn no_console(mut cmd: std::process::Command) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = &mut cmd;
+    cmd
+}
+
 /// The live [`ReplaceOps`] for this OS, on B17c's [`HelperManager`] and the same
 /// commands and files Go uses.
 pub struct OsReplaceOps<'a> {
@@ -480,7 +497,7 @@ impl ReplaceOps for OsReplaceOps<'_> {
     }
 
     fn run(&self) -> Result<(), String> {
-        let out = std::process::Command::new("schtasks")
+        let out = no_console(std::process::Command::new("schtasks"))
             .args([
                 "/run",
                 "/tn",

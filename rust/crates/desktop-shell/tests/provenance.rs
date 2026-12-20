@@ -72,6 +72,17 @@ fn bad_arguments_and_checksums_fail() {
             args(&["-x", "-sums", &sums(), &prov()]),
             "usage",
         ),
+        // Go's flag package takes one or two dashes only (main.go:182).
+        (
+            "three dashes",
+            args(&["---sums", &sums(), &prov()]),
+            "usage",
+        ),
+        (
+            "three dashes with a value",
+            args(&[&format!("---sums={}", sums()), &prov()]),
+            "usage",
+        ),
         (
             "SHA256SUMS missing",
             args(&["-sums", &missing.display().to_string(), &prov()]),

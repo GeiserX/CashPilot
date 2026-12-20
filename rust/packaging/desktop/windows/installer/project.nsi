@@ -282,9 +282,15 @@ Section "uninstall"
     # 2.x WebView2 kept its cache in %APPDATA%\<exe name>. The app stores nothing
     # there, so the installed copy's cache always goes. The portable copy's goes with
     # the data, and so does the 4.0 browser data both copies share.
-    RMDir /r "$APPDATA\${PRODUCT_EXECUTABLE}"
-    ${If} $DeleteData == 1
-        RMDir /r "$APPDATA\${PORTABLE_EXECUTABLE}"
+    # Never with an empty profile folder: the path would start at the drive root.
+    ${If} $APPDATA != ""
+        RMDir /r "$APPDATA\${PRODUCT_EXECUTABLE}"
+        ${If} $DeleteData == 1
+            RMDir /r "$APPDATA\${PORTABLE_EXECUTABLE}"
+        ${EndIf}
+    ${EndIf}
+    ${If} $LOCALAPPDATA != ""
+    ${AndIf} $DeleteData == 1
         RMDir /r "$LOCALAPPDATA\${TAURI_IDENTIFIER}"
     ${EndIf}
 
