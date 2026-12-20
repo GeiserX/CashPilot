@@ -383,13 +383,14 @@ external service.
 **Moving an existing install.** Docker cannot add a label to an existing
 volume or network. 4.0 compose files no longer run the one-shot
 `cashpilot-migrate` service: installs that upgraded through 3.x already use the
-labelled `cashpilot_worker_data_owned` and `cashpilot_fleet_owned` volumes, and
-the 4.0 worker cannot relabel them yet: its `cashpilot-worker migrate-owners`
-subcommand is a placeholder that changes nothing and exits with an error. An
-older pre-isolation install therefore upgrades to the latest 3.x release first,
-whose compose file runs the one-shot `cashpilot-migrate` service (on Unraid, the
-`app.owner_migrate` command in [App stores](app-stores.md)), and moves to 4.0
-only after that migration reports *Migration complete*. A volume another container also uses, or one with a driver or driver
+labelled `cashpilot_worker_data_owned` and `cashpilot_fleet_owned` volumes. The
+4.0 worker image carries the same migration as `cashpilot-worker
+migrate-owners`, and its `python -m app.owner_migrate` entry runs it, so an
+older pre-isolation install can keep its 3.7 compose file, swap the image tags
+to 4.0 and let the one-shot `cashpilot-migrate` service run once (on Unraid,
+the `app.owner_migrate` command in [App stores](app-stores.md)). It reads and
+finishes the state a 3.x run left in `cashpilot-migrate-state`. Move to the 4.0
+compose file only after that migration reports *Migration complete*. A volume another container also uses, or one with a driver or driver
 options, is left as it was with a warning; the worker still controls the earner
 but refuses to redeploy it on that volume until you move the data yourself.
 

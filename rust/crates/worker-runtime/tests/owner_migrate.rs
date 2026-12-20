@@ -1,0 +1,2046 @@
+//! `migrate-owners` against an in-memory Docker: a port of 3.x `tests/test_owner_migrate.py`
+//! (its `FakeDocker` and its cases), so each 3.x expectation holds for the Rust migrator.
+//! A kill is a panic out of the fake, caught here, as the 3.x `Crash(BaseException)` is.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+
+use cashpilot_worker_runtime::owner_migrate::{
+    BACKUP_LABEL, Engine, EngineError, HELPER_NAME, LABEL_STATE_CREATED, Level, Migrator, OWNER,
+    OWNER_LABEL, RECREATED_LABEL, State, backup_name, cli, owned, pairs,
+};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+
+type Files = BTreeMap<String, String>;
+
+struct Net {
+    id: String,
+    name: String,
+    labels: Map<String, Value>,
+    options: Value,
+    ipam: Value,
+}
+
+struct Vol {
+    labels: Value,
+    driver: String,
+    options: Value,
+    created: Option<String>,
+}
+
+struct Helper {
+    id: String,
+    source: String,
+    target: String,
+    exit: i64,
+    logs: String,
+}
+
+#[derive(Default)]
+struct Inner {
+    next: u64,
+    cs: Vec<Value>,
+    vols: BTreeMap<String, Vol>,
+    data: BTreeMap<String, Files>,
+    nets: Vec<Net>,
+    tags: BTreeMap<String, String>,
+    removed: Vec<String>,
+    created: Vec<String>,
+    connects: Vec<(String, String)>,
+    copies: Vec<(String, String)>,
+    helper: Option<Helper>,
+    fail_copies: u32,
+    blank_digest: bool,
+    fail_copy_from: Option<String>,
+    crash_at: Option<usize>,
+    crash_on_create: bool,
+    crash_on_disconnect_call: Option<usize>,
+    disconnect_calls: usize,
+    create_network_fails: bool,
+    start_fails: BTreeSet<String>,
+    api_version: String,
+    status_at_copy: Vec<BTreeMap<String, String>>,
+}
+
+struct Fake {
+    inner: RefCell<Inner>,
+}
+
+fn not_found(what: &str) -> EngineError {
+    EngineError::NotFound(format!("No such object: {what}"))
+}
+
+fn api(msg: &str) -> EngineError {
+    EngineError::Other(msg.to_owned())
+}
+
+fn fake_digest(files: &Files) -> Value {
+    let items: Vec<(&String, &String)> = files.iter().collect();
+    let digest: String = Sha256::digest(serde_json::to_vec(&items).unwrap())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    json!({
+        "digest": digest,
+        "files": files.len(),
+        "bytes": files.values().map(String::len).sum::<usize>(),
+    })
+}
+
+fn files(pairs: &[(&str, &str)]) -> Files {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+fn worker_labels() -> Value {
+    json!({"cashpilot.managed": "true", "cashpilot.service": "mysterium", OWNER_LABEL: OWNER})
+}
+
+fn identity() -> Files {
+    files(&[
+        ("keystore/UTC--key", "the private key"),
+        ("node.db", "settings"),
+    ])
+}
+
+impl Inner {
+    fn id(&mut self) -> String {
+        self.next += 1;
+        format!("{:064x}", self.next)
+    }
+
+    fn net(&self, reference: &str) -> Option<&Net> {
+        self.nets
+            .iter()
+            .find(|n| n.name == reference || n.id == reference)
+    }
+
+    fn idx(&self, reference: &str) -> Option<usize> {
+        self.cs.iter().position(|c| {
+            c["Id"] == reference || c["Name"].as_str().map(|n| &n[1..]) == Some(reference)
+        })
+    }
+
+    fn running(c: &Value) -> bool {
+        c["State"]["Running"].as_bool() == Some(true)
+    }
+
+    fn set_running(c: &mut Value, up: bool) {
+        c["State"] = json!({"Running": up, "Status": if up { "running" } else { "exited" }});
+    }
+
+    fn mount_names(c: &Value) -> Vec<String> {
+        c["Mounts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["Name"].as_str().map(ToOwned::to_owned))
+            .collect()
+    }
+
+    fn net_names(c: &Value) -> Vec<String> {
+        c["NetworkSettings"]["Networks"]
+            .as_object()
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    fn network_attrs(&self, n: &Net) -> Value {
+        let members: Map<String, Value> = self
+            .cs
+            .iter()
+            .filter(|c| Self::running(c) && Self::net_names(c).contains(&n.name))
+            .map(|c| {
+                (
+                    c["Id"].as_str().unwrap().to_owned(),
+                    json!({"Name": c["Name"]}),
+                )
+            })
+            .collect();
+        json!({
+            "Name": n.name, "Id": n.id, "Labels": n.labels, "Driver": "bridge",
+            "Options": n.options, "IPAM": n.ipam, "Containers": members,
+        })
+    }
+}
+
+fn status_of(c: &Value) -> String {
+    if Inner::running(c) {
+        "running"
+    } else {
+        "exited"
+    }
+    .to_owned()
+}
+
+impl Fake {
+    fn new() -> Self {
+        let mut inner = Inner {
+            api_version: "1.44".into(),
+            ..Inner::default()
+        };
+        let id = inner.id();
+        inner.nets.push(Net {
+            id,
+            name: "bridge".into(),
+            labels: Map::new(),
+            options: json!({}),
+            ipam: json!({}),
+        });
+        inner.tags.insert("earner:1".into(), "sha256:img".into());
+        Self {
+            inner: RefCell::new(inner),
+        }
+    }
+
+    fn i(&self) -> std::cell::RefMut<'_, Inner> {
+        self.inner.borrow_mut()
+    }
+
+    fn volume(&self, name: &str, data: Files, labels: Value) -> &Self {
+        self.volume_with(name, data, labels, "local", Value::Null)
+    }
+
+    fn volume_with(
+        &self,
+        name: &str,
+        data: Files,
+        labels: Value,
+        driver: &str,
+        options: Value,
+    ) -> &Self {
+        let mut i = self.i();
+        i.vols.insert(
+            name.into(),
+            Vol {
+                labels,
+                driver: driver.into(),
+                options,
+                created: None,
+            },
+        );
+        i.data.insert(name.into(), data);
+        self
+    }
+
+    fn network(&self, name: &str, labels: Value, options: Value, ipam: Value) -> String {
+        let mut i = self.i();
+        let id = i.id();
+        i.nets.push(Net {
+            id: id.clone(),
+            name: name.into(),
+            labels: labels.as_object().cloned().unwrap_or_default(),
+            options,
+            ipam,
+        });
+        id
+    }
+
+    fn add(
+        &self,
+        name: &str,
+        labels: Value,
+        mounts: &[(&str, &str)],
+        networks: &[&str],
+        running: bool,
+    ) -> String {
+        let mut i = self.i();
+        let id = i.id();
+        let nets: Map<String, Value> = networks
+            .iter()
+            .map(|n| {
+                let nid = i.net(n).map(|x| x.id.clone()).unwrap_or_default();
+                (
+                    (*n).to_owned(),
+                    json!({"Aliases": [name], "NetworkID": nid}),
+                )
+            })
+            .collect();
+        let mut c = json!({
+            "Id": id,
+            "Name": format!("/{name}"),
+            "Image": "sha256:img",
+            "Config": {"Image": "earner:1", "Labels": labels, "Hostname": name},
+            "HostConfig": {
+                "NetworkMode": networks.first().copied().unwrap_or("none"),
+                "Binds": mounts.iter().map(|(v, t)| format!("{v}:{t}")).collect::<Vec<_>>(),
+            },
+            "Mounts": mounts.iter().map(|(v, t)| json!({"Type": "volume", "Name": v, "Destination": t, "RW": true})).collect::<Vec<_>>(),
+            "NetworkSettings": {"Networks": nets},
+        });
+        Inner::set_running(&mut c, running);
+        i.cs.push(c);
+        id
+    }
+
+    fn get(&self, reference: &str) -> Option<Value> {
+        let i = self.inner.borrow();
+        i.idx(reference).map(|x| i.cs[x].clone())
+    }
+
+    fn edit(&self, reference: &str, f: impl FnOnce(&mut Value)) {
+        let mut i = self.i();
+        let x = i.idx(reference).expect("container");
+        f(&mut i.cs[x]);
+    }
+
+    /// 3.x `Container.status`: `"running"` if `State.Running`, else `"exited"`.
+    fn status(&self, reference: &str) -> String {
+        status_of(&self.get(reference).expect("container"))
+    }
+
+    fn data(&self, vol: &str) -> Option<Files> {
+        self.inner.borrow().data.get(vol).cloned()
+    }
+
+    fn vol_labels(&self, vol: &str) -> Value {
+        self.inner.borrow().vols[vol].labels.clone()
+    }
+
+    fn net_labels(&self, name: &str) -> Map<String, Value> {
+        self.inner
+            .borrow()
+            .net(name)
+            .expect("network")
+            .labels
+            .clone()
+    }
+
+    fn net_id(&self, name: &str) -> String {
+        self.inner.borrow().net(name).expect("network").id.clone()
+    }
+
+    fn copies(&self) -> Vec<(String, String)> {
+        self.inner.borrow().copies.clone()
+    }
+
+    fn do_copy(&self, source: &str, target: &str) -> (i64, String) {
+        let mut i = self.i();
+        i.data.insert(target.into(), Files::new());
+        let snapshot =
+            i.cs.iter()
+                .map(|c| (c["Name"].as_str().unwrap()[1..].to_owned(), status_of(c)))
+                .collect();
+        i.status_at_copy.push(snapshot);
+        if i.fail_copies > 0 || i.fail_copy_from.as_deref() == Some(source) {
+            i.fail_copies = i.fail_copies.saturating_sub(1);
+            return (1, format!("no space left copying {source} into {target}"));
+        }
+        if i.crash_at == Some(i.copies.len() + 1) {
+            i.crash_at = None;
+            i.data.insert(target.into(), files(&[("half", "copied")]));
+            drop(i);
+            panic!("killed copying {source} into {target}");
+        }
+        i.copies.push((source.into(), target.into()));
+        let copied = i.data.get(source).cloned().unwrap_or_default();
+        let d = if i.blank_digest {
+            json!({})
+        } else {
+            fake_digest(&copied)
+        };
+        i.data.insert(target.into(), copied);
+        (0, json!({"from": d, "to": d}).to_string())
+    }
+}
+
+impl Engine for Fake {
+    fn api_version(&self) -> String {
+        self.inner.borrow().api_version.clone()
+    }
+
+    fn containers(&self, all: bool, filters: &Value) -> Result<Vec<Value>, EngineError> {
+        let i = self.inner.borrow();
+        let mut out: Vec<Value> =
+            i.cs.iter()
+                .filter(|c| all || Inner::running(c))
+                .cloned()
+                .collect();
+        for f in filters["label"].as_array().into_iter().flatten() {
+            let f = f.as_str().unwrap();
+            let (key, value) = f.split_once('=').unwrap_or((f, ""));
+            out.retain(|c| {
+                c["Config"]["Labels"]
+                    .get(key)
+                    .is_some_and(|v| value.is_empty() || v == value)
+            });
+        }
+        if let Some(vol) = filters["volume"][0].as_str() {
+            out.retain(|c| Inner::mount_names(c).iter().any(|n| n == vol));
+        }
+        if let Some(net) = filters["network"][0].as_str() {
+            out.retain(|c| {
+                c["NetworkSettings"]["Networks"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .any(|(n, ep)| n == net || ep["NetworkID"] == net)
+            });
+        }
+        Ok(out)
+    }
+
+    fn container(&self, reference: &str) -> Result<Value, EngineError> {
+        let i = self.inner.borrow();
+        if let Some(h) = &i.helper
+            && (reference == HELPER_NAME || reference == h.id)
+        {
+            return Ok(json!({"Id": h.id, "Name": format!("/{HELPER_NAME}")}));
+        }
+        i.idx(reference)
+            .map(|x| i.cs[x].clone())
+            .ok_or_else(|| not_found(reference))
+    }
+
+    fn stop(&self, id: &str) -> Result<(), EngineError> {
+        let mut i = self.i();
+        let x = i.idx(id).ok_or_else(|| not_found(id))?;
+        Inner::set_running(&mut i.cs[x], false);
+        Ok(())
+    }
+
+    fn start(&self, id: &str) -> Result<(), EngineError> {
+        let helper = {
+            let i = self.inner.borrow();
+            i.helper
+                .as_ref()
+                .filter(|h| h.id == id)
+                .map(|h| (h.source.clone(), h.target.clone()))
+        };
+        if let Some((source, target)) = helper {
+            let (exit, logs) = self.do_copy(&source, &target);
+            let mut i = self.i();
+            let h = i.helper.as_mut().unwrap();
+            h.exit = exit;
+            h.logs = logs;
+            return Ok(());
+        }
+        let mut i = self.i();
+        if i.start_fails.contains(id) {
+            return Err(api("port already in use"));
+        }
+        let x = i.idx(id).ok_or_else(|| not_found(id))?;
+        Inner::set_running(&mut i.cs[x], true);
+        Ok(())
+    }
+
+    fn remove_container(&self, id: &str) -> Result<(), EngineError> {
+        let mut i = self.i();
+        if i.helper.as_ref().is_some_and(|h| h.id == id) {
+            i.helper = None;
+            return Ok(());
+        }
+        if let Some(x) = i.idx(id) {
+            let c = i.cs.remove(x);
+            i.removed.push(c["Name"].as_str().unwrap()[1..].to_owned());
+        }
+        Ok(())
+    }
+
+    fn create_container(&self, name: &str, body: &Value) -> Result<String, EngineError> {
+        let mut i = self.i();
+        if name == HELPER_NAME {
+            assert!(i.helper.is_none(), "a helper was left behind");
+            let binds = body["HostConfig"]["Binds"].as_array().unwrap();
+            let src = |b: &Value| b.as_str().unwrap().split(':').next().unwrap().to_owned();
+            assert_eq!(
+                body["Entrypoint"],
+                json!(["/app/cashpilot-worker", "migrate-copy"])
+            );
+            assert_eq!(body["User"], "0:0");
+            assert_eq!(body["HostConfig"]["NetworkMode"], "none");
+            let id = i.id();
+            i.helper = Some(Helper {
+                id: id.clone(),
+                source: src(&binds[0]),
+                target: src(&binds[1]),
+                exit: -1,
+                logs: String::new(),
+            });
+            return Ok(id);
+        }
+        if i.crash_on_create {
+            i.crash_on_create = false;
+            drop(i);
+            panic!("killed while recreating");
+        }
+        let endpoints = body["NetworkingConfig"]["EndpointsConfig"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        if endpoints.len() > 1 {
+            return Err(api("Container cannot be connected to network endpoints"));
+        }
+        let mode = body["HostConfig"]["NetworkMode"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        if let Some(ns) = mode.strip_prefix("container:")
+            && i.idx(ns).is_none()
+        {
+            return Err(not_found(ns));
+        }
+        if i.idx(name).is_some() {
+            return Err(api("Conflict. The container name is already in use"));
+        }
+        let mut mounts = Vec::new();
+        for bind in body["HostConfig"]["Binds"].as_array().into_iter().flatten() {
+            let parts: Vec<&str> = bind.as_str().unwrap().split(':').collect();
+            if !i.vols.contains_key(parts[0]) {
+                return Err(api(&format!("no such volume {}", parts[0])));
+            }
+            mounts.push(
+                json!({"Type": "volume", "Name": parts[0], "Destination": parts[1], "RW": true}),
+            );
+        }
+        for mount in body["HostConfig"]["Mounts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let src = match mount["Source"].as_str().filter(|s| !s.is_empty()) {
+                Some(s) => {
+                    if !i.vols.contains_key(s) {
+                        return Err(api(&format!("no such volume {s}")));
+                    }
+                    s.to_owned()
+                }
+                None => {
+                    let anon = i.id();
+                    i.vols.insert(
+                        anon.clone(),
+                        Vol {
+                            labels: Value::Null,
+                            driver: "local".into(),
+                            options: Value::Null,
+                            created: None,
+                        },
+                    );
+                    i.data.insert(anon.clone(), Files::new());
+                    anon
+                }
+            };
+            mounts.push(
+                json!({"Type": "volume", "Name": src, "Destination": mount["Target"], "RW": true}),
+            );
+        }
+        let targets: Vec<&Value> = mounts.iter().map(|m| &m["Destination"]).collect();
+        for t in &targets {
+            if targets.iter().filter(|x| x == &t).count() > 1 {
+                return Err(api(&format!("Duplicate mount point: {t}")));
+            }
+        }
+        let mut nets = Map::new();
+        for (n, ep) in &endpoints {
+            if n != "bridge" && i.net(n).is_none() {
+                return Err(api(&format!("no such network {n}")));
+            }
+            let mut ep = ep.as_object().cloned().unwrap_or_default();
+            ep.insert(
+                "NetworkID".into(),
+                json!(i.net(n).map(|x| x.id.clone()).unwrap_or_default()),
+            );
+            nets.insert(n.clone(), Value::Object(ep));
+        }
+        if nets.is_empty() && mode == "bridge" {
+            let bid = i.net("bridge").unwrap().id.clone();
+            nets.insert("bridge".into(), json!({"NetworkID": bid}));
+        }
+        let id = i.id();
+        let mut config = body.as_object().cloned().unwrap();
+        config.remove("HostConfig");
+        config.remove("NetworkingConfig");
+        let c = json!({
+            "Id": id,
+            "Name": format!("/{name}"),
+            "Image": body["Image"],
+            "Config": config,
+            "HostConfig": body["HostConfig"],
+            "Mounts": mounts,
+            "NetworkSettings": {"Networks": nets},
+            "State": {"Running": false, "Status": "created"},
+        });
+        i.cs.push(c);
+        i.created.push(name.into());
+        Ok(id)
+    }
+
+    fn wait(&self, id: &str) -> Result<Value, EngineError> {
+        let i = self.inner.borrow();
+        let h = i
+            .helper
+            .as_ref()
+            .filter(|h| h.id == id)
+            .ok_or_else(|| not_found(id))?;
+        Ok(json!({"StatusCode": h.exit}))
+    }
+
+    fn logs(&self, id: &str) -> Result<Vec<u8>, EngineError> {
+        let i = self.inner.borrow();
+        let h = i
+            .helper
+            .as_ref()
+            .filter(|h| h.id == id)
+            .ok_or_else(|| not_found(id))?;
+        Ok(h.logs.clone().into_bytes())
+    }
+
+    fn volumes(&self, labels: &[String]) -> Result<Vec<Value>, EngineError> {
+        let names: Vec<String> = {
+            let i = self.inner.borrow();
+            i.vols
+                .iter()
+                .filter(|(_, v)| {
+                    labels.iter().all(|f| {
+                        let (k, x) = f.split_once('=').unwrap();
+                        v.labels.get(k).and_then(Value::as_str) == Some(x)
+                    })
+                })
+                .map(|(n, _)| n.clone())
+                .collect()
+        };
+        names.iter().map(|n| Engine::volume(self, n)).collect()
+    }
+
+    fn volume(&self, name: &str) -> Result<Value, EngineError> {
+        let i = self.inner.borrow();
+        let v = i.vols.get(name).ok_or_else(|| not_found(name))?;
+        let mut attrs =
+            json!({"Name": name, "Labels": v.labels, "Driver": v.driver, "Options": v.options});
+        if let Some(c) = &v.created {
+            attrs["CreatedAt"] = json!(c);
+        }
+        Ok(attrs)
+    }
+
+    fn create_volume(&self, name: &str, labels: &Value) -> Result<(), EngineError> {
+        let mut i = self.i();
+        i.vols.insert(
+            name.into(),
+            Vol {
+                labels: labels.clone(),
+                driver: "local".into(),
+                options: Value::Null,
+                created: None,
+            },
+        );
+        i.data.entry(name.into()).or_default();
+        Ok(())
+    }
+
+    fn remove_volume(&self, name: &str) -> Result<(), EngineError> {
+        let mut i = self.i();
+        if i.cs
+            .iter()
+            .any(|c| Inner::mount_names(c).iter().any(|n| n == name))
+        {
+            return Err(api("volume is in use"));
+        }
+        i.vols.remove(name);
+        Ok(())
+    }
+
+    fn networks(&self, label: &str) -> Result<Vec<Value>, EngineError> {
+        let i = self.inner.borrow();
+        Ok(i.nets
+            .iter()
+            .filter(|n| n.labels.contains_key(label))
+            .map(|n| i.network_attrs(n))
+            .collect())
+    }
+
+    fn network(&self, reference: &str) -> Result<Value, EngineError> {
+        let i = self.inner.borrow();
+        i.net(reference)
+            .map(|n| i.network_attrs(n))
+            .ok_or_else(|| not_found(reference))
+    }
+
+    fn create_network(&self, body: &Value) -> Result<String, EngineError> {
+        let mut i = self.i();
+        if i.create_network_fails {
+            return Err(api("Pool overlaps with other one on this address space"));
+        }
+        let id = i.id();
+        i.nets.push(Net {
+            id: id.clone(),
+            name: body["Name"].as_str().unwrap().to_owned(),
+            labels: body["Labels"].as_object().cloned().unwrap_or_default(),
+            options: body.get("Options").cloned().unwrap_or(json!({})),
+            ipam: body.get("IPAM").cloned().unwrap_or(json!({})),
+        });
+        Ok(id)
+    }
+
+    fn remove_network(&self, id: &str) -> Result<(), EngineError> {
+        let mut i = self.i();
+        let name = i.net(id).ok_or_else(|| not_found(id))?.name.clone();
+        if i.cs
+            .iter()
+            .any(|c| Inner::running(c) && Inner::net_names(c).contains(&name))
+        {
+            return Err(api("network has active endpoints"));
+        }
+        i.nets.retain(|n| n.name != name);
+        Ok(())
+    }
+
+    fn connect(&self, network: &str, container: &str, endpoint: &Value) -> Result<(), EngineError> {
+        let mut i = self.i();
+        let (nid, nname) = {
+            let n = i.net(network).ok_or_else(|| not_found(network))?;
+            (n.id.clone(), n.name.clone())
+        };
+        let x = i.idx(container).ok_or_else(|| not_found(container))?;
+        if Inner::net_names(&i.cs[x]).contains(&nname) {
+            return Err(api(&format!("endpoint already exists in network {nname}")));
+        }
+        let mut ep = json!({
+            "Aliases": endpoint.get("Aliases").cloned().unwrap_or(Value::Null),
+            "IPAMConfig": endpoint.get("IPAMConfig").cloned().unwrap_or(Value::Null),
+            "NetworkID": nid,
+        });
+        for k in ["Links", "DriverOpts", "MacAddress"] {
+            if let Some(v) = endpoint.get(k) {
+                ep[k] = v.clone();
+            }
+        }
+        i.cs[x]["NetworkSettings"]["Networks"][&nname] = ep;
+        i.connects.push((nname, container.to_owned()));
+        Ok(())
+    }
+
+    fn disconnect(&self, network: &str, container: &str) -> Result<(), EngineError> {
+        let mut i = self.i();
+        i.disconnect_calls += 1;
+        if i.crash_on_disconnect_call == Some(i.disconnect_calls) {
+            i.crash_on_disconnect_call = None;
+            drop(i);
+            panic!("killed while disconnecting");
+        }
+        let nname = i
+            .net(network)
+            .ok_or_else(|| not_found(network))?
+            .name
+            .clone();
+        let x = i.idx(container).ok_or_else(|| not_found(container))?;
+        if let Some(nets) = i.cs[x]["NetworkSettings"]["Networks"].as_object_mut() {
+            nets.remove(&nname);
+        }
+        Ok(())
+    }
+
+    fn image_id(&self, reference: &str) -> Result<String, EngineError> {
+        self.inner
+            .borrow()
+            .tags
+            .get(reference)
+            .cloned()
+            .ok_or_else(|| not_found(reference))
+    }
+}
+
+struct Outcome {
+    code: i32,
+    failures: u32,
+    warnings: u32,
+    lines: Vec<(Level, String)>,
+}
+
+const KILLED: i32 = -9;
+
+fn go_as(d: &Fake, dir: &Path, compose: &[(&str, &str)], self_id: &str) -> Outcome {
+    let compose: Vec<(String, String)> = compose
+        .iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect();
+    let mut m = Migrator::new(d, State::new(dir), "sha256:worker", "cashpilot", self_id);
+    let code = match catch_unwind(AssertUnwindSafe(|| m.run(&compose))) {
+        Ok(Ok(code)) => code,
+        Ok(Err(fault)) => panic!("run ended early: {fault}"),
+        Err(_) => KILLED,
+    };
+    Outcome {
+        code,
+        failures: m.failures,
+        warnings: m.warnings,
+        lines: std::mem::take(&mut m.log.lines),
+    }
+}
+
+fn go(d: &Fake, dir: &Path) -> Outcome {
+    go_as(d, dir, &[], "")
+}
+
+fn owner() -> Value {
+    json!({OWNER_LABEL: OWNER})
+}
+
+struct Install {
+    d: Fake,
+    myst: String,
+    hand: String,
+}
+
+/// An install made before owner isolation, through the raw socket (3.x `install` fixture).
+fn install() -> Install {
+    let d = Fake::new();
+    d.volume("mysterium-data", identity(), Value::Null);
+    d.network(
+        "cashpilot-isolated",
+        json!({"cashpilot.isolation": "managed"}),
+        json!({"com.docker.network.bridge.name": "cashpilot0"}),
+        json!({"Driver": "default", "Config": [{"Subnet": "172.30.0.0/24", "Gateway": "172.30.0.1"}]}),
+    );
+    let myst = d.add(
+        "cashpilot-mysterium",
+        worker_labels(),
+        &[("mysterium-data", "/var/lib/mysterium-node")],
+        &["cashpilot-isolated"],
+        true,
+    );
+    d.volume("hand-data", files(&[("x", "1")]), Value::Null);
+    let hand = d.add(
+        "my-honeygain",
+        json!({}),
+        &[("hand-data", "/data")],
+        &["bridge"],
+        true,
+    );
+    Install { d, myst, hand }
+}
+
+fn tmp() -> tempfile::TempDir {
+    tempfile::tempdir().unwrap()
+}
+
+fn labels(c: &Value) -> Value {
+    c["Config"]["Labels"].clone()
+}
+
+fn with(base: Value, extra: Value) -> Value {
+    let mut m = base.as_object().cloned().unwrap();
+    m.extend(extra.as_object().cloned().unwrap());
+    Value::Object(m)
+}
+
+#[test]
+fn the_identity_moves_onto_a_labelled_volume_of_the_same_name() {
+    let Install { d, myst, hand } = install();
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    let backup = backup_name("mysterium-data");
+    assert_eq!(
+        d.vol_labels(&backup),
+        json!({BACKUP_LABEL: "mysterium-data"})
+    );
+    assert_eq!(d.data(&backup), Some(identity()));
+    let new = d.get("cashpilot-mysterium").unwrap();
+    assert_ne!(new["Id"], myst.as_str());
+    assert_eq!(status_of(&new), "running");
+    assert_eq!(
+        labels(&new),
+        with(worker_labels(), json!({RECREATED_LABEL: myst}))
+    );
+    assert_eq!(Inner::mount_names(&new), vec!["mysterium-data"]);
+    assert_eq!(Inner::net_names(&new), vec!["cashpilot-isolated"]);
+    assert_eq!(
+        Value::Object(d.net_labels("cashpilot-isolated")),
+        json!({"cashpilot.isolation": "managed", OWNER_LABEL: OWNER})
+    );
+    let opts = d
+        .inner
+        .borrow()
+        .net("cashpilot-isolated")
+        .unwrap()
+        .options
+        .clone();
+    assert_eq!(
+        opts,
+        json!({"com.docker.network.bridge.name": "cashpilot0"})
+    );
+    // The container the user started by hand, and its volume, are not CashPilot's.
+    assert_eq!(d.get("my-honeygain").unwrap()["Id"], hand.as_str());
+    assert_eq!(d.status("my-honeygain"), "running");
+    assert_eq!(d.vol_labels("hand-data"), Value::Null);
+}
+
+#[test]
+fn a_migrated_volume_keeps_the_creation_time_its_backup_fingerprint_reads() {
+    let Install { d, .. } = install();
+    d.i().vols.get_mut("mysterium-data").unwrap().created = Some("2026-03-26T11:41:03Z".into());
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(
+        d.vol_labels("mysterium-data"),
+        json!({OWNER_LABEL: OWNER, LABEL_STATE_CREATED: "2026-03-26T11:41:03Z"})
+    );
+}
+
+#[test]
+fn a_second_run_finds_nothing_to_do() {
+    let Install { d, .. } = install();
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    let before = d.get("cashpilot-mysterium").unwrap()["Id"].clone();
+    let copies = d.copies().len();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], before);
+}
+
+#[test]
+fn a_stopped_earner_stays_stopped() {
+    let d = Fake::new();
+    d.volume(
+        "earnapp-data",
+        files(&[("uuid", "sdk-node-1")]),
+        Value::Null,
+    );
+    d.add(
+        "cashpilot-earnapp",
+        worker_labels(),
+        &[("earnapp-data", "/etc/earnapp")],
+        &["bridge"],
+        false,
+    );
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.status("cashpilot-earnapp"), "exited");
+}
+
+#[test]
+fn a_backup_that_fails_puts_the_earner_back_to_work_and_counts_once() {
+    let Install { d, myst, .. } = install();
+    let dir = tmp();
+    for _ in 0..2 {
+        d.i().fail_copies = 1; // a full disk
+        let out = go(&d, dir.path());
+        assert_eq!((out.code, out.failures), (1, 1));
+        // Nothing was removed, so the same earner earns on its own volume again.
+        assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+        assert_eq!(d.status("cashpilot-mysterium"), "running");
+    }
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+}
+
+#[test]
+fn one_earner_that_will_not_start_again_does_not_keep_the_others_stopped() {
+    let d = Fake::new();
+    d.volume("shared", files(&[("f", "1")]), Value::Null);
+    let first = d.add(
+        "cashpilot-a",
+        worker_labels(),
+        &[("shared", "/s")],
+        &["bridge"],
+        true,
+    );
+    d.add(
+        "cashpilot-b",
+        worker_labels(),
+        &[("shared", "/s")],
+        &["bridge"],
+        true,
+    );
+    d.i().fail_copies = 1;
+    d.i().start_fails.insert(first.clone());
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    // The backup error and the earner that would not start, each reported.
+    assert_eq!(out.failures, 2);
+    assert_eq!(d.status("cashpilot-a"), "exited");
+    assert_eq!(d.status("cashpilot-b"), "running");
+    // The plan stays, so the retry still knows cashpilot-a was running; its backup record does
+    // not, so the retry copies the volume again.
+    let state = State::new(dir.path());
+    assert!(state.all("volumes").unwrap().is_empty());
+    assert_eq!(state.all("plans").unwrap().len(), 1);
+    d.i().start_fails.clear();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.status("cashpilot-a"), "running");
+    assert_eq!(d.status("cashpilot-b"), "running");
+}
+
+#[test]
+fn after_a_failed_backup_the_retry_copies_what_the_earner_wrote_since() {
+    let d = Fake::new();
+    d.volume("a-data", files(&[("f", "old")]), Value::Null);
+    d.volume("b-data", files(&[("g", "1")]), Value::Null);
+    d.add(
+        "cashpilot-two",
+        worker_labels(),
+        &[("a-data", "/a"), ("b-data", "/b")],
+        &["bridge"],
+        true,
+    );
+    d.i().fail_copy_from = Some("b-data".into());
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert_eq!(d.status("cashpilot-two"), "running");
+    d.i().fail_copy_from = None;
+    d.i().data.insert("a-data".into(), files(&[("f", "new")])); // the earner kept working
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.data("a-data"), Some(files(&[("f", "new")])));
+}
+
+#[test]
+fn a_run_killed_mid_copy_is_finished_by_the_next() {
+    for crash_at in [1, 2] {
+        let Install { d, .. } = install();
+        let dir = tmp();
+        d.i().crash_at = Some(crash_at);
+        assert_eq!(go(&d, dir.path()).code, KILLED);
+        // Whatever the kill left, the identity is whole in one verified place.
+        let whole = [
+            d.data("mysterium-data"),
+            d.data(&backup_name("mysterium-data")),
+        ];
+        assert!(whole.contains(&Some(identity())), "crash_at={crash_at}");
+        assert_eq!(go(&d, dir.path()).code, 0, "crash_at={crash_at}");
+        assert_eq!(d.data("mysterium-data"), Some(identity()));
+        assert_eq!(d.data(&backup_name("mysterium-data")), Some(identity()));
+        assert_eq!(d.vol_labels("mysterium-data"), owner());
+        assert_eq!(d.status("cashpilot-mysterium"), "running");
+    }
+}
+
+#[test]
+fn a_run_killed_after_the_container_went_recreates_it() {
+    let Install { d, .. } = install();
+    let dir = tmp();
+    d.i().crash_on_create = true;
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    assert!(d.get("cashpilot-mysterium").is_none());
+    assert_eq!(go(&d, dir.path()).code, 0);
+    let new = d.get("cashpilot-mysterium").unwrap();
+    assert_eq!(status_of(&new), "running");
+    assert_eq!(Inner::mount_names(&new), vec!["mysterium-data"]);
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+}
+
+#[test]
+fn a_run_killed_at_every_copy_still_ends_whole() {
+    let Install { d, .. } = install();
+    let dir = tmp();
+    for attempt in 1..6 {
+        d.i().crash_at = Some(1);
+        if go(&d, dir.path()).code != KILLED {
+            break;
+        }
+        let whole = [
+            d.data("mysterium-data"),
+            d.data(&backup_name("mysterium-data")),
+        ];
+        assert!(whole.contains(&Some(identity())), "attempt {attempt}");
+    }
+    d.i().crash_at = None;
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+}
+
+#[test]
+fn a_volume_another_container_shares_is_left_alone() {
+    let Install { d, myst, .. } = install();
+    d.add(
+        "users-backup-job",
+        json!({}),
+        &[("mysterium-data", "/backup")],
+        &["bridge"],
+        true,
+    );
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.warnings), (0, 1));
+    assert_eq!(d.vol_labels("mysterium-data"), Value::Null);
+    assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+    assert!(d.copies().is_empty());
+}
+
+#[test]
+fn a_volume_with_driver_options_is_left_alone() {
+    let d = Fake::new();
+    d.volume_with(
+        "storj-identity",
+        files(&[("id", "x")]),
+        Value::Null,
+        "local",
+        json!({"type": "none", "o": "bind", "device": "/mnt/storj"}),
+    );
+    let c = d.add(
+        "cashpilot-storj",
+        worker_labels(),
+        &[("storj-identity", "/app/identity")],
+        &["bridge"],
+        true,
+    );
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.warnings), (0, 1));
+    assert_eq!(d.get("cashpilot-storj").unwrap()["Id"], c.as_str());
+    assert!(d.copies().is_empty());
+}
+
+#[test]
+fn a_fence_shared_with_a_users_container_is_left_alone() {
+    let Install { d, hand, .. } = install();
+    d.edit(&hand, |c| {
+        c["NetworkSettings"]["Networks"]["cashpilot-isolated"] = json!({});
+    });
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.warnings), (0, 1));
+    assert!(!d.net_labels("cashpilot-isolated").contains_key(OWNER_LABEL));
+}
+
+#[test]
+fn the_operators_own_bridge_the_earners_are_on_gets_the_label() {
+    let d = Fake::new();
+    d.network(
+        "my-earners",
+        json!({}),
+        json!({"com.docker.network.bridge.name": "cp-isolated"}),
+        json!({}),
+    );
+    d.add(
+        "cashpilot-honeygain",
+        worker_labels(),
+        &[],
+        &["my-earners"],
+        true,
+    );
+    d.add(
+        "cashpilot-repocket",
+        worker_labels(),
+        &[],
+        &["bridge"],
+        true,
+    );
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(Value::Object(d.net_labels("my-earners")), owner());
+    let opts = d.inner.borrow().net("my-earners").unwrap().options.clone();
+    assert_eq!(
+        opts,
+        json!({"com.docker.network.bridge.name": "cp-isolated"})
+    );
+    assert_eq!(
+        Inner::net_names(&d.get("cashpilot-honeygain").unwrap()),
+        vec!["my-earners"]
+    );
+    assert!(d.net_labels("bridge").is_empty());
+}
+
+#[test]
+fn a_member_with_a_static_address_gets_it_back_before_anyone_else_connects() {
+    let d = Fake::new();
+    d.network("my-earners", json!({}), json!({}), json!({}));
+    d.add(
+        "cashpilot-honeygain",
+        worker_labels(),
+        &[],
+        &["my-earners"],
+        true,
+    );
+    let pinned = d.add(
+        "cashpilot-repocket",
+        worker_labels(),
+        &[],
+        &["my-earners"],
+        true,
+    );
+    d.edit(&pinned, |c| {
+        c["NetworkSettings"]["Networks"]["my-earners"]["IPAMConfig"] =
+            json!({"IPv4Address": "172.30.0.9"});
+    });
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    let ep =
+        d.get("cashpilot-repocket").unwrap()["NetworkSettings"]["Networks"]["my-earners"].clone();
+    assert_eq!(ep["IPAMConfig"], json!({"IPv4Address": "172.30.0.9"}));
+    let first = d
+        .inner
+        .borrow()
+        .connects
+        .iter()
+        .find(|(net, _)| net == "my-earners")
+        .map(|(_, n)| n.clone());
+    assert_eq!(first.as_deref(), Some("cashpilot-repocket"));
+}
+
+fn compose_labels(key: &str, owned_too: bool) -> Value {
+    let mut l =
+        json!({"com.docker.compose.project": "cashpilot", "com.docker.compose.volume": key});
+    if owned_too {
+        l[OWNER_LABEL] = json!(OWNER);
+    }
+    l
+}
+
+#[test]
+fn renamed_compose_volumes_are_copied_once_and_the_old_ones_kept() {
+    let d = Fake::new();
+    d.volume(
+        "cashpilot_cashpilot_fleet",
+        files(&[("fleet_key", "enrol")]),
+        compose_labels("cashpilot_fleet", false),
+    );
+    d.volume(
+        "cashpilot_cashpilot_fleet_owned",
+        Files::new(),
+        compose_labels("cashpilot_fleet_owned", true),
+    );
+    let compose = [
+        ("cashpilot_fleet", "cashpilot_fleet_owned"),
+        ("cashpilot_worker_data", "cashpilot_worker_data_owned"),
+    ];
+    let dir = tmp();
+    assert_eq!(go_as(&d, dir.path(), &compose, "").code, 0);
+    assert_eq!(
+        d.data("cashpilot_cashpilot_fleet_owned"),
+        Some(files(&[("fleet_key", "enrol")]))
+    );
+    assert_eq!(
+        d.data("cashpilot_cashpilot_fleet"),
+        Some(files(&[("fleet_key", "enrol")]))
+    );
+    d.i().data.insert(
+        "cashpilot_cashpilot_fleet_owned".into(),
+        files(&[("fleet_key", "rotated since")]),
+    );
+    let copies = d.copies().len();
+    assert_eq!(go_as(&d, dir.path(), &compose, "").code, 0);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(
+        d.data("cashpilot_cashpilot_fleet_owned"),
+        Some(files(&[("fleet_key", "rotated since")]))
+    );
+}
+
+#[test]
+fn a_leftover_helper_the_worker_cannot_remove_any_more_goes() {
+    let d = Fake::new();
+    d.add(
+        "cashpilot-updater",
+        json!({"cashpilot.updater": "true"}),
+        &[],
+        &["bridge"],
+        false,
+    );
+    let running = d.add(
+        "cashpilot-fence",
+        json!({"cashpilot.probe": "fence"}),
+        &[],
+        &["bridge"],
+        true,
+    );
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert!(
+        d.inner
+            .borrow()
+            .removed
+            .contains(&"cashpilot-updater".to_owned())
+    );
+    assert_eq!(d.get("cashpilot-fence").unwrap()["Id"], running.as_str());
+}
+
+#[test]
+fn the_recreate_names_an_anonymous_volume_and_keeps_the_image_it_ran() {
+    let d = Fake::new();
+    d.i().tags.insert("earner:1".into(), "sha256:newer".into());
+    let c = d.add("cashpilot-x", worker_labels(), &[], &[], true);
+    d.edit(&c, |c| {
+        c["HostConfig"]["NetworkMode"] = json!("container:abc");
+        c["Mounts"] = json!([{"Type": "volume", "Name": "f".repeat(64), "Destination": "/var/lib/x", "RW": true}]);
+    });
+    let dir = tmp();
+    let m = Migrator::new(&d, State::new(dir.path()), "sha256:worker", "cashpilot", "");
+    let body = m.create_body(&d.get(&c).unwrap(), None);
+    assert_eq!(body["Image"], "sha256:img");
+    assert!(
+        body["HostConfig"]["Binds"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(format!("{}:/var/lib/x", "f".repeat(64))))
+    );
+    assert!(body.get("Hostname").is_none());
+    assert_eq!(body["Labels"][OWNER_LABEL], OWNER);
+    assert_eq!(body["NetworkingConfig"], json!({"EndpointsConfig": {}}));
+}
+
+#[test]
+fn the_compose_volume_list_parses_like_the_compose_files_write_it() {
+    assert_eq!(
+        pairs("a=b, c=d,,bad"),
+        vec![
+            ("a".to_owned(), "b".to_owned()),
+            ("c".to_owned(), "d".to_owned())
+        ]
+    );
+    assert!(pairs("").is_empty());
+}
+
+#[test]
+fn a_volume_that_only_shares_the_backups_name_is_never_copied_into() {
+    let Install { d, myst, .. } = install();
+    let stray = backup_name("mysterium-data");
+    d.volume(
+        &stray,
+        files(&[("photos", "the operator's own")]),
+        Value::Null,
+    );
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert_eq!(
+        d.data(&stray),
+        Some(files(&[("photos", "the operator's own")]))
+    );
+    assert!(d.copies().is_empty());
+    // Nothing was removed: the earner earns on its own volume, as before.
+    assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+}
+
+#[test]
+fn a_backup_of_another_volume_is_not_reused_either() {
+    let Install { d, .. } = install();
+    let stray = backup_name("mysterium-data");
+    d.volume(
+        &stray,
+        files(&[("k", "v")]),
+        json!({BACKUP_LABEL: "some-other-volume"}),
+    );
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert_eq!(d.data(&stray), Some(files(&[("k", "v")])));
+}
+
+#[test]
+fn the_old_worker_is_stopped_before_its_volume_is_copied() {
+    let d = Fake::new();
+    d.volume(
+        "cashpilot_cashpilot_worker_data",
+        files(&[(".worker_key", "k1")]),
+        compose_labels("cashpilot_worker_data", false),
+    );
+    d.volume(
+        "cashpilot_cashpilot_worker_data_owned",
+        Files::new(),
+        compose_labels("cashpilot_worker_data_owned", true),
+    );
+    d.add(
+        "cashpilot-worker",
+        json!({}),
+        &[("cashpilot_cashpilot_worker_data", "/data")],
+        &["bridge"],
+        true,
+    );
+    let me = d.add(
+        "cashpilot-migrate",
+        json!({}),
+        &[("cashpilot_cashpilot_worker_data", "/peek")],
+        &["bridge"],
+        true,
+    );
+    let dir = tmp();
+    let out = go_as(
+        &d,
+        dir.path(),
+        &[("cashpilot_worker_data", "cashpilot_worker_data_owned")],
+        &me,
+    );
+    assert_eq!(out.code, 0);
+    let seen: Vec<String> = d
+        .inner
+        .borrow()
+        .status_at_copy
+        .iter()
+        .map(|s| s["cashpilot-worker"].clone())
+        .collect();
+    assert_eq!(seen, vec!["exited"]);
+    assert_eq!(d.status("cashpilot-migrate"), "running");
+    assert_eq!(
+        d.data("cashpilot_cashpilot_worker_data_owned"),
+        Some(files(&[(".worker_key", "k1")]))
+    );
+}
+
+#[test]
+fn a_new_compose_volume_without_the_label_is_refused_before_any_copy() {
+    let d = Fake::new();
+    d.volume(
+        "cashpilot_cashpilot_fleet",
+        files(&[("fleet_key", "enrol")]),
+        compose_labels("cashpilot_fleet", false),
+    );
+    d.volume(
+        "cashpilot_cashpilot_fleet_owned",
+        Files::new(),
+        compose_labels("cashpilot_fleet_owned", false),
+    );
+    let dir = tmp();
+    assert_eq!(
+        go_as(
+            &d,
+            dir.path(),
+            &[("cashpilot_fleet", "cashpilot_fleet_owned")],
+            ""
+        )
+        .code,
+        1
+    );
+    assert!(d.copies().is_empty());
+}
+
+fn two_on_a_bridge() -> (Fake, String, String) {
+    let d = Fake::new();
+    d.network("my-earners", json!({}), json!({}), json!({}));
+    let a = d.add("cashpilot-a", worker_labels(), &[], &["my-earners"], true);
+    let b = d.add("cashpilot-b", worker_labels(), &[], &["my-earners"], true);
+    (d, a, b)
+}
+
+#[test]
+fn a_stranger_that_joined_before_the_retry_leaves_the_network_whole() {
+    let (d, a, b) = two_on_a_bridge();
+    let net_id = d.net_id("my-earners");
+    d.i().crash_on_disconnect_call = Some(2);
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    let stranger = d.add("my-own-app", json!({}), &[], &["my-earners"], true);
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.warnings), (0, 1));
+    assert_eq!(d.net_id("my-earners"), net_id);
+    assert!(!d.net_labels("my-earners").contains_key(OWNER_LABEL));
+    for c in [&a, &b, &stranger] {
+        assert!(
+            Inner::net_names(&d.get(c).unwrap()).contains(&"my-earners".to_owned()),
+            "{c}"
+        );
+    }
+}
+
+#[test]
+fn a_worker_container_that_joined_before_the_retry_comes_along() {
+    let (d, a, b) = two_on_a_bridge();
+    d.i().crash_on_disconnect_call = Some(2);
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    let late = d.add("cashpilot-c", worker_labels(), &[], &["my-earners"], true);
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(Value::Object(d.net_labels("my-earners")), owner());
+    for c in [&a, &b, &late] {
+        assert!(
+            Inner::net_names(&d.get(c).unwrap()).contains(&"my-earners".to_owned()),
+            "{c}"
+        );
+    }
+}
+
+#[test]
+fn a_network_that_cannot_be_made_again_is_made_by_the_next_run() {
+    let (d, a, b) = two_on_a_bridge();
+    d.i().create_network_fails = true;
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 1);
+    d.i().create_network_fails = false;
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(Value::Object(d.net_labels("my-earners")), owner());
+    for c in [&a, &b] {
+        assert!(Inner::net_names(&d.get(c).unwrap()).contains(&"my-earners".to_owned()));
+    }
+}
+
+#[test]
+fn a_container_that_took_the_earners_name_is_not_taken_for_it() {
+    let Install { d, .. } = install();
+    d.i().crash_on_create = true;
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    let squatter = d.add("cashpilot-mysterium", json!({}), &[], &["bridge"], false);
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert_eq!(d.status(&squatter), "exited");
+    Engine::remove_container(&d, &squatter).unwrap();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    let new = d.get("cashpilot-mysterium").unwrap();
+    assert_eq!(status_of(&new), "running");
+    assert_eq!(Inner::mount_names(&new), vec!["mysterium-data"]);
+}
+
+#[test]
+fn a_stopped_worker_container_on_the_network_comes_back_on_it() {
+    let d = Fake::new();
+    d.network("my-earners", json!({}), json!({}), json!({}));
+    d.add("cashpilot-a", worker_labels(), &[], &["my-earners"], true);
+    let stopped = d.add("cashpilot-b", worker_labels(), &[], &["my-earners"], false);
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(Value::Object(d.net_labels("my-earners")), owner());
+    let c = d.get(&stopped).unwrap();
+    assert_eq!(
+        c["NetworkSettings"]["Networks"]["my-earners"]["NetworkID"],
+        d.net_id("my-earners").as_str()
+    );
+    assert_eq!(status_of(&c), "exited");
+}
+
+#[test]
+fn a_stopped_stranger_on_the_network_leaves_it_alone() {
+    let d = Fake::new();
+    d.network("my-earners", json!({}), json!({}), json!({}));
+    d.add("cashpilot-a", worker_labels(), &[], &["my-earners"], true);
+    d.add("my-own-app", json!({}), &[], &["my-earners"], false);
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.warnings), (0, 1));
+    assert!(!d.net_labels("my-earners").contains_key(OWNER_LABEL));
+}
+
+/// A proxied earner in its tunnel's namespace; the tunnel's secrets sit in an anonymous volume.
+fn proxied() -> (Fake, String, String) {
+    let d = Fake::new();
+    let secrets = "a".repeat(64);
+    d.volume(&secrets, files(&[("settings", "the proxy")]), Value::Null);
+    let tunnel = d.add(
+        "cashpilot-tunnel-honeygain-p1",
+        worker_labels(),
+        &[(&secrets, "/run/secrets")],
+        &["bridge"],
+        true,
+    );
+    let earner = d.add("cashpilot-honeygain-p1", worker_labels(), &[], &[], true);
+    let mode = format!("container:{tunnel}");
+    d.edit(&earner, |c| c["HostConfig"]["NetworkMode"] = json!(mode));
+    (d, tunnel, earner)
+}
+
+#[test]
+fn a_proxied_earner_moves_with_its_tunnel_and_waits_for_it() {
+    let (d, tunnel, earner) = proxied();
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    let new_tunnel = d.get("cashpilot-tunnel-honeygain-p1").unwrap();
+    let new_earner = d.get("cashpilot-honeygain-p1").unwrap();
+    assert_ne!(new_tunnel["Id"], tunnel.as_str());
+    assert_eq!(status_of(&new_tunnel), "running");
+    assert_ne!(new_earner["Id"], earner.as_str());
+    assert_eq!(
+        new_earner["HostConfig"]["NetworkMode"],
+        format!("container:{}", new_tunnel["Id"].as_str().unwrap()).as_str()
+    );
+    // Started by the worker once the tunnel's firewall is up, never by the migration.
+    assert_ne!(status_of(&new_earner), "running");
+}
+
+#[test]
+fn a_tunnel_whose_secret_volume_is_a_mount_comes_back_on_that_volume() {
+    let d = Fake::new();
+    let secrets = "a".repeat(64);
+    d.volume(&secrets, files(&[("settings", "the proxy")]), Value::Null);
+    let tunnel = d.add(
+        "cashpilot-tunnel-p3",
+        worker_labels(),
+        &[],
+        &["bridge"],
+        true,
+    );
+    let s = secrets.clone();
+    d.edit(&tunnel, |c| {
+        c["HostConfig"]["Mounts"] = json!([{"Target": "/run/cashpilot-secret", "Type": "volume"}]);
+        c["Mounts"] = json!([{"Type": "volume", "Name": s, "Destination": "/run/cashpilot-secret", "RW": true}]);
+    });
+    let earner = d.add("cashpilot-honeygain-p3", worker_labels(), &[], &[], true);
+    let mode = format!("container:{tunnel}");
+    d.edit(&earner, |c| c["HostConfig"]["NetworkMode"] = json!(mode));
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    let new_tunnel = d.get("cashpilot-tunnel-p3").unwrap();
+    assert_ne!(new_tunnel["Id"], tunnel.as_str());
+    assert_eq!(status_of(&new_tunnel), "running");
+    let mounts: Vec<(String, String)> = new_tunnel["Mounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            (
+                m["Name"].as_str().unwrap().to_owned(),
+                m["Destination"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        mounts,
+        vec![(secrets.clone(), "/run/cashpilot-secret".to_owned())]
+    );
+    assert_eq!(d.data(&secrets), Some(files(&[("settings", "the proxy")])));
+    assert_ne!(
+        d.get("cashpilot-honeygain-p3").unwrap()["Id"],
+        earner.as_str()
+    );
+}
+
+#[test]
+fn a_failed_tunnel_backup_restarts_the_tunnel_and_leaves_its_earner_for_the_worker() {
+    let (d, tunnel, earner) = proxied();
+    d.i().fail_copies = 1;
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert_eq!(d.status(&tunnel), "running");
+    assert_eq!(d.status(&earner), "exited");
+    assert_eq!(
+        d.get("cashpilot-honeygain-p1").unwrap()["Id"],
+        earner.as_str()
+    );
+}
+
+#[test]
+fn an_earner_on_two_networks_is_recreated_on_both_on_an_engine_that_takes_one_at_create() {
+    for api_version in ["1.44", "1.43"] {
+        let d = Fake::new();
+        d.i().api_version = api_version.into();
+        d.network("first", owner(), json!({}), json!({}));
+        d.network("second", owner(), json!({}), json!({}));
+        d.volume("two-data", files(&[("f", "1")]), Value::Null);
+        let c = d.add(
+            "cashpilot-two",
+            worker_labels(),
+            &[("two-data", "/d")],
+            &["first", "second"],
+            true,
+        );
+        d.edit(&c, |c| {
+            let second = &mut c["NetworkSettings"]["Networks"]["second"];
+            second["IPAMConfig"] =
+                json!({"IPv4Address": "10.9.0.5", "LinkLocalIPs": ["169.254.9.5"]});
+            second["Links"] = json!(["cashpilot-db:db"]);
+            second["DriverOpts"] = json!({"com.example.opt": "1"});
+            second["MacAddress"] = json!("02:42:0a:09:00:05");
+        });
+        let dir = tmp();
+        assert_eq!(go(&d, dir.path()).code, 0, "api {api_version}");
+        let new = d.get("cashpilot-two").unwrap();
+        let mut nets = Inner::net_names(&new);
+        nets.sort();
+        assert_eq!(nets, vec!["first", "second"]);
+        assert_eq!(status_of(&new), "running");
+        let ep = &new["NetworkSettings"]["Networks"]["second"];
+        assert_eq!(
+            ep["IPAMConfig"],
+            json!({"IPv4Address": "10.9.0.5", "LinkLocalIPs": ["169.254.9.5"]})
+        );
+        assert_eq!(ep["Aliases"], json!(["cashpilot-two"]));
+        assert_eq!(ep["Links"], json!(["cashpilot-db:db"]));
+        assert_eq!(ep["DriverOpts"], json!({"com.example.opt": "1"}));
+        // Engines before API 1.44 refuse a MAC address on connect.
+        let mac = ep.get("MacAddress").cloned().unwrap_or(Value::Null);
+        let want = if api_version == "1.44" {
+            json!("02:42:0a:09:00:05")
+        } else {
+            Value::Null
+        };
+        assert_eq!(mac, want, "api {api_version}");
+    }
+}
+
+#[test]
+fn a_proxied_earner_with_its_own_volume_moves_in_the_same_plan_as_its_tunnel() {
+    for earner_first in [true, false] {
+        let d = Fake::new();
+        let secrets = "b".repeat(64);
+        d.volume(&secrets, files(&[("settings", "the proxy")]), Value::Null);
+        d.volume("honeygain-data", files(&[("device", "id")]), Value::Null);
+        let add_tunnel = |d: &Fake| {
+            d.add(
+                "cashpilot-tunnel-honeygain-p1",
+                worker_labels(),
+                &[(&secrets, "/run/secrets")],
+                &["bridge"],
+                true,
+            )
+        };
+        let add_earner = |d: &Fake| {
+            d.add(
+                "cashpilot-honeygain-p1",
+                worker_labels(),
+                &[("honeygain-data", "/data")],
+                &[],
+                true,
+            )
+        };
+        let (tunnel, earner) = if earner_first {
+            let e = add_earner(&d);
+            (add_tunnel(&d), e)
+        } else {
+            let t = add_tunnel(&d);
+            (t, add_earner(&d))
+        };
+        let mode = format!("container:{tunnel}");
+        d.edit(&earner, |c| c["HostConfig"]["NetworkMode"] = json!(mode));
+        let dir = tmp();
+        assert_eq!(go(&d, dir.path()).code, 0, "earner_first={earner_first}");
+        assert_eq!(State::new(dir.path()).all("plans").unwrap().len(), 1);
+        let new_tunnel = d.get("cashpilot-tunnel-honeygain-p1").unwrap();
+        let new_earner = d.get("cashpilot-honeygain-p1").unwrap();
+        assert_eq!(
+            new_earner["HostConfig"]["NetworkMode"],
+            format!("container:{}", new_tunnel["Id"].as_str().unwrap()).as_str()
+        );
+        assert_eq!(d.data("honeygain-data"), Some(files(&[("device", "id")])));
+    }
+}
+
+#[test]
+fn earners_the_pre_worker_deploy_path_made_are_adopted_with_the_fence() {
+    let Install { d, .. } = install();
+    let direct = json!({"cashpilot.managed": "true", "cashpilot.service": "honeygain", OWNER_LABEL: "direct"});
+    let old = d.add(
+        "cashpilot-honeygain",
+        direct.clone(),
+        &[],
+        &["cashpilot-isolated"],
+        true,
+    );
+    d.volume(
+        "earnapp-data",
+        files(&[("uuid", "sdk-node-1")]),
+        Value::Null,
+    );
+    let old_vol = d.add(
+        "cashpilot-earnapp",
+        with(direct.clone(), json!({"cashpilot.service": "earnapp"})),
+        &[("earnapp-data", "/etc/earnapp")],
+        &["cashpilot-isolated"],
+        false,
+    );
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.warnings), (0, 0));
+    let fence = Value::Object(d.net_labels("cashpilot-isolated"));
+    assert!(owned(Some(&fence)));
+    let hg = d.get("cashpilot-honeygain").unwrap();
+    assert_ne!(hg["Id"], old.as_str());
+    assert_eq!(status_of(&hg), "running");
+    assert_eq!(
+        labels(&hg),
+        with(direct, json!({OWNER_LABEL: OWNER, RECREATED_LABEL: old}))
+    );
+    assert_eq!(Inner::net_names(&hg), vec!["cashpilot-isolated"]);
+    let ea = d.get("cashpilot-earnapp").unwrap();
+    assert_ne!(ea["Id"], old_vol.as_str());
+    assert_ne!(status_of(&ea), "running");
+    assert!(owned(Some(&labels(&ea))));
+    assert!(owned(Some(&d.vol_labels("earnapp-data"))));
+    assert_eq!(
+        d.data("earnapp-data"),
+        Some(files(&[("uuid", "sdk-node-1")]))
+    );
+    let copies = d.copies().len();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.get("cashpilot-honeygain").unwrap()["Id"], hg["Id"]);
+}
+
+#[test]
+fn a_stranger_in_a_direct_containers_namespace_is_named_with_it() {
+    let d = Fake::new();
+    let direct = json!({"cashpilot.managed": "true", "cashpilot.service": "honeygain", OWNER_LABEL: "direct"});
+    let hg = d.add("cashpilot-honeygain", direct, &[], &["bridge"], true);
+    let stranger = d.add("my-sidecar", json!({}), &[], &[], true);
+    let mode = format!("container:{hg}");
+    d.edit(&stranger, |c| c["HostConfig"]["NetworkMode"] = json!(mode));
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.warnings), (0, 1));
+    let msgs: Vec<&String> = out
+        .lines
+        .iter()
+        .filter(|(l, m)| *l == Level::Warning && m.contains("my-sidecar"))
+        .map(|(_, m)| m)
+        .collect();
+    assert_eq!(msgs.len(), 1);
+    assert!(
+        msgs[0]
+            .contains("shares a network namespace with cashpilot-honeygain and was not deployed")
+    );
+    assert_eq!(d.get("cashpilot-honeygain").unwrap()["Id"], hg.as_str());
+}
+
+#[test]
+fn a_clean_daemon_ends_with_the_complete_line_and_exit_zero() {
+    let d = Fake::new();
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.failures, out.warnings), (0, 0, 0));
+    assert_eq!(
+        out.lines.last().unwrap(),
+        &(
+            Level::Info,
+            format!(
+                "Migration complete: everything the worker uses carries {OWNER_LABEL}={OWNER}."
+            )
+        )
+    );
+}
+
+#[test]
+fn the_migrator_reaches_docker_at_docker_host_when_set() {
+    assert_eq!(
+        cli::docker_host(None).unwrap(),
+        "unix:///var/run/docker.sock"
+    );
+    assert_eq!(
+        cli::docker_host(Some("")).unwrap(),
+        "unix:///var/run/docker.sock"
+    );
+    assert_eq!(
+        cli::docker_host(Some("  ")).unwrap(),
+        "unix:///var/run/docker.sock"
+    );
+    assert_eq!(
+        cli::docker_host(Some("unix:///host-run/docker.sock")).unwrap(),
+        "unix:///host-run/docker.sock"
+    );
+}
+
+#[test]
+fn a_docker_host_that_is_not_a_unix_socket_is_refused_without_repeating_it() {
+    let secret = format!("s{}", std::process::id());
+    let login = ["admin", secret.as_str()].join(":");
+    for env in [
+        format!("tcp://{login}@{}:2376", "docker.example"),
+        format!("ssh://{login}@{}", "docker.example"),
+        "/host-run/docker.sock".to_owned(),
+    ] {
+        let refused = cli::docker_host(Some(&env)).unwrap_err();
+        assert!(refused.contains("must name a Unix socket"), "{refused}");
+        assert!(
+            !refused.contains(&env) && !refused.contains(&secret),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn through_the_proxys_socket_the_migrator_says_it_needs_the_hosts_own() {
+    let line = cli::docker_host_is_wrong(
+        "Cannot find this container",
+        Some("unix:///run/cashpilot-docker/docker.sock"),
+    )
+    .unwrap();
+    assert!(line.contains("DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock"));
+    assert!(line.contains("host's own Docker socket, not the socket proxy's"));
+    assert_eq!(cli::docker_host_is_wrong("Cannot reach Docker", None), None);
+    assert_eq!(
+        cli::docker_host_is_wrong("Cannot reach Docker", Some("")),
+        None
+    );
+}
+
+#[test]
+fn state_records_are_sorted_json_in_private_files() {
+    let dir = tmp();
+    let state = State::new(dir.path());
+    state
+        .put(
+            "plans",
+            "cashpilot-a+cashpilot-b",
+            &json!({"key": "k", "done": false, "a": {"z": 1, "b": 2}}),
+        )
+        .unwrap();
+    let raw =
+        std::fs::read_to_string(dir.path().join("plans/cashpilot-a+cashpilot-b.json")).unwrap();
+    assert_eq!(
+        raw,
+        "{\n \"a\": {\n  \"b\": 2,\n  \"z\": 1\n },\n \"done\": false,\n \"key\": \"k\"\n}"
+    );
+    assert_eq!(
+        state
+            .get("plans", "cashpilot-a+cashpilot-b")
+            .unwrap()
+            .unwrap()["key"],
+        "k"
+    );
+    assert_eq!(state.get("plans", "missing").unwrap(), None);
+    assert!(state.put("plans", "../escape", &json!({})).is_err());
+    state
+        .drop_record("plans", "cashpilot-a+cashpilot-b")
+        .unwrap();
+    state
+        .drop_record("plans", "cashpilot-a+cashpilot-b")
+        .unwrap();
+    assert!(state.all("plans").unwrap().is_empty());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        state.put("volumes", "v", &json!({})).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir.path().join("volumes")), 0o700);
+        assert_eq!(mode(&dir.path().join("volumes/v.json")), 0o600);
+    }
+}
+
+#[test]
+fn a_3x_state_record_is_read_and_finished() {
+    // A run of the 3.x migrator killed after the backup: its record, in 3.x's own shape
+    // (`json.dumps(indent=1, sort_keys=True)`), is finished by the Rust migrator.
+    let Install { d, .. } = install();
+    let backup = backup_name("mysterium-data");
+    Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
+    d.i().data.insert(backup.clone(), identity());
+    let dir = tmp();
+    std::fs::create_dir_all(dir.path().join("volumes")).unwrap();
+    let record = format!(
+        "{{\n \"backed_up\": true,\n \"backup\": \"{backup}\",\n \"created\": \"\",\n \"digest\": {},\n \"labels\": {{}},\n \"restored\": false,\n \"used_by\": [\n  \"cashpilot-mysterium\"\n ],\n \"volume\": \"mysterium-data\"\n}}",
+        fake_digest(&identity())
+    );
+    std::fs::write(dir.path().join("volumes/mysterium-data.json"), record).unwrap();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    // The recorded backup was trusted, not copied again: only the restore copied.
+    assert_eq!(d.copies(), vec![(backup, "mysterium-data".to_owned())]);
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.vol_labels("mysterium-data"), owner());
+}
+
+#[test]
+fn a_copy_that_prints_no_digest_is_never_taken_as_verified() {
+    let Install { d, myst, .. } = install();
+    d.i().blank_digest = true;
+    let dir = tmp();
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.failures), (1, 1));
+    assert!(
+        out.lines
+            .iter()
+            .any(|(l, m)| *l == Level::Error && m.contains("printed no digest"))
+    );
+    // The backup was not confirmed, so nothing was removed and the earner earns as before.
+    assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.vol_labels("mysterium-data"), Value::Null);
+}
+
+#[test]
+fn a_record_without_the_backups_digest_is_never_restored_from() {
+    let Install { d, .. } = install();
+    let backup = backup_name("mysterium-data");
+    Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
+    d.i().data.insert(backup.clone(), identity());
+    let dir = tmp();
+    std::fs::create_dir_all(dir.path().join("volumes")).unwrap();
+    let record = format!(
+        "{{\n \"backed_up\": true,\n \"backup\": \"{backup}\",\n \"created\": \"\",\n \"digest\": {{}},\n \"labels\": {{}},\n \"restored\": false,\n \"used_by\": [\n  \"cashpilot-mysterium\"\n ],\n \"volume\": \"mysterium-data\"\n}}"
+    );
+    std::fs::write(dir.path().join("volumes/mysterium-data.json"), record).unwrap();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(
+        out.lines
+            .iter()
+            .any(|(l, m)| *l == Level::Error && m.contains("holds no digest of its backup"))
+    );
+    // The backup is whole and the record still says it was never restored.
+    assert_eq!(d.data(&backup), Some(identity()));
+    let state = State::new(dir.path());
+    assert_eq!(
+        state.get("volumes", "mysterium-data").unwrap().unwrap()["restored"],
+        false
+    );
+    assert!(!d.copies().contains(&(backup, "mysterium-data".to_owned())));
+}
+
+/// The real [`Engine`] against a daemon on a Unix socket: it asks for the API version on
+/// connect (docker-py `version="auto"`), inspects each listed container, removes with `force`,
+/// and a delete of something already gone is `NotFound`, which stops the step as in 3.x.
+#[cfg(unix)]
+#[test]
+fn the_docker_engine_speaks_docker_py_semantics_over_the_socket() {
+    use std::sync::{Arc, Mutex};
+
+    use axum::Router;
+    use axum::extract::Path as UrlPath;
+    use axum::http::{StatusCode, Uri};
+    use axum::routing::{delete, get};
+    use cashpilot_worker_runtime::docker::DockerClient;
+    use cashpilot_worker_runtime::owner_migrate::engine::{DockerEngine, MIGRATOR_TIMEOUT};
+
+    assert_eq!(MIGRATOR_TIMEOUT, std::time::Duration::from_secs(900));
+    let dir = tmp();
+    let sock = dir.path().join("docker.sock");
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = Arc::clone(&seen);
+    let app = Router::new()
+        .route(
+            "/version",
+            get(|| async { axum::Json(json!({"ApiVersion": "1.47", "Version": "27.0.0"})) }),
+        )
+        .route(
+            "/containers/json",
+            get(|| async { axum::Json(json!([{"Id": "c1"}, {"Id": "c2"}])) }),
+        )
+        .route(
+            "/containers/{id}/json",
+            get(|UrlPath(id): UrlPath<String>| async move {
+                axum::Json(
+                    json!({"Id": id, "Name": format!("/{id}"), "State": {"Status": "running"}}),
+                )
+            }),
+        )
+        .route(
+            "/containers/{id}",
+            delete(move |uri: Uri| {
+                let log = Arc::clone(&log);
+                async move {
+                    log.lock().unwrap().push(uri.to_string());
+                    StatusCode::NO_CONTENT
+                }
+            }),
+        )
+        .route(
+            "/volumes/{name}",
+            delete(|| async {
+                (
+                    StatusCode::NOT_FOUND,
+                    axum::Json(json!({"message": "get gone: no such volume"})),
+                )
+            }),
+        );
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let server_sock = sock.clone();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            let listener = tokio::net::UnixListener::bind(&server_sock).unwrap();
+            ready_tx.send(()).unwrap();
+            let _ = axum::serve(listener, app).await;
+        });
+    });
+    ready_rx.recv().unwrap();
+
+    let client = DockerClient::from_host(&format!("unix://{}", sock.display())).unwrap();
+    let engine = DockerEngine::connect(client).unwrap();
+    assert_eq!(engine.api_version(), "1.47");
+    let listed = engine.containers(true, &json!({"label": ["x"]})).unwrap();
+    let names: Vec<&str> = listed.iter().map(|c| c["Name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["/c1", "/c2"]);
+    engine.remove_container("c1").unwrap();
+    assert_eq!(seen.lock().unwrap().as_slice(), ["/containers/c1?force=1"]);
+    assert!(matches!(
+        engine.remove_volume("gone"),
+        Err(EngineError::NotFound(_))
+    ));
+}

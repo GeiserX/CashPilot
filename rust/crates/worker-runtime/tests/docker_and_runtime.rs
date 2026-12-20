@@ -974,7 +974,8 @@ async fn path_segments_are_percent_encoded_like_docker_py() {
         let seen = Arc::clone(&seen_clone);
         async move {
             seen.lock().unwrap().push(uri.to_string());
-            axum::Json(serde_json::json!({"ok": true}))
+            // A container inspect must carry its Id; the volume and network ones need an object.
+            axum::Json(serde_json::json!({"ok": true, "Id": "abc"}))
         }
     });
 
