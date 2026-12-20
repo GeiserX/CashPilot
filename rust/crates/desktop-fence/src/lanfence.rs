@@ -560,7 +560,8 @@ mod tests {
         let on_bridge = earner("honeygain", true, "bridge", &[("bridge", "b1")]);
         let on_fence = earner("honeygain", true, FENCE_NETWORK, &[(FENCE_NETWORK, "n1")]);
         let host = earner("mysterium", true, "host", &[("host", "h")]);
-        let cases: Vec<(&str, bool, bool, bool, Vec<FenceEarner>, &str)> = vec![
+        type Case<'a> = (&'a str, bool, bool, bool, Vec<FenceEarner>, &'a str);
+        let cases: Vec<Case<'_>> = vec![
             ("auto", false, false, false, vec![], FENCE_MODE_ON),
             ("auto", false, false, false, vec![host], FENCE_MODE_ON),
             (

@@ -224,8 +224,11 @@ mod tests {
     // Go: siaseed_test.go:76-84.
     #[test]
     fn wordlist_is_bip39_english() {
+        // A Windows checkout may turn the file's line ends into CRLF; Go hashes the
+        // LF file, and the parse splits on any white space.
+        let lf = ENGLISH_LIST.replace("\r\n", "\n");
         assert_eq!(
-            hex::encode(Sha256::digest(ENGLISH_LIST.as_bytes())),
+            hex::encode(Sha256::digest(lf.as_bytes())),
             "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
         );
         assert_eq!(wordlist().len(), 2048);

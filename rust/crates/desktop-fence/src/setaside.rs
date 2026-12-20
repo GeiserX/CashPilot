@@ -749,13 +749,15 @@ mod tests {
                     id: "a".into(),
                     names: vec!["/cashpilot-pawns".into()],
                     labels: earner("pawns", "", "").labels,
-                    state: String::new()
+                    state: String::new(),
+                    ..Default::default()
                 },
                 Summary {
                     id: "b".into(),
                     names: vec!["/cashpilot-pawns-replaced".into()],
                     labels: earner("pawns", "", "").labels,
-                    state: String::new()
+                    state: String::new(),
+                    ..Default::default()
                 },
             ])
             .len(),

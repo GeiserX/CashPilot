@@ -73,6 +73,10 @@ pub struct Summary {
     pub names: Vec<String>,
     pub labels: Labels,
     pub state: String,
+    /// `HostConfig.NetworkMode`.
+    pub network_mode: String,
+    /// `NetworkSettings.Networks`: endpoint network name to its `NetworkID`.
+    pub networks: BTreeMap<String, String>,
 }
 
 /// The Docker calls of the fence rows.
@@ -87,6 +91,8 @@ pub trait Docker: Send + Sync {
         new_name: &'a str,
     ) -> BoxFuture<'a, Result<(), DockerError>>;
     fn start<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>>;
+    /// `ContainerUpdate(id, RestartPolicy{Name: "no"})`.
+    fn disable_restart<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>>;
     fn remove<'a>(
         &'a self,
         id: &'a str,
@@ -351,6 +357,12 @@ pub mod fake {
                         names: vec![format!("/{}", c.name)],
                         labels: c.labels.clone(),
                         state: c.state.clone(),
+                        network_mode: c.network_mode.clone(),
+                        networks: c
+                            .networks
+                            .iter()
+                            .map(|n| (n.clone(), format!("{n}-id")))
+                            .collect(),
                     })
                     .collect())
             })
@@ -404,6 +416,23 @@ pub mod fake {
                     .find(|c| c.id == id || c.name == id)
                     .ok_or_else(|| Self::not_found(id))?;
                 c.state = "running".into();
+                Ok(())
+            })
+        }
+        fn disable_restart<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>> {
+            Box::pin(async move {
+                let name = self
+                    .find(id)
+                    .map(|c| c.name)
+                    .unwrap_or_else(|| id.to_owned());
+                self.enter(format!("POST /containers/{name}/update"))
+                    .await?;
+                let mut all = self.containers.lock().unwrap();
+                let c = all
+                    .iter_mut()
+                    .find(|c| c.id == id || c.name == id)
+                    .ok_or_else(|| Self::not_found(id))?;
+                c.restart_policy = "no".into();
                 Ok(())
             })
         }
