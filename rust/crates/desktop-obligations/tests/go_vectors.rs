@@ -117,6 +117,21 @@ fn state(v: &VState) -> State {
     }
 }
 
+/// Every number as f64: Go writes a whole float as `25`, serde as `25.0`.
+fn numbers_as_f64(v: Value) -> Value {
+    match v {
+        Value::Number(n) => n
+            .as_f64()
+            .and_then(serde_json::Number::from_f64)
+            .map_or(Value::Number(n), Value::Number),
+        Value::Array(a) => Value::Array(a.into_iter().map(numbers_as_f64).collect()),
+        Value::Object(o) => {
+            Value::Object(o.into_iter().map(|(k, v)| (k, numbers_as_f64(v))).collect())
+        }
+        other => other,
+    }
+}
+
 /// Go's answer with its untranslated keys rendered in English.
 fn translated(rows: Vec<Value>) -> Vec<Value> {
     use cashpilot_desktop_app::i18n::t;
@@ -137,7 +152,7 @@ fn translated(rows: Vec<Value>) -> Vec<Value> {
                     row[field] = Value::String(t("en", &key, params));
                 }
             }
-            row
+            numbers_as_f64(row)
         })
         .collect()
 }
@@ -187,7 +202,7 @@ fn evaluate_matches_every_go_vector() {
         let items: Vec<Value> = ev
             .items
             .iter()
-            .map(|it| serde_json::to_value(it).unwrap())
+            .map(|it| numbers_as_f64(serde_json::to_value(it).unwrap()))
             .collect();
         assert_eq!(
             items,
