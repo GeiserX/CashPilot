@@ -5,10 +5,11 @@ use cashpilot_desktop_app::{FakeKeychain, Keychain, KeychainError};
 use cashpilot_desktop_fleet::{PairingStore, PairingStoreError, PublicationRepair};
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
-    CONFIG_FILE, DesktopConfig, PAIRING_FILE, PairingCredential,
+    CONFIG_FILE, DesktopConfig, PAIRING_FILE, PairingCredential, detect_desktop_1x, load_config,
 };
 use cashpilot_desktop_runtime::keychain::{
-    ACCOUNT_PAIRING, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE, Secret,
+    ACCOUNT_LEGACY_ENROL, ACCOUNT_PAIRING, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
+    Secret,
 };
 use serde_json::Value;
 use std::fs;
@@ -278,6 +279,94 @@ fn an_unproven_1x_carry_over_keeps_the_1x_server() {
     assert_eq!(
         store.repair_interrupted_publication(false).unwrap(),
         PublicationRepair::Nothing
+    );
+}
+
+/// A first join stopped after its marker with no proof, in a folder with no 1.x files,
+/// while another folder of the OS account left the shared 1.x enrolment account behind.
+/// That account is no evidence the publication was a carry-over: the folder goes back to
+/// the not-joined state, and the next start does not take it for a 1.x folder. Only an
+/// untagged credential staged for the marker's revision, which a Go 2.x carry-over writes
+/// before its marker (Go `pairing.go:97-106`), keeps the 1.x server.
+#[test]
+fn first_join_ignores_another_folders_legacy_keychain() {
+    let stopped_first_join = |base: &DesktopConfig, kc: &FakeKeychain| {
+        let dir = TempDir::new().unwrap();
+        ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+        let before = serde_json::to_vec_pretty(base).unwrap();
+        fs::write(dir.path().join(CONFIG_FILE), &before).unwrap();
+        kc.set(
+            KEYRING_SERVICE,
+            ACCOUNT_LEGACY_ENROL,
+            &Secret::new(["legacy", "enrol", "value"].join("-")),
+        )
+        .unwrap();
+        let store = PairingStore::new(dir.path(), kc);
+        store.set_stop_after_marker(true);
+        assert!(store.publish_pairing("", NEW, false, cred("wk-1")).is_err());
+        assert!(!dir.path().join(PAIRING_FILE).exists());
+        fs::remove_file(dir.path().join(FALLBACK_PAIRING_ALT)).unwrap();
+        (dir, before)
+    };
+
+    // Another folder's leftover: a full rollback, and no 1.x refusal afterwards.
+    let kc = FakeKeychain::new(true);
+    let (dir, before) = stopped_first_join(
+        &DesktopConfig {
+            mode: "lead".to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        },
+        &kc,
+    );
+    let store = PairingStore::new(dir.path(), &kc);
+    assert_eq!(
+        store.repair_interrupted_publication(false).unwrap(),
+        PublicationRepair::RolledBack
+    );
+    assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+    let (cfg, _) = load_config(dir.path()).unwrap();
+    assert_eq!(
+        (
+            cfg.pairing_revision.as_str(),
+            cfg.upstream_url.as_str(),
+            cfg.mode.as_str()
+        ),
+        ("", "", "lead")
+    );
+    assert_eq!(detect_desktop_1x(dir.path(), &cfg), None);
+
+    // A Go 2.x carry-over: an untagged credential staged for the marker's revision.
+    let kc = FakeKeychain::new(true);
+    let (dir, before) = stopped_first_join(
+        &DesktopConfig {
+            mode: "follower".to_owned(),
+            upstream_url: NEW.to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        },
+        &kc,
+    );
+    let go_staged = serde_json::json!({
+        "revision": marker(dir.path()),
+        "worker": "",
+        "enrolment": "",
+    });
+    fs::write(
+        dir.path().join(FALLBACK_PAIRING_ALT),
+        serde_json::to_vec(&go_staged).unwrap(),
+    )
+    .unwrap();
+    let store = PairingStore::new(dir.path(), &kc);
+    assert_eq!(
+        store.repair_interrupted_publication(false).unwrap(),
+        PublicationRepair::RolledBack
+    );
+    assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+    let (cfg, _) = load_config(dir.path()).unwrap();
+    assert_eq!(
+        (cfg.pairing_revision.as_str(), cfg.upstream_url.as_str()),
+        ("", NEW)
     );
 }
 

@@ -367,12 +367,15 @@ pub fn pairing_json(p: &Pairing) -> Vec<u8> {
 /// the 1.x files and the two 1.x keychain accounts. `server_url` is the server
 /// `config.json` names, which a versioned worker key must match.
 ///
-/// The two keychain accounts count only while this folder has no live `pairing.json`.
-/// They are shared by every folder of the OS account, and this build's publication
-/// leaves them in place (`desktop-fleet` `finish_publication`), where Go deletes them
-/// on every publication (`pairing.go:118-123`). Next to a live pairing they are no
-/// evidence that this folder's interrupted publication was a carry-over, so only this
-/// folder's own 1.x files are.
+/// The two keychain accounts count only when `shared_allowed` is set and this folder
+/// has no live `pairing.json`. They are shared by every folder of the OS account, and
+/// this build's publication leaves them in place (`desktop-fleet` `finish_publication`),
+/// where Go deletes them on every publication (`pairing.go:118-123`). Alone they are no
+/// evidence that this folder's interrupted publication was a carry-over, so a caller
+/// sets `shared_allowed` only when the publication itself staged an untagged credential
+/// for the marker's revision: Go stages its credential before it marks `config.json`
+/// (`pairing.go:97-106`) and never tags it, while this build always tags its own. This
+/// folder's own 1.x files always count.
 ///
 /// An error means the carry-over cannot be told apart from no carry-over (an
 /// unreadable keychain, `pairing.json` or file, or a malformed worker key generation),
@@ -381,8 +384,9 @@ pub fn legacy_1x_carry_over_present(
     app_dir: &Path,
     backend: &dyn KeychainBackend,
     server_url: &str,
+    shared_allowed: bool,
 ) -> Result<bool, String> {
-    let shared = !live_pairing_file(app_dir)?;
+    let shared = shared_allowed && !live_pairing_file(app_dir)?;
     let enrol = legacy_enrolment_key(app_dir, backend, shared)?;
     let worker = legacy_worker_key_present(app_dir, backend, server_url, shared)?;
     Ok(!enrol.is_empty() || worker)
@@ -551,12 +555,14 @@ pub enum InterruptedPublication {
 /// server and the mode Go infers for that (`config.go:237-249`: lead once first run
 /// is done). While a 1.x carry-over is still waiting (`carry_over_source`, see
 /// [`legacy_1x_carry_over_present`]), the publication was that carry-over, so only its
-/// marker goes. An error from either check stops the decision, and nothing changes.
+/// marker goes. `carry_over_source` is asked with the pairing the publication was
+/// writing, whose staged slot ties shared 1.x evidence to it. An error from either check
+/// stops the decision, and nothing changes.
 pub fn decide_interrupted_publication<E>(
     cfg: &DesktopConfig,
     current: Option<&Pairing>,
     firewall_needed: bool,
-    carry_over_source: impl FnOnce() -> Result<bool, E>,
+    carry_over_source: impl FnOnce(&Pairing) -> Result<bool, E>,
     join_proven: impl FnOnce(&Pairing) -> Result<bool, E>,
 ) -> Result<InterruptedPublication, E> {
     let left = cfg.upstream_url.is_empty() && current.is_some_and(|p| !p.server_url.is_empty());
@@ -576,7 +582,7 @@ pub fn decide_interrupted_publication<E>(
     }
     let mut back = cfg.clone();
     // Read only now: a Leave or a proven join never waits on the 1.x sources.
-    if carry_over_source()? {
+    if carry_over_source(&next)? {
         // A 1.x carry-over republishes the server config.json already names (Go
         // `mode.go:431-462`), so it started from this same config with no marker. Only
         // the marker goes: the 1.x server and mode stay, and the carry-over can run
@@ -1224,9 +1230,10 @@ mod pairing_shape {
             ..DesktopConfig::default()
         };
         let never = |_: &Pairing| -> Result<bool, ()> { panic!("a Leave needs no proof") };
-        let no_carry = || -> Result<bool, ()> { Ok(false) };
-        let carry = || -> Result<bool, ()> { Ok(true) };
-        let carry_unread = || -> Result<bool, ()> { panic!("only an unproven join reads 1.x") };
+        let no_carry = |_: &Pairing| -> Result<bool, ()> { Ok(false) };
+        let carry = |_: &Pairing| -> Result<bool, ()> { Ok(true) };
+        let carry_unread =
+            |_: &Pairing| -> Result<bool, ()> { panic!("only an unproven join reads 1.x") };
 
         // A Leave completes, with `left && firewallRuleNeeded` (Go `mode.go:356`).
         let InterruptedPublication::Complete(next) = decide_interrupted_publication(
@@ -1314,7 +1321,7 @@ mod pairing_shape {
             decide_interrupted_publication(&join, Some(&live), false, no_carry, unreadable)
                 .is_err()
         );
-        let carry_failed = || -> Result<bool, ()> { Err(()) };
+        let carry_failed = |_: &Pairing| -> Result<bool, ()> { Err(()) };
         for current in [Some(&live), None] {
             assert!(
                 decide_interrupted_publication(&join, current, false, carry_failed, unproven)
@@ -1377,7 +1384,7 @@ mod pairing_shape {
             dir
         };
         let check = |dir: &tempfile::TempDir, kc: &LegacyKeychain| {
-            legacy_1x_carry_over_present(dir.path(), kc, SERVER)
+            legacy_1x_carry_over_present(dir.path(), kc, SERVER, true)
         };
         let enrol_file = LEGACY_1X_FILES[0];
         let worker_file = LEGACY_1X_FILES[1];
@@ -1558,6 +1565,27 @@ mod pairing_shape {
             Ok(true)
         );
         assert_eq!(check(&files(&[]), &shared_only()), Ok(true));
+        // Unless the interrupted publication staged an untagged credential, the shared
+        // accounts are another folder's leftovers and are not read at all; this
+        // folder's own files still count.
+        let unbound = |dir: &tempfile::TempDir, kc: &LegacyKeychain| {
+            legacy_1x_carry_over_present(dir.path(), kc, SERVER, false)
+        };
+        assert_eq!(unbound(&files(&[]), &shared_only()), Ok(false));
+        assert_eq!(
+            unbound(
+                &files(&[]),
+                &kc(vec![(ACCOUNT_LEGACY_ENROL, locked())], true)
+            ),
+            Ok(false)
+        );
+        assert_eq!(
+            unbound(
+                &files(&[(enrol_file, value("enrol").as_str())]),
+                &shared_only()
+            ),
+            Ok(true)
+        );
         assert!(check(&files(&[(PAIRING_FILE, "{")]), &shared_only()).is_err());
         // Where the store may be absent (headless Linux), no store is no key.
         assert_eq!(

@@ -927,11 +927,13 @@ impl<'a> PairingStore<'a> {
             &cfg,
             on_disk.as_ref(),
             firewall_needed,
-            || {
+            |next| {
+                let go_staged = self.staged_untagged(next)?;
                 legacy_1x_carry_over_present(
                     &self.app_dir,
                     &cashpilot_desktop_app::KeychainBackendAdapter(self.keychain),
                     &cfg.upstream_url,
+                    go_staged,
                 )
                 .map_err(PairingStoreError::Io)
             },
@@ -986,6 +988,33 @@ impl<'a> PairingStore<'a> {
         }
         match self.keychain.get(KEYRING_SERVICE, account) {
             Ok(secret) => Ok(proven(secret.expose())),
+            Err(KeychainError::NotFound) => Ok(false),
+            Err(e) => Err(unreadable(&e)),
+        }
+    }
+    /// Whether the slot `next` used holds an untagged credential for `next`'s revision:
+    /// what a Go 2.x publication stages before it marks `config.json`
+    /// (`pairing.go:97-106`, `savePairingCredential` at `pairing.go:297-305`, with no
+    /// owner field). Only then do the shared 1.x keychain accounts tie a carry-over to
+    /// this interrupted publication. An unreadable store is an error, so the repair
+    /// changes nothing.
+    fn staged_untagged(&self, next: &Pairing) -> Result<bool, PairingStoreError> {
+        let untagged = |raw: &str| {
+            serde_json::from_str::<StoredCredential>(raw)
+                .is_ok_and(|c| c.revision == next.revision && c.owner.is_empty())
+        };
+        let unreadable = |e: &dyn fmt::Display| {
+            PairingStoreError::Io(format!("cannot check the staged pairing key: {e}"))
+        };
+        let (account, _, fallback) = self.credential_slot(next);
+        match fs::read_to_string(&fallback) {
+            Ok(raw) if untagged(&raw) => return Ok(true),
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(unreadable(&e)),
+        }
+        match self.keychain.get(KEYRING_SERVICE, account) {
+            Ok(secret) => Ok(untagged(secret.expose())),
             Err(KeychainError::NotFound) => Ok(false),
             Err(e) => Err(unreadable(&e)),
         }

@@ -4437,6 +4437,43 @@ fn staged_join_proven(
     }
 }
 
+/// Whether `alternate`'s slot holds an untagged credential for `revision`, in this
+/// folder's fallback file or the shared keychain entry: what a Go 2.x publication
+/// stages before it marks `config.json` (`pairing.go:97-106`, `savePairingCredential`
+/// at `pairing.go:297-305`, with no owner field). Only then do the shared 1.x keychain
+/// accounts tie a carry-over to the interrupted publication; this build always tags
+/// its own credential. A store that cannot be read is an error.
+fn staged_untagged_for_revision(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    alternate: bool,
+    revision: &str,
+) -> Result<bool, String> {
+    let untagged = |raw: &str| {
+        parse_stored_pairing_credential(raw)
+            .is_ok_and(|(cred, tag)| cred.revision == revision && tag.is_empty())
+    };
+    let (account, fallback) = pairing_slot(alternate);
+    match read_secret(&FallbackOnly, app_dir, account, fallback) {
+        Ok(Some(secret)) if untagged(secret.expose()) => return Ok(true),
+        Ok(_) => {}
+        Err(e) => {
+            return Err(format!(
+                "cannot check the staged pairing key in {fallback}: {e}"
+            ));
+        }
+    }
+    match backend.get(KEYRING_SERVICE, account) {
+        Ok(secret) => Ok(untagged(secret.expose())),
+        Err(KeychainError::NotFound) => Ok(false),
+        // No keychain on this computer (as `read_secret` reads it): nothing staged there.
+        Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => Ok(false),
+        Err(e) => Err(format!(
+            "cannot check the staged pairing key in {account}: {e}"
+        )),
+    }
+}
+
 /// A publication finished by [`complete_interrupted_publication_locked`].
 struct RecoveredPublication {
     revision: String,
@@ -4624,11 +4661,14 @@ fn complete_interrupted_publication_locked(
         &cfg,
         prev.as_ref(),
         firewall_needed,
-        || {
+        |next| {
+            let go_staged =
+                staged_untagged_for_revision(app_dir, backend, next.alternate, &next.revision)?;
             cashpilot_desktop_runtime::config::legacy_1x_carry_over_present(
                 app_dir,
                 backend,
                 &cfg.upstream_url,
+                go_staged,
             )
         },
         |next| staged_join_proven(app_dir, backend, next.alternate, &next.revision),
@@ -6724,6 +6764,83 @@ mod tests {
             ),
             "the next start retires the old credential"
         );
+    }
+
+    /// A first join stopped after its marker with no proof, in a folder with no 1.x
+    /// files: the shared 1.x keychain account another folder left behind is no carry-over
+    /// evidence, so config.json goes back to its exact earlier bytes and the start runs.
+    /// Only an untagged credential staged for the marker's revision (what a Go 2.x
+    /// carry-over stages before its marker, Go `pairing.go:97-106`) ties that account to
+    /// the publication: then only the marker goes and the 1.x folder is refused.
+    #[test]
+    fn interrupted_first_join_ignores_another_folders_legacy_keychain() {
+        use crate::traits::Keychain;
+        const NEW: &str = "https://new-hub.example.test:8443";
+        let start = |dir: &Path, staged: Option<String>| {
+            let kc = Arc::new(FakeKeychain::default());
+            kc.set(
+                KEYRING_SERVICE,
+                cashpilot_desktop_runtime::keychain::ACCOUNT_LEGACY_ENROL,
+                &Secret::new(["legacy", "enrol", "value"].join("-")),
+            )
+            .unwrap();
+            if let Some(raw) = staged {
+                kc.set(KEYRING_SERVICE, ACCOUNT_PAIRING_ALT, &Secret::new(raw))
+                    .unwrap();
+            }
+            let mut engines = engines_with(
+                Arc::new(crate::traits::FakeLanFence::default()),
+                Arc::new(crate::traits::FakeFirewall::new(true)),
+            );
+            engines.keychain = Arc::clone(&kc) as Arc<dyn Keychain>;
+            let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+            app.startup(StartupOptions::new(dir)).map(|_| ())
+        };
+        // config.json as it was before the join (`before`), then marked for it.
+        let stopped_first_join = |base: DesktopConfig| {
+            let dir = tempfile::TempDir::new().unwrap();
+            write_config_atomic(dir.path(), &base).unwrap();
+            let before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+            let _ = pairing_owner_id(dir.path());
+            let (mut cfg, _) = load_config(dir.path()).unwrap();
+            cfg.pairing_revision = "rev-first".to_owned();
+            cfg.upstream_url = NEW.to_owned();
+            cfg.mode = "follower".to_owned();
+            write_config_atomic(dir.path(), &cfg).unwrap();
+            (dir, before)
+        };
+
+        // Another folder's leftover: a clean rollback, on this start and the next.
+        let (dir, before) = stopped_first_join(DesktopConfig {
+            mode: "lead".to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        });
+        for _ in 0..2 {
+            start(dir.path(), None).unwrap();
+            assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+            assert!(read_pairing_file(dir.path()).unwrap().is_none());
+        }
+
+        // A Go 2.x carry-over: its untagged staged credential for the marker's revision
+        // keeps the 1.x server and mode, and the 1.x folder is refused.
+        let (dir, before) = stopped_first_join(DesktopConfig {
+            mode: "follower".to_owned(),
+            upstream_url: NEW.to_owned(),
+            first_run_complete: true,
+            ..DesktopConfig::default()
+        });
+        let go_staged = serde_json::to_string(&OwnedPairingCredential {
+            revision: "rev-first",
+            worker: "",
+            enrolment: "",
+            owner: "",
+        })
+        .unwrap();
+        let err = start(dir.path(), Some(go_staged)).expect_err("a 1.x folder is refused");
+        assert!(err.contains("Desktop 1.x"), "{err}");
+        assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+        assert!(read_pairing_file(dir.path()).unwrap().is_none());
     }
 
     /// A start adopts an interrupted join only when its staged credential proves it:
