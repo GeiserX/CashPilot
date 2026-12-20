@@ -98,6 +98,12 @@ impl ServerStore {
         worker_id: i64,
         catalog_fingerprint: &str,
     ) -> Result<(), StoreError> {
+        self.ignore_drift_key(&drift_ignore_key(slug, worker_id), catalog_fingerprint)
+    }
+
+    /// [`Self::ignore_drift`] under a ready `"<slug>|<worker_id>"` key, for a worker id
+    /// past `i64`: 3.x writes Python's unbounded `int` there (`app/main.py:4661`).
+    pub fn ignore_drift_key(&self, key: &str, catalog_fingerprint: &str) -> Result<(), StoreError> {
         let mut db = self.connection_lock();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let raw: Option<String> = tx
@@ -120,10 +126,7 @@ impl ServerStore {
                 map.insert(k, val);
             }
         }
-        map.insert(
-            drift_ignore_key(slug, worker_id),
-            catalog_fingerprint.to_owned(),
-        );
+        map.insert(key.to_owned(), catalog_fingerprint.to_owned());
         let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_owned());
         let changed = tx.execute(
             "INSERT INTO config (key, value, updated_at) VALUES (?1, ?2, datetime('now'))

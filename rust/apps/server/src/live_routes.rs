@@ -103,17 +103,14 @@ async fn not_implemented() -> Response {
 #[derive(Clone)]
 pub(crate) struct LiveState {
     pub(crate) store: Arc<ServerStore>,
-    pub(crate) fixed_now: Option<DateTime<Utc>>,
+    fixed_now: Option<DateTime<Utc>>,
 }
 
 pub(crate) fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
     Router::new()
         .route("/api/services", get(list_services))
         .route("/api/services/available", get(not_implemented))
-        .route(
-            "/api/services/deployed",
-            get(crate::deployed::list_deployed_services),
-        )
+        .route("/api/services/deployed", get(not_implemented))
         .route(
             "/api/services/{slug}/drift/ignore",
             post(crate::deployed::post_drift_ignore),
@@ -251,7 +248,7 @@ async fn get_fleet_summary(State(state): State<LiveState>) -> Response {
 
 /// Port of `app/database.py:get_earnings_summary()` (`GET /api/earnings`).
 /// Returns the latest balance per platform/currency with no extra query parameters.
-pub(crate) const LATEST_BALANCES_SQL: &str = "
+const LATEST_BALANCES_SQL: &str = "
     SELECT platform, SUM(balance) AS balance, currency, MAX(date) AS date,
            SUM(CASE WHEN fx_rate_usd>0 THEN balance*fx_rate_usd END) AS priced_usd,
            CASE WHEN COUNT(fx_rate_usd)=COUNT(*) AND MIN(fx_rate_usd)>0 THEN

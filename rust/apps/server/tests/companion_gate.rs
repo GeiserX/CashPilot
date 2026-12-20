@@ -395,6 +395,7 @@ async fn carried_runtime_companion_ops_return_explicit_501() {
         (Method::POST, "/api/collect"),
         (Method::GET, "/api/services/available"),
         (Method::GET, "/api/services/honeygain"),
+        (Method::GET, "/api/services/deployed"),
         (Method::GET, "/api/collector-alerts"),
         (Method::GET, "/api/compose"),
         (Method::GET, "/api/compose/honeygain"),

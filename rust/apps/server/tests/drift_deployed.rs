@@ -1,6 +1,10 @@
-//! End-to-end HTTP tests for `GET /api/services/deployed` and
-//! `POST /api/services/{slug}/drift/ignore` (`app/main.py:4645-5030`).
+//! End-to-end HTTP tests for `POST /api/services/{slug}/drift/ignore` (`app/main.py:4641-4663`)
+//! and the carried `GET /api/services/deployed` (`501`, see `rust/PLAN.md` §7).
+//!
+//! The validation table is what 3.x answered (FastAPI TestClient on `app.main.app`, pydantic
+//! 2.13.4 / pydantic-core 2.46.4) for the same query strings, with the key it stored.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::{
@@ -15,6 +19,9 @@ use cashpilot_store_server::{OpenOptions, ServerStore};
 use chrono::{TimeZone, Utc};
 use serde_json::{Value, json};
 use tower::ServiceExt;
+
+/// 3.x `drift.catalog_fingerprint(catalog.get_service("bitping"))` on this catalog.
+const BITPING_FINGERPRINT: &str = "93564572112540ea";
 
 fn runtime_token(tag: &str) -> String {
     format!("cp-test-{tag}-{}", std::process::id())
@@ -61,7 +68,6 @@ fn setup_env() -> TestEnv {
     })
     .unwrap();
 
-    // Seed viewer and writer users so we can test role enforcement with real sessions.
     let (viewer_id, writer_id) = store
         .with_connection(|conn| -> rusqlite::Result<(i64, i64)> {
             conn.execute(
@@ -77,7 +83,6 @@ fn setup_env() -> TestEnv {
             Ok((vid, wid))
         })
         .unwrap();
-
     let viewer_cookie = format!(
         "cashpilot_session={}",
         routers
@@ -111,7 +116,7 @@ async fn send(
     uri: &str,
     bearer: Option<&str>,
     cookie: Option<&str>,
-) -> (StatusCode, Value) {
+) -> (StatusCode, String) {
     let mut builder = Request::builder().method(method).uri(uri);
     if let Some(key) = bearer {
         builder = builder.header(header::AUTHORIZATION, format!("Bearer {key}"));
@@ -128,30 +133,14 @@ async fn send(
     let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
         .await
         .unwrap();
-    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-    (status, body)
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
 }
 
 #[tokio::test]
-async fn deployed_empty_returns_empty_array_and_enforces_reader_auth() {
+async fn deployed_stays_carried_501_for_the_reader_key() {
     let env = setup_env();
-
-    // Anonymous -> 401
     let (status, _) = send(&env.app, Method::GET, "/api/services/deployed", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-    // Fleet key -> 403
-    let (status, _) = send(
-        &env.app,
-        Method::GET,
-        "/api/services/deployed",
-        Some(&env.fleet_key),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-
-    // Reader -> 200 []
     let (status, body) = send(
         &env.app,
         Method::GET,
@@ -160,208 +149,322 @@ async fn deployed_empty_returns_empty_array_and_enforces_reader_auth() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!([]));
+    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(body, r#"{"detail":"not_implemented_in_rust_yet"}"#);
 }
 
 #[tokio::test]
-async fn drift_ignore_mutes_deployed_drift_end_to_end_and_unmutes_on_fingerprint_change() {
+async fn drift_ignore_stores_the_3x_key_and_keeps_earlier_mutes() {
     let env = setup_env();
-
-    let containers = json!([{
-        "slug": "bitping",
-        "name": "cashpilot-bitping",
-        "status": "running",
-        "image": "bitping/bitpingd:latest",
-        "cpu_percent": 1.25,
-        "memory_mb": 42.5,
-        "deployed_by": "worker",
-        "instance": 1,
-        "shape": {
-            "cap_add": [],
-            "devices": [],
-            "mounts": ["/root/.bitpingd"],
-            "env_keys": ["BITPING_EMAIL", "BITPING_PASSWORD"],
-            "ports": [],
-            "image": "bitping/bitpingd:latest"
-        }
-    }]);
-    let sys_info = json!({
-        "docker_available": true,
-        "arch": "x86_64",
-        "proxied_copies": [{
-            "slug": "honeygain",
-            "name": "cashpilot-honeygain-routed",
-            "status": "running",
-            "routed": true,
-            "proxy_id": 9,
-            "exit_ip": "198.51.100.7",
-            "exit_country": "DE",
-            "tunnel_status": "up"
-        }]
-    });
-    let worker_id: i64 = env
-        .store
-        .with_connection(|conn| -> rusqlite::Result<i64> {
-            conn.execute(
-                "INSERT INTO workers (client_id, name, status, url, containers, apps, system_info) \
-                 VALUES ('local-cid', 'local', 'online', 'http://127.0.0.1:8081', ?1, '[]', ?2)",
-                rusqlite::params![containers.to_string(), sys_info.to_string()],
-            )?;
-            Ok(conn.last_insert_rowid())
-        })
+    env.store
+        .set_drift_ignored(&BTreeMap::from([(
+            "earnapp|3".to_owned(),
+            "abc".to_owned(),
+        )]))
         .unwrap();
-
-    // 1. Before ignore: bitping reports exact 3.x NET_RAW drift; owner sees routed exit_ip.
-    let (status, body) = send(
-        &env.app,
-        Method::GET,
-        "/api/services/deployed",
-        Some(&env.admin_key),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let rows = body.as_array().expect("array");
-    let bp = rows
-        .iter()
-        .find(|r| r["slug"] == "bitping")
-        .expect("bitping row");
-    assert_eq!(bp["container_status"], json!("running"));
-    assert_eq!(bp["cpu"], json!("1.25"));
-    assert_eq!(bp["memory"], json!("42.5 MB"));
-    assert_eq!(
-        bp["instance_details"][0]["drift"],
-        json!(["missing NET_RAW, which the catalog now grants; the container was made without it"])
-    );
-    assert_eq!(bp["instance_details"][0]["drift_has_record"], json!(false));
-
-    let hg = rows
-        .iter()
-        .find(|r| r["slug"] == "honeygain")
-        .expect("honeygain row");
-    assert_eq!(
-        hg["instance_details"][0]["route"]["exit_ip"],
-        json!("198.51.100.7")
-    );
-
-    // Reader token never sees `route` (app/main.py:4710).
-    let (status, reader_body) = send(
-        &env.app,
-        Method::GET,
-        "/api/services/deployed",
-        Some(&env.reader_key),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let hg_reader = reader_body
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["slug"] == "honeygain")
-        .unwrap();
-    assert!(hg_reader["instance_details"][0].get("route").is_none());
-
-    // 2. Owner mutes bitping drift on this worker -> 200 {"status":"ignored"}.
-    let ignore_path = format!("/api/services/bitping/drift/ignore?worker_id={worker_id}");
     let (status, body) = send(
         &env.app,
         Method::POST,
-        &ignore_path,
+        "/api/services/bitping/drift/ignore?worker_id=7",
         Some(&env.admin_key),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({ "status": "ignored" }));
-
-    // 3. Subsequent /api/services/deployed omits drift for bitping.
-    let (status, body) = send(
-        &env.app,
-        Method::GET,
-        "/api/services/deployed",
-        Some(&env.admin_key),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let bp_after = body
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["slug"] == "bitping")
-        .unwrap();
-    assert!(bp_after["instance_details"][0].get("drift").is_none());
-
-    // 4. Stale fingerprint in drift_ignored causes drift to show again.
-    env.store
-        .ignore_drift("bitping", worker_id, "0000000000000000")
-        .unwrap();
-    let (status, body) = send(
-        &env.app,
-        Method::GET,
-        "/api/services/deployed",
-        Some(&env.admin_key),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let bp_stale = body
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["slug"] == "bitping")
-        .unwrap();
+    assert_eq!(body, r#"{"status":"ignored"}"#);
     assert_eq!(
-        bp_stale["instance_details"][0]["drift"],
-        json!(["missing NET_RAW, which the catalog now grants; the container was made without it"])
+        env.store.get_drift_ignored().unwrap(),
+        BTreeMap::from([
+            ("bitping|7".to_owned(), BITPING_FINGERPRINT.to_owned()),
+            ("earnapp|3".to_owned(), "abc".to_owned()),
+        ])
     );
 }
 
+enum Query {
+    None,
+    /// One `worker_id` value, form-encoded.
+    Value(String),
+    /// A query string as sent.
+    Raw(String),
+}
+
+const INT_PARSING: &str = r#"{"detail":[{"type":"int_parsing","loc":["query","worker_id"],"msg":"Input should be a valid integer, unable to parse string as an integer"}]}"#;
+const INT_PARSING_SIZE: &str = r#"{"detail":[{"type":"int_parsing_size","loc":["query","worker_id"],"msg":"Unable to parse input string as an integer, exceeded maximum size"}]}"#;
+const MISSING: &str =
+    r#"{"detail":[{"type":"missing","loc":["query","worker_id"],"msg":"Field required"}]}"#;
+const IGNORED: &str = r#"{"status":"ignored"}"#;
+
 #[tokio::test]
-async fn drift_ignore_validates_roles_slug_and_query_params() {
+async fn drift_ignore_reads_worker_id_as_3x_does() {
+    let env = setup_env();
+    let cases: Vec<(Query, u16, &str, Option<String>)> = vec![
+        (Query::Value("abc".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Value("1.0".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|1".to_owned()),
+        ),
+        (Query::Value("1.5".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Value(" 1 ".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|1".to_owned()),
+        ),
+        (Query::Value("1e3".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Value("99999999999999999999".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|99999999999999999999".to_owned()),
+        ),
+        (
+            Query::Value("-99999999999999999999".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|-99999999999999999999".to_owned()),
+        ),
+        (
+            Query::Value("9223372036854775808".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|9223372036854775808".to_owned()),
+        ),
+        (
+            Query::Value("-9223372036854775809".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|-9223372036854775809".to_owned()),
+        ),
+        (Query::Value("".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Value("+1".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|1".to_owned()),
+        ),
+        (Query::Value("0x10".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Value("1_000".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|1000".to_owned()),
+        ),
+        (
+            Query::Value("01".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|1".to_owned()),
+        ),
+        (Query::Value("\u{661}".to_owned()), 422, INT_PARSING, None),
+        (Query::Value("true".to_owned()), 422, INT_PARSING, None),
+        (Query::Value("1.0e0".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Value("-0".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|0".to_owned()),
+        ),
+        (
+            Query::Value("2.00".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|2".to_owned()),
+        ),
+        (Query::Value("1. ".to_owned()), 422, INT_PARSING, None),
+        (Query::Value("inf".to_owned()), 422, INT_PARSING, None),
+        (Query::Value("nan".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Value("1.000000000000000001".to_owned()),
+            422,
+            INT_PARSING,
+            None,
+        ),
+        (
+            Query::Value("123456789012345678901234567890.0".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|123456789012345678901234567890".to_owned()),
+        ),
+        (
+            Query::Value("-1.0".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|-1".to_owned()),
+        ),
+        (
+            Query::Value("00001.0".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|1".to_owned()),
+        ),
+        (Query::Value("1.".to_owned()), 422, INT_PARSING, None),
+        (Query::Value(".0".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Value("0.0".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|0".to_owned()),
+        ),
+        (Query::None, 422, MISSING, None),
+        (
+            Query::Raw("worker_id=abc&worker_id=7".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|7".to_owned()),
+        ),
+        (
+            Query::Value(format!("{}{}{}", "", "1".repeat(4301), "")),
+            422,
+            INT_PARSING_SIZE,
+            None,
+        ),
+        (
+            Query::Value(format!("{}{}{}", "-", "1".repeat(4300), "")),
+            422,
+            INT_PARSING_SIZE,
+            None,
+        ),
+        (
+            Query::Value(format!("{}{}{}", " ", "1".repeat(4301), "")),
+            422,
+            INT_PARSING,
+            None,
+        ),
+        (
+            Query::Value(format!("{}{}{}", "", "1".repeat(4299), ".0")),
+            200,
+            IGNORED,
+            Some(format!("{}{}{}", "bitping|", "1".repeat(4299), "")),
+        ),
+        (
+            Query::Value("\u{a0}1\u{a0}".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|1".to_owned()),
+        ),
+        (Query::Value("1\u{200b}".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Value("0_0".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|0".to_owned()),
+        ),
+        (
+            Query::Value("-0_1.000".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|-1".to_owned()),
+        ),
+        (
+            Query::Value("+0".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|0".to_owned()),
+        ),
+        (
+            Query::Value("00".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|0".to_owned()),
+        ),
+        (Query::Value("0.".to_owned()), 422, INT_PARSING, None),
+        (Query::Value("1 2".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Raw("worker_id=1&worker_id=abc".to_owned()),
+            422,
+            INT_PARSING,
+            None,
+        ),
+        (
+            Query::Raw("worker_id=%2B5".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|5".to_owned()),
+        ),
+        (
+            Query::Raw("worker_id=+5".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|5".to_owned()),
+        ),
+        (
+            Query::Raw("worker_id=%FF".to_owned()),
+            422,
+            INT_PARSING,
+            None,
+        ),
+        (Query::Raw("Worker_id=1".to_owned()), 422, MISSING, None),
+        (Query::Raw("worker_id".to_owned()), 422, INT_PARSING, None),
+        (Query::Raw("worker_id=".to_owned()), 422, INT_PARSING, None),
+        (
+            Query::Raw("worker_id=4&x=1".to_owned()),
+            200,
+            IGNORED,
+            Some("bitping|4".to_owned()),
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (query, want_status, want_body, want_key) in cases {
+        env.store.set_drift_ignored(&BTreeMap::new()).unwrap();
+        let path = match &query {
+            Query::None => "/api/services/bitping/drift/ignore".to_owned(),
+            Query::Value(v) => format!(
+                "/api/services/bitping/drift/ignore?worker_id={}",
+                url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>()
+            ),
+            Query::Raw(q) => format!("/api/services/bitping/drift/ignore?{q}"),
+        };
+        let (status, body) = send(&env.app, Method::POST, &path, Some(&env.admin_key), None).await;
+        let stored: Vec<(String, String)> =
+            env.store.get_drift_ignored().unwrap().into_iter().collect();
+        let want_stored: Vec<(String, String)> = want_key
+            .into_iter()
+            .map(|k| (k, BITPING_FINGERPRINT.to_owned()))
+            .collect();
+        if status.as_u16() != want_status || body != want_body || stored != want_stored {
+            let shown: String = path.chars().take(80).collect();
+            bad.push(format!("{shown}: {status} {body} {stored:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[tokio::test]
+async fn drift_ignore_validates_roles_then_query_then_slug() {
     let env = setup_env();
     let path = "/api/services/bitping/drift/ignore?worker_id=7";
 
-    // Anonymous -> 401
     let (status, _) = send(&env.app, Method::POST, path, None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // Non-owner roles -> 403 (3.x Depends(_require_owner))
+    // Non-owner roles -> 403 (3.x Depends(_require_owner)), before the query is read.
     for (bearer, cookie) in [
         (Some(env.reader_key.as_str()), None),
         (Some(env.fleet_key.as_str()), None),
         (None, Some(env.viewer_cookie.as_str())),
         (None, Some(env.writer_cookie.as_str())),
     ] {
-        let (status, _) = send(&env.app, Method::POST, path, bearer, cookie).await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
+        for uri in [path, "/api/services/bitping/drift/ignore?worker_id=x"] {
+            let (status, _) = send(&env.app, Method::POST, uri, bearer, cookie).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+        }
     }
 
-    // Missing worker_id -> 422
-    let (status, _) = send(
+    // The query is validated before the slug is looked up (3.x answers 422 here).
+    let (status, body) = send(
         &env.app,
         Method::POST,
-        "/api/services/bitping/drift/ignore",
+        "/api/services/no-such-slug/drift/ignore?worker_id=abc",
         Some(&env.admin_key),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body, INT_PARSING);
 
-    // Non-integer worker_id -> 422
-    let (status, _) = send(
-        &env.app,
-        Method::POST,
-        "/api/services/bitping/drift/ignore?worker_id=notanint",
-        Some(&env.admin_key),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-
-    // Unknown slug -> 404 with 3.x en.json detail
     let (status, body) = send(
         &env.app,
         Method::POST,
@@ -372,7 +475,8 @@ async fn drift_ignore_validates_roles_slug_and_query_params() {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(
-        body,
+        serde_json::from_str::<Value>(&body).unwrap(),
         json!({ "detail": "Service 'no-such-slug' not found" })
     );
+    assert!(env.store.get_drift_ignored().unwrap().is_empty());
 }
