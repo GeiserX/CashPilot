@@ -66,7 +66,9 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
    Copy `docker-compose.yml` and `.env` to a new folder, such as
    `backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)`.
 5. Stop the old containers before you change any file:
-   `docker compose stop`. Stop every worker host the same way. A running 3.x
+   `docker compose stop`. Stop every worker host the same way. On a
+   worker-only host, name its file: `docker compose -f docker-compose.worker.yml stop`,
+   unless `COMPOSE_FILE` in its `.env` already selects it. A running 3.x
    container keeps writing to the database.
 
 ### Upgrade, step by step
@@ -86,7 +88,8 @@ Do the steps in this order.
    - the dashboard opens and you can log in;
    - your earnings history is still there.
 7. Set each worker image to `drumsergio/cashpilot-worker:4.0.0`. Upgrade one
-   worker host at a time. Run `docker compose up -d` on that host.
+   worker host at a time. Run `docker compose up -d` on that host. On a
+   worker-only host, run `docker compose -f docker-compose.worker.yml up -d`.
 8. Check each worker: the Fleet page shows it online, and its earner
    containers are still running.
 9. Keep `/data/backups/pre-4.0.0/` and your saved files until you are sure
@@ -117,7 +120,15 @@ are not kept.
 4. Pin the 3.x images by an exact version or `:3`, such as
    `drumsergio/cashpilot:3.7` and `drumsergio/cashpilot-worker:3.7`.
 5. Start 3.x: `docker compose up -d`.
-6. Check the rollback: the dashboard opens, your history is there, a new
+6. Roll back every worker host you upgraded, the failed one included. On each
+   one:
+   1. Stop the worker: `docker compose -f docker-compose.worker.yml stop`, or
+      `docker compose stop` if that host runs the full `docker-compose.yml`.
+   2. Put back the compose file and `.env` you saved on that host.
+   3. Pin the 3.x worker image, such as `drumsergio/cashpilot-worker:3.7`.
+   4. Start it with the same file: `docker compose -f docker-compose.worker.yml up -d`.
+   The worker keeps its own `/data` volume, so it needs no restore.
+7. Check the rollback: the dashboard opens, your history is there, a new
    reading arrives, and every worker shows online.
 
 Within 4.0.x, a tag change alone is safe. Between 4.0 and 3.x, it is not:
@@ -164,14 +175,18 @@ help texts as 3.x.
   `Authorization: Bearer <token>`. Without it, they get `401 Unauthorized`.
 - Values read from the database refresh at most every 30 seconds.
 
-Three things differ from 3.x:
+Four things differ from 3.x:
 
 - The `version` label of `cashpilot_info` is the 4.x version.
 - Balances in other currencies count in `cashpilot_earnings_balance_usd` at
   the USD value stored with each reading.
 - Counters start again from zero when the server restarts.
+- A request that gets 404 counts under the path label `/{other}`, and a
+  method outside GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS counts as
+  `OTHER`. 3.x kept each unknown path and method as its own series, so
+  anyone could add series without limit.
 
-**What to do.** Check any alert or graph that depends on these three points.
+**What to do.** Check any alert or graph that depends on these four points.
 
 ### Earnings summary and payout progress
 
@@ -275,8 +290,11 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 1. **Move to the filtered Unix socket proxy (recommended).** Use the
    `cashpilot-socket-proxy` service from the 4.0 `docker-compose.yml`. Set
    `DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock`, or leave it unset
-   for that default. Remove `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`. The
-   proxy lets the worker make only the Docker calls it needs.
+   for that default. Mount the same `cashpilot_docker_api` volume at
+   `/run/cashpilot-docker` in both the proxy and the worker, as the 4.0
+   compose files do. Without that mount the worker cannot reach the socket.
+   Remove `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`. The proxy lets the
+   worker make only the Docker calls it needs.
 2. **Keep a plain-text Docker host on purpose.** Write the address as
    `tcp://host:port` or `http://host:port`, with the port. Do not write a bare
    `host:port`. Remove `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`. Plain text

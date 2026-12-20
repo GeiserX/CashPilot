@@ -33,17 +33,13 @@ fn worker(reg: &mut Registry, row: &Value, now: f64) {
     let name = row["name"].as_str().unwrap_or("worker");
     let status = row["status"].as_str().unwrap_or("unknown");
     reg.series("workers_total", &[status]).value += 1.0;
-    if let Some(text) = row["last_heartbeat"].as_str().filter(|s| !s.is_empty()) {
-        if let Some(then) = heartbeat(text) {
-            reg.series("worker_last_heartbeat_seconds", &[name]).value = now - then;
-        } else {
-            let id = row["client_id"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .unwrap_or(name);
-            reg.series("worker_heartbeat_unparseable_total", &[id])
-                .value += 1.0;
-        }
+    // An unparseable heartbeat is counted by `live::refreshed`, once per refresh.
+    if let Some(then) = row["last_heartbeat"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .and_then(heartbeat)
+    {
+        reg.series("worker_last_heartbeat_seconds", &[name]).value = now - then;
     }
     let available = decode(&row["system_info"])["docker_available"] == true;
     reg.series("worker_docker_available", &[name]).value = u8::from(available) as f64;
@@ -66,6 +62,26 @@ fn worker(reg: &mut Registry, row: &Value, now: f64) {
             reg.series("container_memory_mb", &[slug, name]).value = memory;
         }
     }
+}
+
+/// The `worker` label of each worker whose heartbeat 3.x cannot parse
+/// (app/metrics.py:415-425): its `client_id`, else its name.
+pub(crate) fn unparseable_heartbeats(data: &Value) -> Vec<String> {
+    rows(&data["workers"])
+        .filter(|row| {
+            row["last_heartbeat"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty() && heartbeat(text).is_none())
+        })
+        .map(|row| {
+            let name = row["name"].as_str().unwrap_or("worker");
+            row["client_id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(name)
+                .to_owned()
+        })
+        .collect()
 }
 
 pub(crate) fn normalize(path: &str) -> String {

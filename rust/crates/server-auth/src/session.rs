@@ -328,6 +328,25 @@ impl SessionManager {
             .build();
         HeaderValue::from_str(&c.to_string()).expect("valid clear Set-Cookie header")
     }
+
+    /// Expire the same-name cookie that earlier Rust builds set at the
+    /// trailing-slash path (`/ingress/`). A browser sends that more specific
+    /// cookie first, so a stale one would shadow the session set at the exact
+    /// prefix. 3.x always used the exact prefix (`app/base_path.py:213-215`),
+    /// so no cookie exists there to clear when there is no prefix.
+    pub fn build_legacy_clear_cookie_header(&self, base_path: &str) -> Option<HeaderValue> {
+        let path = Self::cookie_path(base_path);
+        if path == "/" {
+            return None;
+        }
+        let c = cookie::Cookie::build((Self::session_cookie_name(base_path), ""))
+            .path(format!("{path}/"))
+            .http_only(true)
+            .same_site(cookie::SameSite::Lax)
+            .max_age(cookie::time::Duration::ZERO)
+            .build();
+        Some(HeaderValue::from_str(&c.to_string()).expect("valid clear Set-Cookie header"))
+    }
 }
 
 pub fn now_unix_f64() -> f64 {

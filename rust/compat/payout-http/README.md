@@ -14,12 +14,17 @@ Start in `reviewed/rust/` with trusted sibling checkouts `reviewed/` and
 Python 3.13 environment from [runtime replay](../runtime/README.md). Use
 read-only repository access, no persisted checkout credentials and no secrets.
 
+`server/` stays at the shared pin, which is older than this reference. Add a
+third clean sibling checkout, `payout-reference/`, at
+`c6eef498f8992372a1fd7d544fd7b52e05a6845d`, and pass it as `--source`. The
+Python environment still comes from `server/`.
+
 ```sh
 cargo fmt --check -p cashpilot-payout-http-replay
 cargo clippy --locked --offline -p cashpilot-payout-http-replay --all-targets -- -D warnings
 cargo build --locked --offline -p cashpilot-payout-http-replay
 ../../server/.venv/bin/python -IB compat/payout-http/check.py \
-  --source ../../server --candidate target/debug/cashpilot-payout-http-replay
+  --source ../../payout-reference --candidate target/debug/cashpilot-payout-http-replay
 ```
 
 The checker verifies the reference checkout root and HEAD, tracked changes

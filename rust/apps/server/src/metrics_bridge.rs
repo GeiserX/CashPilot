@@ -215,6 +215,8 @@ pub async fn scrape(store: Arc<ServerStore>, cache: Cache) -> Response {
             })
             .await
             .unwrap_or_else(|_| json!({}));
+            // Counted once per refresh, never per cached scrape (3.x `_refresh_gauges`).
+            cashpilot_metrics_api::live::refreshed(&fresh, now);
             if let Ok(mut slot) = cache.0.lock() {
                 *slot = Some((now, fresh.clone()));
             }

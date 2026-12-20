@@ -46,6 +46,12 @@ pub fn enabled(flag: &Value) -> bool {
 pub fn exposition(snapshot: &Value) -> String {
     let mut registry = Registry::default();
     observations::populate(&mut registry, snapshot);
+    // A one-shot render is one refresh, so it counts each unparseable heartbeat once.
+    for id in observations::unparseable_heartbeats(snapshot) {
+        registry
+            .series("worker_heartbeat_unparseable_total", &[&id])
+            .value += 1.0;
+    }
     registry.render(snapshot["created_at"].as_f64().unwrap_or_default())
 }
 

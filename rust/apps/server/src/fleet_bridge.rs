@@ -1312,22 +1312,29 @@ fn heartbeat_account(store: &ServerStore, today: Day) -> Option<Account> {
         let mut measured_usd: BTreeMap<String, Option<f64>> = BTreeMap::new();
         for slug in platforms {
             let report = ledger.report(&slug, today);
-            let mut measured = false;
-            let mut usd = 0.0;
-            for figures in report.days.range(cutoff..).map(|(_, f)| f) {
-                if let Some(amount) = figures.accrued_usd {
-                    measured = true;
-                    usd += amount;
-                }
-            }
             // 3.x selects only readings inside the window, so a delta whose opening
-            // reading predates the window earns nothing there.
+            // reading predates the window earns nothing there and measures nothing:
+            // a day priced only by such a delta stays unknown.
+            let mut crossing: BTreeSet<Day> = BTreeSet::new();
+            let mut inside: BTreeSet<Day> = BTreeSet::new();
+            let mut usd = 0.0;
             for step in &report.steps {
                 if step.day >= cutoff
-                    && step.since < cutoff
                     && let Some(amount) = step.usd
                 {
-                    usd -= amount;
+                    if step.since < cutoff {
+                        crossing.insert(step.day);
+                        usd -= amount;
+                    } else {
+                        inside.insert(step.day);
+                    }
+                }
+            }
+            let mut measured = false;
+            for (day, figures) in report.days.range(cutoff..) {
+                if let Some(amount) = figures.accrued_usd {
+                    measured |= !crossing.contains(day) || inside.contains(day);
+                    usd += amount;
                 }
             }
             measured_usd.insert(slug, measured.then_some(usd.max(0.0)));
@@ -2063,6 +2070,12 @@ mod tests {
             ("honeygain", today - 1, 3.5),
             // One reading only: no priced delta, so unknown rather than zero.
             ("earnapp", today - 2, 4.0),
+            // The only priced delta crosses the cutoff: unknown, not a measured zero.
+            ("crossing", today - 40, 0.0),
+            ("crossing", today - 5, 1.0),
+            // A priced pair inside the window with no gain: a measured zero.
+            ("flat", today - 5, 2.0),
+            ("flat", today - 1, 2.0),
         ] {
             conn.execute(
                 "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source) \
@@ -2089,6 +2102,8 @@ mod tests {
         let account = heartbeat_account(&store, today).expect("store is readable");
         assert_eq!(account.measured_usd.get("honeygain"), Some(&Some(2.5)));
         assert_eq!(account.measured_usd.get("earnapp"), Some(&None));
+        assert_eq!(account.measured_usd.get("crossing"), Some(&None));
+        assert_eq!(account.measured_usd.get("flat"), Some(&Some(0.0)));
         assert!(account.shared.contains("honeygain"));
         assert!(!account.shared.contains("earnapp"));
 

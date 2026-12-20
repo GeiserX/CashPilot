@@ -8,9 +8,10 @@
 use crate::{
     Kind,
     families::FAMILIES,
-    observations::{normalize, populate},
+    observations::{normalize, populate, unparseable_heartbeats},
     text::Registry,
 };
+use regex::Regex;
 use serde_json::Value;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -38,7 +39,12 @@ pub fn inc(name: &str, labels: &[&str], value: f64, now: f64) {
     }
     with_live(|reg| {
         let series = reg.series(name, labels);
-        series.created.get_or_insert(now);
+        // 3.x registers unlabelled families at startup, so only a labelled
+        // child takes its first event as `_created`; the rest keep the
+        // process start that `render` falls back to.
+        if !labels.is_empty() {
+            series.created.get_or_insert(now);
+        }
         series.value += value;
     });
 }
@@ -53,7 +59,9 @@ pub fn observe(name: &str, labels: &[&str], value: f64, now: f64) {
     }
     with_live(|reg| {
         let series = reg.series(name, labels);
-        series.created.get_or_insert(now);
+        if !labels.is_empty() {
+            series.created.get_or_insert(now);
+        }
         series.observe(bounds, value);
     });
 }
@@ -66,18 +74,51 @@ pub fn set(name: &str, value: f64) {
     with_live(|reg| reg.series(name, &[]).value = value);
 }
 
+/// Methods the server routes. 3.x labels the raw method token, so any token a
+/// client sends becomes a permanent child; every other token shares one label.
+const METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+
+fn method_label(method: &str) -> &str {
+    if METHODS.contains(&method) {
+        method
+    } else {
+        "OTHER"
+    }
+}
+
+/// The path label of a finished request. Routed requests keep the 3.x label
+/// (app/metrics.py:362-373). A 404 is a path no route matched, unless it is
+/// exactly a 3.x template (a missing worker or service): 3.x labels those
+/// with the raw `/api/...` path, which lets any client add a permanent
+/// child per path, so they share the `/{other}` label 3.x gives probe noise.
+fn path_label(path: &str, status: u16) -> String {
+    static TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"^/api/(?:(?:services|deploy|stop|restart|remove|compose)/\{slug\}|workers/\{id\})$",
+        )
+        .unwrap()
+    });
+    let path = normalize(path);
+    if status == 404 && !TEMPLATE.is_match(&path) {
+        return "/{other}".into();
+    }
+    path
+}
+
 /// 3.x middleware entry (app/metrics.py:316-322): the scrape itself is not counted.
 pub fn http_started(method: &str, path: &str) -> bool {
     if path == "/metrics" {
         return false;
     }
+    let method = method_label(method);
     with_live(|reg| reg.series("http_requests_in_progress", &[method]).value += 1.0);
     true
 }
 
 /// 3.x middleware exit (app/metrics.py:323-338): count, duration and in-progress.
 pub fn http_finished(method: &str, path: &str, status: u16, seconds: f64, now: f64) {
-    let path = normalize(path);
+    let method = method_label(method);
+    let path = path_label(path, status);
     let status = status.to_string();
     inc(
         "http_requests_total",
@@ -92,6 +133,16 @@ pub fn http_finished(method: &str, path: &str, status: u16, seconds: f64, now: f
         now,
     );
     with_live(|reg| reg.series("http_requests_in_progress", &[method]).value -= 1.0);
+}
+
+/// Record what a fresh database refresh found, once per refresh, in the live
+/// registry. 3.x counts an unparseable heartbeat in `_refresh_gauges`
+/// (app/metrics.py:415-425), which runs once per `_last_refresh` window, so a
+/// cached scrape must not count it again and the counter keeps growing.
+pub fn refreshed(snapshot: &Value, now: f64) {
+    for id in unparseable_heartbeats(snapshot) {
+        inc("worker_heartbeat_unparseable_total", &[&id], 1.0, now);
+    }
 }
 
 /// Render the live registry plus a fresh database snapshot.
@@ -142,6 +193,86 @@ mod tests {
         }
         assert!(!first.contains("bogus"));
         assert!(!first.contains("path=\"/metrics\""));
+        reset();
+    }
+
+    #[test]
+    fn unauthenticated_paths_and_methods_cannot_grow_the_registry() {
+        reset();
+        for i in 0..200 {
+            let path = format!("/api/probe-{i}/x");
+            let method = format!("M{i}");
+            assert!(http_started(&method, &path));
+            http_finished(&method, &path, 404, 0.01, 5.0);
+        }
+        http_finished("GET", "/api/workers/7", 404, 0.01, 5.0);
+        http_finished("GET", "/api/services/x/extra", 404, 0.01, 5.0);
+        http_finished("GET", "/api/services/abc", 200, 0.01, 5.0);
+        let text = exposition(&json!({"created_at": 1.0}));
+        let totals: Vec<_> = text
+            .lines()
+            .filter(|l| l.starts_with("cashpilot_http_requests_total{"))
+            .collect();
+        assert_eq!(totals.len(), 4, "{totals:#?}");
+        for line in [
+            "cashpilot_http_requests_total{method=\"OTHER\",path=\"/{other}\",status=\"404\"} 200.0\n",
+            "cashpilot_http_requests_total{method=\"GET\",path=\"/api/workers/{id}\",status=\"404\"} 1.0\n",
+            "cashpilot_http_requests_total{method=\"GET\",path=\"/{other}\",status=\"404\"} 1.0\n",
+            "cashpilot_http_requests_total{method=\"GET\",path=\"/api/services/{slug}\",status=\"200\"} 1.0\n",
+            "cashpilot_http_requests_in_progress{method=\"OTHER\"} 0.0\n",
+        ] {
+            assert!(text.contains(line), "missing {line:?} in\n{text}");
+        }
+        assert!(!text.contains("probe-"));
+        assert!(!text.contains("M1"));
+        reset();
+    }
+
+    #[test]
+    fn unlabelled_families_keep_the_process_start_as_created() {
+        reset();
+        inc("login_rate_limited_total", &[], 1.0, 100.0);
+        observe("collection_duration_seconds", &[], 0.5, 100.0);
+        inc("login_attempts_total", &["success"], 1.0, 100.0);
+        let text = exposition(&json!({"created_at": 10.0}));
+        assert!(
+            text.contains("cashpilot_login_rate_limited_created 10.0\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("cashpilot_login_attempts_created{result=\"success\"} 100.0\n"),
+            "{text}"
+        );
+        reset();
+    }
+
+    #[test]
+    fn unparseable_heartbeats_count_once_per_refresh_not_per_scrape() {
+        reset();
+        let snapshot = json!({"created_at": 1.0, "workers": [
+            {"name": "w", "client_id": "stable", "status": "online", "last_heartbeat": "invalid"},
+            {"name": "ok", "status": "online", "last_heartbeat": "1970-01-01 00:00:10"}
+        ]});
+        let sample = |n: &str| {
+            format!("cashpilot_worker_heartbeat_unparseable_total{{worker=\"stable\"}} {n}\n")
+        };
+        refreshed(&snapshot, 50.0);
+        let first = exposition(&snapshot);
+        assert_eq!(
+            first,
+            exposition(&snapshot),
+            "a cached scrape must not recount"
+        );
+        assert!(first.contains(&sample("1.0")), "{first}");
+        assert!(!first.contains("worker=\"ok\"} 1.0"));
+        refreshed(&snapshot, 60.0);
+        assert!(exposition(&snapshot).contains(&sample("2.0")));
+        // A fixed heartbeat keeps the series, as 3.x's registry does.
+        let fixed = json!({"created_at": 1.0, "workers": [
+            {"name": "w", "client_id": "stable", "status": "online", "last_heartbeat": "1970-01-01 00:00:10"}
+        ]});
+        refreshed(&fixed, 70.0);
+        assert!(exposition(&fixed).contains(&sample("2.0")));
         reset();
     }
 }

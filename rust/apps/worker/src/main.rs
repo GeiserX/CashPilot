@@ -492,6 +492,22 @@ where
             return ExitCode::FAILURE;
         }
     };
+    // A SIGTERM that landed while the socket was being bound: close the listener and stop
+    // without announcing a readiness the worker will never serve.
+    #[cfg(unix)]
+    {
+        tokio::task::yield_now().await;
+        let pending = tokio::select! {
+            biased;
+            _ = sigterm.recv() => true,
+            () = std::future::ready(()) => false,
+        };
+        if pending {
+            drop(bound);
+            drop(worker_rt);
+            return ExitCode::SUCCESS;
+        }
+    }
     eprintln!("{ready}");
     // Serve the worker HTTP API while the runtime (and its store lock) stays alive. One latched
     // shutdown request drives the drain: the SIGTERM stream installed before startup keeps a

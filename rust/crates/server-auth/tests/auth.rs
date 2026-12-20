@@ -834,6 +834,28 @@ fn cookie_path_is_the_exact_prefix_like_3x() {
 }
 
 #[test]
+fn a_prefixed_cookie_change_also_expires_the_legacy_trailing_slash_cookie() {
+    use cashpilot_server_auth::session::{SecureCookiePolicy, SessionManager};
+    let key = Secret::new(&["session", "test", "material"].join("-").repeat(3));
+    let sessions = SessionManager::new(&key, 0.0, SecureCookiePolicy::Never);
+    assert!(sessions.build_legacy_clear_cookie_header("").is_none());
+    let legacy = sessions
+        .build_legacy_clear_cookie_header("/ingress/")
+        .expect("a prefix has a legacy path");
+    let legacy = legacy.to_str().unwrap();
+    let name = SessionManager::session_cookie_name("/ingress");
+    assert!(legacy.starts_with(&format!("{name}=;")), "{legacy}");
+    assert!(legacy.contains("Path=/ingress/"), "{legacy}");
+    assert!(legacy.contains("Max-Age=0"), "{legacy}");
+    let current = sessions.build_clear_cookie_header("/ingress");
+    let current = current.to_str().unwrap();
+    assert!(
+        current.contains("Path=/ingress;") || current.ends_with("Path=/ingress"),
+        "{current}"
+    );
+}
+
+#[test]
 fn public_probes_reach_their_method_guard() {
     for p in ["/api/health", "/api/version", "/api/health/"] {
         assert_eq!(classify_server_route(&Method::HEAD, p), AccessClass::Public);

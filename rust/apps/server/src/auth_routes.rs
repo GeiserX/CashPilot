@@ -395,6 +395,9 @@ async fn post_login(
         .sessions
         .build_set_cookie_header(&token, &prefix, &headers);
     resp.headers_mut().append(header::SET_COOKIE, cookie_val);
+    if let Some(legacy) = auth.sessions.build_legacy_clear_cookie_header(&prefix) {
+        resp.headers_mut().append(header::SET_COOKIE, legacy);
+    }
     resp
 }
 
@@ -433,6 +436,9 @@ async fn post_logout(
     let mut resp = redirect(&format!("{prefix}/login"));
     let clear = auth.sessions.build_clear_cookie_header(&prefix);
     resp.headers_mut().append(header::SET_COOKIE, clear);
+    if let Some(legacy) = auth.sessions.build_legacy_clear_cookie_header(&prefix) {
+        resp.headers_mut().append(header::SET_COOKIE, legacy);
+    }
     resp
 }
 
@@ -616,6 +622,9 @@ async fn post_register(
                     .sessions
                     .build_set_cookie_header(&token, &prefix, &headers);
                 resp.headers_mut().append(header::SET_COOKIE, cookie_val);
+                if let Some(legacy) = auth.sessions.build_legacy_clear_cookie_header(&prefix) {
+                    resp.headers_mut().append(header::SET_COOKIE, legacy);
+                }
                 resp
             }
             FirstOwnerOutcome::AlreadyExists => render_register_page(
