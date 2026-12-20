@@ -205,7 +205,7 @@ pub fn remote_docker(host: &str) -> bool {
 pub fn remote_docker_context() -> bool {
     #[cfg(windows)]
     {
-        return false;
+        false
     }
     #[cfg(not(windows))]
     {
@@ -373,6 +373,7 @@ pub trait Restarter: Send + Sync {
 
 /// Reads hours of filtered logs for copies >= 2 or proxied copies (`internal/health/copies.go:45-48`).
 pub trait CopyWindowReader: Send + Sync {
+    #[allow(clippy::too_many_arguments)]
     fn copy_logs_matching<'a>(
         &'a self,
         slug: &'a str,
@@ -673,7 +674,7 @@ async fn refresh_window(
         let Ok(filter) = Regex::new(&window_filter(s)) else {
             continue;
         };
-        let hours = s.window_hours.min(24.0).max(0.0);
+        let hours = s.window_hours.clamp(0.0, 24.0);
         let since = Duration::from_secs_f64(hours * 3600.0);
         let cancel = CancellationToken::new();
         let read_res =
