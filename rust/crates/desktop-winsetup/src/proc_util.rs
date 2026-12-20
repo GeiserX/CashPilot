@@ -394,8 +394,16 @@ mod tests {
             ("eof", true)
         );
         assert!(closed_at.elapsed() < Duration::from_secs(5));
-        let status = child.wait().unwrap();
-        assert!(!status.success());
+        // The child itself is gone too. (Kill-on-close ends processes with exit
+        // code 0, so the status says nothing about how it ended.)
+        let waited = Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            assert!(
+                waited.elapsed() < Duration::from_secs(5),
+                "cmd.exe still runs after the job handle closed"
+            );
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// The child exits at once but leaves a process holding the output pipes for 30 s.
