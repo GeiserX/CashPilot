@@ -26,6 +26,9 @@ pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 pub const MIGRATOR_STOP_TIMEOUT: Duration = Duration::from_secs(900);
 /// Upper bound on a single Docker Engine HTTP response body (32 MiB).
 pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+/// A container wait has no time limit in docker-py (`wait(timeout=None)`); this bound only keeps
+/// the timer arithmetic finite.
+pub const WAIT_TIMEOUT: Duration = Duration::from_secs(10 * 365 * 86_400);
 
 /// Percent-encode a Docker API path segment, matching docker-py's `urllib.parse.quote(s, safe="/:")`.
 fn encode_path_segment(segment: &str) -> String {
@@ -525,6 +528,112 @@ impl DockerClient {
         Ok(())
     }
 
+    /// `GET /volumes?filters=...` (docker-py `volumes(filters=...)`).
+    pub async fn list_volumes_with_filters(
+        &self,
+        filters: &Value,
+    ) -> Result<Vec<Value>, DockerError> {
+        let encoded = serde_json::to_string(filters)
+            .map_err(|e| DockerError::Protocol(format!("failed to encode filters: {e}")))?;
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("filters", &encoded)
+            .finish();
+        let resp = Self::check_status(
+            self.request(Method::GET, &format!("/volumes?{query}"), None)
+                .await?,
+            "volumes",
+        )?;
+        let value = resp.json()?;
+        let obj = value
+            .as_object()
+            .ok_or_else(|| DockerError::Protocol("expected JSON object from /volumes".into()))?;
+        match obj.get("Volumes") {
+            Some(Value::Array(items)) if items.iter().all(Value::is_object) => Ok(items.clone()),
+            Some(Value::Null) | None => Ok(Vec::new()),
+            Some(_) => Err(DockerError::Protocol(
+                "expected Volumes array of objects or null from /volumes".into(),
+            )),
+        }
+    }
+
+    /// `GET /networks?filters=...` (docker-py `networks(filters=...)`).
+    pub async fn list_networks_with_filters(
+        &self,
+        filters: &Value,
+    ) -> Result<Vec<Value>, DockerError> {
+        let encoded = serde_json::to_string(filters)
+            .map_err(|e| DockerError::Protocol(format!("failed to encode filters: {e}")))?;
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("filters", &encoded)
+            .finish();
+        let resp = Self::check_status(
+            self.request(Method::GET, &format!("/networks?{query}"), None)
+                .await?,
+            "networks",
+        )?;
+        match resp.json()? {
+            Value::Array(items) if items.iter().all(Value::is_object) => Ok(items),
+            _ => Err(DockerError::Protocol(
+                "expected JSON array of objects from /networks".into(),
+            )),
+        }
+    }
+
+    /// `GET /version`: the daemon's `ApiVersion` (docker-py `version="auto"`).
+    pub async fn api_version(&self) -> Result<String, DockerError> {
+        let resp = Self::check_status(
+            self.request(Method::GET, "/version", None).await?,
+            "version",
+        )?;
+        resp.json()?
+            .get("ApiVersion")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .map(ToOwned::to_owned)
+            .ok_or_else(|| DockerError::Protocol("missing ApiVersion in /version response".into()))
+    }
+
+    /// `GET /images/{name}/json`: the image's `Id` (docker-py `images.get(name).id`).
+    pub async fn inspect_image_id(&self, name: &str) -> Result<String, DockerError> {
+        let seg = encode_path_segment(name);
+        let path = format!("/images/{seg}/json");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, name)?;
+        resp.json()?
+            .get("Id")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .map(ToOwned::to_owned)
+            .ok_or_else(|| DockerError::Protocol("missing or empty Id in image inspect".into()))
+    }
+
+    /// `POST /containers/{id}/wait`, with no time limit (docker-py `wait()`).
+    pub async fn wait_container(&self, id_or_name: &str) -> Result<Value, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = format!("/containers/{seg}/wait");
+        let resp = Self::check_status(
+            self.request_with_timeout(Method::POST, &path, None, WAIT_TIMEOUT)
+                .await?,
+            id_or_name,
+        )?;
+        let value = resp.json()?;
+        if !value.is_object() {
+            return Err(DockerError::Protocol(
+                "expected JSON object from container wait".into(),
+            ));
+        }
+        Ok(value)
+    }
+
+    /// `GET /containers/{id}/logs?stdout=1&stderr=1` of a container created without a TTY,
+    /// demultiplexed into one stream in arrival order (docker-py `logs(stdout=True, stderr=True)`).
+    pub async fn container_logs(&self, id_or_name: &str) -> Result<Vec<u8>, DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path =
+            format!("/containers/{seg}/logs?stderr=1&stdout=1&timestamps=0&follow=0&tail=all");
+        let resp = Self::check_status(self.request(Method::GET, &path, None).await?, id_or_name)?;
+        demux_logs(&resp.body)
+    }
+
     pub async fn list_volumes(&self) -> Result<Vec<Value>, DockerError> {
         let resp = Self::check_status(
             self.request(Method::GET, "/volumes", None).await?,
@@ -574,6 +683,27 @@ impl DockerClient {
             ));
         }
         Ok(value)
+    }
+
+    /// Remove a container, a volume or a network (`kind`: `containers`, `volumes`, `networks`),
+    /// where a missing one is [`DockerError::NotFound`], as docker-py's `remove()` raises it. The
+    /// owner migration uses this: an object gone between its inspect and its removal stops the
+    /// step. `remove_container`, `remove_volume` and `remove_network` take a missing one as removed.
+    pub async fn remove_or_not_found(
+        &self,
+        kind: &str,
+        id_or_name: &str,
+        force: bool,
+    ) -> Result<(), DockerError> {
+        let seg = encode_path_segment(id_or_name);
+        let path = if force {
+            format!("/{kind}/{seg}?force=1")
+        } else {
+            format!("/{kind}/{seg}")
+        };
+        let resp = self.request(Method::DELETE, &path, None).await?;
+        Self::check_status(resp, id_or_name)?;
+        Ok(())
     }
 
     pub async fn remove_volume(&self, name: &str) -> Result<(), DockerError> {
@@ -678,4 +808,25 @@ impl DockerClient {
         )?;
         Ok(())
     }
+}
+
+/// Join the payloads of Docker's multiplexed log stream (8-byte frame headers: stream type 0, 1 or
+/// 2, three zero bytes, big-endian payload length). A malformed or cut frame is an error.
+pub fn demux_logs(raw: &[u8]) -> Result<Vec<u8>, DockerError> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut rest = raw;
+    while !rest.is_empty() {
+        if rest.len() < 8 || rest[0] > 2 || rest[1..4] != [0, 0, 0] {
+            return Err(DockerError::Protocol(
+                "malformed multiplexed log stream".into(),
+            ));
+        }
+        let len = u32::from_be_bytes([rest[4], rest[5], rest[6], rest[7]]) as usize;
+        let body = rest
+            .get(8..8 + len)
+            .ok_or_else(|| DockerError::Protocol("truncated multiplexed log frame".into()))?;
+        out.extend_from_slice(body);
+        rest = &rest[8 + len..];
+    }
+    Ok(out)
 }
