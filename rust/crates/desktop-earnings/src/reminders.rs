@@ -80,7 +80,7 @@ fn has_credential_value(values: &BTreeMap<String, String>) -> bool {
 
 fn today(now_ms: i64) -> NaiveDate {
     chrono::DateTime::from_timestamp_millis(now_ms)
-        .map(|t| t.date_naive())
+        .map(|t| t.with_timezone(&chrono::Local).date_naive())
         .unwrap_or_default()
 }
 
@@ -375,6 +375,12 @@ impl EarningsApp {
         let Some(svc) = self.catalog.get(slug) else {
             return Err(ob::ERR_UNKNOWN_REMINDER.to_owned());
         };
+        // Read, decide and write as one step, so two actions never decide from
+        // the same stored row.
+        let _action = self
+            .reminder_action_mu
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
         let now = self.clock.now_ms();
         let (ev, state) = self.evaluate_reminders(now)?;
         let row = state
