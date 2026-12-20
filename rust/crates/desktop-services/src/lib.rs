@@ -973,8 +973,7 @@ impl ServiceManager {
     /// service keeps its row and the next refresh records it (Go manager.go:1320-1456).
     pub async fn refresh_deployments(&self) -> Result<Vec<DeploymentRecord>, String> {
         self.app.ready()?;
-        let mut guards: BTreeMap<String, cashpilot_desktop_app::SlugReleaseGuard> =
-            BTreeMap::new();
+        let mut guards: BTreeMap<String, cashpilot_desktop_app::SlugReleaseGuard> = BTreeMap::new();
         let mut busy: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut hold = |slug: &str| -> bool {
             if slug.is_empty() || guards.contains_key(slug) || busy.contains(slug) {
@@ -2207,12 +2206,20 @@ requirements:
 
         let (_held, guard) = h.mgr.locker().try_lock("pawns").unwrap();
         h.mgr.refresh_deployments().await.unwrap();
-        assert!(lifecycle::get_deployment(&h.app, "pawns").unwrap().is_none());
+        assert!(
+            lifecycle::get_deployment(&h.app, "pawns")
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(tombstones(), 1);
 
         drop(guard);
         h.mgr.refresh_deployments().await.unwrap();
-        assert!(lifecycle::get_deployment(&h.app, "pawns").unwrap().is_some());
+        assert!(
+            lifecycle::get_deployment(&h.app, "pawns")
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[tokio::test]
