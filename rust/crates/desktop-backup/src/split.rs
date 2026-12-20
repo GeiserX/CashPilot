@@ -306,7 +306,7 @@ fn each_member(
                 hdr.typeflag = TYPE_DIR;
             }
             seen = true;
-            let body = if matches!(typeflag, TYPE_REG | TYPE_REG_A | TYPE_CONT) {
+            let body = if matches!(hdr.typeflag, TYPE_REG | TYPE_REG_A | TYPE_CONT) {
                 data
             } else {
                 &[][..]

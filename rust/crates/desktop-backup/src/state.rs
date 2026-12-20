@@ -201,7 +201,8 @@ pub fn exported_state_id(read: &str, now: Result<&str, ()>) -> (String, bool) {
 /// The file and then its folder entry are synced before this returns (Go
 /// `writeStateBackupFile`).
 pub fn write_state_backup_file(path: &Path, bundle: &[u8]) -> std::io::Result<()> {
-    write_state_backup_file_with(path, bundle, sync_dir).map_err(std::io::Error::other)
+    write_state_backup_file_with(path, bundle, sync_dir)
+        .map_err(|e| std::io::Error::new(e.source.kind(), e))
 }
 
 fn write_state_backup_file_with(

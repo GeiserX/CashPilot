@@ -413,10 +413,21 @@ fn create_out_dir(out: &str) -> io::Result<()> {
 /// Archive group names come from untrusted backup bytes. They must remain one
 /// filename component on every platform before being joined to `--out`.
 fn archive_output_path(out: &str, name: &str) -> Result<PathBuf, String> {
-    if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+    // One plain file name only. A `:` is refused too: on Windows `C:` is a
+    // drive prefix that makes `Path::join` drop `out`, and `a:b` names an
+    // NTFS alternate data stream.
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', ':', '\0']) {
         return Err(format!("refusing unsafe archive name {name:?}"));
     }
-    Ok(join(out, &format!("{name}.tar")))
+    let file = format!("{name}.tar");
+    let mut parts = Path::new(&file).components();
+    if !matches!(
+        (parts.next(), parts.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    ) {
+        return Err(format!("refusing unsafe archive name {name:?}"));
+    }
+    Ok(join(out, &file))
 }
 
 #[cfg(test)]
@@ -464,7 +475,17 @@ mod tests {
     fn archive_output_rejects_path_components() {
         assert!(archive_output_path("out", "../escape").is_err());
         assert!(archive_output_path("out", r"..\escape").is_err());
-        assert!(archive_output_path("out", "node").is_ok());
+        assert!(archive_output_path("out", "C:").is_err());
+        assert!(archive_output_path("out", "C:escape").is_err());
+        assert!(archive_output_path("out", "node:stream").is_err());
+        assert!(archive_output_path("out", "nul\0byte").is_err());
+        for bad in ["", ".", "..", "/abs", "a/b", r"a\b"] {
+            assert!(archive_output_path("out", bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(
+            archive_output_path("out", "node").unwrap(),
+            join("out", "node.tar")
+        );
     }
 
     #[test]
