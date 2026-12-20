@@ -641,6 +641,11 @@ impl WindowCache {
                 )
                 .await;
             });
+            // Go counts refreshes in a WaitGroup (`internal/health/windowed.go:175,228,246`),
+            // which keeps nothing once a refresh is done. Drop finished handles here so a
+            // long-lived cache does not grow by one per refresh; unfinished ones stay for
+            // `wait_all`.
+            st.tasks.retain(|h| !h.is_finished());
             st.tasks.push(handle);
         }
         current_hits
@@ -952,5 +957,65 @@ pub fn check_copies(
             listed_at,
             locale,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::UNIX_EPOCH;
+
+    #[tokio::test]
+    async fn finished_refresh_handles_are_reaped_on_next_schedule() {
+        let clock = Arc::new(Mutex::new(UNIX_EPOCH + Duration::from_secs(1_790_000_000)));
+        let clock_fn = clock.clone();
+        let cache = WindowCache::with_clock_and_lan(
+            Arc::new(move || *clock_fn.lock().unwrap()),
+            Arc::new(|_| "192.168.1.20".to_owned()),
+        );
+        let read_fn: ReadWindowFn = Arc::new(|_, _, _, _| Box::pin(async { Ok(String::new()) }));
+        let vars_fn: VarsFn = Arc::new(BTreeMap::new);
+
+        for round in 0..3 {
+            let before = cache
+                .state
+                .lock()
+                .unwrap()
+                .entries
+                .get("svc")
+                .and_then(|e| e.checked);
+            cache.hits_of(
+                "svc".into(),
+                read_fn.clone(),
+                vars_fn.clone(),
+                None,
+                vec![],
+                UNIX_EPOCH,
+                "en",
+            );
+            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            loop {
+                {
+                    let st = cache.state.lock().unwrap();
+                    let e = &st.entries["svc"];
+                    if !e.running && st.tasks.iter().all(|h| h.is_finished()) {
+                        assert_ne!(e.checked, before, "round {round} scheduled no refresh");
+                        break;
+                    }
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "refresh never finished"
+                );
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            let mut now = clock.lock().unwrap();
+            *now += WINDOW_EVERY + Duration::from_secs(1);
+        }
+
+        let left = cache.state.lock().unwrap().tasks.len();
+        assert!(left <= 1, "finished refresh handles kept: {left}");
+        cache.wait_all().await;
+        assert!(cache.state.lock().unwrap().tasks.is_empty());
     }
 }
