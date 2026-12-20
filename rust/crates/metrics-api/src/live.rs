@@ -164,8 +164,16 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The live registry is process-wide and the test harness runs tests on
+    /// several threads, so each test holds this lock for its whole body.
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        static SERIAL: Mutex<()> = Mutex::new(());
+        SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     #[test]
     fn live_counters_survive_scrapes_and_keep_their_own_created_time() {
+        let _serial = serial();
         reset();
         assert!(!http_started("GET", "/metrics"));
         assert!(http_started("GET", "/api/workers/42"));
@@ -198,6 +206,7 @@ mod tests {
 
     #[test]
     fn unauthenticated_paths_and_methods_cannot_grow_the_registry() {
+        let _serial = serial();
         reset();
         for i in 0..200 {
             let path = format!("/api/probe-{i}/x");
@@ -230,6 +239,7 @@ mod tests {
 
     #[test]
     fn unlabelled_families_keep_the_process_start_as_created() {
+        let _serial = serial();
         reset();
         inc("login_rate_limited_total", &[], 1.0, 100.0);
         observe("collection_duration_seconds", &[], 0.5, 100.0);
@@ -248,6 +258,7 @@ mod tests {
 
     #[test]
     fn unparseable_heartbeats_count_once_per_refresh_not_per_scrape() {
+        let _serial = serial();
         reset();
         let snapshot = json!({"created_at": 1.0, "workers": [
             {"name": "w", "client_id": "stable", "status": "online", "last_heartbeat": "invalid"},

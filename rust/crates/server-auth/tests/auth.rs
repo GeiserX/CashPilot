@@ -836,7 +836,7 @@ fn cookie_path_is_the_exact_prefix_like_3x() {
 #[test]
 fn a_prefixed_cookie_change_also_expires_the_legacy_trailing_slash_cookie() {
     use cashpilot_server_auth::session::{SecureCookiePolicy, SessionManager};
-    let key = Secret::new(&["session", "test", "material"].join("-").repeat(3));
+    let key = Secret::new(["session", "test", "material"].join("-").repeat(3));
     let sessions = SessionManager::new(&key, 0.0, SecureCookiePolicy::Never);
     assert!(sessions.build_legacy_clear_cookie_header("").is_none());
     let legacy = sessions
