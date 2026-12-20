@@ -492,6 +492,21 @@ impl ServiceManager {
                 }
             })?;
 
+        if let Some(proxy) = left_proxy {
+            // Go manager.go:672-678: the primary runs from this machine's own IP now, as
+            // the owner confirmed, so the route goes before the copies and the
+            // scale-down, which can still fail.
+            if let Err(e) = lifecycle::clear_route(&self.app, slug) {
+                lifecycle::record_runtime_event(&self.app, slug, "route_error", &e);
+            }
+            lifecycle::record_runtime_event(
+                &self.app,
+                slug,
+                "route_left",
+                &format!("proxy {proxy}"),
+            );
+        }
+
         for copy_spec in &copy_specs {
             self.app
                 .engines()
@@ -533,10 +548,6 @@ impl ServiceManager {
                     Err(e) => return Err(with_volumes_left(e.to_string(), &volumes_left).into()),
                 }
             }
-        }
-
-        if left_proxy.is_some() {
-            lifecycle::clear_route(&self.app, slug)?;
         }
 
         let record = lifecycle::upsert_deployment(
@@ -3490,6 +3501,8 @@ requirements:
         deploys: std::sync::atomic::AtomicUsize,
         /// Every copy removal reports, after the copy went, that its volume stayed.
         leave_volumes: std::sync::atomic::AtomicBool,
+        /// Every deploy of copy 2 or later fails.
+        fail_copies: std::sync::atomic::AtomicBool,
     }
 
     /// A bound session whose copy removals remove the copy, then fail the way
@@ -3568,6 +3581,11 @@ requirements:
         ) -> BoxFuture<'a, Result<ct::ContainerInfo, ContainerError>> {
             use std::sync::atomic::Ordering;
             self.deploys.fetch_add(1, Ordering::SeqCst);
+            if self.fail_copies.load(Ordering::SeqCst) && spec.instance >= 2 {
+                return Box::pin(async {
+                    Err(ContainerError::Failed("copy start failed".to_owned()))
+                });
+            }
             if self.undo.load(Ordering::SeqCst) {
                 return Box::pin(async {
                     Err(ContainerError::Failed(format!(
@@ -3719,6 +3737,7 @@ requirements:
                 undo: std::sync::atomic::AtomicBool::new(false),
                 deploys: std::sync::atomic::AtomicUsize::new(0),
                 leave_volumes: std::sync::atomic::AtomicBool::new(false),
+                fail_copies: std::sync::atomic::AtomicBool::new(false),
             });
             *wrapped.lock().unwrap() = Some(rt.clone());
             rt
@@ -3763,6 +3782,71 @@ requirements:
         );
     }
 
+    /// Go Deploy (services/manager.go:672-678): once the direct primary runs, the route is
+    /// gone, so a later copy failure does not leave a route that says the service runs
+    /// through a proxy.
+    #[tokio::test]
+    async fn a_copy_failure_after_a_cutover_leaves_no_route() {
+        let wrapped = std::sync::Mutex::new(None::<Arc<UndoingRuntime>>);
+        let h = setup_real_catalog_harness_with(Some(&|inner| {
+            let rt = Arc::new(UndoingRuntime {
+                inner,
+                undo: std::sync::atomic::AtomicBool::new(false),
+                deploys: std::sync::atomic::AtomicUsize::new(0),
+                leave_volumes: std::sync::atomic::AtomicBool::new(false),
+                fail_copies: std::sync::atomic::AtomicBool::new(false),
+            });
+            *wrapped.lock().unwrap() = Some(rt.clone());
+            rt
+        }));
+        let rt = wrapped.lock().unwrap().clone().unwrap();
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        let routes = || -> i64 {
+            h.app
+                .with_store(|store| {
+                    store
+                        .connection()
+                        .query_row(
+                            "SELECT COUNT(*) FROM routes WHERE slug = 'honeygain'",
+                            [],
+                            |row| row.get(0),
+                        )
+                        .unwrap()
+                })
+                .unwrap()
+        };
+        h.app
+            .with_store_mut(|store| {
+                store
+                    .connection()
+                    .execute(
+                        "INSERT INTO routes (slug, proxy_id, created_at) VALUES ('honeygain', 7, '2026-12-16T00:00:00Z')",
+                        [],
+                    )
+                    .unwrap();
+            })
+            .unwrap();
+        assert_eq!(routes(), 1);
+        rt.fail_copies
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+
+        let err = h
+            .mgr
+            .deploy_service_leaving_route("honeygain", &vals, None, Some(2))
+            .await
+            .unwrap_err();
+        assert!(err.contains("copy start failed"), "{err}");
+        assert_eq!(routes(), 0);
+        let live = h.runtime.list(CancellationToken::new()).await.unwrap();
+        assert!(
+            live.iter()
+                .any(|c| c.slug == "honeygain" && c.instance == 1),
+            "the primary runs: {live:?}"
+        );
+    }
+
     /// Go Remove (services/manager.go:1060-1073, app.go:2034-2038): a copy that went while
     /// its volume stayed on disk does not stop the removal. The other copies and the
     /// primary go, the record goes, and the answer names the volume left.
@@ -3775,6 +3859,7 @@ requirements:
                 undo: std::sync::atomic::AtomicBool::new(false),
                 deploys: std::sync::atomic::AtomicUsize::new(0),
                 leave_volumes: std::sync::atomic::AtomicBool::new(false),
+                fail_copies: std::sync::atomic::AtomicBool::new(false),
             });
             *wrapped.lock().unwrap() = Some(rt.clone());
             rt
@@ -3836,6 +3921,7 @@ requirements:
                 undo: std::sync::atomic::AtomicBool::new(false),
                 deploys: std::sync::atomic::AtomicUsize::new(0),
                 leave_volumes: std::sync::atomic::AtomicBool::new(false),
+                fail_copies: std::sync::atomic::AtomicBool::new(false),
             });
             *undoing.lock().unwrap() = Some(rt.clone());
             rt
