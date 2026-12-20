@@ -167,6 +167,30 @@ pub fn ours(labels: Option<&Value>) -> bool {
         .is_some_and(|v| CASHPILOT_DEPLOYED.contains(&v))
 }
 
+/// The volume a backup volume holds the data of (`cashpilot.backup-of`).
+fn backup_of(volume: &Value) -> Option<&str> {
+    volume
+        .get("Labels")
+        .and_then(|l| l.get(BACKUP_LABEL))
+        .and_then(Value::as_str)
+}
+
+/// 3.x `record["digest"]["digest"]`: a record without the backup's digest cannot verify the
+/// restore, so nothing is removed on its word.
+fn recorded_digest(record: &Value, vol: &str) -> Step<String> {
+    match record
+        .get("digest")
+        .and_then(|d| d.get("digest"))
+        .and_then(Value::as_str)
+    {
+        Some(d) if !d.is_empty() => Ok(d.to_owned()),
+        _ => error(format!(
+            "the record of {vol} holds no digest of its backup {}; {vol} was not used. Both are kept.",
+            text(record, "backup")
+        )),
+    }
+}
+
 pub fn backup_name(volume: &str) -> String {
     format!("{volume}{BACKUP_SUFFIX}")
 }
@@ -851,9 +875,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 .collect();
             for c in self.on_network(name)? {
                 let cname = name_of(&c);
-                if known.contains(&cname) {
-                    continue;
-                }
+                // A recorded name proves nothing: whoever holds it now must be the worker's.
                 if !ours(container_labels(&c)) {
                     // Leave it as it is, with the members an earlier run took off back on.
                     self.reconnect(current, &record)?;
@@ -863,6 +885,9 @@ impl<'a, E: Engine> Migrator<'a, E> {
                          network was left as it was. To move it, disconnect that container (docker network \
                          disconnect {name} {cname}) and run docker compose up -d again."
                     )));
+                }
+                if known.contains(&cname) {
+                    continue;
                 }
                 if let Some(members) = record["members"].as_array_mut() {
                     members.push(member(&c, name));
@@ -916,6 +941,10 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 Err(EngineError::NotFound(_)) => continue, // a volume plan recreates it on this network
                 Err(e) => return Err(e.into()),
             };
+            if !ours(container_labels(&c)) {
+                // Another container took the recorded name; it is not the member, so it stays off.
+                continue;
+            }
             let endpoint = networks_of(&c)
                 .get(record_name)
                 .cloned()
@@ -1298,8 +1327,15 @@ impl<'a, E: Engine> Migrator<'a, E> {
             // Nothing is removed yet, so the earners go back to earning on their own volumes.
             // Their backups are stale from now on: the records go first, so the next run copies
             // everything again. The plan goes too, unless an earner would not start.
+            // A volume whose original is already gone (an earlier run got past its removal) keeps
+            // its record and the plan stays: its backup is the only copy of the data.
+            let mut cut_over = false;
             for vol in &volumes {
-                self.state.drop_record("volumes", vol)?;
+                if self.original_present(vol)? {
+                    self.state.drop_record("volumes", vol)?;
+                } else {
+                    cut_over = true;
+                }
             }
             let mut all_back = true;
             for info in &owners {
@@ -1320,7 +1356,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
             for info in &joined {
                 self.left_for_the_worker(info);
             }
-            if all_back {
+            if all_back && !cut_over {
                 self.state.drop_record("plans", text(plan, "key"))?;
             }
             return Err(fault);
@@ -1360,12 +1396,34 @@ impl<'a, E: Engine> Migrator<'a, E> {
         ));
     }
 
-    pub fn back_up(&mut self, vol: &str, used_by: &[String]) -> Step<()> {
-        let record = self.state.get("volumes", vol)?;
-        if truthy(record.as_ref().and_then(|r| r.get("backed_up"))) {
-            return Ok(());
+    /// The original volume still exists without the label, so it still holds the data.
+    fn original_present(&self, vol: &str) -> Step<bool> {
+        match self.engine.volume(vol) {
+            Ok(attrs) => Ok(!owned(attrs.get("Labels"))),
+            Err(EngineError::NotFound(_)) => Ok(false),
+            Err(e) => Err(e.into()),
         }
-        let attrs = self.engine.volume(vol)?;
+    }
+
+    pub fn back_up(&mut self, vol: &str, used_by: &[String]) -> Step<()> {
+        let record = self
+            .state
+            .get("volumes", vol)?
+            .filter(|r| truthy(r.get("backed_up")));
+        // 3.x returns here whenever a record says backed up. While the original is still there,
+        // its backup may have gone or changed since that record was made, and the original is
+        // removed next, so it is copied and verified again. Only once the original is gone is
+        // the record the backup's only proof, and then it must hold the digest.
+        let attrs = match self.engine.volume(vol) {
+            Ok(attrs) if !owned(attrs.get("Labels")) => attrs,
+            found => {
+                if let Some(record) = record {
+                    recorded_digest(&record, vol)?;
+                    return Ok(());
+                }
+                found?
+            }
+        };
         if owned(attrs.get("Labels")) {
             return error(format!(
                 "{vol} already carries the label but no backup of it is recorded; not touching it"
@@ -1376,15 +1434,20 @@ impl<'a, E: Engine> Migrator<'a, E> {
             Err(EngineError::NotFound(_)) => {
                 self.engine
                     .create_volume(&backup, &json!({BACKUP_LABEL: vol}))?;
+                // Docker answers a create of a name that exists with that volume, as it is.
+                let created = self.engine.volume(&backup)?;
+                if backup_of(&created) != Some(vol) {
+                    return error(format!(
+                        "{backup} appeared while the migration made it and is not a CashPilotClub backup of \
+                         {vol}, so nothing was copied into it. Rename or remove it and run docker compose up -d \
+                         again."
+                    ));
+                }
             }
             Ok(existing) => {
                 // Ours from an interrupted run, or a volume of the operator's that only shares the
                 // name: the copy wipes it, so only ever the first.
-                let of = existing
-                    .get("Labels")
-                    .and_then(|l| l.get(BACKUP_LABEL))
-                    .and_then(Value::as_str);
-                if of != Some(vol) {
+                if backup_of(&existing) != Some(vol) {
                     return error(format!(
                         "{backup}, where the backup of {vol} goes, already exists and is not a CashPilotClub \
                          backup of it, so nothing was copied into it. Rename or remove it and run docker compose \
@@ -1430,6 +1493,24 @@ impl<'a, E: Engine> Migrator<'a, E> {
         if truthy(record.get("restored")) {
             return Ok(());
         }
+        // Everything the restore needs is checked before the original goes: the digest that
+        // verifies the copy back, and the backup volume itself.
+        let backup = text(&record, "backup").to_owned();
+        let recorded = recorded_digest(&record, vol)?;
+        match self.engine.volume(&backup) {
+            Ok(b) if backup_of(&b) == Some(vol) => {}
+            Ok(_) => {
+                return error(format!(
+                    "{backup} is no longer the CashPilotClub backup of {vol}; {vol} was not touched."
+                ));
+            }
+            Err(EngineError::NotFound(_)) => {
+                return error(format!(
+                    "the backup {backup} of {vol} is gone; {vol} was not touched."
+                ));
+            }
+            Err(e) => return Err(e.into()),
+        }
         let mut current = match self.engine.volume(vol) {
             Ok(v) => Some(v),
             Err(EngineError::NotFound(_)) => None,
@@ -1450,21 +1531,15 @@ impl<'a, E: Engine> Migrator<'a, E> {
                     .or_insert(json!(created));
             }
             self.engine.create_volume(vol, &Value::Object(labels))?;
+            // Docker answers a create of a name that exists with that volume, as it is.
+            if !owned(self.engine.volume(vol)?.get("Labels")) {
+                return error(format!(
+                    "{vol} appeared while the migration made it again and does not carry {OWNER_LABEL}={OWNER}, \
+                     so nothing was copied into it. Its backup {backup} is kept: remove the new {vol} and run \
+                     docker compose up -d again."
+                ));
+            }
         }
-        let backup = text(&record, "backup").to_owned();
-        // 3.x `record["digest"]["digest"]`: a record without the backup's digest cannot verify
-        // the restore, so it stops here.
-        let Some(recorded) = record
-            .get("digest")
-            .and_then(|d| d.get("digest"))
-            .and_then(Value::as_str)
-            .map(ToOwned::to_owned)
-        else {
-            return error(format!(
-                "the record of {vol} holds no digest of its backup {backup}; {vol} was not used. Both are \
-                 kept."
-            ));
-        };
         let result = self.copy(&backup, vol)?;
         if text(&result, "digest") != recorded {
             return error(format!(

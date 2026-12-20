@@ -5,6 +5,7 @@ set -euo pipefail
 umask 077
 scratch=$(mktemp -d /tmp/cashpilot-smoke.XXXXXXXXXX)
 proxy_vol=""
+mig_state=""
 
 # Use only the default local engine. Ignore host contexts, proxies and credentials.
 docker_local() {
@@ -43,6 +44,9 @@ cleanup() {
     fi
     if [[ -n $proxy_vol ]]; then
         docker_local volume rm -f "$proxy_vol" >/dev/null 2>&1 || true
+    fi
+    if [[ -n $mig_state ]]; then
+        docker_local volume rm -f "$mig_state" >/dev/null 2>&1 || true
     fi
     rm -rf -- "$scratch"
     exit "$result"

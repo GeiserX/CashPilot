@@ -63,6 +63,9 @@ struct Inner {
     start_fails: BTreeSet<String>,
     api_version: String,
     status_at_copy: Vec<BTreeMap<String, String>>,
+    /// Volumes another client makes between the migrator's inspect and its create: Docker then
+    /// answers the create with the existing volume, its labels and data as they are.
+    squat_on_create: BTreeMap<String, (Value, Files)>,
 }
 
 struct Fake {
@@ -620,6 +623,19 @@ impl Engine for Fake {
 
     fn create_volume(&self, name: &str, labels: &Value) -> Result<(), EngineError> {
         let mut i = self.i();
+        if let Some((theirs, data)) = i.squat_on_create.remove(name) {
+            i.vols.insert(
+                name.into(),
+                Vol {
+                    labels: theirs,
+                    driver: "local".into(),
+                    options: Value::Null,
+                    created: None,
+                },
+            );
+            i.data.insert(name.into(), data);
+            return Ok(());
+        }
         i.vols.insert(
             name.into(),
             Vol {
@@ -1432,6 +1448,27 @@ fn a_stranger_that_joined_before_the_retry_leaves_the_network_whole() {
 }
 
 #[test]
+fn a_stranger_that_took_a_members_name_leaves_the_network_whole() {
+    let (d, a, b) = two_on_a_bridge();
+    let net_id = d.net_id("my-earners");
+    d.i().crash_on_disconnect_call = Some(2);
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    Engine::remove_container(&d, &b).unwrap();
+    let stranger = d.add("cashpilot-b", json!({}), &[], &["my-earners"], true);
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.warnings), (0, 1));
+    assert_eq!(d.net_id("my-earners"), net_id);
+    assert!(!d.net_labels("my-earners").contains_key(OWNER_LABEL));
+    for c in [&a, &stranger] {
+        assert!(
+            Inner::net_names(&d.get(c).unwrap()).contains(&"my-earners".to_owned()),
+            "{c}"
+        );
+    }
+}
+
+#[test]
 fn a_worker_container_that_joined_before_the_retry_comes_along() {
     let (d, a, b) = two_on_a_bridge();
     d.i().crash_on_disconnect_call = Some(2);
@@ -1906,10 +1943,155 @@ fn a_3x_state_record_is_read_and_finished() {
     );
     std::fs::write(dir.path().join("volumes/mysterium-data.json"), record).unwrap();
     assert_eq!(go(&d, dir.path()).code, 0);
-    // The recorded backup was trusted, not copied again: only the restore copied.
-    assert_eq!(d.copies(), vec![(backup, "mysterium-data".to_owned())]);
+    // The original was still there, so its backup was taken and verified again before the
+    // original went, into the same backup volume the record names.
+    assert_eq!(
+        d.copies(),
+        vec![
+            ("mysterium-data".to_owned(), backup.clone()),
+            (backup, "mysterium-data".to_owned())
+        ]
+    );
     assert_eq!(d.data("mysterium-data"), Some(identity()));
     assert_eq!(d.vol_labels("mysterium-data"), owner());
+}
+
+/// A run killed while it copied the backup back: the original is gone, the plan and the volume
+/// record are stored, and the backup is the only whole copy.
+fn killed_past_the_cutover() -> (Install, tempfile::TempDir) {
+    let inst = install();
+    let dir = tmp();
+    inst.d.i().crash_at = Some(2);
+    assert_eq!(go(&inst.d, dir.path()).code, KILLED);
+    assert_eq!(inst.d.vol_labels("mysterium-data"), owner());
+    (inst, dir)
+}
+
+fn write_3x_volume_record(dir: &Path, backup: &str, digest: &Value) {
+    let record = format!(
+        "{{\n \"backed_up\": true,\n \"backup\": \"{backup}\",\n \"created\": \"\",\n \"digest\": {digest},\n \"labels\": {{}},\n \"restored\": false,\n \"used_by\": [\n  \"cashpilot-mysterium\"\n ],\n \"volume\": \"mysterium-data\"\n}}"
+    );
+    std::fs::write(dir.join("volumes/mysterium-data.json"), record).unwrap();
+}
+
+#[test]
+fn a_3x_record_past_the_cutover_is_trusted_and_finished() {
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    let backup = backup_name("mysterium-data");
+    write_3x_volume_record(dir.path(), &backup, &fake_digest(&identity()));
+    let before = d.copies().len();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    // The original is gone, so the recorded backup is the proof: only the restore copied.
+    assert_eq!(
+        d.copies()[before..],
+        [(backup, "mysterium-data".to_owned())]
+    );
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+}
+
+#[test]
+fn past_the_cutover_a_record_without_a_digest_keeps_the_backup_and_the_plan() {
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    let backup = backup_name("mysterium-data");
+    write_3x_volume_record(dir.path(), &backup, &json!({}));
+    let before = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(
+        out.lines
+            .iter()
+            .any(|(l, m)| *l == Level::Error && m.contains("holds no digest of its backup"))
+    );
+    // Nothing was copied either way, and the records that lead back to the data stay.
+    assert_eq!(d.copies().len(), before);
+    assert_eq!(d.data(&backup), Some(identity()));
+    let state = State::new(dir.path());
+    assert!(state.get("volumes", "mysterium-data").unwrap().is_some());
+    assert_eq!(state.all("plans").unwrap().len(), 1);
+    // With the digest back, the next run finishes.
+    write_3x_volume_record(dir.path(), &backup, &fake_digest(&identity()));
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+}
+
+#[test]
+fn a_backup_that_changed_since_its_record_is_taken_again_before_the_original_goes() {
+    let backup = backup_name("mysterium-data");
+    for gone in [false, true] {
+        let Install { d, .. } = install();
+        let dir = tmp();
+        std::fs::create_dir_all(dir.path().join("volumes")).unwrap();
+        // A valid record, but the backup it names no longer holds that data, or is gone.
+        write_3x_volume_record(dir.path(), &backup, &fake_digest(&identity()));
+        if !gone {
+            Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
+            d.i()
+                .data
+                .insert(backup.clone(), files(&[("other", "data")]));
+        }
+        assert_eq!(go(&d, dir.path()).code, 0, "gone={gone}");
+        assert_eq!(d.data("mysterium-data"), Some(identity()), "gone={gone}");
+        assert_eq!(d.data(&backup), Some(identity()), "gone={gone}");
+        assert_eq!(d.status("cashpilot-mysterium"), "running", "gone={gone}");
+    }
+}
+
+#[test]
+fn restore_refuses_a_record_without_a_digest_before_it_removes_the_original() {
+    let Install { d, .. } = install();
+    let backup = backup_name("mysterium-data");
+    Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
+    d.i().data.insert(backup.clone(), identity());
+    let myst = d.get("cashpilot-mysterium").unwrap()["Id"].clone();
+    Engine::remove_container(&d, myst.as_str().unwrap()).unwrap();
+    let dir = tmp();
+    let state = State::new(dir.path());
+    state
+        .put(
+            "volumes",
+            "mysterium-data",
+            &json!({"volume": "mysterium-data", "backup": backup, "backed_up": true, "restored": false, "digest": {}, "labels": {}, "created": ""}),
+        )
+        .unwrap();
+    let mut m = Migrator::new(&d, State::new(dir.path()), "sha256:worker", "cashpilot", "");
+    let fault = m.restore("mysterium-data").unwrap_err();
+    assert!(fault.message().contains("holds no digest"), "{fault}");
+    // The original is still there, unlabelled, with its data.
+    assert_eq!(d.vol_labels("mysterium-data"), Value::Null);
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert!(d.copies().is_empty());
+}
+
+#[test]
+fn a_volume_that_appears_at_create_is_never_copied_into() {
+    let theirs = files(&[("photos", "the operator's own")]);
+    // The backup's name, taken between the inspect and the create.
+    let Install { d, myst, .. } = install();
+    let backup = backup_name("mysterium-data");
+    d.i()
+        .squat_on_create
+        .insert(backup.clone(), (json!({}), theirs.clone()));
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert_eq!(d.data(&backup), Some(theirs.clone()));
+    assert!(d.copies().is_empty());
+    assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+    // The volume's own name, taken between the restore's removal and its create.
+    let Install { d, .. } = install();
+    d.i()
+        .squat_on_create
+        .insert("mysterium-data".into(), (json!({}), theirs.clone()));
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert_eq!(d.data("mysterium-data"), Some(theirs));
+    assert!(
+        !d.copies()
+            .contains(&(backup.clone(), "mysterium-data".to_owned()))
+    );
+    assert_eq!(d.data(&backup), Some(identity()));
 }
 
 #[test]
@@ -1932,32 +2114,22 @@ fn a_copy_that_prints_no_digest_is_never_taken_as_verified() {
 }
 
 #[test]
-fn a_record_without_the_backups_digest_is_never_restored_from() {
+fn a_record_without_a_digest_is_backed_up_again_while_the_original_is_there() {
     let Install { d, .. } = install();
     let backup = backup_name("mysterium-data");
     Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
     d.i().data.insert(backup.clone(), identity());
     let dir = tmp();
     std::fs::create_dir_all(dir.path().join("volumes")).unwrap();
-    let record = format!(
-        "{{\n \"backed_up\": true,\n \"backup\": \"{backup}\",\n \"created\": \"\",\n \"digest\": {{}},\n \"labels\": {{}},\n \"restored\": false,\n \"used_by\": [\n  \"cashpilot-mysterium\"\n ],\n \"volume\": \"mysterium-data\"\n}}"
-    );
-    std::fs::write(dir.path().join("volumes/mysterium-data.json"), record).unwrap();
-    let out = go(&d, dir.path());
-    assert_eq!(out.code, 1);
-    assert!(
-        out.lines
-            .iter()
-            .any(|(l, m)| *l == Level::Error && m.contains("holds no digest of its backup"))
-    );
-    // The backup is whole and the record still says it was never restored.
-    assert_eq!(d.data(&backup), Some(identity()));
+    write_3x_volume_record(dir.path(), &backup, &json!({}));
+    // The record proves nothing, so the backup is taken again before the original goes.
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.copies()[0], ("mysterium-data".to_owned(), backup.clone()));
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.vol_labels("mysterium-data"), owner());
     let state = State::new(dir.path());
-    assert_eq!(
-        state.get("volumes", "mysterium-data").unwrap().unwrap()["restored"],
-        false
-    );
-    assert!(!d.copies().contains(&(backup, "mysterium-data".to_owned())));
+    let record = state.get("volumes", "mysterium-data").unwrap().unwrap();
+    assert_eq!(record["digest"], fake_digest(&identity()));
 }
 
 /// The real [`Engine`] against a daemon on a Unix socket: it asks for the API version on
