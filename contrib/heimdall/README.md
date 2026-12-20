@@ -41,7 +41,7 @@ are deleted. Steps 1–2 are a web form and cannot be scripted.
 
    | Field | Value |
    |---|---|
-   | Name | `CashPilot` |
+   | Name | `CashPilotClub` |
    | Website | `https://github.com/GeiserX/CashPilot` |
    | Licence | `GNU General Public License v3.0 or later` |
    | Description | Self-hosted passive income orchestrator. Deploy, manage and monitor bandwidth-sharing, DePIN, storage and GPU compute containers from one dashboard, with every service's earnings tracked in one place. |

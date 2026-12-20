@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cashpilot-vm: the Linux Secure VM. One fenced QEMU/KVM guest per computer
-# that runs a CashPilot worker, so earners deployed to it run in a VM.
+# that runs a CashPilotClub worker, so earners deployed to it run in a VM.
 #
 #   sudo bash cashpilot-vm install --ui http://ui-host:8080 [--host-worker NAME]
 #   sudo bash cashpilot-vm install --desktop --owner UID --ref COMMIT --yes
@@ -3172,7 +3172,7 @@ svc_install() {
 units_write() {
   cat >"$UNIT_DIR/cashpilot-vm-net.service" <<EOF || return 1
 [Unit]
-Description=CashPilot Secure VM: network namespace and fence
+Description=CashPilotClub Secure VM: network namespace and fence
 Wants=network-online.target
 After=network-online.target
 
@@ -3193,7 +3193,7 @@ EOF
   # is for good.
   cat >"$UNIT_DIR/cashpilot-vm.service" <<EOF || return 1
 [Unit]
-Description=CashPilot Secure VM: the guest
+Description=CashPilotClub Secure VM: the guest
 Wants=cashpilot-vm-net.service
 After=cashpilot-vm-net.service
 StartLimitIntervalSec=0
@@ -3212,7 +3212,7 @@ WantedBy=multi-user.target
 EOF
   cat >"$UNIT_DIR/cashpilot-vm-guard.service" <<EOF || return 1
 [Unit]
-Description=CashPilot Secure VM: fence guard
+Description=CashPilotClub Secure VM: fence guard
 After=cashpilot-vm-net.service
 
 [Service]
@@ -3221,7 +3221,7 @@ ExecStart=$BIN guard
 EOF
   cat >"$UNIT_DIR/cashpilot-vm-guard.timer" <<EOF || return 1
 [Unit]
-Description=CashPilot Secure VM: fence guard every 60 s
+Description=CashPilotClub Secure VM: fence guard every 60 s
 
 [Timer]
 OnBootSec=30
@@ -3238,7 +3238,7 @@ EOF
   is_desktop && proof_cap=120
   cat >"$UNIT_DIR/cashpilot-vm-proof.service" <<EOF || return 1
 [Unit]
-Description=CashPilot Secure VM: proof of the fence
+Description=CashPilotClub Secure VM: proof of the fence
 After=cashpilot-vm-net.service
 
 [Service]
@@ -3249,7 +3249,7 @@ EOF
   if is_desktop; then
     cat >"$UNIT_DIR/cashpilot-vm-netwatch.service" <<EOF || return 1
 [Unit]
-Description=CashPilot Secure VM: cut the guest on a network change
+Description=CashPilotClub Secure VM: cut the guest on a network change
 After=cashpilot-vm-net.service
 
 [Service]
@@ -3621,7 +3621,7 @@ install_step() {
 render_wrapper() {
   cat <<EOF
 #!/bin/sh
-# cashpilot-vm-desktop: written by cashpilot-vm install --desktop. CashPilot
+# cashpilot-vm-desktop: written by cashpilot-vm install --desktop. CashPilotClub
 # Desktop runs it with pkexec. It takes exactly one word: start, stop or remove.
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -3859,12 +3859,12 @@ desktop_first_proof() { systemctl start cashpilot-vm-proof.service; }
 
 usage() {
   cat <<EOF
-cashpilot-vm $CPVM_VERSION: the Linux Secure VM for CashPilot
+cashpilot-vm $CPVM_VERSION: the Linux Secure VM for CashPilotClub
 
   install --ui URL [--host-worker NAME] [--ref TAG] [--ram MB] [--cpus N]
           [--disk GB] [--port PORT] [--worker-url URL] [--net 10.213.0] [--yes]
   install --desktop --owner UID --ref COMMIT --yes [--ram MB] [--cpus N]
-          [--disk GB] [--net 10.213.0]   (for CashPilot Desktop)
+          [--disk GB] [--net 10.213.0]   (for CashPilotClub Desktop)
   verify [--json] [--prove-red]
   status [--json]
   start | stop
@@ -4017,9 +4017,9 @@ install_absent() {
   if [ -e "$DESKTOP_DIR" ]; then
     local undo
     if undo=$(desktop_undo_command); then
-      die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: $undo"
+      die "a Secure VM set up by CashPilotClub Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: $undo"
     fi
-    die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish, and no command to undo it is left on this computer. Run remove with a saved copy of this script: sudo bash cashpilot-vm remove"
+    die "a Secure VM set up by CashPilotClub Desktop is here, or its removal did not finish, and no command to undo it is left on this computer. Run remove with a saved copy of this script: sudo bash cashpilot-vm remove"
   fi
 }
 
@@ -4441,19 +4441,19 @@ cmd_install() {
     # Desktop mode: Desktop calls the guest's worker; nothing in the guest
     # calls out to a UI. It never reads a terminal: Desktop prints the
     # command, and its page has shown the plan already.
-    [ ${#server_only[@]} -eq 0 ] || die "--desktop takes no ${server_only[*]}: CashPilot Desktop reaches the guest's worker itself"
+    [ ${#server_only[@]} -eq 0 ] || die "--desktop takes no ${server_only[*]}: CashPilotClub Desktop reaches the guest's worker itself"
     [ "$yes" = 1 ] || die "--desktop needs --yes: it never asks on a terminal"
     ! is_unraid || die "--desktop is not for Unraid"
     [ -z "${CPVM_HOME:-}" ] || die "--desktop keeps the guest in /var/lib/cashpilot-vm: unset CPVM_HOME"
     [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || die "--desktop needs --ref with the 40-hex commit this script comes from"
-    [[ "$owner" =~ ^[0-9]+$ ]] || die "--desktop needs --owner with the uid of the user CashPilot Desktop runs as"
+    [[ "$owner" =~ ^[0-9]+$ ]] || die "--desktop needs --owner with the uid of the user CashPilotClub Desktop runs as"
     if [ "$owner" = 0 ] || [[ "$owner" = 0* ]]; then die "--owner must be a user's uid, not root's (0)"; fi
     getent passwd "$owner" >/dev/null 2>&1 || die "no user on this computer has uid $owner"
     [ -z "${SUDO_UID:-}" ] || [ "$SUDO_UID" = "$owner" ] || die "--owner $owner is not the user who ran sudo (uid $SUDO_UID)"
     DESKTOP=1 OWNER_UID=$owner
   else
     [ "$owner_given" = 0 ] || die "--owner goes with --desktop"
-    [ -n "$UI_URL" ] || die "--ui is required: the URL of your CashPilot UI, as your workers use it"
+    [ -n "$UI_URL" ] || die "--ui is required: the URL of your CashPilotClub UI, as your workers use it"
   fi
   [[ "$VM_RAM_MB" =~ ^[0-9]+$ ]] && [ "$VM_RAM_MB" -ge 1024 ] || die "--ram must be 1024 MB or more"
   [[ "$VM_CPUS" =~ ^[0-9]+$ ]] && [ "$VM_CPUS" -ge 1 ] || die "--cpus must be 1 or more"
@@ -4476,7 +4476,7 @@ cmd_install() {
     desktop_pick_net "$net_given"
     cat <<EOF
 
-This installs one Secure VM for CashPilot Desktop on this computer:
+This installs one Secure VM for CashPilotClub Desktop on this computer:
   guest      Debian 13, ${VM_RAM_MB} MB RAM, ${VM_CPUS} CPUs, ${VM_DISK_GB} GB disk (grows as used), at $STATE
   worker     reached from this computer only, at http://$VN_IP:$GUEST_WORKER_PORT, with a key only uid $OWNER_UID can read
   network    namespace $NS; the guest reaches the internet only, out this computer's own path
@@ -4529,7 +4529,7 @@ EOF
   if [ ${#PKGS[@]} -gt 0 ]; then say "  packages   installs ${PKGS[*]}"; fi
   if [ ${#MODS_MISSING[@]} -gt 0 ]; then say "  kernel     installs kernel-modules-extra-$(uname -r), for ${MODS_MISSING[*]}"; fi
   if is_desktop; then
-    say "Undo it in CashPilot Desktop, or run: sudo $WRAPPER remove"
+    say "Undo it in CashPilotClub Desktop, or run: sudo $WRAPPER remove"
     say ""
   else
     cat <<EOF
@@ -4662,8 +4662,8 @@ EOF
   if is_desktop; then
     # The gate Desktop will pass: its key, its path, an answer with a client id.
     install_step worker
-    say "First boot done. Waiting for the worker to answer CashPilot Desktop's key..."
-    wait_for 300 "the guest's worker to answer CashPilot Desktop's key" worker_status_ok
+    say "First boot done. Waiting for the worker to answer CashPilotClub Desktop's key..."
+    wait_for 300 "the guest's worker to answer CashPilotClub Desktop's key" worker_status_ok
     # Ready only once the guard passed and the first proof found no leak. A
     # pass that cut the guest (the network changed, a route overlaps) is
     # tried again, as the guard's timer would, for a bounded time; a failure
@@ -4674,11 +4674,11 @@ EOF
     wait_for 120 "the guard to check the fence and connect the guest" install_guard_ok
     install_step proof
     desktop_first_proof || true
-    ! leak_held || die "the first proof found a leak, so the guest stays cut off. Its result is in $RUN_DIR/proof.json. Undo it in CashPilot Desktop, or run: sudo $WRAPPER remove"
+    ! leak_held || die "the first proof found a leak, so the guest stays cut off. Its result is in $RUN_DIR/proof.json. Undo it in CashPilotClub Desktop, or run: sudo $WRAPPER remove"
     INSTALL_PHASE=ready
     install_step ready
     say ""
-    say "The Secure VM is running. CashPilot Desktop reaches its worker at http://$VN_IP:$GUEST_WORKER_PORT."
+    say "The Secure VM is running. CashPilotClub Desktop reaches its worker at http://$VN_IP:$GUEST_WORKER_PORT."
     cmd_status
     return 0
   fi
@@ -5219,7 +5219,7 @@ cmd_status() {
   say "  disk:   ${disk:-?} MB at $STATE"
   say "  fence:  $fence$(tap_up 2>/dev/null && echo ', guest connected' || echo ', guest cut off')"
   if is_desktop; then
-    say "  worker: http://$VN_IP:$GUEST_WORKER_PORT, for CashPilot Desktop (uid $OWNER_UID)"
+    say "  worker: http://$VN_IP:$GUEST_WORKER_PORT, for CashPilotClub Desktop (uid $OWNER_UID)"
   else
     say "  worker: port $HOST_PORT on this computer"
   fi
