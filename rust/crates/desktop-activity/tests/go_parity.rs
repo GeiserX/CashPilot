@@ -825,3 +825,26 @@ async fn m2_m12_post_round_timestamp_generation_gate_retry_delete_spikes_and_sam
     tokio::time::sleep(Duration::from_millis(20)).await;
     handle.stop().await;
 }
+
+#[test]
+fn activity_setting_survives_unreadable_config() {
+    // Go keeps the in-memory config when config.json is missing or unreadable
+    // (`internal/config/config.go:400-404`, `442-453`); a clean read still applies.
+    let (app, _events, dir) = build_app();
+    let svc =
+        ActivityService::with_geo_url(app, dir.path(), Arc::new(FakeActivityEngine::new()), "");
+    svc.set_activity_enabled(true).unwrap();
+    assert!(svc.activity_on());
+    let cfg_path = dir.path().join("config.json");
+    let good = std::fs::read_to_string(&cfg_path).unwrap();
+    assert!(good.contains("\"activityEnabled\": true"), "{good}");
+
+    std::fs::write(&cfg_path, "{not json").unwrap();
+    assert!(svc.activity_on());
+    std::fs::remove_file(&cfg_path).unwrap();
+    assert!(svc.activity_on());
+
+    let off = good.replace("\"activityEnabled\": true", "\"activityEnabled\": false");
+    std::fs::write(&cfg_path, off).unwrap();
+    assert!(!svc.activity_on());
+}

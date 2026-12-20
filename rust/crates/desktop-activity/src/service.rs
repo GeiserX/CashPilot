@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::task::JoinHandle;
@@ -214,6 +215,8 @@ pub struct ActivityService {
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     meta: Mutex<RoundMeta>,
     write_gate: Mutex<WriteGate>,
+    /// Last Activity setting read cleanly from config.json (Go keeps it in memory, `config.go:339-351`).
+    activity_last: AtomicBool,
 }
 
 impl ActivityService {
@@ -242,6 +245,7 @@ impl ActivityService {
             clock: Arc::new(Self::now_unix),
             meta: Mutex::new(RoundMeta::default()),
             write_gate: Mutex::new(WriteGate::default()),
+            activity_last: AtomicBool::new(false),
         }
     }
 
@@ -264,9 +268,16 @@ impl ActivityService {
     }
 
     pub fn activity_on(&self) -> bool {
-        load_config(&self.data_dir)
-            .map(|(c, _)| c.activity_enabled)
-            .unwrap_or(false)
+        match load_config(&self.data_dir) {
+            Ok((c, true)) => {
+                self.activity_last
+                    .store(c.activity_enabled, Ordering::SeqCst);
+                c.activity_enabled
+            }
+            // A missing or unreadable config.json keeps the last setting read, as Go's
+            // reload leaves its in-memory config as it was (`config.go:400-404`, `442-453`).
+            _ => self.activity_last.load(Ordering::SeqCst),
+        }
     }
 
     fn update_activity_enabled_config(&self, on: bool) -> Result<(), String> {
@@ -283,6 +294,7 @@ impl ActivityService {
                 true
             },
         )?;
+        self.activity_last.store(on, Ordering::SeqCst);
         Ok(())
     }
 
