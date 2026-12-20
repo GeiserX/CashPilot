@@ -32,9 +32,9 @@ use std::time::Duration;
 
 pub const BACKUP_DIR_NAME: &str = "pre-3.0.0";
 pub const BACKUP_MANIFEST_FILE: &str = "manifest.json";
-/// Marker left when a snapshot failed restore verification and could not be
-/// completely removed. Its presence makes the snapshot fail closed on retry.
-pub const BACKUP_REJECTED_MARKER: &str = "pre-3.0.0.rejected";
+/// Marker present while a snapshot still lacks completed restore verification.
+/// Its presence makes the snapshot fail closed on retry.
+pub const BACKUP_VERIFICATION_MARKER: &str = "pre-3.0.0.unverified";
 
 /// Fault-injection hook compiled ONLY into test / `fault-injection` builds (Minor 4, M8).
 #[cfg(any(test, feature = "fault-injection"))]
@@ -210,14 +210,30 @@ pub fn inspect_pre_300_backup(app_dir: &Path) -> BackupState {
 pub fn inspect_pre_300_backup_with_manifest(
     app_dir: &Path,
 ) -> (BackupState, Option<BackupManifest>) {
+    inspect_pre_300_backup_with_marker_policy(app_dir, true)
+}
+
+/// Inspect a snapshot while its takeover-owned verification marker is present.
+/// This is only for the writer that is actively verifying the snapshot. Startup
+/// admission must use [`inspect_pre_300_backup_with_manifest`] so an unverified
+/// snapshot is never reused.
+pub fn inspect_pre_300_backup_with_marker(app_dir: &Path) -> (BackupState, Option<BackupManifest>) {
+    inspect_pre_300_backup_with_marker_policy(app_dir, false)
+}
+
+fn inspect_pre_300_backup_with_marker_policy(
+    app_dir: &Path,
+    reject_marker: bool,
+) -> (BackupState, Option<BackupManifest>) {
     let mut verified = None;
-    let state = inspect_pre_300_backup_into(app_dir, &mut verified);
+    let state = inspect_pre_300_backup_into(app_dir, &mut verified, reject_marker);
     (state, verified)
 }
 
 fn inspect_pre_300_backup_into(
     app_dir: &Path,
     verified: &mut Option<BackupManifest>,
+    reject_marker: bool,
 ) -> BackupState {
     let backups_root = app_dir.join("backups");
     match fs::symlink_metadata(&backups_root) {
@@ -243,20 +259,22 @@ fn inspect_pre_300_backup_into(
         }
     }
 
-    let rejected_marker = backups_root.join(BACKUP_REJECTED_MARKER);
-    match fs::symlink_metadata(&rejected_marker) {
-        Ok(_) => {
-            return BackupState::CorruptManifest(format!(
-                "pre-3.0.0 backup {} was rejected after restore verification; refusing to trust it",
-                rejected_marker.display()
-            ));
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => {
-            return BackupState::CorruptManifest(format!(
-                "pre-3.0.0 rejection marker {} is unreadable: {e}",
-                rejected_marker.display()
-            ));
+    if reject_marker {
+        let rejected_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
+        match fs::symlink_metadata(&rejected_marker) {
+            Ok(_) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 backup {} has no completed restore verification; refusing to trust it",
+                    rejected_marker.display()
+                ));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return BackupState::CorruptManifest(format!(
+                    "pre-3.0.0 rejection marker {} is unreadable: {e}",
+                    rejected_marker.display()
+                ));
+            }
         }
     }
 

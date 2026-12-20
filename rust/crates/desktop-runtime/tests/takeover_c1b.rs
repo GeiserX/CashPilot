@@ -1126,7 +1126,7 @@ fn c2_rejected_snapshot_cleanup_failure_fails_closed_on_retry() {
     let first = takeover::run(&mk().with_fault(TakeoverFault::SnapshotCleanupFailure)).unwrap();
     assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
     assert_eq!(first.reason, "corrupt_backup", "{first:?}");
-    let marker = tmp.path().join("backups").join("pre-3.0.0.rejected");
+    let marker = tmp.path().join("backups").join("pre-3.0.0.unverified");
     assert!(
         marker.is_file(),
         "rejected snapshot marker must survive cleanup failure"
@@ -1143,10 +1143,146 @@ fn c2_rejected_snapshot_cleanup_failure_fails_closed_on_retry() {
     let second = takeover::run(&mk()).unwrap();
     assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
     assert_eq!(second.reason, "corrupt_backup", "{second:?}");
+    assert!(second.detail.contains("no completed restore verification"));
+}
+
+/// A complete snapshot remains untrusted while its restore verification is in progress.
+#[test]
+fn c2_snapshot_manifest_survives_fault_but_retry_refuses_unverified_snapshot() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1300, exe, 13000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1300,
+            Some(1),
+            exe,
+            13000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    let first = takeover::run(&mk().with_fault(TakeoverFault::SnapshotCrashAfterManifest)).unwrap();
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert_eq!(first.reason, "backup_failed", "{first:?}");
+    let backup_dir = tmp.path().join("backups").join(BACKUP_DIR_NAME);
+    assert!(backup_dir.join(BACKUP_MANIFEST_FILE).is_file());
     assert!(
-        second
-            .detail
-            .contains("rejected after restore verification")
+        tmp.path()
+            .join("backups")
+            .join("pre-3.0.0.unverified")
+            .is_file(),
+        "the unverified marker must accompany the published manifest"
+    );
+
+    let second = takeover::run(&mk()).unwrap();
+    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
+    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
+    assert!(second.detail.contains("no completed restore verification"));
+}
+
+/// A marker write failure must stop before the snapshot writer can publish a manifest.
+#[test]
+fn c2_snapshot_marker_write_failure_publishes_no_manifest() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1400, exe, 14000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        1400,
+        Some(1),
+        exe,
+        14000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+
+    let out = takeover::run(&ctx.with_fault(TakeoverFault::SnapshotMarkerWriteFailure)).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "backup_failed", "{out:?}");
+    assert!(
+        !tmp.path()
+            .join("backups")
+            .join(BACKUP_DIR_NAME)
+            .join(BACKUP_MANIFEST_FILE)
+            .is_file(),
+        "marker failure must happen before manifest publication"
+    );
+}
+
+/// A discard marker write failure still unpublishes the manifest and removes the payload.
+#[test]
+fn c2_discard_marker_write_failure_still_unpublishes_snapshot() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1500, exe, 15000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let ctx = TakeoverContext::new(
+        CallerRole::Window,
+        TargetOs::Linux,
+        tmp.path(),
+        None,
+        &env,
+        1500,
+        Some(1),
+        exe,
+        15000,
+        &procs,
+        &reg,
+        &kc,
+        &clock,
+    );
+
+    let out =
+        takeover::run(&ctx.with_fault(TakeoverFault::SnapshotDiscardMarkerWriteFailure)).unwrap();
+    assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
+    assert_eq!(out.reason, "corrupt_backup", "{out:?}");
+    assert!(out.detail.contains("could not mark the failed"));
+    assert!(
+        !tmp.path()
+            .join("backups")
+            .join(BACKUP_DIR_NAME)
+            .join(BACKUP_MANIFEST_FILE)
+            .is_file(),
+        "discard must remove the manifest even when marker refresh fails"
+    );
+    assert!(
+        !tmp.path().join("backups").join(BACKUP_DIR_NAME).exists(),
+        "discard must remove the payload directory even when marker refresh fails"
     );
 }
 

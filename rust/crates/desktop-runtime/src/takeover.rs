@@ -31,10 +31,11 @@ use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
-    AccountsDbCoverage, AccountsDbIdentity, BACKUP_REJECTED_MARKER, BackupState, MigrationParams,
-    accounts_db_created_marker_path, accounts_db_identity, check_db_compatible_no_copy,
-    check_opened_accounts_db, check_verified_backup_covers_live_accounts_db,
-    connection_holds_no_rows, inspect_pre_300_backup_with_manifest,
+    AccountsDbCoverage, AccountsDbIdentity, BACKUP_VERIFICATION_MARKER, BackupState,
+    MigrationParams, accounts_db_created_marker_path, accounts_db_identity,
+    check_db_compatible_no_copy, check_opened_accounts_db,
+    check_verified_backup_covers_live_accounts_db, connection_holds_no_rows,
+    inspect_pre_300_backup_with_manifest, inspect_pre_300_backup_with_marker,
     open_db_readonly_without_sidecars, run_migration_locked, settle_accounts_db_created_marker,
 };
 use cashpilot_store_desktop::{DATABASE_NAME, Store};
@@ -420,6 +421,12 @@ pub enum TakeoverFault {
     SnapshotDamagedAfterWrite,
     /// Cleanup of a rejected snapshot fails after the rejection marker is written.
     SnapshotCleanupFailure,
+    /// Leave a complete, matching snapshot published while verification is in progress.
+    SnapshotCrashAfterManifest,
+    /// Fail before publishing a snapshot when its verification marker cannot be written.
+    SnapshotMarkerWriteFailure,
+    /// Fail to refresh the marker while discarding a failed snapshot.
+    SnapshotDiscardMarkerWriteFailure,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -6473,6 +6480,32 @@ fn write_and_check_final_snapshot(
         }
         _ => None,
     };
+    let verification_marker = ctx
+        .app_dir
+        .join("backups")
+        .join(crate::upgrade::BACKUP_VERIFICATION_MARKER);
+    #[cfg(any(test, feature = "fault-injection"))]
+    let marker_write_failure = ctx.fault == TakeoverFault::SnapshotMarkerWriteFailure;
+    #[cfg(not(any(test, feature = "fault-injection")))]
+    let marker_write_failure = false;
+    if marker_write_failure {
+        return Err((
+            "backup_failed",
+            format!(
+                "cannot write the pre-3.0.0 verification marker {}: injected failure",
+                verification_marker.display()
+            ),
+        ));
+    }
+    if let Err(e) = write_private_atomic(&verification_marker, b"snapshot verification pending\n") {
+        return Err((
+            "backup_failed",
+            format!(
+                "cannot write the pre-3.0.0 verification marker {}: {e}",
+                verification_marker.display()
+            ),
+        ));
+    }
     let written = write_final_snapshot(
         ctx.app_dir,
         lock,
@@ -6484,40 +6517,63 @@ fn write_and_check_final_snapshot(
     let cleanup_failure = ctx.fault == TakeoverFault::SnapshotCleanupFailure;
     #[cfg(not(any(test, feature = "fault-injection")))]
     let cleanup_failure = false;
+    #[cfg(any(test, feature = "fault-injection"))]
+    let discard_marker_write_failure =
+        ctx.fault == TakeoverFault::SnapshotDiscardMarkerWriteFailure;
+    #[cfg(not(any(test, feature = "fault-injection")))]
+    let discard_marker_write_failure = false;
     match written {
-        Ok(_) => {
-            let rejected_marker = ctx
-                .app_dir
-                .join("backups")
-                .join(crate::upgrade::BACKUP_REJECTED_MARKER);
-            if let Err(e) = fs::remove_file(&rejected_marker)
-                && e.kind() != ErrorKind::NotFound
-            {
-                return Err((
-                    "backup_failed",
-                    format!(
-                        "cannot clear the rejected pre-3.0.0 backup marker {}: {e}",
-                        rejected_marker.display()
-                    ),
-                ));
-            }
+        Ok(_) => {}
+        Err(SnapshotError::Write(msg)) => {
+            return Err((
+                "backup_failed",
+                discard_failed_snapshot(
+                    ctx.app_dir,
+                    msg,
+                    cleanup_failure,
+                    discard_marker_write_failure,
+                ),
+            ));
         }
-        Err(SnapshotError::Write(msg)) => return Err(("backup_failed", msg)),
-        Err(SnapshotError::Verify(msg)) => return Err(("corrupt_backup", msg)),
+        Err(SnapshotError::Verify(msg)) => {
+            return Err((
+                "corrupt_backup",
+                discard_failed_snapshot(
+                    ctx.app_dir,
+                    msg,
+                    cleanup_failure,
+                    discard_marker_write_failure,
+                ),
+            ));
+        }
+    }
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::SnapshotCrashAfterManifest {
+        return Err((
+            "backup_failed",
+            "fault: stopped after publishing the snapshot manifest".to_owned(),
+        ));
     }
     #[cfg(any(test, feature = "fault-injection"))]
     if matches!(
         ctx.fault,
-        TakeoverFault::SnapshotDamagedAfterWrite | TakeoverFault::SnapshotCleanupFailure
+        TakeoverFault::SnapshotDamagedAfterWrite
+            | TakeoverFault::SnapshotCleanupFailure
+            | TakeoverFault::SnapshotDiscardMarkerWriteFailure
     ) {
         fault_damage_snapshot_database(ctx.app_dir).map_err(|e| ("backup_failed", e))?;
     }
-    let manifest = match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
+    let manifest = match inspect_pre_300_backup_with_marker(ctx.app_dir) {
         (BackupState::Complete, Some(manifest)) => manifest,
         (BackupState::CorruptManifest(msg), _) => {
             return Err((
                 "corrupt_backup",
-                discard_failed_snapshot(ctx.app_dir, msg, cleanup_failure),
+                discard_failed_snapshot(
+                    ctx.app_dir,
+                    msg,
+                    cleanup_failure,
+                    discard_marker_write_failure,
+                ),
             ));
         }
         (state, _) => {
@@ -6527,6 +6583,7 @@ fn write_and_check_final_snapshot(
                     ctx.app_dir,
                     format!("the pre-3.0.0 backup just written is not complete ({state:?})"),
                     cleanup_failure,
+                    discard_marker_write_failure,
                 ),
             ));
         }
@@ -6534,25 +6591,46 @@ fn write_and_check_final_snapshot(
     if let Err(err) = verify_snapshot_restores(ctx.app_dir, &manifest) {
         return Err((
             "corrupt_backup",
-            discard_failed_snapshot(ctx.app_dir, err, cleanup_failure),
+            discard_failed_snapshot(
+                ctx.app_dir,
+                err,
+                cleanup_failure,
+                discard_marker_write_failure,
+            ),
         ));
     }
     let coverage = check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest)
         .map_err(|e| ("corrupt_backup", e))?;
     let seen = observe_accounts_db(accounts_db).map_err(|e| ("corrupt_backup", e))?;
+    if let Err(err) = clear_snapshot_verification_marker(ctx.app_dir) {
+        return Err(("backup_failed", err));
+    }
     Ok((seen, coverage))
 }
 
 /// Remove a snapshot that this handoff just wrote but could not admit. Leaving its
 /// manifest published would make the next launch treat a rejected snapshot as complete.
-fn discard_failed_snapshot(app_dir: &Path, detail: String, force_cleanup_failure: bool) -> String {
+fn discard_failed_snapshot(
+    app_dir: &Path,
+    detail: String,
+    force_cleanup_failure: bool,
+    force_marker_write_failure: bool,
+) -> String {
     let backups_root = app_dir.join("backups");
-    let rejected_marker = backups_root.join(BACKUP_REJECTED_MARKER);
-    if let Err(marker_err) = write_private_atomic(&rejected_marker, detail.as_bytes()) {
-        return format!(
-            "{detail}; could not mark the failed pre-3.0.0 backup as rejected {}: {marker_err}",
-            rejected_marker.display()
-        );
+    let verification_marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
+    let mut errors = Vec::new();
+    let marker_write = if force_marker_write_failure {
+        Err(std::io::Error::other(
+            "injected snapshot marker write failure",
+        ))
+    } else {
+        write_private_atomic(&verification_marker, detail.as_bytes())
+    };
+    if let Err(marker_err) = marker_write {
+        errors.push(format!(
+            "could not mark the failed pre-3.0.0 backup as rejected {}: {marker_err}",
+            verification_marker.display()
+        ));
     }
     let backup_dir = app_dir
         .join("backups")
@@ -6560,26 +6638,80 @@ fn discard_failed_snapshot(app_dir: &Path, detail: String, force_cleanup_failure
     // Unpublish the manifest first. If directory cleanup is interrupted, the
     // next launch still sees the rejection marker and cannot admit the snapshot.
     let manifest = backup_dir.join(crate::upgrade::BACKUP_MANIFEST_FILE);
-    let manifest_result = fs::remove_file(&manifest);
+    if let Err(err) = fs::remove_file(&manifest)
+        && err.kind() != ErrorKind::NotFound
+    {
+        errors.push(format!(
+            "could not remove manifest {}: {err}",
+            manifest.display()
+        ));
+    }
     let cleanup_result = if force_cleanup_failure {
         Err(std::io::Error::other("injected snapshot cleanup failure"))
     } else {
         fs::remove_dir_all(&backup_dir)
     };
-    match (manifest_result, cleanup_result) {
-        (Ok(()), Ok(())) => {
-            let _ = fs::remove_file(&rejected_marker);
-            detail
-        }
-        (Err(e), Ok(())) if e.kind() == ErrorKind::NotFound => {
-            let _ = fs::remove_file(&rejected_marker);
-            detail
-        }
-        (manifest, cleanup) => format!(
-            "{detail}; could not discard the failed pre-3.0.0 backup {}: manifest cleanup {manifest:?}, directory cleanup {cleanup:?}",
+    if let Err(err) = cleanup_result {
+        errors.push(format!(
+            "could not remove failed pre-3.0.0 backup {}: {err}",
             backup_dir.display()
-        ),
+        ));
+    } else if let Err(err) = cashpilot_backup::sync_dir(&backups_root) {
+        errors.push(format!(
+            "could not sync the backups directory {} after cleanup: {err}",
+            backups_root.display()
+        ));
     }
+    if errors.is_empty() {
+        if let Err(err) = fs::remove_file(&verification_marker)
+            && err.kind() != ErrorKind::NotFound
+        {
+            errors.push(format!(
+                "could not remove the rejected snapshot marker {}: {err}",
+                verification_marker.display()
+            ));
+        }
+        if errors.is_empty()
+            && let Err(err) = cashpilot_backup::sync_dir(&backups_root)
+        {
+            errors.push(format!(
+                "could not sync the backups directory {} after marker removal: {err}",
+                backups_root.display()
+            ));
+        }
+    }
+    if errors.is_empty() {
+        detail
+    } else {
+        format!("{detail}; {}", errors.join("; "))
+    }
+}
+
+fn clear_snapshot_verification_marker(app_dir: &Path) -> Result<(), String> {
+    let backups_root = app_dir.join("backups");
+    let marker = backups_root.join(BACKUP_VERIFICATION_MARKER);
+    fs::remove_file(&marker).map_err(|e| {
+        format!(
+            "cannot clear the verified pre-3.0.0 marker {}: {e}",
+            marker.display()
+        )
+    })?;
+    if let Err(err) = cashpilot_backup::sync_dir(&backups_root) {
+        let restore = write_private_atomic(&marker, b"snapshot verification marker sync failed\n");
+        if restore.is_err() {
+            let manifest = backups_root
+                .join(crate::upgrade::BACKUP_DIR_NAME)
+                .join(crate::upgrade::BACKUP_MANIFEST_FILE);
+            let _ = fs::remove_file(&manifest);
+            let _ = fs::remove_dir_all(backups_root.join(crate::upgrade::BACKUP_DIR_NAME));
+            let _ = cashpilot_backup::sync_dir(&backups_root);
+        }
+        return Err(format!(
+            "cannot sync the backups directory {} after clearing the verified marker: {err}; marker restore: {restore:?}",
+            backups_root.display()
+        ));
+    }
+    Ok(())
 }
 
 /// Flip one byte of the snapshot's copy of the Accounts database, as disk damage would.
