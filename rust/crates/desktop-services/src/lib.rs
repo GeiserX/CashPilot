@@ -1842,7 +1842,9 @@ requirements:
         (
             format!("{slug}.yml"),
             format!(
-                "name: {name}\nslug: {slug}\ncategory: mining\nstatus: active\ndescription: Mines\nshort_description: Mines\ndocker:\n  image: example/{slug}:1.0\n  gpu:\n{gpu}requirements:\n  gpu: true\n"
+                "name: {name}\nslug: {slug}\ncategory: compute\nstatus: active\ndescription: Computes\nshort_description: Computes\ndocker:\n  image: example/{slug}@sha256:{digest}\n  runtime: runc\n  gpu:\n{gpu}requirements:\n  gpu: true\n",
+                // The catalog takes a GPU entry only with a digest-pinned image.
+                digest = "0".repeat(64),
             ),
         )
     }
