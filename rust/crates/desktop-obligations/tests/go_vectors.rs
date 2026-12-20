@@ -1,6 +1,7 @@
 //! Every `Evaluate` and `Decide` call of Go `internal/obligations/obligations_test.go`
 //! at `9aeb83bc`, recorded with its inputs and Go's answer, replayed here.
-//! The fixture was written by that test suite with a recorder around both calls.
+//! The fixture was written by that test suite with a recorder around both calls;
+//! a service's nil `Obligations` slice (Go `null`) is written as `[]`.
 
 use cashpilot_desktop_obligations::{
     Change, Evaluation, Facts, Key, Reading, Service, State, decide, evaluate, parse_day,

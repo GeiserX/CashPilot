@@ -1,0 +1,178 @@
+//! E11 vectors from Go `internal/exchange/exchange_test.go` at `9aeb83bc`:
+//! MYST at 0.25 USD, EUR 0.9 and GBP 0.8 per USD.
+
+use cashpilot_desktop_app::BoxFuture;
+use cashpilot_desktop_earnings::{Exchange, ManualClock, RateSource};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+const COINGECKO_BODY: &str = r#"{"mysterium":{"usd":0.25}}"#;
+const FRANKFURTER_BODY: &str = r#"{"amount":1,"base":"USD","rates":{"EUR":0.9,"GBP":0.8}}"#;
+
+/// Go `toggleHandler` for both servers; `down` fails at the transport.
+#[derive(Default)]
+struct Toggle {
+    cg_fail: AtomicBool,
+    fr_fail: AtomicBool,
+    down: AtomicBool,
+    hits: AtomicUsize,
+}
+
+impl RateSource for Toggle {
+    fn get(&self, url: String) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
+        self.hits.fetch_add(1, Ordering::SeqCst);
+        let answer = if self.down.load(Ordering::SeqCst) {
+            Err("transport boom".to_owned())
+        } else if url.starts_with("http://cg") {
+            Ok(if self.cg_fail.load(Ordering::SeqCst) {
+                (500, vec![])
+            } else {
+                (200, COINGECKO_BODY.as_bytes().to_vec())
+            })
+        } else {
+            Ok(if self.fr_fail.load(Ordering::SeqCst) {
+                (500, vec![])
+            } else {
+                (200, FRANKFURTER_BODY.as_bytes().to_vec())
+            })
+        };
+        Box::pin(async move { answer })
+    }
+}
+
+/// 2026-11-02T12:00:00Z.
+const NOW_MS: i64 = 1_793_620_800_000;
+
+fn service() -> (Exchange, Arc<Toggle>, Arc<ManualClock>) {
+    let src = Arc::new(Toggle::default());
+    let clock = Arc::new(ManualClock::new(NOW_MS));
+    let ex = Exchange::new(Arc::clone(&src) as Arc<_>, Arc::clone(&clock) as Arc<_>)
+        .with_base_urls("http://cg", "http://fr")
+        .with_crypto_ids(&[("MYST", "mysterium")]);
+    (ex, src, clock)
+}
+
+fn approx(got: Option<f64>, want: f64) -> bool {
+    got.is_some_and(|g| (g - want).abs() <= 1e-6)
+}
+
+fn assert_cache_preserved(ex: &Exchange) {
+    assert!(approx(ex.to_usd(4.0, "MYST"), 1.0));
+    assert!(approx(ex.to_usd(10.0, "EUR"), 10.0 / 0.9));
+    assert!(approx(ex.to_usd(5.0, "USD"), 5.0));
+}
+
+#[tokio::test]
+async fn refresh_and_convert() {
+    let (ex, _, _) = service();
+    assert!(ex.stale());
+    ex.refresh().await.unwrap();
+    assert!(!ex.stale());
+    assert!(approx(ex.to_usd(4.0, "MYST"), 1.0));
+    assert!(approx(ex.to_usd(10.0, "EUR"), 10.0 / 0.9));
+    assert!(approx(ex.to_usd(5.0, "USD"), 5.0));
+    assert_eq!(ex.to_usd(1.0, "GRASS"), None);
+    assert_eq!(ex.to_usd(1.0, "DOGE"), None);
+    assert!(approx(ex.to_display(4.0, "MYST", "EUR"), 0.9));
+    assert!(approx(ex.from_usd(1.0, "MYST"), 4.0));
+    for c in ["USD", "EUR", "MYST"] {
+        assert!(ex.convertible(c), "{c}");
+    }
+    for c in ["GRASS", "DOGE"] {
+        assert!(!ex.convertible(c), "{c}");
+    }
+    let snap = ex.snapshot();
+    let v = serde_json::to_value(&snap).unwrap();
+    assert_eq!(v["cryptoUsd"]["MYST"], 0.25);
+    assert_eq!(v["fiat"]["EUR"], 0.9);
+    assert_eq!(v["fiat"]["USD"], 1.0);
+    assert_eq!(v["lastUpdated"], "2026-11-02T12:00:00Z");
+}
+
+#[tokio::test]
+async fn rates_go_stale_after_thirty_minutes() {
+    let (ex, _, clock) = service();
+    ex.refresh().await.unwrap();
+    clock.advance_ms(30 * 60 * 1000);
+    assert!(!ex.stale());
+    clock.advance_ms(1000);
+    assert!(ex.stale());
+}
+
+#[tokio::test]
+async fn stale_graceful_on_http_500() {
+    let (ex, src, _) = service();
+    ex.refresh().await.unwrap();
+    src.cg_fail.store(true, Ordering::SeqCst);
+    assert!(ex.refresh().await.is_err());
+    assert_cache_preserved(&ex);
+    src.cg_fail.store(false, Ordering::SeqCst);
+    src.fr_fail.store(true, Ordering::SeqCst);
+    assert!(ex.refresh().await.is_err());
+    assert_cache_preserved(&ex);
+}
+
+#[tokio::test]
+async fn refresh_transport_error_keeps_usd() {
+    let (ex, src, _) = service();
+    src.down.store(true, Ordering::SeqCst);
+    assert!(ex.refresh().await.is_err());
+    assert!(ex.stale());
+    assert!(approx(ex.to_usd(5.0, "USD"), 5.0));
+    assert!(approx(ex.from_usd(5.0, "USD"), 5.0));
+    assert_eq!(ex.to_usd(1.0, "EUR"), None);
+}
+
+#[tokio::test]
+async fn ensure_fresh_refreshes_once_and_never_blocks() {
+    let (ex, src, _) = service();
+    let ex = Arc::new(ex);
+    ex.ensure_fresh();
+    ex.ensure_fresh();
+    for _ in 0..100 {
+        if !ex.refreshing() && !ex.stale() {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert!(!ex.stale());
+    let hits = src.hits.load(Ordering::SeqCst);
+    assert_eq!(hits, 2, "one crypto and one fiat fetch");
+    ex.ensure_fresh();
+    assert_eq!(
+        src.hits.load(Ordering::SeqCst),
+        hits,
+        "a fresh cache fetches nothing"
+    );
+}
+
+#[test]
+fn is_points() {
+    for c in ["GRASS", "grass", "Grass"] {
+        assert!(cashpilot_desktop_earnings::exchange::is_points(c));
+    }
+    for c in ["USD", "EUR", "MYST", "DOGE"] {
+        assert!(!cashpilot_desktop_earnings::exchange::is_points(c));
+    }
+}
+
+#[test]
+fn convertible_requires_a_positive_rate() {
+    let (ex, _, _) = service();
+    ex.set_rates(
+        BTreeMap::from([
+            ("USD".to_owned(), 1.0),
+            ("ZWL".to_owned(), 0.0),
+            ("EUR".to_owned(), 0.9),
+        ]),
+        BTreeMap::from([("MYST".to_owned(), 0.0)]),
+        Some(NOW_MS / 1000),
+    );
+    assert!(ex.convertible("USD") && ex.convertible("EUR"));
+    for c in ["MYST", "ZWL"] {
+        assert!(!ex.convertible(c), "{c}");
+        assert_eq!(ex.to_usd(1.0, c), None, "{c}");
+    }
+    assert!(!ex.convertible("DOGE"));
+}

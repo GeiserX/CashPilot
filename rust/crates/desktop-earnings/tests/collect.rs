@@ -1,0 +1,282 @@
+//! E03, E09 and E10 vectors from Go `app.go` collection paths and
+//! `internal/collectors/collectors_test.go` at `9aeb83bc`: the DB rows and
+//! the `earnings:changed` events each job writes.
+
+use cashpilot_desktop_app::AppEvent;
+use cashpilot_desktop_earnings::collect::{
+    ERR_BALANCE_ACCOUNT_CHANGED, EVENT_EARNINGS_CHANGED, account_selector, redact_url_secrets,
+};
+use cashpilot_desktop_earnings::store::{self, StoredEarnings};
+use cashpilot_desktop_earnings::testing::{Harness, started};
+use cashpilot_desktop_earnings::{Collected, ProviderError, ServiceMeta};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use tempfile::TempDir;
+
+/// 2026-11-02T12:00:00Z.
+const NOW_MS: i64 = 1_793_620_800_000;
+
+fn svc(slug: &str) -> ServiceMeta {
+    ServiceMeta {
+        slug: slug.into(),
+        name: slug.into(),
+        status: "active".into(),
+        ..Default::default()
+    }
+}
+
+fn app(dir: &TempDir) -> Harness {
+    started(
+        dir.path(),
+        vec![svc("honeygain"), svc("mysterium"), svc("earnapp")],
+        NOW_MS,
+        &[("MYST", 0.25)],
+        &[],
+    )
+}
+
+fn map(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect()
+}
+
+fn ok(platform: &str, balance: f64, currency: &str) -> Result<Collected, ProviderError> {
+    Ok(Collected {
+        platform: platform.into(),
+        balance,
+        currency: currency.into(),
+        pool_address_hash: String::new(),
+    })
+}
+
+fn rows(h: &Harness) -> Vec<StoredEarnings> {
+    h.desktop
+        .with_store(|s| {
+            let mut stmt = s
+                .connection()
+                .prepare(
+                    "SELECT account_id, platform, balance, currency, error, error_kind, \
+                     pool_address_hash, fx_rate_usd, created_at FROM earnings ORDER BY id",
+                )
+                .unwrap();
+            stmt.query_map([], |r| {
+                Ok(StoredEarnings {
+                    account_id: r.get(0)?,
+                    platform: r.get(1)?,
+                    balance: r.get(2)?,
+                    currency: r.get(3)?,
+                    error: r.get(4)?,
+                    error_kind: r.get(5)?,
+                    pool_address_hash: r.get(6)?,
+                    fx_rate_usd: r.get(7)?,
+                    created_at: r.get(8)?,
+                })
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+        })
+        .unwrap()
+}
+
+fn collector_errors(h: &Harness) -> Vec<String> {
+    h.sink
+        .events()
+        .into_iter()
+        .filter_map(|e| match e {
+            AppEvent::Error { scope, error } if scope == "collector" => Some(error),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn collect_service_saves_one_row_under_the_account_and_says_so() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.collectors
+        .answer("honeygain", ok("honeygain", 7.25, "USD"));
+    let record = h.earnings.collect_service("honeygain").await.unwrap();
+    assert_eq!((record.balance, record.fx_rate_usd), (7.25, Some(1.0)));
+    let saved = rows(&h);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].platform, "honeygain");
+    assert!(!saved[0].account_id.is_empty());
+    assert_eq!(saved[0].created_at, "2026-11-02T12:00:00Z");
+    // The same account maps to the same id on the next read.
+    h.earnings.collect_service("honeygain").await.unwrap();
+    let saved = rows(&h);
+    assert_eq!(saved[0].account_id, saved[1].account_id);
+    let events = h.events.events();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].0, EVENT_EARNINGS_CHANGED);
+    assert_eq!(
+        events[0].1,
+        serde_json::json!({"platform":"honeygain","balance":7.25,"currency":"USD",
+            "fxRateUsd":1.0,"createdAt":"2026-11-02T12:00:00Z"})
+    );
+}
+
+#[tokio::test]
+async fn a_token_balance_is_stamped_with_the_fresh_rate() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings
+        .save_credentials("mysterium", &map(&[("MYSTNODES_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.collectors
+        .answer("mysterium", ok("mysterium", 40.0, "MYST"));
+    let record = h.earnings.collect_service("mysterium").await.unwrap();
+    assert_eq!(record.fx_rate_usd, Some(0.25));
+}
+
+#[tokio::test]
+async fn a_failed_read_is_kept_redacted_with_no_account() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    let leaked = ["abc", "123"].concat();
+    h.collectors.answer(
+        "honeygain",
+        Err(ProviderError {
+            message: format!("GET https://x/y?token={leaked}&page=2: 500"),
+            kind: "transient".into(),
+        }),
+    );
+    let record = h.earnings.collect_service("honeygain").await.unwrap();
+    assert!(!record.error.contains(&leaked) && record.error.contains("page=2"));
+    let saved = rows(&h);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(
+        (saved[0].currency.as_str(), saved[0].fx_rate_usd),
+        ("USD", None)
+    );
+    assert!(saved[0].account_id.is_empty());
+    assert_eq!(saved[0].error_kind, "transient");
+}
+
+#[tokio::test]
+async fn settings_changed_during_the_read_save_nothing() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.collectors
+        .answer("honeygain", ok("honeygain", 1.0, "USD"));
+    let earnings = Arc::clone(&h.earnings);
+    *h.collectors.during.lock().unwrap() = Some(Box::new(move |_| {
+        earnings
+            .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "b@example.com")]))
+            .unwrap();
+    }));
+    let err = h.earnings.collect_service("honeygain").await.unwrap_err();
+    assert_eq!(err, ERR_BALANCE_ACCOUNT_CHANGED);
+    assert!(rows(&h).is_empty());
+    assert!(collector_errors(&h).is_empty());
+    assert!(h.events.events().is_empty());
+}
+
+#[tokio::test]
+async fn collect_all_reads_each_supported_service_once_and_counts() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.earnings
+        .save_credentials("earnapp", &map(&[("EARNAPP_OAUTH_TOKEN", "fixture")]))
+        .unwrap();
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at) \
+                     VALUES('honeygain', 'c1', 'cashpilot-honeygain', 'img', 'running', 'existing-docker', '', '')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap()
+        })
+        .unwrap();
+    // earnapp has no collector here: it is skipped, not read as an error.
+    h.collectors
+        .answer("honeygain", ok("honeygain", 3.0, "USD"));
+    h.earnings.collect_all(h.desktop.cancellation_token()).await;
+    let calls: Vec<String> = h.collectors.calls().into_iter().map(|c| c.0).collect();
+    assert_eq!(calls, ["honeygain"]);
+    assert_eq!(rows(&h).len(), 1);
+    assert_eq!(
+        h.events.events(),
+        [(EVENT_EARNINGS_CHANGED.to_owned(), serde_json::json!(1))]
+    );
+    assert!(collector_errors(&h).is_empty());
+}
+
+#[tokio::test]
+async fn a_cycle_that_reads_nothing_says_nothing() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings.collect_all(h.desktop.cancellation_token()).await;
+    assert!(h.events.events().is_empty());
+}
+
+#[tokio::test]
+async fn post_deploy_collect_runs_once_and_stops_for_good() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.collectors
+        .answer("honeygain", ok("honeygain", 2.0, "USD"));
+    h.earnings.start_post_deploy_collect("honeygain");
+    h.earnings.stop_post_deploy().await;
+    let after_first = rows(&h).len();
+    assert!(after_first <= 1);
+    h.earnings.start_post_deploy_collect("honeygain");
+    h.earnings.stop_post_deploy().await;
+    assert_eq!(rows(&h).len(), after_first, "a stopped app started a read");
+}
+
+#[test]
+fn url_secrets_are_redacted_and_the_rest_kept() {
+    let got = redact_url_secrets("https://x/y?token=abc123&page=2");
+    assert_eq!(got, "https://x/y?token=REDACTED&page=2");
+    assert_eq!(redact_url_secrets("could not sign in"), "could not sign in");
+    assert_eq!(
+        redact_url_secrets("POST /accounts:signInWithPassword failed"),
+        "POST /accounts:signInWithPassword failed"
+    );
+}
+
+#[test]
+fn account_selectors_follow_gos_fields() {
+    assert_eq!(
+        account_selector("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")])),
+        "a@example.com"
+    );
+    assert_eq!(
+        account_selector(
+            "storj",
+            &map(&[("STORJ_API_URL", "http://b:1/, http://a:1")])
+        ),
+        "http://a:1,http://b:1"
+    );
+    assert_eq!(
+        account_selector("storj", &BTreeMap::new()),
+        "http://localhost:14002"
+    );
+    assert_eq!(
+        account_selector("anyone-protocol", &map(&[("ANYONE_FINGERPRINTS", "B, A")])),
+        "A,B"
+    );
+}

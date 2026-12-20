@@ -4560,7 +4560,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -4625,7 +4625,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -4694,7 +4694,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -4727,7 +4727,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -4792,7 +4792,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -4825,7 +4825,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -4858,7 +4858,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -4891,7 +4891,7 @@
      "cashoutMethod": "auto",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -4924,7 +4924,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -5146,7 +5146,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -5215,7 +5215,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.acme.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
@@ -5266,7 +5266,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.small.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     },
     {
      "slug": "big",
@@ -5278,7 +5278,7 @@
      "cashoutMethod": "redirect",
      "cashoutDashboardUrl": "https://app.big.example/pay",
      "cashoutNotes": "",
-     "obligations": null
+     "obligations": []
     }
    ],
    "facts": {
