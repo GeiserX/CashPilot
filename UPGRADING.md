@@ -21,19 +21,182 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
-## 4.0 (draft): Upgrade notes
+## What changed in 4.0
+
+> **Draft. 4.0.0 is not released yet.** Stay on 3.x until the 4.0.0 release
+> is on the [releases page](https://github.com/GeiserX/CashPilot/releases).
+> This section is checked against the release candidates before 4.0.0 ships.
+
+### Summary
+
+- The server and the worker are rewritten in Rust.
+- The image names stay the same: `drumsergio/cashpilot` and
+  `drumsergio/cashpilot-worker`.
+- Your data stays where it is. The 4.0 server opens the 3.x database and
+  reads your encrypted credentials with the same key.
+- Your keys stay the same. 4.0 does not re-pair any box, so every worker
+  reconnects without new keys.
+- `:latest` no longer moves. It stays on the last 3.x release. Follow `:4` or
+  an exact version such as `4.0.0`.
+- The upgrade runs by itself at the first 4.0 start. It writes a backup to
+  `/data/backups/pre-4.0.0/` before it changes anything.
+- The 4.0 database changes only add tables and columns.
+- A plain tag change back to 3.x is **not** a safe rollback. Use the rollback
+  steps below.
+- Each binary reports its own built-in version. `CASHPILOT_VERSION` is no
+  longer read.
+- The rest of this section lists each change that needs you to act.
+
+<!-- B19: the Desktop steps go here (Desktop 2.x, Go with Wails v2, to 4.0). -->
+
+### Before you start
+
+1. Check your starting version. 4.0 upgrades CashPilotClub 3.0.0 or later.
+   On an older version, upgrade to the latest 3.x first.
+2. Check Docker Compose. 4.0 needs Compose 2.24.0 or later. Run
+   `docker compose version`.
+3. Know where your data is:
+   - the server: the `/data` volume (`cashpilot.db`, `.fernet_key` and the
+     other key files) and the `/fleet` volume;
+   - each worker: its `/data` volume (`.node-accounts.db`, `.worker_id` and the
+     marker files);
+   - the install folder: `docker-compose.yml` and `.env`.
+4. Make a backup of all three. Follow
+   [Backing up and restoring CashPilotClub](https://geiserx.github.io/CashPilot/backup-restore/).
+   Copy `docker-compose.yml` and `.env` to a new folder, such as
+   `backups/pre-4.0.0-$(date -u +%Y%m%dT%H%M%SZ)`.
+5. Stop the old containers before you change any file:
+   `docker compose stop`. Stop every worker host the same way. A running 3.x
+   container keeps writing to the database.
+
+### Upgrade, step by step
+
+Do the steps in this order.
+
+1. Do every step in [Before you start](#before-you-start).
+2. Read each section below this summary. Change your compose file and `.env`
+   where a section affects you.
+3. Set the server image to `drumsergio/cashpilot:4.0.0`. Do not use
+   `:latest`.
+4. Start the server first: `docker compose up -d cashpilot-ui`.
+5. Check the server log: `docker compose logs cashpilot-ui`. The first start
+   writes `/data/backups/pre-4.0.0/`, then upgrades the database.
+6. Check the server:
+   - `docker compose exec cashpilot-ui cashpilot check` exits 0;
+   - the dashboard opens and you can log in;
+   - your earnings history is still there.
+7. Set each worker image to `drumsergio/cashpilot-worker:4.0.0`. Upgrade one
+   worker host at a time. Run `docker compose up -d` on that host.
+8. Check each worker: the Fleet page shows it online, and its earner
+   containers are still running.
+9. Keep `/data/backups/pre-4.0.0/` and your saved files until you are sure
+   you will not roll back.
+
+A 3.x worker keeps working with a 4.0 server, so a fleet can upgrade one host
+at a time.
+
+### When to stop and roll back
+
+Stop and roll back if:
+
+- the server does not start, or `cashpilot check` fails;
+- the dashboard is missing earnings history or credentials;
+- a worker does not reconnect.
+
+**What you lose.** A rollback returns the database to the moment of the
+`pre-4.0.0` backup. Earnings and settings written under 4.0 after that moment
+are not kept.
+
+**Rollback on Docker Compose:**
+
+1. Stop 4.0: `docker compose stop`.
+2. Restore the backup with the 4.0 image, while the server is stopped:
+   `docker compose run --rm --no-deps --entrypoint cashpilot cashpilot-ui restore-backup pre-4.0.0`.
+   It refuses while a 4.0 process still runs.
+3. Put back the `docker-compose.yml` and `.env` you saved.
+4. Pin the 3.x images by an exact version or `:3`, such as
+   `drumsergio/cashpilot:3.7` and `drumsergio/cashpilot-worker:3.7`.
+5. Start 3.x: `docker compose up -d`.
+6. Check the rollback: the dashboard opens, your history is there, a new
+   reading arrives, and every worker shows online.
+
+Within 4.0.x, a tag change alone is safe. Between 4.0 and 3.x, it is not:
+always restore `pre-4.0.0` first.
+
+### Rollback on each app store
+
+- **Unraid.** Do the Compose steps 1 and 2 with the 4.0 UI container. Then
+  edit both apps and set **Repository** to `drumsergio/cashpilot:3.7` and
+  `drumsergio/cashpilot-worker:3.7`. Click **Apply**, UI first.
+- **Home Assistant add-on.** Restore the add-on backup that Home Assistant
+  made before the update. Turn on the backup option when you update.
+- **umbrelOS.** umbrelOS has no downgrade. Restore your Umbrel backup, then
+  install the 3.x package from the community app store's history.
+- **CasaOS.** Restore the backup with the 4.0 container stopped, as in the
+  Compose step 2. Then edit the app and set the image tag to `3.7`.
+- **Runtipi.** Restore the backup with the 4.0 container stopped, as in the
+  Compose step 2. Then set the image tag to `3.7` in the app settings.
 
 ### Login CAPTCHA
 
 **Affects you if** `CASHPILOT_CAPTCHA_PROVIDER` is set on the server.
 
-**What changes.** In this pre-release, the Rust server refuses to start while a login CAPTCHA provider is configured. Login CAPTCHA support arrives before 4.0.0.
+**What changes.** The Rust server checks the sign-in CAPTCHA as 3.x does.
 
-**What to do.** Leave `CASHPILOT_CAPTCHA_PROVIDER` unset until the CAPTCHA port is available, or remain on the 3.x server during this pre-release.
+- It supports the same providers: `turnstile`, `hcaptcha` and `recaptcha`.
+- It uses the same keys.
+- The check runs after the login rate limit and before the password check.
+- If the provider cannot answer, sign-in is refused.
+- `check` and the start refuse a provider with a missing key or an example
+  key, as 3.x does.
+- `CASHPILOT_CAPTCHA_SECRET_KEY` can now also come from
+  `CASHPILOT_CAPTCHA_SECRET_KEY_FILE`.
+
+**What to do.** Nothing. If you held back `CASHPILOT_CAPTCHA_PROVIDER` during
+the pre-release, set it again.
 
 ### Metrics
 
-In this pre-release, `/metrics` answers `501 Not Implemented`. The full 3.x metrics response will return before 4.0.0.
+**What changes.** `/metrics` serves the same Prometheus families, labels and
+help texts as 3.x.
+
+- With `CASHPILOT_METRICS_TOKEN` set, scrapers must send
+  `Authorization: Bearer <token>`. Without it, they get `401 Unauthorized`.
+- Values read from the database refresh at most every 30 seconds.
+
+Three things differ from 3.x:
+
+- The `version` label of `cashpilot_info` is the 4.x version.
+- Balances in other currencies count in `cashpilot_earnings_balance_usd` at
+  the USD value stored with each reading.
+- Counters start again from zero when the server restarts.
+
+**What to do.** Check any alert or graph that depends on these three points.
+
+### Earnings summary and payout progress
+
+**What changes.** The earnings summary and the live payout progress now read
+the same strict account history as the dashboard. Some databases have history
+that the server cannot read:
+
+- a reading without an account registration;
+- an impossible date;
+- a duplicate day.
+
+For such a database, these two answers are now `503`. In 3.x they gave a total
+that left those readings out.
+
+### Sign-in sessions
+
+**What changes.**
+
+- The server keeps a stored cutoff for revoked sessions. If it cannot read
+  these cutoffs, it now refuses to start. Before this change, it started
+  without them.
+- Under a base path, the session cookie path is now the exact prefix, such as
+  `/ingress`. This is the same as 3.x.
+
+**What to do.** Nothing.
 
 ### Unraid saved `cashpilot-socket-proxy` template
 
@@ -86,13 +249,41 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 
 ### Docker hosts (`DOCKER_HOST` and TLS variables)
 
-**Affects you if** your worker sets `DOCKER_HOST` to an `https://`, `ssh://`, `npipe://`, bare `host:port` (without a scheme), or port-less `tcp://` / `http://` address, or sets `DOCKER_TLS_VERIFY` or `DOCKER_CERT_PATH` alongside a `tcp://` or `http://` `DOCKER_HOST`.
+**Affects you if** your worker sets `DOCKER_HOST`, `DOCKER_TLS_VERIFY` or
+`DOCKER_CERT_PATH`.
 
-**What changes.** In 4.0, `cashpilot-worker` supports only Unix sockets (`unix:///...`) and plaintext `tcp://host:port` or `http://host:port` endpoints with an explicit non-zero port (and no path, query, or fragment). `https://` (TLS), `ssh://`, and `npipe://` Docker hosts, as well as `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` on `tcp://` / `http://` hosts, are not supported in 4.0 yet and are refused by `cashpilot-worker check` and `cashpilot-worker serve`.
+**What changes.**
 
-**What to do.**
-1. Use a Unix socket (such as the default `unix:///run/cashpilot-docker/docker.sock`) or a plaintext `tcp://host:port` or `http://host:port` address with an explicit non-zero port.
-2. For `tcp://` or `http://` `DOCKER_HOST` values, unset `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` from your worker environment or `.env` file. (Those variables are ignored for `unix://` sockets, matching `docker-py`.)
+- The 4.0 worker connects to Docker in two ways only:
+  - a Unix socket, `unix:///...`;
+  - plain text, `tcp://host:port` or `http://host:port`, with a port that is
+    not zero, and no path, query or fragment.
+- TLS to Docker is not supported in 4.0 yet. `https://`, `ssh://` and
+  `npipe://` hosts are refused.
+- With a `tcp://` or `http://` host, `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`
+  are refused. This includes a value that is set but cannot be read, such as
+  one that is not UTF-8.
+- 3.x (docker-py) read a bare `IP:port` or `host:port` as `tcp://`. 4.0
+  refuses it. A `tcp://` or `http://` address without a port is refused too.
+- `cashpilot-worker check` and `cashpilot-worker serve` both refuse these
+  settings, so the worker does not start.
+- For `unix://` sockets, `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` are
+  ignored, as in docker-py.
+
+**What to do.** Pick one of these three.
+
+1. **Move to the filtered Unix socket proxy (recommended).** Use the
+   `cashpilot-socket-proxy` service from the 4.0 `docker-compose.yml`. Set
+   `DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock`, or leave it unset
+   for that default. Remove `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`. The
+   proxy lets the worker make only the Docker calls it needs.
+2. **Keep a plain-text Docker host on purpose.** Write the address as
+   `tcp://host:port` or `http://host:port`, with the port. Do not write a bare
+   `host:port`. Remove `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH`. Plain text
+   has no encryption and no login, so use it only on a network you trust.
+3. **Stay on 3.x.** Do this if your Docker host is protected by TLS or SSH and
+   you cannot run the worker next to Docker with the socket proxy. Keep the
+   3.x images, pinned as `:3.7` or `:3`, until 4.x supports TLS to Docker.
 
 ---
 
@@ -102,11 +293,10 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 `drumsergio/cashpilot:latest` or `drumsergio/cashpilot-worker:latest`. The
 current templates pin an exact version instead, so only older installs have it.
 
-**What changes.** We plan to keep `:latest` on the last 3.x release, so the
-4.0 release would not move it and an app that follows `:latest` would stop
-getting updates there. The release workflow does not enforce that yet, so until
-it does, `:latest` can still jump to 4.0. Every stable 3.x release moves `:3`,
-and 4.0 will move `:4`.
+**What changes.** `:latest` stays on the last 3.x release. The release
+workflow moves `:latest` only for a 3.x release, so 4.0 never moves it. An app
+that follows `:latest` stops getting updates after the last 3.x. Every stable
+3.x release moves `:3`, and every stable 4.x release moves `:4`.
 
 **What to do.** Edit each app and set **Repository** to
 `drumsergio/cashpilot:3` and `drumsergio/cashpilot-worker:3`, then **Apply**.

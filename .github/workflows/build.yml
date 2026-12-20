@@ -75,20 +75,27 @@ jobs:
           UI="drumsergio/cashpilot:${VER}"
           WORKER="drumsergio/cashpilot-worker:${VER}"
           PROXY="drumsergio/cashpilot-socket-proxy:${VER}"
-          # A stable release also moves :latest, :MAJOR.MINOR and :MAJOR. An app
-          # store can follow :3 and get every 3.x without a breaking change.
+          # A stable release also moves :MAJOR.MINOR and :MAJOR. An app store
+          # can follow :3 and get every 3.x without a breaking change.
           # promote.sh moves each alias only forward, so a late retry of an
           # older release leaves it where it is.
+          # :latest stays on the last 3.x release (D4, UPGRADING "What changed
+          # in 4.0"). Only a 3.x (or older) stable release moves it, so an
+          # install that saved :latest never jumps to 4.0 by itself.
           # cashpilot-socket-proxy gets semver, MAJOR.MINOR and MAJOR, never :latest.
           if [[ "$VER" != *-* ]]; then
             MAJOR_MINOR="${VER%.*}"
             MAJOR="${VER%%.*}"
+            if [ "$MAJOR" -lt 4 ]; then
+              UI="${UI}
+          drumsergio/cashpilot:latest"
+              WORKER="${WORKER}
+          drumsergio/cashpilot-worker:latest"
+            fi
             UI="${UI}
-          drumsergio/cashpilot:latest
           drumsergio/cashpilot:${MAJOR_MINOR}
           drumsergio/cashpilot:${MAJOR}"
             WORKER="${WORKER}
-          drumsergio/cashpilot-worker:latest
           drumsergio/cashpilot-worker:${MAJOR_MINOR}
           drumsergio/cashpilot-worker:${MAJOR}"
             PROXY="${PROXY}

@@ -27,7 +27,11 @@ use rustls::crypto::ring::default_provider;
 use rustls::{ServerConfig, server::NoClientAuth, version::TLS13};
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use serde_json::json;
-use tokio::{net::TcpListener, sync::watch, task::JoinHandle};
+use tokio::{
+    net::TcpListener,
+    sync::watch,
+    task::{JoinHandle, JoinSet},
+};
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt;
 
@@ -38,6 +42,9 @@ const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const SETUP_TIMEOUT: Duration = Duration::from_secs(10);
 const ACCEPT_BACKOFF_INITIAL: Duration = Duration::from_millis(50);
 const ACCEPT_BACKOFF_MAX: Duration = Duration::from_secs(1);
+/// How long a stop waits for in-flight fleet requests before it cuts them off
+/// (app/fleet_tls.py:108 GRACEFUL_TIMEOUT, passed to uvicorn at :1105).
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(4);
 
 use crate::{
     FLEET_ROUTES, Status, StatusState,
@@ -248,8 +255,11 @@ impl FleetListener {
         let status_task = Arc::clone(&status);
         let task = tokio::spawn(async move {
             let mut accept_backoff = ACCEPT_BACKOFF_INITIAL;
+            // Every connection task, so a stop can drain them (app/fleet_tls.py:108).
+            let mut connections = JoinSet::new();
             loop {
                 tokio::select! {
+                    Some(_) = connections.join_next(), if !connections.is_empty() => {}
                     res = shutdown_rx.changed() => {
                         if res.is_err() || *shutdown_rx.borrow() {
                             break;
@@ -273,7 +283,7 @@ impl FleetListener {
                         let acceptor = acceptor.clone();
                         let app = app.clone();
                         let closed = Arc::clone(&closed_task);
-                        tokio::spawn(async move {
+                        connections.spawn(async move {
                             let Ok(Ok(tls_stream)) = tokio::time::timeout(
                                 handshake_timeout,
                                 acceptor.accept(stream),
@@ -304,7 +314,14 @@ impl FleetListener {
                     }
                 }
             }
+            // Stop accepting at once, then give in-flight requests up to DRAIN_TIMEOUT to
+            // finish, as uvicorn's graceful shutdown does in 3.x; cut off what is left.
+            drop(tcp);
             closed_task.store(true, Ordering::Release);
+            let drain = async { while connections.join_next().await.is_some() {} };
+            if tokio::time::timeout(DRAIN_TIMEOUT, drain).await.is_err() {
+                connections.shutdown().await;
+            }
             if let Ok(mut guard) = status_task.write()
                 && guard.state == StatusState::Running
             {
@@ -342,6 +359,8 @@ impl FleetListener {
         self.bound_addr
     }
 
+    /// Close the fleet port: refuse new requests, wait up to 4 s for the ones in
+    /// flight (app/fleet_tls.py:108), then cut off the rest and return.
     pub async fn stop(&mut self) {
         self.closed.store(true, Ordering::Release);
         if let Some(tx) = self.shutdown_tx.take() {

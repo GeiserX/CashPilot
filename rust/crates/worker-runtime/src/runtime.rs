@@ -180,12 +180,16 @@ impl WorkerRuntime {
     pub fn start(settings: WorkerSettings, docker_host: &str) -> Result<Self, WorkerRuntimeError> {
         let endpoint = DockerEndpoint::parse(docker_host)?;
         if matches!(endpoint, DockerEndpoint::Tcp { .. }) {
-            if settings.containers.docker_tls_verify.is_some() {
+            if settings.containers.docker_tls_verify.is_some()
+                || settings.containers.docker_tls_verify_unreadable
+            {
                 return Err(WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(
                     "DOCKER_TLS_VERIFY (TLS) is not supported in 4.0 yet".into(),
                 )));
             }
-            if settings.containers.docker_cert_path.is_some() {
+            if settings.containers.docker_cert_path.is_some()
+                || settings.containers.docker_cert_path_unreadable
+            {
                 return Err(WorkerRuntimeError::Docker(DockerError::InvalidEndpoint(
                     "DOCKER_CERT_PATH (TLS) is not supported in 4.0 yet".into(),
                 )));

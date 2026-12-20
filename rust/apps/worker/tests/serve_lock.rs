@@ -449,4 +449,59 @@ mod unix_serve_tests {
             );
         }
     }
+
+    /// Readiness is announced only after the HTTP socket binds: with the port already taken,
+    /// `serve` exits non-zero and never prints `cashpilot-worker ready`, in Docker or
+    /// monitor-only mode.
+    #[test]
+    fn serve_never_announces_ready_when_the_http_port_is_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let fleet_dir = dir.path().join("fleet");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        std::fs::create_dir_all(&fleet_dir).unwrap();
+        let missing_sock = dir.path().join("no-docker.sock");
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port().to_string();
+
+        let mut child = ChildGuard(
+            Command::new(BIN)
+                .args(["serve", "--host", "127.0.0.1", "--port", &port])
+                .env_clear()
+                .env("CASHPILOT_DATA_DIR", &data_dir)
+                .env("CASHPILOT_FLEET_DIR", &fleet_dir)
+                .env("CASHPILOT_WORKER_NAME", "test-box")
+                .env("DOCKER_HOST", format!("unix://{}", missing_sock.display()))
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let status = wait_with_deadline(&mut child, Duration::from_secs(15));
+        let mut stderr = String::new();
+        child
+            .stderr
+            .take()
+            .expect("piped stderr")
+            .read_to_string(&mut stderr)
+            .unwrap();
+        drop(taken);
+
+        assert!(
+            !status.success(),
+            "serve on a taken port must fail; stderr={stderr}"
+        );
+        assert!(
+            stderr.contains("Docker: monitor-only"),
+            "expected the monitor-only notice: {stderr}"
+        );
+        assert!(
+            stderr.contains("bind 127.0.0.1:"),
+            "expected the bind failure: {stderr}"
+        );
+        assert!(
+            !stderr.contains("cashpilot-worker ready"),
+            "readiness was announced before the bind failed: {stderr}"
+        );
+    }
 }
