@@ -1,7 +1,8 @@
 //! `cashpilot-worker migrate-copy`: the copy helper the migrator starts in a throwaway container,
 //! with volume `/from` read-only and volume `/to` writable. Port of 3.x `COPY_SCRIPT`
 //! (`app/owner_migrate.py:60-95`): wipe `/to`, `cp -a /from/. /to/`, give `/to` the owner and mode
-//! of `/from`, then print one JSON line with a digest of each tree.
+//! of `/from`, then print one JSON line with a digest of each tree. With the argument `digest` it
+//! only prints the digest of `/from`, which is all it has mounted.
 //!
 //! The digest is byte for byte the 3.x one (paths, types, modes, owners, contents, link targets),
 //! so a backup a 3.x run recorded still verifies when a 4.0 run restores it, and the other way.
@@ -35,6 +36,13 @@ pub fn run(src: &str, dst: &str) -> Result<String, String> {
     let from = digest(src).map_err(|e| format!("cannot read {src}: {e}"))?;
     let to = digest(dst).map_err(|e| format!("cannot read {dst}: {e}"))?;
     Ok(json!({"from": from, "to": to}).to_string())
+}
+
+/// The helper's `digest` job: the digest of `src` alone, as the `from` half of a copy's line.
+/// Nothing is written; the migrator mounts `src` read-only and mounts nothing else.
+pub fn run_digest(src: &str) -> Result<String, String> {
+    let from = digest(src).map_err(|e| format!("cannot read {src}: {e}"))?;
+    Ok(json!({"from": from}).to_string())
 }
 
 /// Remove everything inside `dir`, but not `dir` itself.

@@ -208,6 +208,20 @@ fn migrate_owners_names_docker_host_when_the_socket_is_not_there() {
     );
 }
 
+/// `migrate-copy` takes only `digest`; any other argument is refused before it reads or wipes
+/// anything.
+#[test]
+fn migrate_copy_refuses_an_argument_it_does_not_know() {
+    let out = Command::new(worker_bin())
+        .args(["migrate-copy", "--wipe-all"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("unknown argument"), "{stderr}");
+    assert!(out.stdout.is_empty());
+}
+
 /// N5: A bare worker start prints usage and leaves `CASHPILOT_DATA_DIR` completely untouched.
 #[test]
 fn bare_start_prints_usage_and_leaves_data_dir_byte_equal() {

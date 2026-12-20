@@ -381,13 +381,20 @@ fn run_policy_compose_patch(args: &[String]) -> u8 {
 }
 
 /// `migrate-owners`: the one-shot owner-label migration (3.x `python -m app.owner_migrate`), and
-/// `migrate-copy`, the copy helper it starts in a throwaway container. Both ignore further
-/// arguments, as 3.x does.
+/// `migrate-copy`, the copy helper it starts in a throwaway container. `migrate-owners` ignores
+/// further arguments, as 3.x does; `migrate-copy` takes `digest` for a read-only digest.
 fn migrate_owners_command() -> Option<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     let code = match args.next()?.to_str()? {
         "migrate-owners" => owner_migrate::cli::migrate_owners(),
-        "migrate-copy" => owner_migrate::cli::migrate_copy(),
+        "migrate-copy" => {
+            let mode = args.next();
+            match mode.as_deref().map(|m| m.to_str()) {
+                Some(None) => owner_migrate::cli::migrate_copy(Some("")),
+                Some(Some(m)) => owner_migrate::cli::migrate_copy(Some(m)),
+                None => owner_migrate::cli::migrate_copy(None),
+            }
+        }
         _ => return None,
     };
     Some(ExitCode::from(code))

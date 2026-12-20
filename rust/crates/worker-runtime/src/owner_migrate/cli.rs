@@ -168,9 +168,15 @@ fn private_state_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::metadata(dir).map(|_| ())
 }
 
-/// `migrate-copy`: the helper's job on `/from` and `/to`; returns the process exit code.
-pub fn migrate_copy() -> u8 {
-    match super::copy::run(super::copy::FROM, super::copy::TO) {
+/// `migrate-copy`: the helper's job on `/from` and `/to`, or with `digest` the digest of `/from`
+/// alone; returns the process exit code. Any other argument is refused before anything is read.
+pub fn migrate_copy(mode: Option<&str>) -> u8 {
+    let outcome = match mode {
+        None => super::copy::run(super::copy::FROM, super::copy::TO),
+        Some(super::DIGEST_MODE) => super::copy::run_digest(super::copy::FROM),
+        Some(other) => Err(format!("migrate-copy: unknown argument {other:?}")),
+    };
+    match outcome {
         Ok(line) => {
             println!("{line}");
             0

@@ -34,7 +34,8 @@ struct Vol {
 struct Helper {
     id: String,
     source: String,
-    target: String,
+    /// `None` for the read-only `digest` mode.
+    target: Option<String>,
     exit: i64,
     logs: String,
 }
@@ -66,6 +67,12 @@ struct Inner {
     /// Volumes another client makes between the migrator's inspect and its create: Docker then
     /// answers the create with the existing volume, its labels and data as they are.
     squat_on_create: BTreeMap<String, (Value, Files)>,
+    /// Errors the next inspects of a volume answer with, one per call, before it answers again.
+    volume_errors: BTreeMap<String, Vec<String>>,
+    /// Volumes the helper's `digest` mode read.
+    digests: Vec<String>,
+    /// A container that hands its name to a stranger right after it is inspected by that name.
+    rename_on_inspect: Option<String>,
 }
 
 struct Fake {
@@ -395,9 +402,26 @@ impl Engine for Fake {
         {
             return Ok(json!({"Id": h.id, "Name": format!("/{HELPER_NAME}")}));
         }
-        i.idx(reference)
+        let found = i
+            .idx(reference)
             .map(|x| i.cs[x].clone())
-            .ok_or_else(|| not_found(reference))
+            .ok_or_else(|| not_found(reference))?;
+        drop(i);
+        let mut i = self.i();
+        if i.rename_on_inspect.as_deref() == Some(reference) {
+            i.rename_on_inspect = None;
+            let x = i.idx(reference).unwrap();
+            i.cs[x]["Name"] = json!(format!("/{reference}-moved"));
+            let id = i.id();
+            let mut stranger = json!({
+                "Id": id, "Name": format!("/{reference}"), "Image": "sha256:img",
+                "Config": {"Image": "earner:1", "Labels": {}}, "HostConfig": {"NetworkMode": "none"},
+                "Mounts": [], "NetworkSettings": {"Networks": {}},
+            });
+            Inner::set_running(&mut stranger, true);
+            i.cs.push(stranger);
+        }
+        Ok(found)
     }
 
     fn stop(&self, id: &str) -> Result<(), EngineError> {
@@ -416,7 +440,15 @@ impl Engine for Fake {
                 .map(|h| (h.source.clone(), h.target.clone()))
         };
         if let Some((source, target)) = helper {
-            let (exit, logs) = self.do_copy(&source, &target);
+            let (exit, logs) = match target {
+                Some(target) => self.do_copy(&source, &target),
+                None => {
+                    let mut i = self.i();
+                    i.digests.push(source.clone());
+                    let d = fake_digest(&i.data.get(&source).cloned().unwrap_or_default());
+                    (0, json!({"from": d}).to_string())
+                }
+            };
             let mut i = self.i();
             let h = i.helper.as_mut().unwrap();
             h.exit = exit;
@@ -455,13 +487,16 @@ impl Engine for Fake {
                 body["Entrypoint"],
                 json!(["/app/cashpilot-worker", "migrate-copy"])
             );
+            let digest_only = body["Cmd"] == json!(["digest"]);
+            assert_eq!(binds.len(), if digest_only { 1 } else { 2 });
+            assert!(binds[0].as_str().unwrap().ends_with(":/from:ro"));
             assert_eq!(body["User"], "0:0");
             assert_eq!(body["HostConfig"]["NetworkMode"], "none");
             let id = i.id();
             i.helper = Some(Helper {
                 id: id.clone(),
                 source: src(&binds[0]),
-                target: src(&binds[1]),
+                target: binds.get(1).map(src),
                 exit: -1,
                 logs: String::new(),
             });
@@ -611,6 +646,11 @@ impl Engine for Fake {
     }
 
     fn volume(&self, name: &str) -> Result<Value, EngineError> {
+        if let Some(errors) = self.i().volume_errors.get_mut(name)
+            && !errors.is_empty()
+        {
+            return Err(api(&errors.remove(0)));
+        }
         let i = self.inner.borrow();
         let v = i.vols.get(name).ok_or_else(|| not_found(name))?;
         let mut attrs =
@@ -727,7 +767,8 @@ impl Engine for Fake {
             }
         }
         i.cs[x]["NetworkSettings"]["Networks"][&nname] = ep;
-        i.connects.push((nname, container.to_owned()));
+        let cname = i.cs[x]["Name"].as_str().unwrap()[1..].to_owned();
+        i.connects.push((nname, cname));
         Ok(())
     }
 
@@ -2130,6 +2171,298 @@ fn a_record_without_a_digest_is_backed_up_again_while_the_original_is_there() {
     let state = State::new(dir.path());
     let record = state.get("volumes", "mysterium-data").unwrap().unwrap();
     assert_eq!(record["digest"], fake_digest(&identity()));
+}
+
+/// A plan as a run stores it before it stops anything, for the containers named.
+fn save_plan(d: &Fake, dir: &Path, names: &[&str], vols: &[&str]) {
+    let containers: Vec<Value> = names.iter().map(|n| d.get(n).unwrap()).collect();
+    let running: Map<String, Value> = containers
+        .iter()
+        .map(|c| {
+            (
+                c["Id"].as_str().unwrap().to_owned(),
+                json!(Inner::running(c)),
+            )
+        })
+        .collect();
+    let key = names.join("+");
+    State::new(dir)
+        .put(
+            "plans",
+            &key,
+            &json!({"key": key, "containers": containers, "running": running, "volumes": vols, "done": false}),
+        )
+        .unwrap();
+}
+
+fn error_line(out: &Outcome, part: &str) -> bool {
+    out.lines
+        .iter()
+        .any(|(l, m)| *l == Level::Error && m.contains(part))
+}
+
+#[test]
+fn an_inspect_that_fails_in_the_backup_never_trusts_an_older_record() {
+    let Install { d, myst, .. } = install();
+    let backup = backup_name("mysterium-data");
+    let older = files(&[("node.db", "what an earlier run copied")]);
+    Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
+    d.i().data.insert(backup.clone(), older.clone());
+    let dir = tmp();
+    std::fs::create_dir_all(dir.path().join("volumes")).unwrap();
+    // A valid record of an earlier backup; the earner wrote since, so only the original is current.
+    write_3x_volume_record(dir.path(), &backup, &fake_digest(&older));
+    save_plan(
+        &d,
+        dir.path(),
+        &["cashpilot-mysterium"],
+        &["mysterium-data"],
+    );
+    d.i()
+        .volume_errors
+        .insert("mysterium-data".into(), vec!["daemon busy".into()]);
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(&out, "daemon busy"));
+    // The saved plan was put back, and the fresh plan of the same run copied the original again:
+    // its current data is what ends up on the labelled volume, not the older backup.
+    assert_ne!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.data(&backup), Some(identity()));
+    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(go(&d, dir.path()).code, 0);
+}
+
+#[test]
+fn an_inspect_that_fails_twice_still_restarts_the_earners_and_reports_the_first_error() {
+    let Install { d, myst, .. } = install();
+    let dir = tmp();
+    save_plan(
+        &d,
+        dir.path(),
+        &["cashpilot-mysterium"],
+        &["mysterium-data"],
+    );
+    d.i().volume_errors.insert(
+        "mysterium-data".into(),
+        vec!["inspect failed first".into(), "inspect failed again".into()],
+    );
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(
+        &out,
+        "cashpilot-mysterium: inspect failed first"
+    ));
+    assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+    // Whether the original is still there is unknown, so the plan stays.
+    assert_eq!(State::new(dir.path()).all("plans").unwrap().len(), 1);
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+}
+
+#[test]
+fn after_the_cutover_a_volume_that_took_the_name_never_overwrites_the_backup() {
+    let theirs = files(&[("photos", "the operator's own")]);
+    let Install { d, .. } = install();
+    let backup = backup_name("mysterium-data");
+    // The volume's own name, taken between the restore's removal and its create.
+    d.i()
+        .squat_on_create
+        .insert("mysterium-data".into(), (json!({}), theirs.clone()));
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 1);
+    let state = State::new(dir.path());
+    let record = state.get("volumes", "mysterium-data").unwrap().unwrap();
+    assert_eq!(record["cut_over"], json!(true));
+    // The retry finds an unlabelled volume under the original's name: it is not the original.
+    let before = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(&out, "is not the volume whose data"));
+    assert_eq!(d.copies().len(), before);
+    assert_eq!(d.data(&backup), Some(identity()));
+    assert_eq!(d.data("mysterium-data"), Some(theirs));
+    let record = state.get("volumes", "mysterium-data").unwrap().unwrap();
+    assert_eq!(record["digest"], fake_digest(&identity()));
+    assert_eq!(state.all("plans").unwrap().len(), 1);
+    // Once that volume is moved away, the next run finishes from the backup.
+    Engine::remove_volume(&d, "mysterium-data").unwrap();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+}
+
+#[test]
+fn a_3x_record_knows_its_original_by_its_creation_time() {
+    let backup = backup_name("mysterium-data");
+    for (created, theirs) in [
+        (
+            "2026-12-01T08:00:00Z",
+            files(&[("photos", "the operator's own")]),
+        ),
+        ("2024-03-01T10:00:00Z", identity()),
+    ] {
+        let Install { d, myst, .. } = install();
+        let dir = tmp();
+        save_plan(
+            &d,
+            dir.path(),
+            &["cashpilot-mysterium"],
+            &["mysterium-data"],
+        );
+        Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
+        d.i().data.insert(backup.clone(), identity());
+        State::new(dir.path())
+            .put(
+                "volumes",
+                "mysterium-data",
+                &json!({"volume": "mysterium-data", "backup": backup, "backed_up": true, "restored": false,
+                        "digest": fake_digest(&identity()), "labels": {}, "created": "2024-03-01T10:00:00Z",
+                        "used_by": ["cashpilot-mysterium"]}),
+            )
+            .unwrap();
+        // A 3.x run removed the earner and its volume; an unlabelled volume has the name now.
+        Engine::remove_container(&d, &myst).unwrap();
+        {
+            let mut i = d.i();
+            i.vols.get_mut("mysterium-data").unwrap().created = Some(created.into());
+            i.data.insert("mysterium-data".into(), theirs.clone());
+        }
+        let out = go(&d, dir.path());
+        if created.starts_with("2026") {
+            assert_eq!(out.code, 1);
+            assert!(error_line(&out, "is not the volume whose data"));
+            assert!(d.copies().is_empty());
+            assert_eq!(d.data(&backup), Some(identity()));
+            assert_eq!(d.data("mysterium-data"), Some(theirs));
+        } else {
+            // The same creation time: it is the original, so it is copied again as before.
+            assert_eq!(out.code, 0);
+            assert_eq!(d.copies()[0], ("mysterium-data".to_owned(), backup.clone()));
+            assert_eq!(d.data("mysterium-data"), Some(identity()));
+            assert_eq!(d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
+        }
+    }
+}
+
+#[test]
+fn restore_checks_the_backup_against_its_record_before_it_removes_the_original() {
+    let Install { d, myst, .. } = install();
+    let backup = backup_name("mysterium-data");
+    Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
+    // The backup changed after it was verified.
+    d.i()
+        .data
+        .insert(backup.clone(), files(&[("node.db", "something else")]));
+    Engine::remove_container(&d, &myst).unwrap();
+    let dir = tmp();
+    let state = State::new(dir.path());
+    state
+        .put(
+            "volumes",
+            "mysterium-data",
+            &json!({"volume": "mysterium-data", "backup": backup, "backed_up": true, "restored": false,
+                    "digest": fake_digest(&identity()), "labels": {}, "created": ""}),
+        )
+        .unwrap();
+    let mut m = Migrator::new(&d, State::new(dir.path()), "sha256:worker", "cashpilot", "");
+    let fault = m.restore("mysterium-data").unwrap_err();
+    assert!(
+        fault.message().contains("no longer holds what was copied"),
+        "{fault}"
+    );
+    assert_eq!(d.inner.borrow().digests, vec![backup.clone()]);
+    assert_eq!(d.vol_labels("mysterium-data"), Value::Null);
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert!(d.copies().is_empty());
+    let record = state.get("volumes", "mysterium-data").unwrap().unwrap();
+    assert!(record.get("cut_over").is_none());
+}
+
+#[test]
+fn reconnect_attaches_the_container_it_checked_not_whoever_holds_the_name_now() {
+    let (d, a, b) = two_on_a_bridge();
+    // Right after the migrator checks cashpilot-b, the name passes to a container of the operator's.
+    d.i().rename_on_inspect = Some("cashpilot-b".into());
+    let dir = tmp();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    let net = d.net_id("my-earners");
+    for c in [&a, &b] {
+        assert_eq!(
+            d.get(c).unwrap()["NetworkSettings"]["Networks"]["my-earners"]["NetworkID"],
+            net.as_str(),
+            "{c}"
+        );
+    }
+    let stranger = d.get("cashpilot-b").unwrap();
+    assert_ne!(stranger["Id"], b.as_str());
+    assert!(!Inner::net_names(&stranger).contains(&"my-earners".to_owned()));
+}
+
+#[test]
+fn a_volume_taken_before_the_retry_puts_the_saved_plan_back() {
+    let Install { d, myst, .. } = install();
+    let dir = tmp();
+    d.i().crash_at = Some(1);
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    assert_eq!(d.status("cashpilot-mysterium"), "exited");
+    let job = d.add(
+        "users-backup-job",
+        json!({}),
+        &[("mysterium-data", "/backup")],
+        &["bridge"],
+        true,
+    );
+    let out = go(&d, dir.path());
+    // As a fresh plan: a warning, and the earner earns on its own volume again.
+    assert_eq!((out.code, out.failures, out.warnings), (0, 0, 1));
+    assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.vol_labels("mysterium-data"), Value::Null);
+    assert!(State::new(dir.path()).all("plans").unwrap().is_empty());
+    Engine::remove_container(&d, &job).unwrap();
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.data("mysterium-data"), Some(identity()));
+    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+}
+
+#[test]
+fn a_failed_backup_after_a_partial_removal_keeps_the_plan_of_the_removed_earner() {
+    let d = Fake::new();
+    d.volume("shared", files(&[("f", "1")]), Value::Null);
+    let first = d.add(
+        "cashpilot-a",
+        worker_labels(),
+        &[("shared", "/s")],
+        &["bridge"],
+        true,
+    );
+    d.add(
+        "cashpilot-b",
+        worker_labels(),
+        &[("shared", "/s")],
+        &["bridge"],
+        true,
+    );
+    let dir = tmp();
+    save_plan(&d, dir.path(), &["cashpilot-a", "cashpilot-b"], &["shared"]);
+    // A run killed while it removed the earners: only the plan still holds cashpilot-a.
+    Engine::remove_container(&d, &first).unwrap();
+    d.i().fail_copies = 1;
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert_eq!(d.status("cashpilot-b"), "running");
+    assert_eq!(State::new(dir.path()).all("plans").unwrap().len(), 1);
+    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.status("cashpilot-a"), "running");
+    assert_eq!(d.status("cashpilot-b"), "running");
+    assert_eq!(d.data("shared"), Some(files(&[("f", "1")])));
 }
 
 /// The real [`Engine`] against a daemon on a Unix socket: it asks for the API version on

@@ -140,3 +140,16 @@ fn a_copy_that_cannot_read_the_source_fails() {
     let missing = dir.path().join("not-there");
     assert!(copy::run(missing.to_str().unwrap(), dst.to_str().unwrap()).is_err());
 }
+
+#[test]
+fn the_digest_mode_reads_the_tree_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("from");
+    tree(&src);
+    let src = src.to_str().unwrap();
+    let before = copy::digest(src).unwrap();
+    let line = copy::run_digest(src).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(v, serde_json::json!({"from": before}));
+    assert_eq!(copy::digest(src).unwrap(), before);
+}

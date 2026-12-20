@@ -385,12 +385,27 @@ volume or network. 4.0 compose files no longer run the one-shot
 `cashpilot-migrate` service: installs that upgraded through 3.x already use the
 labelled `cashpilot_worker_data_owned` and `cashpilot_fleet_owned` volumes. The
 4.0 worker image carries the same migration as `cashpilot-worker
-migrate-owners`, and its `python -m app.owner_migrate` entry runs it, so an
-older pre-isolation install can keep its 3.7 compose file, swap the image tags
-to 4.0 and let the one-shot `cashpilot-migrate` service run once (on Unraid,
-the `app.owner_migrate` command in [App stores](app-stores.md)). It reads and
-finishes the state a 3.x run left in `cashpilot-migrate-state`. Move to the 4.0
-compose file only after that migration reports *Migration complete*. A volume another container also uses, or one with a driver or driver
+migrate-owners`, and its `python -m app.owner_migrate` entry runs it. It reads
+and finishes the state a 3.x run left in `cashpilot-migrate-state`. An older
+pre-isolation install that runs the 3.7 compose file can therefore use the 4.0
+image for the migration step only:
+
+1. In the 3.7 compose file, change the image of the `cashpilot-migrate`
+   service only, to the 4.0 worker image. Leave every other service as it is:
+   the dashboard and the socket proxy in that file start only after the
+   migrator exits, so a 4.0 tag on them would start 4.0 services in the 3.7
+   layout.
+2. Run `docker compose up cashpilot-migrate`. It starts the migrator alone.
+3. Read the end of `docker logs cashpilot-migrate`. Go on only when it ends
+   with *Migration complete*. *Migration done, with N thing(s) left as they
+   were* also exits 0: it names what it left, which you move yourself first.
+   *Migration incomplete* exits 1: fix what it names and run step 2 again.
+4. Then move to the 4.0 compose file with the 4.0 steps in
+   [UPGRADING.md](upgrading.md#upgrade-step-by-step).
+
+This shortcut is for that compose install only. The Unraid command in
+[App stores](app-stores.md) and the CasaOS steps in [UPGRADING.md](upgrading.md) still go
+through the latest 3.x release first, as they describe. A volume another container also uses, or one with a driver or driver
 options, is left as it was with a warning; the worker still controls the earner
 but refuses to redeploy it on that volume until you move the data yourself.
 
