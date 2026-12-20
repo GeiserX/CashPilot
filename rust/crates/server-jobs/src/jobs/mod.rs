@@ -3,6 +3,7 @@
 //! if ever invoked directly (never a fake [`Outcome::Success`]).
 
 pub mod collect;
+pub mod exchange_rates;
 pub mod maintenance;
 pub mod network;
 
@@ -15,6 +16,7 @@ pub async fn dispatch(jobs: &ServerJobs, job: Job) -> Outcome {
         Job::Collect => collect::run_collect(jobs, None).await,
         Job::DataRetention => maintenance::run_data_retention(jobs).await,
         Job::RateBackfill => maintenance::run_rate_backfill(jobs).await,
+        Job::ExchangeRates => exchange_rates::run_exchange_rates(jobs).await,
         Job::ActivityPurge => network::run_activity_purge(jobs).await,
         Job::PrivacyPurge => network::run_privacy_purge(jobs).await,
         Job::DbVacuum => maintenance::run_db_vacuum(jobs).await,

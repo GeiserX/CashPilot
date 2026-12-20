@@ -56,11 +56,12 @@ async fn setup_token_generates_urlsafe_24_and_logs_marker_matching_3x() {
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
 
     assert!(
@@ -130,12 +131,15 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
+
+    assert!(IMPLEMENTED_JOBS.contains(&Job::ExchangeRates));
 
     // Every cut job (including claims_tick) must return Outcome::Failed (never Success) if dispatched directly.
     for cut_job in [
@@ -151,7 +155,6 @@ async fn cut_jobs_and_cut_startup_steps_are_not_registered_and_never_return_succ
         Job::UpdateCheckSecurity,
         Job::ProxyCapResets,
         Job::Obligations,
-        Job::ExchangeRates,
         Job::ImageUpdates,
         Job::RestoreSweep,
     ] {
@@ -259,11 +262,12 @@ async fn activity_purge_deletes_old_raw_and_orphans_without_double_counting_hour
         .unwrap();
     });
 
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
     assert_eq!(
         jobs::dispatch(&srv, Job::ActivityPurge).await,
@@ -613,11 +617,12 @@ async fn hourly_privacy_purge_is_scheduled_and_purges_activity_and_ip_checks() {
         .unwrap();
     }
 
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
     assert_eq!(
         jobs::network::run_privacy_purge_at(&srv, now_ts).await,
@@ -683,11 +688,12 @@ async fn track_configured_services_skips_import_waiting_and_unknown_slugs_and_su
     store.set_config("earnapp_cookie", "sess=1").unwrap();
     store.set_config("_import_waiting:earnapp", "1").unwrap();
 
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
     assert!(
         srv.step(Step::Startup(StartupStep::TrackConfiguredServices))
@@ -749,11 +755,12 @@ async fn retention_alert_uses_null_category_i18n_key_and_preserves_warning_on_bu
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
 
     // Seed an existing retention_warning, then trigger a 0-second budget failure (generic SQLITE_INTERRUPT).
@@ -890,11 +897,12 @@ async fn data_retention_purges_other_tables_node_earnings_clears_alert_and_resto
         ).unwrap();
     });
 
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
     assert_eq!(
         jobs::dispatch(&srv, Job::DataRetention).await,
@@ -1041,11 +1049,12 @@ async fn three_x_schema_sqlite_database_retention_and_alerts_dedupe() {
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
 
     // 1. Run retention on the upgraded 3.x v22 database.
@@ -1453,11 +1462,12 @@ async fn collect_aborts_run_on_collector_account_error_like_3x() {
         conn.execute("DROP TABLE collector_accounts", []).unwrap();
     });
 
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
     let out = jobs::dispatch(&srv, Job::Collect).await;
     assert_eq!(
@@ -1598,11 +1608,12 @@ async fn data_retention_interrupts_a_slow_statement_when_its_budget_expires() {
     let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
     let settings = ServerSettings::read(&env).into_result().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let empty_mock = spawn_mock(Router::new()).await;
     let srv = ServerJobs::new(
         store.clone(),
         settings,
         HttpClient::default(),
-        EndpointOverrides::new(),
+        EndpointOverrides::new().with_base("exchange_rates", &empty_mock),
     );
     store.with_connection(|conn| {
         conn.execute_batch(
@@ -1640,5 +1651,291 @@ async fn data_retention_interrupts_a_slow_statement_when_its_budget_expires() {
     assert_eq!(
         kept, 4,
         "an interrupted purge must roll back and delete nothing"
+    );
+}
+
+#[tokio::test]
+async fn exchange_rates_fetches_coingecko_and_frankfurter_and_preserves_cache_semantics() {
+    use axum::http::Uri;
+    use cashpilot_server_jobs::jobs::exchange_rates::{
+        CRYPTO_IDS, LiveRates, OVERRIDE_CRYPTO_KEY, OVERRIDE_FIAT_KEY, STALE_THRESHOLD_SECS,
+    };
+    use std::sync::{Arc, Mutex};
+
+    let seen_crypto_query: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let seen_fiat_query: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+
+    let crypto_q = Arc::clone(&seen_crypto_query);
+    let crypto_router = Router::new().route(
+        "/api/v3/simple/price",
+        get(move |uri: Uri| {
+            let crypto_q = Arc::clone(&crypto_q);
+            async move {
+                *crypto_q.lock().unwrap() = uri.query().map(str::to_owned);
+                let mut map = serde_json::Map::new();
+                for (idx, &(_, cg_id)) in CRYPTO_IDS.iter().enumerate() {
+                    map.insert(cg_id.to_owned(), json!({ "usd": (idx + 1) as f64 * 0.5 }));
+                }
+                Json(serde_json::Value::Object(map))
+            }
+        }),
+    );
+
+    let fiat_q = Arc::clone(&seen_fiat_query);
+    let fiat_router = Router::new().route(
+        "/v1/latest",
+        get(move |uri: Uri| {
+            let fiat_q = Arc::clone(&fiat_q);
+            async move {
+                *fiat_q.lock().unwrap() = uri.query().map(str::to_owned);
+                Json(json!({
+                    "base": "USD",
+                    "rates": { "EUR": 0.92, "GBP": 0.79 }
+                }))
+            }
+        }),
+    );
+
+    let cg_base = spawn_mock(crypto_router).await;
+    let ff_base = spawn_mock(fiat_router).await;
+    let overrides = EndpointOverrides::new()
+        .with_base(OVERRIDE_CRYPTO_KEY, &cg_base)
+        .with_base(OVERRIDE_FIAT_KEY, &ff_base);
+    let rates = LiveRates::new();
+    let t1 = 1_766_000_000.0;
+
+    // Never fetched -> both sources and aggregate are stale.
+    let before = rates.cache_snapshot();
+    assert!(before.crypto_rates_stale(t1));
+    assert!(before.fiat_rates_stale(t1));
+    assert!(before.rates_stale(t1));
+    assert_eq!(before.to_usd(10.0, "USD"), Some(10.0));
+    assert_eq!(before.to_usd(10.0, "MYST"), None);
+
+    rates.refresh_at(&HttpClient::default(), &overrides, t1).await;
+
+    let expected_ids = CRYPTO_IDS
+        .iter()
+        .map(|&(_, id)| id)
+        .collect::<Vec<_>>()
+        .join(",");
+    assert_eq!(
+        seen_crypto_query.lock().unwrap().as_deref(),
+        Some(format!("ids={expected_ids}&vs_currencies=usd").as_str())
+    );
+    assert_eq!(seen_fiat_query.lock().unwrap().as_deref(), Some("from=USD"));
+
+    let after = rates.cache_snapshot();
+    assert!(!after.crypto_rates_stale(t1 + 60.0));
+    assert!(!after.fiat_rates_stale(t1 + 60.0));
+    assert!(!after.rates_stale(t1 + 60.0));
+    assert!(after.rates_stale(t1 + STALE_THRESHOLD_SECS + 1.0));
+    assert_eq!(after.crypto_usd.len(), CRYPTO_IDS.len());
+    assert_eq!(after.crypto_usd.get("MYST"), Some(&0.5));
+    assert_eq!(after.crypto_usd.get("TRX"), Some(&10.0));
+    assert_eq!(after.fiat.get("USD"), Some(&1.0));
+    assert_eq!(after.fiat.get("EUR"), Some(&0.92));
+    assert_eq!(after.fiat.get("GBP"), Some(&0.79));
+    assert!((after.to_usd(92.0, "EUR").unwrap() - 100.0).abs() < 1e-9);
+    assert!((after.to_usd(20.0, "MYST").unwrap() - 10.0).abs() < 1e-9);
+
+    // Partial CoinGecko update keeps omitted coins; Frankfurter replaces the fiat map.
+    let partial_cg = spawn_mock(Router::new().route(
+        "/api/v3/simple/price",
+        get(|| async { Json(json!({ "bitcoin": { "usd": 95000.0 } })) }),
+    ))
+    .await;
+    let updated_ff = spawn_mock(Router::new().route(
+        "/v1/latest",
+        get(|| async { Json(json!({ "base": "USD", "rates": { "EUR": 0.80 } })) }),
+    ))
+    .await;
+    let overrides2 = EndpointOverrides::new()
+        .with_base(OVERRIDE_CRYPTO_KEY, &partial_cg)
+        .with_base(OVERRIDE_FIAT_KEY, &updated_ff);
+    rates
+        .refresh_at(&HttpClient::default(), &overrides2, t1 + 900.0)
+        .await;
+
+    let after2 = rates.cache_snapshot();
+    assert_eq!(after2.crypto_usd.get("BTC"), Some(&95000.0));
+    assert_eq!(
+        after2.crypto_usd.get("MYST"),
+        Some(&0.5),
+        "omitted CoinGecko tokens must keep their cached price (app/exchange_rates.py:142-145)"
+    );
+    assert_eq!(after2.fiat.get("USD"), Some(&1.0));
+    assert_eq!(after2.fiat.get("EUR"), Some(&0.80));
+    assert!(
+        !after2.fiat.contains_key("GBP"),
+        "Frankfurter replaces the fiat map on HTTP 200 (app/exchange_rates.py:162-165)"
+    );
+}
+
+#[tokio::test]
+async fn exchange_rates_tracks_per_source_staleness_and_survives_errors_and_timeouts() {
+    use axum::http::StatusCode;
+    use cashpilot_server_jobs::jobs::exchange_rates::{
+        LiveRates, OVERRIDE_CRYPTO_KEY, OVERRIDE_FIAT_KEY,
+    };
+
+    let t = 1_766_010_000.0;
+
+    // 1. CoinGecko 500 leaves crypto stale while Frankfurter 200 marks fiat fresh.
+    let cg_500 = spawn_mock(Router::new().route(
+        "/api/v3/simple/price",
+        get(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "oops") }),
+    ))
+    .await;
+    let ff_200 = spawn_mock(Router::new().route(
+        "/v1/latest",
+        get(|| async { Json(json!({ "rates": { "EUR": 0.92 } })) }),
+    ))
+    .await;
+    let rates = LiveRates::new();
+    rates
+        .refresh_at(
+            &HttpClient::default(),
+            &EndpointOverrides::new()
+                .with_base(OVERRIDE_CRYPTO_KEY, &cg_500)
+                .with_base(OVERRIDE_FIAT_KEY, &ff_200),
+            t,
+        )
+        .await;
+    let snap = rates.cache_snapshot();
+    assert!(snap.crypto_rates_stale(t));
+    assert!(!snap.fiat_rates_stale(t));
+    assert!(snap.rates_stale(t), "aggregate stale must reflect the worse source");
+    assert_eq!(snap.fiat.get("EUR"), Some(&0.92));
+
+    // 2. Frankfurter 503 leaves fiat stale while CoinGecko 200 marks crypto fresh.
+    let cg_200 = spawn_mock(Router::new().route(
+        "/api/v3/simple/price",
+        get(|| async { Json(json!({ "mysterium": { "usd": 0.12 } })) }),
+    ))
+    .await;
+    let ff_503 = spawn_mock(Router::new().route(
+        "/v1/latest",
+        get(|| async { (StatusCode::SERVICE_UNAVAILABLE, "down") }),
+    ))
+    .await;
+    let rates2 = LiveRates::new();
+    rates2
+        .refresh_at(
+            &HttpClient::default(),
+            &EndpointOverrides::new()
+                .with_base(OVERRIDE_CRYPTO_KEY, &cg_200)
+                .with_base(OVERRIDE_FIAT_KEY, &ff_503),
+            t,
+        )
+        .await;
+    let snap2 = rates2.cache_snapshot();
+    assert!(!snap2.crypto_rates_stale(t));
+    assert!(snap2.fiat_rates_stale(t));
+    assert!(snap2.rates_stale(t));
+    assert_eq!(snap2.crypto_usd.get("MYST"), Some(&0.12));
+
+    // 3. Timeout and bad JSON leave previously cached values and clocks untouched.
+    let slow_cg = spawn_mock(Router::new().route(
+        "/api/v3/simple/price",
+        get(|| async {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            Json(json!({ "mysterium": { "usd": 99.0 } }))
+        }),
+    ))
+    .await;
+    let bad_ff = spawn_mock(Router::new().route(
+        "/v1/latest",
+        get(|| async { (StatusCode::OK, "not-json") }),
+    ))
+    .await;
+    let short_client = HttpClient::new(Duration::from_millis(80));
+    rates2
+        .refresh_at(
+            &short_client,
+            &EndpointOverrides::new()
+                .with_base(OVERRIDE_CRYPTO_KEY, &slow_cg)
+                .with_base(OVERRIDE_FIAT_KEY, &bad_ff),
+            t + 5000.0,
+        )
+        .await;
+    let snap3 = rates2.cache_snapshot();
+    assert_eq!(snap3.crypto_usd.get("MYST"), Some(&0.12));
+    assert_eq!(snap3.crypto_last_fetch, t);
+    assert_eq!(snap3.fiat_last_fetch, 0.0);
+}
+
+#[tokio::test]
+async fn exchange_rates_job_runs_at_startup_and_every_15_min_and_chains_collect() {
+    use cashpilot_scheduler::{Action, Clock, Origin, Restored, Scheduler};
+
+    let mock = spawn_mock(
+        Router::new()
+            .route(
+                "/api/v3/simple/price",
+                get(|| async { Json(json!({ "mysterium": { "usd": 0.25 } })) }),
+            )
+            .route(
+                "/v1/latest",
+                get(|| async { Json(json!({ "rates": { "EUR": 0.80 } })) }),
+            ),
+    )
+    .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap())]);
+    let settings = ServerSettings::read(&env).into_result().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let srv = ServerJobs::new(
+        store.clone(),
+        settings,
+        HttpClient::default(),
+        EndpointOverrides::new().with_base("exchange_rates", &mock),
+    );
+
+    // Direct dispatch populates LiveRates and RuntimeHealth.exchange_rates_usd.
+    assert_eq!(
+        jobs::dispatch(&srv, Job::ExchangeRates).await,
+        Outcome::Success
+    );
+    assert_eq!(srv.rates.snapshot().crypto_usd.get("MYST"), Some(&0.25));
+    assert_eq!(srv.rates.snapshot().fiat.get("EUR"), Some(&0.80));
+    let health = srv.health_snapshot();
+    assert_eq!(health.exchange_rates_usd.get("MYST"), Some(&0.25));
+    assert!((health.exchange_rates_usd["EUR"] - 1.25).abs() < 1e-9);
+
+    // Scheduler contract: runs at startup, schedules every 15 min (900 s), and
+    // chains startup Collect after startup ExchangeRates finishes.
+    let cfg = SchedulerConfig {
+        collection_interval_minutes: NonZeroU32::new(60).unwrap(),
+        collection_timeout: None,
+        updates_enabled: false,
+        enabled_jobs: Some(IMPLEMENTED_JOBS),
+    };
+    let start = Clock {
+        wall: Duration::from_secs(1_766_000_000),
+        monotonic: Duration::from_secs(0),
+    };
+    let (mut sched, actions) = Scheduler::start(cfg, start, start, Restored::default());
+    let startup_run = actions
+        .iter()
+        .find_map(|a| match a {
+            Action::Run(r) if r.job == Job::ExchangeRates && r.origin == Origin::Startup => {
+                Some(*r)
+            }
+            _ => None,
+        })
+        .expect("ExchangeRates must run at startup (app/main.py:4151)");
+    assert_eq!(
+        sched.next_at(Job::ExchangeRates),
+        Some(start.wall + Duration::from_secs(900)),
+        "ExchangeRates must repeat every 15 minutes (app/main.py:4074)"
+    );
+    let after_finish = sched.finish(startup_run, start, Outcome::Success);
+    assert!(
+        after_finish
+            .iter()
+            .any(|a| matches!(a, Action::BeginCollection(r) if r.origin == Origin::Startup)),
+        "startup Collect must run right after startup ExchangeRates finishes (app/main.py:4150-4152)"
     );
 }

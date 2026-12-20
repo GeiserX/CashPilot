@@ -2,7 +2,6 @@
 //! 3.x `_refresh_gauges` (app/metrics.py:388-486) and the HTTP middleware
 //! (app/metrics.py:309-340).
 use std::{
-    collections::BTreeMap,
     sync::{Arc, Mutex, OnceLock},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
@@ -15,6 +14,7 @@ use axum::{
 };
 use cashpilot_pricing::Rates;
 use cashpilot_server_auth::{RequestBasePath, should_refuse_csrf};
+use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::ServerStore;
 use rusqlite::{Connection, types::ValueRef};
 use serde_json::{Map, Value, json};
@@ -154,30 +154,10 @@ fn health_scores(conn: &Connection) -> Vec<Value> {
         .collect()
 }
 
-/// Current USD quotes, the same source the Rust dashboard values balances with
-/// (`store_bridge::load_earnings_snapshot_at`). 3.x reads the in-memory
-/// `exchange_rates` module (app/metrics.py:458-462); the Rust port of its refresh
-/// job is still carried, so until it lands this source can be empty and
-/// non-USD balances fall back to their stored `priced_usd`, as 3.x does when
-/// quotes lapse.
-pub fn current_rates(conn: &Connection) -> Rates {
-    let mut crypto_usd = BTreeMap::new();
-    if let Ok(mut stmt) = conn.prepare("SELECT currency, usd_rate FROM exchange_rates")
-        && let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)))
-    {
-        for (currency, rate) in rows.flatten() {
-            if rate.is_finite() && rate > 0.0 {
-                crypto_usd.insert(currency, rate);
-            }
-        }
-    }
-    Rates {
-        fiat: BTreeMap::new(),
-        crypto_usd,
-    }
-}
-
 /// The database half of one scrape, as the metrics-api snapshot.
+/// Live quotes come from the in-memory `LiveRates` refreshed by `Job::ExchangeRates`,
+/// matching 3.x `exchange_rates.to_usd` (`app/metrics.py:473`), and fall back to each
+/// reading's stored `priced_usd` when quotes are absent (except `UNPRICED_BY_DESIGN`).
 pub fn snapshot(conn: &Connection, now: f64, rates: &Rates) -> Value {
     let deployments = query(conn, "SELECT * FROM deployments ORDER BY slug");
     json!({
@@ -215,7 +195,7 @@ impl Cache {
 }
 
 /// GET /metrics after `enforce_server_auth` passed the token gate (app/metrics.py:342-352).
-pub async fn scrape(store: Arc<ServerStore>, cache: Cache) -> Response {
+pub async fn scrape(store: Arc<ServerStore>, cache: Cache, rates: LiveRates) -> Response {
     let now = unix_now();
     let mut data = match cache.fresh(now) {
         Some(data) => data,
@@ -225,8 +205,9 @@ pub async fn scrape(store: Arc<ServerStore>, cache: Cache) -> Response {
             match cache.fresh(now) {
                 Some(data) => data,
                 None => {
+                    let live_rates = rates.snapshot();
                     let fresh = tokio::task::spawn_blocking(move || {
-                        store.with_connection(|conn| snapshot(conn, now, &current_rates(conn)))
+                        store.with_connection(|conn| snapshot(conn, now, &live_rates))
                     })
                     .await
                     .unwrap_or_else(|_| json!({}));

@@ -23,6 +23,7 @@ use cashpilot_scheduler::{Job, Outcome, Run, StartupStep};
 use cashpilot_scheduler_runtime::{Failed, Gather, Jobs, Step};
 use cashpilot_store_server::ServerStore;
 
+pub use jobs::exchange_rates::{CRYPTO_IDS, ExchangeRatesCache, LiveRates};
 pub use stamps::ServerStoreStamps;
 
 /// Jobs faithfully ported from 3.x and registered with the scheduler.
@@ -31,6 +32,7 @@ pub const IMPLEMENTED_JOBS: &[Job] = &[
     Job::Collect,
     Job::DataRetention,
     Job::RateBackfill,
+    Job::ExchangeRates,
     Job::ActivityPurge,
     Job::PrivacyPurge,
     Job::DbVacuum,
@@ -72,6 +74,7 @@ pub struct ServerJobs {
     pub overrides: EndpointOverrides,
     pub catalog: Arc<Catalog>,
     pub health: Arc<Mutex<RuntimeHealth>>,
+    pub rates: LiveRates,
 }
 
 /// The service catalog compiled into the binary (`cashpilot-bundled-assets`),
@@ -102,6 +105,7 @@ impl ServerJobs {
             overrides,
             catalog: Arc::new(load_default_catalog()),
             health: Arc::new(Mutex::new(health)),
+            rates: LiveRates::new(),
         }
     }
 

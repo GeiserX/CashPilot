@@ -176,11 +176,9 @@ help texts as 3.x.
   `Authorization: Bearer <token>`. Without it, they get `401 Unauthorized`.
 - Values read from the database refresh at most every 30 seconds.
 
-Four things differ from 3.x:
+Three things differ from 3.x:
 
 - The `version` label of `cashpilot_info` is the 4.x version.
-- Balances in other currencies count in `cashpilot_earnings_balance_usd` at
-  the USD value stored with each reading.
 - Counters start again from zero when the server restarts.
 - A request that does not succeed (status 300 or above, so redirects and
   errors) counts under the path label `/{other}`, unless its path, with
@@ -190,7 +188,7 @@ Four things differ from 3.x:
   `OTHER`. 3.x kept each unknown path and method as its own series, so
   anyone could add series without limit.
 
-**What to do.** Check any alert or graph that depends on these four points.
+**What to do.** Check any alert or graph that depends on these three points.
 
 ### Earnings summary and payout progress
 
