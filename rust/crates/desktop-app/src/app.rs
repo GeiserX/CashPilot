@@ -4540,7 +4540,13 @@ fn complete_interrupted_publication_locked(
         &cfg,
         prev.as_ref(),
         firewall_needed,
-        cashpilot_desktop_runtime::config::legacy_1x_carry_over_present(app_dir),
+        || {
+            cashpilot_desktop_runtime::config::legacy_1x_carry_over_present(
+                app_dir,
+                backend,
+                &cfg.upstream_url,
+            )
+        },
         |next| staged_join_proven(app_dir, backend, next.alternate, &next.revision),
     )? {
         cashpilot_desktop_runtime::config::InterruptedPublication::Complete(pairing) => pairing,

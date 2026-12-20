@@ -927,7 +927,14 @@ impl<'a> PairingStore<'a> {
             &cfg,
             on_disk.as_ref(),
             firewall_needed,
-            legacy_1x_carry_over_present(&self.app_dir),
+            || {
+                legacy_1x_carry_over_present(
+                    &self.app_dir,
+                    &cashpilot_desktop_app::KeychainBackendAdapter(self.keychain),
+                    &cfg.upstream_url,
+                )
+                .map_err(PairingStoreError::Io)
+            },
             |next| self.staged_join_proven(&cfg, next),
         )?;
         let mut next = match decision {
