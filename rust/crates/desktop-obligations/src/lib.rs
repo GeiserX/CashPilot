@@ -405,8 +405,21 @@ pub fn registrable_domain(raw: &str) -> String {
     if labels.len() < 2 {
         return String::new();
     }
-    labels[labels.len() - 2..].join(".")
+    let (sld, tld) = (labels[labels.len() - 2], labels[labels.len() - 1]);
+    // A country code under a shared second level (`co.uk`, `com.au`) is a public
+    // suffix, not a site: it matches nothing, so the check fails closed as Go's
+    // comment says (`obligations.go:417-419`).
+    if tld.len() == 2 && SHARED_SECOND_LEVELS.contains(&sld) {
+        return String::new();
+    }
+    format!("{sld}.{tld}")
 }
+
+/// Second levels that country registries share between unrelated sites.
+const SHARED_SECOND_LEVELS: &[&str] = &[
+    "ac", "co", "com", "edu", "gob", "gov", "gv", "ltd", "me", "mil", "ne", "net", "nom", "or",
+    "org", "plc", "sch",
+];
 
 /// Go `validRule`.
 fn valid_rule(svc: &Service, rule: &Rule) -> bool {

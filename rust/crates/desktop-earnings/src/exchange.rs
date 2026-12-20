@@ -251,21 +251,7 @@ impl Exchange {
 
     /// Go `ToUSD`.
     pub fn to_usd(&self, amount: f64, currency: &str) -> Option<f64> {
-        if currency == "USD" {
-            return Some(amount);
-        }
-        let c = self.read();
-        if let Some(&rate) = c.crypto_usd.get(currency)
-            && rate > 0.0
-        {
-            return Some(amount * rate);
-        }
-        if let Some(&rate) = c.fiat.get(currency)
-            && rate > 0.0
-        {
-            return Some(amount / rate);
-        }
-        None
+        to_usd_in(&self.read(), amount, currency)
     }
 
     /// Go `FreshUSDRate`.
@@ -295,27 +281,15 @@ impl Exchange {
 
     /// Go `FromUSD`.
     pub fn from_usd(&self, usd: f64, display: &str) -> Option<f64> {
-        if display == "USD" {
-            return Some(usd);
-        }
-        let c = self.read();
-        if let Some(&rate) = c.fiat.get(display)
-            && rate > 0.0
-        {
-            return Some(usd * rate);
-        }
-        if let Some(&rate) = c.crypto_usd.get(display)
-            && rate > 0.0
-        {
-            return Some(usd / rate);
-        }
-        None
+        from_usd_in(&self.read(), usd, display)
     }
 
     /// Go `ToDisplay`.
     pub fn to_display(&self, amount: f64, from: &str, display: &str) -> Option<f64> {
-        let usd = self.to_usd(amount, from)?;
-        self.from_usd(usd, display)
+        // One snapshot for both legs, so a refresh between them cannot mix rates.
+        let c = self.read();
+        let usd = to_usd_in(&c, amount, from)?;
+        from_usd_in(&c, usd, display)
     }
 
     /// Go `Convertible`.
@@ -381,6 +355,10 @@ impl Exchange {
     async fn fetch_fiat(&self) -> Result<BTreeMap<String, f64>, String> {
         let endpoint = format!("{}/latest?from=USD", self.frankfurter_url);
         let data = self.get_json(endpoint).await?;
+        // Go decodes into a struct: an array or a scalar is an error, `null` is empty.
+        if !matches!(data, Value::Object(_) | Value::Null) {
+            return Err("exchange: bad Frankfurter response".to_owned());
+        }
         let mut fiat = BTreeMap::new();
         fiat.insert("USD".to_owned(), 1.0);
         if let Some(rates) = data.get("rates") {
@@ -414,4 +392,40 @@ pub fn rfc3339(unix: i64) -> String {
     chrono::DateTime::from_timestamp(unix, 0)
         .map(|t| t.format("%Y-%m-%dT%H:%M:%SZ").to_string())
         .unwrap_or_default()
+}
+
+/// Go `ToUSD` over one cache snapshot.
+fn to_usd_in(c: &Cache, amount: f64, currency: &str) -> Option<f64> {
+    if currency == "USD" {
+        return Some(amount);
+    }
+    if let Some(&rate) = c.crypto_usd.get(currency)
+        && rate > 0.0
+    {
+        return Some(amount * rate);
+    }
+    if let Some(&rate) = c.fiat.get(currency)
+        && rate > 0.0
+    {
+        return Some(amount / rate);
+    }
+    None
+}
+
+/// Go `FromUSD` over one cache snapshot.
+fn from_usd_in(c: &Cache, usd: f64, display: &str) -> Option<f64> {
+    if display == "USD" {
+        return Some(usd);
+    }
+    if let Some(&rate) = c.fiat.get(display)
+        && rate > 0.0
+    {
+        return Some(usd * rate);
+    }
+    if let Some(&rate) = c.crypto_usd.get(display)
+        && rate > 0.0
+    {
+        return Some(usd / rate);
+    }
+    None
 }

@@ -121,6 +121,8 @@ pub struct EarningsApp {
     pub(crate) sched: collect::SchedulerState,
     /// Go `App.stalls`; every check also feeds the notification bell.
     pub(crate) stalls: stall::StallAlerts,
+    /// Serializes `reminder_action`'s read, decide and write.
+    pub(crate) reminder_action_mu: Mutex<()>,
 }
 
 impl EarningsApp {
@@ -135,6 +137,7 @@ impl EarningsApp {
             credential_checks: Mutex::new(BTreeMap::new()),
             sched: collect::SchedulerState::default(),
             stalls: stall::StallAlerts::for_app(Arc::clone(&app)),
+            reminder_action_mu: Mutex::new(()),
             app,
         })
     }

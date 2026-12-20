@@ -1590,17 +1590,42 @@ impl DesktopApp {
             let guard = self.lock_state()?;
             require_ready(&guard)?.app_dir.clone()
         };
-        with_config_lock(&app_dir, || {
-            let (cfg, found) = load_config(&app_dir)?;
-            if !found {
-                // Go keeps the config it holds when the file cannot be read.
-                return Ok(());
-            }
-            let mut guard = self.lock_state()?;
-            let core = require_ready_mut(&mut guard)?;
-            core.config = cfg;
-            Ok(())
+        with_config_lock(&app_dir, || self.install_saved_config(&app_dir))
+    }
+
+    /// [`Self::reload_config`] for async callers: the config-lock wait runs on a
+    /// blocking task and ends when the app stops.
+    async fn reload_config_off_worker(&self) -> Result<(), String> {
+        let app_dir = {
+            let guard = self.lock_state()?;
+            require_ready(&guard)?.app_dir.clone()
+        };
+        let cancel = self.cancellation_token();
+        let lock_path = app_dir.join(CONFIG_LOCK_FILE);
+        let lock_file = tokio::task::spawn_blocking(move || {
+            let file = cashpilot_desktop_runtime::crypto::open_regular_lock_file(&lock_path, true)
+                .map_err(|e| format!("failed to open config.json.lock: {e}"))?;
+            lock_file_cancellable(&file, CONFIG_LOCK_FILE, Some(&cancel))?;
+            Ok::<_, String>(file)
         })
+        .await
+        .map_err(|e| format!("config reload stopped: {e}"))??;
+        let res = self.install_saved_config(&app_dir);
+        let _ = lock_file.unlock();
+        res
+    }
+
+    /// Install the saved config; the caller holds the config lock. Go keeps the
+    /// config it holds when the file cannot be read, a missing file included.
+    fn install_saved_config(&self, app_dir: &Path) -> Result<(), String> {
+        let (cfg, found) = load_config(app_dir)?;
+        if !found {
+            return Ok(());
+        }
+        let mut guard = self.lock_state()?;
+        let core = require_ready_mut(&mut guard)?;
+        core.config = cfg;
+        Ok(())
     }
 
     /// E14: Compute the notification bell entries asynchronously without holding
@@ -1666,7 +1691,7 @@ impl DesktopApp {
     pub async fn get_app_state(&self) -> Result<AppState, String> {
         self.ready()?;
         // Go `GetAppState` reads the saved config again (`remindersServer`).
-        let _ = self.reload_config();
+        let _ = self.reload_config_off_worker().await;
         let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
         let isolation = Some(
             self.engines
