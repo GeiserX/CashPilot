@@ -10,11 +10,13 @@ use cashpilot_desktop_app::{
     HeldSlug, RecordingEventSink, RemovalPlan, RemoveOptions, RuntimeStatus, StartupOptions,
 };
 use cashpilot_desktop_usage::{
-    USAGE_RETENTION_SECS, USAGE_SAMPLE_INTERVAL, UsageBaseline, UsageHour, UsageSampler, build,
-    counter_delta, fold, get_usage_at, purge_usage, record_usage, sample_usage_once, usage_hours,
+    ExtraUnitsReader, StallHook, USAGE_RETENTION_SECS, USAGE_SAMPLE_INTERVAL, UsageBaseline,
+    UsageHour, UsageSampler, build, counter_delta, fold, get_usage_at, purge_usage, record_usage,
+    sample_usage_once, sample_usage_once_with_clock, usage_hours,
 };
 use cashpilot_store_desktop::Store;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -583,14 +585,106 @@ async fn get_usage_json_shape_and_sampler_end_to_end() {
     assert_eq!(view.tx_bytes[last], Some(600));
     assert!(events.events().is_empty());
 
-    // Start & cleanly stop background sampler
+    // Start & cleanly stop background sampler, verifying it actually persists readings (m12).
+    let sampler_runtime = Arc::new(StatsRuntime::new());
+    sampler_runtime.set_infos(vec![running("cashpilot-bg", "bg1", 5.0, 50.0, 500, 50)]);
+    let (bg_app, _bg_events, _bg_dir) = build_app(sampler_runtime, vec![]);
+    let bg_cancel = CancellationToken::new();
     let sampler = UsageSampler::start_with_interval(
-        app.clone(),
-        cancel.clone(),
-        Duration::from_millis(50),
+        bg_app.clone(),
+        bg_cancel,
+        Duration::from_millis(25),
         None,
         None,
     );
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    tokio::time::sleep(Duration::from_millis(80)).await;
     sampler.stop().await;
+    let bg_rows = bg_app.with_store(|s| usage_hours(s, 0)).unwrap().unwrap();
+    assert_eq!(bg_rows.len(), 1);
+    assert_eq!(bg_rows[0].container, "cashpilot-bg");
+    assert!(bg_rows[0].beats >= 1);
+}
+
+#[tokio::test]
+async fn failed_proxied_reader_fails_whole_reading_and_skips_stall_hook() {
+    // M3: Go `heartbeat_traffic.go:156-172` — a failed proxied read fails the whole reading
+    // so no stall alert of a proxied copy is cleared as gone while it may still run.
+    let runtime = Arc::new(StatsRuntime::new());
+    runtime.set_infos(vec![running(
+        "cashpilot-honeygain",
+        "c1",
+        10.0,
+        80.0,
+        1000,
+        100,
+    )]);
+    let (app, _events, _dir) = build_app(runtime, vec![]);
+
+    let stall_called = Arc::new(AtomicBool::new(false));
+    let stall_flag = stall_called.clone();
+    let stall_hook: StallHook = Arc::new(move |_, _| {
+        stall_flag.store(true, Ordering::SeqCst);
+    });
+    let failing_extra: ExtraUnitsReader =
+        Arc::new(|_| Box::pin(async { Err("proxied store locked".to_owned()) }));
+
+    sample_usage_once(
+        &app,
+        Some(&failing_extra),
+        Some(&stall_hook),
+        CancellationToken::new(),
+        T0 as f64,
+    )
+    .await;
+
+    assert!(
+        !stall_called.load(Ordering::SeqCst),
+        "stall hook must not run when proxied read fails"
+    );
+    let rows = app.with_store(|s| usage_hours(s, 0)).unwrap().unwrap();
+    assert!(
+        rows.is_empty(),
+        "no usage row may be recorded when proxied read fails"
+    );
+}
+
+#[tokio::test]
+async fn clock_is_read_after_list_and_extra_units() {
+    // m8: Go `usage_sampler.go:66` — `now` is sampled after `list` returns.
+    let runtime = Arc::new(StatsRuntime::new());
+    runtime.set_infos(vec![running(
+        "cashpilot-honeygain",
+        "c1",
+        10.0,
+        80.0,
+        1000,
+        100,
+    )]);
+    let (app, _events, _dir) = build_app(runtime, vec![]);
+
+    let step = Arc::new(AtomicUsize::new(0));
+    let step_extra = step.clone();
+    let extra: ExtraUnitsReader = Arc::new(move |_| {
+        let s = step_extra.clone();
+        Box::pin(async move {
+            s.store(1, Ordering::SeqCst);
+            Ok(vec![])
+        })
+    });
+    let step_clock = step.clone();
+    sample_usage_once_with_clock(
+        &app,
+        Some(&extra),
+        None,
+        CancellationToken::new(),
+        move || {
+            assert_eq!(
+                step_clock.load(Ordering::SeqCst),
+                1,
+                "clock must be read after list + extra_units complete"
+            );
+            T0 as f64
+        },
+    )
+    .await;
 }

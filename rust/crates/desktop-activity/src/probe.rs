@@ -578,74 +578,99 @@ pub fn normal_ip(s: &str) -> String {
     }
 }
 
+#[derive(Deserialize)]
+struct ProbeJson {
+    v: i64,
+    #[serde(default)]
+    netns: Option<String>,
+    #[serde(default)]
+    snmp_end: Option<Value>,
+    summary: Option<SummaryJson>,
+    #[serde(default)]
+    classified: bool,
+    #[serde(default)]
+    attribution: String,
+    #[serde(default)]
+    reason: String,
+}
+
+#[derive(Deserialize)]
+struct SummaryJson {
+    #[serde(default)]
+    est_max: Option<i64>,
+    #[serde(default)]
+    syn_sent_max: Option<i64>,
+    #[serde(default)]
+    udp_bound: Option<i64>,
+    #[serde(default)]
+    listen_ports: Vec<Value>,
+    #[serde(default)]
+    remotes_total: Option<i64>,
+    #[serde(default)]
+    truncated: bool,
+    #[serde(default)]
+    out: Vec<Value>,
+    #[serde(default, rename = "in")]
+    inbound: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+struct SnmpEndJson {
+    #[serde(default)]
+    tcp: Option<HashMap<String, Option<i64>>>,
+    #[serde(default)]
+    udp: Option<HashMap<String, Option<i64>>>,
+}
+
 /// Validate and parse helper JSON output (`internal/activity/payload.go:83-134`).
 pub fn parse_probe(raw: &[u8]) -> Result<ProbeResult, &'static str> {
-    let v: Value = serde_json::from_slice(raw).map_err(|_| "bad_output")?;
-    let obj = v.as_object().ok_or("bad_output")?;
-    if obj.get("v").and_then(Value::as_i64) != Some(1) {
-        return Err("bad_output");
-    }
-    let summary = obj
-        .get("summary")
-        .and_then(Value::as_object)
-        .ok_or("bad_output")?;
-    if obj.get("classified").and_then(Value::as_bool) != Some(true) {
+    let p: ProbeJson = serde_json::from_slice(raw).map_err(|_| "bad_output")?;
+    let summary = p.summary.ok_or("bad_output")?;
+    if p.v != 1 || !p.classified {
         return Err("bad_output");
     }
 
     let mut r = ProbeResult {
-        attribution: clip(
-            obj.get("attribution").and_then(Value::as_str).unwrap_or(""),
-            16,
-        ),
-        reason: clip(obj.get("reason").and_then(Value::as_str).unwrap_or(""), 32),
-        truncated: summary
-            .get("truncated")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
+        attribution: clip(&p.attribution, 16),
+        reason: clip(&p.reason, 32),
+        truncated: summary.truncated,
         ..ProbeResult::default()
     };
-    if let Some(netns) = obj.get("netns").and_then(Value::as_str) {
-        r.netns = clip(netns, 64);
+    if let Some(netns) = p.netns {
+        r.netns = clip(&netns, 64);
     }
-    r.counters = parse_counters(obj.get("snmp_end"));
-    r.est_max = bounded(summary.get("est_max").and_then(Value::as_i64));
-    r.syn_sent_max = bounded(summary.get("syn_sent_max").and_then(Value::as_i64));
-    r.udp_bound = bounded(summary.get("udp_bound").and_then(Value::as_i64));
-    r.remotes = bounded(summary.get("remotes_total").and_then(Value::as_i64));
+    r.counters = parse_counters(p.snmp_end);
+    r.est_max = bounded(summary.est_max);
+    r.syn_sent_max = bounded(summary.syn_sent_max);
+    r.udp_bound = bounded(summary.udp_bound);
+    r.remotes = bounded(summary.remotes_total);
 
-    if let Some(ports) = summary.get("listen_ports").and_then(Value::as_array) {
-        let mut seen = BTreeSet::new();
-        for x in ports.iter().take(20) {
-            if let Some(n) = x.as_i64()
-                && (0..=65535).contains(&n)
-            {
-                seen.insert(n as i32);
-            }
-        }
-        r.listen_ports = seen.into_iter().collect();
-    }
-
-    if let Some(out) = summary.get("out").and_then(Value::as_array) {
-        for (i, row) in out.iter().enumerate() {
-            if i >= MAX_OUT {
-                r.truncated = true;
-                break;
-            }
-            if let Some(d) = parse_out_row(row) {
-                r.out.push(d);
-            }
+    let mut seen = BTreeSet::new();
+    for x in summary.listen_ports.iter().take(20) {
+        if let Some(n) = x.as_i64()
+            && (0..=65535).contains(&n)
+        {
+            seen.insert(n as i32);
         }
     }
-    if let Some(inbound) = summary.get("in").and_then(Value::as_array) {
-        for (i, row) in inbound.iter().enumerate() {
-            if i >= MAX_IN {
-                r.truncated = true;
-                break;
-            }
-            if let Some(d) = parse_in_row(row) {
-                r.inbound.push(d);
-            }
+    r.listen_ports = seen.into_iter().collect();
+
+    for (i, row) in summary.out.iter().enumerate() {
+        if i >= MAX_OUT {
+            r.truncated = true;
+            break;
+        }
+        if let Some(d) = parse_out_row(row) {
+            r.out.push(d);
+        }
+    }
+    for (i, row) in summary.inbound.iter().enumerate() {
+        if i >= MAX_IN {
+            r.truncated = true;
+            break;
+        }
+        if let Some(d) = parse_in_row(row) {
+            r.inbound.push(d);
         }
     }
     Ok(r)
@@ -666,21 +691,21 @@ fn bounded(v: Option<i64>) -> Option<i64> {
     v.filter(|&n| (0..=(1i64 << 62)).contains(&n))
 }
 
-fn parse_counters(raw: Option<&Value>) -> Option<[i64; 6]> {
-    let obj = raw?.as_object()?;
-    let tcp = obj.get("tcp")?.as_object()?;
-    let udp = obj.get("udp").and_then(Value::as_object);
+fn parse_counters(raw: Option<Value>) -> Option<[i64; 6]> {
+    let snmp: SnmpEndJson = serde_json::from_value(raw?).ok()?;
+    let tcp = snmp.tcp?;
     let mut out = [0i64; 6];
     for (i, k) in ["ActiveOpens", "PassiveOpens", "AttemptFails", "EstabResets"]
         .iter()
         .enumerate()
     {
-        out[i] = tcp.get(*k)?.as_i64()?;
+        out[i] = tcp.get(*k).copied().flatten()?;
     }
     for (i, k) in ["InDatagrams", "OutDatagrams"].iter().enumerate() {
-        out[4 + i] = udp
-            .and_then(|u| u.get(*k))
-            .and_then(Value::as_i64)
+        out[4 + i] = snmp
+            .udp
+            .as_ref()
+            .and_then(|u| u.get(*k).copied().flatten())
             .unwrap_or(-1);
     }
     Some(out)
@@ -1111,6 +1136,8 @@ pub struct ActivityRunner {
     pub engine: Arc<dyn ActivityEngine>,
     pub worker: String,
     pub deltas: Arc<Deltas>,
+    pub round_timeout: Duration,
+    pub sweep_timeout: Duration,
     busy: tokio::sync::Mutex<()>,
 }
 
@@ -1120,28 +1147,52 @@ impl ActivityRunner {
             engine,
             worker,
             deltas,
+            round_timeout: ROUND_TIMEOUT,
+            sweep_timeout: PROBE_TIMEOUT,
             busy: tokio::sync::Mutex::new(()),
         }
     }
 
-    /// Remove leftover probe helpers (`internal/activity/round.go:39-58`).
-    pub async fn sweep(&self, cancel: CancellationToken, now: SystemTime) -> Vec<String> {
-        let mut left = Vec::new();
-        let Ok(probes) = self.engine.probes(cancel.clone()).await else {
-            return left;
-        };
-        for p in probes {
-            if !should_sweep(&p, &self.worker, now) {
-                continue;
-            }
-            if self.engine.remove(&p.id, cancel.clone()).await.is_err() {
-                left.push(p.name);
-            }
-        }
-        left
+    /// Override round and sweep timeouts (for tests matching Go `round.go:29,35`).
+    pub fn with_timeouts(mut self, round_timeout: Duration, sweep_timeout: Duration) -> Self {
+        self.round_timeout = round_timeout;
+        self.sweep_timeout = sweep_timeout;
+        self
     }
 
-    /// Run one sampling round (`internal/activity/round.go:62-163`).
+    /// Remove leftover probe helpers, bounded by `sweep_timeout` (`internal/activity/round.go:39-58`).
+    pub async fn sweep(&self, cancel: CancellationToken, now: SystemTime) -> Vec<String> {
+        let sweep_cancel = cancel.child_token();
+        let fut = async {
+            let mut left = Vec::new();
+            let Ok(probes) = self.engine.probes(sweep_cancel.clone()).await else {
+                return left;
+            };
+            for p in probes {
+                if !should_sweep(&p, &self.worker, now) {
+                    continue;
+                }
+                if self
+                    .engine
+                    .remove(&p.id, sweep_cancel.clone())
+                    .await
+                    .is_err()
+                {
+                    left.push(p.name);
+                }
+            }
+            left
+        };
+        match tokio::time::timeout(self.sweep_timeout, fut).await {
+            Ok(left) => left,
+            Err(_) => {
+                sweep_cancel.cancel();
+                Vec::new()
+            }
+        }
+    }
+
+    /// Run one sampling round, bounded by `round_timeout` (`internal/activity/round.go:62-163`).
     pub async fn round(
         &self,
         cancel: CancellationToken,
@@ -1150,6 +1201,26 @@ impl ActivityRunner {
         let Ok(_guard) = self.busy.try_lock() else {
             return Err("a round is already running");
         };
+        let round_cancel = cancel.child_token();
+        let res = tokio::time::timeout(
+            self.round_timeout,
+            self.round_inner(round_cancel.clone(), now_unix),
+        )
+        .await;
+        match res {
+            Ok(inner) => inner,
+            Err(_) => {
+                round_cancel.cancel();
+                Err("timeout")
+            }
+        }
+    }
+
+    async fn round_inner(
+        &self,
+        cancel: CancellationToken,
+        now_unix: i64,
+    ) -> Result<Window, &'static str> {
         let now_sys = UNIX_EPOCH + Duration::from_secs(now_unix.max(0) as u64);
         let mut w = Window {
             window_end: window_end(now_unix),
@@ -1315,6 +1386,8 @@ mod fake {
         removed: Vec<String>,
         fail_earners: bool,
         fail_image: bool,
+        hang_ensure_image: bool,
+        hang_probes: bool,
         probe_outputs: HashMap<String, (Vec<u8>, bool, Option<ProbeError>)>,
         specs_seen: Vec<ProbeSpec>,
     }
@@ -1357,6 +1430,14 @@ mod fake {
 
         pub fn set_fail_image(&self, fail: bool) {
             self.state.lock().unwrap().fail_image = fail;
+        }
+
+        pub fn set_hang_ensure_image(&self, hang: bool) {
+            self.state.lock().unwrap().hang_ensure_image = hang;
+        }
+
+        pub fn set_hang_probes(&self, hang: bool) {
+            self.state.lock().unwrap().hang_probes = hang;
         }
 
         pub fn removed_ids(&self) -> Vec<String> {
@@ -1424,9 +1505,15 @@ mod fake {
 
         fn probes(
             &self,
-            _cancel: CancellationToken,
+            cancel: CancellationToken,
         ) -> BoxFuture<'_, Result<Vec<ProbeRef>, String>> {
-            Box::pin(async move { Ok(self.state.lock().unwrap().probes.clone()) })
+            Box::pin(async move {
+                if self.state.lock().unwrap().hang_probes {
+                    cancel.cancelled().await;
+                    return Err("cancelled".to_owned());
+                }
+                Ok(self.state.lock().unwrap().probes.clone())
+            })
         }
 
         fn remove<'a>(
@@ -1443,9 +1530,13 @@ mod fake {
         fn ensure_image<'a>(
             &'a self,
             _image: &'a str,
-            _cancel: CancellationToken,
+            cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), String>> {
             Box::pin(async move {
+                if self.state.lock().unwrap().hang_ensure_image {
+                    cancel.cancelled().await;
+                    return Err("cancelled".to_owned());
+                }
                 if self.state.lock().unwrap().fail_image {
                     return Err("image_unavailable".to_owned());
                 }

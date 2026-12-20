@@ -9,11 +9,22 @@ use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
+use tokio::io::AsyncWriteExt;
+
+static RUSTLS_PROVIDER_INIT: Once = Once::new();
+
+fn ensure_rustls_provider() {
+    RUSTLS_PROVIDER_INIT.call_once(|| {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
 
 pub const IPGEO_URL: &str = "https://iptoasn.com/data/ip2asn-combined.tsv.gz";
 pub const IPGEO_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -218,30 +229,17 @@ impl IpGeo {
     /// Build `ipgeo.sqlite` from a TSV reader into a temp file, then move into place
     /// (`internal/activity/ipgeo.go:243-260`).
     pub fn build<R: Read>(&self, reader: R) -> Result<usize, String> {
-        fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
-        let target = self.path();
-        let tmp = PathBuf::from(format!("{}.tmp", target.display()));
-        let _ = fs::remove_file(&tmp);
+        self.build_with_limits(reader, IPGEO_MIN_ROWS, IPGEO_MAX_ROWS)
+    }
 
-        let build_res = (|| -> Result<usize, String> {
-            let mut conn = Connection::open(&tmp).map_err(|e| e.to_string())?;
-            build_into(&mut conn, reader)
-        })();
-
-        match build_res {
-            Ok(n) => {
-                // On Windows `fs::rename` fails if destination exists; remove first or replace.
-                replace_file(&tmp, &target).map_err(|e| {
-                    let _ = fs::remove_file(&tmp);
-                    e.to_string()
-                })?;
-                Ok(n)
-            }
-            Err(err) => {
-                let _ = fs::remove_file(&tmp);
-                Err(err)
-            }
-        }
+    /// Build `ipgeo.sqlite` with explicit row limits (used by tests to verify `IPGEO_MAX_ROWS`).
+    pub fn build_with_limits<R: Read>(
+        &self,
+        reader: R,
+        min_rows: usize,
+        max_rows: usize,
+    ) -> Result<usize, String> {
+        build_table_at(&self.dir, reader, min_rows, max_rows)
     }
 
     /// Download and build the table, guarded by an in-process lock and a cross-process
@@ -258,7 +256,9 @@ impl IpGeo {
             return Err(ERR_DOWNLOAD_BUSY.to_owned());
         }
         let _guard = BusyGuard(&self.busy);
-        fs::create_dir_all(&self.dir).map_err(|e| e.to_string())?;
+        tokio::fs::create_dir_all(&self.dir)
+            .await
+            .map_err(|e| e.to_string())?;
 
         // Cross-process non-blocking file lock (`activity_sampler.go:391`).
         let lock_path = self.dir.join(IPGEO_LOCK_NAME);
@@ -273,8 +273,7 @@ impl IpGeo {
             return Err(ERR_DOWNLOAD_BUSY.to_owned());
         }
 
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        ensure_rustls_provider();
         let source_https = self.url.to_ascii_lowercase().starts_with("https://");
         let policy = reqwest::redirect::Policy::custom(move |attempt| {
             if source_https && attempt.url().scheme() != "https" {
@@ -296,18 +295,20 @@ impl IpGeo {
             .send()
             .await
             .map_err(|e| e.to_string())?;
-        if !resp.status().is_success() {
+        // Exact HTTP 200 required (Go `ipgeo.go:205`: `resp.StatusCode != http.StatusOK`).
+        if resp.status() != reqwest::StatusCode::OK {
             let _ = lock_file.unlock();
             return Err(format!("download: HTTP {}", resp.status().as_u16()));
         }
 
         let gz_path = self.dir.join("ipgeo.tsv.gz.tmp");
         let write_res = async {
-            let mut file = OpenOptions::new()
+            let mut file = tokio::fs::OpenOptions::new()
                 .create(true)
                 .truncate(true)
                 .write(true)
                 .open(&gz_path)
+                .await
                 .map_err(|e| e.to_string())?;
             let mut downloaded: u64 = 0;
             while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
@@ -315,30 +316,67 @@ impl IpGeo {
                 if downloaded > IPGEO_MAX_DOWN {
                     return Err("the download is larger than the real table".to_owned());
                 }
-                file.write_all(&chunk).map_err(|e| e.to_string())?;
+                file.write_all(&chunk).await.map_err(|e| e.to_string())?;
             }
-            file.flush().map_err(|e| e.to_string())?;
+            file.flush().await.map_err(|e| e.to_string())?;
             Ok(())
         }
         .await;
 
         let build_res = match write_res {
             Ok(()) => {
-                let file = File::open(&gz_path).map_err(|e| e.to_string());
-                match file {
-                    Ok(f) => {
-                        let gz = GzDecoder::new(f);
-                        self.build(gz.take(IPGEO_MAX_TABLE + 1))
-                    }
-                    Err(e) => Err(e),
-                }
+                let dir = self.dir.clone();
+                let gz_for_build = gz_path.clone();
+                tokio::task::spawn_blocking(move || {
+                    let f = File::open(&gz_for_build).map_err(|e| e.to_string())?;
+                    let gz = GzDecoder::new(f);
+                    build_table_at(
+                        &dir,
+                        gz.take(IPGEO_MAX_TABLE + 1),
+                        IPGEO_MIN_ROWS,
+                        IPGEO_MAX_ROWS,
+                    )
+                })
+                .await
+                .map_err(|e| e.to_string())?
             }
             Err(e) => Err(e),
         };
 
-        let _ = fs::remove_file(&gz_path);
+        let _ = tokio::fs::remove_file(&gz_path).await;
         let _ = lock_file.unlock();
         build_res
+    }
+}
+
+fn build_table_at<R: Read>(
+    dir: &Path,
+    reader: R,
+    min_rows: usize,
+    max_rows: usize,
+) -> Result<usize, String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let target = dir.join(IPGEO_FILE_NAME);
+    let tmp = PathBuf::from(format!("{}.tmp", target.display()));
+    let _ = fs::remove_file(&tmp);
+
+    let build_res = (|| -> Result<usize, String> {
+        let mut conn = Connection::open(&tmp).map_err(|e| e.to_string())?;
+        build_into(&mut conn, reader, min_rows, max_rows)
+    })();
+
+    match build_res {
+        Ok(n) => {
+            replace_file(&tmp, &target).map_err(|e| {
+                let _ = fs::remove_file(&tmp);
+                e.to_string()
+            })?;
+            Ok(n)
+        }
+        Err(err) => {
+            let _ = fs::remove_file(&tmp);
+            Err(err)
+        }
     }
 }
 
@@ -360,7 +398,12 @@ struct GeoRow {
     name: String,
 }
 
-fn build_into<R: Read>(conn: &mut Connection, reader: R) -> Result<usize, String> {
+fn build_into<R: Read>(
+    conn: &mut Connection,
+    reader: R,
+    min_rows: usize,
+    max_rows: usize,
+) -> Result<usize, String> {
     conn.execute_batch(
         "CREATE TABLE ranges (start TEXT PRIMARY KEY, end TEXT NOT NULL, asn INTEGER, cc TEXT, name TEXT) WITHOUT ROWID; \
          CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT);",
@@ -446,7 +489,7 @@ fn build_into<R: Read>(conn: &mut Connection, reader: R) -> Result<usize, String
             }
             name.truncate(end_idx);
         }
-        if n + batch.len() >= IPGEO_MAX_ROWS {
+        if n + batch.len() >= max_rows {
             return Err("the table has more ranges than the real one".to_owned());
         }
         batch.push(GeoRow {
@@ -462,7 +505,7 @@ fn build_into<R: Read>(conn: &mut Connection, reader: R) -> Result<usize, String
     }
 
     flush(conn, &mut batch, &mut n)?;
-    if n < IPGEO_MIN_ROWS {
+    if n < min_rows {
         return Err("the table is too small to be the real one".to_owned());
     }
     let built_at = Utc::now().to_rfc3339();
@@ -474,29 +517,43 @@ fn build_into<R: Read>(conn: &mut Connection, reader: R) -> Result<usize, String
     Ok(n)
 }
 
+/// Read one line, stripping trailing `\r\n` or `\n` before checking `IPGEO_MAX_LINE`
+/// and returning its stripped byte length (matching Go `bufio.ReadLine`, `ipgeo.go:357-371`).
 fn read_bounded_line<R: BufRead>(br: &mut R, buf: &mut Vec<u8>) -> Result<usize, String> {
-    let mut total = 0usize;
+    let mut saw_any = false;
     loop {
         let available = br.fill_buf().map_err(|e| e.to_string())?;
         if available.is_empty() {
-            return Ok(total);
-        }
-        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
-            let take = pos + 1;
-            if buf.len() + pos > IPGEO_MAX_LINE {
+            if !saw_any {
+                return Ok(0);
+            }
+            if buf.ends_with(b"\r") {
+                buf.pop();
+            }
+            if buf.len() > IPGEO_MAX_LINE {
                 return Err("a line is longer than any in the real table".to_owned());
             }
-            buf.extend_from_slice(&available[..take]);
-            br.consume(take);
-            total += take;
-            return Ok(total);
+            return Ok(buf.len());
+        }
+        saw_any = true;
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            buf.extend_from_slice(&available[..pos]);
+            br.consume(pos + 1);
+            if buf.ends_with(b"\r") {
+                buf.pop();
+            }
+            if buf.len() > IPGEO_MAX_LINE {
+                return Err("a line is longer than any in the real table".to_owned());
+            }
+            // Return 1 on blank lines so the caller does not mistake an empty line for EOF.
+            return Ok(buf.len().max(1));
         }
         let len = available.len();
-        if buf.len() + len > IPGEO_MAX_LINE {
+        // Allow one extra byte for a trailing `\r` before `\n`; checked strictly once line ends.
+        if buf.len() + len > IPGEO_MAX_LINE + 1 {
             return Err("a line is longer than any in the real table".to_owned());
         }
         buf.extend_from_slice(available);
         br.consume(len);
-        total += len;
     }
 }

@@ -3,23 +3,28 @@
 //! Vectors ported from Go `internal/activity/activity_test.go`, `ipgeo_test.go`,
 //! `activity_app.go`, and `activity_sampler.go`.
 
-use axum::{Router, routing::get};
+use axum::{Router, http::StatusCode, routing::get};
 use cashpilot_desktop_activity::{
-    ActivityRunner, ActivityService, Deltas, Dest, FakeActivityEngine, HELPER_IMAGE,
-    IPGEO_FILE_NAME, IPGEO_MAX_BAD, IPGEO_MAX_LINE, InspectedContainer, IpGeo, MAX_DELTA_SECONDS,
-    PROBE_KIND, PROBE_LABEL, ProbeRef, ProbeSpec, RuntimeSpec, SPIKE_MIN_HOURS, SPIKE_OPENS_FLOOR,
-    Sample, WORKER_LABEL, Window, alert_findings, build_sample, joinable_runtimes, parse_probe,
-    plan, probe_config, probe_name, should_sweep, spike,
+    ActivityDest, ActivityRunner, ActivitySample, ActivityService, Deltas, Dest, ERR_DOWNLOAD_BUSY,
+    FakeActivityEngine, HELPER_IMAGE, IPGEO_FILE_NAME, IPGEO_LOCK_NAME, IPGEO_MAX_BAD,
+    IPGEO_MAX_LINE, InspectedContainer, IpGeo, MAX_DELTA_SECONDS, PROBE_KIND, PROBE_LABEL,
+    ProbeRef, ProbeSpec, RuntimeSpec, SPIKE_MIN_HOURS, SPIKE_OPENS_FLOOR, Sample, WORKER_LABEL,
+    Window, activity_alerts, activity_raw, alert_findings, build_sample, joinable_runtimes,
+    parse_probe, plan, probe_config, probe_name, record_activity, should_sweep, spike,
 };
 use cashpilot_desktop_app::{
     DesktopApp, Engines, FakeCatalogProvider, FakeContainerRuntime, FakeFirewall, FakeKeychain,
     FakeLanFence, FakePairingEnroller, FakeSchedulerProvider, FakeServiceRegistrar,
     FakeUpstreamProvider, RecordingEventSink, StartupOptions,
 };
+use cashpilot_desktop_usage::{UsageHour, record_usage};
 use flate2::{Compression, write::GzEncoder};
+use fs2::FileExt;
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, SystemTime};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -396,12 +401,16 @@ async fn activity_bindings_and_sampler_and_refresh_end_to_end() {
     engine.set_earners(vec![earner("c1", "cashpilot-honeygain", "bridge")]);
     engine.set_probe_output("c1", probe_json_text(""), false, None);
 
-    let svc = Arc::new(ActivityService::with_geo_url(
-        app.clone(),
-        dir.path(),
-        engine.clone(),
-        format!("http://{addr}/ipgeo.tsv.gz"),
-    ));
+    let now_unix = 1_790_000_100;
+    let svc = Arc::new(
+        ActivityService::with_geo_url(
+            app.clone(),
+            dir.path(),
+            engine.clone(),
+            format!("http://{addr}/ipgeo.tsv.gz"),
+        )
+        .with_clock(Arc::new(move || now_unix)),
+    );
 
     // D08: RefreshActivityNetworks downloads and populates ipgeo.sqlite
     let after_refresh = svc.refresh_activity_networks().await.unwrap();
@@ -414,7 +423,6 @@ async fn activity_bindings_and_sampler_and_refresh_end_to_end() {
 
     // D09: Run a sampler round
     let runner = ActivityRunner::new(engine.clone(), svc.worker_id(), Arc::new(Deltas::new()));
-    let now_unix = 1_790_000_100;
     svc.activity_tick(&runner, CancellationToken::new(), now_unix)
         .await;
 
@@ -467,4 +475,279 @@ async fn activity_bindings_and_sampler_and_refresh_end_to_end() {
     assert!(wiped.alerts.is_empty());
 
     server.abort();
+}
+
+#[tokio::test]
+async fn m1_hung_engine_is_bounded_by_round_and_sweep_timeouts() {
+    // M1: Go `round.go:42,67` — a hung daemon during ensure_image or probes must not stall
+    // the sampler or prevent hourly purge.
+    let engine = Arc::new(FakeActivityEngine::new());
+    engine.set_earners(vec![earner("c1", "cashpilot-honeygain", "bridge")]);
+    engine.set_hang_ensure_image(true);
+
+    let runner = ActivityRunner::new(
+        engine.clone(),
+        "desktop-test".to_owned(),
+        Arc::new(Deltas::new()),
+    )
+    .with_timeouts(Duration::from_millis(60), Duration::from_millis(60));
+    let res = runner.round(CancellationToken::new(), 1_790_000_100).await;
+    assert_eq!(res.unwrap_err(), "timeout");
+
+    // Hung sweep is also bounded by sweep_timeout
+    let engine2 = Arc::new(FakeActivityEngine::new());
+    engine2.set_hang_probes(true);
+    let runner2 = ActivityRunner::new(engine2, "desktop-test".to_owned(), Arc::new(Deltas::new()))
+        .with_timeouts(Duration::from_millis(60), Duration::from_millis(60));
+    let left = runner2
+        .sweep(CancellationToken::new(), SystemTime::now())
+        .await;
+    assert!(left.is_empty());
+}
+
+#[test]
+fn m1_minor_parse_probe_rejects_wrongly_typed_fields() {
+    // m1: Go `payload.go:83-87` rejects wrongly typed fields as `bad_output`.
+    for bad in [
+        r#"{"v":1,"classified":true,"attribution":5,"summary":{}}"#,
+        r#"{"v":1,"classified":true,"summary":{"est_max":"x"}}"#,
+        r#"{"v":1,"classified":true,"summary":{"truncated":"yes"}}"#,
+        r#"{"v":1,"classified":true,"summary":{"out":{}}}"#,
+    ] {
+        assert_eq!(
+            parse_probe(bad.as_bytes()).unwrap_err(),
+            "bad_output",
+            "expected bad_output for {bad}"
+        );
+    }
+    // Non-integer tcp snmp value yields counters = None (never feeds Deltas).
+    let bad_snmp = r#"{"v":1,"classified":true,"snmp_end":{"tcp":{"ActiveOpens":"bad","PassiveOpens":0,"AttemptFails":0,"EstabResets":0}},"summary":{}}"#;
+    let parsed = parse_probe(bad_snmp.as_bytes()).unwrap();
+    assert_eq!(parsed.counters, None);
+}
+
+#[test]
+fn m4_minor_ipgeo_crlf_line_at_exact_4096_and_max_rows() {
+    // m4: Go `bufio.ReadLine` strips `\r\n` before checking the 4096-byte line cap.
+    let dir = tempfile::tempdir().unwrap();
+    let g = IpGeo::new(dir.path(), "http://unused");
+    let prefix = "1.0.0.0\t1.0.0.255\t13335\tUS\t";
+    let pad = "A".repeat(IPGEO_MAX_LINE - prefix.len());
+    let mut tsv = format!("{prefix}{pad}\r\n");
+    tsv.push_str(&ipgeo_table(1200));
+    let n = g.build(tsv.as_bytes()).unwrap();
+    assert_eq!(n, 1203);
+
+    // MAX_ROWS cap rejects oversized tables
+    let dir2 = tempfile::tempdir().unwrap();
+    let g2 = IpGeo::new(dir2.path(), "http://unused");
+    assert!(
+        g2.build_with_limits(ipgeo_table(50).as_bytes(), 1, 10)
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn m3_m12_ipgeo_rejects_non_200_and_busy_lock() {
+    // m3: Go `ipgeo.go:205` requires exact HTTP 200 (206 Partial Content must be refused).
+    let router = Router::new().route(
+        "/partial",
+        get(|| async { (StatusCode::PARTIAL_CONTENT, "x") }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let g = IpGeo::new(dir.path(), format!("http://{addr}/partial"));
+    let err = g.download().await.unwrap_err();
+    assert!(err.contains("HTTP 206"), "got {err}");
+
+    // Busy cross-process lock file returns ERR_DOWNLOAD_BUSY.
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(dir.path().join(IPGEO_LOCK_NAME))
+        .unwrap();
+    lock_file.lock_exclusive().unwrap();
+    let busy_err = g.download().await.unwrap_err();
+    assert_eq!(busy_err, ERR_DOWNLOAD_BUSY);
+    let _ = lock_file.unlock();
+
+    server.abort();
+}
+
+#[tokio::test]
+async fn m2_m12_post_round_timestamp_generation_gate_retry_delete_spikes_and_sampler() {
+    let (app, _events, dir) = build_app();
+    let engine = Arc::new(FakeActivityEngine::new());
+    engine.set_earners(vec![earner("c1", "cashpilot-honeygain", "bridge")]);
+    engine.set_probe_output("c1", probe_json_text(""), false, None);
+
+    // m2: clock advances past tick time before round completes
+    let clock = Arc::new(AtomicI64::new(1_790_000_250));
+    let clock_c = clock.clone();
+    let svc = Arc::new(
+        ActivityService::with_geo_url(app.clone(), dir.path(), engine.clone(), "")
+            .with_clock(Arc::new(move || clock_c.load(Ordering::SeqCst))),
+    );
+    svc.set_activity_enabled(true).unwrap();
+
+    let runner = ActivityRunner::new(engine.clone(), svc.worker_id(), Arc::new(Deltas::new()));
+    let gen0 = svc.activity_gen();
+    svc.run_activity_round(&runner, CancellationToken::new(), 1_790_000_100, gen0)
+        .await;
+    let view = svc.get_activity_at(1, 1_790_000_250).unwrap();
+    assert_eq!(view.round.at, 1_790_000_250);
+    assert_eq!(view.alerts[0].created_at, 1_790_000_250);
+
+    // m12: generation gate drops writes started before a concurrent delete
+    let stale_gen = svc.activity_gen();
+    svc.delete_activity_data().unwrap();
+    let w = Window {
+        window_end: 1_790_000_300,
+        worker_status: "ok".to_owned(),
+        leftover_probes: vec![],
+        samples: vec![Sample {
+            container: "cashpilot-honeygain".to_owned(),
+            status: "ok".to_owned(),
+            ..Sample::default()
+        }],
+    };
+    svc.store_activity_round(&w, 1_790_000_300, stale_gen);
+    assert!(
+        svc.get_activity_at(1, 1_790_000_300)
+            .unwrap()
+            .containers
+            .is_empty()
+    );
+
+    // m12: retry_activity_delete clears lingering raw rows on next tick when off
+    svc.set_activity_enabled(false).unwrap();
+    app.with_store_mut(|store| {
+        record_activity(
+            store,
+            1_790_000_300,
+            &[ActivitySample {
+                container: "cashpilot-honeygain".to_owned(),
+                window_end: 1_790_000_300,
+                status: "ok".to_owned(),
+                dests: vec![ActivityDest {
+                    dir: "out".to_owned(),
+                    proto: "tcp".to_owned(),
+                    ip: "1.2.3.4".to_owned(),
+                    port: 443,
+                    class: "public".to_owned(),
+                    asn: String::new(),
+                    cc: String::new(),
+                    seen: 1,
+                }],
+                ..ActivitySample::default()
+            }],
+            1_790_000_300,
+            None::<fn() -> bool>,
+        )
+    })
+    .unwrap()
+    .unwrap();
+    svc.mark_delete_pending();
+    svc.activity_tick(&runner, CancellationToken::new(), 1_790_000_300)
+        .await;
+    let raw_after = app
+        .with_store(|s| activity_raw(s, "cashpilot-honeygain", 1_790_000_300))
+        .unwrap()
+        .unwrap();
+    assert!(raw_after.is_empty());
+
+    // m12: activity_spikes raises bytes + opens spike alerts on real DB rows
+    let now_spike = 1_790_300_000 / 3600 * 3600 + 60;
+    let last_hour = now_spike / 3600 * 3600 - 3600;
+    app.with_store_mut(|store| {
+        let mut usage_rows = Vec::new();
+        for i in 1..=75i64 {
+            usage_rows.push(UsageHour {
+                container: "cashpilot-spike".to_owned(),
+                hour: last_hour - i * 3600,
+                slug: "honeygain".to_owned(),
+                beats: 12,
+                rx_bytes: Some(1000),
+                tx_bytes: Some(1000),
+                net_seconds: 3600.0,
+                ..UsageHour::default()
+            });
+        }
+        // Last full hour: 2 GiB (> 1 GiB floor and > 10x median 2000)
+        usage_rows.push(UsageHour {
+            container: "cashpilot-spike".to_owned(),
+            hour: last_hour,
+            slug: "honeygain".to_owned(),
+            beats: 12,
+            rx_bytes: Some(2 * (1 << 30)),
+            tx_bytes: Some(0),
+            net_seconds: 3600.0,
+            ..UsageHour::default()
+        });
+        record_usage(store, |_| (usage_rows.clone(), BTreeMap::new()))?;
+
+        // 75 baseline hours of 10 opens + last full hour of 5000 opens
+        for i in 1..=75i64 {
+            let we = last_hour - i * 3600 + 300;
+            record_activity(
+                store,
+                we,
+                &[ActivitySample {
+                    container: "cashpilot-spike".to_owned(),
+                    window_end: we,
+                    status: "ok".to_owned(),
+                    opens: Some(10),
+                    ..ActivitySample::default()
+                }],
+                we,
+                None::<fn() -> bool>,
+            )?;
+        }
+        let we_last = last_hour + 300;
+        record_activity(
+            store,
+            we_last,
+            &[ActivitySample {
+                container: "cashpilot-spike".to_owned(),
+                window_end: we_last,
+                status: "ok".to_owned(),
+                opens: Some(5000),
+                ..ActivitySample::default()
+            }],
+            we_last,
+            None::<fn() -> bool>,
+        )?;
+        Ok::<_, cashpilot_store_desktop::Error>(())
+    })
+    .unwrap()
+    .unwrap();
+
+    svc.activity_spikes(now_spike, svc.activity_gen());
+    let spike_alerts = app
+        .with_store(|s| activity_alerts(s, now_spike - 60))
+        .unwrap()
+        .unwrap();
+    assert_eq!(spike_alerts.len(), 2);
+    assert!(
+        spike_alerts
+            .iter()
+            .any(|a| a.subject == "cashpilot-spike:bytes")
+    );
+    assert!(
+        spike_alerts
+            .iter()
+            .any(|a| a.subject == "cashpilot-spike:opens")
+    );
+
+    // m12: start_sampler starts and stops cleanly
+    let handle = svc.start_sampler(CancellationToken::new());
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    handle.stop().await;
 }

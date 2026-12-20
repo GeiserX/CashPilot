@@ -149,7 +149,7 @@ pub fn health_scores(
 }
 
 /// Convert [`HealthCounts`] to Go Desktop's exact integer score and rounded uptime%
-/// (`internal/store/store.go:1009-1022`).
+/// (`internal/store/store.go:1009-1022,1047`).
 pub fn desktop_score_from_counts(counts: HealthCounts) -> DesktopHealthScore {
     let event_score = (100i64
         - 5 * counts.restarts as i64
@@ -159,10 +159,10 @@ pub fn desktop_score_from_counts(counts: HealthCounts) -> DesktopHealthScore {
     let (score, uptime_percent) = if counts.total_checks > 0 {
         let uptime = (counts.uptime_checks as f64) / (counts.total_checks as f64) * 100.0;
         let blended = (0.4 * (event_score as f64) + 0.6 * uptime).round() as i64;
-        (
-            blended.clamp(0, 100) as i32,
-            counts.uptime_pct().unwrap_or(0.0),
-        )
+        // Go `round1(uptime)` = `math.Round(v*10)/10` (half away from zero, `store.go:1047`),
+        // NOT ties-to-even (`format!("{:.1}")`).
+        let rounded_uptime = (uptime * 10.0).round() / 10.0;
+        (blended.clamp(0, 100) as i32, rounded_uptime)
     } else {
         (event_score as i32, 0.0)
     };
@@ -195,13 +195,36 @@ impl EventRecorder for AppEventRecorder {
     }
 }
 
+/// Typed exit outcome of a supervised native process (`internal/runtime/native.go:212-221`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExitOutcome {
+    /// Clean exit with status 0.
+    Clean,
+    /// Non-zero exit code (or 0, which formats as clean).
+    Code(i32),
+    /// Terminated by OS signal (e.g. `"killed"`, `"terminated"`), formatted like Go `ProcessState.String()`.
+    Signal(String),
+    /// Other wait error message.
+    Error(String),
+}
+
+/// Format an [`ExitOutcome`] for `runtime_events.detail` (`internal/runtime/native.go:212-221`).
+pub fn exit_detail_outcome(outcome: &ExitOutcome) -> String {
+    match outcome {
+        ExitOutcome::Clean | ExitOutcome::Code(0) => "exited cleanly (status 0)".to_owned(),
+        ExitOutcome::Code(code) => format!("exited: exit status {code}"),
+        ExitOutcome::Signal(sig) => format!("exited: signal: {sig}"),
+        ExitOutcome::Error(err) => format!("exited: {err}"),
+    }
+}
+
 /// Format a supervised process exit for `runtime_events.detail`
 /// (`internal/runtime/native.go:212-221`).
 pub fn exit_detail(exit_status: Option<i32>, error_text: Option<&str>) -> String {
     match (exit_status, error_text) {
-        (Some(0), None) | (None, None) => "exited cleanly (status 0)".to_owned(),
-        (Some(code), None) => format!("exited: exit status {code}"),
-        (_, Some(err)) => format!("exited: {err}"),
+        (Some(0), None) | (None, None) => exit_detail_outcome(&ExitOutcome::Clean),
+        (Some(code), None) => exit_detail_outcome(&ExitOutcome::Code(code)),
+        (_, Some(err)) => exit_detail_outcome(&ExitOutcome::Error(err.to_owned())),
     }
 }
 
@@ -244,6 +267,11 @@ impl NativeEventEmitter {
             EVENT_PROCESS_ERROR,
             &exit_detail(exit_status, error_text),
         );
+    }
+
+    /// Record an unexpected process exit from a typed [`ExitOutcome`] (including signal deaths).
+    pub fn emit_process_crash_outcome(&self, slug: &str, outcome: &ExitOutcome) {
+        self.emit(slug, EVENT_PROCESS_ERROR, &exit_detail_outcome(outcome));
     }
 
     /// Record the supervisor giving up after `max_restarts` (`internal/runtime/native.go:704-708`).

@@ -201,65 +201,59 @@ pub fn remote_docker(host: &str) -> bool {
 }
 
 /// Report whether the current Docker CLI context targets a remote endpoint
-/// (`internal/health/windowed.go:111`).
+/// (`internal/health/windowed.go:111`, `internal/dockerhost`).
 pub fn remote_docker_context() -> bool {
-    #[cfg(windows)]
-    {
-        false
-    }
-    #[cfg(not(windows))]
-    {
-        use sha2::{Digest, Sha256};
-        use std::fs;
-        use std::path::PathBuf;
-        let config_dir = std::env::var("DOCKER_CONFIG")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var("HOME")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-                    .map(|h| PathBuf::from(h).join(".docker"))
-            });
-        let Some(dir) = config_dir else {
-            return false;
-        };
-        let context_name = std::env::var("DOCKER_CONTEXT")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .or_else(|| {
-                let raw = fs::read_to_string(dir.join("config.json")).ok()?;
-                let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
-                v.get("currentContext")
-                    .and_then(serde_json::Value::as_str)
-                    .map(ToOwned::to_owned)
-            });
-        let Some(name) = context_name.filter(|n| !n.is_empty() && n != "default") else {
-            return false;
-        };
-        let hash = hex::encode(Sha256::digest(name.as_bytes()));
-        let meta_path = dir
-            .join("contexts")
-            .join("meta")
-            .join(hash)
-            .join("meta.json");
-        let Ok(raw) = fs::read_to_string(meta_path) else {
-            return false;
-        };
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
-            return false;
-        };
-        let Some(host) = v
-            .get("Endpoints")
-            .and_then(|e| e.get("docker"))
-            .and_then(|d| d.get("Host"))
-            .and_then(serde_json::Value::as_str)
-        else {
-            return false;
-        };
-        remote_docker(host)
-    }
+    use sha2::{Digest, Sha256};
+    use std::fs;
+    use std::path::PathBuf;
+    let config_dir = std::env::var("DOCKER_CONFIG")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var("HOME")
+                .or_else(|_| std::env::var("USERPROFILE"))
+                .ok()
+                .filter(|s| !s.is_empty())
+                .map(|h| PathBuf::from(h).join(".docker"))
+        });
+    let Some(dir) = config_dir else {
+        return false;
+    };
+    let context_name = std::env::var("DOCKER_CONTEXT")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            let raw = fs::read_to_string(dir.join("config.json")).ok()?;
+            let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+            v.get("currentContext")
+                .and_then(serde_json::Value::as_str)
+                .map(ToOwned::to_owned)
+        });
+    let Some(name) = context_name.filter(|n| !n.is_empty() && n != "default") else {
+        return false;
+    };
+    let hash = hex::encode(Sha256::digest(name.as_bytes()));
+    let meta_path = dir
+        .join("contexts")
+        .join("meta")
+        .join(hash)
+        .join("meta.json");
+    let Ok(raw) = fs::read_to_string(meta_path) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return false;
+    };
+    let Some(host) = v
+        .get("Endpoints")
+        .and_then(|e| e.get("docker"))
+        .and_then(|d| d.get("Host"))
+        .and_then(serde_json::Value::as_str)
+    else {
+        return false;
+    };
+    remote_docker(host)
 }
 
 /// Report whether an interface name belongs to a VPN/tunnel (`internal/health/windowed.go:152-159`).
@@ -311,7 +305,12 @@ pub fn lan_address(locale: &str) -> String {
     };
     for iface in ifaces {
         if iface.addr.ip() == IpAddr::V4(v4) {
-            if !iface.is_loopback() && !tunnel_name(&iface.name) {
+            // Match Go `windowed.go:134`: FlagUp != 0, not PointToPoint/Loopback, not tunnel.
+            if iface.is_oper_up()
+                && !iface.is_p2p()
+                && !iface.is_loopback()
+                && !tunnel_name(&iface.name)
+            {
                 return v4.to_string();
             }
             return unknown;
@@ -460,6 +459,7 @@ pub struct WindowCache {
     state: Arc<Mutex<CacheState>>,
     clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     lan_fn: Arc<dyn Fn(&str) -> String + Send + Sync>,
+    window_timeout: Duration,
 }
 
 impl Default for WindowCache {
@@ -478,6 +478,7 @@ impl WindowCache {
             })),
             clock: Arc::new(SystemTime::now),
             lan_fn: Arc::new(lan_address),
+            window_timeout: WINDOW_TIMEOUT,
         }
     }
 
@@ -493,7 +494,14 @@ impl WindowCache {
             })),
             clock,
             lan_fn,
+            window_timeout: WINDOW_TIMEOUT,
         }
+    }
+
+    /// Override the total per-refresh timeout (for tests verifying m7 shared timeout).
+    pub fn with_window_timeout(mut self, timeout: Duration) -> Self {
+        self.window_timeout = timeout;
+        self
     }
 
     pub fn now(&self) -> SystemTime {
@@ -616,6 +624,7 @@ impl WindowCache {
             let clock = self.clock.clone();
             let lan_fn = self.lan_fn.clone();
             let locale_owned = locale.to_owned();
+            let window_timeout = self.window_timeout;
             let handle = tokio::spawn(async move {
                 refresh_window(
                     state,
@@ -628,6 +637,7 @@ impl WindowCache {
                     signals,
                     listed_at,
                     locale_owned,
+                    window_timeout,
                 )
                 .await;
             });
@@ -665,35 +675,44 @@ async fn refresh_window(
     signals: Vec<HealthSignal>,
     listed_at: SystemTime,
     locale: String,
+    window_timeout: Duration,
 ) {
     let mut hits = Vec::new();
     let mut failed = false;
     let mut restart_due = false;
 
-    for s in &signals {
-        let Ok(filter) = Regex::new(&window_filter(s)) else {
-            continue;
-        };
-        let hours = s.window_hours.clamp(0.0, 24.0);
-        let since = Duration::from_secs_f64(hours * 3600.0);
-        let cancel = CancellationToken::new();
-        let read_res =
-            tokio::time::timeout(WINDOW_TIMEOUT, read_fn(since, filter, 1000, cancel)).await;
-        let Ok(Ok(logs)) = read_res else {
-            failed = true;
-            break;
-        };
-        if windowed_hit(&logs, s) {
-            let vars = vars_fn();
-            let raw_means = means_or_default(&s.means, &locale);
-            let filled = fill_vars_with(&raw_means, &vars, || lan_fn(&locale));
-            hits.push(Hit {
-                pattern: s.pattern.clone(),
-                means: filled,
-                state: signal_state(&s.state),
-            });
-            restart_due = restart_due || s.restart;
+    // One shared timeout across the whole refresh (Go `windowed.go:247`).
+    let refresh_cancel = CancellationToken::new();
+    let loop_fut = async {
+        for s in &signals {
+            let Ok(filter) = Regex::new(&window_filter(s)) else {
+                continue;
+            };
+            let hours = s.window_hours.clamp(0.0, 24.0);
+            let since = Duration::from_secs_f64(hours * 3600.0);
+            let Ok(logs) = read_fn(since, filter, 1000, refresh_cancel.clone()).await else {
+                failed = true;
+                break;
+            };
+            if windowed_hit(&logs, s) {
+                let vars = vars_fn();
+                let raw_means = means_or_default(&s.means, &locale);
+                let filled = fill_vars_with(&raw_means, &vars, || lan_fn(&locale));
+                hits.push(Hit {
+                    pattern: s.pattern.clone(),
+                    means: filled,
+                    state: signal_state(&s.state),
+                });
+                restart_due = restart_due || s.restart;
+            }
         }
+    };
+    if tokio::time::timeout(window_timeout, loop_fut)
+        .await
+        .is_err()
+    {
+        refresh_cancel.cancel();
+        failed = true;
     }
 
     if !failed

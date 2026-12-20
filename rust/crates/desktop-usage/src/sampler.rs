@@ -1,6 +1,6 @@
 //! D02 (`get_usage`) and D03 (5-minute usage sampler loop).
 //!
-//! Ported from Go `usage_sampler.go:16-98`.
+//! Ported from Go `usage_sampler.go:16-98` and `heartbeat_traffic.go:156-172`.
 
 use crate::store::{purge_usage, record_usage, usage_hours};
 use crate::usage::{UsageView, build, fold, since};
@@ -19,9 +19,14 @@ pub const USAGE_SAMPLE_INTERVAL: Duration = Duration::from_secs(5 * 60);
 pub type StallHook = Arc<dyn Fn(&[ContainerInfo], i64) + Send + Sync>;
 
 /// Optional extra unit reader appended to `ContainerRuntime::list` (mirrors
-/// `withProxiedUnits` at `usage_sampler.go:33`).
+/// `withProxiedUnits` at `usage_sampler.go:33` and `heartbeat_traffic.go:160-173`).
+///
+/// Must be fallible: a failed proxied read fails the whole reading so no stall alert
+/// of a proxied copy is cleared as gone while it may still run.
 pub type ExtraUnitsReader = Arc<
-    dyn Fn(CancellationToken) -> cashpilot_desktop_app::BoxFuture<'static, Vec<ContainerInfo>>
+    dyn Fn(
+            CancellationToken,
+        ) -> cashpilot_desktop_app::BoxFuture<'static, Result<Vec<ContainerInfo>, String>>
         + Send
         + Sync,
 >;
@@ -75,15 +80,18 @@ pub fn get_usage(app: &DesktopApp, days: i32, container: &str) -> Result<UsageVi
 /// Take one usage reading of every unit, fold it into `usage_hourly`, run optional
 /// stall checks, and purge expired rows (`usage_sampler.go:61-77`).
 ///
-/// A runtime that cannot be listed (or a cancelled token) records nothing: that hour
-/// is a gap in the graphs, never a zero.
-pub async fn sample_usage_once(
+/// `clock` is called AFTER `list` and `extra_units` complete (`usage_sampler.go:66`).
+/// A runtime or proxied-units read that fails (or a cancelled token) records nothing
+/// and never invokes `stall_hook` (`heartbeat_traffic.go:156-172`).
+pub async fn sample_usage_once_with_clock<C>(
     app: &DesktopApp,
     extra_units: Option<&ExtraUnitsReader>,
     stall_hook: Option<&StallHook>,
     cancel: CancellationToken,
-    now_secs: f64,
-) {
+    clock: C,
+) where
+    C: FnOnce() -> f64,
+{
     let Ok(mut infos) = app.engines().runtime.list(cancel.clone()).await else {
         return;
     };
@@ -91,12 +99,17 @@ pub async fn sample_usage_once(
         return;
     }
     if let Some(reader) = extra_units {
-        let extra = reader(cancel.clone()).await;
+        let Ok(extra) = reader(cancel.clone()).await else {
+            return;
+        };
         if cancel.is_cancelled() {
             return;
         }
         infos.extend(extra);
     }
+
+    // Taken after list + proxied reads finish (Go `usage_sampler.go:66`).
+    let now_secs = clock();
 
     let record_res = app
         .with_store_mut(|store| record_usage(store, |baselines| fold(&infos, baselines, now_secs)));
@@ -125,6 +138,17 @@ pub async fn sample_usage_once(
     }
 }
 
+/// Take one usage reading stamped at fixed `now_secs`.
+pub async fn sample_usage_once(
+    app: &DesktopApp,
+    extra_units: Option<&ExtraUnitsReader>,
+    stall_hook: Option<&StallHook>,
+    cancel: CancellationToken,
+    now_secs: f64,
+) {
+    sample_usage_once_with_clock(app, extra_units, stall_hook, cancel, move || now_secs).await;
+}
+
 /// D03: Handle to the running 5-minute usage sampler task (`usage_sampler.go:23-56`).
 pub struct UsageSampler {
     cancel: CancellationToken,
@@ -133,7 +157,8 @@ pub struct UsageSampler {
 
 impl UsageSampler {
     /// Start the 5-minute usage sampler loop (`usage_sampler.go:23-47`).
-    /// Samples once immediately, then every [`USAGE_SAMPLE_INTERVAL`].
+    /// Samples once immediately, then every [`USAGE_SAMPLE_INTERVAL`], dropping
+    /// missed ticks on suspend/resume (`MissedTickBehavior::Delay`, matching Go `time.NewTicker`).
     pub fn start(
         app: Arc<DesktopApp>,
         parent_cancel: CancellationToken,
@@ -161,16 +186,18 @@ impl UsageSampler {
         let loop_cancel = cancel.clone();
         let task = tokio::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
+            // Drop missed ticks rather than bursting on wake (Go `time.NewTicker`, usage_sampler.go:36).
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             // First tick fires immediately; consume it so the loop matches Go's
             // sample-then-wait-on-ticker structure (`usage_sampler.go:38-45`).
             ticker.tick().await;
             loop {
-                sample_usage_once(
+                sample_usage_once_with_clock(
                     &app,
                     extra_units.as_ref(),
                     stall_hook.as_ref(),
                     loop_cancel.clone(),
-                    now_unix_f64(),
+                    now_unix_f64,
                 )
                 .await;
                 tokio::select! {

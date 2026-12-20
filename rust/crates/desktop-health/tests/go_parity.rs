@@ -10,12 +10,12 @@ use cashpilot_desktop_app::{
 };
 use cashpilot_desktop_health::{
     AppEventRecorder, CopyRestarter, CopyTarget, CopyWindowReader, DETAIL_NATIVE_RESPAWN, Deployed,
-    EVENT_PROCESS_ERROR, EVENT_RESTART_ERROR, EVENT_RESTARTED, HealthSignal, Input, LogReader,
-    NATIVE_RUNTIME, NativeEventEmitter, ProxiedCopyStatus, RESTART_EVERY, Restarter, RunLogReader,
-    RuntimeLogAdapter, SIGNAL_ACCOUNT_DISABLED, ServiceLookup, State, WINDOW_EVERY, WindowCache,
-    WindowReader, assess, check_copies, collect, exit_detail, fill_vars_with, health_scores,
-    list_runtime_events, match_refusal, match_signals, other_copies, remote_docker, tunnel_name,
-    windowed_hit,
+    EVENT_PROCESS_ERROR, EVENT_RESTART_ERROR, EVENT_RESTARTED, ExitOutcome, HealthSignal, Input,
+    LogReader, NATIVE_RUNTIME, NativeEventEmitter, ProxiedCopyStatus, RESTART_EVERY, Restarter,
+    RunLogReader, RuntimeLogAdapter, SIGNAL_ACCOUNT_DISABLED, ServiceLookup, State, WINDOW_EVERY,
+    WindowCache, WindowReader, assess, check_copies, collect, exit_detail, exit_detail_outcome,
+    fill_vars_with, health_scores, list_runtime_events, match_refusal, match_signals, other_copies,
+    remote_docker, tunnel_name, windowed_hit,
 };
 use regex::Regex;
 use std::collections::{BTreeMap, HashMap};
@@ -615,4 +615,184 @@ async fn runtime_log_adapter_and_native_event_recorder_feed_health_scores() {
     assert_eq!(hs.uptime_percent, 66.7);
     assert_eq!(hs.score, 62);
     assert_eq!(NATIVE_RUNTIME, "native");
+
+    // M2: uptimePercent rounds half away from zero like Go `store.go:1014,1047`:
+    // 1 up / 15 down = 6.25 -> 6.3 (NOT 6.2 ties-to-even)
+    // 5 up / 11 down = 31.25 -> 31.3 (NOT 31.2 ties-to-even)
+    emitter.emit_health_up("tie1");
+    for _ in 0..15 {
+        emitter.emit_health_down("tie1");
+    }
+    for _ in 0..5 {
+        emitter.emit_health_up("tie5");
+    }
+    for _ in 0..11 {
+        emitter.emit_health_down("tie5");
+    }
+    let tie_scores = app
+        .with_store(|store| health_scores(store, 7))
+        .unwrap()
+        .unwrap();
+    assert_eq!(tie_scores["tie1"].uptime_percent, 6.3);
+    assert_eq!(tie_scores["tie5"].uptime_percent, 31.3);
+
+    // m9: signal death formatting matches Go `ProcessState.String()` (`native.go:212-221`)
+    assert_eq!(
+        exit_detail_outcome(&ExitOutcome::Signal("killed".to_owned())),
+        "exited: signal: killed"
+    );
+    emitter.emit_process_crash_outcome("sigtest", &ExitOutcome::Signal("killed".to_owned()));
+    let sig_rows = app
+        .with_store(|store| list_runtime_events(store, "sigtest", 5))
+        .unwrap()
+        .unwrap();
+    assert_eq!(sig_rows.len(), 1);
+    assert_eq!(sig_rows[0].event, EVENT_PROCESS_ERROR);
+    assert_eq!(sig_rows[0].detail, "exited: signal: killed");
+}
+
+#[tokio::test]
+async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect() {
+    // m12: primary-copy restart through `collect` + 6h cooldown
+    let clock_val = Arc::new(Mutex::new(UNIX_EPOCH + Duration::from_secs(1_790_000_000)));
+    let clock_c = clock_val.clone();
+    let cache = WindowCache::with_clock_and_lan(
+        Arc::new(move || *clock_c.lock().unwrap()),
+        Arc::new(|_| "192.168.1.20".to_owned()),
+    );
+    let lookup = FakeLookup(HashMap::from([(
+        "proxybase".to_owned(),
+        proxybase_signals(),
+    )]));
+    let reader = Arc::new(FakeWindow::new(BTreeMap::new()));
+    let dead_relay = "relay disconnected\n".repeat(4);
+    reader.set(&dead_relay, false);
+    let deployed = vec![Deployed {
+        slug: "proxybase".to_owned(),
+        container_state: "running".to_owned(),
+        runtime: "docker".to_owned(),
+    }];
+    let _ = collect(
+        &cache,
+        Some(reader.clone()),
+        None,
+        Some(reader.clone()),
+        Some(reader.clone()),
+        Some(&lookup),
+        &deployed,
+        "en",
+        CancellationToken::new(),
+    )
+    .await;
+    cache.wait_all().await;
+    assert_eq!(reader.restarts.lock().unwrap().len(), 1);
+    assert!(
+        reader.restarts.lock().unwrap()[0]
+            .starts_with("proxybase: ProxyBase has not reached its relay")
+    );
+
+    // 30 min later: re-checks window, still inside 6h cooldown -> no second restart
+    *clock_val.lock().unwrap() += WINDOW_EVERY;
+    let _ = collect(
+        &cache,
+        Some(reader.clone()),
+        None,
+        Some(reader.clone()),
+        Some(reader.clone()),
+        Some(&lookup),
+        &deployed,
+        "en",
+        CancellationToken::new(),
+    )
+    .await;
+    cache.wait_all().await;
+    assert_eq!(reader.restarts.lock().unwrap().len(), 1);
+
+    // m7: one shared timeout bounds the entire multi-signal refresh (not per-read)
+    struct SlowWindow;
+    impl LogReader for SlowWindow {
+        fn logs<'a>(
+            &'a self,
+            _slug: &'a str,
+            _lines: usize,
+            _cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(async { Ok(String::new()) })
+        }
+    }
+    impl WindowReader for SlowWindow {
+        fn logs_matching<'a>(
+            &'a self,
+            _slug: &'a str,
+            _since: Duration,
+            _filter: &'a Regex,
+            _lines: usize,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<String, String>> {
+            Box::pin(async move {
+                tokio::select! {
+                    _ = cancel.cancelled() => Err("cancelled".to_owned()),
+                    _ = tokio::time::sleep(Duration::from_millis(45)) => Ok("err\n".repeat(3)),
+                }
+            })
+        }
+        fn signal_vars(&self, _slug: &str) -> BTreeMap<String, String> {
+            BTreeMap::new()
+        }
+    }
+
+    let two_signals = vec![
+        HealthSignal {
+            pattern: "err".to_owned(),
+            means: "first".to_owned(),
+            state: "failing".to_owned(),
+            window_hours: 1.0,
+            min_matches: 1,
+            ..HealthSignal::default()
+        },
+        HealthSignal {
+            pattern: "err".to_owned(),
+            means: "second".to_owned(),
+            state: "failing".to_owned(),
+            window_hours: 1.0,
+            min_matches: 1,
+            ..HealthSignal::default()
+        },
+    ];
+    let slow_lookup = FakeLookup(HashMap::from([("slow".to_owned(), two_signals)]));
+    // Each read takes 45ms (total 90ms), shared timeout is 65ms -> whole refresh times out.
+    let slow_cache = WindowCache::new().with_window_timeout(Duration::from_millis(65));
+    let slow_reader = Arc::new(SlowWindow);
+    let slow_dep = vec![Deployed {
+        slug: "slow".to_owned(),
+        container_state: "running".to_owned(),
+        runtime: "docker".to_owned(),
+    }];
+    let _ = collect(
+        &slow_cache,
+        Some(slow_reader.clone()),
+        None,
+        Some(slow_reader.clone()),
+        None,
+        Some(&slow_lookup),
+        &slow_dep,
+        "en",
+        CancellationToken::new(),
+    )
+    .await;
+    slow_cache.wait_all().await;
+    let rep = collect(
+        &slow_cache,
+        Some(slow_reader),
+        None,
+        None,
+        None,
+        Some(&slow_lookup),
+        &slow_dep,
+        "en",
+        CancellationToken::new(),
+    )
+    .await;
+    // Because the shared timeout expired during the 2nd read, hits were NOT committed.
+    assert_eq!(rep["slow"].state, State::NotChecked);
 }

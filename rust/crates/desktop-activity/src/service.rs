@@ -16,13 +16,12 @@ use crate::store::{
 };
 use cashpilot_activity_api::Period;
 use cashpilot_desktop_app::{DesktopApp, Notification, device_hostname, i18n};
-use cashpilot_desktop_runtime::config::{CONFIG_LOCK_FILE, load_config, write_config_unlocked};
+use cashpilot_desktop_runtime::config::{load_config, update_config};
 use cashpilot_desktop_usage::usage_hours;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -212,6 +211,7 @@ pub struct ActivityService {
     engine: Arc<dyn ActivityEngine>,
     deltas: Arc<Deltas>,
     geo: Arc<IpGeo>,
+    clock: Arc<dyn Fn() -> i64 + Send + Sync>,
     meta: Mutex<RoundMeta>,
     write_gate: Mutex<WriteGate>,
 }
@@ -239,9 +239,16 @@ impl ActivityService {
             engine,
             deltas: Arc::new(Deltas::new()),
             geo,
+            clock: Arc::new(Self::now_unix),
             meta: Mutex::new(RoundMeta::default()),
             write_gate: Mutex::new(WriteGate::default()),
         }
+    }
+
+    /// Override the wall clock (for tests verifying post-round timestamps, `activity_sampler.go:209-210`).
+    pub fn with_clock(mut self, clock: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
+        self.clock = clock;
+        self
     }
 
     pub fn geo(&self) -> &Arc<IpGeo> {
@@ -263,22 +270,20 @@ impl ActivityService {
     }
 
     fn update_activity_enabled_config(&self, on: bool) -> Result<(), String> {
-        let lock_path = self.data_dir.join(CONFIG_LOCK_FILE);
-        let lock_file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(&lock_path)
-            .map_err(|e| e.to_string())?;
-        lock_file.lock_exclusive().map_err(|e| e.to_string())?;
-        let res = (|| {
-            let (mut cfg, _) = load_config(&self.data_dir)?;
-            cfg.activity_enabled = on;
-            write_config_unlocked(&self.data_dir, &cfg)
-        })();
-        let _ = lock_file.unlock();
-        res
+        // Use desktop-runtime's `update_config` for regular-file lock validation and dir sync (`config.rs:673`).
+        update_config(
+            &self.data_dir,
+            &|f| {
+                f.lock_exclusive()
+                    .map(|()| true)
+                    .map_err(|e| format!("failed to lock config.json.lock: {e}"))
+            },
+            |cfg, _| {
+                cfg.activity_enabled = on;
+                true
+            },
+        )?;
+        Ok(())
     }
 
     fn now_unix() -> i64 {
@@ -454,8 +459,16 @@ impl ActivityService {
             .collect()
     }
 
-    fn activity_gen(&self) -> u64 {
+    /// Current delete generation (exposed for concurrency tests).
+    pub fn activity_gen(&self) -> u64 {
         self.write_gate.lock().map(|g| g.generation).unwrap_or(0)
+    }
+
+    /// Mark a switch-off delete as pending (mirrors startup when activity is off, `activity_sampler.go:120`).
+    pub fn mark_delete_pending(&self) {
+        if let Ok(mut gate) = self.write_gate.lock() {
+            gate.delete_pending = true;
+        }
     }
 
     fn retry_activity_delete(&self) {
@@ -474,9 +487,10 @@ impl ActivityService {
 
     fn native_activity_samples(&self) -> Vec<Sample> {
         let Ok(rows) = self.app.with_store(|store| {
+            // Ordered by slug to match Go `store.ListDeployments` (`store.go:637`).
             let mut stmt = store
                 .connection()
-                .prepare("SELECT name, runtime, status FROM deployments")
+                .prepare("SELECT name, runtime, status FROM deployments ORDER BY slug")
                 .ok()?;
             let iter = stmt
                 .query_map([], |r| {
@@ -649,12 +663,14 @@ impl ActivityService {
         }
         w.samples.extend(self.native_activity_samples());
         fit(&mut w);
+        // Timestamp taken AFTER the round finishes (Go `activity_sampler.go:209-210`).
+        let after_unix = (self.clock)();
         self.set_round(ActivityRound {
-            at: now_unix,
+            at: after_unix,
             worker_status: w.worker_status.clone(),
             leftover_probes: w.leftover_probes.clone(),
         });
-        self.store_activity_round(&w, now_unix, generation);
+        self.store_activity_round(&w, after_unix, generation);
     }
 
     /// Check hourly bytes and opens spikes (`activity_sampler.go:308-371`).
@@ -746,7 +762,9 @@ impl ActivityService {
         now_unix: i64,
     ) {
         let generation = self.activity_gen();
-        if self.activity_on() {
+        // Read config once for this tick (m6) to avoid repeated disk reads and transient-off flaps.
+        let enabled = self.activity_on();
+        if enabled {
             self.run_activity_round(runner, cancel.clone(), now_unix, generation)
                 .await;
         } else {
@@ -783,7 +801,7 @@ impl ActivityService {
         if let Ok(mut meta) = self.meta.lock() {
             meta.last_purge = hour;
         }
-        if self.activity_on() {
+        if enabled {
             self.activity_spikes(now_unix, generation);
             if self.geo.needs_refresh() {
                 let geo = self.geo.clone();

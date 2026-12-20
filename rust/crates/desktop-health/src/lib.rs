@@ -13,8 +13,8 @@ pub mod windowed;
 pub use events::{
     AppEventRecorder, DETAIL_NATIVE_RESPAWN, DesktopHealthScore, EVENT_HEALTH_DOWN,
     EVENT_HEALTH_UP, EVENT_PROCESS_ERROR, EVENT_RESTART_ERROR, EVENT_RESTARTED, EventRecorder,
-    NativeEventEmitter, RuntimeEvent, desktop_score_from_counts, exit_detail, health_scores,
-    list_runtime_events, record_runtime_event,
+    ExitOutcome, NativeEventEmitter, RuntimeEvent, desktop_score_from_counts, exit_detail,
+    exit_detail_outcome, health_scores, list_runtime_events, record_runtime_event,
 };
 pub use producer::{
     CONTAINER_RESTARTING, CONTAINER_RUNNING, HealthSignal, Hit, Input, MAX_LOG_CHARS,
