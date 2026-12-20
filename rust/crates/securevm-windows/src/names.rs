@@ -84,6 +84,11 @@ fn object_name(s: &str) -> bool {
 }
 
 impl Names {
+    /// names.go `GuardExe`: `<data_dir>\guard\CashPilot-guard.exe`.
+    pub fn guard_exe(&self) -> String {
+        format!(r"{}\guard\CashPilot-guard.exe", self.data_dir)
+    }
+
     /// names.go `Validate`, which also accepts an instance set.
     pub fn validate(&self) -> Result<(), String> {
         for s in [&self.vm, &self.switch, &self.nat, &self.firewall_group] {
@@ -162,6 +167,33 @@ pub fn guard_dir(dir: &str) -> Result<String, String> {
         && !id.is_default()
     {
         return Ok(instance_names(&id).data_dir);
+    }
+    Err(format!(
+        "{} is not the Secure VM's data folder",
+        go_quote(dir)
+    ))
+}
+
+/// vm_setup.go:221 `namesForDir`: resolves a data folder to its `Names`
+/// (product, lab 1..9, or a non-default Secure VM instance).
+pub fn names_for_dir(dir: &str) -> Result<Names, String> {
+    let d = guard_dir(dir)?;
+    let prod = product_names();
+    if d == prod.data_dir {
+        return Ok(prod);
+    }
+    for i in 1..=MAX_LAB_INSTANCE {
+        if let Ok(n) = lab_names(i)
+            && n.data_dir == d
+        {
+            return Ok(n);
+        }
+    }
+    if let Some(slug) = d.strip_prefix(INSTANCE_DIR_PREFIX)
+        && let Ok(id) = InstanceId::parse(slug)
+        && !id.is_default()
+    {
+        return Ok(instance_names(&id));
     }
     Err(format!(
         "{} is not the Secure VM's data folder",

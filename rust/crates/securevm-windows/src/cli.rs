@@ -168,20 +168,29 @@ impl RotatingLog {
 }
 
 /// vm_guard.go `runVMGuardMain`, the product entry. Off Windows it is Go's
-/// refusal. On Windows the folder check runs as in Go; the guard engine
-/// (`winvm.GuardDeps` with its Hyper-V host, plan, diff and file journal) is
-/// not in this build, so the role refuses to run rather than guard nothing.
-pub fn run_vm_guard_main(dir: &str, _once: &str, on_windows: bool, stderr: &mut dyn Write) -> i32 {
+/// refusal. On Windows the folder check runs as in Go and then runs the real
+/// [`crate::guard::GuardEngine`] over [`crate::host::WinHost`].
+pub fn run_vm_guard_main(dir: &str, once: &str, on_windows: bool, stderr: &mut dyn Write) -> i32 {
     if !on_windows {
         let _ = writeln!(stderr, "vm-guard: {ERR_UNSUPPORTED}");
         return 2;
     }
-    if let Err(e) = guard_dir(dir) {
-        let _ = writeln!(stderr, "vm-guard: {e}");
-        return 2;
-    }
-    let _ = writeln!(stderr, "vm-guard: the Secure VM guard is not in this build");
-    2
+    let clean_dir = match guard_dir(dir) {
+        Ok(d) => d,
+        Err(e) => {
+            let _ = writeln!(stderr, "vm-guard: {e}");
+            return 2;
+        }
+    };
+    let log = RotatingLog::new(Path::new(&clean_dir));
+    let logf = |msg: &str| {
+        let line = utc_log_line(chrono::Utc::now(), msg);
+        log.write(line.as_bytes());
+    };
+    let mut engine =
+        crate::guard::GuardEngine::new(crate::host::WinHost::new(&clean_dir), &clean_dir);
+    let ctx = Ctx::background();
+    run_vm_guard(&ctx, &mut engine, once, &logf)
 }
 
 #[cfg(test)]

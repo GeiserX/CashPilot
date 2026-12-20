@@ -11,6 +11,7 @@
 pub mod bridge;
 pub mod cli;
 pub mod daemon;
+pub mod engine;
 pub mod host;
 pub mod image;
 pub mod install;
