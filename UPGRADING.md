@@ -181,7 +181,8 @@ Four things differ from 3.x:
 - Balances in other currencies count in `cashpilot_earnings_balance_usd` at
   the USD value stored with each reading.
 - Counters start again from zero when the server restarts.
-- A request that gets 404 counts under the path label `/{other}`, and a
+- A request that gets 404 counts under the path label `/{other}`, unless its
+  path matches a known route such as `/api/workers/{id}`, and a
   method outside GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS counts as
   `OTHER`. 3.x kept each unknown path and method as its own series, so
   anyone could add series without limit.

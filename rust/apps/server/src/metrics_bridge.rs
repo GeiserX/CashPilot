@@ -195,32 +195,49 @@ pub fn snapshot(conn: &Connection, now: f64, rates: &Rates) -> Value {
 }
 
 /// Last database snapshot and when it was taken (3.x `_last_refresh`).
+/// `refresh` lets one scrape at a time rebuild the snapshot, so concurrent
+/// cache misses inside one window count a refresh once.
 #[derive(Clone, Default)]
-pub struct Cache(Arc<Mutex<Option<(f64, Value)>>>);
+pub struct Cache {
+    slot: Arc<Mutex<Option<(f64, Value)>>>,
+    refresh: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Cache {
+    fn fresh(&self, now: f64) -> Option<Value> {
+        self.slot
+            .lock()
+            .ok()
+            .and_then(|c| c.clone())
+            .filter(|(at, _)| now - at < REFRESH_TTL)
+            .map(|(_, data)| data)
+    }
+}
 
 /// GET /metrics after `enforce_server_auth` passed the token gate (app/metrics.py:342-352).
 pub async fn scrape(store: Arc<ServerStore>, cache: Cache) -> Response {
     let now = unix_now();
-    let cached = cache
-        .0
-        .lock()
-        .ok()
-        .and_then(|c| c.clone())
-        .filter(|(at, _)| now - at < REFRESH_TTL);
-    let mut data = match cached {
-        Some((_, data)) => data,
+    let mut data = match cache.fresh(now) {
+        Some(data) => data,
         None => {
-            let fresh = tokio::task::spawn_blocking(move || {
-                store.with_connection(|conn| snapshot(conn, now, &current_rates(conn)))
-            })
-            .await
-            .unwrap_or_else(|_| json!({}));
-            // Counted once per refresh, never per cached scrape (3.x `_refresh_gauges`).
-            cashpilot_metrics_api::live::refreshed(&fresh, now);
-            if let Ok(mut slot) = cache.0.lock() {
-                *slot = Some((now, fresh.clone()));
+            let _refreshing = cache.refresh.lock().await;
+            // Another scrape may have refreshed while this one waited.
+            match cache.fresh(now) {
+                Some(data) => data,
+                None => {
+                    let fresh = tokio::task::spawn_blocking(move || {
+                        store.with_connection(|conn| snapshot(conn, now, &current_rates(conn)))
+                    })
+                    .await
+                    .unwrap_or_else(|_| json!({}));
+                    // Counted once per refresh, never per cached scrape (3.x `_refresh_gauges`).
+                    cashpilot_metrics_api::live::refreshed(&fresh, now);
+                    if let Ok(mut slot) = cache.slot.lock() {
+                        *slot = Some((now, fresh.clone()));
+                    }
+                    fresh
+                }
             }
-            fresh
         }
     };
     let start = process_start();

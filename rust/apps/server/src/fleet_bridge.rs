@@ -1315,25 +1315,23 @@ fn heartbeat_account(store: &ServerStore, today: Day) -> Option<Account> {
             // 3.x selects only readings inside the window, so a delta whose opening
             // reading predates the window earns nothing there and measures nothing:
             // a day priced only by such a delta stays unknown.
-            let mut crossing: BTreeSet<Day> = BTreeSet::new();
-            let mut inside: BTreeSet<Day> = BTreeSet::new();
+            // 3.x marks a platform measured on any priced delta with both readings
+            // in the window, a zero gain included (database.py:5617-5632).
+            let measured = report
+                .priced_spans
+                .iter()
+                .any(|&(since, day)| since >= cutoff && day >= cutoff);
             let mut usd = 0.0;
             for step in &report.steps {
                 if step.day >= cutoff
+                    && step.since < cutoff
                     && let Some(amount) = step.usd
                 {
-                    if step.since < cutoff {
-                        crossing.insert(step.day);
-                        usd -= amount;
-                    } else {
-                        inside.insert(step.day);
-                    }
+                    usd -= amount;
                 }
             }
-            let mut measured = false;
-            for (day, figures) in report.days.range(cutoff..) {
+            for figures in report.days.range(cutoff..).map(|(_, figures)| figures) {
                 if let Some(amount) = figures.accrued_usd {
-                    measured |= !crossing.contains(day) || inside.contains(day);
                     usd += amount;
                 }
             }
@@ -2076,6 +2074,9 @@ mod tests {
             // A priced pair inside the window with no gain: a measured zero.
             ("flat", today - 5, 2.0),
             ("flat", today - 1, 2.0),
+            // The only priced pair crosses the cutoff with no gain: still unknown.
+            ("still", today - 40, 2.0),
+            ("still", today - 5, 2.0),
         ] {
             conn.execute(
                 "INSERT INTO earnings (platform, date, balance, currency, fx_rate_usd, source) \
@@ -2104,6 +2105,7 @@ mod tests {
         assert_eq!(account.measured_usd.get("earnapp"), Some(&None));
         assert_eq!(account.measured_usd.get("crossing"), Some(&None));
         assert_eq!(account.measured_usd.get("flat"), Some(&Some(0.0)));
+        assert_eq!(account.measured_usd.get("still"), Some(&None));
         assert!(account.shared.contains("honeygain"));
         assert!(!account.shared.contains("earnapp"));
 
