@@ -34,7 +34,48 @@ defaults:
     working-directory: rust
 
 jobs:
+  # A train is proven on a rust/ci-* push of the exact same commit before its PR
+  # opens. When the PR head is 0 commits behind its base (so the merge tree is the
+  # head tree) and that push run passed, the heavy jobs below are skipped. Any
+  # error here leaves skip=false, so the full run happens: this job fails open to
+  # running everything, never to skipping.
+  dedup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.find.outputs.skip }}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          skip=false
+          if [ "$EVENT" = pull_request ]; then
+            status=$(gh api "repos/$REPO/compare/$BASE...$HEAD" --jq .status 2>/dev/null || true)
+            if [ "$status" = ahead ] || [ "$status" = identical ]; then
+              passed=$(gh api "repos/$REPO/actions/workflows/rust.yml/runs?head_sha=$HEAD&event=push&status=success&per_page=100" \
+                --jq '[.workflow_runs[] | select(.head_sha == env.HEAD and (.head_branch | startswith("rust/ci-")) and .conclusion == "success")] | length' 2>/dev/null || true)
+              if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
+                skip=true
+              fi
+            fi
+            echo "base..head status: ${status:-unknown}; passed rust/ci-* push runs: ${passed:-0}"
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
   check:
+    needs: dedup
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     strategy:
@@ -411,6 +452,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   web:
+    needs: dedup
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -430,6 +473,8 @@ jobs:
           cargo build --locked --target wasm32-unknown-unknown -p cashpilot-web --lib --no-default-features --features desktop
 
   desktop:
+    needs: dedup
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
@@ -460,6 +505,8 @@ jobs:
         run: python3 -IB packaging/desktop/macos/check.py target/debug/cashpilot-desktop
 
   upgrades:
+    needs: dedup
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -571,6 +618,8 @@ jobs:
           python3 -IB compat/desktop-lifecycle/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop
 
   images:
+    needs: dedup
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

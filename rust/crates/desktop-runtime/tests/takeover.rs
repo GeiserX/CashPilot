@@ -2494,8 +2494,8 @@ fn c1a_add_linux_secret_service_op_error_mapping() {
 }
 
 /// CodeRabbit #1434 upgrade.rs:504: a folder that holds only a 2.x `native/state.json`
-/// is a legacy install for `--check` as it is for takeover, so a missing backup
-/// refuses. An empty folder still passes.
+/// is a legacy install for `--check` as it is for takeover, so a missing backup is
+/// planned. An empty folder needs none.
 #[test]
 fn r16_check_counts_a_native_only_install_as_legacy() {
     let kc = FakeKeychain::default();
@@ -2519,12 +2519,17 @@ fn r16_check_counts_a_native_only_install_as_legacy() {
     .unwrap();
     let ctx = test_ctx(native.path(), None, &env, &kc, &helper);
     let report = run_preflight(&ctx);
-    assert_eq!(report.exit_code, 1, "{report:?}");
+    // c2: the takeover writes the missing snapshot, so `--check` plans it.
     assert!(report.backup_needed, "{report:?}");
     assert!(
-        report.findings.iter().any(|f| f.code == "backup_missing"),
+        report
+            .planned_steps
+            .iter()
+            .any(|s| s.contains("backups/pre-3.0.0/")),
         "{report:?}"
     );
+    let empty_ctx = test_ctx(empty.path(), None, &env, &kc, &helper);
+    assert!(!run_preflight(&empty_ctx).backup_needed);
 }
 
 /// CodeRabbit #1434 upgrade.rs:502 (r17): on a completed fresh install with no backup,
@@ -2573,7 +2578,8 @@ fn r17_a_fresh_installs_env_setting_needs_no_backup_at_launch() {
 
 /// r17b re-check item 1: the setting is written only after the generation check confirms
 /// the folder is still its fresh install. A folder whose `.client_id` is gone, or that
-/// gained a 1.x `desktop.db`, is demoted and refused, and its config is not touched.
+/// gained a 1.x `desktop.db`, is demoted: it is refused with its config untouched, or
+/// taken over as a legacy folder after its final snapshot (c2, #1462).
 #[test]
 fn r17b_a_changed_fresh_install_keeps_its_config_untouched() {
     use cashpilot_desktop_runtime::config::save_config;
@@ -2596,15 +2602,36 @@ fn r17b_a_changed_fresh_install_keeps_its_config_untouched() {
         let mut env = BTreeMap::new();
         env.insert(ENV_PROXIED_ONLY.to_owned(), "true".to_owned());
         let ctx = test_ctx(app, None, &env, &kc, &helper);
-        // A refusal or an error: either way the folder is not `Done`.
-        if let Ok(out) = run_takeover_ctx(&ctx) {
-            assert_ne!(out.state, TakeoverState::Done, "{change}: {out:?}");
+        // The folder is no longer its fresh install, so the fresh-install path never
+        // writes its config. Since c2 (#1462) a demoted folder is taken over as a legacy
+        // one: it may finish `Done`, but only as a migration, after the final pre-3.0.0
+        // snapshot kept config.json exactly as it was.
+        match run_takeover_ctx(&ctx) {
+            Ok(out) if change == "desktop_db" => {
+                assert_eq!(out.state, TakeoverState::Refused, "{change}: {out:?}");
+                assert_eq!(out.reason, "desktop_1x", "{change}: {out:?}");
+                assert_eq!(
+                    std::fs::read(app.join("config.json")).unwrap(),
+                    before,
+                    "{change}: config.json was rewritten before the folder was confirmed"
+                );
+            }
+            Ok(out) if out.state == TakeoverState::Done => {
+                assert!(out.migrated, "{change}: {out:?}");
+                assert_ne!(out.reason, "fresh_install", "{change}: {out:?}");
+                assert!(
+                    app.join("backups/pre-3.0.0/manifest.json").is_file(),
+                    "{change}: Done without the final snapshot"
+                );
+                assert_eq!(
+                    std::fs::read(app.join("backups/pre-3.0.0/config.json")).unwrap(),
+                    before,
+                    "{change}: the snapshot does not hold the config as it was"
+                );
+            }
+            Ok(out) => panic!("{change}: unexpected outcome {out:?}"),
+            Err(err) => panic!("{change}: takeover errored: {err}"),
         }
-        assert_eq!(
-            std::fs::read(app.join("config.json")).unwrap(),
-            before,
-            "{change}: config.json was rewritten before the folder was confirmed"
-        );
     }
 }
 

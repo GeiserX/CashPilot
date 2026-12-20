@@ -70,8 +70,9 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   There is no machine-wide entry.
 - Uninstall calls the installed executable with `--uninstall-cleanup` to stop
   and remove the helper and clear the `!CashPilotResumeSetup` RunOnce value.
-  Default removal keeps earners and data. `/REMOVEEARNERS` adds
-  `--remove-earners`. `/DELETEDATA` adds `--delete-data` for settings,
+  Default removal keeps earners and data. `/REMOVEEARNERS` (or its box) adds
+  `--remove-earners --remove-all-desktop-containers`, so the containers
+  Desktop made go too. `/DELETEDATA` adds `--delete-data` for settings,
   stored app secrets and data. Either option removes the folder's native
   earners and their firewall rules. Secure VM data stays.
 - On cleanup failure the uninstaller sets exit code 2 and continues removing
@@ -91,6 +92,9 @@ from the reference.
   serve a sibling data folder. Plain cleanup keeps that task. An installer
   that adopts this contract must keep or rebind the task, or remove it on
   purpose with `--remove-account-helper`, before it deletes the executable.
+  The uninstaller removes the task when its action starts the executable it
+  deletes, and keeps a task that starts another copy.
+- An upgrade installs into the folder the entry's `InstallLocation` names.
 - `--delete-data` removes the selected folder, with the file-backed secrets
   in it. It keeps the shared OS keychain entries, because another data folder
   of the same Windows user can use them. To remove those entries, pass
@@ -118,7 +122,28 @@ configuration preference only. WebView2 installation is set to `skip`,
 so a runtime must already exist. The [entry point](../../../apps/desktop/src/main.rs)
 runs the installed-state takeover, the `--daemon` helper and
 `--uninstall-cleanup`. Resume opens the service picker. This portable check
-validates none of them, and no installer exists for the Rust executable.
-No setup asset, upgrade, silent install or either legacy uninstall round
-is validated here. The legacy check changes the profile, scheduled tasks,
-Docker and firewall and is outside this portable check.
+validates none of them.
+
+## Rust installer
+
+[installer/project.nsi](installer/project.nsi) ports the reference setup to the
+Rust executable, with the contract above. Its translated strings are
+[installer/i18n.nsh](installer/i18n.nsh), generated from the app's locale file:
+
+```sh
+cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n            # rewrite
+cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check # CI: fail when stale
+makensis "-DARG_BINARY=<absolute path to the exe>" "-DINFO_PRODUCTVERSION=4.0.0" "-DOUTFILE=<absolute path>\CashPilot-Desktop-windows-amd64-setup.exe" <absolute path>\packaging\desktop\windows\installer\project.nsi
+```
+
+Pass absolute paths: makensis works from the script's folder. Setup does not install WebView2 (the Tauri configuration says `skip`), so the
+runtime must already exist.
+
+[installer_check.ps1](installer_check.ps1) installs the setup on a throwaway
+Windows runner (it refuses to run without `CI=true`) and uninstalls it twice:
+the default uninstall keeps the data, and `/REMOVEEARNERS /DELETEDATA` removes
+it. Each round checks the files, both shortcut names, the user entry, the
+helper task and its process, and the RunOnce value. The desktop workflow runs
+it on every Windows build. Unlike the reference check, it seeds no Docker
+containers and no native earner firewall rule yet: the Rust container engine
+and native earners are still being ported.
