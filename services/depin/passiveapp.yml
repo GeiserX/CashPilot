@@ -60,7 +60,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -83,7 +83,7 @@ rating:
     payout_terms: The terms set a $5 withdrawal minimum. The home page advertises a $3 minimum.
     account_safety: Passive App can cancel accrued earnings if it suspends or closes an account over information
       it considers inaccurate, outdated or incomplete.
-    terms_fit: CashPilot does not run PassiveApp. Use the provider’s app.
+    terms_fit: CashPilotClub does not run PassiveApp. Use the provider’s app.
     traffic_transparency: Passive App lists price monitoring and market research as customer uses. It
       says it vets companies and gives no details about the checks.
     privacy: PassiveApp collects device details, approximate location, payout information and app analytics.

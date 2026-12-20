@@ -56,8 +56,8 @@ platforms: [docker, windows, macos, linux, android]
 
 collector:
   type: manual
-  notes: "Service is dead and CashPilot has no Peer2Profit collector. Earnings were previously viewed on the Peer2Profit dashboard."
+  notes: "Service is dead and CashPilotClub has no Peer2Profit collector. Earnings were previously viewed on the Peer2Profit dashboard."
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."

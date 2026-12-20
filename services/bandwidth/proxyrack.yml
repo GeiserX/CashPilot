@@ -108,18 +108,18 @@ docker:
         if [ -s script.js ] && [ -n "$version" ]; then
           if [ -f PoP_go ] && [ ! -s PoP_go ]; then rm -f PoP_go go_version.txt; fi
           node script.js --homeIp point-of-presence.sock.sh --homePort 443 --id "$UUID" --version "$version" --clientKey proxyrack-pop-client --clientType PoP
-          echo "[CashPilot] ProxyRack's client stopped. Starting it again in 5 minutes."
+          echo "[CashPilotClub] ProxyRack's client stopped. Starting it again in 5 minutes."
         else
-          echo "[CashPilot] ProxyRack's update server cannot be reached, and ProxyRack's client cannot start without it. Trying again in 5 minutes."
+          echo "[CashPilotClub] ProxyRack's update server cannot be reached, and ProxyRack's client cannot start without it. Trying again in 5 minutes."
         fi
         sleep 300
       done
     - proxyrack-start
   health_signals:
-    # Copies started by CashPilot (the entrypoint above) log one of these lines
+    # Copies started by CashPilotClub (the entrypoint above) log one of these lines
     # while they wait for the update host, and never the missing-module error
     # below. A client that connects again logs "connected to server".
-    - pattern: "\\[CashPilot\\] ProxyRack's (update server cannot be reached|client stopped)"
+    - pattern: "\\[CashPilotClub\\] ProxyRack's (update server cannot be reached|client stopped)"
       unless: "connected to server"
       window_hours: 1
       means: >-
@@ -128,7 +128,7 @@ docker:
         the client cannot start without it. The copy tries again every 5
         minutes and starts by itself once the server answers. There is
         nothing to fix on your side.
-    # Copies made before CashPilot had its own start run the image's run.sh.
+    # Copies made before CashPilotClub had its own start run the image's run.sh.
     # When its one download fails, node logs "Cannot find module
     # '/app/script.js'" and the container stays up and earns nothing (seen
     # live in Nov 2026 on several copies). The line only shows on a copy that
@@ -144,8 +144,8 @@ docker:
       means: >-
         ProxyRack's client did not download when this copy started, because
         ProxyRack's update server could not be reached, so the copy runs but
-        earns nothing. CashPilot restarts it every 6 hours to try again.
-        Redeploy it to give it CashPilot's own start, which keeps the client
+        earns nothing. CashPilotClub restarts it every 6 hours to try again.
+        Redeploy it to give it CashPilotClub's own start, which keeps the client
         and tries again every 5 minutes by itself.
   privileged: false
 

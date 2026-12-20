@@ -5,7 +5,7 @@
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/fil.yml --restamp '<key>'
 "2miners-etc.description":
-  text: "Subaybayan ang hindi pa nababayarang Ethereum Classic na balanse na hawak ng 2Miners para sa iyong public na ETC payout address. Patakbuhin ang sarili mong miner at ituro ito sa pool. Binabasa ng CashPilot ang balanse at hihilingin nitong kumpirmahin mo ang mga payout kapag bumaba ang balanse.\n"
+  text: "Subaybayan ang hindi pa nababayarang Ethereum Classic na balanse na hawak ng 2Miners para sa iyong public na ETC payout address. Patakbuhin ang sarili mong miner at ituro ito sa pool. Binabasa ng CashPilotClub ang balanse at hihilingin nitong kumpirmahin mo ang mga payout kapag bumaba ang balanse.\n"
   source: "747461faaaff"
 "2miners-etc.short_description":
   text: "Ethereum Classic mining pool, sinusubaybayan gamit ang iyong payout address"
@@ -20,7 +20,7 @@
   text: "Awtomatikong nagbabayad ang 2Miners sa iyong address kapag naabot mo na ang threshold na pinili mo. Ang pinakamababang threshold para sa ETC payout ay 0.1 ETC.\n"
   source: "67ca63927abf"
 "2miners-etc.payout.notes":
-  text: "Sa 2Miners naiipon ang hindi pa nababayarang balanse. Hiwalay na binabasa mula sa Ethereum Classic ang balanse ng wallet. Tingnan sa iyong wallet ang halagang natanggap mo bago kumpirmahin ang isang payout sa CashPilot.\n"
+  text: "Sa 2Miners naiipon ang hindi pa nababayarang balanse. Hiwalay na binabasa mula sa Ethereum Classic ang balanse ng wallet. Tingnan sa iyong wallet ang halagang natanggap mo bago kumpirmahin ang isang payout sa CashPilotClub.\n"
   source: "72e95aebfc18"
 "2miners-etc.collector.credential_hint":
   text: "Ilagay ang public na Ethereum Classic payout address na ginagamit ng iyong miner sa 2Miners, na nagsisimula sa <b>0x</b>. Huwag isama ang pangalan ng worker.\n"
@@ -59,7 +59,7 @@
   text: "Wallet address ang gamit sa mining at sa mga payout. Walang hinihinging registration, phone number o identity document ang pool."
   source: "ddf49b1ead74"
 anyone-protocol.description:
-  text: "Ang Anyone Protocol (dating ATOR) ay isang decentralized na privacy network na gumagamit ng onion routing. Nagpapatakbo ng mga relay node ang mga node operator at kumikita sila ng ANYONE token para sa bandwidth na ibinibigay nila. Isipin itong \"Tor na may insentibo.\" Pinapatakbo ito ng CashPilot gamit ang sarili nitong image, na binuo mula sa signed na Debian package ng proyekto, para sa amd64 at arm64. Sa file ginagawa ang configuration, sa pamamagitan ng anonrc file na naka-mount sa container (Nickname, ContactInfo, ORPort, atbp.). Walang kinikita ang isang relay hangga't walang 100 ANYONE na naka-lock para dito nang hindi bababa sa 180 araw, at kini-claim ang mga reward sa pamamagitan ng pag-sign sa iyong wallet. Inililista rin ng relay ang iyong public IP sa relay directory ng network, na puwedeng makasira sa reputasyon ng IP na binabayaran ng mga residential bandwidth app.\n"
+  text: "Ang Anyone Protocol (dating ATOR) ay isang decentralized na privacy network na gumagamit ng onion routing. Nagpapatakbo ng mga relay node ang mga node operator at kumikita sila ng ANYONE token para sa bandwidth na ibinibigay nila. Isipin itong \"Tor na may insentibo.\" Pinapatakbo ito ng CashPilotClub gamit ang sarili nitong image, na binuo mula sa signed na Debian package ng proyekto, para sa amd64 at arm64. Sa file ginagawa ang configuration, sa pamamagitan ng anonrc file na naka-mount sa container (Nickname, ContactInfo, ORPort, atbp.). Walang kinikita ang isang relay hangga't walang 100 ANYONE na naka-lock para dito nang hindi bababa sa 180 araw, at kini-claim ang mga reward sa pamamagitan ng pag-sign sa iyong wallet. Inililista rin ng relay ang iyong public IP sa relay directory ng network, na puwedeng makasira sa reputasyon ng IP na binabayaran ng mga residential bandwidth app.\n"
   source: "386991ed6f0d"
 anyone-protocol.short_description:
   text: "Decentralized onion routing - mga Tor relay node na may insentibo"
@@ -77,7 +77,7 @@ anyone-protocol.payout.notes:
   text: "Itinatakda bilang ContactInfo sa anonrc, na may prefix na '@anon:0x...'."
   source: "c1a9df600b29"
 anyone-protocol.collector.credential_hint:
-  text: "Mga relay fingerprint na pinaghihiwalay ng kuwit. Walang online dashboard na nagpapakita ng mga ito. Para sa relay na pinapatakbo ng CashPilot, patakbuhin ang <b>docker exec cashpilot-anyone-protocol cat /var/lib/anon/fingerprint</b> sa host na nagpapatakbo nito. Para sa hardware relay, buksan ang Relay Control Panel nito sa <b>http://relayup.local</b> at basahin ang Fingerprint sa Home page.\n"
+  text: "Mga relay fingerprint na pinaghihiwalay ng kuwit. Walang online dashboard na nagpapakita ng mga ito. Para sa relay na pinapatakbo ng CashPilotClub, patakbuhin ang <b>docker exec cashpilot-anyone-protocol cat /var/lib/anon/fingerprint</b> sa host na nagpapatakbo nito. Para sa hardware relay, buksan ang Relay Control Panel nito sa <b>http://relayup.local</b> at basahin ang Fingerprint sa Home page.\n"
   source: "ffa5be0d4953"
 anyone-protocol.requirements.min_bandwidth:
   text: "10 Mbps"
@@ -95,7 +95,7 @@ anyone-protocol.disclosure.isp_risk:
   text: "Totoo. Iniuugnay sa koneksyon mo ang traffic ng relay. Lalo na ang mga exit relay ay umaakit ng mga abuse complaint; maraming consumer ISP ang nagbabawal sa mga ito."
   source: "d459ba0e209d"
 anyone-protocol.disclosure.account_rules:
-  text: "Walang account na kailangang i-sign up, kaya walang limitasyon kada account. Para kumita, kailangan mo pa rin ng Ethereum wallet na may 100 ANYONE na naka-lock para sa bawat relay nang hindi bababa sa 180 araw, at kailangan ng CashPilot ang mga relay fingerprint para mabasa ang mga reward. Hindi naglalathala ang proyekto ng limitasyon ng relay kada IP, at wala ring idinedeklara ang katalogo."
+  text: "Walang account na kailangang i-sign up, kaya walang limitasyon kada account. Para kumita, kailangan mo pa rin ng Ethereum wallet na may 100 ANYONE na naka-lock para sa bawat relay nang hindi bababa sa 180 araw, at kailangan ng CashPilotClub ang mga relay fingerprint para mabasa ang mga reward. Hindi naglalathala ang proyekto ng limitasyon ng relay kada IP, at wala ring idinedeklara ang katalogo."
   source: "291f7428f6a2"
 anyone-protocol.rating.cons.0.text:
   text: "Walang kinikita ang isang relay maliban kung may 100 ANYONE na naka-lock para dito nang hindi bababa sa 180 araw, at bawat reward claim ay sina-sign sa iyong wallet."
@@ -122,7 +122,7 @@ anyone-protocol.rating.pros.1.text:
   text: "Ang relay software ay isang public na fork ng Tor, sa ilalim ng lisensya ng Tor."
   source: "0574b7d829b6"
 anyone-protocol.rating.pros.2.text:
-  text: "Bumubuo ang CashPilot ng sarili nitong image mula sa inilathalang relay software ng Anyone, na hindi nangangailangan ng account."
+  text: "Bumubuo ang CashPilotClub ng sarili nitong image mula sa inilathalang relay software ng Anyone, na hindi nangangailangan ng account."
   source: "2e36c9093df6"
 anyone-protocol.rating.pros.3.text:
   text: "Pinangangalanan ng mga termino ang Foundation for Anyone bilang operator."
@@ -212,7 +212,7 @@ bitping.rating.pros.3.text:
   text: "Puwedeng i-verify ng Bitping ang identity o negosyo ng mga bago o high-volume na customer. Ipinagbabawal ng mga termino nito ang spam, phishing at hindi awtorisadong testing."
   source: "ed18d77e904e"
 blockcast.description:
-  text: "Ang Blockcast BEACON ay isang telemetry at reachability node na papalabas na koneksyon lang ang gamit, para sa broadcast CDN network ng Blockcast. Points lang ang kinikita nito: sinasabi ng docs ng Blockcast na malapit na ang pagkita at pag-track ng rewards, at wala pang token na inilulunsad. BEACON lang ang inililista ng CashPilot (hindi kailanman RELAY, na nangangailangan ng stake at ng mga papasok na port 53, 80, 443 at 2268 na sumisira sa bakod ng LAN). Hindi direktang dine-deploy ng CashPilot ang Blockcast dahil ang opisyal na Docker Compose stack nito ay nagma-mount ng /var/run/docker.sock bilang root para magpatakbo ng mga sibling container, na salungat sa socket-proxy security baseline ng CashPilot."
+  text: "Ang Blockcast BEACON ay isang telemetry at reachability node na papalabas na koneksyon lang ang gamit, para sa broadcast CDN network ng Blockcast. Points lang ang kinikita nito: sinasabi ng docs ng Blockcast na malapit na ang pagkita at pag-track ng rewards, at wala pang token na inilulunsad. BEACON lang ang inililista ng CashPilotClub (hindi kailanman RELAY, na nangangailangan ng stake at ng mga papasok na port 53, 80, 443 at 2268 na sumisira sa bakod ng LAN). Hindi direktang dine-deploy ng CashPilotClub ang Blockcast dahil ang opisyal na Docker Compose stack nito ay nagma-mount ng /var/run/docker.sock bilang root para magpatakbo ng mga sibling container, na salungat sa socket-proxy security baseline ng CashPilotClub."
   source: "90939cf8addf"
 blockcast.short_description:
   text: "Outbound-only na DePIN beacon node (points lang, ikaw ang namamahala; walang RELAY)"
@@ -230,7 +230,7 @@ blockcast.payout.notes:
   text: "Wala pang token o paraan ng pag-cash out na inilulunsad. Nagsisimulang mag-ipon ng points ang rewards kapag 24 oras nang online ang naka-register na BEACON."
   source: "28caaa574671"
 blockcast.requirements.note:
-  text: "BEACON lang (papalabas lang, walang papasok na port; HUWAG KAILANMAN i-on ang RELAY mode). Ikaw ang namamahala gamit ang Blockcast/beacon-docker-compose, dahil nagma-mount ang blockcastd ng /var/run/docker.sock bilang root para patakbuhin ang beacond at control-proxy, na salungat sa unprivileged container baseline ng CashPilot. Kailangan ng isang beses na pag-register sa browser gamit ang Hardware ID at Challenge Key mula sa `blockcastd init`."
+  text: "BEACON lang (papalabas lang, walang papasok na port; HUWAG KAILANMAN i-on ang RELAY mode). Ikaw ang namamahala gamit ang Blockcast/beacon-docker-compose, dahil nagma-mount ang blockcastd ng /var/run/docker.sock bilang root para patakbuhin ang beacond at control-proxy, na salungat sa unprivileged container baseline ng CashPilotClub. Kailangan ng isang beses na pag-register sa browser gamit ang Hardware ID at Challenge Key mula sa `blockcastd init`."
   source: "695e731cfe82"
 blockcast.disclosure.sells:
   text: "Mga signal ng network reachability at CDN telemetry (sa BEACON mode lang)."
@@ -242,7 +242,7 @@ blockcast.disclosure.data_collected:
   text: "Hardware ID ng node, pag-register ng Challenge Key, lokasyon ng browser (humihingi ng access sa lokasyon ang registration page), pampublikong IP address, at outbound network measurement telemetry na ipinapadala sa controller ng Blockcast."
   source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
-  text: "Mababa sa BEACON-only mode (papalabas lang, walang papasok na port). Binubuksan ng RELAY mode ang mga port 53, 80, 443 at 2268 at nagsisilbi ng CDN traffic, kaya tinatanggihan ito ng CashPilot."
+  text: "Mababa sa BEACON-only mode (papalabas lang, walang papasok na port). Binubuksan ng RELAY mode ang mga port 53, 80, 443 at 2268 at nagsisilbi ng CDN traffic, kaya tinatanggihan ito ng CashPilotClub."
   source: "7ddb7b883bf9"
 blockcast.disclosure.account_rules:
   text: "I-register ang bawat BEACON sa Blockcast app gamit ang Hardware ID at Challenge Key na ipinapakita ng `blockcastd init`. Nagsisimula ang points pagkatapos ng 24 oras online."
@@ -278,7 +278,7 @@ bytebenefit.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 bytebenefit.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 bytebenefit.referral.bonus.referrer:
   text: "20% ng kita mula sa traffic ng mga referral"
@@ -488,7 +488,7 @@ dawn.cashout.notes:
   text: "Tingnan ang iyong DAWN points sa DAWN Validator extension. Wala pang cash-out: babayaran ang points sa isang token airdrop na wala pang petsa. Gumagana ang extension pero hilaw pa. May inanunsyong Black Box hardware. Tingnan ulit sa hinaharap."
   source: "512e9e539167"
 dawn.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 dawn.referral.bonus.referrer:
   text: "20% ng mga panghabambuhay na reward ng mga taong ni-refer mo, 10% ng mga panghabambuhay na reward ng mga taong ni-refer nila, at 5% ng mga reward mula sa susunod na antas. Ayon sa DAWN, maaaring magbago ang mga porsiyentong ito."
@@ -536,7 +536,7 @@ deeper-network.payment.frequency:
   text: "Tuloy-tuloy"
   source: "04f13cecbc50"
 deeper-network.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 deeper-network.referral.bonus.referrer:
   text: "Komisyon sa benta ng device"
@@ -563,7 +563,7 @@ deeper-network.rating.pros.1.text:
   text: "Patuloy na nag-ulat ang Deeper Network ng trabaho sa hardware at mga reward nito noong huling bahagi ng 2026."
   source: "3247517e52f3"
 earnapp.description:
-  text: "Hinahayaan ka ng EarnApp ng Bright Data na ibenta ang hindi mo nagagamit na bandwidth para sa passive income. Ang Bright Data ang pinakamalaking proxy network sa mundo, na nagpapatakbo ng data collection para sa mga kumpanyang Fortune 500. Pinapatakbo ito ng CashPilot gamit ang sarili nitong image, na nagda-download ng naka-pin na EarnApp build mula sa CDN ng Bright Data sa unang start, sinusuri ang sha256 nito at pinapatakbo ito sa lite mode gamit lang ang UUID.\n"
+  text: "Hinahayaan ka ng EarnApp ng Bright Data na ibenta ang hindi mo nagagamit na bandwidth para sa passive income. Ang Bright Data ang pinakamalaking proxy network sa mundo, na nagpapatakbo ng data collection para sa mga kumpanyang Fortune 500. Pinapatakbo ito ng CashPilotClub gamit ang sarili nitong image, na nagda-download ng naka-pin na EarnApp build mula sa CDN ng Bright Data sa unang start, sinusuri ang sha256 nito at pinapatakbo ito sa lite mode gamit lang ang UUID.\n"
   source: "ae6a864e8bbb"
 earnapp.short_description:
   text: "Bandwidth sharing - suportado ng Bright Data"
@@ -572,7 +572,7 @@ earnapp.docker.env.EARNAPP_UUID.label:
   text: "Node UUID"
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
-  text: "Node ID mula sa 'earnapp showid' (sdk-node- na sinusundan ng 32 lowercase na hexadecimal character). Pagkatapos mag-deploy, mag-sign in sa EarnApp at buksan ang address para i-link ang device mula sa log ng container. Kung hindi mo makita ang address, hilingin sa may-ari ng CashPilot na i-link ang node. Papasok sa balanse mo ang kita kapag na-link na ang node."
+  text: "Node ID mula sa 'earnapp showid' (sdk-node- na sinusundan ng 32 lowercase na hexadecimal character). Pagkatapos mag-deploy, mag-sign in sa EarnApp at buksan ang address para i-link ang device mula sa log ng container. Kung hindi mo makita ang address, hilingin sa may-ari ng CashPilotClub na i-link ang node. Papasok sa balanse mo ang kita kapag na-link na ang node."
   source: "0b7e7ed7f90b"
 earnapp.docker.health_signals.0.means:
   text: "Paulit-ulit na hindi maabot ng EarnApp ang mga server nito at nagre-restart, kaya kaunti o walang kinikita. I-restart ang kopyang ito; kung patuloy itong nangyayari, tingnan ang internet connection ng makinang ito."
@@ -614,7 +614,7 @@ earnapp.disclosure.account_rules:
   text: "Walang limitasyon ang EarnApp sa bilang ng device kada account. Hindi tumataas ang kita ng mga device na nasa iisang public IP. Mahigpit na ipinagbabawal ng help centre ng EarnApp ang mga Docker container, virtual machine, hosting service, at home server, at sinasabi nitong ang mga account na mahuhuling ganoon ang paggamit ay tatanggalin nang walang abiso at kakanselahin ang mga nakabinbing bayad."
   source: "3db063b70a3c"
 earnapp.rating.cons.0.text:
-  text: "Sinasabi ng help centre ng EarnApp na mahigpit na ipinagbabawal ang pag-install nito sa mga Docker container, virtual machine, hosting service o home server, at ganoon mismo ito pinapatakbo ng CashPilot."
+  text: "Sinasabi ng help centre ng EarnApp na mahigpit na ipinagbabawal ang pag-install nito sa mga Docker container, virtual machine, hosting service o home server, at ganoon mismo ito pinapatakbo ng CashPilotClub."
   source: "f37a60bfdb30"
 earnapp.rating.cons.1.text:
   text: "Sinasabi ng parehong help article na ang account na mahuhuling ganoon ang paggamit ay tatanggalin nang walang abiso at kakanselahin ang mga nakabinbing bayad nito."
@@ -743,7 +743,7 @@ ebesucher.cashout.notes:
   text: "Payout sa euro sa pamamagitan ng PayPal o bank transfer."
   source: "abf928e1d583"
 ebesucher.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 ebesucher.referral.bonus.referrer:
   text: "8% ng kinikita ng bawat ni-refer mo, habambuhay, at 5% mula sa mga ni-refer nila; dagdag itong binabayaran ng eBesucher"
@@ -800,7 +800,7 @@ flux.payment.frequency:
   text: "Block reward"
   source: "590433237f8a"
 flux.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 flux.requirements.min_bandwidth:
   text: "25 Mbps"
@@ -836,7 +836,7 @@ golem.short_description:
   text: "Decentralized compute marketplace - GLM token sa pamamagitan ng Yagna agent"
   source: "88f817c25848"
 golem.earnings.notes:
-  text: "Nakadepende ang kita sa hardware, presyo at demand sa mga task. Mas maliit ang kita ng mga CPU-only node. Mas malaki ang kita ng mga GPU node pero kailangan ng NVIDIA. I-set up ang Yagna provider agent sa Linux sa labas ng CashPilot, gamit ang Docker image ng Golem o sa pamamagitan ng direktang pag-install. Bayad sa Polygon gamit ang GLM token."
+  text: "Nakadepende ang kita sa hardware, presyo at demand sa mga task. Mas maliit ang kita ng mga CPU-only node. Mas malaki ang kita ng mga GPU node pero kailangan ng NVIDIA. I-set up ang Yagna provider agent sa Linux sa labas ng CashPilotClub, gamit ang Docker image ng Golem o sa pamamagitan ng direktang pag-install. Bayad sa Polygon gamit ang GLM token."
   source: "bdbc739c771a"
 golem.payment.frequency:
   text: "Kada natapos na task"
@@ -845,7 +845,7 @@ golem.cashout.notes:
   text: "GLM token ang kinikita. I-configure ang payout wallet sa provider setup."
   source: "b796f82bcc3a"
 golem.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 golem.requirements.min_bandwidth:
   text: "10 Mbps"
@@ -980,7 +980,7 @@ helium.payment.frequency:
   text: "Batay sa epoch"
   source: "75743e03bad2"
 helium.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 helium.rating.cons.0.text:
   text: "Tinapos ng HIP 149 ang Proof-of-Coverage reward noong 6 Hulyo 2026; ngayon ay kumikita lang ang mga IoT hotspot para sa data na dinadala nila, at mahigit 114,000 sa kanila ang walang dinalang anuman."
@@ -1001,7 +1001,7 @@ helium.rating.pros.1.text:
   text: "Naglalathala ang Helium ng server setup para sa pagpapatakbo ng maraming LoRaWAN gateway bilang mga hotspot na kumikita ng reward."
   source: "5b8501af73da"
 herominers-kas.description:
-  text: "Subaybayan ang hindi pa nababayarang Kaspa na balanse na hawak ng HeroMiners para sa iyong public na payout address. Patakbuhin ang sarili mong Kaspa miner at ituro ito sa pool. Binabasa ng CashPilot ang balanse sa pool at hihilingin nitong kumpirmahin mo ang mga payout kapag bumaba ang balanse.\n"
+  text: "Subaybayan ang hindi pa nababayarang Kaspa na balanse na hawak ng HeroMiners para sa iyong public na payout address. Patakbuhin ang sarili mong Kaspa miner at ituro ito sa pool. Binabasa ng CashPilotClub ang balanse sa pool at hihilingin nitong kumpirmahin mo ang mga payout kapag bumaba ang balanse.\n"
   source: "d27cc4c96f02"
 herominers-kas.short_description:
   text: "Kaspa mining pool, sinusubaybayan gamit ang iyong payout address"
@@ -1016,7 +1016,7 @@ herominers-kas.cashout.notes:
   text: "Awtomatikong nagbabayad ang HeroMiners sa iyong address kapag naabot mo na ang threshold na pinili mo. Ang pinakamababang threshold ay 1 KAS.\n"
   source: "ec7d597521ec"
 herominers-kas.payout.notes:
-  text: "Sa HeroMiners naiipon ang balanse. Tingnan sa iyong wallet ang halagang natanggap mo bago kumpirmahin ang isang payout sa CashPilot.\n"
+  text: "Sa HeroMiners naiipon ang balanse. Tingnan sa iyong wallet ang halagang natanggap mo bago kumpirmahin ang isang payout sa CashPilotClub.\n"
   source: "547b95fc6f1f"
 herominers-kas.collector.credential_hint:
   text: "Ilagay ang buong public na Kaspa payout address na ginagamit ng iyong miner sa HeroMiners. Isama ang prefix na <b>kaspa:</b> at huwag isama ang pangalan ng worker.\n"
@@ -1181,7 +1181,7 @@ honeygain.rating.pros.6.text:
   text: "Sinasabi ng Honeygain na tinatanong nito ang mga negosyo kung paano nila gagamitin ang traffic bago sila bigyan ng access. Hinihingi nitong legal ang paggamit."
   source: "25754dd4a31f"
 idlepay.description:
-  text: "Hindi pa beripikado: wala pa kaming nakitang independiyenteng patunay na nagbabayad ang IdlePay, bago pa ang kumpanya (Mayo 2025 pa lang ang domain nito), at nagbebenta rin ito ng mga proxy at ng app SDK. Ang bandwidth client lang ang pinapatakbo ng CashPilot. Nagbabayad ang IdlePay ng nakapirming rate kada GB para sa bandwidth na dinadala ng koneksyon mo: $0.10/GB sa koneksyon sa bahay at $0.05/GB sa datacenter o VPS na address. Iniuugnay ng opisyal na Docker image ang sarili nito sa account mo gamit ang enrollment key at itinatago nito ang sign-in sa isang volume. Isang koneksyon lang kada public IP ang kumikita sa buong account. Nasa USDT ang mga payout mula $10, at bawat isa ay sinusuri at ipinapadala nang mano-mano.\n"
+  text: "Hindi pa beripikado: wala pa kaming nakitang independiyenteng patunay na nagbabayad ang IdlePay, bago pa ang kumpanya (Mayo 2025 pa lang ang domain nito), at nagbebenta rin ito ng mga proxy at ng app SDK. Ang bandwidth client lang ang pinapatakbo ng CashPilotClub. Nagbabayad ang IdlePay ng nakapirming rate kada GB para sa bandwidth na dinadala ng koneksyon mo: $0.10/GB sa koneksyon sa bahay at $0.05/GB sa datacenter o VPS na address. Iniuugnay ng opisyal na Docker image ang sarili nito sa account mo gamit ang enrollment key at itinatago nito ang sign-in sa isang volume. Isang koneksyon lang kada public IP ang kumikita sa buong account. Nasa USDT ang mga payout mula $10, at bawat isa ay sinusuri at ipinapadala nang mano-mano.\n"
   source: "687e81693c85"
 idlepay.short_description:
   text: "Hindi pa beripikado. Bandwidth sharing - nakapirming rate kada GB, mga payout sa USDT"
@@ -1223,7 +1223,7 @@ idlepay.requirements.hosting_note:
   text: "Tinatanggap ng IdlePay ang mga datacenter at VPS na address sa $0.05/GB, kalahati ng rate sa bahay, at may mas kaunting traffic. Ipinagbabawal ng mga patakaran nito ang pagpapanggap na pambahay ang isang datacenter na address."
   source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Bandwidth, na niruruta para sa mga business customer ng IdlePay. Nagbebenta rin ang IdlePay ng mga static at rotating proxy at ng SDK para sa mga app developer; ang bandwidth client lang ang pinapatakbo ng CashPilot."
+  text: "Bandwidth, na niruruta para sa mga business customer ng IdlePay. Nagbebenta rin ang IdlePay ng mga static at rotating proxy at ng SDK para sa mga app developer; ang bandwidth client lang ang pinapatakbo ng CashPilotClub."
   source: "d4508c4f98e1"
 idlepay.disclosure.third_party_traffic:
   text: "Oo. Niruruta ng mga business customer ng IdlePay ang traffic sa koneksyon mo, at nakikita ito ng mga website na nagmumula sa IP mo."
@@ -1280,7 +1280,7 @@ ionet.payment.frequency:
   text: "Batay sa epoch"
   source: "75743e03bad2"
 ionet.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 ionet.rating.cons.0.text:
   text: "Binayaran ang reward ng mga supplier mula sa token emission kahit walang bayad na job, at iniuulat ng mga may-ari ng GPU na idle sila halos lagi."
@@ -1967,7 +1967,7 @@ kryptex-tari-randomx.rating.cons.3.text:
   text: "Walang patnubay ang mga tuntunin ng Kryptex tungkol sa pagpapatakbo ng miner sa server o sa container."
   source: "e292fa4b5cd3"
 kryptex-tari-randomx.rating.pros.0.text:
-  text: "Open source ang XMRig, kaya kahit sino ay puwedeng sumuri sa miner na pinapatakbo ng CashPilot."
+  text: "Open source ang XMRig, kaya kahit sino ay puwedeng sumuri sa miner na pinapatakbo ng CashPilotClub."
   source: "9ae720451ae5"
 kryptex-tari-randomx.rating.pros.1.text:
   text: "Direktang nagbabayad ang Kryptex sa isang mining wallet nang hindi kailangan ng Kryptex account."
@@ -2084,7 +2084,7 @@ kryptex-xelis.rating.pros.6.text:
   text: "Binuksan ng Kryptex ang mga mining pool nito para sa direktang access noong Agosto 2022."
   source: "3c8d6d513ec6"
 kryptex-xmr.description:
-  text: "Mag-mine ng Monero (XMR) gamit ang CPU mo sa XMRig na nakatutok sa Kryptex Pool. Kapag nag-mine ka gamit ang email ng Kryptex account mo, napupunta ang rewards sa balanse mo sa Kryptex at puwede kang mag-withdraw sa BTC, USDT o gift card mula $1 (o mag-mine ng XMR na may 0.01 XMR na pool minimum). Ginagamit ng XMRig ang 1% ng hashing time para sa mga developer nito, at naniningil ang Kryptex Pool ng 1% PPS+ pool fee. Nananatiling default na CPU mining option ng CashPilot ang unMineable (0.75% platform fee gamit ang referral code ng CashPilot). Puwedeng mas mahal ang kuryente kaysa sa kikitain mo."
+  text: "Mag-mine ng Monero (XMR) gamit ang CPU mo sa XMRig na nakatutok sa Kryptex Pool. Kapag nag-mine ka gamit ang email ng Kryptex account mo, napupunta ang rewards sa balanse mo sa Kryptex at puwede kang mag-withdraw sa BTC, USDT o gift card mula $1 (o mag-mine ng XMR na may 0.01 XMR na pool minimum). Ginagamit ng XMRig ang 1% ng hashing time para sa mga developer nito, at naniningil ang Kryptex Pool ng 1% PPS+ pool fee. Nananatiling default na CPU mining option ng CashPilotClub ang unMineable (0.75% platform fee gamit ang referral code ng CashPilotClub). Puwedeng mas mahal ang kuryente kaysa sa kikitain mo."
   source: "471959561ae7"
 kryptex-xmr.short_description:
   text: "Mag-mine ng Monero sa CPU mo gamit ang XMRig na nakatutok sa Kryptex Pool"
@@ -2129,7 +2129,7 @@ kryptex-xmr.requirements.hosting_note:
   text: "Nag-uulat ang makinang ito ng hosting connection. Tingnan ang terms ng provider mo bago mag-mine. May mga provider, kasama ang Hetzner Cloud, na nagbabawal nito. Tingnan ang totoong gastos mo sa kuryente bago umasa sa tantya ng kita."
   source: "8896f33e3cc8"
 kryptex-xmr.mining.pool_fee_note:
-  text: "Gumagamit ang XMRig ng 1% miner developer fee. Hiwalay na naniningil ang Kryptex Pool ng 1% PPS+ pool fee (1% para sa SOLO). Ang minimum na payout ay 0.01 XMR nang direkta, o mula $1 sa withdrawal mula sa Kryptex account (BTC, USDT o gift card; iba-iba ang fee depende sa paraan). Nananatiling default na CPU option ng CashPilot ang unMineable, na may 0.75% platform fee gamit ang referral code ng CashPilot."
+  text: "Gumagamit ang XMRig ng 1% miner developer fee. Hiwalay na naniningil ang Kryptex Pool ng 1% PPS+ pool fee (1% para sa SOLO). Ang minimum na payout ay 0.01 XMR nang direkta, o mula $1 sa withdrawal mula sa Kryptex account (BTC, USDT o gift card; iba-iba ang fee depende sa paraan). Nananatiling default na CPU option ng CashPilotClub ang unMineable, na may 0.75% platform fee gamit ang referral code ng CashPilotClub."
   source: "0d34da44c21a"
 kryptex-xmr.disclosure.sells:
   text: "compute"
@@ -2156,13 +2156,13 @@ kryptex-xmr.rating.cons.2.text:
   text: "Puwedeng mas mahal ang dagdag na kuryenteng gamit ng CPU mining kaysa sa XMR na kinita."
   source: "b9e573d31feb"
 kryptex-xmr.rating.pros.0.text:
-  text: "Open source ang XMRig at nagpapatakbo ang CashPilot ng naka-pin at naka-sign na opisyal na release."
+  text: "Open source ang XMRig at nagpapatakbo ang CashPilotClub ng naka-pin at naka-sign na opisyal na release."
   source: "988296f3388f"
 kryptex-xmr.rating.pros.1.text:
   text: "Nagpapadala ang miner ng hash sa nakalathalang endpoint ng Kryptex Pool at hindi nagpapasa ng traffic ng iba."
   source: "9f0da232d6c8"
 kryptex-xmr.rating.pros.2.text:
-  text: "Open source ang XMRig, kaya kahit sino ay puwedeng sumuri sa miner na pinapatakbo ng CashPilot."
+  text: "Open source ang XMRig, kaya kahit sino ay puwedeng sumuri sa miner na pinapatakbo ng CashPilotClub."
   source: "9ae720451ae5"
 kryptex-xmr.rating.pros.3.text:
   text: "Direktang nagbabayad ang Kryptex sa isang mining wallet nang hindi kailangan ng Kryptex account."
@@ -2195,7 +2195,7 @@ mysterium.docker.env.UI_ADDRESS.description:
   text: "Ang mga host address kung saan inilalathala ang WebUI ng node (port 4449). Pinapanatili ito ng 127.0.0.1 sa makinang ito lang. Para maabot ito sa pamamagitan ng reverse proxy, idagdag ang address na kinokonektahan ng proxy, pinaghihiwalay ng kuwit at walang espasyo: 127.0.0.1,172.18.0.1."
   source: "45c712be523e"
 mysterium.docker.env.UDP_PORTS.description:
-  text: "Ang mga UDP port na ginagamit ng node para sa mga VPN session, bilang start:end. I-forward ang parehong saklaw na ito sa iyong router. Mga dalawang port ang ginagamit ng bawat session, kaya kaya ng default na 30 ang mga 15 session nang sabay-sabay, higit pa sa natatanggap ng isang home node. Walang naaayos ang mas malawak na saklaw at mas magastos pa: pinababagal ng bawat inilathalang port ang pag-start at pag-alis ng node (mga 12 s bago mag-start ang 300 port), hanggang 300 lang ang tinatanggap ng CashPilot, at sa default na userland proxy ng Docker, gumagamit din ang bawat port ng mga 2.5 MB na memory. Kapag pumapalya ang lahat ng session, problema iyon ng router, hindi kakulangan ng port: tingnan ang \"Routers that rewrite UDP source ports\" sa Mysterium guide. Panatilihin itong mas mababa sa 32768: ang mga port na 32768-60999 ay ang ephemeral range ng Linux, kung saan puwedeng humawak saglit ng isa ang kahit anong program sa host, at isang nakuhang port lang ay magpapapalya sa pag-start ng node. Pinapanatili ng node na may saklaw na ang saklaw nito."
+  text: "Ang mga UDP port na ginagamit ng node para sa mga VPN session, bilang start:end. I-forward ang parehong saklaw na ito sa iyong router. Mga dalawang port ang ginagamit ng bawat session, kaya kaya ng default na 30 ang mga 15 session nang sabay-sabay, higit pa sa natatanggap ng isang home node. Walang naaayos ang mas malawak na saklaw at mas magastos pa: pinababagal ng bawat inilathalang port ang pag-start at pag-alis ng node (mga 12 s bago mag-start ang 300 port), hanggang 300 lang ang tinatanggap ng CashPilotClub, at sa default na userland proxy ng Docker, gumagamit din ang bawat port ng mga 2.5 MB na memory. Kapag pumapalya ang lahat ng session, problema iyon ng router, hindi kakulangan ng port: tingnan ang \"Routers that rewrite UDP source ports\" sa Mysterium guide. Panatilihin itong mas mababa sa 32768: ang mga port na 32768-60999 ay ang ephemeral range ng Linux, kung saan puwedeng humawak saglit ng isa ang kahit anong program sa host, at isang nakuhang port lang ay magpapapalya sa pag-start ng node. Pinapanatili ng node na may saklaw na ang saklaw nito."
   source: "530524e2e718"
 mysterium.docker.runtime_reason:
   text: "Hindi ito binibigyan ng gVisor ng iptables-nft at ng kernel WireGuard, na kailangan nito para magdala ng traffic."
@@ -2204,7 +2204,7 @@ mysterium.docker.critical_volumes.0.holds:
   text: "Ang identity keystore ng node. Kapag nasira ito, gagawa ng bagong-bagong identity: mawawala sa node ang reputasyon nito at ang anumang kitang nakahawak pa sa luma."
   source: "97272764fec0"
 mysterium.docker.health_signals.0.means:
-  text: "Hindi makapagpatakbo ng sudo ang node sa loob ng container nito, kaya hindi nito ma-configure ang VPN interface o firewall nito at pumapalya ang bawat session sa setup: mukhang online ito pero walang kinikita. Ginawa ang container nang walang mga capability na SETUID at SETGID. I-update ang CashPilot at ang worker na nagpapatakbo sa node na ito, pagkatapos ay i-redeploy ang Mysterium mula sa dashboard; nasa data volume nito ang identity ng node at mananatili ito."
+  text: "Hindi makapagpatakbo ng sudo ang node sa loob ng container nito, kaya hindi nito ma-configure ang VPN interface o firewall nito at pumapalya ang bawat session sa setup: mukhang online ito pero walang kinikita. Ginawa ang container nang walang mga capability na SETUID at SETGID. I-update ang CashPilotClub at ang worker na nagpapatakbo sa node na ito, pagkatapos ay i-redeploy ang Mysterium mula sa dashboard; nasa data volume nito ang identity ng node at mananatili ito."
   source: "8b06c9deb5fd"
 mysterium.docker.health_signals.1.means:
   text: "Walang VPN session sa nakaraang 6 na oras ang direktang nakaabot sa node na ito. Lahat ay bumagsak sa hole punching, at maraming buyer ang hindi makakonekta sa ganoong paraan, kaya mas maliit ang kinikita ng node. Hindi maaabot mula sa internet ang mga UDP port nito. Sa iyong router, i-forward ang saklaw ng UDP port na ${UDP_PORTS} (start:end, parehong saklaw sa magkabilang panig) papunta sa ${HOST_ADDRESS}. Kusa itong mawawala kapag may session na direktang nakakonekta."
@@ -2306,7 +2306,7 @@ nodepay.cashout.notes:
   text: "Tingnan ang kasalukuyang eligibility sa reward sa Nodepay V2."
   source: "432a7c5ca989"
 nodepay.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 nodepay.daily_reward.what:
   text: "Daily check-in sa Nodepay app."
@@ -2411,7 +2411,7 @@ nodle.cashout.notes:
   text: "Mag-cash out sa Nodle app. Nasa sariling wallet ng app sa ZKsync Era ang NODL; tingnan ito sa app o sa isang ZKsync Era block explorer. Umalis ang Nodle sa Polkadot parachain nito, at nagsara ang Polkadot-to-ZKsync bridge noong 31 Disyembre 2025, kaya hindi na maililipat sa ZKsync ang NODL na nasa panig pa ng Polkadot."
   source: "1de691823f55"
 nodle.payout.notes:
-  text: "Nasa sariling wallet ng Nodle app sa ZKsync Era ang iyong NODL. Hindi nakikita ng CashPilot ang address ng wallet na iyon."
+  text: "Nasa sariling wallet ng Nodle app sa ZKsync Era ang iyong NODL. Hindi nakikita ng CashPilotClub ang address ng wallet na iyon."
   source: "796d67192f5f"
 nodle.referral.bonus.referrer:
   text: "Isang NODL reward para sa bawat bagong aktibong user na sasali gamit ang invite (hindi inilalathala ng Nodle ang halaga)"
@@ -2480,7 +2480,7 @@ nosana.rating.pros.1.text:
   text: "Inilalarawan ng Nosana ang mga bayad sa Solana wallet at sinasabi nitong sa ngayon ay hindi ito nagve-verify ng identity."
   source: "2fa79986d603"
 ocean.description:
-  text: "Ang OCEAN ay isang Bitcoin mining pool na walang account: nagla-log in ang iyong miner gamit ang iyong Bitcoin address bilang username, at binabayaran ng pool ang address na iyon. Hindi nagpapatakbo ng miner dito ang CashPilot. Binabasa nito ang hindi pa nababayarang balanse na hawak ng OCEAN para sa address mo, para makita mo ang kinita ng iyong ASIC (isang Bitaxe, isang Antminer) katabi ng iba mo pang kita. Ang hindi pa nababayarang balanse ay kinita na pero hindi pa natatanggap: binabayaran ito ng OCEAN on-chain kapag lumampas na sa payout threshold.\n"
+  text: "Ang OCEAN ay isang Bitcoin mining pool na walang account: nagla-log in ang iyong miner gamit ang iyong Bitcoin address bilang username, at binabayaran ng pool ang address na iyon. Hindi nagpapatakbo ng miner dito ang CashPilotClub. Binabasa nito ang hindi pa nababayarang balanse na hawak ng OCEAN para sa address mo, para makita mo ang kinita ng iyong ASIC (isang Bitaxe, isang Antminer) katabi ng iba mo pang kita. Ang hindi pa nababayarang balanse ay kinita na pero hindi pa natatanggap: binabayaran ito ng OCEAN on-chain kapag lumampas na sa payout threshold.\n"
   source: "5d25f28a3de5"
 ocean.short_description:
   text: "Bitcoin mining pool, sinusubaybayan gamit ang iyong payout address"
@@ -2492,7 +2492,7 @@ ocean.payment.frequency:
   text: "Kapag may block na nagpalampas sa balanse mo sa threshold"
   source: "8e74f0cc80ec"
 ocean.cashout.notes:
-  text: "Nagbabayad ang OCEAN on-chain sa address mo kapag naabot na ng hindi pa nababayarang balanse ang threshold. Hindi nade-detect ng CashPilot ang mga Lightning payout (opt-in, BOLT12)."
+  text: "Nagbabayad ang OCEAN on-chain sa address mo kapag naabot na ng hindi pa nababayarang balanse ang threshold. Hindi nade-detect ng CashPilotClub ang mga Lightning payout (opt-in, BOLT12)."
   source: "2d0f3e2d7422"
 ocean.payout.notes:
   text: "Ang unpaid ay kinita na pero hindi pa natatanggap hangga't hindi ito binabayaran ng OCEAN on-chain sa address na ito, maliban kung in-on mo ang Lightning payout."
@@ -2621,7 +2621,7 @@ onocoy.rating.cons.4.text:
   text: "Hinihingi ng provider na sumunod ang mga stream sa technical specification nito. Hindi binabanggit ng terms nito sa data provision ang mga container."
   source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
-  text: "Inilalathala ng RTKLIB wrapper na gamit ng CashPilot ang Dockerfile nito at ang mga script na nagpapasa ng data ng receiver."
+  text: "Inilalathala ng RTKLIB wrapper na gamit ng CashPilotClub ang Dockerfile nito at ang mga script na nagpapasa ng data ng receiver."
   source: "b141ae8912fc"
 onocoy.rating.pros.1.text:
   text: "Itinatag ang onocoy Association sa Switzerland noong 2021."
@@ -2735,7 +2735,7 @@ passiveapp.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 passiveapp.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 passiveapp.referral.bonus.referrer:
   text: "10% ng kanilang kita habambuhay"
@@ -2915,7 +2915,7 @@ proxylite.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 proxylite.referral.bonus.referrer:
   text: "15% ng kanilang kita habambuhay"
@@ -2978,7 +2978,7 @@ proxyrack.docker.health_signals.0.means:
   text: "Hindi makatakbo ang client ng ProxyRack sa kopyang ito, kaya wala itong kinikita. Kadalasan, hindi sumasagot ang update server ng ProxyRack, at hindi makapagsimula ang client kung wala ito. Sinusubukan ulit ng kopya kada 5 minuto at kusa itong magsisimula kapag sumagot na ang server. Wala kang kailangang ayusin."
   source: "0df8b8cfac10"
 proxyrack.docker.health_signals.1.means:
-  text: "Hindi na-download ang client ng ProxyRack noong nagsimula ang kopyang ito, dahil hindi maabot ang update server ng ProxyRack, kaya tumatakbo ang kopya pero walang kinikita. Nire-restart ito ng CashPilot kada 6 na oras para subukan ulit. I-redeploy ito para makuha nito ang sariling start ng CashPilot, na nagtatabi ng client at kusang sumusubok ulit kada 5 minuto."
+  text: "Hindi na-download ang client ng ProxyRack noong nagsimula ang kopyang ito, dahil hindi maabot ang update server ng ProxyRack, kaya tumatakbo ang kopya pero walang kinikita. Nire-restart ito ng CashPilotClub kada 6 na oras para subukan ulit. I-redeploy ito para makuha nito ang sariling start ng CashPilotClub, na nagtatabi ng client at kusang sumusubok ulit kada 5 minuto."
   source: "0a2ee4b478b2"
 proxyrack.device_link.steps:
   text: "Mag-sign in sa ProxyRack, buksan ang Devices, piliin ang Add device at i-paste ang UUID na ito. Hangga't wala sa account mo ang device, wala itong kinikita para sa kahit sino. Kung naglagay ka ng API key, kusang magrerehistro ang container: tingnan kung nakalista roon ang device."
@@ -3152,7 +3152,7 @@ salad.cashout.notes:
   text: "PayPal o gift card sa pamamagitan ng Salad storefront."
   source: "5128232e4f57"
 salad.payout.notes:
-  text: "PayPal at gift card lang, hindi kailanman crypto. Walang wallet address, kaya walang on-chain na balance na maipapakita ang CashPilot."
+  text: "PayPal at gift card lang, hindi kailanman crypto. Walang wallet address, kaya walang on-chain na balance na maipapakita ang CashPilotClub."
   source: "202ba88e23ba"
 salad.collector.credential_hint:
   text: "Mag-log in sa <a href='https://app.salad.io' target='_blank'>app.salad.io</a>, pindutin ang F12 → Application → Cookies, kopyahin ang value ng cookie na <b>auth</b>."
@@ -3209,7 +3209,7 @@ sentinel-dvpn.payment.frequency:
   text: "Kada session"
   source: "02466db591a8"
 sentinel-dvpn.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 sentinel-dvpn.requirements.min_bandwidth:
   text: "10 Mbps"
@@ -3260,7 +3260,7 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.description:
   text: "Host path sa pinakamalaki mong disk kung saan iniimbak ang data ng renter (hal. /srv/sia). Kailangan ng hindi bababa sa 256GB na bakante"
   source: "f6d6275a3a95"
 sia-hostd.docker.setup:
-  text: "Sa pag-deploy, gagawa ang CashPilot ng bagong wallet sa makinang nagpapatakbo ng node at ipapakita nang isang beses ang seed phrase nito: isulat ito. Para gumamit ng wallet na mayroon ka na, i-paste na lang ang seed phrase nito. Pagkatapos mag-deploy, magpadala ng kaunting Siacoin sa wallet ng node para sa collateral at fee, pagkatapos ay idagdag ang storage folder (/storage), itakda ang mga presyo at i-announce ang host sa dashboard.\n"
+  text: "Sa pag-deploy, gagawa ang CashPilotClub ng bagong wallet sa makinang nagpapatakbo ng node at ipapakita nang isang beses ang seed phrase nito: isulat ito. Para gumamit ng wallet na mayroon ka na, i-paste na lang ang seed phrase nito. Pagkatapos mag-deploy, magpadala ng kaunting Siacoin sa wallet ng node para sa collateral at fee, pagkatapos ay idagdag ang storage folder (/storage), itakda ang mga presyo at i-announce ang host sa dashboard.\n"
   source: "63ba7c0d2fe1"
 sia-hostd.docker.critical_volumes.0.holds:
   text: "Ang seed phrase ng wallet (hostd.yml), ang wallet database, mga setting ng host at ang state ng mga contract. Kapag nawala ito, mawawala ang identity ng node at ang pagsubaybay sa kita mula sa mga contract; ang seed phrase na isinulat mo na lang ang tanging paraan para mabawi ang pondo."
@@ -3278,7 +3278,7 @@ sia-hostd.cashout.notes:
   text: "Naiipon ang kita sa sariling Siacoin wallet ng host (kontrolado ng seed). I-convert ang SC sa isang exchange at mula roon mag-withdraw sa bangko/card; walang payout request sa panig ng provider.\n"
   source: "d7cd78aecc51"
 sia-hostd.payout.notes:
-  text: "Nasa Sia wallet na kontrolado ng seed sa loob ng node ang pondo. Nasa data volume lang ng hostd sa makinang nagpapatakbo nito ang seed phrase; hindi ito kailanman sine-save ng CashPilot. Ang phrase na isinulat mo nang gawin ang wallet ang tanging paraan para mabawi ito.\n"
+  text: "Nasa Sia wallet na kontrolado ng seed sa loob ng node ang pondo. Nasa data volume lang ng hostd sa makinang nagpapatakbo nito ang seed phrase; hindi ito kailanman sine-save ng CashPilotClub. Ang phrase na isinulat mo nang gawin ang wallet ang tanging paraan para mabawi ito.\n"
   source: "1ebb53c82965"
 sia-hostd.requirements.note:
   text: "Isang stable na public address na naka-forward ang mga port na 9981 (TCP, consensus) at 9984 (TCP at UDP, mga contract ng renter). Karaniwan sa Sia ang datacenter/VPS hosting. Kailangan ng wallet ng Siacoin bago makatanggap ng contract ang node."
@@ -3344,7 +3344,7 @@ spide.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 spide.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 spide.referral.bonus.referrer:
   text: "10% ng kanilang kita"
@@ -3377,7 +3377,7 @@ spide.rating.cons.6.text:
   text: "Puwedeng humingi ang Spide at ang mga payment processor nito ng karagdagang personal na impormasyon kapag nag-cash out ka."
   source: "008103c5731f"
 srbminer-multi.description:
-  text: "Mag-mine ng Pearl, Zano o Ravencoin gamit ang isang NVIDIA GPU. Dina-download ng CashPilot ang opisyal na SRBMiner-Multi release sa unang start at sinusuri ang SHA-256 nito. Ang pool na pinili mo ang nagbabayad sa iyong public na payout address. Kinukuha ng SRBMiner-Multi ang 2% ng hashing time sa Pearl at 0.85% sa dalawa pa. Puwedeng mas mahal ang kuryente kaysa sa mga coin na kikitain mo."
+  text: "Mag-mine ng Pearl, Zano o Ravencoin gamit ang isang NVIDIA GPU. Dina-download ng CashPilotClub ang opisyal na SRBMiner-Multi release sa unang start at sinusuri ang SHA-256 nito. Ang pool na pinili mo ang nagbabayad sa iyong public na payout address. Kinukuha ng SRBMiner-Multi ang 2% ng hashing time sa Pearl at 0.85% sa dalawa pa. Puwedeng mas mahal ang kuryente kaysa sa mga coin na kikitain mo."
   source: "a32202ef76d4"
 srbminer-multi.short_description:
   text: "Mag-mine ng Pearl at iba pang GPU coin sa isang NVIDIA GPU"
@@ -3533,7 +3533,7 @@ storj.payout.notes:
   text: "Binabayaran buwan-buwan sa USDC sa Ethereum mainnet sa address na nasa WALLET kapag lumampas na ang balanse sa minimum na batay sa fee. STORJ token hanggang sa payout ng Setyembre 2026; natapos ang mga zkSync Era payout noong 1 Setyembre 2026."
   source: "40cd2cdd19a1"
 storj.collector.credential_hint:
-  text: "Ang URL ng node dashboard sa port 14002, gamit ang LAN IP ng server sa halip na localhost, halimbawa <b>http://192.168.1.10:14002</b>. Para sa maraming node, ilista ang mga URL nila na pinaghihiwalay ng kuwit: pagsasamahin ng CashPilot ang mga ito."
+  text: "Ang URL ng node dashboard sa port 14002, gamit ang LAN IP ng server sa halip na localhost, halimbawa <b>http://192.168.1.10:14002</b>. Para sa maraming node, ilista ang mga URL nila na pinaghihiwalay ng kuwit: pagsasamahin ng CashPilotClub ang mga ito."
   source: "e582f1e74baa"
 storj.requirements.note:
   text: "Itinuturing ng Storj na iisang node ang mga node sa parehong pampublikong /24 subnet para sa papasok na data."
@@ -3590,7 +3590,7 @@ storj.rating.pros.2.text:
   text: "Kinumpirma ng Storj na natapos nito ang payout para sa Setyembre 2026 gamit ang USDC."
   source: "ebaa97a32f46"
 supportxmr.description:
-  text: "Ang SupportXMR ay isang Monero mining pool na walang account: nagla-log in ang iyong miner gamit ang iyong Monero address bilang username, at binabayaran ng pool ang address na iyon. Hindi nagpapatakbo ng miner dito ang CashPilot. Binabasa nito ang balanse na hawak ng SupportXMR para sa address mo, para makita mo ang kinita ng iyong CPU miner katabi ng iba mo pang kita. Ang balanse ay kinita na pero hindi pa natatanggap: binabayaran ito ng pool kapag lumampas na sa iyong payout threshold.\n"
+  text: "Ang SupportXMR ay isang Monero mining pool na walang account: nagla-log in ang iyong miner gamit ang iyong Monero address bilang username, at binabayaran ng pool ang address na iyon. Hindi nagpapatakbo ng miner dito ang CashPilotClub. Binabasa nito ang balanse na hawak ng SupportXMR para sa address mo, para makita mo ang kinita ng iyong CPU miner katabi ng iba mo pang kita. Ang balanse ay kinita na pero hindi pa natatanggap: binabayaran ito ng pool kapag lumampas na sa iyong payout threshold.\n"
   source: "46775dea0e78"
 supportxmr.short_description:
   text: "Monero mining pool, sinusubaybayan gamit ang iyong payout address"
@@ -3605,7 +3605,7 @@ supportxmr.cashout.notes:
   text: "Nagbabayad ang SupportXMR sa address mo kapag naabot na ng balanse ang iyong threshold (0.1 XMR bilang default). Sa site nito, puwede ka ring mag-request ng instant payout mula 0.01 XMR, na may 0.001 XMR na fee."
   source: "f3c8eaa23884"
 supportxmr.payout.notes:
-  text: "Kinita na ang balanse pero hindi pa natatanggap hangga't hindi ito binabayaran ng SupportXMR sa address na ito. Hindi mababasa on-chain ang Monero balance nang walang private view key, na hindi kailanman hinihingi ng CashPilot, kaya ikaw mismo ang magkukumpirma ng bawat payout."
+  text: "Kinita na ang balanse pero hindi pa natatanggap hangga't hindi ito binabayaran ng SupportXMR sa address na ito. Hindi mababasa on-chain ang Monero balance nang walang private view key, na hindi kailanman hinihingi ng CashPilotClub, kaya ikaw mismo ang magkukumpirma ng bawat payout."
   source: "cef087f09264"
 supportxmr.collector.credential_hint:
   text: "Ang iyong Monero payout address: ang username na ginagamit ng iyong miner sa SupportXMR, nang walang anumang bahaging <b>.workername</b> o <b>+difficulty</b>. Public ito at hindi nito nabubuksan ang anumang pondo."
@@ -3839,7 +3839,7 @@ theta-edge.payment.frequency:
   text: "Tuloy-tuloy"
   source: "04f13cecbc50"
 theta-edge.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 theta-edge.rating.cons.0.text:
   text: "Binabayaran ng Theta ang mga operator ng Edge Node sa TFUEL."
@@ -3872,7 +3872,7 @@ titan.payment.frequency:
   text: "Depende sa program at gawain"
   source: "55a76f1b70c8"
 titan.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 titan.referral.bonus.referrer:
   text: "20% ng mga puntos sa runtime ng mga taong inimbitahan mo at 10% ng mga puntos ng mga inimbitahan nila habang pinapatakbo nila ang extension. May dagdag na 2,500 TNTIP kapag nakaipon ang isang inimbitahan mo ng 100 oras na paggamit ng extension sa koneksyon sa internet sa bahay."
@@ -4001,7 +4001,7 @@ traffmonetizer.rating.pros.3.text:
   text: "Sinasabi ng TraffMonetizer na vine-verify nito ang mga marketing at advertising customer bago bigyan ng access. Inaaprubahan ng compliance team nito ang mga destinasyon bago i-route ang traffic."
   source: "aee07e2646e6"
 unmineable.description:
-  text: "Mag-mine gamit ang iyong CPU at mabayaran sa coin na pipiliin mo, gaya ng SHIB, DOGE o XMR. Pinapatakbo ng CashPilot ang XMRig laban sa RandomX pool ng unMineable, at kino-convert ng unMineable ang Monero na mina-mine ng CPU mo sa coin mo. Binabayaran nito ang iyong public address kapag naabot na ng balanse mo ang payment threshold ng coin. Dala ng bawat worker na idine-deploy ng CashPilot ang unMineable referral code ng CashPilot, na nagpapababa sa iyong platform fee mula 1% tungong 0.75%. Puwedeng mas mahal ang kuryente kaysa sa kinikita mo."
+  text: "Mag-mine gamit ang iyong CPU at mabayaran sa coin na pipiliin mo, gaya ng SHIB, DOGE o XMR. Pinapatakbo ng CashPilotClub ang XMRig laban sa RandomX pool ng unMineable, at kino-convert ng unMineable ang Monero na mina-mine ng CPU mo sa coin mo. Binabayaran nito ang iyong public address kapag naabot na ng balanse mo ang payment threshold ng coin. Dala ng bawat worker na idine-deploy ng CashPilotClub ang unMineable referral code ng CashPilotClub, na nagpapababa sa iyong platform fee mula 1% tungong 0.75%. Puwedeng mas mahal ang kuryente kaysa sa kinikita mo."
   source: "a91a1a6282bd"
 unmineable.short_description:
   text: "Mag-mine gamit ang iyong CPU at mabayaran sa coin na pipiliin mo"
@@ -4037,7 +4037,7 @@ unmineable.payment.frequency:
   text: "Kapag naabot ang payment threshold ng coin"
   source: "6132dc539a14"
 unmineable.cashout.notes:
-  text: "Nagbabayad ang unMineable sa address mo kapag naabot na ng balanse mo ang payment threshold ng coin. Iba-iba ang threshold ayon sa coin at network; binabasa ng CashPilot ang iniuulat ng unMineable para sa address mo."
+  text: "Nagbabayad ang unMineable sa address mo kapag naabot na ng balanse mo ang payment threshold ng coin. Iba-iba ang threshold ayon sa coin at network; binabasa ng CashPilotClub ang iniuulat ng unMineable para sa address mo."
   source: "119caa81a181"
 unmineable.payout.notes:
   text: "Kinita na ang balanse pero hindi pa natatanggap hangga't hindi ito binabayaran ng unMineable sa address na ito. Nakadepende sa coin na pipiliin mo ang chain."
@@ -4055,7 +4055,7 @@ unmineable.requirements.hosting_note:
   text: "Hosting connection ang iniuulat ng makinang ito. Tingnan ang mga termino ng iyong provider bago mag-mine. May mga provider, kasama ang Hetzner Cloud, na nagbabawal nito. Alamin ang totoong gastos mo sa kuryente bago umasa sa isang tantiya ng kita."
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
-  text: "Naniningil ang unMineable ng 1% na platform fee. Idinadagdag ng CashPilot ang referral code nito (#cashpilot-club) pagkatapos ng bawat pangalan ng worker, na nagpapababa sa fee mo sa 0.75%. Pagkatapos ay binabayaran ng unMineable ang maintainer ng CashPilot ng 0.25% ng iyong mining reward; sa iyo ang 99.25%. May sariling payment threshold ang bawat coin, halimbawa 0.03 XMR."
+  text: "Naniningil ang unMineable ng 1% na platform fee. Idinadagdag ng CashPilotClub ang referral code nito (#cashpilot-club) pagkatapos ng bawat pangalan ng worker, na nagpapababa sa fee mo sa 0.75%. Pagkatapos ay binabayaran ng unMineable ang maintainer ng CashPilotClub ng 0.25% ng iyong mining reward; sa iyo ang 99.25%. May sariling payment threshold ang bawat coin, halimbawa 0.03 XMR."
   source: "6287ce9a3acf"
 unmineable.disclosure.sells:
   text: "compute"
@@ -4118,7 +4118,7 @@ uprock.cashout.notes:
   text: "Mag-withdraw sa UpRock app, sa \"Wallet\", pagkatapos \"Withdraw\". UPT token, iwi-withdraw sa Solana wallet mula 250 UPT, nang naka-on ang two-factor authentication. May withdrawal fee."
   source: "bdd272a48663"
 uprock.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 uprock.daily_reward.what:
   text: "Daily check-in: isang beses bawat 24 oras kada device, mag-check in at manood ng tatlong maikling ad para sa dagdag na UPT."
@@ -4232,7 +4232,7 @@ vast-ai.cashout.notes:
   text: "Naiipon ang kita sa Vast.ai balance. Mag-withdraw sa pamamagitan ng Wise, PayPal o Stripe."
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 vast-ai.referral.bonus.referrer:
   text: "3% ng ginagastos ng mga ni-refer na renter, habang buhay ang account nila, bilang referral credit; hanggang 75% ang puwedeng i-cash out mula sa isang dedikadong referral account"
@@ -4292,7 +4292,7 @@ wipter.cashout.notes:
   text: "Walang web dashboard ang Wipter. Buksan ang Wipter desktop o phone app, mag-sign in, at doon mag-request ng payout kapag umabot na sa $20 ang balanse. USDT sa BNB Smart Chain (BEP20) lang ang ibinabayad ng Wipter, sa wallet na itinakda mo sa Payments section ng app; walang opsyong PayPal."
   source: "80cc5b3e017b"
 wipter.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilot kung saan itinatago ng serbisyong ito ang kita mo."
+  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
   source: "8d61a71de590"
 wipter.referral.bonus.referrer:
   text: "10% ng kanilang kita sa traffic kapag naabot na nila ang payout minimum, para sa lahat ng kaibigang ni-refer mo"
@@ -4328,7 +4328,7 @@ wipter.rating.cons.8.text:
   text: "Hindi tinatalakay ng mga termino ng Wipter ang paggamit ng container."
   source: "10474b652f3e"
 xmrig.description:
-  text: "Mag-mine ng Monero gamit ang iyong CPU. Pinapatakbo ng CashPilot ang XMRig, at ang pool na pinili mo ang nagbabayad ng Monero sa iyong public na payout address. Ginagamit ng XMRig ang 1% ng hashing time para suportahan ang mga developer nito. Puwedeng mas mahal ang kuryente kaysa sa XMR na kikitain mo."
+  text: "Mag-mine ng Monero gamit ang iyong CPU. Pinapatakbo ng CashPilotClub ang XMRig, at ang pool na pinili mo ang nagbabayad ng Monero sa iyong public na payout address. Ginagamit ng XMRig ang 1% ng hashing time para suportahan ang mga developer nito. Puwedeng mas mahal ang kuryente kaysa sa XMR na kikitain mo."
   source: "a578c826aa2d"
 xmrig.short_description:
   text: "Mag-mine ng Monero gamit ang iyong CPU at ang pool na gusto mo"
