@@ -68,6 +68,7 @@ pub struct MacVmNames {
     pub vm_name: String,
     pub label: String,
     pub anchor: String,
+    pub vnc_endpoint: String,
     pub paths: InstancePaths,
     pub plist: PathBuf,
 }
@@ -79,11 +80,18 @@ impl MacVmNames {
                 vm_name: GO_VM_NAME.into(),
                 label: GO_LABEL.into(),
                 anchor: GO_ANCHOR.into(),
+                vnc_endpoint: "vnc://127.0.0.1:5900".into(),
                 paths: InstancePaths::under(VmInstanceId::default(), GO_ROOT),
                 plist: GO_PLIST.into(),
             };
         }
         let suffix = id.as_str();
+        let mut hash = 0xcbf29ce484222325u64;
+        for byte in suffix.bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        let vnc_port = 6000 + hash % 1000;
         let root = PathBuf::from(GO_ROOT).join("instances").join(suffix);
         let label = format!("{GO_LABEL}.{suffix}");
         Self {
@@ -91,6 +99,7 @@ impl MacVmNames {
             vm_name: format!("{GO_VM_NAME}-{suffix}"),
             label: label.clone(),
             anchor: format!("{GO_ANCHOR}-{suffix}"),
+            vnc_endpoint: format!("vnc://127.0.0.1:{vnc_port}"),
             paths: InstancePaths::under(id, &root),
             plist: PathBuf::from("/Library/LaunchDaemons").join(format!("{label}.plist")),
         }
@@ -553,6 +562,7 @@ mod tests {
         assert_eq!(n.vm_name, GO_VM_NAME);
         assert_eq!(n.label, GO_LABEL);
         assert_eq!(n.anchor, GO_ANCHOR);
+        assert_eq!(n.vnc_endpoint, "vnc://127.0.0.1:5900");
         assert_eq!(n.paths.root, PathBuf::from(GO_ROOT));
         assert_eq!(n.plist, PathBuf::from(GO_PLIST));
     }
@@ -563,6 +573,7 @@ mod tests {
         assert_ne!(a.label, b.label);
         assert_ne!(a.paths.root, b.paths.root);
         assert_ne!(a.vm_name, b.vm_name);
+        assert_ne!(a.vnc_endpoint, b.vnc_endpoint);
     }
 
     #[test]

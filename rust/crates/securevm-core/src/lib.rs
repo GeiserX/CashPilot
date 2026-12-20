@@ -35,6 +35,11 @@ impl VmInstanceId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+    /// Stable host-object slug. IDs are ASCII, 1-32 bytes, start with an
+    /// alphanumeric, and may continue with alphanumerics, `-`, or `_`.
+    pub fn slug(&self) -> &str {
+        &self.0
+    }
     pub fn is_default(&self) -> bool {
         self.0 == DEFAULT_INSTANCE
     }
