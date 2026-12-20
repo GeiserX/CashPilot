@@ -1435,6 +1435,76 @@ mod tests {
         handle.abort();
     }
 
+    /// Go Remove stops and deletes the container it was given by ID (runtime.go:1026-1029,
+    /// :1057, :1074): a name that moves to another container mid-removal is not followed.
+    #[tokio::test]
+    async fn remove_deletes_the_verified_container_by_id_not_whoever_holds_the_name() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let sess = deployed_pawns(&engine, &held, 1).await;
+        let plan = engine
+            .plan_removal("pawns", 1, None, CancellationToken::new())
+            .await
+            .unwrap();
+        let verified = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(plan.container_id, verified);
+        state.lock().unwrap().hold =
+            Some(("/stop".to_owned(), std::time::Duration::from_millis(300)));
+        let mut opts = RemoveOptions::default();
+        opts.stop_timeout_secs = Some(10);
+        // Once the stop is in flight, another client renames the verified container and
+        // gives the name to a different one.
+        let swap = async {
+            for _ in 0..500 {
+                let mut g = state.lock().unwrap();
+                if g.requests.iter().any(|r| r.contains("/stop")) {
+                    let mut moved = g.containers.remove("cashpilot-pawns").unwrap();
+                    moved["Name"] = json!("/cashpilot-pawns-elsewhere");
+                    g.containers
+                        .insert("cashpilot-pawns-elsewhere".to_owned(), moved);
+                    let mut other = desktop_container(
+                        "impostor-1",
+                        "cashpilot-pawns",
+                        "sha256:img1",
+                        "running",
+                    );
+                    other["Labels"]["cashpilot.service"] = json!("pawns");
+                    g.containers.insert("cashpilot-pawns".to_owned(), other);
+                    return;
+                }
+                drop(g);
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            panic!("the stop never arrived");
+        };
+        let (res, ()) = tokio::join!(
+            sess.remove(&held, &plan, 1, opts, CancellationToken::new()),
+            swap,
+        );
+        res.unwrap();
+        let g = state.lock().unwrap();
+        assert_eq!(
+            g.containers.get("cashpilot-pawns").map(|c| c["Id"].clone()),
+            Some(json!("impostor-1")),
+            "the container that took the name stays"
+        );
+        assert_eq!(
+            g.containers.get("cashpilot-pawns").unwrap()["Status"],
+            json!("running")
+        );
+        assert!(g.containers.values().all(|c| c["Id"] != json!(verified)));
+        drop(g);
+        assert_eq!(
+            requests_with(&state, &format!("DELETE /v1.45/containers/{verified}")),
+            1
+        );
+        handle.abort();
+    }
+
     /// Go Remove (runtime.go:1019-1089) passes ctx into every engine call: a cancel during
     /// the stop ends the removal before the container is removed.
     #[tokio::test]

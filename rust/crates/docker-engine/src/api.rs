@@ -2433,13 +2433,17 @@ pub async fn remove_container_with_plan(
             )));
         }
     }
+    // The stop and the delete take the container checked above, by ID, so a rename by
+    // another client cannot point them at another one (Go runtime.go:1026-1029, :1057,
+    // :1074 address the ID it was given).
+    let target: &str = expected_id.unwrap_or(name.as_str());
 
     if let Some(stop_secs) = opts.stop_timeout_secs
         && stop_secs > 0
     {
         // Go ignores the stop's error (runtime.go:1056-1059); a cancel stops the sequence
         // at the next step.
-        let _ = cancellable(cancel, stop_container_by_name(session, &name, stop_secs)).await;
+        let _ = cancellable(cancel, stop_container_by_name(session, target, stop_secs)).await;
     }
     // The container a deploy that did not finish set aside goes first, so a removal that
     // fails here can be retried. A removal by ID takes its one container only
@@ -2450,7 +2454,7 @@ pub async fn remove_container_with_plan(
     // m8: pass v=1 when delete_data is true so anonymous volumes are also removed (Go runtime.go:1075-1079).
     cancellable(
         cancel,
-        remove_container_by_name(session, &name, true, opts.delete_data),
+        remove_container_by_name(session, target, true, opts.delete_data),
     )
     .await?;
 
