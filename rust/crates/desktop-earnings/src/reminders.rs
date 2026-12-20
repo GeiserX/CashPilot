@@ -89,20 +89,21 @@ impl EarningsApp {
     fn reminders_server(&self) -> (bool, String) {
         // Go `refreshConfig` (`reminders_app.go:41`).
         let _ = self.app.reload_config();
-        let Ok(state) = self.app.get_settings_state() else {
+        self.joined_server()
+    }
+
+    /// Go `remindersServer` after `refreshConfig` (`reminders_app.go:42-45`):
+    /// the config already in memory decides, read without the config lock.
+    fn joined_server(&self) -> (bool, String) {
+        let Ok(config) = self.app.live_config() else {
             return (false, String::new());
         };
-        if state.config.mode != crate::collect::MODE_FOLLOWER {
+        if config.mode != crate::collect::MODE_FOLLOWER {
             return (false, String::new());
         }
         (
             true,
-            state
-                .config
-                .upstream_url
-                .trim()
-                .trim_end_matches('/')
-                .to_owned(),
+            config.upstream_url.trim().trim_end_matches('/').to_owned(),
         )
     }
 
@@ -304,8 +305,14 @@ impl EarningsApp {
 
     /// Go `remindersView`.
     fn reminders_view(&self) -> Result<RemindersView, String> {
+        let _ = self.app.reload_config();
+        self.reminders_view_loaded()
+    }
+
+    /// Go `remindersView` on the config already reloaded.
+    fn reminders_view_loaded(&self) -> Result<RemindersView, String> {
         let mut view = RemindersView::default();
-        let (joined, server) = self.reminders_server();
+        let (joined, server) = self.joined_server();
         if joined {
             view.joined = true;
             view.server_url = server;
@@ -327,7 +334,13 @@ impl EarningsApp {
 
     /// Go `reminders`: the panel for `GetAppState`; a failure is `unknown`.
     pub fn reminders(&self) -> RemindersView {
-        match self.reminders_view() {
+        let _ = self.app.reload_config();
+        self.reminders_loaded()
+    }
+
+    /// [`Self::reminders`] on the config already reloaded.
+    fn reminders_loaded(&self) -> RemindersView {
+        match self.reminders_view_loaded() {
             Ok(v) => v,
             Err(_) => RemindersView {
                 unknown: true,
@@ -340,7 +353,11 @@ impl EarningsApp {
     /// reminders evaluated, so a join or a change another process saved shows.
     pub async fn get_app_state(&self) -> Result<cashpilot_desktop_app::AppState, String> {
         self.app.ready()?;
-        let view = self.reminders();
+        // Go `refreshConfig` (`reminders_app.go:41`). Another process can hold
+        // config.json.lock, so the wait runs on a blocking task and ends when the
+        // app stops, never on this async worker.
+        let _ = self.app.reload_config_off_worker().await;
+        let view = self.reminders_loaded();
         let _ = self.app.set_reminders(if view.joined {
             Vec::new()
         } else {

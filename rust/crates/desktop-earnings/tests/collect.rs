@@ -370,3 +370,46 @@ async fn a_join_saved_on_disk_shows_in_the_app_state() {
     let plain = h.desktop.get_app_state().await.unwrap();
     assert!(plain.reminders.joined);
 }
+
+/// Go reloads the config under an in-process mutex only
+/// (`internal/config/config.go:405-458`), so another process holding
+/// config.json.lock must not stall the async worker: the wait runs off it and
+/// ends when the app stops.
+#[test]
+fn app_state_does_not_wait_on_the_worker_for_a_held_config_lock() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let held = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(
+            dir.path()
+                .join(cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE),
+        )
+        .unwrap();
+    held.lock().unwrap();
+    let earnings = Arc::clone(&h.earnings);
+    let desktop = Arc::clone(&h.desktop);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                desktop.cancel();
+            });
+            let _ = earnings.get_app_state().await;
+        });
+        let _ = tx.send(());
+    });
+    let done = rx.recv_timeout(std::time::Duration::from_secs(10));
+    drop(held);
+    assert!(
+        done.is_ok(),
+        "GetAppState held the async worker on another process's config lock"
+    );
+}

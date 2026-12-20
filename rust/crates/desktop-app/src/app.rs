@@ -1600,6 +1600,13 @@ impl DesktopApp {
         Ok(())
     }
 
+    /// The config this app holds in memory, read without the config lock, as Go
+    /// reads `a.cfg.Config()` (`mode.go:45-47`, `reminders_app.go:42-45`).
+    pub fn live_config(&self) -> Result<DesktopConfig, String> {
+        let guard = self.lock_state()?;
+        Ok(require_ready(&guard)?.config.clone())
+    }
+
     /// Go `refreshConfig`: read the saved config again, so a join or a switch that
     /// another process saved holds here too.
     pub fn reload_config(&self) -> Result<(), String> {
@@ -1612,7 +1619,7 @@ impl DesktopApp {
 
     /// [`Self::reload_config`] for async callers: the config-lock wait runs on a
     /// blocking task and ends when the app stops.
-    async fn reload_config_off_worker(&self) -> Result<(), String> {
+    pub async fn reload_config_off_worker(&self) -> Result<(), String> {
         let app_dir = {
             let guard = self.lock_state()?;
             require_ready(&guard)?.app_dir.clone()

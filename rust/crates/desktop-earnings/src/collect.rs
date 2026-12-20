@@ -561,12 +561,13 @@ impl EarningsApp {
         Duration::from_secs(minutes as u64 * 60)
     }
 
-    /// Go `retentionDays` (`app.go:2400-2408`), for the purge step's owner.
+    /// Go `retentionDays` (`app.go:2400-2408`), for the purge step's owner. Go
+    /// reads the config in memory, so this takes no config lock.
     pub fn retention_days(&self) -> i32 {
         let days = self
             .app
-            .get_settings_state()
-            .map(|s| s.config.retention_days)
+            .live_config()
+            .map(|c| c.retention_days)
             .unwrap_or(0);
         if days > 0 {
             days
