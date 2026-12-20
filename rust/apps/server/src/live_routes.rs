@@ -11,7 +11,7 @@ use axum::{
     extract::State,
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use cashpilot_catalog::{Catalog, Overlay};
 use cashpilot_store_server::ServerStore;
@@ -70,7 +70,7 @@ fn catalog_overlay(source: Option<&Path>, locale: &str) -> Overlay {
     }
 }
 
-fn resolve_locale(headers: &HeaderMap) -> &'static str {
+pub(crate) fn resolve_locale(headers: &HeaderMap) -> &'static str {
     // Match Python's LocaleMiddleware and `demo.rs`: the last field and last
     // `cp-lang` cookie win, exact picker code only (unknown values fall through
     // to Accept-Language rather than fuzzy-matching to "en").
@@ -101,16 +101,23 @@ async fn not_implemented() -> Response {
 }
 
 #[derive(Clone)]
-struct LiveState {
-    store: Arc<ServerStore>,
-    fixed_now: Option<DateTime<Utc>>,
+pub(crate) struct LiveState {
+    pub(crate) store: Arc<ServerStore>,
+    pub(crate) fixed_now: Option<DateTime<Utc>>,
 }
 
 pub(crate) fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
     Router::new()
         .route("/api/services", get(list_services))
         .route("/api/services/available", get(not_implemented))
-        .route("/api/services/deployed", get(not_implemented))
+        .route(
+            "/api/services/deployed",
+            get(crate::deployed::list_deployed_services),
+        )
+        .route(
+            "/api/services/{slug}/drift/ignore",
+            post(crate::deployed::post_drift_ignore),
+        )
         .route(
             "/api/services/{slug}",
             get(not_implemented).delete(not_implemented),
@@ -244,7 +251,7 @@ async fn get_fleet_summary(State(state): State<LiveState>) -> Response {
 
 /// Port of `app/database.py:get_earnings_summary()` (`GET /api/earnings`).
 /// Returns the latest balance per platform/currency with no extra query parameters.
-const LATEST_BALANCES_SQL: &str = "
+pub(crate) const LATEST_BALANCES_SQL: &str = "
     SELECT platform, SUM(balance) AS balance, currency, MAX(date) AS date,
            SUM(CASE WHEN fx_rate_usd>0 THEN balance*fx_rate_usd END) AS priced_usd,
            CASE WHEN COUNT(fx_rate_usd)=COUNT(*) AND MIN(fx_rate_usd)>0 THEN

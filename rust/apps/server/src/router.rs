@@ -293,7 +293,7 @@ pub fn build_routers_with_setup_token(
         .merge(health_router.reset_fallback())
         .merge(version)
         // Every unimplemented route (including /api/collector-alerts, /api/notifications,
-        // /api/compose, /api/services/deployed, carried mutations, Docker/collector runtime
+        // /api/compose, carried mutations, Docker/collector runtime
         // actions, net earnings, income.csv, and UI pages) returns explicit 501 after
         // auth/CSRF/role enforcement — never fake success.
         .fallback(not_implemented);

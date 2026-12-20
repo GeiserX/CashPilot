@@ -1392,7 +1392,6 @@ async fn f2_faithful_fleet_summary_earnings_and_honest_501s() {
     for (method, path) in [
         (Method::GET, "/api/compose"),
         (Method::GET, "/api/compose/honeygain"),
-        (Method::GET, "/api/services/deployed"),
         (Method::GET, "/api/collector-alerts"),
         (Method::GET, "/api/notifications"),
         (Method::PUT, "/api/notifications"),

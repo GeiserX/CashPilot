@@ -565,9 +565,65 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         .collect::<Result<Vec<_>, _>>()
     {
         Ok(args) => {
-            let (output, code) = check::run(check::Role::Worker, &args, env, hostname);
+            let mut json = false;
+            let mut upgrade = false;
+            for arg in &args {
+                match arg.as_str() {
+                    "--json" => json = true,
+                    "--upgrade" => upgrade = true,
+                    _ => {
+                        println!("usage: cashpilot-worker check [--upgrade] [--json]");
+                        return Some(ExitCode::from(64));
+                    }
+                }
+            }
+            let (mut report, settings) = check::worker(env, hostname);
+            report.upgrade = upgrade;
+            if let Some(settings) = settings {
+                let raw_host = settings.containers.docker_host.trim();
+                let docker_host = if raw_host.is_empty() {
+                    DEFAULT_DOCKER_HOST
+                } else {
+                    raw_host
+                };
+                if let Ok(endpoint) = cashpilot_worker_runtime::DockerEndpoint::parse(docker_host) {
+                    let client = cashpilot_worker_runtime::DockerClient::new(endpoint)
+                        .with_timeout(std::time::Duration::from_secs(2));
+                    if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        && let Ok(unlabelled) =
+                            rt.block_on(cashpilot_worker_runtime::unlabelled_owned_volumes(&client))
+                        && !unlabelled.is_empty()
+                    {
+                        let count = unlabelled.len();
+                        let message = if count == 1 {
+                            cashpilot_config::shown!(
+                                "1 pre-3.0 Docker volume needs relabelling with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to relabel it."
+                            )
+                        } else {
+                            cashpilot_config::shown!(
+                                "{} pre-3.0 Docker volumes need relabelling with cashpilot.deployed-by=worker; run `cashpilot-worker migrate-owners` to relabel them.",
+                                count
+                            )
+                        };
+                        report.findings.push(cashpilot_config::Finding {
+                            key: "volumes".into(),
+                            level: cashpilot_config::Level::Warn,
+                            message,
+                        });
+                        report.findings.sort_by_key(|f| f.level);
+                        report.findings.dedup();
+                    }
+                }
+            }
+            let output = if json {
+                format!("{}\n", report.json())
+            } else {
+                report.text()
+            };
             print!("{output}");
-            code
+            report.exit_code()
         }
         Err(_) => {
             eprintln!("usage: cashpilot-worker check [--upgrade] [--json]");

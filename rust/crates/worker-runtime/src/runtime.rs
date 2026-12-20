@@ -3,6 +3,7 @@
 //! verifies the socket-proxy policy digest via `cashpilot-socket-policy`, and
 //! communicates with Docker via `DockerClient`.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -261,4 +262,55 @@ impl WorkerRuntime {
             .list_containers_with_filters(true, Some(&filters))
             .await?)
     }
+}
+
+/// Inspect Docker containers deployed by CashPilot (`cashpilot.deployed-by` in
+/// `{"worker", "direct"}`) and return the sorted names of any named volumes they mount
+/// that lack `cashpilot.deployed-by=worker` (pre-3.0 volumes needing `migrate-owners`,
+/// matching `app/owner_migrate.py:485-504`).
+pub async fn unlabelled_owned_volumes(docker: &DockerClient) -> Result<Vec<String>, DockerError> {
+    let filters = serde_json::json!({
+        "label": [OWNER_LABEL]
+    });
+    let containers = docker
+        .list_containers_with_filters(true, Some(&filters))
+        .await?;
+    let mut candidate_volumes = BTreeSet::new();
+    for c in containers {
+        let labels = c.get("Labels").and_then(Value::as_object);
+        if !is_ours(labels) {
+            continue;
+        }
+        if let Some(mounts) = c.get("Mounts").and_then(Value::as_array) {
+            for mount in mounts {
+                if mount.get("Type").and_then(Value::as_str) == Some("volume")
+                    && let Some(name) = mount
+                        .get("Name")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                {
+                    candidate_volumes.insert(name.to_owned());
+                }
+            }
+        }
+    }
+    let mut unlabelled = Vec::new();
+    for name in candidate_volumes {
+        match docker.inspect_volume(&name).await {
+            Ok(vol) => {
+                let owned = vol
+                    .get("Labels")
+                    .and_then(Value::as_object)
+                    .and_then(|m| m.get(OWNER_LABEL))
+                    .and_then(Value::as_str)
+                    == Some(OWNER);
+                if !owned {
+                    unlabelled.push(name);
+                }
+            }
+            Err(DockerError::NotFound(_)) => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(unlabelled)
 }

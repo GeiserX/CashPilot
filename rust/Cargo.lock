@@ -2091,6 +2091,7 @@ dependencies = [
  "cashpilot-dashboard",
  "cashpilot-dashboard-store",
  "cashpilot-demo",
+ "cashpilot-deployment-api",
  "cashpilot-earning-accounts-api",
  "cashpilot-earnings",
  "cashpilot-earnings-api",

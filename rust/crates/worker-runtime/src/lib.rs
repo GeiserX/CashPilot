@@ -12,5 +12,5 @@ pub use docker::{
 pub use runtime::{
     MANAGED_LABEL, OWNER, OWNER_LABEL, PROXY_DIGEST_PATH_ENV, PROXY_POLICY_DIGEST_PATH,
     PROXY_SOCKET_DIR, PolicyVerification, StartupSummary, WorkerRuntime, WorkerRuntimeError,
-    default_digest_path_for_endpoint, digest_path_for_endpoint, is_ours,
+    default_digest_path_for_endpoint, digest_path_for_endpoint, is_ours, unlabelled_owned_volumes,
 };
