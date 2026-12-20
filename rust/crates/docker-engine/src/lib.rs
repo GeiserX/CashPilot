@@ -1460,8 +1460,8 @@ mod tests {
         // gives the name to a different one.
         let swap = async {
             for _ in 0..500 {
-                let mut g = state.lock().unwrap();
-                if g.requests.iter().any(|r| r.contains("/stop")) {
+                if requests_with(&state, "/stop") > 0 {
+                    let mut g = state.lock().unwrap();
                     let mut moved = g.containers.remove("cashpilot-pawns").unwrap();
                     moved["Name"] = json!("/cashpilot-pawns-elsewhere");
                     g.containers
@@ -1476,7 +1476,6 @@ mod tests {
                     g.containers.insert("cashpilot-pawns".to_owned(), other);
                     return;
                 }
-                drop(g);
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
             panic!("the stop never arrived");

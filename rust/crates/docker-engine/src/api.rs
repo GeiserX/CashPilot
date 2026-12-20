@@ -1955,16 +1955,14 @@ async fn replace_container(
             // reply that never arrived). One of ours under the name that does not run is
             // that one, so the roll-back removes it before it puts the old one back.
             let mut made_id = None;
-            if let Some(aside) = set_aside.as_ref() {
-                if let Ok(made) = inspect_raw(session, name).await {
-                    if made.id != aside.old.id
-                        && !made.state.runs_or_restarts()
-                        && made.config.labels.get(LABEL_SERVICE) == labels.get(LABEL_SERVICE)
-                        && instance_of(&made.config.labels) == instance_of(&labels)
-                    {
-                        made_id = Some(made.id);
-                    }
-                }
+            if let Some(aside) = set_aside.as_ref()
+                && let Ok(made) = inspect_raw(session, name).await
+                && made.id != aside.old.id
+                && !made.state.runs_or_restarts()
+                && made.config.labels.get(LABEL_SERVICE) == labels.get(LABEL_SERVICE)
+                && instance_of(&made.config.labels) == instance_of(&labels)
+            {
+                made_id = Some(made.id);
             }
             return Err(roll_back(
                 session,
