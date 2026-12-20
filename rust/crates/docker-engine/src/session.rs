@@ -581,10 +581,9 @@ mod tests {
             base_path: String::new(),
             tls: None,
         };
-        let err = EngineSession::open(&target, "", &ResolveEnv::default())
-            .await
-            .err()
-            .expect("a 500 ping must not open a session");
+        let Err(err) = EngineSession::open(&target, "", &ResolveEnv::default()).await else {
+            panic!("a 500 ping must not open a session");
+        };
         assert!(matches!(err, SessionError::PingFailed(_)), "{err}");
         server.abort();
     }
