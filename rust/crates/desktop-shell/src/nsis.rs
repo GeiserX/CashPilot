@@ -124,6 +124,17 @@ pub struct Options {
     pub check: bool,
 }
 
+/// The Rust workspace (`rust/`) for a run started in `start`: the nearest folder at
+/// or above it that holds [`LOCALES_PATH`], directly or under `rust/` (the repository
+/// root). So the command works from the repository root, `rust/` or any folder below.
+pub fn find_workspace(start: &std::path::Path) -> Option<std::path::PathBuf> {
+    start.ancestors().find_map(|dir| {
+        [dir.to_path_buf(), dir.join("rust")]
+            .into_iter()
+            .find(|ws| ws.join(LOCALES_PATH).is_file())
+    })
+}
+
 /// The usage line every argument error carries.
 pub const USAGE: &str =
     "usage: desktop-nsis-i18n [-check] [-locales desktop_messages.json] [-out i18n.nsh]";

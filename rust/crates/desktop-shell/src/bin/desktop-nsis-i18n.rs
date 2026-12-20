@@ -8,15 +8,15 @@
 //!
 //! `-locales` and `-out` name other files, as Go's flags do.
 
-use std::path::Path;
 use std::process::ExitCode;
 
-use cashpilot_desktop_shell::nsis::{generate_from_json, parse_args};
+use cashpilot_desktop_shell::nsis::{find_workspace, generate_from_json, parse_args};
 
 fn main() -> ExitCode {
-    // The workspace this binary was built from (`rust/`), so the defaults do not
-    // depend on the folder it runs in.
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // The defaults hang off the workspace found from here, from the repository root,
+    // `rust/` or any folder below.
+    let start = std::env::current_dir().unwrap_or_default();
+    let workspace = find_workspace(&start).unwrap_or(start);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let opts = match parse_args(&args, &workspace) {
         Ok(opts) => opts,

@@ -155,8 +155,18 @@ fn recursive_deletes_are_guarded_against_an_empty_profile_folder() {
 /// never the current folder (Go `cmd/i18nnsis` `-locales`/`-out`, main.go:42-45).
 #[test]
 fn the_generator_paths_do_not_depend_on_the_current_folder() {
-    use cashpilot_desktop_shell::nsis::parse_args;
+    use cashpilot_desktop_shell::nsis::{find_workspace, parse_args};
     let ws = workspace();
+    let canon = |p: &Path| p.canonicalize().unwrap();
+    for start in [
+        ws.to_path_buf(),
+        ws.join(".."),
+        ws.join("crates/desktop-shell/src"),
+    ] {
+        let found = find_workspace(&start).expect("the workspace is found");
+        assert_eq!(canon(&found), canon(ws), "from {}", start.display());
+    }
+    assert!(find_workspace(&std::env::temp_dir()).is_none());
     let a = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
     let opts = parse_args(&[], ws).unwrap();
     assert_eq!(opts.locales, ws.join(LOCALES_PATH));
