@@ -74,12 +74,15 @@ pub fn final_snapshot_spec(app_dir: &Path, source_app_version: Option<&str>) -> 
     }
 }
 
-/// Free bytes the snapshot needs: the snapshot itself plus the test restore, which holds a
-/// second copy until it is checked and removed.
+/// Free bytes the snapshot needs at its peak: the snapshot itself, the scratch copy of it
+/// the restore check reads, and the `*.restore.tmp` staging copy `restore_backup` writes
+/// before it commits. All three exist at once until the check removes its scratch folder.
+/// The estimate covers every file the snapshot takes, so a large file outside `data/`
+/// counts three times too.
 pub fn required_snapshot_bytes(app_dir: &Path) -> Result<u64, String> {
     let spec = final_snapshot_spec(app_dir, None);
     estimate_backup_bytes(&spec)
-        .map(|bytes| bytes.saturating_mul(2))
+        .map(|bytes| bytes.saturating_mul(3))
         .map_err(|e| format!("cannot estimate the size of the pre-3.0.0 backup: {e}"))
 }
 

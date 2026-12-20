@@ -2626,6 +2626,33 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         },
     )?;
 
+    // Step 4b: `.migrate.lock` serialises this takeover with a pre-3.0.0 restore, which
+    // takes the same lock before it reads or writes the folder
+    // (`cashpilot_backup::restore_backup`). It is taken for every takeover, before Step 4
+    // reads `config.json` and Step 5 reads the backup or the Accounts database, and held
+    // to the end, so a restore can never swap files while this takeover checks or
+    // migrates them. Nothing is stopped yet.
+    let migrate_lock = match cashpilot_backup::MigrateLock::try_acquire(ctx.app_dir) {
+        Ok(lock) => lock,
+        Err(cashpilot_backup::PreUpgradeError::LockHeld) => {
+            return refuse(
+                ctx,
+                "restore_in_progress",
+                "a pre-3.0.0 restore or backup holds .migrate.lock; reopen CashPilot 4.0 once it has finished"
+                    .to_owned(),
+                Vec::new(),
+            );
+        }
+        Err(e) => {
+            return refuse(
+                ctx,
+                "backup_failed",
+                format!("cannot take .migrate.lock: {e}"),
+                Vec::new(),
+            );
+        }
+    };
+
     // Step 4: Preflight. Nothing is written here except `data/takeover.json` on refusal.
     if let Some(refusal) = step_preflight(ctx)? {
         return Ok(refusal);
@@ -2860,23 +2887,20 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
     }
 
     // Step 6b (c2): write the final pre-3.0.0 snapshot now that no old helper can write the
-    // folder, verify it restores, and decide coverage from it. `.migrate.lock` is held from
-    // here to the end of the takeover, so no restore runs while the folder migrates.
-    let _migrate_lock = if write_snapshot {
-        match write_and_check_final_snapshot(ctx, &accounts_db) {
-            Ok((lock, seen, coverage)) => {
+    // folder, verify it restores, and decide coverage from it, under the `.migrate.lock`
+    // Step 4b took.
+    if write_snapshot {
+        match write_and_check_final_snapshot(ctx, &migrate_lock, &accounts_db) {
+            Ok((seen, coverage)) => {
                 accounts_db_existed = seen.is_some();
                 admitted_empty = coverage == AccountsDbCoverage::PendingAndEmpty;
                 accounts_db_seen = seen;
-                Some(lock)
             }
             Err((reason, detail)) => {
                 return refuse_with(ctx, reason, detail, stopped_pids, fence_status);
             }
         }
-    } else {
-        None
-    };
+    }
 
     // Step 7a: a database Step 7 is about to create is marked pending as this takeover's
     // own; right after Step 7 the marker is bound to the file Step 7 created, or removed.
@@ -6424,29 +6448,17 @@ fn check_room_for_final_snapshot(ctx: &TakeoverContext<'_>) -> Result<(), String
     Ok(())
 }
 
-/// Step 6b: take `.migrate.lock`, write the final snapshot with the shared module (payload
-/// first, manifest last), admit it with the same check Step 5 uses, prove it restores, and
-/// decide the Accounts database's coverage from the manifest just verified. Returns the
-/// lock (held by the caller to the end of the takeover), the database identity observed
-/// after the snapshot, and the coverage. `Err` holds the refusal reason and text.
+/// Step 6b: under the `.migrate.lock` Step 4b took, write the final snapshot with the
+/// shared module (payload first, manifest last), admit it with the same check Step 5 uses,
+/// prove it restores, and decide the Accounts database's coverage from the manifest just
+/// verified. Returns the database identity observed after the snapshot and the coverage.
+/// `Err` holds the refusal reason and text.
 fn write_and_check_final_snapshot(
     ctx: &TakeoverContext<'_>,
+    lock: &cashpilot_backup::MigrateLock,
     accounts_db: &Path,
-) -> Result<
-    (
-        cashpilot_backup::MigrateLock,
-        Option<AccountsDbIdentity>,
-        AccountsDbCoverage,
-    ),
-    (&'static str, String),
-> {
+) -> Result<(Option<AccountsDbIdentity>, AccountsDbCoverage), (&'static str, String)> {
     use crate::final_backup::{SnapshotError, verify_snapshot_restores, write_final_snapshot};
-    let lock = cashpilot_backup::MigrateLock::try_acquire(ctx.app_dir).map_err(|e| {
-        (
-            "backup_failed",
-            format!("cannot take the backup lock for the pre-3.0.0 backup: {e}"),
-        )
-    })?;
     let version = read_helper_record_strict(ctx.app_dir)
         .ok()
         .flatten()
@@ -6461,7 +6473,7 @@ fn write_and_check_final_snapshot(
     };
     let written = write_final_snapshot(
         ctx.app_dir,
-        &lock,
+        lock,
         version.as_deref(),
         #[cfg(feature = "fault-injection")]
         fault,
@@ -6489,7 +6501,7 @@ fn write_and_check_final_snapshot(
     let coverage = check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest)
         .map_err(|e| ("corrupt_backup", e))?;
     let seen = observe_accounts_db(accounts_db).map_err(|e| ("corrupt_backup", e))?;
-    Ok((lock, seen, coverage))
+    Ok((seen, coverage))
 }
 
 /// Flip one byte of the snapshot's copy of the Accounts database, as disk damage would.

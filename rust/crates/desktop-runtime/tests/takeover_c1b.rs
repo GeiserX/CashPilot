@@ -584,6 +584,8 @@ fn add_complete_backup(app_dir: &Path) {
 fn is_excluded_takeover_rel_path(rel: &Path) -> bool {
     let takeover_state_path = Path::new("data").join("takeover.json");
     rel == Path::new(TAKEOVER_LOCK_FILE)
+        // `.migrate.lock`: the shared lock every takeover takes before Step 5 (c2, M1).
+        || rel == Path::new(".migrate.lock")
         || rel == Path::new(TAKEOVER_RUN_DIR)
         || rel.starts_with(Path::new(TAKEOVER_RUN_DIR))
         || rel == takeover_state_path
@@ -599,7 +601,8 @@ fn snapshot_user_files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         for entry in entries.flatten() {
             let p = entry.path();
             let rel = p.strip_prefix(base).unwrap().to_path_buf();
-            // Exclude takeover runtime metadata files (.takeover.lock, .takeover.run/*, data/takeover.json).
+            // Exclude takeover runtime metadata files (.takeover.lock, .migrate.lock,
+            // .takeover.run/*, data/takeover.json).
             if is_excluded_takeover_rel_path(&rel) {
                 continue;
             }
@@ -1512,6 +1515,137 @@ fn t11_refused_backup_missing_retried_after_backup_added_succeeds() {
     assert_eq!(second.state, TakeoverState::Done, "{second:?}");
     assert_eq!(second.registration, RegistrationStatus::Rewritten);
     assert!(second.migrated);
+}
+
+/// M2: the free-space check budgets the snapshot's peak, three copies (the snapshot, the
+/// restore check's scratch copy and its `*.restore.tmp` staging), and counts a large file
+/// outside `data/`. One byte short refuses before any stop; exactly enough completes.
+#[test]
+fn t11b_free_space_boundary_counts_three_copies_of_a_large_root_file() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    const BIG: u64 = 4 * 1024 * 1024;
+    fs::write(
+        tmp.path().join("big-root-state.bin"),
+        vec![7u8; BIG as usize],
+    )
+    .unwrap();
+    let exe = "/usr/local/bin/cashpilot-desktop";
+
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1150, exe, 11500);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1150,
+            Some(1),
+            exe,
+            11500,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+    let required = || {
+        cashpilot_desktop_runtime::final_backup::required_snapshot_bytes(tmp.path()).unwrap()
+            + takeover::required_takeover_disk_bytes(tmp.path())
+    };
+
+    let snapshot =
+        cashpilot_desktop_runtime::final_backup::required_snapshot_bytes(tmp.path()).unwrap();
+    assert!(
+        snapshot >= 3 * BIG,
+        "the root file counts three times: {snapshot}"
+    );
+
+    let short = takeover::run(&mk().with_free_disk_bytes(Ok(required() - 1))).unwrap();
+    assert_eq!(short.state, TakeoverState::Refused, "{short:?}");
+    assert_eq!(short.reason, "insufficient_disk_space", "{short:?}");
+    assert!(short.stopped_pids.is_empty(), "nothing stopped");
+    assert!(procs.signalled_pids().is_empty());
+    assert_eq!(reg.write_count(), 0);
+    assert!(!tmp.path().join("backups").exists(), "nothing written");
+
+    let exact = takeover::run(&mk().with_free_disk_bytes(Ok(required()))).unwrap();
+    assert_eq!(exact.state, TakeoverState::Done, "{exact:?}");
+    assert!(exact.migrated);
+    assert_eq!(inspect_pre_300_backup(tmp.path()), BackupState::Complete);
+}
+
+/// M1: a takeover over an install that already has a complete pre-3.0.0 snapshot still
+/// contends on `.migrate.lock`. While a restore holds it, the takeover refuses before it
+/// stops, migrates or rewrites anything; once the restore releases it, the takeover runs.
+#[test]
+fn t11c_existing_snapshot_takeover_waits_for_a_restore_holding_migrate_lock() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), true, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1160, exe, 11600);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1160,
+            Some(1),
+            exe,
+            11600,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+    let db = tmp.path().join("data").join(DATABASE_NAME);
+    let db_before = fs::read(&db).unwrap();
+
+    // A restore on another thread holds the lock while the takeover runs.
+    let root = tmp.path().to_path_buf();
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let restore = std::thread::spawn(move || {
+        let lock = cashpilot_backup::MigrateLock::try_acquire(&root).unwrap();
+        held_tx.send(()).unwrap();
+        release_rx.recv().unwrap();
+        drop(lock);
+    });
+    held_rx.recv().unwrap();
+
+    let blocked = takeover::run(&mk()).unwrap();
+    assert_eq!(blocked.state, TakeoverState::Refused, "{blocked:?}");
+    assert_eq!(blocked.reason, "restore_in_progress", "{blocked:?}");
+    assert!(!blocked.migrated);
+    assert!(blocked.stopped_pids.is_empty(), "nothing stopped");
+    assert!(procs.signalled_pids().is_empty());
+    assert_eq!(reg.write_count(), 0, "registration untouched");
+    assert_eq!(fs::read(&db).unwrap(), db_before, "data root untouched");
+
+    release_tx.send(()).unwrap();
+    restore.join().unwrap();
+
+    let done = takeover::run(&mk()).unwrap();
+    assert_eq!(done.state, TakeoverState::Done, "{done:?}");
+    assert!(done.migrated);
+    assert_eq!(done.registration, RegistrationStatus::Rewritten);
 }
 
 #[test]
