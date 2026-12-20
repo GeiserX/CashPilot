@@ -2453,17 +2453,28 @@ fn r3_localized_windows_schtasks_docker_cmd_preflight_backup_and_multi_sample_ke
         None,
         false,
     );
+    // c2: the takeover writes the snapshot itself, so `--check` plans it instead of
+    // refusing the install.
     let report_no_backup = run_preflight(&upg_ctx);
-    assert_eq!(
+    assert_ne!(
         report_no_backup.exit_code, 1,
-        "--check must refuse legacy install without backup: {report_no_backup:?}"
+        "--check must plan the pre-3.0.0 backup, not refuse: {report_no_backup:?}"
     );
+    assert!(report_no_backup.backup_needed, "{report_no_backup:?}");
     assert!(
         report_no_backup
+            .planned_steps
+            .iter()
+            .any(|s| s.contains("backups/pre-3.0.0/")),
+        "--check must plan the backup: {:?}",
+        report_no_backup.planned_steps
+    );
+    assert!(
+        !report_no_backup
             .findings
             .iter()
             .any(|f| f.code == "backup_missing"),
-        "--check must report backup_missing: {:?}",
+        "--check must not report backup_missing: {:?}",
         report_no_backup.findings
     );
 
@@ -3659,7 +3670,8 @@ fn r1_minor54_takeover_requires_complete_backup_for_legacy_but_not_fresh() {
     let out_fresh = run_takeover(&ctx_fresh).unwrap();
     assert_eq!(out_fresh.state, TakeoverState::Done);
 
-    // Legacy DB-only install without backup MUST be refused by takeover::run.
+    // c2: a legacy DB-only install without a backup gets one written by takeover::run,
+    // which then completes.
     let tmp_legacy = TempDir::new().unwrap();
     let store = Store::open(tmp_legacy.path().join("data")).unwrap();
     drop(store);
@@ -3679,8 +3691,16 @@ fn r1_minor54_takeover_requires_complete_backup_for_legacy_but_not_fresh() {
         &clock,
     );
     let out_legacy = run_takeover(&ctx_legacy).unwrap();
-    assert_eq!(out_legacy.state, TakeoverState::Refused);
-    assert_eq!(out_legacy.reason, "backup_missing");
+    assert_eq!(out_legacy.state, TakeoverState::Done, "{out_legacy:?}");
+    assert!(
+        tmp_legacy
+            .path()
+            .join("backups")
+            .join("pre-3.0.0")
+            .join("manifest.json")
+            .is_file(),
+        "the takeover wrote the final pre-3.0.0 snapshot"
+    );
 }
 
 #[test]

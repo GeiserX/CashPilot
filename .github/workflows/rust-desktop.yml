@@ -5,6 +5,8 @@ on:
     paths:
       - "rust/**"
       - ".github/workflows/rust-desktop.yml"
+  push:
+    branches: ["rust/ci-**"]
 
 concurrency:
   group: rust-desktop-${{ github.ref }}
@@ -95,6 +97,27 @@ jobs:
           } finally {
               Remove-Item -LiteralPath $exe
           }
+      - name: Build the Windows setup and check install, uninstall and cleanup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path $makensis)) {
+              choco install nsis --no-progress -y
+              if ($LASTEXITCODE -ne 0) { throw "choco install nsis exited $LASTEXITCODE" }
+          }
+          cargo run --locked -q -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check
+          if ($LASTEXITCODE -ne 0) { throw 'packaging/desktop/windows/installer/i18n.nsh is stale' }
+          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
+              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
+          $binary = (Resolve-Path target/debug/cashpilot-desktop.exe).Path
+          $setup = Join-Path $env:RUNNER_TEMP 'CashPilot-Desktop-windows-amd64-setup.exe'
+          # makensis moves into the script's folder, so ${__FILEDIR__} needs an absolute path.
+          $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
+          & $makensis -V2 "-DARG_BINARY=$binary" "-DINFO_PRODUCTVERSION=$version" "-DOUTFILE=$setup" $script
+          if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
+          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup
 
   windows-task-proof:
     runs-on: windows-latest

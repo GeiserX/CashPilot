@@ -1,0 +1,386 @@
+//! L20–L23 against Go `app.go:2788-2829`, `helper_follow.go`, `helper_follow_test.go`
+//! and the per-OS `Replace` of `internal/bgservice` at `9aeb83bc`.
+
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus, RegistrationLock};
+use cashpilot_desktop_runtime::paths::TargetOs;
+use cashpilot_desktop_shell::helper::{
+    BackgroundHelperStatus, HELPER_RUN_RECORD, HelperRunRecord, ReplaceOps,
+    background_helper_status, helper_is_current, install_background_helper,
+    remove_background_helper, replace_older_helper, replace_with, same_path,
+    write_helper_run_record,
+};
+
+#[derive(Default)]
+struct FakeManager {
+    status: Mutex<HelperStatus>,
+    calls: Mutex<Vec<String>>,
+    lock_busy: bool,
+}
+
+impl FakeManager {
+    fn installed(running: bool) -> Self {
+        let m = Self::default();
+        *m.status.lock().unwrap() = HelperStatus {
+            installed: true,
+            running,
+            label: "cloud.cashpilot.desktop.helper".into(),
+        };
+        m
+    }
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl HelperManager for FakeManager {
+    fn status(&self) -> Result<HelperStatus, String> {
+        Ok(self.status.lock().unwrap().clone())
+    }
+    fn stop(&self) -> Result<(), String> {
+        self.calls.lock().unwrap().push("stop".into());
+        Ok(())
+    }
+    fn uninstall(&self) -> Result<(), String> {
+        self.calls.lock().unwrap().push("uninstall".into());
+        *self.status.lock().unwrap() = HelperStatus {
+            label: "cloud.cashpilot.desktop.helper".into(),
+            ..Default::default()
+        };
+        Ok(())
+    }
+    fn install(&self, exec_path: &str, args: &[String]) -> Result<(), String> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("install {exec_path} {}", args.join(" ")));
+        let mut st = self.status.lock().unwrap();
+        st.installed = true;
+        st.running = true;
+        Ok(())
+    }
+    fn try_lock_registration(&self) -> Result<Option<RegistrationLock>, String> {
+        if self.lock_busy {
+            Ok(None)
+        } else {
+            let dir = tempfile::tempdir().unwrap();
+            let lock = cashpilot_desktop_runtime::helper::try_lock_registration_at(
+                &dir.path().join("lock"),
+            )?;
+            // Leak the folder for the guard's life; the test process ends soon.
+            std::mem::forget(dir);
+            Ok(lock)
+        }
+    }
+}
+
+#[test]
+fn install_registers_this_exe_with_daemon_and_the_custom_folder() {
+    let m = FakeManager::default();
+    install_background_helper(&m, "/Applications/CashPilot Desktop", None).unwrap();
+    // Go: agent.Install(exe, []string{"--daemon"}).
+    assert_eq!(
+        m.calls(),
+        ["install /Applications/CashPilot Desktop --daemon"]
+    );
+    let m = FakeManager::default();
+    install_background_helper(&m, "/opt/cp", Some(Path::new("/data/cp"))).unwrap();
+    // 4.0 §7 #25: the helper serves the same custom folder as the window.
+    assert_eq!(m.calls(), ["install /opt/cp --daemon --data-dir /data/cp"]);
+}
+
+#[test]
+fn install_and_remove_wait_for_nobody_else_holding_the_registration() {
+    let m = FakeManager {
+        lock_busy: true,
+        ..Default::default()
+    };
+    assert!(install_background_helper(&m, "/opt/cp", None).is_err());
+    assert!(remove_background_helper(&m).is_err());
+    assert!(
+        m.calls().is_empty(),
+        "nothing ran while another process held the lock"
+    );
+}
+
+#[test]
+fn remove_unregisters_and_status_has_go_json() {
+    let m = FakeManager::installed(true);
+    let st = background_helper_status(&m).unwrap();
+    // Go bgservice.Status JSON: {"installed","running","label"}.
+    assert_eq!(
+        serde_json::to_value(&st).unwrap(),
+        serde_json::json!({"installed":true,"running":true,"label":"cloud.cashpilot.desktop.helper"})
+    );
+    remove_background_helper(&m).unwrap();
+    assert_eq!(m.calls(), ["uninstall"]);
+    assert_eq!(
+        background_helper_status(&m).unwrap(),
+        BackgroundHelperStatus {
+            installed: false,
+            running: false,
+            label: "cloud.cashpilot.desktop.helper".into()
+        }
+    );
+}
+
+const EXE: &str = "/Applications/cashpilot-desktop.app/Contents/MacOS/CashPilot Desktop";
+
+fn record(dir: &Path, version: &str, exe: &str, pid: i64, started: i64) {
+    write_helper_run_record(
+        dir,
+        &HelperRunRecord {
+            version: version.into(),
+            exe: exe.into(),
+            pid,
+            started,
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_record_has_go_field_names() {
+    let dir = tempfile::tempdir().unwrap();
+    record(dir.path(), "4.0.0", EXE, 42, 1_700_000_000_000);
+    let raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join(HELPER_RUN_RECORD)).unwrap())
+            .unwrap();
+    assert_eq!(
+        raw,
+        serde_json::json!({"version":"4.0.0","exe":EXE,"pid":42,"started":1_700_000_000_000_i64})
+    );
+    assert!(
+        !dir.path().join("helper-version").exists(),
+        "the 2.x signal is never written"
+    );
+}
+
+#[test]
+fn helper_is_current_only_for_a_live_process_running_this_exe_at_this_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let alive = |pid: i64| (pid == 42).then_some(1000);
+    let mac = TargetOs::MacOs;
+    // No record: a 1.x or 2.x helper, or a helper that never recorded itself.
+    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
+    record(dir.path(), "4.0.0", EXE, 42, 1000);
+    assert!(helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
+    // An update replaced the file under the running helper.
+    assert!(!helper_is_current(dir.path(), EXE, "4.0.1", mac, &alive).unwrap());
+    // The user opened another copy.
+    assert!(
+        !helper_is_current(
+            dir.path(),
+            "/Users/x/Downloads/CashPilot Desktop",
+            "4.0.0",
+            mac,
+            &alive
+        )
+        .unwrap()
+    );
+    // The recorded helper exited and its PID was reused.
+    record(dir.path(), "4.0.0", EXE, 42, 999);
+    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
+    // Gone.
+    record(dir.path(), "4.0.0", EXE, 43, 1000);
+    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
+    // A record without a start time or PID never matches.
+    record(dir.path(), "4.0.0", EXE, 42, 0);
+    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
+    record(dir.path(), "4.0.0", EXE, 0, 1000);
+    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &|_| Some(1000)).unwrap());
+    // A torn record is no match, not an error.
+    std::fs::write(dir.path().join(HELPER_RUN_RECORD), b"{not json").unwrap();
+    assert!(!helper_is_current(dir.path(), EXE, "4.0.0", mac, &alive).unwrap());
+}
+
+#[test]
+fn same_path_cleans_and_folds_case_only_on_windows() {
+    assert!(same_path("/a/./b/../c", "/a/c", TargetOs::Linux));
+    assert!(!same_path("/A/c", "/a/c", TargetOs::MacOs));
+    assert!(same_path(
+        r"C:\Users\X\AppData\Local\Programs\CashPilot Desktop\CashPilot Desktop.exe",
+        r"c:\users\x\appdata\local\programs\cashpilot desktop\CASHPILOT DESKTOP.EXE",
+        TargetOs::Windows
+    ));
+}
+
+#[test]
+fn replace_older_helper_follows_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let alive = |pid: i64| (pid == 42).then_some(1000);
+    let replaced = RefCell::new(Vec::new());
+    let replace = |exe: &str, args: &[String]| {
+        replaced
+            .borrow_mut()
+            .push(format!("{exe} {}", args.join(" ")));
+        Ok(())
+    };
+    let run = |m: &FakeManager, version: &str| {
+        replace_older_helper(
+            m,
+            &replace,
+            EXE,
+            dir.path(),
+            None,
+            version,
+            TargetOs::MacOs,
+            &alive,
+        )
+    };
+    // Never registers a helper that is not there.
+    assert!(!run(&FakeManager::default(), "4.0.0").unwrap());
+    assert!(replaced.borrow().is_empty());
+    // Installed with no record: replace.
+    assert!(run(&FakeManager::installed(true), "4.0.0").unwrap());
+    assert_eq!(replaced.borrow().as_slice(), [format!("{EXE} --daemon")]);
+    // Current: leave it.
+    record(dir.path(), "4.0.0", EXE, 42, 1000);
+    assert!(!run(&FakeManager::installed(true), "4.0.0").unwrap());
+    assert_eq!(replaced.borrow().len(), 1);
+    // An older version under the same path: replace.
+    assert!(run(&FakeManager::installed(true), "4.0.1").unwrap());
+    assert_eq!(replaced.borrow().len(), 2);
+    // Another process is changing the registration: skip this open.
+    let busy = FakeManager {
+        lock_busy: true,
+        ..FakeManager::installed(true)
+    };
+    assert!(!run(&busy, "4.0.2").unwrap());
+    assert_eq!(replaced.borrow().len(), 2);
+    // An empty exe never replaces (Go `exe == ""`).
+    assert!(
+        !replace_older_helper(
+            &FakeManager::installed(true),
+            &replace,
+            "",
+            dir.path(),
+            None,
+            "4.0.3",
+            TargetOs::MacOs,
+            &alive
+        )
+        .unwrap()
+    );
+}
+
+#[derive(Default)]
+struct Ops {
+    log: RefCell<Vec<&'static str>>,
+    fail: RefCell<Vec<&'static str>>,
+    running_answers: RefCell<Vec<Result<bool, String>>>,
+}
+
+impl Ops {
+    fn step(&self, name: &'static str) -> Result<(), String> {
+        self.log.borrow_mut().push(name);
+        if self.fail.borrow().contains(&name) {
+            Err(format!("{name} failed"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl ReplaceOps for Ops {
+    fn write_registration(&self, _: &str, _: &[String]) -> Result<(), String> {
+        self.step("write")
+    }
+    fn unload(&self) -> Result<(), String> {
+        self.step("unload")
+    }
+    fn load(&self) -> Result<(), String> {
+        self.step("load")
+    }
+    fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+        self.step("install")
+    }
+    fn restart(&self) -> Result<(), String> {
+        self.step("restart")
+    }
+    fn stop(&self) -> Result<(), String> {
+        self.step("stop")
+    }
+    fn running(&self) -> Result<bool, String> {
+        self.log.borrow_mut().push("running?");
+        let mut answers = self.running_answers.borrow_mut();
+        if answers.is_empty() {
+            Ok(false)
+        } else {
+            answers.remove(0)
+        }
+    }
+    fn run(&self) -> Result<(), String> {
+        self.step("run")
+    }
+}
+
+fn replace(os: TargetOs, ops: &Ops) -> Result<(), String> {
+    let clock = Cell::new(Instant::now());
+    let sleep = |d: Duration| clock.set(clock.get() + d);
+    let now = || clock.get();
+    replace_with(os, ops, EXE, &["--daemon".to_owned()], &sleep, &now)
+}
+
+#[test]
+fn macos_replace_writes_first_then_unloads_and_loads() {
+    let ops = Ops::default();
+    replace(TargetOs::MacOs, &ops).unwrap();
+    assert_eq!(*ops.log.borrow(), ["write", "unload", "load"]);
+    // bootout fails when the job is not loaded, which is fine.
+    let ops = Ops::default();
+    ops.fail.borrow_mut().push("unload");
+    replace(TargetOs::MacOs, &ops).unwrap();
+    // A failed write leaves the running helper loaded.
+    let ops = Ops::default();
+    ops.fail.borrow_mut().push("write");
+    assert!(replace(TargetOs::MacOs, &ops).is_err());
+    assert_eq!(*ops.log.borrow(), ["write"]);
+}
+
+#[test]
+fn linux_replace_installs_then_restarts() {
+    let ops = Ops::default();
+    replace(TargetOs::Linux, &ops).unwrap();
+    assert_eq!(*ops.log.borrow(), ["install", "restart"]);
+    let ops = Ops::default();
+    ops.fail.borrow_mut().push("install");
+    assert!(replace(TargetOs::Linux, &ops).is_err());
+    assert_eq!(*ops.log.borrow(), ["install"]);
+}
+
+#[test]
+fn windows_replace_stops_waits_installs_and_always_runs() {
+    let ops = Ops::default();
+    *ops.running_answers.borrow_mut() = vec![Ok(true), Ok(true), Ok(false)];
+    replace(TargetOs::Windows, &ops).unwrap();
+    assert_eq!(
+        *ops.log.borrow(),
+        ["stop", "running?", "running?", "running?", "install", "run"]
+    );
+    // A failed install still starts the task again, and both errors are returned.
+    let ops = Ops::default();
+    ops.fail.borrow_mut().push("install");
+    let err = replace(TargetOs::Windows, &ops).unwrap_err();
+    assert!(err.contains("install failed"), "{err}");
+    assert_eq!(*ops.log.borrow(), ["stop", "running?", "install", "run"]);
+    // An unreadable state goes on, and says so.
+    let ops = Ops::default();
+    *ops.running_answers.borrow_mut() = vec![Err("COM".into())];
+    let err = replace(TargetOs::Windows, &ops).unwrap_err();
+    assert!(
+        err.contains("could not read the helper task state"),
+        "{err}"
+    );
+    assert_eq!(*ops.log.borrow(), ["stop", "running?", "install", "run"]);
+    // A task that never stops is an error after 15 s, and nothing is installed.
+    let ops = Ops::default();
+    *ops.running_answers.borrow_mut() = (0..100).map(|_| Ok(true)).collect();
+    let err = replace(TargetOs::Windows, &ops).unwrap_err();
+    assert!(err.contains("did not stop"), "{err}");
+    assert!(!ops.log.borrow().contains(&"install"));
+}

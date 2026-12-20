@@ -936,8 +936,8 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
     let mut warned = false;
 
     // 1. Check backup state (M1: fail closed on corrupt manifest; never overwrite).
-    //    Align `--check` with daemon takeover: refuse `backup_missing` on legacy installs
-    //    that lack a complete pre-3.0.0 backup (until c2 wires backup creation).
+    //    Align `--check` with daemon takeover: a legacy install without a complete
+    //    pre-3.0.0 backup plans the snapshot the takeover writes (c2) and checks its room.
     //    The legacy test is takeover's own, so a folder holding only a 2.x
     //    `native/state.json` needs the backup here too.
     let has_legacy = crate::takeover::has_legacy_install(ctx.app_dir);
@@ -962,25 +962,34 @@ pub fn run_preflight(ctx: &UpgradeContext<'_>) -> CheckReport {
                 message: msg.clone(),
             });
         }
-        BackupState::IncompleteNoManifest if is_legacy => {
-            refused = true;
-            findings.push(CheckFinding {
-                level: "refuse".to_owned(),
-                code: "backup_missing".to_owned(),
-                message:
-                    "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
-                        .to_owned(),
+        BackupState::IncompleteNoManifest | BackupState::Absent if is_legacy => {
+            // c2: the takeover writes the snapshot itself once the old helper is stopped
+            // (Step 6b), so the check plans it and asks only for the room it needs.
+            planned_steps.push(
+                "write backups/pre-3.0.0/ (manifest last) after the old helper stops, and verify it restores"
+                    .to_owned(),
+            );
+            let room = crate::final_backup::required_snapshot_bytes(ctx.app_dir).and_then(|snap| {
+                let required = snap.saturating_add(
+                    crate::takeover::required_takeover_disk_bytes(ctx.app_dir),
+                );
+                let avail = crate::takeover::available_disk_space(ctx.app_dir)?;
+                if avail < required {
+                    Err(format!(
+                        "insufficient free disk space for the pre-3.0.0 backup ({avail} bytes available, {required} bytes required)"
+                    ))
+                } else {
+                    Ok(())
+                }
             });
-        }
-        BackupState::Absent if is_legacy => {
-            refused = true;
-            findings.push(CheckFinding {
-                level: "refuse".to_owned(),
-                code: "backup_missing".to_owned(),
-                message:
-                    "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
-                        .to_owned(),
-            });
+            if let Err(msg) = room {
+                refused = true;
+                findings.push(CheckFinding {
+                    level: "refuse".to_owned(),
+                    code: "insufficient_disk_space".to_owned(),
+                    message: msg,
+                });
+            }
         }
         BackupState::Complete if is_legacy => {
             // Only a takeover still to come migrates the live database; once the install

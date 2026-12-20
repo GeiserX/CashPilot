@@ -13,6 +13,8 @@ mod dashboard;
 mod gui;
 #[cfg(feature = "headless")]
 mod headless;
+#[cfg(feature = "gui")]
+mod shell;
 #[cfg(any(feature = "gui", test))]
 mod tray;
 
@@ -30,6 +32,11 @@ use cashpilot_desktop_runtime::{
 };
 use std::path::Path;
 use std::process::ExitCode;
+
+/// This build's version, from its compile-time tag (`""` for an unstamped build).
+fn app_version() -> &'static str {
+    cashpilot_desktop_shell::version_from_tag(option_env!("CASHPILOT_BUILD_TAG"))
+}
 
 fn current_exe_string() -> String {
     std::env::current_exe()
@@ -103,7 +110,8 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
 
 /// `--daemon` (`C1B-SPEC.md`, Finding 5):
 /// - Runs `takeover::run(ctx)` at start under `.takeover.lock`.
-/// - Never stops its own OS service job, never launches a window, never writes `helper-version`.
+/// - Never stops its own OS service job, never launches a window, never writes `helper-version`;
+///   it records itself in `helper-run.json` instead (L23).
 /// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
 ///   exiting with FAILURE into a launchd KeepAlive / systemd Restart=always storm.
 /// - After takeover it hands over to [`run_background_workload`]. This build has no 4.0
@@ -124,6 +132,14 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // L23: record who this helper is before anything else, so a window that opens
+    // during the start does not take it for an older copy (Go `daemon.go`
+    // `writeHelperRecord`). A failure is logged only.
+    if let Err(err) = cashpilot_desktop_shell::helper::this_process_record(app_version())
+        .and_then(|rec| cashpilot_desktop_shell::helper::write_helper_run_record(&app_dir, &rec))
+    {
+        eprintln!("background helper: {err}");
+    }
     let exe = current_exe_string();
     let procs = OsProcessTable::new();
     let registrar = OsHelperRegistrar::new(&app_dir);

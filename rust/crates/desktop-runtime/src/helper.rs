@@ -497,6 +497,95 @@ fn systemd_install_locked(
     Ok(())
 }
 
+/// The note Go logs when `loginctl enable-linger` fails (`agent_linux.go:67-69`).
+pub const LINGER_FAILED_NOTE: &str =
+    "bgservice: loginctl enable-linger failed (helper still starts at login, just not pre-login)";
+
+/// Go `enableLinger` (`agent_linux.go:148-155`) after `Install`: ask logind to keep the
+/// user's service manager running at boot and after logout, so the helper runs before
+/// the user signs in. Best effort: some polkit setups refuse linger without admin, and
+/// the helper still starts at login, so a failure is a note to log (returned here),
+/// never an install failure. `loginctl` runs `loginctl <args>` and answers whether it
+/// succeeded and its combined output.
+pub fn enable_linger_with(
+    user: Option<&str>,
+    loginctl: impl FnOnce(&[&str]) -> Result<(bool, String), String>,
+) -> Option<String> {
+    let Some(user) = user.filter(|u| !u.is_empty()) else {
+        return Some(format!(
+            "{LINGER_FAILED_NOTE}: the current user name is unknown"
+        ));
+    };
+    match loginctl(&["enable-linger", user]) {
+        Ok((true, _)) => None,
+        Ok((false, out)) => Some(format!("{LINGER_FAILED_NOTE}: exit status: {}", out.trim())),
+        Err(e) => Some(format!("{LINGER_FAILED_NOTE}: {e}")),
+    }
+}
+
+/// The Linux install in Go's order (`agent_linux.go:43-71`): write the unit, reload,
+/// `enable --now` ([`systemd_install_with`]), then linger ([`enable_linger_with`]).
+/// An install failure returns before linger is asked for, as in Go. `Ok` carries the
+/// linger note to log, if any.
+pub fn systemd_install_and_linger_with(
+    unit: &Path,
+    content: &str,
+    systemctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+    user: Option<&str>,
+    loginctl: impl FnOnce(&[&str]) -> Result<(bool, String), String>,
+) -> Result<Option<String>, String> {
+    systemd_install_with(unit, content, systemctl)?;
+    Ok(enable_linger_with(user, loginctl))
+}
+
+/// The macOS install in Go's order (`agent_darwin.go:37-86`). `render` gets the plist
+/// already on disk (so its `EnvironmentVariables` block is kept) and returns the new
+/// one, which is written to `<plist>.tmp` and renamed into place: a failed write (a
+/// full disk) never leaves a truncated plist that launchd cannot load at the next
+/// login. Then `launchctl bootstrap gui/<uid> <plist>`, falling back to the legacy
+/// `launchctl load -w <plist>` on older macOS. `launchctl` runs `launchctl <args>` and
+/// answers whether it succeeded and its output.
+pub fn launch_agent_install_with(
+    plist: &Path,
+    log_dir: &Path,
+    uid: &str,
+    render: impl FnOnce(Option<&str>) -> Result<String, String>,
+    mut launchctl: impl FnMut(&[&str]) -> Result<(bool, String), String>,
+) -> Result<(), String> {
+    if let Some(parent) = plist.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create LaunchAgents dir: {e}"))?;
+    }
+    fs::create_dir_all(log_dir).map_err(|e| format!("create log dir: {e}"))?;
+    let existing = match fs::read_to_string(plist) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("read plist: {e}")),
+    };
+    let content = render(existing.as_deref())?;
+    let mut tmp_name = plist.file_name().unwrap_or_default().to_os_string();
+    tmp_name.push(".tmp");
+    let tmp = plist.with_file_name(tmp_name);
+    if let Err(e) = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, plist)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write plist: {e}"));
+    }
+    let plist_arg = plist.to_string_lossy();
+    let target = format!("gui/{uid}");
+    let (ok, out) = launchctl(&["bootstrap", &target, &plist_arg])?;
+    if ok {
+        return Ok(());
+    }
+    let (ok2, out2) = launchctl(&["load", "-w", &plist_arg])?;
+    if ok2 {
+        return Ok(());
+    }
+    Err(format!(
+        "launchctl bootstrap failed ({}) and load -w fallback failed ({})",
+        out.trim(),
+        out2.trim()
+    ))
+}
+
 /// Who owns the LaunchAgent job that launchd has loaded right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadedLaunchAgent {
@@ -1863,32 +1952,33 @@ impl HelperManager for OsHelperManager {
                 .join("Library")
                 .join("LaunchAgents")
                 .join(format!("{DEFAULT_LABEL}.plist"));
-            if let Some(parent) = plist.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            }
-            fs::create_dir_all(&self.log_dir).map_err(|e| e.to_string())?;
-            let content = render_launch_agent_plist(
-                DEFAULT_LABEL,
-                exec_path,
-                args,
-                &self.log_dir.join("helper.out.log").to_string_lossy(),
-                &self.log_dir.join("helper.err.log").to_string_lossy(),
-            );
-            fs::write(&plist, content).map_err(|e| e.to_string())?;
-            let uid = current_uid_string();
-            let target = format!("gui/{uid}");
-            let out = Command::new("launchctl")
-                .args(["bootstrap", &target])
-                .arg(&plist)
-                .output()
-                .map_err(|e| e.to_string())?;
-            if !out.status.success() {
-                return Err(format!(
-                    "launchctl bootstrap failed: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
-            }
-            Ok(())
+            let stdout = self.log_dir.join("helper.out.log");
+            let stderr = self.log_dir.join("helper.err.log");
+            launch_agent_install_with(
+                &plist,
+                &self.log_dir,
+                &current_uid_string(),
+                |existing| {
+                    try_render_launch_agent_plist_preserving_env(
+                        DEFAULT_LABEL,
+                        exec_path,
+                        args,
+                        &stdout.to_string_lossy(),
+                        &stderr.to_string_lossy(),
+                        existing,
+                    )
+                },
+                |la_args| {
+                    let out = Command::new("launchctl")
+                        .args(la_args)
+                        .output()
+                        .map_err(|e| format!("failed to run launchctl: {e}"))?;
+                    Ok((
+                        out.status.success(),
+                        String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+                    ))
+                },
+            )
         }
         #[cfg(target_os = "windows")]
         {
@@ -1922,17 +2012,38 @@ impl HelperManager for OsHelperManager {
                 .join("user")
                 .join(LINUX_UNIT_NAME);
             let content = render_systemd_user_unit(exec_path, args, HELPER_DESCRIPTION);
-            systemd_install_with(&unit, &content, |sc_args| {
-                let out = Command::new("systemctl")
-                    .arg("--user")
-                    .args(sc_args)
-                    .output()
-                    .map_err(|e| format!("failed to run systemctl: {e}"))?;
-                Ok((
-                    out.status.success(),
-                    String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-                ))
-            })
+            let user = std::env::var("USER")
+                .or_else(|_| std::env::var("LOGNAME"))
+                .ok();
+            let note = systemd_install_and_linger_with(
+                &unit,
+                &content,
+                |sc_args| {
+                    let out = Command::new("systemctl")
+                        .arg("--user")
+                        .args(sc_args)
+                        .output()
+                        .map_err(|e| format!("failed to run systemctl: {e}"))?;
+                    Ok((
+                        out.status.success(),
+                        String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+                    ))
+                },
+                user.as_deref(),
+                |lc_args| {
+                    let out = Command::new("loginctl")
+                        .args(lc_args)
+                        .output()
+                        .map_err(|e| format!("failed to run loginctl: {e}"))?;
+                    let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+                    text.push_str(&String::from_utf8_lossy(&out.stderr));
+                    Ok((out.status.success(), text))
+                },
+            )?;
+            if let Some(note) = note {
+                eprintln!("{note}");
+            }
+            Ok(())
         }
     }
 }
@@ -2032,5 +2143,186 @@ mod tests {
         let err = run_command_with_timeout(cmd, Duration::ZERO, "probe")
             .expect_err("a zero budget must refuse to start");
         assert!(err.contains("not started"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod b19j_install_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn linger_runs_loginctl_enable_linger_for_the_user() {
+        let calls = RefCell::new(Vec::new());
+        let note = enable_linger_with(Some("alice"), |args| {
+            calls.borrow_mut().push(args.join(" "));
+            Ok((true, String::new()))
+        });
+        assert_eq!(note, None);
+        assert_eq!(*calls.borrow(), ["enable-linger alice"]);
+    }
+
+    #[test]
+    fn a_linger_failure_is_a_note_never_an_error() {
+        let refused =
+            enable_linger_with(Some("alice"), |_| Ok((false, "Access denied\n".to_owned())))
+                .unwrap();
+        assert!(refused.starts_with(LINGER_FAILED_NOTE), "{refused}");
+        assert!(refused.ends_with("Access denied"), "{refused}");
+        let missing = enable_linger_with(Some("alice"), |_| Err("no loginctl".to_owned())).unwrap();
+        assert!(missing.ends_with("no loginctl"), "{missing}");
+        let unknown = enable_linger_with(None, |_| panic!("no user, no call")).unwrap();
+        assert!(unknown.starts_with(LINGER_FAILED_NOTE), "{unknown}");
+    }
+
+    #[test]
+    fn install_enables_the_unit_then_asks_for_linger() {
+        let dir = tempfile::tempdir().unwrap();
+        let unit = dir
+            .path()
+            .join("systemd")
+            .join("user")
+            .join(LINUX_UNIT_NAME);
+        let calls = RefCell::new(Vec::new());
+        let note = systemd_install_and_linger_with(
+            &unit,
+            "[Unit]\n",
+            |args| {
+                calls
+                    .borrow_mut()
+                    .push(format!("systemctl --user {}", args.join(" ")));
+                Ok((true, String::new()))
+            },
+            Some("alice"),
+            |args| {
+                calls
+                    .borrow_mut()
+                    .push(format!("loginctl {}", args.join(" ")));
+                Ok((false, "denied".to_owned()))
+            },
+        )
+        .unwrap();
+        assert!(note.unwrap().ends_with("denied"));
+        assert_eq!(
+            *calls.borrow(),
+            [
+                "systemctl --user daemon-reload".to_owned(),
+                format!("systemctl --user enable --now {LINUX_UNIT_NAME}"),
+                "loginctl enable-linger alice".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_enable_returns_before_linger() {
+        let dir = tempfile::tempdir().unwrap();
+        let unit = dir
+            .path()
+            .join("systemd")
+            .join("user")
+            .join(LINUX_UNIT_NAME);
+        let err = systemd_install_and_linger_with(
+            &unit,
+            "[Unit]\n",
+            |args| Ok((args[0] != "enable", "no bus".to_owned())),
+            Some("alice"),
+            |_| panic!("linger must not run after a failed install"),
+        )
+        .unwrap_err();
+        assert!(err.contains("enable --now"), "{err}");
+    }
+
+    fn plist_paths(dir: &Path) -> (PathBuf, PathBuf) {
+        (
+            dir.join("LaunchAgents")
+                .join(format!("{DEFAULT_LABEL}.plist")),
+            dir.join("logs"),
+        )
+    }
+
+    #[test]
+    fn launch_agent_install_falls_back_to_load_w_and_keeps_the_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let (plist, logs) = plist_paths(dir.path());
+        std::fs::create_dir_all(plist.parent().unwrap()).unwrap();
+        let old = render_launch_agent_plist(DEFAULT_LABEL, "/old", &[], "/o", "/e").replace(
+            "</dict>\n</plist>",
+            "\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>HTTPS_PROXY</key>\n\t\t<string>http://proxy.invalid:3128</string>\n\t</dict>\n</dict>\n</plist>",
+        );
+        std::fs::write(&plist, &old).unwrap();
+        let calls = RefCell::new(Vec::new());
+        launch_agent_install_with(
+            &plist,
+            &logs,
+            "501",
+            |existing| {
+                try_render_launch_agent_plist_preserving_env(
+                    DEFAULT_LABEL,
+                    "/new",
+                    &["--daemon".to_owned()],
+                    "/o",
+                    "/e",
+                    existing,
+                )
+            },
+            |args| {
+                calls.borrow_mut().push(args.join(" "));
+                Ok((
+                    args[0] == "load",
+                    "bootstrap: 5: Input/output error".to_owned(),
+                ))
+            },
+        )
+        .unwrap();
+        let p = plist.to_string_lossy();
+        assert_eq!(
+            *calls.borrow(),
+            [format!("bootstrap gui/501 {p}"), format!("load -w {p}")]
+        );
+        let written = std::fs::read_to_string(&plist).unwrap();
+        assert!(written.contains("<string>/new</string>"));
+        assert!(written.contains("HTTPS_PROXY"), "{written}");
+        assert!(logs.is_dir());
+        let tmp = plist.with_file_name(format!("{DEFAULT_LABEL}.plist.tmp"));
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn launch_agent_install_reports_both_launchctl_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let (plist, logs) = plist_paths(dir.path());
+        let err = launch_agent_install_with(
+            &plist,
+            &logs,
+            "501",
+            |_| Ok("<plist/>".to_owned()),
+            |args| Ok((false, format!("{} refused", args[0]))),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "launchctl bootstrap failed (bootstrap refused) and load -w fallback failed (load refused)"
+        );
+    }
+
+    #[test]
+    fn a_failed_plist_write_leaves_the_old_plist_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let (plist, logs) = plist_paths(dir.path());
+        std::fs::create_dir_all(plist.parent().unwrap()).unwrap();
+        std::fs::write(&plist, "old").unwrap();
+        // A directory where the temporary file goes makes the write fail.
+        let tmp = plist.with_file_name(format!("{DEFAULT_LABEL}.plist.tmp"));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let err = launch_agent_install_with(
+            &plist,
+            &logs,
+            "501",
+            |_| Ok("new".to_owned()),
+            |_| panic!("no load after a failed write"),
+        )
+        .unwrap_err();
+        assert!(err.starts_with("write plist:"), "{err}");
+        assert_eq!(std::fs::read_to_string(&plist).unwrap(), "old");
     }
 }

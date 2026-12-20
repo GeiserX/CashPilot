@@ -414,6 +414,10 @@ pub enum TakeoverFault {
     /// A writer tries to add a row to an admitted-empty Accounts database after Step 9
     /// checked it and before `Done` is written.
     AccountsDbWriteWhileDoneIsPublished,
+    /// The process dies while Step 6b copies the snapshot, before it writes the manifest.
+    SnapshotCrashBeforeManifest,
+    /// The snapshot Step 6b wrote is damaged on disk before it is verified.
+    SnapshotDamagedAfterWrite,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -2622,6 +2626,33 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         },
     )?;
 
+    // Step 4b: `.migrate.lock` serialises this takeover with a pre-3.0.0 restore, which
+    // takes the same lock before it reads or writes the folder
+    // (`cashpilot_backup::restore_backup`). It is taken for every takeover, before Step 4
+    // reads `config.json` and Step 5 reads the backup or the Accounts database, and held
+    // to the end, so a restore can never swap files while this takeover checks or
+    // migrates them. Nothing is stopped yet.
+    let migrate_lock = match cashpilot_backup::MigrateLock::try_acquire(ctx.app_dir) {
+        Ok(lock) => lock,
+        Err(cashpilot_backup::PreUpgradeError::LockHeld) => {
+            return refuse(
+                ctx,
+                "restore_in_progress",
+                "a pre-3.0.0 restore or backup holds .migrate.lock; reopen CashPilot 4.0 once it has finished"
+                    .to_owned(),
+                Vec::new(),
+            );
+        }
+        Err(e) => {
+            return refuse(
+                ctx,
+                "backup_failed",
+                format!("cannot take .migrate.lock: {e}"),
+                Vec::new(),
+            );
+        }
+    };
+
     // Step 4: Preflight. Nothing is written here except `data/takeover.json` on refusal.
     if let Some(refusal) = step_preflight(ctx)? {
         return Ok(refusal);
@@ -2637,6 +2668,9 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
     };
     // Coverage is decided from the manifest the inspection verified, never a second read.
+    // With no complete snapshot yet, Step 6b writes it once the old helper is stopped
+    // (c2); this step only checks there is room for it and for its restore check.
+    let mut write_snapshot = false;
     let coverage = match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
         (BackupState::Complete, verified) => {
             #[cfg(any(test, feature = "fault-injection"))]
@@ -2655,13 +2689,12 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
             }
         }
         (BackupState::Absent | BackupState::IncompleteNoManifest, _) => {
-            return refuse(
-                ctx,
-                "backup_missing",
-                "complete backups/pre-3.0.0/ with manifest.json is required before takeover"
-                    .to_owned(),
-                Vec::new(),
-            );
+            if let Err(msg) = check_room_for_final_snapshot(ctx) {
+                return refuse(ctx, "insufficient_disk_space", msg, Vec::new());
+            }
+            write_snapshot = true;
+            // Decided again by Step 6b from the snapshot it writes.
+            AccountsDbCoverage::InSnapshot
         }
         (BackupState::CorruptManifest(msg), _) => {
             return refuse(ctx, "corrupt_backup", msg, Vec::new());
@@ -2692,10 +2725,11 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         Err(msg) => return refuse(ctx, "corrupt_backup", msg, Vec::new()),
     }
     // Whether the Accounts database existed when Step 5 checked the snapshot covers it.
-    let accounts_db_existed = accounts_db_seen.is_some();
+    let mut accounts_db_existed = accounts_db_seen.is_some();
     // Step 5 admitted the database only because it held no rows: Step 7 must find it
     // still empty under the migration's writer lock before it binds the marker.
-    let admitted_empty = coverage == AccountsDbCoverage::PendingAndEmpty;
+    let mut admitted_empty = coverage == AccountsDbCoverage::PendingAndEmpty;
+    let mut accounts_db_seen = accounts_db_seen;
 
     // Step 5b: Prepare and validate the registration rewrite BEFORE stopping any old helper
     // so a malformed plist or missing HOME fails cleanly while the old helper is still alive.
@@ -2850,6 +2884,22 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline_mono_ms: u64) -> Result<Takeov
         let aside = accounts_db.with_extension("db.replaced");
         fs::rename(&accounts_db, &aside).map_err(|e| format!("fault: {e}"))?;
         fs::copy(&aside, &accounts_db).map_err(|e| format!("fault: {e}"))?;
+    }
+
+    // Step 6b (c2): write the final pre-3.0.0 snapshot now that no old helper can write the
+    // folder, verify it restores, and decide coverage from it, under the `.migrate.lock`
+    // Step 4b took.
+    if write_snapshot {
+        match write_and_check_final_snapshot(ctx, &migrate_lock, &accounts_db) {
+            Ok((seen, coverage)) => {
+                accounts_db_existed = seen.is_some();
+                admitted_empty = coverage == AccountsDbCoverage::PendingAndEmpty;
+                accounts_db_seen = seen;
+            }
+            Err((reason, detail)) => {
+                return refuse_with(ctx, reason, detail, stopped_pids, fence_status);
+            }
+        }
     }
 
     // Step 7a: a database Step 7 is about to create is marked pending as this takeover's
@@ -6379,6 +6429,98 @@ mod r17_record_deadline {
 
 /// One observation of the live Accounts database: `None` when it does not exist, its file
 /// identity when it does. Any other stat error refuses.
+/// Step 5's check when no complete snapshot exists yet: the free space Step 6b needs for
+/// the snapshot and its restore check, on top of what the migration needs.
+fn check_room_for_final_snapshot(ctx: &TakeoverContext<'_>) -> Result<(), String> {
+    let snapshot = crate::final_backup::required_snapshot_bytes(ctx.app_dir)?;
+    let required = snapshot.saturating_add(required_takeover_disk_bytes(ctx.app_dir));
+    let available = match &ctx.free_disk_bytes_override {
+        Some(Ok(v)) => Ok(*v),
+        Some(Err(e)) => Err(e.clone()),
+        None => available_disk_space(ctx.app_dir),
+    }
+    .map_err(|e| format!("cannot verify free disk space for the pre-3.0.0 backup: {e}"))?;
+    if available < required {
+        return Err(format!(
+            "insufficient free disk space for the pre-3.0.0 backup ({available} bytes available, {required} bytes required)"
+        ));
+    }
+    Ok(())
+}
+
+/// Step 6b: under the `.migrate.lock` Step 4b took, write the final snapshot with the
+/// shared module (payload first, manifest last), admit it with the same check Step 5 uses,
+/// prove it restores, and decide the Accounts database's coverage from the manifest just
+/// verified. Returns the database identity observed after the snapshot and the coverage.
+/// `Err` holds the refusal reason and text.
+fn write_and_check_final_snapshot(
+    ctx: &TakeoverContext<'_>,
+    lock: &cashpilot_backup::MigrateLock,
+    accounts_db: &Path,
+) -> Result<(Option<AccountsDbIdentity>, AccountsDbCoverage), (&'static str, String)> {
+    use crate::final_backup::{SnapshotError, verify_snapshot_restores, write_final_snapshot};
+    let version = read_helper_record_strict(ctx.app_dir)
+        .ok()
+        .flatten()
+        .map(|rec| rec.version)
+        .filter(|v| !v.is_empty());
+    #[cfg(feature = "fault-injection")]
+    let fault = match ctx.fault {
+        TakeoverFault::SnapshotCrashBeforeManifest => {
+            Some(cashpilot_backup::BackupFault::BeforeManifest)
+        }
+        _ => None,
+    };
+    let written = write_final_snapshot(
+        ctx.app_dir,
+        lock,
+        version.as_deref(),
+        #[cfg(feature = "fault-injection")]
+        fault,
+    );
+    match written {
+        Ok(_) => {}
+        Err(SnapshotError::Write(msg)) => return Err(("backup_failed", msg)),
+        Err(SnapshotError::Verify(msg)) => return Err(("corrupt_backup", msg)),
+    }
+    #[cfg(any(test, feature = "fault-injection"))]
+    if ctx.fault == TakeoverFault::SnapshotDamagedAfterWrite {
+        fault_damage_snapshot_database(ctx.app_dir).map_err(|e| ("backup_failed", e))?;
+    }
+    let manifest = match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
+        (BackupState::Complete, Some(manifest)) => manifest,
+        (BackupState::CorruptManifest(msg), _) => return Err(("corrupt_backup", msg)),
+        (state, _) => {
+            return Err((
+                "corrupt_backup",
+                format!("the pre-3.0.0 backup just written is not complete ({state:?})"),
+            ));
+        }
+    };
+    verify_snapshot_restores(ctx.app_dir, &manifest).map_err(|e| ("corrupt_backup", e))?;
+    let coverage = check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest)
+        .map_err(|e| ("corrupt_backup", e))?;
+    let seen = observe_accounts_db(accounts_db).map_err(|e| ("corrupt_backup", e))?;
+    Ok((seen, coverage))
+}
+
+/// Flip one byte of the snapshot's copy of the Accounts database, as disk damage would.
+#[cfg(any(test, feature = "fault-injection"))]
+fn fault_damage_snapshot_database(app_dir: &Path) -> Result<(), String> {
+    let copy = app_dir
+        .join("backups")
+        .join(crate::upgrade::BACKUP_DIR_NAME)
+        .join("data")
+        .join(DATABASE_NAME);
+    let mut bytes = fs::read(&copy).map_err(|e| format!("fault: {e}"))?;
+    let last = bytes
+        .len()
+        .checked_sub(1)
+        .ok_or("fault: empty snapshot database")?;
+    bytes[last] ^= 0xff;
+    fs::write(&copy, bytes).map_err(|e| format!("fault: {e}"))
+}
+
 fn observe_accounts_db(db: &Path) -> Result<Option<AccountsDbIdentity>, String> {
     match fs::symlink_metadata(db) {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
