@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # متاجر التطبيقات { #app-stores }
 
-يمكنك تثبيت CashPilot من متجر التطبيقات في عدة أنظمة للخوادم المنزلية.
+يمكنك تثبيت CashPilotClub من متجر التطبيقات في عدة أنظمة للخوادم المنزلية.
 تثبّت الحزم التي تحتوي على عامل محلي لوحة التحكم (`drumsergio/cashpilot`) والعامل
 (`drumsergio/cashpilot-worker`) الذي يشغّل حاويات الخدمات ويوقفها.
 تثبّت قوالب Unraid وحزمتا CasaOS وRuntipi أيضًا
@@ -22,7 +22,7 @@ source_hash: 66d4fbfd102f
 
 يحتاج Unraid إلى ترخيص. إن لم يكن لديك ترخيص بعد، يمكنك شراؤه عبر [رابط الإحالة](https://unraid.net/pricing?via=b4de8c) الخاص بنا. رابط إحالة: تحصل CashPilotClub على 10% من سعر الترخيص، دون أي تكلفة إضافية عليك.
 
-ابحث عن **CashPilot** في تبويب Apps وثبّت ثلاثة قوالب:
+ابحث عن **CashPilotClub** في تبويب Apps وثبّت ثلاثة قوالب:
 `cashpilot` (لوحة التحكم) و`cashpilot-socket-proxy` و`cashpilot-worker`.
 
 1. ثبّت `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). هي الحاوية الوحيدة التي تركّب `/var/run/docker.sock`، للقراءة فقط، وليس لها شبكة، وتأتي سياسة sockguard وبصمتها مدمجتين في الصورة.
@@ -77,13 +77,13 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
 
 ### TrueNAS SCALE { #truenas-scale }
 
-يوجد CashPilot في قناة **community** الخاصة بـ TrueNAS. افتح Apps، ثم Discover Apps،
-وابحث عن **CashPilot**.
+يوجد CashPilotClub في قناة **community** الخاصة بـ TrueNAS. افتح Apps، ثم Discover Apps،
+وابحث عن **CashPilotClub**.
 
 يُحافَظ على تعريف التطبيق في
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot وهو يثبّت
 بصمة (digest) دقيقة لصورة الحاوية. تنقله روبوتات TrueNAS نفسها إلى الإصدارات الجديدة، لذلك قد يكون
-متأخرًا ببضعة إصدارات عن أحدث إصدار من CashPilot.
+متأخرًا ببضعة إصدارات عن أحدث إصدار من CashPilotClub.
 
 ## بانتظار المراجعة { #waiting-for-review }
 
@@ -110,7 +110,7 @@ Docker Compose 2.23، الذي يقرأ سياسة وكيل المقبس من ا
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-تثبّت حزمة CashPilot لـ Umbrel لوحة التحكم عبر بوابة تطبيقات Umbrel. عند فتحها لأول مرة، استخدم كلمة المرور التي يعرضها Umbrel كرمز إعداد CashPilot. اختر كلمة مرور خاصة بحساب مالك CashPilot. لتشغيل خدمات الربح، اربط عاملًا على جهاز Linux منفصل أو آلة افتراضية من صفحة الأسطول.
+تثبّت حزمة CashPilotClub لـ Umbrel لوحة التحكم عبر بوابة تطبيقات Umbrel. عند فتحها لأول مرة، استخدم كلمة المرور التي يعرضها Umbrel كرمز إعداد CashPilotClub. اختر كلمة مرور خاصة بحساب مالك CashPilotClub. لتشغيل خدمات الربح، اربط عاملًا على جهاز Linux منفصل أو آلة افتراضية من صفحة الأسطول.
 
 ## جاهزة، ولم تُقدَّم بعد { #prepared-not-yet-submitted }
 
@@ -122,7 +122,7 @@ https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpi
 GeiserX في Runtipi، ضمن **Settings**، **App stores**:
 https://github.com/GeiserX/runtipi-appstore
 
-يثبّت تطبيق CashPilot فيه وكيل المقبس نفسه. ويحتفظ بأسماء الخدمات
+يثبّت تطبيق CashPilotClub فيه وكيل المقبس نفسه. ويحتفظ بأسماء الخدمات
 ومجلدات البيانات من إصداراته الأقدم، لذلك يستبدلها التحديث في مكانها.
 
 ## أنظمة أخرى { #other-systems }
