@@ -332,7 +332,7 @@ where
         if mode == "none" {
             fixed.push(base_sample(
                 &c.name,
-                &[c.name.clone()],
+                std::slice::from_ref(&c.name),
                 mode,
                 "no_network",
                 "",
@@ -342,7 +342,7 @@ where
         if !joinable.contains(&c.runtime) {
             fixed.push(base_sample(
                 &c.name,
-                &[c.name.clone()],
+                std::slice::from_ref(&c.name),
                 mode,
                 "sandboxed",
                 "",
@@ -380,7 +380,7 @@ where
             let Some(resolved) = found else {
                 fixed.push(base_sample(
                     &c.name,
-                    &[c.name.clone()],
+                    std::slice::from_ref(&c.name),
                     mode,
                     "probe_failed",
                     "owner_missing",
@@ -404,7 +404,7 @@ where
             if !joinable.contains(&owner.runtime) {
                 fixed.push(base_sample(
                     &c.name,
-                    &[c.name.clone()],
+                    std::slice::from_ref(&c.name),
                     mode,
                     "sandboxed",
                     "",
@@ -663,7 +663,7 @@ fn clip(s: &str, max_bytes: usize) -> String {
 }
 
 fn bounded(v: Option<i64>) -> Option<i64> {
-    v.filter(|&n| n >= 0 && n <= (1i64 << 62))
+    v.filter(|&n| (0..=(1i64 << 62)).contains(&n))
 }
 
 fn parse_counters(raw: Option<&Value>) -> Option<[i64; 6]> {
@@ -1007,7 +1007,7 @@ pub fn spike(history: &[Option<f64>], latest: Option<f64>, floor: f64) -> bool {
     }
     usable.sort_by(|a, b| a.total_cmp(b));
     let n = usable.len();
-    let median = if n % 2 == 0 {
+    let median = if n.is_multiple_of(2) {
         (usable[n / 2 - 1] + usable[n / 2]) / 2.0
     } else {
         usable[n / 2]

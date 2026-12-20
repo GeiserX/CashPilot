@@ -241,7 +241,11 @@ fn assess_precedence_tail_signals_refusal_and_json_shape() {
         ..HealthSignal::default()
     };
     assert_eq!(
-        match_refusal("...user is disabled", &[refusal_sig.clone()], "en"),
+        match_refusal(
+            "...user is disabled",
+            std::slice::from_ref(&refusal_sig),
+            "en"
+        ),
         "Provider disabled this account."
     );
     // Tail matcher skips refusal and windowed signals
