@@ -223,7 +223,11 @@ impl EarningsApp {
         }
     }
 
+    /// Go `refreshConfig` then `joined`: every caller is a point where Go reads the
+    /// saved config again (`app.go:2138, 2201, 2265`), so a join saved by the other
+    /// process holds here too. A failed read keeps the config in memory, as Go does.
     fn joined(&self) -> bool {
+        let _ = self.app.reload_config();
         self.app
             .get_settings_state()
             .map(|s| s.config.mode == MODE_FOLLOWER)

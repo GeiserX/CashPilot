@@ -3,7 +3,7 @@
 //! declares no check.
 
 use cashpilot_desktop_earnings::stall::{
-    ListedCopy, MB, Spec, StallAlerts, UsageHour, last_whole_hour,
+    ListedCopy, MB, Spec, StallAlerts, UsageHour, last_whole_hour, stall_notifications,
 };
 use std::collections::BTreeMap;
 
@@ -241,4 +241,44 @@ fn a_failed_usage_read_decides_nothing() {
         NOW,
     );
     assert_eq!(s.current().len(), 1);
+}
+
+/// Go `stallNotifications` (`stall_alerts.go:251-261`) and its place in the
+/// bell (`app.go:2525`): one warning per alert, titled by service and copy,
+/// with the alert's message.
+#[tokio::test]
+async fn a_stall_reaches_the_notification_bell_as_a_warning() {
+    let mut rows = vec![];
+    sent(&mut rows, "honeygain", 1, NOW, 12, 30_000_000);
+    sent(&mut rows, "honeygain", 2, NOW, 12, 20_000);
+    let dir = tempfile::TempDir::new().unwrap();
+    let h = cashpilot_desktop_earnings::testing::started(dir.path(), vec![], NOW * 1000, &[], &[]);
+    let s = StallAlerts::for_app(std::sync::Arc::clone(&h.desktop));
+    check(&s, &listing("honeygain", 2, &[]), &rows, NOW);
+    let current = s.current();
+    assert_eq!(current.len(), 1);
+
+    let want = serde_json::json!([{
+        "level": "warning",
+        "title": "Honeygain copy 2: almost no traffic",
+        "message": current[0].message,
+    }]);
+    let got = serde_json::to_value(stall_notifications("en", &current)).unwrap();
+    assert_eq!(got, want);
+
+    let stall_rows = |bell: Vec<cashpilot_desktop_app::Notification>| {
+        bell.into_iter()
+            .filter(|n| n.title.ends_with("almost no traffic"))
+            .collect::<Vec<_>>()
+    };
+    let bell = stall_rows(h.desktop.notifications().await.unwrap());
+    assert_eq!(serde_json::to_value(&bell).unwrap(), want);
+
+    // The stall clears once the copy carries traffic again, and the bell follows.
+    let later = NOW + 3600;
+    sent(&mut rows, "honeygain", 1, later, 1, 30_000_000);
+    sent(&mut rows, "honeygain", 2, later, 1, 5_000_000);
+    check(&s, &listing("honeygain", 2, &[]), &rows, later);
+    assert!(s.current().is_empty());
+    assert!(stall_rows(h.desktop.notifications().await.unwrap()).is_empty());
 }

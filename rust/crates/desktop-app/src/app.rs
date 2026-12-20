@@ -228,6 +228,7 @@ struct RunningCore {
     translations: BTreeMap<String, BTreeMap<String, String>>,
     unlinked_devices: BTreeMap<String, Vec<String>>,
     reminders: Vec<ReminderItem>,
+    stalls: Vec<Notification>,
 }
 
 enum Lifecycle {
@@ -622,6 +623,7 @@ impl DesktopApp {
             translations: opts.translations,
             unlinked_devices: BTreeMap::new(),
             reminders: Vec::new(),
+            stalls: Vec::new(),
         };
 
         // Publish store and Ready state atomically under a single state -> store lock transition,
@@ -1573,6 +1575,30 @@ impl DesktopApp {
         Ok(())
     }
 
+    /// Set the traffic stall entries for the notification bell (Go `stallNotifications`).
+    pub fn set_stall_notifications(&self, stalls: Vec<Notification>) -> Result<(), String> {
+        let mut guard = self.lock_state()?;
+        let core = require_ready_mut(&mut guard)?;
+        core.stalls = stalls;
+        Ok(())
+    }
+
+    /// Go `refreshConfig`: read the saved config again, so a join or a switch that
+    /// another process saved holds here too.
+    pub fn reload_config(&self) -> Result<(), String> {
+        let app_dir = {
+            let guard = self.lock_state()?;
+            require_ready(&guard)?.app_dir.clone()
+        };
+        with_config_lock(&app_dir, || {
+            let (cfg, _) = load_config(&app_dir)?;
+            let mut guard = self.lock_state()?;
+            let core = require_ready_mut(&mut guard)?;
+            core.config = cfg;
+            Ok(())
+        })
+    }
+
     /// E14: Compute the notification bell entries asynchronously without holding
     /// the lifecycle or store mutexes across engine I/O.
     pub async fn notifications(&self) -> Result<Vec<Notification>, String> {
@@ -1612,6 +1638,10 @@ impl DesktopApp {
         };
 
         let outdated = outdated_services(&deployments, &catalog_meta);
+        let stalls = {
+            let guard = self.lock_state()?;
+            require_ready(&guard)?.stalls.clone()
+        };
         Ok(build_notifications(&NotificationInputs {
             locale: &locale,
             runtime: &runtime_status,
@@ -1624,6 +1654,7 @@ impl DesktopApp {
             running_device_ids: &running_device_ids,
             pending_device_links: &pending_links,
             reminders: &reminders,
+            stalls: &stalls,
         }))
     }
 
@@ -1676,6 +1707,10 @@ impl DesktopApp {
         let joined = cfg.mode == "follower";
         let active_reminders = if joined { Vec::new() } else { reminders };
 
+        let stalls = {
+            let guard = self.lock_state()?;
+            require_ready(&guard)?.stalls.clone()
+        };
         let notifications = build_notifications(&NotificationInputs {
             locale: &locale,
             runtime: &runtime_status,
@@ -1688,6 +1723,7 @@ impl DesktopApp {
             running_device_ids: &running_device_ids,
             pending_device_links: &pending_links,
             reminders: &active_reminders,
+            stalls: &stalls,
         });
 
         let mut retrying_devices = BTreeMap::new();

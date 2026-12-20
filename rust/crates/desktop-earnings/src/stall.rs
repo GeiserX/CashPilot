@@ -6,11 +6,11 @@
 //! Whether a joined server judges this computer's copies comes from B19e's
 //! upstream state as `server_judges`. It only alerts; nothing is restarted.
 
-use cashpilot_desktop_app::i18n;
+use cashpilot_desktop_app::{DesktopApp, Notification, i18n};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub const DEFAULT_SHARE: f64 = 0.05;
 pub const DEFAULT_PEER_MIN_MB_PER_HOUR: f64 = 10.0;
@@ -260,6 +260,29 @@ pub fn message(locale: &str, name: &str, copy: &str, container: &str, s: &Stall)
 #[derive(Default)]
 pub struct StallAlerts {
     alerts: Mutex<BTreeMap<String, StallAlert>>,
+    /// The desktop whose notification bell shows the alerts (Go `app.go:2525`).
+    app: Option<Arc<DesktopApp>>,
+}
+
+/// Go `stallNotifications` (`stall_alerts.go:251-261`): each alert as a warning.
+pub fn stall_notifications(locale: &str, alerts: &[StallAlert]) -> Vec<Notification> {
+    alerts
+        .iter()
+        .map(|al| Notification {
+            level: "warning".to_owned(),
+            title: i18n::t(
+                locale,
+                "go.app.notify.stall.title",
+                &[
+                    ("service", &al.service),
+                    ("copy", &copy_label(locale, al.copy)),
+                ],
+            ),
+            message: al.message.clone(),
+            runtime: false,
+            reminder: None,
+        })
+        .collect()
 }
 
 /// Go `stallStopped`.
@@ -268,12 +291,39 @@ fn stopped(status: &str) -> bool {
 }
 
 impl StallAlerts {
+    /// Alerts that also feed `app`'s notification bell after every check.
+    pub fn for_app(app: Arc<DesktopApp>) -> Self {
+        Self {
+            alerts: Mutex::default(),
+            app: Some(app),
+        }
+    }
+
+    /// Go `checkStalls`, then the bell gets the current alerts, as Go's
+    /// `notifications` reads them (`app.go:2525`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn check(
+        &self,
+        locale: &str,
+        infos: &[ListedCopy],
+        specs: &BTreeMap<String, Option<Spec>>,
+        names: &BTreeMap<String, String>,
+        rows: Option<&[UsageHour]>,
+        server_judges: bool,
+        now: i64,
+    ) {
+        self.judge_all(locale, infos, specs, names, rows, server_judges, now);
+        if let Some(app) = &self.app {
+            let _ = app.set_stall_notifications(stall_notifications(locale, &self.current()));
+        }
+    }
+
     /// Go `checkStalls` (`stall_alerts.go:52-140`). `specs` maps each listed
     /// slug to its declared check (`None` for none); `names` its catalog name.
     /// `rows` are `UsageHours(LastWholeHour(now) - 3600*(MaxHours-1))`, or
     /// `None` when that read failed, which decides nothing.
     #[allow(clippy::too_many_arguments)]
-    pub fn check(
+    fn judge_all(
         &self,
         locale: &str,
         infos: &[ListedCopy],

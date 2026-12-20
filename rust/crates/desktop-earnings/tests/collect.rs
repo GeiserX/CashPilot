@@ -4,7 +4,8 @@
 
 use cashpilot_desktop_app::AppEvent;
 use cashpilot_desktop_earnings::collect::{
-    ERR_BALANCE_ACCOUNT_CHANGED, EVENT_EARNINGS_CHANGED, account_selector, redact_url_secrets,
+    ERR_BALANCE_ACCOUNT_CHANGED, ERR_JOINED_NO_COLLECT, EVENT_EARNINGS_CHANGED, account_selector,
+    redact_url_secrets,
 };
 use cashpilot_desktop_earnings::store::StoredEarnings;
 use cashpilot_desktop_earnings::testing::{Harness, started};
@@ -279,4 +280,44 @@ fn account_selectors_follow_gos_fields() {
         account_selector("anyone-protocol", &map(&[("ANYONE_FINGERPRINTS", "B, A")])),
         "A,B"
     );
+}
+
+/// The other process (the window or the helper) saves a join to `config.json`.
+fn join_on_disk(dir: &std::path::Path) {
+    let path = dir.join(cashpilot_desktop_runtime::config::CONFIG_FILE);
+    let mut cfg: serde_json::Value = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    cfg["mode"] = "follower".into();
+    cfg["upstreamUrl"] = "https://club.example.com/".into();
+    std::fs::write(&path, serde_json::to_vec_pretty(&cfg).unwrap()).unwrap();
+}
+
+/// Go `refreshConfig` (`app.go:2138, 2201, 2265`, `reminders_app.go:41`): a
+/// join saved on disk between two calls holds on the next one, with no restart.
+#[tokio::test]
+async fn a_join_saved_on_disk_between_calls_stops_collection() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.collectors
+        .answer("honeygain", ok("honeygain", 3.0, "USD"));
+    h.earnings.collect_service("honeygain").await.unwrap();
+    assert!(!h.earnings.get_reminders().unwrap().joined);
+
+    join_on_disk(dir.path());
+
+    assert_eq!(
+        h.earnings.collect_service("honeygain").await.unwrap_err(),
+        ERR_JOINED_NO_COLLECT
+    );
+    h.earnings.collect_all(h.desktop.cancellation_token()).await;
+    assert_eq!(h.collectors.calls().len(), 1, "no read after the join");
+    assert_eq!(rows(&h).len(), 1);
+    let view = h.earnings.get_reminders().unwrap();
+    assert!(view.joined);
+    assert_eq!(view.server_url, "https://club.example.com");
 }

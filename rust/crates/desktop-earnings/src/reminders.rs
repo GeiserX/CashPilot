@@ -87,6 +87,8 @@ fn today(now_ms: i64) -> NaiveDate {
 impl EarningsApp {
     /// Go `remindersServer`.
     fn reminders_server(&self) -> (bool, String) {
+        // Go `refreshConfig` (`reminders_app.go:41`).
+        let _ = self.app.reload_config();
         let Ok(state) = self.app.get_settings_state() else {
             return (false, String::new());
         };

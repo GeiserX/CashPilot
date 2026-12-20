@@ -51,6 +51,8 @@ pub struct NotificationInputs<'a> {
     pub running_device_ids: &'a BTreeMap<String, String>,
     pub pending_device_links: &'a [PendingDeviceLink],
     pub reminders: &'a [ReminderItem],
+    /// Go `stallNotifications` (`app.go:2525`), already rendered by the stall checker.
+    pub stalls: &'a [Notification],
 }
 
 /// Build the notification bell list in the exact Go order and wording.
@@ -197,6 +199,9 @@ pub fn build_notifications(input: &NotificationInputs<'_>) -> Vec<Notification> 
             reminder: None,
         });
     }
+
+    // Traffic stall alerts (Go `stallNotifications`, appended before the advisory).
+    items.extend(input.stalls.iter().cloned());
 
     // 6. No deployed services advisory
     if input.deployments.is_empty() {

@@ -117,25 +117,16 @@ fn state(v: &VState) -> State {
     }
 }
 
-/// Every number as f64: Go writes a whole float as `25`, serde as `25.0`.
-fn numbers_as_f64(v: Value) -> Value {
-    match v {
-        Value::Number(n) => n
-            .as_f64()
-            .and_then(serde_json::Number::from_f64)
-            .map_or(Value::Number(n), Value::Number),
-        Value::Array(a) => Value::Array(a.into_iter().map(numbers_as_f64).collect()),
-        Value::Object(o) => {
-            Value::Object(o.into_iter().map(|(k, v)| (k, numbers_as_f64(v))).collect())
-        }
-        other => other,
-    }
-}
-
-/// Go's answer with its untranslated keys rendered in English.
-fn translated(rows: Vec<Value>) -> Vec<Value> {
+/// Go's answer with its untranslated keys rendered in English. Everything
+/// else, numbers and `null` included, stays as Go wrote it.
+fn translated(rows: &Value) -> Value {
     use cashpilot_desktop_app::i18n::t;
-    rows.into_iter()
+    let Some(rows) = rows.as_array() else {
+        return rows.clone();
+    };
+    let rows = rows
+        .iter()
+        .cloned()
         .map(|mut row| {
             let name = row["name"].as_str().unwrap_or_default().to_owned();
             for field in ["title", "loss"] {
@@ -152,17 +143,18 @@ fn translated(rows: Vec<Value>) -> Vec<Value> {
                     row[field] = Value::String(t("en", &key, params));
                 }
             }
-            numbers_as_f64(row)
+            row
         })
-        .collect()
+        .collect();
+    Value::Array(rows)
 }
 
-/// Go's nil slice is `null`; an empty one `[]`. Both are no rows here.
-fn rows(v: &Value) -> Vec<Value> {
-    v.as_array().cloned().unwrap_or_default()
-}
-
-fn anchors_json(ev: &Evaluation) -> Vec<Value> {
+/// Anchors as Go encodes them: Go builds them with `append` on a nil slice
+/// (`obligations.go`), so no anchors is `null`, never `[]`.
+fn anchors_json(ev: &Evaluation) -> Value {
+    if ev.anchors.is_empty() {
+        return Value::Null;
+    }
     ev.anchors
         .iter()
         .map(|a| json!({"Slug": a.slug, "Rule": a.rule, "At": a.at, "Censored": a.censored}))
@@ -199,31 +191,17 @@ fn evaluate_matches_every_go_vector() {
     for (i, v) in all.iter().enumerate() {
         let ev = eval_of(v);
         let name = v.test.as_deref().unwrap_or("?");
-        let items: Vec<Value> = ev
-            .items
-            .iter()
-            .map(|it| numbers_as_f64(serde_json::to_value(it).unwrap()))
-            .collect();
         assert_eq!(
-            items,
-            translated(rows(&v.items)),
+            serde_json::to_value(&ev.items).unwrap(),
+            translated(&v.items),
             "items, vector {i} ({name})"
         );
-        let muted: Vec<Value> = ev
-            .muted
-            .iter()
-            .map(|m| serde_json::to_value(m).unwrap())
-            .collect();
         assert_eq!(
-            muted,
-            translated(rows(&v.muted)),
+            serde_json::to_value(&ev.muted).unwrap(),
+            translated(&v.muted),
             "muted, vector {i} ({name})"
         );
-        assert_eq!(
-            anchors_json(&ev),
-            rows(&v.anchors),
-            "anchors, vector {i} ({name})"
-        );
+        assert_eq!(anchors_json(&ev), v.anchors, "anchors, vector {i} ({name})");
     }
 }
 
@@ -237,10 +215,7 @@ fn decide_matches_every_go_vector() {
     assert!(!all.is_empty());
     for (i, v) in all.iter().enumerate() {
         // Decide reads only the items of the evaluation it is given.
-        let items = rows(&v.eval.items)
-            .into_iter()
-            .map(|it| serde_json::from_value(it).unwrap())
-            .collect();
+        let items = serde_json::from_value(v.eval.items.clone()).unwrap();
         let ev = Evaluation {
             items,
             ..Default::default()

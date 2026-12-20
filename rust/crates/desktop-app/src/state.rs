@@ -103,12 +103,29 @@ pub struct ReminderItem {
     pub can_done: bool,
     #[serde(default)]
     pub can_snooze: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "go_float"
+    )]
     pub balance: Option<f64>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub currency: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "go_float"
+    )]
     pub balance_usd: Option<f64>,
+}
+
+/// Go `encoding/json` writes a whole float64 without a fraction (`25`, not `25.0`).
+fn go_float<S: serde::Serializer>(v: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
+    match v {
+        Some(f) if f.fract() == 0.0 && f.abs() < 1e15 => s.serialize_i64(*f as i64),
+        Some(f) => s.serialize_f64(*f),
+        None => s.serialize_none(),
+    }
 }
 
 /// Money-waiting reminders view (matches Go `RemindersView`).
