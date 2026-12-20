@@ -9,9 +9,10 @@
 
 use crate::catalog_ops::{ServiceRecord, is_custom_slug};
 use cashpilot_docker_engine::{
-    DEFAULT_PIDS_LIMIT, GpuGrant, LABEL_DEPLOYED_BY, LABEL_MANAGED, LABEL_SERVICE, LABEL_VERSION,
-    brings_own_init, image_for_arch, is_allowed_device, normalize_arch_family,
+    CatalogEnvField, DEFAULT_PIDS_LIMIT, GpuGrant, LABEL_DEPLOYED_BY, LABEL_MANAGED, LABEL_SERVICE,
+    LABEL_VERSION, brings_own_init, image_for_arch, is_allowed_device, normalize_arch_family,
 };
+use std::collections::HashMap;
 use std::path::Path;
 
 /// Return the host architecture family (`"amd64"`, `"arm64"`, or `"arm"`).
@@ -174,11 +175,10 @@ where
             out.push_str(&format!("    cpu_shares: {}\n", svc.docker.cpu_shares));
         }
         if !svc.docker.command.is_empty() {
-            let cmd = if hostname.is_empty() {
-                svc.docker.command.clone()
-            } else {
-                svc.docker.command.replace("{hostname}", hostname)
-            };
+            // Go `compose.go:391-393`: Compose fills a command from the `.env` file, not
+            // from this service's environment block, so each `${KEY}` takes the form
+            // the environment block gives it.
+            let cmd = interpolate(&svc.docker.command, &command_env(&svc.docker.env, hostname));
             out.push_str(&format!("    command: {}\n", yaml_quote(&cmd)));
         }
         if !svc.docker.network_mode.is_empty() {
@@ -348,6 +348,66 @@ pub fn write_compose_file(path: &Path, body: &str) -> Result<String, String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// The `${KEY}` forms a command line takes (Go `environment`, `compose.go:444-479`):
+/// a non-secret default becomes `${KEY:-value}` (written escaped when it holds a `$`),
+/// a required or secret key stays `${KEY}`, and anything else is left out.
+fn command_env(vars: &[CatalogEnvField], hostname: &str) -> HashMap<String, String> {
+    let mut env = HashMap::new();
+    for item in vars {
+        let key = item.key.trim();
+        if key.is_empty() || item.has_seed_file {
+            continue;
+        }
+        let def = item.default.trim();
+        if !def.is_empty() && !item.secret {
+            let value = if hostname.is_empty() {
+                def.to_owned()
+            } else {
+                def.replace("{hostname}", hostname)
+            };
+            if value.contains('$') {
+                env.insert(key.to_owned(), value.replace('$', "$$"));
+            } else {
+                env.insert(key.to_owned(), format!("${{{key}:-{value}}}"));
+            }
+        } else if item.required || item.secret {
+            env.insert(key.to_owned(), format!("${{{key}}}"));
+        }
+    }
+    env
+}
+
+/// Rewrite each `${KEY}` in a catalog string (Go `interpolate`, `compose.go:497-523`):
+/// a key `env` does not declare is escaped to `$${KEY}` so Compose leaves it visible,
+/// a key whose form is the token itself stays, and any other key takes its form.
+fn interpolate(value: &str, env: &HashMap<String, String>) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut i = 0;
+    while i < value.len() {
+        let rest = &value[i..];
+        if rest.starts_with("${")
+            && let Some(end) = rest.find('}')
+        {
+            let token = &rest[..=end];
+            let key = &token[2..token.len() - 1];
+            match env.get(key) {
+                None => {
+                    out.push('$');
+                    out.push_str(token);
+                }
+                Some(declared) if declared == token => out.push_str(token),
+                Some(declared) => out.push_str(declared),
+            }
+            i += end + 1;
+            continue;
+        }
+        let ch = rest.chars().next().unwrap_or_default();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 /// A YAML double-quoted scalar that reads back as exactly `s`: backslash, quote, and
 /// every line break or control character are escaped, so a multiline entrypoint script
 /// keeps its bytes, as Go's `yaml.v3` encoder keeps them (`internal/compose/compose.go`).
@@ -499,5 +559,66 @@ mod tests {
         bad_dev.docker.fence_gated = false;
         bad_dev.docker.devices = vec!["/dev/sda:/dev/sda".to_owned()];
         assert!(generate_compose(&[bad_dev], &ComposeOptions::default(), |_| Ok(vec![])).is_err());
+    }
+
+    fn command_service(command: &str, env: Vec<CatalogEnvField>) -> ServiceRecord {
+        ServiceRecord {
+            slug: "srbminer-multi".to_owned(),
+            name: "SRBMiner".to_owned(),
+            category: "mining".to_owned(),
+            status: "active".to_owned(),
+            description: String::new(),
+            short_description: String::new(),
+            custom: false,
+            docker: CatalogDockerSpec {
+                image: "example/miner:1.0".to_owned(),
+                command: command.to_owned(),
+                env,
+                ..CatalogDockerSpec::default()
+            },
+            raw: json!({}),
+        }
+    }
+
+    fn env_field(key: &str, required: bool, default: &str) -> CatalogEnvField {
+        CatalogEnvField {
+            key: key.to_owned(),
+            required,
+            default: default.to_owned(),
+            ..Default::default()
+        }
+    }
+
+    // Go `compose_test.go:176-193`: a catalog default reaches the command as `${KEY:-value}`.
+    #[test]
+    fn command_takes_catalog_defaults_like_go() {
+        let svc = command_service(
+            "--algorithm ${ALGO} --pool ${POOL_URL} --wallet ${WALLET}.${WORKER_NAME} --tls ${POOL_TLS}",
+            vec![
+                env_field("WALLET", true, ""),
+                env_field("WORKER_NAME", true, ""),
+                env_field("ALGO", false, "pearlhash"),
+                env_field("POOL_URL", true, "pearl.herominers.com:1200"),
+                env_field("POOL_TLS", false, "true"),
+            ],
+        );
+        let yaml = generate_compose(&[svc], &ComposeOptions::default(), |_| Ok(vec![])).unwrap();
+        assert!(
+            yaml.contains(
+                "    command: \"--algorithm ${ALGO:-pearlhash} --pool ${POOL_URL:-pearl.herominers.com:1200} --wallet ${WALLET}.${WORKER_NAME} --tls ${POOL_TLS:-true}\"\n"
+            ),
+            "{yaml}"
+        );
+    }
+
+    // Go `compose_test.go:313-326`: an undeclared `${KEY}` is escaped, not blanked.
+    #[test]
+    fn undeclared_command_placeholder_stays_visible() {
+        let svc = command_service("--uuid ${UUID}", vec![]);
+        let yaml = generate_compose(&[svc], &ComposeOptions::default(), |_| Ok(vec![])).unwrap();
+        assert!(
+            yaml.contains("    command: \"--uuid $${UUID}\"\n"),
+            "{yaml}"
+        );
     }
 }
