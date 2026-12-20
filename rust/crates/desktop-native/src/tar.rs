@@ -115,7 +115,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The next header and the slice of its data.
-    pub fn next(&mut self) -> Result<Option<(Entry, &'a [u8])>, String> {
+    pub fn next_entry(&mut self) -> Result<Option<(Entry, &'a [u8])>, String> {
         // A PAX `path` record or a GNU long name names the entry after it (Go
         // reader.go mergePAX / TypeGNULongName).
         let mut long_name: Option<String> = None;
@@ -213,7 +213,7 @@ fn pax_path(body: &[u8]) -> Option<String> {
 pub fn read_all(data: &[u8]) -> Result<Vec<Entry>, String> {
     let mut r = Reader::new(data);
     let mut out = Vec::new();
-    while let Some((mut e, bytes)) = r.next()? {
+    while let Some((mut e, bytes)) = r.next_entry()? {
         e.data = bytes.to_vec();
         out.push(e);
     }

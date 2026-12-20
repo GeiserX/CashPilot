@@ -242,10 +242,10 @@ pub fn clean(
         ) {
             return String::new();
         }
-        if let Some(v) = values.get(field) {
-            if !v.is_empty() {
-                return v.clone();
-            }
+        if let Some(v) = values.get(field)
+            && !v.is_empty()
+        {
+            return v.clone();
         }
         kept.insert(field, !stored.is_empty());
         stored.to_owned()

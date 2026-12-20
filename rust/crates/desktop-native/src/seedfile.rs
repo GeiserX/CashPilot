@@ -425,10 +425,10 @@ fn go_quote(s: &str) -> String {
 /// Go `seedEnvValue` (seedfile.go:210-217).
 pub fn seed_env_value(entries: &[String], key: &str) -> String {
     for entry in entries {
-        if let Some((k, v)) = entry.split_once('=') {
-            if k == key {
-                return v.to_owned();
-            }
+        if let Some((k, v)) = entry.split_once('=')
+            && k == key
+        {
+            return v.to_owned();
         }
     }
     String::new()
@@ -707,10 +707,10 @@ async fn restore_seed_file(
     let Ok(raw) = read_container_file(cli, helper, &spec.path).await else {
         return cause;
     };
-    if let Ok((_, phrase)) = parse_seed_file(raw.as_deref(), &spec.key) {
-        if siaseed::problem(&phrase, usize::try_from(spec.words).unwrap_or(0)).is_empty() {
-            return wallet_kept(cause, &spec.path);
-        }
+    if let Ok((_, phrase)) = parse_seed_file(raw.as_deref(), &spec.key)
+        && siaseed::problem(&phrase, usize::try_from(spec.words).unwrap_or(0)).is_empty()
+    {
+        return wallet_kept(cause, &spec.path);
     }
     cause
 }
@@ -950,7 +950,7 @@ pub async fn read_container_file(
     let raw = &raw[..raw.len().min(MAX_SEED_FILE_BYTES * 2)];
     let mut r = tar::Reader::new(raw);
     loop {
-        let Some((hdr, data)) = r.next()? else {
+        let Some((hdr, data)) = r.next_entry()? else {
             return Ok(None);
         };
         if hdr.typeflag != tar::TYPE_REG {

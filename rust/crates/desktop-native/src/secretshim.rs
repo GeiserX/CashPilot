@@ -86,14 +86,13 @@ pub fn expand(arg: &[u8], vars: &[Var]) -> Vec<u8> {
     let mut out = Vec::with_capacity(arg.len());
     let mut i = 0;
     while i < arg.len() {
-        if arg[i..].starts_with(b"${") {
-            if let Some(end) = arg[i + 2..].iter().position(|b| *b == b'}') {
-                if let Some(value) = values.get(&arg[i + 2..i + 2 + end]) {
-                    out.extend_from_slice(value);
-                    i += end + 3;
-                    continue;
-                }
-            }
+        if arg[i..].starts_with(b"${")
+            && let Some(end) = arg[i + 2..].iter().position(|b| *b == b'}')
+            && let Some(value) = values.get(&arg[i + 2..i + 2 + end])
+        {
+            out.extend_from_slice(value);
+            i += end + 3;
+            continue;
         }
         out.push(arg[i]);
         i += 1;

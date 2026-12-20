@@ -286,10 +286,10 @@ pub fn secret_owner(user: &str) -> (u32, u32) {
     }
     if is_digits(name) {
         // Go strconv.Atoi: a number too large for an int falls through to 0, 0o444.
-        if let Ok(uid) = name.parse::<i64>() {
-            if let Ok(uid) = u32::try_from(uid) {
-                return (uid, 0o400);
-            }
+        if let Ok(uid) = name.parse::<i64>()
+            && let Ok(uid) = u32::try_from(uid)
+        {
+            return (uid, 0o400);
         }
     }
     (0, 0o444)

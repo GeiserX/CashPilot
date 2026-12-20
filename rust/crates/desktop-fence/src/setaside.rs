@@ -83,6 +83,11 @@ async fn within<T>(
     deadline: Instant,
     f: impl Future<Output = Result<T, DockerError>>,
 ) -> Result<T, DockerError> {
+    // A Go call made with a context already done fails at once, even when the
+    // daemon would answer at once.
+    if Instant::now() >= deadline {
+        return Err(DockerError::Other(DEADLINE_EXCEEDED.into()));
+    }
     match tokio::time::timeout_at(deadline, f).await {
         Ok(r) => r,
         Err(_) => Err(DockerError::Other(DEADLINE_EXCEEDED.into())),
@@ -244,13 +249,13 @@ impl<D: Docker> SetAside<D> {
                 );
             }
         };
-        if now.name.strip_prefix('/').unwrap_or(&now.name) != name {
-            if let Err(e) = within(deadline, self.docker.rename(&old.id, name)).await {
-                return ts(
-                    "go.runtime.aside.previousNotPutBack",
-                    &[("error", &e.to_string()), ("aside", &aside), ("name", name)],
-                );
-            }
+        if now.name.strip_prefix('/').unwrap_or(&now.name) != name
+            && let Err(e) = within(deadline, self.docker.rename(&old.id, name)).await
+        {
+            return ts(
+                "go.runtime.aside.previousNotPutBack",
+                &[("error", &e.to_string()), ("aside", &aside), ("name", name)],
+            );
         }
         if !was_running {
             return ts("go.runtime.aside.previousStopped", &[]);
@@ -504,7 +509,7 @@ mod tests {
 
     fn aside(slug: &str) -> Container {
         let mut c = earner(slug, &format!("cashpilot-{slug}-replaced"), "exited");
-        c.id = format!("id-cashpilot-{slug}");
+        c.id = format!("id-old-{slug}");
         c
     }
 
@@ -585,10 +590,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(d.names(), ["cashpilot-pawns"]);
-        assert_eq!(
-            d.container("cashpilot-pawns").unwrap().id,
-            "id-cashpilot-pawns"
-        );
+        assert_eq!(d.container("cashpilot-pawns").unwrap().id, "id-old-pawns");
     }
 
     #[tokio::test]
@@ -606,7 +608,7 @@ mod tests {
         let c = d.container("cashpilot-pawns").unwrap();
         assert_eq!(
             (c.id.as_str(), c.state.as_str()),
-            ("id-cashpilot-pawns", "running")
+            ("id-old-pawns", "running")
         );
         assert_eq!(
             d.calls.lock().unwrap()[2],
@@ -729,7 +731,7 @@ mod tests {
         d.add(aside("pawns"));
         let s = SetAside::new(d.clone(), Arc::new(FenceLocks::default()));
         let old = Inspect {
-            id: "id-cashpilot-pawns".into(),
+            id: "id-old-pawns".into(),
             network_mode: Some("host".into()),
             ..Default::default()
         };

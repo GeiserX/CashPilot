@@ -755,10 +755,10 @@ impl NativeProvider {
         held.verify(slug)
             .map_err(|e| NativeError::Text(e.to_string()))?;
         let mp = self.procs.lock().unwrap().get(slug).cloned();
-        if let Some(mp) = mp {
-            if self.proc_alive(&mp) {
-                return Ok(());
-            }
+        if let Some(mp) = mp
+            && self.proc_alive(&mp)
+        {
+            return Ok(());
         }
         let reg = self.read_registry()?;
         let Some(e) = reg.entries.get(slug) else {
@@ -855,10 +855,10 @@ impl NativeProvider {
             Err(e) => return Err(io_text(&e)),
         }
         // A rule that could not be deleted keeps the entry, so the next Remove tries again.
-        if let Some(e) = &e {
-            if !e.firewall_block.is_empty() {
-                self.firewall.remove(slug, &e.bin_path, true)?;
-            }
+        if let Some(e) = &e
+            && !e.firewall_block.is_empty()
+        {
+            self.firewall.remove(slug, &e.bin_path, true)?;
         }
         self.mutate_registry(|reg| {
             reg.entries.remove(slug);
@@ -1181,13 +1181,14 @@ impl NativeProvider {
             return Ok(());
         }
         let reg = self.read_registry()?;
-        if let Some(e) = reg.entries.get(slug) {
-            if e.pid > 0 && self.entry_is_ours(Some(e)) {
-                if force {
-                    let _ = (self.signal_fn)(e.pid as u32, true);
-                } else {
-                    self.signal_pid(e.pid, false).await;
-                }
+        if let Some(e) = reg.entries.get(slug)
+            && e.pid > 0
+            && self.entry_is_ours(Some(e))
+        {
+            if force {
+                let _ = (self.signal_fn)(e.pid as u32, true);
+            } else {
+                self.signal_pid(e.pid, false).await;
             }
         }
         Ok(())
@@ -1263,12 +1264,12 @@ impl NativeProvider {
             )));
         }
         let marker = slug_dir.join(".verified-sha256");
-        if is_hex_sha256(&bin.sha256) && file_exists(&target) {
-            if let Ok(recorded) = std::fs::read_to_string(&marker) {
-                if recorded.trim().eq_ignore_ascii_case(bin.sha256.trim()) {
-                    return Ok(target.to_string_lossy().into_owned());
-                }
-            }
+        if is_hex_sha256(&bin.sha256)
+            && file_exists(&target)
+            && let Ok(recorded) = std::fs::read_to_string(&marker)
+            && recorded.trim().eq_ignore_ascii_case(bin.sha256.trim())
+        {
+            return Ok(target.to_string_lossy().into_owned());
         }
         if let Some(p) = progress {
             p(format!("Downloading {}", bin.url));
@@ -1542,10 +1543,10 @@ pub fn apply_native_resource_limits(pid: u32, res: &ResourceLimits) {
                 adj.clamp(-1000, 1000).to_string(),
             );
         }
-        if let Ok(max) = parse_memory_bytes(&res.mem_limit) {
-            if max > 0 {
-                let _ = apply_cgroup_memory_max(pid, max);
-            }
+        if let Ok(max) = parse_memory_bytes(&res.mem_limit)
+            && max > 0
+        {
+            let _ = apply_cgroup_memory_max(pid, max);
         }
     }
     #[cfg(not(target_os = "linux"))]
@@ -1713,7 +1714,7 @@ fn extract_tar_gz(data: &[u8], dest: &Path, max_extract: u64) -> Result<(), Nati
         .map_err(|e| NativeError::Text(e.to_string()))?;
     let mut remaining = max_extract as i64;
     let mut r = crate::tar::Reader::new(&raw);
-    while let Some((hdr, body)) = r.next().map_err(NativeError::Text)? {
+    while let Some((hdr, body)) = r.next_entry().map_err(NativeError::Text)? {
         let Some(target) = sanitize_extract_path(dest, &hdr.name) else {
             continue;
         };
@@ -1837,10 +1838,7 @@ impl RotatingLog {
         if self.cap > 0 && st.size + p.len() as u64 > self.cap {
             st.f = None;
             let _ = std::fs::rename(&self.path, format!("{}.1", self.path.to_string_lossy()));
-            match open_truncate(&self.path) {
-                Ok(f) => st.f = Some(f),
-                Err(e) => return Err(e),
-            }
+            st.f = Some(open_truncate(&self.path)?);
             st.size = 0;
         }
         let n = st.f.as_mut().expect("opened above").write(p)?;
@@ -1919,6 +1917,7 @@ pub fn last_lines(s: &str, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::firewall::fake::FakeFirewallHost;
     use crate::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_app::HeldSlug;

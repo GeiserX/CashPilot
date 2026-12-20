@@ -157,10 +157,10 @@ impl IpQuality {
         let due = engine.due();
         if !due.is_empty() {
             let (errs, err) = engine.refresh(&cancel, &due).await;
-            if let Some(err) = err {
-                if err != ERR_BUSY {
-                    self.logf(format!("IP checks: {err}"));
-                }
+            if let Some(err) = err
+                && err != ERR_BUSY
+            {
+                self.logf(format!("IP checks: {err}"));
             }
             for (id, err) in errs {
                 self.logf(format!("IP checks: list {id} not refreshed: {err}"));
@@ -169,14 +169,12 @@ impl IpQuality {
         if cancel.is_cancelled() || self.mode() == MODE_OFF {
             return;
         }
-        if let Some(geo) = &self.geo {
-            if geo.needs_refresh() {
-                if let Err(err) = geo.refresh(&cancel).await {
-                    if err != ERR_DOWNLOAD_BUSY {
-                        self.logf(format!("IP checks: network table not refreshed: {err}"));
-                    }
-                }
-            }
+        if let Some(geo) = &self.geo
+            && geo.needs_refresh()
+            && let Err(err) = geo.refresh(&cancel).await
+            && err != ERR_DOWNLOAD_BUSY
+        {
+            self.logf(format!("IP checks: network table not refreshed: {err}"));
         }
     }
 }
@@ -238,6 +236,8 @@ mod tests {
                 tokio::task::yield_now().await;
             }
         };
+        // Let the loop arm its first wait before the clock moves.
+        settle().await;
         tokio::time::advance(Duration::from_secs(29)).await;
         settle().await;
         assert_eq!(engine.refreshes.load(Ordering::SeqCst), 0);

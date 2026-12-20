@@ -74,10 +74,10 @@ pub fn wallet_for(
         }
     }
     req.stored = credentials.get(&key).cloned().unwrap_or_default();
-    if req.stored.is_empty() {
-        if let Ok(stored) = store.get_credentials(slug) {
-            req.stored = stored.get(&key).cloned().unwrap_or_default();
-        }
+    if req.stored.is_empty()
+        && let Ok(stored) = store.get_credentials(slug)
+    {
+        req.stored = stored.get(&key).cloned().unwrap_or_default();
     }
     seedfile::check_wallet_request(svc, Some(&req))?;
     Ok((Some(req), seedfile::strip_seed_vars(svc, credentials)))
