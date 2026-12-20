@@ -156,44 +156,84 @@ fn policy_compose_patch_updates_legacy_3x_compose() {
     assert!(!patched.contains("0000000000000000"));
 }
 
+/// `migrate-owners` is the real migrator now (3.x `python -m app.owner_migrate`). A `DOCKER_HOST`
+/// that is not a Unix socket is refused before any Docker call, without repeating the value, which
+/// can carry a login (`app/owner_migrate.py:886-901`). Arguments are ignored, as in 3.x.
 #[test]
-fn migrate_owners_exits_nonzero_with_gate_message() {
-    for args in [
-        &["migrate-owners", "--dry-run"][..],
-        &["migrate-owners", "--check"][..],
-    ] {
-        let out = Command::new(worker_bin()).args(args).output().unwrap();
-        assert!(!out.status.success(), "args={args:?}");
-        let stderr = String::from_utf8(out.stderr).unwrap();
-        assert!(
-            stderr.contains(
-                "migrate-owners is not implemented in this build yet; your volumes were not changed"
-            ),
-            "unexpected stderr for {args:?}: {stderr:?}"
+fn migrate_owners_refuses_a_docker_host_that_is_not_a_unix_socket_without_repeating_it() {
+    let secret = format!("pw{}", std::process::id());
+    let user = "admin";
+    let login = [user, secret.as_str()].join(":");
+    let host = format!("tcp://{login}@{}:2376", "docker.example");
+    for args in [&["migrate-owners"][..], &["migrate-owners", "--check"][..]] {
+        let out = Command::new(worker_bin())
+            .args(args)
+            .env("DOCKER_HOST", &host)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1), "args={args:?}");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         );
+        assert!(
+            text.contains("DOCKER_HOST must name a Unix socket"),
+            "{text}"
+        );
+        assert!(!text.contains(&secret) && !text.contains(&host), "{text}");
+        assert!(!text.contains("not implemented"), "{text}");
     }
 }
 
-/// Lead requirement: `migrate-owners` must exit non-zero with the honest unimplemented message.
+/// A Unix socket that is not there: the migrator names `DOCKER_HOST` as the likely cause and exits
+/// non-zero, having changed nothing (`app/owner_migrate.py:904-924`).
+#[cfg(unix)]
 #[test]
-fn migrate_owners_exits_nonzero_with_honest_message() {
-    let output = Command::new(BIN)
+fn migrate_owners_names_docker_host_when_the_socket_is_not_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = format!("unix://{}/docker.sock", dir.path().display());
+    let out = Command::new(worker_bin())
         .arg("migrate-owners")
+        .env("DOCKER_HOST", &host)
         .output()
-        .expect("run cashpilot-worker migrate-owners");
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(&format!(
+            "ERROR Cannot reach Docker through DOCKER_HOST={host}"
+        )) && stdout.contains("host's own Docker socket, not the socket proxy's"),
+        "stdout: {stdout}"
+    );
+}
 
-    assert!(
-        !output.status.success(),
-        "migrate-owners must exit non-zero, got {:?}",
-        output.status
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains(
-            "migrate-owners is not implemented in this build yet; your volumes were not changed"
-        ),
-        "unexpected stderr: {stderr}"
-    );
+/// `migrate-copy` takes only `digest`; any other argument is refused before it reads or wipes
+/// anything.
+#[test]
+fn migrate_copy_refuses_an_argument_it_does_not_know() {
+    let out = Command::new(worker_bin())
+        .args(["migrate-copy", "--wipe-all"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("unknown argument"), "{stderr}");
+    assert!(out.stdout.is_empty());
+}
+
+/// `migrate-copy digest` takes nothing after it: a trailing argument is refused before the
+/// helper reads anything.
+#[test]
+fn migrate_copy_digest_refuses_a_trailing_argument() {
+    let out = Command::new(worker_bin())
+        .args(["migrate-copy", "digest", "/to"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("unknown argument \"/to\""), "{stderr}");
+    assert!(out.stdout.is_empty());
 }
 
 /// N5: A bare worker start prints usage and leaves `CASHPILOT_DATA_DIR` completely untouched.
