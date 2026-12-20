@@ -18,7 +18,11 @@
 //!
 //! Every step is recorded in the state folder before the next one starts, so a run killed at any
 //! point is finished by the next one, including a run of the 3.x migrator: the records and the
-//! copy digests have the 3.x shape. Backups and old volumes are never deleted.
+//! copy digests have the 3.x shape. A later run carries on only from what a run left: the
+//! containers of its plan by their full ids, the original by those containers or by its recorded
+//! creation time, labels and data, and each volume it made by the migration id its record held
+//! first. Anything else stops the plan with everything kept, for the operator to look at. A
+//! verified backup is never written again, and backups and old volumes are never deleted.
 
 pub mod cli;
 pub mod copy;
@@ -40,6 +44,9 @@ pub const BACKUP_SUFFIX: &str = "-pre-isolation";
 /// On every helper container, so a leftover from a killed run can be found.
 pub const HELPER_LABEL: &str = "cashpilot.migrate";
 pub const HELPER_NAME: &str = "cashpilot-migrate-copy";
+/// On each volume the migration makes again: the migration id its record held first, so a later
+/// run tells the volume it made from one that took the name since.
+pub const MIGRATION_LABEL: &str = "cashpilot.migration-id";
 /// On each container the migration recreates: the id of the one it replaces.
 pub const RECREATED_LABEL: &str = "cashpilot.migrated-from";
 /// The fence network's own label (`app/lan_fence.py` `NETWORK_LABEL`).
@@ -177,25 +184,68 @@ fn backup_of(volume: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
-/// What a record says about the unlabelled volume now at its name, before any container is
-/// asked. A label-less volume alone proves nothing: once the restore removed the original,
-/// another volume can take the name, and copying it would wipe the only backup.
+/// What [`Migrator::at`] accepts at a volume's name before its restore writes there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Claim {
-    /// `cut_over: false`: nothing was removed yet.
+enum At {
+    /// The unlabelled original the backup was taken from.
     Original,
-    /// `cut_over: true`: the removal may have happened, whatever the creation times say.
-    CutOver,
-    /// A 3.x record: it has no mark, so only positive evidence makes the volume the original.
-    Unknown,
+    /// No volume: the restore makes it.
+    Gone,
+    /// The labelled volume this migration made, by its migration id.
+    Ours,
 }
 
-fn claim(record: &Value) -> Claim {
-    match record.get("cut_over") {
-        Some(Value::Bool(false)) => Claim::Original,
-        None => Claim::Unknown,
-        Some(_) => Claim::CutOver,
-    }
+/// A local volume without driver options: copying it writes only into Docker's own folder.
+fn plain(attrs: &Value) -> bool {
+    let driver = if truthy(attrs.get("Driver")) {
+        text(attrs, "Driver")
+    } else {
+        "local"
+    };
+    driver == "local" && !truthy(attrs.get("Options"))
+}
+
+/// The unlabelled `attrs` is the volume the record was taken from: Docker stamps a volume when it
+/// makes it, so the same known creation time, the same labels and a plain driver are the same
+/// volume. An unknown time shows nothing.
+fn same_volume(attrs: &Value, record: &Value) -> bool {
+    let created = text(record, "created");
+    !created.is_empty()
+        && created == text(attrs, "CreatedAt")
+        && object(attrs.get("Labels")) == object(record.get("labels"))
+        && plain(attrs)
+}
+
+/// `attrs` is the labelled volume this migration made for the record: it carries the record's
+/// migration id, which the record held before the volume existed.
+fn made_here(attrs: &Value, record: &Value) -> bool {
+    let token = text(record, "token");
+    owned(attrs.get("Labels"))
+        && !token.is_empty()
+        && attrs
+            .get("Labels")
+            .and_then(|l| l.get(MIGRATION_LABEL))
+            .and_then(Value::as_str)
+            == Some(token)
+}
+
+/// A migration id for a volume record, new on each call: the time, the process and a count.
+fn new_token() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let calls = CALLS.fetch_add(1, Ordering::Relaxed);
+    format!("{nanos:x}-{:x}-{calls:x}", std::process::id())
+}
+
+/// Each volume of `vols` with its backup's name.
+fn with_backups(vols: &BTreeSet<String>) -> BTreeSet<String> {
+    vols.iter()
+        .flat_map(|v| [v.clone(), backup_name(v)])
+        .collect()
 }
 
 /// 3.x `record["digest"]["digest"]`: a record without the backup's digest cannot verify the
@@ -207,21 +257,27 @@ fn recorded_digest(record: &Value, vol: &str) -> Step<String> {
         .and_then(Value::as_str)
     {
         Some(d) if !d.is_empty() => Ok(d.to_owned()),
-        _ => error(format!(
-            "the record of {vol} holds no digest of its backup {}; {vol} was not used. Both are kept.",
-            text(record, "backup")
-        )),
+        _ => {
+            let backup = text(record, "backup");
+            error(format!(
+                "the record of {vol} holds no digest of its backup {backup}; {vol} was not used. Both are kept. \
+                 If {vol} still holds the earner's data, remove {backup} and the record volumes/{vol}.json in \
+                 the migration's state folder, and run docker compose up -d again: the migration then takes a \
+                 new backup."
+            ))
+        }
     }
 }
 
-/// An unlabelled volume at `vol` that the record cannot show to be the original, and that does
-/// not hold the recorded data. The original may or may not be removed, so it never says which.
-fn not_the_original(vol: &str, backup: &str, recorded: &str) -> Fault {
+/// An unlabelled volume at `vol` that is not shown to be the original, for the reason `why`. The
+/// original may or may not be removed, so it never says which.
+fn not_the_original(vol: &str, backup: &str, why: &str) -> Fault {
     Fault::Error(format!(
-        "{vol} is not the volume whose data {backup} holds, or it changed since that copy: it does not hold \
-         what was copied (sha256 {recorded}). The migration may already have removed the original, so \
-         {backup} may be the only copy: nothing was removed or copied, and both are kept. Check what {vol} \
-         holds, rename or remove it if it is not the original, and run docker compose up -d again."
+        "{vol} is not the volume whose data {backup} holds, or the migration cannot show that it is: {why}. \
+         The original may be gone, so {backup} may be the only copy: nothing was removed or copied, and both \
+         are kept. Check what {vol} holds and which container made it. If it is not the original, rename or \
+         remove it and run docker compose up -d again: {backup} is restored into a new {vol}. If it is the \
+         original and nothing wrote to it since the backup, remove it and run docker compose up -d again."
     ))
 }
 
@@ -717,10 +773,13 @@ impl<'a, E: Engine> Migrator<'a, E> {
             .collect())
     }
 
+    /// The container the plan recorded, by its full id. Docker resolves a name as well, so an
+    /// answer with another id is another container: the recorded one is gone.
     fn current(&self, info: &Value) -> Step<Option<Value>> {
-        match self.engine.container(text(info, "Id")) {
-            Ok(c) => Ok(Some(c)),
-            Err(EngineError::NotFound(_)) => Ok(None),
+        let id = text(info, "Id");
+        match self.engine.container(id) {
+            Ok(c) if !id.is_empty() && id_of(&c) == id => Ok(Some(c)),
+            Ok(_) | Err(EngineError::NotFound(_)) => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
@@ -748,9 +807,8 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 Level::Error,
                 format!(
                     "Migration incomplete ({n} problem(s) above). An earner named above may be stopped or \
-                     removed, but no data is lost: each volume it removed has a checked backup and each \
-                     container it removed is recorded. Fix what is named, then run docker compose up -d \
-                     again: it carries on from where this run stopped."
+                     removed; the plan in the migration's state folder holds its settings. Fix what is named, \
+                     then run docker compose up -d again: it carries on from where this run stopped."
                 ),
             );
             return Ok(1);
@@ -1103,6 +1161,16 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 self.run_plan_logged(plan);
             }
         }
+        // A plan that did not finish holds the only list of what it stopped or removed, and the
+        // ids that tell its containers from new ones: nothing new is planned beside it.
+        if self
+            .state
+            .all("plans")?
+            .iter()
+            .any(|p| !truthy(p.get("done")))
+        {
+            return Ok(());
+        }
         for plan in self.new_plans()? {
             self.run_plan_logged(plan);
         }
@@ -1123,26 +1191,13 @@ impl<'a, E: Engine> Migrator<'a, E> {
 
     /// Groups of worker containers that share unlabelled volumes, one plan each. A "direct"
     /// container gets a plan even with no such volume: recreating it is the only way to give it
-    /// the worker label.
+    /// the worker label. Runs only when no saved plan is unfinished.
     fn new_plans(&mut self) -> Step<Vec<Value>> {
         let workers = self.ours_containers()?;
-        // A stored plan that did not finish already holds these, stopped by it.
-        let mut held = BTreeSet::new();
-        for p in self.state.all("plans")? {
-            if truthy(p.get("done")) {
-                continue;
-            }
-            for c in p["containers"].as_array().into_iter().flatten() {
-                held.insert(id_of(c));
-            }
-        }
         let mut users: Vec<(String, BTreeSet<String>)> = Vec::new();
         let mut attrs: BTreeMap<String, Value> = BTreeMap::new();
         for c in &workers {
             let cid = id_of(c);
-            if held.contains(&cid) {
-                continue;
-            }
             for mount in c
                 .get("Mounts")
                 .and_then(Value::as_array)
@@ -1188,7 +1243,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
         }
         for c in &workers {
             let cid = id_of(c);
-            if held.contains(&cid) || owned(container_labels(c)) {
+            if owned(container_labels(c)) {
                 continue;
             }
             if !groups.iter().any(|g| g.0.contains(&cid)) {
@@ -1196,7 +1251,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 groups.push((BTreeSet::from([cid]), BTreeSet::new()));
             }
         }
-        let groups = self.with_joiners(groups, &mut attrs, &held)?;
+        let groups = self.with_joiners(groups, &mut attrs)?;
         let mut plans = Vec::new();
         for (cids, vols) in groups {
             let label_of = |cid: &String| container_labels(&attrs[cid]).cloned();
@@ -1231,12 +1286,12 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 ));
                 continue;
             }
-            let outsiders = self.outside_users(&vols, &cids)?;
+            let (used, outsiders) = self.outside_users(&with_backups(&vols), &cids)?;
             if !outsiders.is_empty() {
                 self.warn(format!(
                     "{} is also used by {}, which the worker did not deploy, so it was left alone. The worker \
                      cannot redeploy the services on it until it is moved by hand.",
-                    vol_list.join(", "),
+                    used.join(", "),
                     outsiders.join(", ")
                 ));
                 continue;
@@ -1282,7 +1337,6 @@ impl<'a, E: Engine> Migrator<'a, E> {
         &self,
         mut groups: Vec<(BTreeSet<String>, BTreeSet<String>)>,
         attrs: &mut BTreeMap<String, Value>,
-        held: &BTreeSet<String>,
     ) -> Step<Vec<(BTreeSet<String>, BTreeSet<String>)>> {
         let everyone = self.engine.containers(true, &json!({}))?;
         let mut by_ref: BTreeMap<String, &Value> = BTreeMap::new();
@@ -1303,8 +1357,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
             'find: for (gi, group) in groups.iter().enumerate() {
                 for owner_id in &group.0 {
                     for joiner in joiners.get(owner_id).into_iter().flatten() {
-                        let jid = id_of(joiner);
-                        if !group.0.contains(&jid) && !held.contains(&jid) {
+                        if !group.0.contains(&id_of(joiner)) {
                             pull = Some((gi, joiner));
                             break 'find;
                         }
@@ -1333,28 +1386,61 @@ impl<'a, E: Engine> Migrator<'a, E> {
         }
     }
 
-    fn outside_users(&self, vols: &BTreeSet<String>, cids: &BTreeSet<String>) -> Step<Vec<String>> {
+    /// The volumes of `vols` that a container other than `cids` mounts, and those containers.
+    fn outside_users(
+        &self,
+        vols: &BTreeSet<String>,
+        cids: &BTreeSet<String>,
+    ) -> Step<(Vec<String>, Vec<String>)> {
+        let mut used = Vec::new();
         let mut found = BTreeSet::new();
         for vol in vols {
+            let mut taken = false;
             for c in self.engine.containers(true, &json!({"volume": [vol]}))? {
                 if !cids.contains(&id_of(&c)) {
                     found.insert(name_of(&c));
+                    taken = true;
                 }
             }
+            if taken {
+                used.push(vol.clone());
+            }
         }
-        Ok(found.into_iter().collect())
+        Ok((used, found.into_iter().collect()))
+    }
+
+    /// No container but `cids` mounts any of `vols`. Docker has no lock on a volume, so this is
+    /// read right before each step that removes or writes one, after any slow read.
+    fn alone(&self, vols: &[&str], cids: &BTreeSet<String>) -> Step<()> {
+        let vols = vols.iter().map(|v| (*v).to_owned()).collect();
+        let (used, outsiders) = self.outside_users(&vols, cids)?;
+        if outsiders.is_empty() {
+            return Ok(());
+        }
+        error(format!(
+            "{} is used by {}, which the migration does not move, so nothing was removed or copied. Stop and \
+             remove that container, or move it off, and run docker compose up -d again.",
+            used.join(", "),
+            outsiders.join(", ")
+        ))
+    }
+
+    /// A container of the plan, by the id it had, mounts `vol`. Docker refuses to remove a volume
+    /// a container mounts, so `vol` is still the volume the plan found.
+    fn mounted_by(&self, vol: &str, cids: &BTreeSet<String>) -> Step<bool> {
+        Ok(!cids.is_empty()
+            && self
+                .engine
+                .containers(true, &json!({"volume": [vol]}))?
+                .iter()
+                .any(|c| cids.contains(&id_of(c))))
     }
 
     fn unusual_volumes(&self, vols: &BTreeSet<String>) -> Step<Vec<String>> {
         let mut found = Vec::new();
         for vol in vols {
             let attrs = self.engine.volume(vol)?;
-            let driver = if truthy(attrs.get("Driver")) {
-                text(&attrs, "Driver")
-            } else {
-                "local"
-            };
-            if driver != "local" || truthy(attrs.get("Options")) {
+            if !plain(&attrs) {
                 found.push(vol.clone());
             }
         }
@@ -1399,21 +1485,21 @@ impl<'a, E: Engine> Migrator<'a, E> {
         let was_running = |info: &Value| truthy(plan["running"].get(text(info, "Id")));
         let cids: BTreeSet<String> = in_plan.keys().cloned().collect();
         // A saved plan skipped the fresh plan's check: another container may have taken a volume
-        // since. Every volume the plan may still wipe or remove is checked, also once every earner
-        // of the plan is gone; a volume already restored is only mounted again, so it is not.
+        // or its backup since. Every volume the plan may still write, remove or restore from is
+        // checked, also once every earner of the plan is gone; a volume already restored is only
+        // mounted again, so it is not.
         let mut open = BTreeSet::new();
         for vol in &volumes {
             let restored = self
                 .state
                 .get("volumes", vol)?
-                .is_some_and(|r| truthy(r.get("backed_up")) && truthy(r.get("restored")));
+                .is_some_and(|r| truthy(r.get("restored")));
             if !restored {
                 open.insert(vol.clone());
             }
         }
-        let outsiders = self.outside_users(&open, &cids)?;
+        let (used, outsiders) = self.outside_users(&with_backups(&open), &cids)?;
         if !outsiders.is_empty() {
-            let open: Vec<String> = open.into_iter().collect();
             let mut pending = false;
             for info in joined.iter().chain(&owners) {
                 if self.current(info)?.is_some() {
@@ -1423,10 +1509,10 @@ impl<'a, E: Engine> Migrator<'a, E> {
             }
             // While an earner of the plan is still there, the plan is put back, and the fresh
             // plan warns.
-            if pending && self.put_back(plan, &volumes, &owners, &joined) {
+            if pending && self.put_back(plan, &[], &owners, &joined) {
                 self.info(format!(
                     "{} is used by {} as well now, so {} was put back as it was.",
-                    open.join(", "),
+                    used.join(", "),
                     outsiders.join(", "),
                     names.join(", ")
                 ));
@@ -1435,14 +1521,14 @@ impl<'a, E: Engine> Migrator<'a, E> {
             let replaced = if pending {
                 ""
             } else {
-                " The next run replaces what it holds with its backup, so first copy out anything that \
-                 container wrote there."
+                " The next run replaces what a labelled volume of the plan holds with its backup, so first \
+                 copy out anything that container wrote there."
             };
             return error(format!(
                 "{} is also used by {}, which the worker did not deploy, so nothing more was removed or \
-                 copied. The plan, the records and the backups are kept: move that container off it and \
-                 run docker compose up -d again.{replaced}",
-                open.join(", "),
+                 copied. The plan, the records and the backups are kept: stop that container or move it off, \
+                 and run docker compose up -d again.{replaced}",
+                used.join(", "),
                 outsiders.join(", ")
             ));
         }
@@ -1452,21 +1538,22 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 self.engine.stop(&id_of(&old))?;
             }
         }
-        let backed_up = volumes
-            .iter()
-            .try_for_each(|vol| self.back_up(vol, &names, &cids));
-        if let Err(fault) = backed_up {
-            // Nothing is removed yet, so the earners go back to earning on their own volumes.
-            self.put_back(plan, &volumes, &owners, &joined);
-            return Err(fault);
-        }
+        let mut copied = Vec::new();
+        let proven = match self.prepare(&volumes, &names, &cids, &mut copied) {
+            Ok(proven) => proven,
+            Err(fault) => {
+                // Nothing is removed yet, so the earners go back to earning on their own volumes.
+                self.put_back(plan, &copied, &owners, &joined);
+                return Err(fault);
+            }
+        };
         for info in joined.iter().chain(&owners) {
             if let Some(old) = self.current(info)? {
                 self.engine.remove_container(&id_of(&old))?;
             }
         }
         for vol in &volumes {
-            self.restore(vol)?;
+            self.restore(vol, &cids, proven.contains(vol))?;
         }
         for info in &owners {
             self.recreate(info, was_running(info), None)?;
@@ -1488,36 +1575,65 @@ impl<'a, E: Engine> Migrator<'a, E> {
         Ok(())
     }
 
-    /// Undo a plan that removed nothing: restart the earners that were running and forget the
-    /// backups, which are stale from now on, so the next run copies everything again. Whatever
-    /// cannot be shown safe keeps its record and the plan: a volume whose original is not proven
-    /// still there (its backup may be the only copy), and an earner that is missing or
-    /// would not start. Every earner is still tried, and what fails here is logged, never
-    /// returned, so the caller still reports its own error. Returns whether the plan was dropped.
+    /// Back up every volume, then check, read-only, everything each restore needs, before the
+    /// plan removes anything. `copied` gets each volume this run backed up. Returns the volumes
+    /// shown here to be the original while the plan's containers still mount them.
+    fn prepare(
+        &mut self,
+        volumes: &[String],
+        names: &[String],
+        cids: &BTreeSet<String>,
+        copied: &mut Vec<String>,
+    ) -> Step<BTreeSet<String>> {
+        for vol in volumes {
+            if self.back_up(vol, names, cids)? {
+                copied.push(vol.clone());
+            }
+        }
+        let mut proven = BTreeSet::new();
+        for vol in volumes {
+            if self.ready(vol, cids)? {
+                proven.insert(vol.clone());
+            }
+        }
+        Ok(proven)
+    }
+
+    /// Undo a plan that removed nothing in this run: restart the earners that were running.
+    /// A backup this run took is no longer current once its earner writes again, so its record
+    /// is set back to unverified, which lets the next run copy into it again; only while a
+    /// container of the plan, by the id it had, still mounts the original. Every other record
+    /// stays as it is. The plan stays while an earner is missing or would not start: only the
+    /// plan holds its settings. What fails here is logged, never returned, so the caller still
+    /// reports its own error. Returns whether the plan was dropped.
     fn put_back(
         &mut self,
         plan: &Value,
-        volumes: &[String],
+        copied: &[String],
         owners: &[Value],
         joined: &[Value],
     ) -> bool {
         let mut keep = false;
         let ids: BTreeSet<String> = owners.iter().chain(joined).map(id_of).collect();
-        for vol in volumes {
-            match self.original_present(vol, &ids) {
-                Ok(true) => {
-                    if let Err(e) = self.state.drop_record("volumes", vol) {
-                        keep = true;
-                        self.fail(format!(
-                            "the stale backup record of {vol} could not be dropped ({e})"
-                        ));
+        for vol in copied {
+            let reopened = self.mounted_by(vol, &ids).and_then(|mounted| {
+                let record = self.state.get("volumes", vol)?;
+                match record {
+                    Some(mut record) if mounted => {
+                        record["backed_up"] = json!(false);
+                        self.state.put("volumes", vol, &record)?;
+                        Ok(true)
                     }
+                    _ => Ok(false),
                 }
+            });
+            match reopened {
+                Ok(true) => {}
                 Ok(false) => keep = true,
                 Err(fault) => {
                     keep = true;
                     self.fail(format!(
-                        "{vol} could not be inspected ({fault}); its backup record and the plan are kept"
+                        "the backup record of {vol} could not be updated ({fault}); it and the plan are kept"
                     ));
                 }
             }
@@ -1573,133 +1689,167 @@ impl<'a, E: Engine> Migrator<'a, E> {
         ));
     }
 
-    /// Whether the unlabelled volume `attrs` at `vol` is proven to be the original the record was
-    /// taken from (see [`Claim`]); with no record it is the original by definition. Docker stamps
-    /// a volume when it makes it, so a known creation time other than the recorded one is another
-    /// volume, whatever the record says. A 3.x record needs evidence: the same creation time, or
-    /// a container of the plan, by the id it had, that still mounts `vol`. Docker keeps a volume
-    /// that a container mounts, so that one cannot have been removed and replaced.
-    fn proven_original(
-        &self,
-        vol: &str,
-        record: Option<&Value>,
-        attrs: &Value,
-        ids: &BTreeSet<String>,
-    ) -> Step<bool> {
-        if owned(attrs.get("Labels")) {
-            return Ok(false);
+    /// The record of `vol`, which says its backup was taken and verified.
+    fn verified(&self, vol: &str) -> Step<Value> {
+        match self
+            .state
+            .get("volumes", vol)?
+            .filter(|r| truthy(r.get("backed_up")))
+        {
+            Some(record) => Ok(record),
+            None => error(format!("{vol} has no verified backup; not removing it")),
         }
-        let Some(record) = record else {
-            return Ok(true);
+    }
+
+    /// What is at `vol` now, held against its record. Only what this migration left there is
+    /// accepted: the unlabelled original, no volume, or the labelled volume that carries the
+    /// record's migration id. The original is shown by a container of the plan that mounts it
+    /// by the id it had, by the creation time, labels and driver the record holds, or by this
+    /// run a moment ago (`proven`), and never once the record says the migration removed it.
+    /// Anything else stops here, before anything is written. Read-only.
+    fn at(&self, vol: &str, record: &Value, cids: &BTreeSet<String>, proven: bool) -> Step<At> {
+        let backup = text(record, "backup");
+        let restored = truthy(record.get("restored"));
+        let attrs = match self.engine.volume(vol) {
+            Ok(attrs) => attrs,
+            Err(EngineError::NotFound(_)) if !restored => return Ok(At::Gone),
+            Err(EngineError::NotFound(_)) => {
+                return error(format!(
+                    "{vol} is gone since the migration restored it; the earner was not recreated. Its backup \
+                     {backup} is kept: remove the record volumes/{vol}.json in the migration's state folder to \
+                     have it restored again, and run docker compose up -d again."
+                ));
+            }
+            Err(e) => return Err(e.into()),
         };
-        let recorded = text(record, "created");
-        let times_known = !recorded.is_empty() && !text(attrs, "CreatedAt").is_empty();
-        if times_known && recorded != text(attrs, "CreatedAt") {
-            return Ok(false);
+        if owned(attrs.get("Labels")) {
+            if made_here(&attrs, record) {
+                return Ok(At::Ours);
+            }
+            return error(format!(
+                "{vol} carries {OWNER_LABEL}={OWNER} but is not the volume this migration made for it: its \
+                 {MIGRATION_LABEL} label is missing or another one, so a 3.x run, the worker or a person made \
+                 it. Nothing was removed or copied, no earner was recreated on it, and the backup {backup} is \
+                 kept. Check what {vol} holds; if it holds nothing you need, remove it (docker volume rm {vol}) \
+                 and run docker compose up -d again: {backup} is restored into a new {vol}."
+            ));
         }
-        match claim(record) {
-            Claim::Original => Ok(true),
-            Claim::CutOver => Ok(false),
-            Claim::Unknown if times_known => Ok(true),
-            Claim::Unknown => Ok(!ids.is_empty()
-                && self
-                    .engine
-                    .containers(true, &json!({"volume": [vol]}))?
-                    .iter()
-                    .any(|c| ids.contains(&id_of(c)))),
+        if restored || truthy(record.get("cut_over")) {
+            return Err(not_the_original(
+                vol,
+                backup,
+                "the migration already removed the original",
+            ));
         }
+        if proven || self.mounted_by(vol, cids)? || same_volume(&attrs, record) {
+            return Ok(At::Original);
+        }
+        Err(not_the_original(
+            vol,
+            backup,
+            "no container of the plan mounts it any more, and its creation time, labels or driver are not \
+             the ones recorded with the backup",
+        ))
     }
 
-    /// The original volume is proven to be still there, so it still holds the data. `ids` are
-    /// the plan's containers.
-    fn original_present(&self, vol: &str, ids: &BTreeSet<String>) -> Step<bool> {
-        let record = self.state.get("volumes", vol)?;
-        match self.engine.volume(vol) {
-            Ok(attrs) => self.proven_original(vol, record.as_ref(), &attrs, ids),
-            Err(EngineError::NotFound(_)) => Ok(false),
-            Err(e) => Err(e.into()),
-        }
-    }
-
-    /// The backup the record names is still the CashPilotClub backup of `vol` and still holds the
-    /// recorded digest. Read-only; checked before anything is removed or copied.
+    /// The backup the record names is still the CashPilotClub backup of `vol`, nothing else uses
+    /// it, and it still holds the recorded digest. Read-only; checked before anything is removed
+    /// or copied.
     fn check_backup(&mut self, vol: &str, record: &Value, recorded: &str) -> Step<()> {
         let backup = text(record, "backup").to_owned();
+        let again = format!(
+            "If {vol} still holds the earner's data, remove {backup} if it exists and the record \
+             volumes/{vol}.json in the migration's state folder, and run docker compose up -d again: the \
+             migration then takes a new backup."
+        );
         match self.engine.volume(&backup) {
             Ok(b) if backup_of(&b) == Some(vol) => {}
             Ok(_) => {
                 return error(format!(
-                    "{backup} is no longer the CashPilotClub backup of {vol}; {vol} was not touched."
+                    "{backup} is no longer the CashPilotClub backup of {vol}; {vol} was not touched. {again}"
                 ));
             }
             Err(EngineError::NotFound(_)) => {
                 return error(format!(
-                    "the backup {backup} of {vol} is gone; {vol} was not touched."
+                    "the backup {backup} of {vol} is gone; {vol} was not touched. {again}"
                 ));
             }
             Err(e) => return Err(e.into()),
         }
+        self.alone(&[&backup], &BTreeSet::new())?;
         if self.digest(&backup)? != recorded {
             return error(format!(
                 "the backup {backup} no longer holds what was copied from {vol} (sha256 {recorded}). Nothing was \
-                 removed or copied, and both are kept. The next run copies {vol} into it again only if it can \
-                 show that {vol} is still the original."
+                 removed or copied, and both are kept. {again}"
             ));
         }
         Ok(())
     }
 
-    /// Read-only: the backup and the unlabelled `vol`, which the record cannot tell from a volume
-    /// that took the name, both still hold what the record says was copied. This is how a run cut
-    /// short after the `cut_over` mark, with the original still there, carries on.
-    fn holds_recorded(&mut self, vol: &str, record: &Value) -> Step<()> {
-        let recorded = recorded_digest(record, vol)?;
-        self.check_backup(vol, record, &recorded)?;
-        if self.digest(vol)? != recorded {
-            return Err(not_the_original(vol, text(record, "backup"), &recorded));
+    /// Read-only, before the plan removes anything: the backup is verified and still holds what
+    /// its record says, the volume at `vol` is what this migration left there, and an original
+    /// still there holds what its backup holds. Returns whether the original is there.
+    fn ready(&mut self, vol: &str, cids: &BTreeSet<String>) -> Step<bool> {
+        let record = self.verified(vol)?;
+        if truthy(record.get("restored")) {
+            self.at(vol, &record, cids, false)?;
+            return Ok(false);
         }
-        Ok(())
+        let recorded = recorded_digest(&record, vol)?;
+        self.check_backup(vol, &record, &recorded)?;
+        let original = self.at(vol, &record, cids, false)? == At::Original;
+        if original {
+            self.unchanged(vol, &record, &recorded)?;
+        }
+        Ok(original)
     }
 
-    /// Copy `vol` into its backup and record the copy, marked `cut_over: false`: nothing is
-    /// removed yet. `ids` are the plan's containers, by the ids they had.
-    pub fn back_up(&mut self, vol: &str, used_by: &[String], ids: &BTreeSet<String>) -> Step<()> {
-        let record = self
-            .state
-            .get("volumes", vol)?
-            .filter(|r| truthy(r.get("backed_up")));
-        // 3.x returns here whenever a record says backed up. While the original is still there,
-        // its backup may have gone or changed since that record was made, and the original is
-        // removed next, so it is copied and verified again. Once the original may be gone, the
-        // record is the backup's only proof: it must hold the digest, and nothing is copied over
-        // the backup. An inspect that fails says neither, so it stops here.
-        let found = match self.engine.volume(vol) {
-            Ok(attrs) => Ok(attrs),
-            Err(e @ EngineError::NotFound(_)) => Err(e),
-            Err(e) => return Err(e.into()),
-        };
-        let attrs = match (found, record) {
-            (Ok(attrs), None) => attrs,
-            (Ok(attrs), Some(record)) if !owned(attrs.get("Labels")) => {
-                if !self.proven_original(vol, Some(&record), &attrs, ids)? {
-                    return self.holds_recorded(vol, &record);
-                }
-                attrs
-            }
-            (_, Some(record)) => {
-                recorded_digest(&record, vol)?;
-                return Ok(());
-            }
-            (Err(e), None) => return Err(e.into()),
-        };
+    /// The original still holds what its backup holds: a write since the backup is never lost.
+    fn unchanged(&mut self, vol: &str, record: &Value, recorded: &str) -> Step<()> {
+        if self.digest(vol)? == recorded {
+            return Ok(());
+        }
+        let backup = text(record, "backup");
+        error(format!(
+            "{vol} changed since its backup {backup} was taken (sha256 {recorded}): something wrote to it. \
+             Nothing was removed or copied, and both are kept; the migration never writes into a backup it \
+             verified. If what {vol} holds now is what you keep, remove {backup} (docker volume rm {backup}) \
+             and the record volumes/{vol}.json in the migration's state folder, and run docker compose up -d \
+             again: the migration then takes a new backup."
+        ))
+    }
+
+    /// Copy `vol` into its backup and record the copy. A backup whose record says it is verified
+    /// is never written again. Any other backup is written only if this migration started it,
+    /// as its record shows, or makes it now, and only while nothing but the plan uses either
+    /// volume. Returns whether it copied.
+    pub fn back_up(&mut self, vol: &str, used_by: &[String], ids: &BTreeSet<String>) -> Step<bool> {
+        let record = self.state.get("volumes", vol)?;
+        if let Some(record) = record.as_ref().filter(|r| truthy(r.get("backed_up"))) {
+            recorded_digest(record, vol)?;
+            return Ok(false);
+        }
+        let attrs = self.engine.volume(vol)?;
         if owned(attrs.get("Labels")) {
             return error(format!(
                 "{vol} already carries the label but no backup of it is recorded; not touching it"
             ));
         }
         let backup = backup_name(vol);
+        let token = record
+            .as_ref()
+            .map(|r| text(r, "token").to_owned())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(new_token);
         match self.engine.volume(&backup) {
             Err(EngineError::NotFound(_)) => {
+                // Recorded before it exists: a backup volume without a record is never written.
+                self.state.put(
+                    "volumes",
+                    vol,
+                    &json!({"volume": vol, "backup": backup, "token": token, "backed_up": false,
+                            "cut_over": false, "restored": false}),
+                )?;
                 self.engine
                     .create_volume(&backup, &json!({BACKUP_LABEL: vol}))?;
                 // Docker answers a create of a name that exists with that volume, as it is.
@@ -1713,8 +1863,6 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 }
             }
             Ok(existing) => {
-                // Ours from an interrupted run, or a volume of the operator's that only shares the
-                // name: the copy wipes it, so only ever the first.
                 if backup_of(&existing) != Some(vol) {
                     return error(format!(
                         "{backup}, where the backup of {vol} goes, already exists and is not a CashPilotClub \
@@ -1722,21 +1870,32 @@ impl<'a, E: Engine> Migrator<'a, E> {
                          up -d again."
                     ));
                 }
+                if record.is_none() {
+                    return error(format!(
+                        "{backup}, where the backup of {vol} goes, already exists, and no record of this migration \
+                         says it started it: an earlier run (3.x) may have left it half copied, or it is yours. \
+                         Nothing was copied into it, and {vol} was not touched. Check what {backup} holds; if it \
+                         holds nothing you need, remove it (docker volume rm {backup}) and run docker compose up -d \
+                         again."
+                    ));
+                }
             }
             Err(e) => return Err(e.into()),
         }
+        self.alone(&[vol, &backup], ids)?;
         self.info(format!("Copying {vol} into its backup {backup}"));
         let result = self.copy(vol, &backup)?;
         let record = json!({
             "volume": vol,
             "backup": backup,
+            "token": token,
             "used_by": used_by,
             "labels": object(attrs.get("Labels")),
             // Kept on the new volume, so a confirmed backup of this data stays confirmed.
             "created": attrs.get("CreatedAt").and_then(Value::as_str).unwrap_or(""),
             "digest": result,
             "backed_up": true,
-            // Nothing is removed yet; the restore sets it just before it removes the original.
+            // Set by the restore once it removed the original.
             "cut_over": false,
             "restored": false,
         });
@@ -1749,49 +1908,42 @@ impl<'a, E: Engine> Migrator<'a, E> {
             result.get("bytes").unwrap_or(&Value::Null),
             text(&result, "digest"),
         ));
-        Ok(())
+        Ok(true)
     }
 
-    pub fn restore(&mut self, vol: &str) -> Step<()> {
-        let Some(mut record) = self
-            .state
-            .get("volumes", vol)?
-            .filter(|r| truthy(r.get("backed_up")))
-        else {
-            return error(format!("{vol} has no verified backup; not removing it"));
-        };
+    /// Move `vol` onto a labelled volume of the same name, from its verified backup. Every check
+    /// is made before the step it guards, and nothing but what this migration left at `vol` is
+    /// removed or written (see [`Self::at`]). `cids` are the plan's containers, by the ids they
+    /// had; `proven` says this run showed `vol` to be the original before it removed them.
+    pub fn restore(&mut self, vol: &str, cids: &BTreeSet<String>, proven: bool) -> Step<()> {
+        let mut record = self.verified(vol)?;
         if truthy(record.get("restored")) {
+            // Only mounted again, so only ever the volume this migration made.
+            self.at(vol, &record, cids, false)?;
             return Ok(());
         }
-        // Everything the restore needs is checked before anything is removed or copied, on every
-        // path: the digest that verifies the copy back, and the backup still holding it. A
-        // labelled volume at the name may hold a finished copy whose record was not saved, so it
-        // is never emptied for a backup that changed since.
         let backup = text(&record, "backup").to_owned();
         let recorded = recorded_digest(&record, vol)?;
         self.check_backup(vol, &record, &recorded)?;
-        let mut current = match self.engine.volume(vol) {
-            Ok(v) => Some(v),
-            Err(EngineError::NotFound(_)) => None,
-            Err(e) => return Err(e.into()),
-        };
-        if let Some(original) = current.as_ref().filter(|c| !owned(c.get("Labels"))) {
-            // Not proven the original, as after a removal cut short past the mark: it goes only
-            // if it holds what the backup holds, so removing it loses nothing.
-            if !self.proven_original(vol, Some(&record), original, &BTreeSet::new())?
-                && self.digest(vol)? != recorded
-            {
-                return Err(not_the_original(vol, &backup, &recorded));
-            }
-            // Marked before the removal: from here the name alone no longer proves the original.
+        let mut at = self.at(vol, &record, cids, proven)?;
+        if at == At::Original {
+            self.unchanged(vol, &record, &recorded)?;
+            self.alone(&[vol, &backup], &BTreeSet::new())?;
+            self.engine.remove_volume(vol)?;
+            // Set once the original is gone: from here no unlabelled volume at the name is it.
             record["cut_over"] = json!(true);
             self.state.put("volumes", vol, &record)?;
-            self.engine.remove_volume(vol)?;
-            current = None;
+            at = At::Gone;
         }
-        if current.is_none() {
+        if at == At::Gone {
+            // A 3.x record has no migration id: it gets one before the volume it marks exists.
+            if text(&record, "token").is_empty() {
+                record["token"] = json!(new_token());
+                self.state.put("volumes", vol, &record)?;
+            }
             let mut labels = object(record.get("labels"));
             labels.insert(OWNER_LABEL.into(), json!(OWNER));
+            labels.insert(MIGRATION_LABEL.into(), record["token"].clone());
             let created = text(&record, "created").to_owned();
             if !created.is_empty() {
                 // A label the old volume already had is the older, truer time.
@@ -1801,26 +1953,30 @@ impl<'a, E: Engine> Migrator<'a, E> {
             }
             self.engine.create_volume(vol, &Value::Object(labels))?;
             // Docker answers a create of a name that exists with that volume, as it is.
-            if !owned(self.engine.volume(vol)?.get("Labels")) {
+            if !made_here(&self.engine.volume(vol)?, &record) {
                 return error(format!(
-                    "{vol} appeared while the migration made it again and does not carry {OWNER_LABEL}={OWNER}, \
-                     so nothing was copied into it. Its backup {backup} is kept: remove the new {vol} and run \
+                    "{vol} appeared while the migration made it again and is not the volume it asked for, so \
+                     nothing was copied into it. Its backup {backup} is kept: remove the new {vol} and run \
                      docker compose up -d again."
                 ));
             }
         }
-        let result = self.copy(&backup, vol)?;
-        if text(&result, "digest") != recorded {
-            return error(format!(
-                "the backup {backup} no longer matches what was copied from {vol}; {vol} was not used. Both are \
-                 kept."
-            ));
+        // A volume this migration made in an earlier run may hold the whole copy already.
+        let done = at == At::Ours && self.digest(vol)? == recorded;
+        if !done {
+            self.alone(&[vol, &backup], &BTreeSet::new())?;
+            let result = self.copy(&backup, vol)?;
+            if text(&result, "digest") != recorded {
+                return error(format!(
+                    "the backup {backup} no longer matches what was copied from {vol}; {vol} was not used. Both \
+                     are kept."
+                ));
+            }
         }
         record["restored"] = json!(true);
         self.state.put("volumes", vol, &record)?;
         self.info(format!(
-            "{vol} carries the label now and holds the same data (sha256 {}).",
-            text(&result, "digest")
+            "{vol} carries the label now and holds the same data (sha256 {recorded})."
         ));
         Ok(())
     }

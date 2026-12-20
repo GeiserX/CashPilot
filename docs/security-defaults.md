@@ -391,7 +391,12 @@ pre-isolation install that runs the 3.7 compose file can therefore use the 4.0
 image for the migration step only. First do
 [Before you start](upgrading.md#before-you-start) in UPGRADING.md: check that
 you run 3.0.0 or later, back up your data and compose files, and stop the old
-containers. Then:
+containers. Also stop every other container that mounts an earner's volume, such
+as a backup job: Docker cannot lock a volume, so the migrator checks for other
+users right before each copy or removal, and a container that starts writing
+after that check is not seen. The migrator stops, with everything kept, when it
+cannot show that a volume is the one it left; its error names what to check and
+remove. Then:
 
 1. In the 3.7 compose file, change the image of the `cashpilot-migrate`
    service only, to the 4.0 worker image. Leave every other service as it is:

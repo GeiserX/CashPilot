@@ -5,11 +5,11 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cashpilot_worker_runtime::owner_migrate::{
-    BACKUP_LABEL, Engine, EngineError, HELPER_NAME, LABEL_STATE_CREATED, Level, Migrator, OWNER,
-    OWNER_LABEL, RECREATED_LABEL, State, backup_name, cli, owned, pairs,
+    BACKUP_LABEL, Engine, EngineError, HELPER_NAME, LABEL_STATE_CREATED, Level, MIGRATION_LABEL,
+    Migrator, OWNER, OWNER_LABEL, RECREATED_LABEL, State, backup_name, cli, owned, pairs,
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -43,6 +43,19 @@ struct Helper {
 #[derive(Default)]
 struct Inner {
     next: u64,
+    /// Docker stamps each volume it makes with its creation time; this numbers the stamps.
+    stamps: u64,
+    /// Every engine call in order, while `trace` is on; a kill before call number `kill`.
+    trace: bool,
+    events: Vec<String>,
+    kill: usize,
+    /// The state folder, read before each traced call into `snapshots`.
+    state_dir: Option<PathBuf>,
+    snapshots: Vec<BTreeMap<PathBuf, Vec<u8>>>,
+    /// Right after the helper reads volume `.0` (past the first `skip_reads` reads), a short-lived
+    /// writer puts other data into volume `.1`, mounting it from then on if `.2`.
+    after_digest: Option<(String, String, bool)>,
+    skip_reads: usize,
     cs: Vec<Value>,
     vols: BTreeMap<String, Vol>,
     data: BTreeMap<String, Files>,
@@ -124,6 +137,16 @@ impl Inner {
     fn id(&mut self) -> String {
         self.next += 1;
         format!("{:064x}", self.next)
+    }
+
+    fn stamp(&mut self) -> Option<String> {
+        self.stamps += 1;
+        Some(format!(
+            "2025-06-01T{:02}:{:02}:{:02}Z",
+            self.stamps / 3600,
+            self.stamps / 60 % 60,
+            self.stamps % 60
+        ))
     }
 
     fn net(&self, reference: &str) -> Option<&Net> {
@@ -227,13 +250,14 @@ impl Fake {
         options: Value,
     ) -> &Self {
         let mut i = self.i();
+        let created = i.stamp();
         i.vols.insert(
             name.into(),
             Vol {
                 labels,
                 driver: driver.into(),
                 options,
-                created: None,
+                created,
             },
         );
         i.data.insert(name.into(), data);
@@ -361,12 +385,98 @@ impl Fake {
     }
 }
 
+impl Fake {
+    /// Before each engine call: record it, keep the state folder as it is now, and kill the run
+    /// before call number `kill`.
+    fn hit(&self, label: &str) {
+        let mut i = self.i();
+        if !i.trace {
+            return;
+        }
+        let snapshot = i.state_dir.as_deref().map(read_tree).unwrap_or_default();
+        i.snapshots.push(snapshot);
+        i.events.push(label.to_owned());
+        if i.events.len() == i.kill {
+            i.trace = false;
+            drop(i);
+            panic!("killed before {label}");
+        }
+    }
+
+    fn after_read(&self, source: &str) {
+        let mut i = self.i();
+        let Some((read, target, attach)) = i.after_digest.clone() else {
+            return;
+        };
+        if read != source {
+            return;
+        }
+        if i.skip_reads > 0 {
+            i.skip_reads -= 1;
+            return;
+        }
+        i.after_digest = None;
+        drop(i);
+        if attach {
+            self.add(
+                "new-writer",
+                json!({}),
+                &[(&target, "/data")],
+                &["bridge"],
+                true,
+            );
+        }
+        self.i()
+            .data
+            .insert(target, files(&[("recent", "outside data")]));
+    }
+}
+
+/// Every file under `root`, by its path below it.
+fn read_tree(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut dirs = vec![root.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_owned();
+                out.insert(rel, std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// Put the state folder back as `tree` holds it.
+fn write_tree(root: &Path, tree: &BTreeMap<PathBuf, Vec<u8>>) {
+    for entry in std::fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            std::fs::remove_dir_all(&path).unwrap();
+        } else {
+            std::fs::remove_file(&path).unwrap();
+        }
+    }
+    for (rel, body) in tree {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+}
+
 impl Engine for Fake {
     fn api_version(&self) -> String {
         self.inner.borrow().api_version.clone()
     }
 
     fn containers(&self, all: bool, filters: &Value) -> Result<Vec<Value>, EngineError> {
+        self.hit("containers");
         let i = self.inner.borrow();
         let mut out: Vec<Value> =
             i.cs.iter()
@@ -398,6 +508,7 @@ impl Engine for Fake {
     }
 
     fn container(&self, reference: &str) -> Result<Value, EngineError> {
+        self.hit("container");
         let i = self.inner.borrow();
         if let Some(h) = &i.helper
             && (reference == HELPER_NAME || reference == h.id)
@@ -427,6 +538,7 @@ impl Engine for Fake {
     }
 
     fn stop(&self, id: &str) -> Result<(), EngineError> {
+        self.hit("stop");
         let mut i = self.i();
         let x = i.idx(id).ok_or_else(|| not_found(id))?;
         Inner::set_running(&mut i.cs[x], false);
@@ -434,6 +546,7 @@ impl Engine for Fake {
     }
 
     fn start(&self, id: &str) -> Result<(), EngineError> {
+        self.hit("start");
         let helper = {
             let i = self.inner.borrow();
             i.helper
@@ -445,9 +558,12 @@ impl Engine for Fake {
             let (exit, logs) = match target {
                 Some(target) => self.do_copy(&source, &target),
                 None => {
-                    let mut i = self.i();
-                    i.digests.push(source.clone());
-                    let d = fake_digest(&i.data.get(&source).cloned().unwrap_or_default());
+                    let d = {
+                        let mut i = self.i();
+                        i.digests.push(source.clone());
+                        fake_digest(&i.data.get(&source).cloned().unwrap_or_default())
+                    };
+                    self.after_read(&source);
                     (0, json!({"from": d}).to_string())
                 }
             };
@@ -467,6 +583,7 @@ impl Engine for Fake {
     }
 
     fn remove_container(&self, id: &str) -> Result<(), EngineError> {
+        self.hit("remove_container");
         let mut i = self.i();
         if i.helper.as_ref().is_some_and(|h| h.id == id) {
             i.helper = None;
@@ -480,6 +597,7 @@ impl Engine for Fake {
     }
 
     fn create_container(&self, name: &str, body: &Value) -> Result<String, EngineError> {
+        self.hit("create_container");
         let mut i = self.i();
         if name == HELPER_NAME {
             assert!(i.helper.is_none(), "a helper was left behind");
@@ -491,6 +609,14 @@ impl Engine for Fake {
             );
             let digest_only = body["Cmd"] == json!(["digest"]);
             assert_eq!(binds.len(), if digest_only { 1 } else { 2 });
+            if digest_only {
+                assert_eq!(body["HostConfig"]["CapDrop"], json!(["ALL"]));
+                assert_eq!(body["HostConfig"]["CapAdd"], json!(["DAC_OVERRIDE"]));
+                assert_eq!(
+                    body["HostConfig"]["SecurityOpt"],
+                    json!(["no-new-privileges:true"])
+                );
+            }
             assert!(binds[0].as_str().unwrap().ends_with(":/from:ro"));
             assert_eq!(body["User"], "0:0");
             assert_eq!(body["HostConfig"]["NetworkMode"], "none");
@@ -552,13 +678,14 @@ impl Engine for Fake {
                 }
                 None => {
                     let anon = i.id();
+                    let created = i.stamp();
                     i.vols.insert(
                         anon.clone(),
                         Vol {
                             labels: Value::Null,
                             driver: "local".into(),
                             options: Value::Null,
-                            created: None,
+                            created,
                         },
                     );
                     i.data.insert(anon.clone(), Files::new());
@@ -611,6 +738,7 @@ impl Engine for Fake {
     }
 
     fn wait(&self, id: &str) -> Result<Value, EngineError> {
+        self.hit("wait");
         let i = self.inner.borrow();
         let h = i
             .helper
@@ -621,6 +749,7 @@ impl Engine for Fake {
     }
 
     fn logs(&self, id: &str) -> Result<Vec<u8>, EngineError> {
+        self.hit("logs");
         let i = self.inner.borrow();
         let h = i
             .helper
@@ -648,6 +777,7 @@ impl Engine for Fake {
     }
 
     fn volume(&self, name: &str) -> Result<Value, EngineError> {
+        self.hit("volume");
         if let Some(errors) = self.i().volume_errors.get_mut(name)
             && !errors.is_empty()
         {
@@ -664,7 +794,9 @@ impl Engine for Fake {
     }
 
     fn create_volume(&self, name: &str, labels: &Value) -> Result<(), EngineError> {
+        self.hit("create_volume");
         let mut i = self.i();
+        let created = i.stamp();
         if let Some((theirs, data)) = i.squat_on_create.remove(name) {
             i.vols.insert(
                 name.into(),
@@ -672,7 +804,7 @@ impl Engine for Fake {
                     labels: theirs,
                     driver: "local".into(),
                     options: Value::Null,
-                    created: None,
+                    created,
                 },
             );
             i.data.insert(name.into(), data);
@@ -684,7 +816,7 @@ impl Engine for Fake {
                 labels: labels.clone(),
                 driver: "local".into(),
                 options: Value::Null,
-                created: None,
+                created,
             },
         );
         i.data.entry(name.into()).or_default();
@@ -692,6 +824,7 @@ impl Engine for Fake {
     }
 
     fn remove_volume(&self, name: &str) -> Result<(), EngineError> {
+        self.hit("remove_volume");
         let mut i = self.i();
         if i.crash_on_remove_volume.as_deref() == Some(name) {
             i.crash_on_remove_volume = None;
@@ -705,6 +838,7 @@ impl Engine for Fake {
             return Err(api("volume is in use"));
         }
         i.vols.remove(name);
+        i.data.remove(name);
         Ok(())
     }
 
@@ -879,6 +1013,11 @@ fn install() -> Install {
     Install { d, myst, hand }
 }
 
+/// The migration id the record of `vol` holds.
+fn token(dir: &Path, vol: &str) -> Value {
+    State::new(dir).get("volumes", vol).unwrap().unwrap()["token"].clone()
+}
+
 fn tmp() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
 }
@@ -896,9 +1035,18 @@ fn with(base: Value, extra: Value) -> Value {
 #[test]
 fn the_identity_moves_onto_a_labelled_volume_of_the_same_name() {
     let Install { d, myst, hand } = install();
+    let created = d.inner.borrow().vols["mysterium-data"]
+        .created
+        .clone()
+        .unwrap();
     let dir = tmp();
     assert_eq!(go(&d, dir.path()).code, 0);
-    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    let token = token(dir.path(), "mysterium-data");
+    assert!(token.as_str().is_some_and(|t| !t.is_empty()), "{token}");
+    assert_eq!(
+        d.vol_labels("mysterium-data"),
+        json!({OWNER_LABEL: OWNER, LABEL_STATE_CREATED: created, MIGRATION_LABEL: token})
+    );
     assert_eq!(d.data("mysterium-data"), Some(identity()));
     let backup = backup_name("mysterium-data");
     assert_eq!(
@@ -944,7 +1092,8 @@ fn a_migrated_volume_keeps_the_creation_time_its_backup_fingerprint_reads() {
     assert_eq!(go(&d, dir.path()).code, 0);
     assert_eq!(
         d.vol_labels("mysterium-data"),
-        json!({OWNER_LABEL: OWNER, LABEL_STATE_CREATED: "2026-03-26T11:41:03Z"})
+        json!({OWNER_LABEL: OWNER, LABEL_STATE_CREATED: "2026-03-26T11:41:03Z",
+               MIGRATION_LABEL: token(dir.path(), "mysterium-data")})
     );
 }
 
@@ -1024,10 +1173,16 @@ fn one_earner_that_will_not_start_again_does_not_keep_the_others_stopped() {
     assert_eq!(out.failures, 2);
     assert_eq!(d.status("cashpilot-a"), "exited");
     assert_eq!(d.status("cashpilot-b"), "running");
-    // The plan stays, so the retry still knows cashpilot-a was running; its backup record does
-    // not, so the retry copies the volume again.
+    // The plan stays, so the retry still knows cashpilot-a was running; no backup was verified,
+    // so the retry copies the volume again.
     let state = State::new(dir.path());
-    assert!(state.all("volumes").unwrap().is_empty());
+    assert!(
+        state
+            .all("volumes")
+            .unwrap()
+            .iter()
+            .all(|r| r["backed_up"] == json!(false))
+    );
     assert_eq!(state.all("plans").unwrap().len(), 1);
     d.i().start_fails.clear();
     assert_eq!(go(&d, dir.path()).code, 0);
@@ -1073,7 +1228,7 @@ fn a_run_killed_mid_copy_is_finished_by_the_next() {
         assert_eq!(go(&d, dir.path()).code, 0, "crash_at={crash_at}");
         assert_eq!(d.data("mysterium-data"), Some(identity()));
         assert_eq!(d.data(&backup_name("mysterium-data")), Some(identity()));
-        assert_eq!(d.vol_labels("mysterium-data"), owner());
+        assert_eq!(d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
         assert_eq!(d.status("cashpilot-mysterium"), "running");
     }
 }
@@ -1991,17 +2146,11 @@ fn a_3x_state_record_is_read_and_finished() {
     );
     std::fs::write(dir.path().join("volumes/mysterium-data.json"), record).unwrap();
     assert_eq!(go(&d, dir.path()).code, 0);
-    // The original was still there, so its backup was taken and verified again before the
-    // original went, into the same backup volume the record names.
-    assert_eq!(
-        d.copies(),
-        vec![
-            ("mysterium-data".to_owned(), backup.clone()),
-            (backup, "mysterium-data".to_owned())
-        ]
-    );
+    // The backup the record verified is never written again: it and the original were read,
+    // both still hold the recorded data, and only the restore copied.
+    assert_eq!(d.copies(), vec![(backup, "mysterium-data".to_owned())]);
     assert_eq!(d.data("mysterium-data"), Some(identity()));
-    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
 }
 
 /// A run killed while it copied the backup back: the original is gone, the plan and the volume
@@ -2011,7 +2160,7 @@ fn killed_past_the_cutover() -> (Install, tempfile::TempDir) {
     let dir = tmp();
     inst.d.i().crash_at = Some(2);
     assert_eq!(go(&inst.d, dir.path()).code, KILLED);
-    assert_eq!(inst.d.vol_labels("mysterium-data"), owner());
+    assert_eq!(inst.d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
     (inst, dir)
 }
 
@@ -2023,13 +2172,24 @@ fn write_3x_volume_record(dir: &Path, backup: &str, digest: &Value) {
 }
 
 #[test]
-fn a_3x_record_past_the_cutover_is_trusted_and_finished() {
+fn a_3x_record_past_the_cutover_never_takes_a_labelled_volume_it_cannot_show_it_made() {
+    // A 3.x record holds no migration id, so the labelled volume a cut short restore left at the
+    // name may be anyone's: the worker's own, say. It is never emptied on that record's word.
     let (Install { d, .. }, dir) = killed_past_the_cutover();
     let backup = backup_name("mysterium-data");
     write_3x_volume_record(dir.path(), &backup, &fake_digest(&identity()));
+    let half = d.data("mysterium-data");
     let before = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(&out, "is not the volume this migration made"));
+    assert_eq!(d.copies().len(), before);
+    assert_eq!(d.data("mysterium-data"), half);
+    assert_eq!(d.data(&backup), Some(identity()));
+    assert!(d.get("cashpilot-mysterium").is_none());
+    // Once the operator removed it, the next run restores the backup into a new one.
+    Engine::remove_volume(&d, "mysterium-data").unwrap();
     assert_eq!(go(&d, dir.path()).code, 0);
-    // The original is gone, so the recorded backup is the proof: only the restore copied.
     assert_eq!(
         d.copies()[before..],
         [(backup, "mysterium-data".to_owned())]
@@ -2042,7 +2202,11 @@ fn a_3x_record_past_the_cutover_is_trusted_and_finished() {
 fn past_the_cutover_a_record_without_a_digest_keeps_the_backup_and_the_plan() {
     let (Install { d, .. }, dir) = killed_past_the_cutover();
     let backup = backup_name("mysterium-data");
-    write_3x_volume_record(dir.path(), &backup, &json!({}));
+    let state = State::new(dir.path());
+    let whole = state.get("volumes", "mysterium-data").unwrap().unwrap();
+    let mut broken = whole.clone();
+    broken["digest"] = json!({});
+    state.put("volumes", "mysterium-data", &broken).unwrap();
     let before = d.copies().len();
     let out = go(&d, dir.path());
     assert_eq!(out.code, 1);
@@ -2054,31 +2218,49 @@ fn past_the_cutover_a_record_without_a_digest_keeps_the_backup_and_the_plan() {
     // Nothing was copied either way, and the records that lead back to the data stay.
     assert_eq!(d.copies().len(), before);
     assert_eq!(d.data(&backup), Some(identity()));
-    let state = State::new(dir.path());
     assert!(state.get("volumes", "mysterium-data").unwrap().is_some());
     assert_eq!(state.all("plans").unwrap().len(), 1);
     // With the digest back, the next run finishes.
-    write_3x_volume_record(dir.path(), &backup, &fake_digest(&identity()));
+    state.put("volumes", "mysterium-data", &whole).unwrap();
     assert_eq!(go(&d, dir.path()).code, 0);
     assert_eq!(d.data("mysterium-data"), Some(identity()));
     assert_eq!(d.status("cashpilot-mysterium"), "running");
 }
 
 #[test]
-fn a_backup_that_changed_since_its_record_is_taken_again_before_the_original_goes() {
+fn a_backup_that_changed_since_its_record_is_never_written_again() {
     let backup = backup_name("mysterium-data");
     for gone in [false, true] {
-        let Install { d, .. } = install();
+        let Install { d, myst, .. } = install();
         let dir = tmp();
         std::fs::create_dir_all(dir.path().join("volumes")).unwrap();
         // A valid record, but the backup it names no longer holds that data, or is gone.
         write_3x_volume_record(dir.path(), &backup, &fake_digest(&identity()));
+        let other = files(&[("other", "data")]);
         if !gone {
             Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
-            d.i()
-                .data
-                .insert(backup.clone(), files(&[("other", "data")]));
+            d.i().data.insert(backup.clone(), other.clone());
         }
+        // Nothing is removed or copied: the earner earns on, and both volumes are as they were.
+        let out = go(&d, dir.path());
+        assert_eq!(out.code, 1, "gone={gone}");
+        assert!(d.copies().is_empty(), "gone={gone}");
+        assert_eq!(
+            d.data(&backup),
+            (!gone).then(|| other.clone()),
+            "gone={gone}"
+        );
+        assert_eq!(d.data("mysterium-data"), Some(identity()), "gone={gone}");
+        assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+        assert_eq!(d.status("cashpilot-mysterium"), "running", "gone={gone}");
+        // The operator checks it and removes it and its record, as the error says; the next run
+        // takes a new backup.
+        if !gone {
+            Engine::remove_volume(&d, &backup).unwrap();
+        }
+        State::new(dir.path())
+            .drop_record("volumes", "mysterium-data")
+            .unwrap();
         assert_eq!(go(&d, dir.path()).code, 0, "gone={gone}");
         assert_eq!(d.data("mysterium-data"), Some(identity()), "gone={gone}");
         assert_eq!(d.data(&backup), Some(identity()), "gone={gone}");
@@ -2104,7 +2286,9 @@ fn restore_refuses_a_record_without_a_digest_before_it_removes_the_original() {
         )
         .unwrap();
     let mut m = Migrator::new(&d, State::new(dir.path()), "sha256:worker", "cashpilot", "");
-    let fault = m.restore("mysterium-data").unwrap_err();
+    let fault = m
+        .restore("mysterium-data", &BTreeSet::new(), false)
+        .unwrap_err();
     assert!(fault.message().contains("holds no digest"), "{fault}");
     // The original is still there, unlabelled, with its data.
     assert_eq!(d.vol_labels("mysterium-data"), Value::Null);
@@ -2162,19 +2346,31 @@ fn a_copy_that_prints_no_digest_is_never_taken_as_verified() {
 }
 
 #[test]
-fn a_record_without_a_digest_is_backed_up_again_while_the_original_is_there() {
-    let Install { d, .. } = install();
+fn a_record_without_a_digest_never_lets_its_backup_be_written() {
+    let Install { d, myst, .. } = install();
     let backup = backup_name("mysterium-data");
     Engine::create_volume(&d, &backup, &json!({BACKUP_LABEL: "mysterium-data"})).unwrap();
     d.i().data.insert(backup.clone(), identity());
     let dir = tmp();
     std::fs::create_dir_all(dir.path().join("volumes")).unwrap();
     write_3x_volume_record(dir.path(), &backup, &json!({}));
-    // The record proves nothing, so the backup is taken again before the original goes.
+    // The record proves nothing, and its backup is not this run's to write: the run stops.
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(&out, "holds no digest of its backup"));
+    assert!(d.copies().is_empty());
+    assert_eq!(d.data(&backup), Some(identity()));
+    assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+    assert_eq!(d.status("cashpilot-mysterium"), "running");
+    // Once the operator removed both, as the error says, the next run takes a new backup.
+    Engine::remove_volume(&d, &backup).unwrap();
+    State::new(dir.path())
+        .drop_record("volumes", "mysterium-data")
+        .unwrap();
     assert_eq!(go(&d, dir.path()).code, 0);
     assert_eq!(d.copies()[0], ("mysterium-data".to_owned(), backup.clone()));
     assert_eq!(d.data("mysterium-data"), Some(identity()));
-    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
     let state = State::new(dir.path());
     let record = state.get("volumes", "mysterium-data").unwrap().unwrap();
     assert_eq!(record["digest"], fake_digest(&identity()));
@@ -2209,7 +2405,7 @@ fn error_line(out: &Outcome, part: &str) -> bool {
 }
 
 #[test]
-fn an_inspect_that_fails_in_the_backup_never_trusts_an_older_record() {
+fn an_older_backup_is_never_restored_nor_written_again() {
     let Install { d, myst, .. } = install();
     let backup = backup_name("mysterium-data");
     let older = files(&[("node.db", "what an earlier run copied")]);
@@ -2228,17 +2424,30 @@ fn an_inspect_that_fails_in_the_backup_never_trusts_an_older_record() {
     d.i()
         .volume_errors
         .insert("mysterium-data".into(), vec!["daemon busy".into()]);
-    let out = go(&d, dir.path());
-    assert_eq!(out.code, 1);
-    assert!(error_line(&out, "daemon busy"));
-    // The saved plan was put back, and the fresh plan of the same run copied the original again:
-    // its current data is what ends up on the labelled volume, not the older backup.
+    for _ in 0..2 {
+        let out = go(&d, dir.path());
+        assert_eq!(out.code, 1);
+        // The first run reports the failed inspect, and each run that the original changed since
+        // that backup: the older data is never restored, and the backup never written.
+        assert!(error_line(&out, "changed since its backup"));
+        assert!(d.copies().is_empty());
+        assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
+        assert_eq!(d.status("cashpilot-mysterium"), "running");
+        assert_eq!(d.data("mysterium-data"), Some(identity()));
+        assert_eq!(d.data(&backup), Some(older.clone()));
+        assert_eq!(d.vol_labels("mysterium-data"), Value::Null);
+    }
+    // The operator removes the older backup and its record, as the error says.
+    Engine::remove_volume(&d, &backup).unwrap();
+    State::new(dir.path())
+        .drop_record("volumes", "mysterium-data")
+        .unwrap();
+    assert_eq!(go(&d, dir.path()).code, 0);
     assert_ne!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
     assert_eq!(d.status("cashpilot-mysterium"), "running");
     assert_eq!(d.data("mysterium-data"), Some(identity()));
     assert_eq!(d.data(&backup), Some(identity()));
-    assert_eq!(d.vol_labels("mysterium-data"), owner());
-    assert_eq!(go(&d, dir.path()).code, 0);
+    assert_eq!(d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
 }
 
 #[test]
@@ -2263,11 +2472,11 @@ fn an_inspect_that_fails_twice_still_restarts_the_earners_and_reports_the_first_
     ));
     assert_eq!(d.get("cashpilot-mysterium").unwrap()["Id"], myst.as_str());
     assert_eq!(d.status("cashpilot-mysterium"), "running");
-    // Whether the original is still there is unknown, so the plan stays.
-    assert_eq!(State::new(dir.path()).all("plans").unwrap().len(), 1);
+    // Nothing was backed up or removed, so the plan went with the rollback.
+    assert!(State::new(dir.path()).all("plans").unwrap().is_empty());
     assert_eq!(go(&d, dir.path()).code, 0);
     assert_eq!(d.data("mysterium-data"), Some(identity()));
-    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
     assert_eq!(d.status("cashpilot-mysterium"), "running");
 }
 
@@ -2300,7 +2509,7 @@ fn after_the_cutover_a_volume_that_took_the_name_never_overwrites_the_backup() {
     Engine::remove_volume(&d, "mysterium-data").unwrap();
     assert_eq!(go(&d, dir.path()).code, 0);
     assert_eq!(d.data("mysterium-data"), Some(identity()));
-    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
     assert_eq!(d.status("cashpilot-mysterium"), "running");
 }
 
@@ -2348,9 +2557,10 @@ fn a_3x_record_knows_its_original_by_its_creation_time() {
             assert_eq!(d.data(&backup), Some(identity()));
             assert_eq!(d.data("mysterium-data"), Some(theirs));
         } else {
-            // The same creation time: it is the original, so it is copied again as before.
+            // The same creation time: it is the original. It holds the recorded data, so the
+            // backup is never written again: only the restore copied.
             assert_eq!(out.code, 0);
-            assert_eq!(d.copies()[0], ("mysterium-data".to_owned(), backup.clone()));
+            assert_eq!(d.copies(), [(backup.clone(), "mysterium-data".to_owned())]);
             assert_eq!(d.data("mysterium-data"), Some(identity()));
             assert_eq!(d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
         }
@@ -2378,7 +2588,9 @@ fn restore_checks_the_backup_against_its_record_before_it_removes_the_original()
         )
         .unwrap();
     let mut m = Migrator::new(&d, State::new(dir.path()), "sha256:worker", "cashpilot", "");
-    let fault = m.restore("mysterium-data").unwrap_err();
+    let fault = m
+        .restore("mysterium-data", &BTreeSet::new(), false)
+        .unwrap_err();
     assert!(
         fault.message().contains("no longer holds what was copied"),
         "{fault}"
@@ -2436,7 +2648,7 @@ fn a_volume_taken_before_the_retry_puts_the_saved_plan_back() {
     Engine::remove_container(&d, &job).unwrap();
     assert_eq!(go(&d, dir.path()).code, 0);
     assert_eq!(d.data("mysterium-data"), Some(identity()));
-    assert_eq!(d.vol_labels("mysterium-data"), owner());
+    assert_eq!(d.vol_labels("mysterium-data")[OWNER_LABEL], OWNER);
     assert_eq!(d.status("cashpilot-mysterium"), "running");
 }
 
@@ -2613,24 +2825,26 @@ fn an_outsider_on_a_volume_past_the_cutover_stops_the_retry_before_any_copy() {
 }
 
 #[test]
-fn a_removal_cut_short_after_the_mark_carries_on_when_both_trees_match() {
+fn a_removal_cut_short_carries_on_from_the_recorded_creation_time() {
     let Install { d, .. } = install();
     let vol = "mysterium-data";
     let backup = backup_name(vol);
     let dir = tmp();
-    // Killed after the `cut_over` mark was saved, before Docker removed the original.
+    // Killed before Docker removed the original; the earner is gone, and the mark is set only
+    // once the original is.
     d.i().crash_on_remove_volume = Some(vol.into());
     assert_eq!(go(&d, dir.path()).code, KILLED);
+    assert!(d.get("cashpilot-mysterium").is_none());
     let state = State::new(dir.path());
     assert_eq!(
         state.get("volumes", vol).unwrap().unwrap()["cut_over"],
-        json!(true)
+        json!(false)
     );
     assert_eq!(d.vol_labels(vol), Value::Null);
     let copies = d.copies().len();
     let out = go(&d, dir.path());
     assert_eq!(out.code, 0);
-    // Both trees were read, never written, before the original went: only the restore copied.
+    // Its creation time, labels and data are the recorded ones: only the restore copied.
     assert_eq!(d.copies()[copies..], [(backup.clone(), vol.to_owned())]);
     assert_eq!(d.data(vol), Some(identity()));
     assert_eq!(d.data(&backup), Some(identity()));
@@ -2755,4 +2969,608 @@ fn the_docker_engine_speaks_docker_py_semantics_over_the_socket() {
         engine.remove_volume("gone"),
         Err(EngineError::NotFound(_))
     ));
+}
+
+// -- retries the reviews of #1475 found, each ending with every volume kept -------------------
+//
+// Every case below ends with the identity whole, no backup written over, no other container's
+// data wiped and no unrelated container touched. Where the migration cannot show that the state
+// is what it left, it stops with everything kept, and that is what the case asserts.
+
+const V: &str = "mysterium-data";
+const N: &str = "cashpilot-mysterium";
+const T: &str = "2026-12-01T08:00:00Z";
+
+/// After the restore removed the original, an unlabelled volume took the name while it made the
+/// new one. `created` is the original's creation time and `live` the one the retry reads;
+/// `legacy` drops the record's `cut_over` mark, as 3.x never writes one; `transient` fails the
+/// retry's first inspect of the volume.
+fn review_collision(created: Option<&str>, live: Option<&str>, legacy: bool, transient: bool) {
+    let Install { d, .. } = install();
+    let backup = backup_name(V);
+    let dir = tmp();
+    let theirs = files(&[("photos", "unrelated data")]);
+    d.i().vols.get_mut(V).unwrap().created = created.map(String::from);
+    d.i()
+        .squat_on_create
+        .insert(V.into(), (json!({}), theirs.clone()));
+    assert_eq!(go(&d, dir.path()).code, 1);
+    let state = State::new(dir.path());
+    let mut record = state.get("volumes", V).unwrap().unwrap();
+    assert_eq!(record["cut_over"], json!(true));
+    if legacy {
+        record.as_object_mut().unwrap().remove("cut_over");
+        state.put("volumes", V, &record).unwrap();
+    }
+    d.i().vols.get_mut(V).unwrap().created = live.map(String::from);
+    let copies = d.copies().len();
+    if transient {
+        d.i()
+            .volume_errors
+            .insert(V.into(), vec!["temporary".into()]);
+        assert_eq!(go(&d, dir.path()).code, 1);
+        assert!(state.get("volumes", V).unwrap().is_some());
+        assert_eq!(state.all("plans").unwrap().len(), 1);
+    }
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    // Not the original, or (the same creation time) not holding the recorded data.
+    assert!(
+        error_line(&out, "is not the volume whose data")
+            || error_line(&out, "changed since its backup")
+    );
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(&backup), Some(identity()));
+    assert_eq!(d.data(V), Some(theirs));
+    assert_eq!(
+        state.get("volumes", V).unwrap().unwrap()["digest"],
+        fake_digest(&identity())
+    );
+    assert_eq!(state.all("plans").unwrap().len(), 1);
+}
+
+#[test]
+fn review_legacy_no_recorded_time() {
+    review_collision(None, Some(T), true, false);
+}
+
+#[test]
+fn review_legacy_no_live_time() {
+    review_collision(Some("2024-03-01T10:00:00Z"), None, true, false);
+}
+
+#[test]
+fn review_legacy_unequal_times() {
+    review_collision(Some("2024-03-01T10:00:00Z"), Some(T), true, false);
+}
+
+#[test]
+fn review_marked_equal_times() {
+    review_collision(Some(T), Some(T), false, false);
+}
+
+#[test]
+fn review_rollback_forgets_legacy_record() {
+    review_collision(None, None, true, true);
+}
+
+#[test]
+fn review_corrupt_backup_after_completed_copy_prior_to_record() {
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    let backup = backup_name(V);
+    // The helper finished the copy back, but the run was killed before it saved `restored`;
+    // then the backup changed.
+    let changed = files(&[("bad", "changed since copy")]);
+    d.i().data.insert(V.into(), identity());
+    d.i().data.insert(backup.clone(), changed.clone());
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(V), Some(identity()));
+    assert_eq!(d.data(&backup), Some(changed));
+}
+
+#[test]
+fn review_outside_writer_during_retry_after_removal() {
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    d.add("outside", json!({}), &[(V, "/data")], &["bridge"], true);
+    let theirs = files(&[("new", "outside data")]);
+    d.i().data.insert(V.into(), theirs.clone());
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(V), Some(theirs));
+    assert_eq!(d.data(&backup_name(V)), Some(identity()));
+    assert_eq!(d.status("outside"), "running");
+}
+
+#[test]
+fn review_kill_after_mark_before_removal() {
+    // A record marked past the cutover while the original is still there is not a state the
+    // migration leaves: it sets the mark once the original is gone. So the unlabelled volume at
+    // the name is never taken for the original, and the run stops with both kept.
+    let Install { d, myst, .. } = install();
+    let dir = tmp();
+    save_plan(&d, dir.path(), &[N], &[V]);
+    let mut m = Migrator::new(&d, State::new(dir.path()), "sha256:worker", "cashpilot", "");
+    Engine::stop(&d, &myst).unwrap();
+    m.back_up(V, &[N.into()], &BTreeSet::from([myst.clone()]))
+        .unwrap();
+    Engine::remove_container(&d, &myst).unwrap();
+    let state = State::new(dir.path());
+    let mut record = state.get("volumes", V).unwrap().unwrap();
+    record["cut_over"] = json!(true);
+    state.put("volumes", V, &record).unwrap();
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(&out, "already removed the original"));
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(V), Some(identity()));
+    assert_eq!(d.data(&backup_name(V)), Some(identity()));
+    assert_eq!(state.all("plans").unwrap().len(), 1);
+}
+
+/// A real backup saved `cut_over: false`, then the earner went: the state a run killed between
+/// the removal of the containers and the restore leaves. `t` is the original's creation time.
+fn probe_pre(t: Option<&str>) -> (Fake, tempfile::TempDir) {
+    let Install { d, myst, .. } = install();
+    let dir = tmp();
+    d.i().vols.get_mut(V).unwrap().created = t.map(String::from);
+    save_plan(&d, dir.path(), &[N], &[V]);
+    Engine::stop(&d, &myst).unwrap();
+    let mut m = Migrator::new(&d, State::new(dir.path()), "sha256:worker", "cashpilot", "");
+    m.back_up(V, &[N.into()], &BTreeSet::from([myst.clone()]))
+        .unwrap();
+    Engine::remove_container(&d, &myst).unwrap();
+    assert_eq!(
+        State::new(dir.path()).get("volumes", V).unwrap().unwrap()["cut_over"],
+        false
+    );
+    (d, dir)
+}
+
+/// A person replaces the volume at the name.
+fn probe_replace(d: &Fake, data: Files, labels: Value, time: Option<&str>) {
+    Engine::remove_volume(d, V).unwrap();
+    d.volume(V, data, labels);
+    d.i().vols.get_mut(V).unwrap().created = time.map(String::from);
+}
+
+/// The plan and the records stay, and the backup holds the identity.
+fn kept_for_the_operator(d: &Fake, dir: &Path) {
+    let state = State::new(dir);
+    assert_eq!(state.all("plans").unwrap().len(), 1);
+    assert_eq!(
+        state.get("volumes", V).unwrap().unwrap()["digest"],
+        fake_digest(&identity())
+    );
+    assert_eq!(d.data(&backup_name(V)), Some(identity()));
+}
+
+#[test]
+fn probe_false_missing_time() {
+    let (d, dir) = probe_pre(None);
+    let other = files(&[("other", "data")]);
+    probe_replace(&d, other.clone(), json!({}), Some(T));
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(&out, "is not the volume whose data"));
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(V), Some(other));
+    kept_for_the_operator(&d, dir.path());
+}
+
+#[test]
+fn probe_false_equal_time() {
+    // The same creation time on another volume, which Docker's stamp makes all but impossible:
+    // the data still has to be the recorded data before anything is removed.
+    let (d, dir) = probe_pre(Some(T));
+    let other = files(&[("other", "data")]);
+    probe_replace(&d, other.clone(), json!({}), Some(T));
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(&out, "changed since its backup"));
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(V), Some(other));
+    kept_for_the_operator(&d, dir.path());
+}
+
+#[test]
+fn probe_legacy_equal_time() {
+    review_collision(Some(T), Some(T), true, false);
+}
+
+#[test]
+fn probe_fresh_id() {
+    // A new worker container took the earner's name and mounts an unrelated volume of the
+    // recorded name. The saved plan refuses it, and no new plan is made beside it.
+    let (Install { d, myst, .. }, dir) = killed_past_the_cutover();
+    write_3x_volume_record(dir.path(), &backup_name(V), &fake_digest(&identity()));
+    let other = files(&[("other", "data")]);
+    probe_replace(&d, other.clone(), json!({}), None);
+    let id = d.add(N, worker_labels(), &[(V, "/data")], &["bridge"], true);
+    assert_ne!(id, myst);
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    let plans = State::new(dir.path()).all("plans").unwrap();
+    assert_eq!(plans.len(), 1);
+    assert_eq!(plans[0]["containers"][0]["Id"], myst.as_str());
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(&backup_name(V)), Some(identity()));
+    assert_eq!(d.data(V), Some(other));
+    assert_eq!(d.status(&id), "running");
+}
+
+#[test]
+fn probe_rename() {
+    // The earner, by the id the plan saved, still mounts the original under another name: that
+    // is the original, and the verified 3.x backup is used as it is.
+    let Install { d, myst, .. } = install();
+    let dir = tmp();
+    save_plan(&d, dir.path(), &[N], &[V]);
+    d.edit(&myst, |c| c["Name"] = json!("/moved"));
+    d.volume(&backup_name(V), identity(), json!({BACKUP_LABEL: V}));
+    std::fs::create_dir_all(dir.path().join("volumes")).unwrap();
+    write_3x_volume_record(dir.path(), &backup_name(V), &fake_digest(&identity()));
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 0, "{:?}", out.lines);
+    assert_eq!(d.copies(), [(backup_name(V), V.to_owned())]);
+    assert_eq!(d.data(&backup_name(V)), Some(identity()));
+    assert_eq!(d.data(V), Some(identity()));
+    assert_eq!(d.status(N), "running");
+}
+
+#[test]
+fn probe_name_matching_old_id() {
+    // An unrelated container is named after the removed earner's full id; Docker resolves a
+    // name too, so the answer is held against the id itself.
+    let (Install { d, myst, .. }, dir) = killed_past_the_cutover();
+    let id = d.add(&myst, json!({}), &[], &["bridge"], true);
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 0, "{:?}", out.lines);
+    assert!(
+        d.get(&id).is_some(),
+        "removed an unrelated container named after the old id"
+    );
+    assert_eq!(d.status(&id), "running");
+    assert_eq!(d.data(V), Some(identity()));
+    assert_eq!(d.status(N), "running");
+}
+
+#[test]
+fn probe_backup_mounted() {
+    let (d, dir) = probe_pre(Some(T));
+    let b = backup_name(V);
+    d.add("outside", json!({}), &[(&b, "/data")], &["bridge"], true);
+    let extra = files(&[("operator", "only copy")]);
+    d.i().data.insert(b.clone(), extra.clone());
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(&b), Some(extra));
+    assert_eq!(d.data(V), Some(identity()));
+    assert_eq!(d.status("outside"), "running");
+}
+
+#[test]
+fn probe_owned_replacement() {
+    // Another worker-labelled volume, with another identity, took the half restored name: it
+    // lacks this migration's id, so it is never emptied.
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    let theirs = files(&[("another", "identity")]);
+    probe_replace(&d, theirs.clone(), owner(), Some(T));
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(&out, "is not the volume this migration made"));
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(V), Some(theirs));
+    assert!(d.get(N).is_none());
+    kept_for_the_operator(&d, dir.path());
+}
+
+#[test]
+fn probe_identical_stranger() {
+    // The same data under another project's label, after the migration removed the original.
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    probe_replace(&d, identity(), json!({"project": "other"}), Some(T));
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.vol_labels(V), json!({"project": "other"}));
+    assert_eq!(d.data(V), Some(identity()));
+    kept_for_the_operator(&d, dir.path());
+}
+
+/// A run killed while it recreated the earner: the volume is restored and recorded so.
+fn probe_restored() -> (Fake, tempfile::TempDir) {
+    let Install { d, .. } = install();
+    let dir = tmp();
+    d.i().crash_on_create = true;
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    assert_eq!(
+        State::new(dir.path()).get("volumes", V).unwrap().unwrap()["restored"],
+        true
+    );
+    (d, dir)
+}
+
+#[test]
+fn probe_restored_outside() {
+    // The volume this migration restored, which another container uses now: it is only mounted
+    // again, never copied into.
+    let (d, dir) = probe_restored();
+    let before = d.copies();
+    let extra = files(&[("operator", "new")]);
+    d.add("outside", json!({}), &[(V, "/data")], &["bridge"], true);
+    d.i().data.insert(V.into(), extra.clone());
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 0, "{:?}", out.lines);
+    assert_eq!(d.copies(), before);
+    assert_eq!(d.data(V), Some(extra));
+    assert_eq!(d.status("outside"), "running");
+    assert_eq!(d.status(N), "running");
+}
+
+#[test]
+fn probe_restored_replaced_outside() {
+    // The restored volume was replaced by one this migration did not make: the earner is never
+    // recreated on it.
+    let (d, dir) = probe_restored();
+    let extra = files(&[("operator", "new")]);
+    probe_replace(&d, extra.clone(), owner(), Some(T));
+    d.add("outside", json!({}), &[(V, "/data")], &["bridge"], true);
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(V), Some(extra));
+    assert!(
+        d.get(N).is_none(),
+        "started the earner on an unrelated volume"
+    );
+    kept_for_the_operator(&d, dir.path());
+}
+
+#[test]
+fn probe_partial_backup_mounted() {
+    // Killed while it copied into the backup; another container then mounted that half copy and
+    // wrote to it. It is never emptied while mounted, and the earner earns on its own volume.
+    let Install { d, myst, .. } = install();
+    let dir = tmp();
+    d.i().crash_at = Some(1);
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    let b = backup_name(V);
+    d.add("outside", json!({}), &[(&b, "/data")], &["bridge"], true);
+    let extra = files(&[("recent", "outside data")]);
+    d.i().data.insert(b.clone(), extra.clone());
+    let out = go(&d, dir.path());
+    assert_eq!((out.code, out.failures, out.warnings), (0, 0, 1));
+    assert!(d.copies().is_empty());
+    assert_eq!(d.data(&b), Some(extra));
+    assert_eq!(d.data(V), Some(identity()));
+    assert_eq!(d.get(N).unwrap()["Id"], myst.as_str());
+    assert_eq!(d.status(N), "running");
+    assert_eq!(d.status("outside"), "running");
+}
+
+#[test]
+fn probe_known_other_same_tree() {
+    // Another known creation time and another project's label, with the same data: not the
+    // original, whatever the data says.
+    let (d, dir) = probe_pre(Some("2023-10-01T01:02:03Z"));
+    probe_replace(&d, identity(), json!({"project": "other"}), Some(T));
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.vol_labels(V), json!({"project": "other"}));
+    assert_eq!(d.data(V), Some(identity()));
+    kept_for_the_operator(&d, dir.path());
+}
+
+#[test]
+fn probe_false_rollback() {
+    let (d, dir) = probe_pre(None);
+    let other = files(&[("other", "data")]);
+    probe_replace(&d, other.clone(), json!({}), Some(T));
+    d.i()
+        .volume_errors
+        .insert(V.into(), vec!["intermittent".into()]);
+    let copies = d.copies().len();
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert!(State::new(dir.path()).get("volumes", V).unwrap().is_some());
+    assert_eq!(go(&d, dir.path()).code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(V), Some(other));
+    kept_for_the_operator(&d, dir.path());
+}
+
+#[test]
+fn probe_unlink() {
+    // The plan cannot be dropped: the rollback logs it and the caller still gets the first error.
+    let Install { d, myst, .. } = install();
+    let dir = tmp();
+    save_plan(&d, dir.path(), &[N], &[V]);
+    let state = State::new(dir.path());
+    let mut plan = state.get("plans", N).unwrap().unwrap();
+    state.drop_record("plans", N).unwrap();
+    std::fs::create_dir(dir.path().join("plans").join(format!("{N}.json"))).unwrap();
+    let mut m = Migrator::new(&d, state, "sha256:worker", "cashpilot", "");
+    d.i()
+        .volume_errors
+        .insert(V.into(), vec!["first inspect".into()]);
+    let err = m.run_plan(&mut plan).unwrap_err();
+    assert!(format!("{err:?}").contains("first inspect"));
+    assert!(
+        m.log
+            .lines
+            .iter()
+            .any(|(_, s)| s.contains("could not be dropped"))
+    );
+    assert_eq!(d.status(&myst), "running");
+    assert_eq!(d.data(V), Some(identity()));
+}
+
+#[test]
+fn probe_late_user() {
+    // A writer mounts the half restored volume while the backup is read: the copy, read right
+    // after, sees it and stops.
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    d.i().after_digest = Some((backup_name(V), V.to_owned(), true));
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.status("new-writer"), "running");
+    assert_eq!(d.data(V), Some(files(&[("recent", "outside data")])));
+    kept_for_the_operator(&d, dir.path());
+}
+
+#[test]
+fn probe_live_backup_writer() {
+    // The volume holds the whole copy already, and a container that mounts the backup writes to
+    // it: the run stops before it reads either.
+    let (Install { d, .. }, dir) = killed_past_the_cutover();
+    d.i().data.insert(V.into(), identity());
+    let b = backup_name(V);
+    d.add(
+        "backup-user",
+        json!({}),
+        &[(&b, "/backup")],
+        &["bridge"],
+        true,
+    );
+    d.i().after_digest = Some((b.clone(), b.clone(), false));
+    let copies = d.copies().len();
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert_eq!(d.copies().len(), copies);
+    assert_eq!(d.data(V), Some(identity()));
+    assert_eq!(d.data(&b), Some(identity()));
+}
+
+#[test]
+fn probe_recovery_writer() {
+    // The stated limit: Docker has no lock on a volume, so a writer that mounts the original,
+    // writes and goes again between the last read and the removal is not seen. The identity is
+    // whole in the backup and the new volume; that one write is lost. The operator steps say to
+    // stop every other container on these volumes before the migration runs.
+    let Install { d, .. } = install();
+    let dir = tmp();
+    d.i().crash_on_remove_volume = Some(V.into());
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    d.i().after_digest = Some((V.into(), V.into(), false));
+    d.i().skip_reads = 1;
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 0, "{:?}", out.lines);
+    assert!(d.i().after_digest.is_none(), "the write happened");
+    assert_eq!(d.data(V), Some(identity()));
+    assert_eq!(d.data(&backup_name(V)), Some(identity()));
+}
+
+#[test]
+fn probe_recovery_writer_early() {
+    let Install { d, .. } = install();
+    let dir = tmp();
+    d.i().crash_on_remove_volume = Some(V.into());
+    assert_eq!(go(&d, dir.path()).code, KILLED);
+    d.i().after_digest = Some((V.into(), V.into(), false));
+    let out = go(&d, dir.path());
+    assert_eq!(out.code, 1);
+    assert!(error_line(&out, "changed since its backup"));
+    assert_eq!(d.data(V), Some(files(&[("recent", "outside data")])));
+    assert_eq!(d.data(&backup_name(V)), Some(identity()));
+}
+
+/// A saved plan, killed first at the removal of the original if `recovery`, and traced.
+fn traced(recovery: bool) -> (Fake, tempfile::TempDir) {
+    let Install { d, .. } = install();
+    let dir = tmp();
+    save_plan(&d, dir.path(), &[N], &[V]);
+    if recovery {
+        d.i().crash_on_remove_volume = Some(V.into());
+        assert_eq!(go(&d, dir.path()).code, KILLED);
+    }
+    d.i().state_dir = Some(dir.path().to_owned());
+    d.i().trace = true;
+    (d, dir)
+}
+
+/// What every run killed anywhere leaves behind: the next run ends whole.
+fn finished_whole(d: &Fake, dir: &Path, n: usize) {
+    let out = go(d, dir);
+    assert_eq!(out.code, 0, "{n} {:?}", out.lines);
+    assert_eq!(d.data(V), Some(identity()), "{n}");
+    assert_eq!(d.data(&backup_name(V)), Some(identity()), "{n}");
+    assert_eq!(d.status(N), "running", "{n}");
+    assert_eq!(d.vol_labels(V)[OWNER_LABEL], OWNER, "{n}");
+}
+
+#[test]
+fn probe_boundaries() {
+    for recovery in [false, true] {
+        let (d, dir) = traced(recovery);
+        assert_eq!(go(&d, dir.path()).code, 0);
+        let trace = d.i().events.clone();
+        assert!(trace.len() > 40, "recovery={recovery} {trace:?}");
+        for n in 1..=trace.len() {
+            let (d, dir) = traced(recovery);
+            d.i().kill = n;
+            assert_eq!(go(&d, dir.path()).code, KILLED, "{n}");
+            assert_eq!(d.i().events, trace[..n]);
+            assert!(
+                d.data(V) == Some(identity()) || d.data(&backup_name(V)) == Some(identity()),
+                "lost both at {n}"
+            );
+            finished_whole(&d, dir.path(), n);
+        }
+    }
+}
+
+/// A record is written to a temporary file and renamed into place, so a kill leaves it either
+/// as it was or as it is now. Each kill before an engine call already sees every record written
+/// since the call before; this puts the state folder back as it was before that earlier call,
+/// which is a kill right after it, before the records that follow it were renamed into place.
+#[test]
+fn probe_state_writes() {
+    for recovery in [false, true] {
+        let (d, dir) = traced(recovery);
+        assert_eq!(go(&d, dir.path()).code, 0);
+        let calls = d.i().events.len();
+        let mut tried = 0;
+        for n in 2..=calls + 1 {
+            let (d, dir) = traced(recovery);
+            if n <= calls {
+                d.i().kill = n;
+                assert_eq!(go(&d, dir.path()).code, KILLED, "{n}");
+            } else {
+                assert_eq!(go(&d, dir.path()).code, 0);
+            }
+            let before = d.i().snapshots[n - 2].clone();
+            if before == read_tree(dir.path()) {
+                continue;
+            }
+            tried += 1;
+            write_tree(dir.path(), &before);
+            d.i().trace = false;
+            assert!(
+                d.data(V) == Some(identity()) || d.data(&backup_name(V)) == Some(identity()),
+                "lost both at {n}"
+            );
+            finished_whole(&d, dir.path(), n);
+        }
+        // The fence network's record and its end, the volume record when the backup starts and
+        // once it is verified, the cutover and restore marks, and the plan's end; after a kill
+        // at the removal, the last three.
+        assert_eq!(tried, if recovery { 3 } else { 7 }, "recovery={recovery}");
+    }
 }
