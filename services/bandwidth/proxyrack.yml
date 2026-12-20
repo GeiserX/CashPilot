@@ -119,7 +119,7 @@ docker:
     # Copies started by CashPilotClub (the entrypoint above) log one of these lines
     # while they wait for the update host, and never the missing-module error
     # below. A client that connects again logs "connected to server".
-    - pattern: "\\[CashPilotClub\\] ProxyRack's (update server cannot be reached|client stopped)"
+    - pattern: "\\[(CashPilotClub|CashPilot)\\] ProxyRack's (update server cannot be reached|client stopped)"
       unless: "connected to server"
       window_hours: 1
       means: >-

@@ -23,7 +23,7 @@ The established CashPilotClub product line is complete. It includes the followin
 
 ## v4.0 — Unified Rust Server, Worker & Desktop
 
-**Status: In progress / final parity.** A single shared Rust workspace under `apps/server`, `apps/worker` and `apps/desktop` uses a shared Leptos UI. The lockstep 4.0.0 release replaces the Python server and worker and the Go/Wails Desktop while retaining their behavior. It provides a full 3.x/2.x upgrade path, including `.cpbackup` rollback, multi-architecture `amd64` and `arm64` images, and a frozen `:latest` tag on the 3.x line. The release completes `CashPilotClub` branding across docs, catalog entries and stores.
+**Status: In progress / final parity.** A single shared Rust workspace under `apps/server`, `apps/worker` and `apps/desktop` uses a shared Leptos UI. The lockstep 4.0.0 release replaces the Python server and worker and the Go/Wails Desktop while retaining their behavior. It provides a full 3.x/2.x upgrade path. `.cpbackup` files remain service identity and volume bundles for service backup and restore. The pre-4.0.0 rollback uses the database snapshot and saved configuration described in [UPGRADING.md](UPGRADING.md). Release images cover `amd64` and `arm64`, the `:latest` tag stays frozen on the 3.x line, and the release completes `CashPilotClub` branding across docs, catalog entries and stores.
 
 ## v4.1 — Fenced Browser Desktops, In-App VNC & Zero-Config Mesh
 

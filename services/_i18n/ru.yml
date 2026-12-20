@@ -6,7 +6,7 @@
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/ru.yml --restamp '<key>'
 "2miners-etc.description":
   text: "Отслеживайте невыплаченный баланс Ethereum Classic, который 2Miners хранит для вашего публичного адреса выплат ETC. Запустите собственный майнер и направьте его на пул. CashPilotClub считывает баланс и просит вас подтвердить выплаты, когда баланс уменьшается.\n"
-  source: "747461faaaff"
+  source: "67292a2ffc42"
 "2miners-etc.short_description":
   text: "Майнинг-пул Ethereum Classic, отслеживается по адресу выплат"
   source: "9a19622426b4"
@@ -21,7 +21,7 @@
   source: "67ca63927abf"
 "2miners-etc.payout.notes":
   text: "Невыплаченный баланс накапливается на 2Miners. Баланс кошелька считывается отдельно из сети Ethereum Classic. Прежде чем подтвердить выплату в CashPilotClub, проверьте в кошельке полученную сумму.\n"
-  source: "72e95aebfc18"
+  source: "5443d2646c8c"
 "2miners-etc.collector.credential_hint":
   text: "Введите публичный адрес выплат Ethereum Classic, который ваш майнер использует на 2Miners; он начинается с <b>0x</b>. Имя воркера не указывайте.\n"
   source: "70b5e684377a"
@@ -60,7 +60,7 @@
   source: "ddf49b1ead74"
 anyone-protocol.description:
   text: "Anyone Protocol (ранее ATOR) — децентрализованная приватная сеть с луковой маршрутизацией. Операторы узлов запускают ретрансляторы и получают токены ANYONE за предоставленный трафик. По сути, это «Tor с вознаграждением». CashPilotClub запускает его из собственного образа, собранного из подписанного Debian-пакета проекта, для amd64 и arm64. Настройка задаётся файлом anonrc, который монтируется в контейнер (Nickname, ContactInfo, ORPort и т. д.). Ретранслятор ничего не зарабатывает, пока за ним не заблокировано 100 ANYONE как минимум на 180 дней, а вознаграждения получают, подписав транзакцию в кошельке. Кроме того, ретранслятор вносит ваш публичный IP в каталог ретрансляторов сети, что может испортить репутацию IP, за которую платят приложения для заработка на домашнем трафике.\n"
-  source: "386991ed6f0d"
+  source: "fbc0a53bf102"
 anyone-protocol.short_description:
   text: "Децентрализованная луковая маршрутизация — ретрансляторы Tor с вознаграждением"
   source: "08395b97ce31"
@@ -78,7 +78,7 @@ anyone-protocol.payout.notes:
   source: "c1a9df600b29"
 anyone-protocol.collector.credential_hint:
   text: "Отпечатки ретрансляторов через запятую. Ни одна онлайн-панель их не показывает. Для ретранслятора, который запускает CashPilotClub, выполните <b>docker exec cashpilot-anyone-protocol cat /var/lib/anon/fingerprint</b> на хосте, где он работает. Для аппаратного ретранслятора откройте его Relay Control Panel по адресу <b>http://relayup.local</b> и посмотрите Fingerprint на странице Home.\n"
-  source: "ffa5be0d4953"
+  source: "91f458320217"
 anyone-protocol.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -96,7 +96,7 @@ anyone-protocol.disclosure.isp_risk:
   source: "d459ba0e209d"
 anyone-protocol.disclosure.account_rules:
   text: "Регистрировать аккаунт не нужно, поэтому и ограничивать на аккаунт нечего. Но чтобы зарабатывать, вам всё равно нужен Ethereum-кошелёк, в котором за каждым ретранслятором заблокировано 100 ANYONE как минимум на 180 дней, а CashPilotClub нужны отпечатки ретрансляторов, чтобы считывать вознаграждения. Проект не публикует лимит ретрансляторов на один IP, и в каталоге он тоже не указан."
-  source: "291f7428f6a2"
+  source: "b02c95378168"
 anyone-protocol.rating.cons.0.text:
   text: "Ретранслятор ничего не зарабатывает, пока за ним не заблокировано 100 ANYONE как минимум на 180 дней, а каждый запрос на вознаграждение подписывается в вашем кошельке."
   source: "28f5fad0e47d"
@@ -123,7 +123,7 @@ anyone-protocol.rating.pros.1.text:
   source: "0574b7d829b6"
 anyone-protocol.rating.pros.2.text:
   text: "CashPilotClub собирает собственный образ из опубликованной программы ретранслятора Anyone, для которой не нужен аккаунт."
-  source: "2e36c9093df6"
+  source: "29f92ef23821"
 anyone-protocol.rating.pros.3.text:
   text: "В условиях оператором указан Foundation for Anyone."
   source: "01c79e657711"
@@ -213,7 +213,7 @@ bitping.rating.pros.3.text:
   source: "ed18d77e904e"
 blockcast.description:
   text: "Blockcast BEACON — узел телеметрии и проверки доступности, работающий только на исходящем трафике, для вещательной CDN-сети Blockcast. Он зарабатывает только баллы: документация Blockcast сообщает, что начисление и отслеживание наград появятся скоро, а токен ещё не запущен. CashPilotClub показывает только BEACON (никогда RELAY: ему нужен стейк и входящие порты 53, 80, 443 и 2268, которые ломают барьер LAN). CashPilotClub не разворачивает Blockcast сам, потому что официальный стек Docker Compose монтирует /var/run/docker.sock от root, чтобы запускать соседние контейнеры. Это противоречит базовой защите CashPilotClub с прокси сокета."
-  source: "90939cf8addf"
+  source: "151174c60229"
 blockcast.short_description:
   text: "DePIN-узел beacon только с исходящим трафиком (только баллы, самостоятельное управление; без RELAY)"
   source: "279a5545f4bc"
@@ -231,7 +231,7 @@ blockcast.payout.notes:
   source: "28caaa574671"
 blockcast.requirements.note:
   text: "Только BEACON (только исходящий трафик, без входящих портов; НИКОГДА не включайте режим RELAY). Управляется самостоятельно через Blockcast/beacon-docker-compose, потому что blockcastd монтирует /var/run/docker.sock от root, чтобы запускать beacond и control-proxy. Это противоречит базовым правилам CashPilotClub для контейнеров без привилегий. Нужна однократная регистрация в браузере с Hardware ID и Challenge Key, которые выдаёт `blockcastd init`."
-  source: "695e731cfe82"
+  source: "56410adce8d0"
 blockcast.disclosure.sells:
   text: "Сигналы доступности сети и CDN-телеметрию (только в режиме BEACON)."
   source: "b4d93bb03f41"
@@ -243,7 +243,7 @@ blockcast.disclosure.data_collected:
   source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Низкий в режиме только BEACON (только исходящий трафик, без входящих портов). Режим RELAY открывает порты 53, 80, 443 и 2268 и раздаёт CDN-трафик, поэтому CashPilotClub его отклоняет."
-  source: "7ddb7b883bf9"
+  source: "c6f24f5d9a90"
 blockcast.disclosure.account_rules:
   text: "Зарегистрируйте каждый BEACON в приложении Blockcast с Hardware ID и Challenge Key, которые выводит `blockcastd init`. Баллы начисляются после 24 часов онлайн."
   source: "8d759f4c484a"
@@ -279,7 +279,7 @@ bytebenefit.payment.frequency:
   source: "be820103712e"
 bytebenefit.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 bytebenefit.referral.bonus.referrer:
   text: "20% заработка с трафика рефералов"
   source: "096a1e669ce2"
@@ -489,7 +489,7 @@ dawn.cashout.notes:
   source: "512e9e539167"
 dawn.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 dawn.referral.bonus.referrer:
   text: "20% вознаграждений за всё время участия тех, кого вы пригласили, 10% вознаграждений за всё время участия тех, кого пригласили они, и 5% вознаграждений на следующем уровне. По данным DAWN, эти ставки могут меняться."
   source: "2f2c4dcfe01c"
@@ -537,7 +537,7 @@ deeper-network.payment.frequency:
   source: "04f13cecbc50"
 deeper-network.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 deeper-network.referral.bonus.referrer:
   text: "Комиссия с продажи устройства"
   source: "571e7524161f"
@@ -564,7 +564,7 @@ deeper-network.rating.pros.1.text:
   source: "3247517e52f3"
 earnapp.description:
   text: "EarnApp от Bright Data позволяет продавать неиспользуемый трафик и получать пассивный доход. Bright Data — крупнейшая в мире прокси-сеть, которая обеспечивает сбор данных для компаний из Fortune 500. CashPilotClub запускает его из собственного образа: при первом запуске тот скачивает закреплённую сборку EarnApp с CDN Bright Data, проверяет её sha256 и запускает в облегчённом режиме, которому нужен только UUID.\n"
-  source: "ae6a864e8bbb"
+  source: "0cbb8e331141"
 earnapp.short_description:
   text: "Обмен трафиком — при поддержке Bright Data"
   source: "1b9f049172c9"
@@ -573,7 +573,7 @@ earnapp.docker.env.EARNAPP_UUID.label:
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
   text: "Идентификатор узла из 'earnapp showid' (sdk-node- и 32 строчных шестнадцатеричных символа). После развёртывания войдите в EarnApp и откройте адрес привязки устройства из журнала контейнера. Если адрес не виден, попросите владельца CashPilotClub привязать узел. Доход поступает на баланс после привязки узла."
-  source: "0b7e7ed7f90b"
+  source: "5458f4c4758e"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp постоянно не может связаться со своими серверами и перезапускается, поэтому зарабатывает мало или ничего. Перезапустите эту копию; если это повторяется, проверьте интернет-подключение этой машины."
   source: "5a0ef895b7d5"
@@ -615,7 +615,7 @@ earnapp.disclosure.account_rules:
   source: "3db063b70a3c"
 earnapp.rating.cons.0.text:
   text: "В справочном центре EarnApp сказано, что устанавливать его в Docker-контейнерах, виртуальных машинах, на хостинге или домашних серверах строго запрещено, а CashPilotClub запускает его именно так."
-  source: "f37a60bfdb30"
+  source: "1d05cb41eb49"
 earnapp.rating.cons.1.text:
   text: "В той же статье справки сказано, что аккаунт, замеченный в такой работе, закрывается без предупреждения, а его ожидающие выплаты отменяются."
   source: "a800fa42ea79"
@@ -744,7 +744,7 @@ ebesucher.cashout.notes:
   source: "abf928e1d583"
 ebesucher.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 ebesucher.referral.bonus.referrer:
   text: "8% от заработка каждого приглашённого, пожизненно, и 5% от тех, кого пригласят они; eBesucher платит это сверху"
   source: "0fede1f29d48"
@@ -801,7 +801,7 @@ flux.payment.frequency:
   source: "590433237f8a"
 flux.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 flux.requirements.min_bandwidth:
   text: "25 Mbps"
   source: "414c5c9be937"
@@ -837,7 +837,7 @@ golem.short_description:
   source: "88f817c25848"
 golem.earnings.notes:
   text: "Заработок зависит от оборудования, цен и спроса на задачи. Узлы только с CPU зарабатывают меньше. Узлы с GPU зарабатывают больше, но им нужна NVIDIA. Настройте агент провайдера Yagna в Linux вне CashPilotClub. Воспользуйтесь Docker-образом Golem или установите агент напрямую. Платежи в Polygon в токенах GLM."
-  source: "bdbc739c771a"
+  source: "ae9eed217e42"
 golem.payment.frequency:
   text: "По завершении каждой задачи"
   source: "1036d0c453bb"
@@ -846,7 +846,7 @@ golem.cashout.notes:
   source: "b796f82bcc3a"
 golem.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 golem.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -981,7 +981,7 @@ helium.payment.frequency:
   source: "75743e03bad2"
 helium.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 helium.rating.cons.0.text:
   text: "HIP 149 отменил вознаграждения Proof-of-Coverage 6 июля 2026 года; IoT-хотспоты теперь зарабатывают только за передаваемые данные, а более 114 000 из них не передали ничего."
   source: "e05c0111696f"
@@ -1002,7 +1002,7 @@ helium.rating.pros.1.text:
   source: "5b8501af73da"
 herominers-kas.description:
   text: "Отслеживайте невыплаченный баланс Kaspa, который HeroMiners хранит для вашего публичного адреса выплат. Запустите собственный майнер Kaspa и направьте его на пул. CashPilotClub считывает баланс пула и просит вас подтвердить выплаты, когда баланс уменьшается.\n"
-  source: "d27cc4c96f02"
+  source: "255265fdca7b"
 herominers-kas.short_description:
   text: "Майнинг-пул Kaspa, отслеживается по адресу выплат"
   source: "92c5784dcf30"
@@ -1017,7 +1017,7 @@ herominers-kas.cashout.notes:
   source: "ec7d597521ec"
 herominers-kas.payout.notes:
   text: "Баланс накапливается на HeroMiners. Прежде чем подтвердить выплату в CashPilotClub, проверьте в кошельке полученную сумму.\n"
-  source: "547b95fc6f1f"
+  source: "ce27915cf157"
 herominers-kas.collector.credential_hint:
   text: "Введите полный публичный адрес выплат Kaspa, который ваш майнер использует на HeroMiners. Укажите префикс <b>kaspa:</b> и не указывайте имя воркера.\n"
   source: "11b04c49529a"
@@ -1182,7 +1182,7 @@ honeygain.rating.pros.6.text:
   source: "25754dd4a31f"
 idlepay.description:
   text: "Пока не проверено: мы не нашли независимых подтверждений того, что IdlePay выплачивает деньги, компания молодая (её домен зарегистрирован в мае 2025 года), и она также продаёт прокси и SDK для приложений. CashPilotClub запускает только клиент для обмена трафиком. IdlePay платит фиксированную ставку за каждый GB трафика, который проходит через ваше подключение: $0.10/GB на домашнем подключении и $0.05/GB на адресе дата-центра или VPS. Официальный Docker-образ сам привязывается к вашему аккаунту с помощью ключа подключения и хранит сеанс входа на томе. Во всём аккаунте зарабатывает только одно подключение на каждый публичный IP. Выплаты производятся в USDT от $10, и каждая проверяется и отправляется вручную.\n"
-  source: "687e81693c85"
+  source: "a007f1c88525"
 idlepay.short_description:
   text: "Пока не проверено. Обмен трафиком — фиксированная ставка за GB, выплаты в USDT"
   source: "f214ea4900eb"
@@ -1224,7 +1224,7 @@ idlepay.requirements.hosting_note:
   source: "9eca7f46cada"
 idlepay.disclosure.sells:
   text: "Трафик, который маршрутизируется для бизнес-клиентов IdlePay. IdlePay также продаёт статические и ротируемые прокси и SDK для разработчиков приложений; CashPilotClub запускает только клиент для обмена трафиком."
-  source: "d4508c4f98e1"
+  source: "6dfb2503d3d4"
 idlepay.disclosure.third_party_traffic:
   text: "Да. Бизнес-клиенты IdlePay пропускают трафик через ваше подключение, и сайты видят его как исходящий с вашего IP."
   source: "ff5e150aa16b"
@@ -1281,7 +1281,7 @@ ionet.payment.frequency:
   source: "75743e03bad2"
 ionet.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 ionet.rating.cons.0.text:
   text: "Вознаграждения поставщикам выплачивались из эмиссии токенов независимо от оплаченных задач, а владельцы GPU сообщают, что их карты большую часть времени простаивают."
   source: "177f8e83c339"
@@ -1968,7 +1968,7 @@ kryptex-tari-randomx.rating.cons.3.text:
   source: "e292fa4b5cd3"
 kryptex-tari-randomx.rating.pros.0.text:
   text: "XMRig — открытый проект, поэтому любой может проверить майнер, который запускает CashPilotClub."
-  source: "9ae720451ae5"
+  source: "d64c217de8c0"
 kryptex-tari-randomx.rating.pros.1.text:
   text: "Kryptex платит напрямую на майнинговый кошелёк, не требуя аккаунта Kryptex."
   source: "464376797028"
@@ -2085,7 +2085,7 @@ kryptex-xelis.rating.pros.6.text:
   source: "3c8d6d513ec6"
 kryptex-xmr.description:
   text: "Майньте Monero (XMR) на CPU с XMRig, направленным на Kryptex Pool. Если майнить на email аккаунта Kryptex, награды зачисляются на баланс Kryptex, и их можно вывести в BTC, USDT или подарочными картами от $1 (или майнить XMR с минимумом пула 0.01 XMR). XMRig отдаёт 1% времени хеширования своим разработчикам, а Kryptex Pool берёт комиссию пула PPS+ 1%. CashPilotClub оставляет unMineable вариантом майнинга на CPU по умолчанию (комиссия платформы 0.75% с реферальным кодом CashPilotClub). Электричество может стоить больше, чем вы заработаете."
-  source: "471959561ae7"
+  source: "830b81b4636b"
 kryptex-xmr.short_description:
   text: "Майньте Monero на CPU с XMRig, направленным на Kryptex Pool"
   source: "cd1de529ff59"
@@ -2130,7 +2130,7 @@ kryptex-xmr.requirements.hosting_note:
   source: "8896f33e3cc8"
 kryptex-xmr.mining.pool_fee_note:
   text: "XMRig берёт комиссию разработчиков майнера 1%. Kryptex Pool отдельно берёт комиссию пула PPS+ 1% (1% в SOLO). Минимальная выплата — 0.01 XMR напрямую или от $1 через вывод с аккаунта Kryptex (BTC, USDT или подарочные карты; комиссии зависят от способа). unMineable остаётся вариантом CPU по умолчанию в CashPilotClub: комиссия платформы 0.75% с реферальным кодом CashPilotClub."
-  source: "0d34da44c21a"
+  source: "a1b3c8e65fd2"
 kryptex-xmr.disclosure.sells:
   text: "вычисления"
   source: "b04a12f6483e"
@@ -2157,13 +2157,13 @@ kryptex-xmr.rating.cons.2.text:
   source: "b9e573d31feb"
 kryptex-xmr.rating.pros.0.text:
   text: "XMRig — открытый проект, и CashPilotClub запускает закреплённый подписанный официальный релиз."
-  source: "988296f3388f"
+  source: "47a5e54b0670"
 kryptex-xmr.rating.pros.1.text:
   text: "Майнер отправляет хеши на опубликованный адрес Kryptex Pool и не пропускает чужой трафик."
   source: "9f0da232d6c8"
 kryptex-xmr.rating.pros.2.text:
   text: "XMRig — открытый проект, поэтому любой может проверить майнер, который запускает CashPilotClub."
-  source: "9ae720451ae5"
+  source: "d64c217de8c0"
 kryptex-xmr.rating.pros.3.text:
   text: "Kryptex платит напрямую на майнинговый кошелёк, не требуя аккаунта Kryptex."
   source: "464376797028"
@@ -2196,7 +2196,7 @@ mysterium.docker.env.UI_ADDRESS.description:
   source: "45c712be523e"
 mysterium.docker.env.UDP_PORTS.description:
   text: "UDP-порты, которые узел использует для VPN-сессий, в формате start:end. Пробросьте на роутере этот же диапазон. Каждая сессия занимает около двух портов, поэтому 30 портов по умолчанию выдерживают около 15 сессий одновременно — больше, чем получает домашний узел. Более широкий диапазон ничего не исправит и обойдётся дороже: каждый опубликованный порт замедляет запуск и удаление узла (300 портов запускаются около 12 с), CashPilotClub принимает не более 300, а со стандартным userland proxy Docker каждый порт ещё и занимает около 2.5 MB памяти. Если все сессии завершаются ошибкой, дело в роутере, а не в нехватке портов: см. «Routers that rewrite UDP source ports» в руководстве по Mysterium. Держите диапазон ниже 32768: порты 32768-60999 — это эфемерный диапазон Linux, где любая программа на хосте может ненадолго занять порт, а один занятый порт срывает запуск узла. Узел, у которого диапазон уже задан, сохраняет его."
-  source: "530524e2e718"
+  source: "0a56621a9daa"
 mysterium.docker.runtime_reason:
   text: "gVisor не даёт ему ни iptables-nft, ни WireGuard ядра, а они нужны ему для передачи трафика."
   source: "d8a72a275579"
@@ -2205,7 +2205,7 @@ mysterium.docker.critical_volumes.0.holds:
   source: "97272764fec0"
 mysterium.docker.health_signals.0.means:
   text: "Узел не может выполнить sudo внутри своего контейнера, поэтому не может настроить VPN-интерфейс и файрвол, и каждая сессия срывается на этапе настройки: узел выглядит работающим, но ничего не зарабатывает. Контейнер был создан без возможностей SETUID и SETGID. Обновите CashPilotClub и воркер, на котором работает этот узел, затем переразверните Mysterium из панели; идентификатор узла хранится в его томе данных и сохранится."
-  source: "8b06c9deb5fd"
+  source: "8205142d40e1"
 mysterium.docker.health_signals.1.means:
   text: "За последние 6 часов ни одна VPN-сессия не подключилась к этому узлу напрямую. Все перешли на hole punching, а многим покупателям так подключиться не удаётся, поэтому узел зарабатывает меньше. Его UDP-порты недоступны из интернета. На роутере пробросьте диапазон UDP-портов ${UDP_PORTS} (start:end, один и тот же диапазон с обеих сторон) на ${HOST_ADDRESS}. Предупреждение исчезнет само, как только какая-нибудь сессия подключится напрямую."
   source: "86ff9f3ffbb4"
@@ -2307,7 +2307,7 @@ nodepay.cashout.notes:
   source: "432a7c5ca989"
 nodepay.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 nodepay.daily_reward.what:
   text: "Ежедневный чек-ин в приложении Nodepay."
   source: "5d284d5194d1"
@@ -2412,7 +2412,7 @@ nodle.cashout.notes:
   source: "1de691823f55"
 nodle.payout.notes:
   text: "Ваши NODL хранятся в собственном кошельке приложения Nodle в ZKsync Era. CashPilotClub не видит адрес этого кошелька."
-  source: "796d67192f5f"
+  source: "cfa0f2f728cc"
 nodle.referral.bonus.referrer:
   text: "Вознаграждение в NODL за каждого нового активного пользователя, присоединившегося по приглашению (Nodle не публикует сумму)"
   source: "03308fe33661"
@@ -2481,7 +2481,7 @@ nosana.rating.pros.1.text:
   source: "2fa79986d603"
 ocean.description:
   text: "OCEAN — майнинг-пул Bitcoin без аккаунта: ваш майнер входит, указывая ваш адрес Bitcoin в качестве имени пользователя, и пул платит на этот адрес. CashPilotClub здесь не запускает майнер. Он считывает невыплаченный баланс, который OCEAN хранит для вашего адреса, чтобы вы видели заработок своего ASIC (Bitaxe, Antminer) рядом с другими доходами. Невыплаченный баланс заработан, но не получен: OCEAN выплачивает его ончейн, как только он превысит порог выплаты.\n"
-  source: "5d25f28a3de5"
+  source: "403b0d773aa2"
 ocean.short_description:
   text: "Майнинг-пул Bitcoin, отслеживается по адресу выплат"
   source: "7fb9a12a78b2"
@@ -2493,7 +2493,7 @@ ocean.payment.frequency:
   source: "8e74f0cc80ec"
 ocean.cashout.notes:
   text: "OCEAN платит ончейн на ваш адрес, как только невыплаченный баланс достигает порога. Выплаты через Lightning (включаются по желанию, BOLT12) CashPilotClub не обнаруживает."
-  source: "2d0f3e2d7422"
+  source: "efcb3b41abcb"
 ocean.payout.notes:
   text: "Невыплаченное заработано, но не получено, пока OCEAN не выплатит его ончейн на этот адрес, если только вы не включили выплаты через Lightning."
   source: "ede2765fcbdd"
@@ -2622,7 +2622,7 @@ onocoy.rating.cons.4.text:
   source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
   text: "Обёртка RTKLIB, которую использует CashPilotClub, публикует свой Dockerfile и скрипты пересылки данных приёмника."
-  source: "b141ae8912fc"
+  source: "f9da1efa897c"
 onocoy.rating.pros.1.text:
   text: "onocoy Association основана в Швейцарии в 2021 году."
   source: "a62172b6135e"
@@ -2736,7 +2736,7 @@ passiveapp.payment.frequency:
   source: "be820103712e"
 passiveapp.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 passiveapp.referral.bonus.referrer:
   text: "10% их заработка пожизненно"
   source: "f0262d54b65c"
@@ -2916,7 +2916,7 @@ proxylite.payment.frequency:
   source: "be820103712e"
 proxylite.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 proxylite.referral.bonus.referrer:
   text: "15% их заработка пожизненно"
   source: "3168431b6644"
@@ -2979,7 +2979,7 @@ proxyrack.docker.health_signals.0.means:
   source: "0df8b8cfac10"
 proxyrack.docker.health_signals.1.means:
   text: "Клиент ProxyRack не скачался при запуске этой копии, потому что сервер обновлений ProxyRack был недоступен, поэтому копия работает, но ничего не зарабатывает. CashPilotClub перезапускает её каждые 6 часов, чтобы попробовать снова. Переразверните её, чтобы она получила собственный запуск CashPilotClub: он сохраняет клиент и сам повторяет попытку каждые 5 минут."
-  source: "0a2ee4b478b2"
+  source: "10145f22138d"
 proxyrack.device_link.steps:
   text: "Войдите в ProxyRack, откройте Devices, выберите Add device и вставьте этот UUID. Пока устройство не добавлено в ваш аккаунт, оно ни для кого не зарабатывает. Если вы указали API-ключ, контейнер регистрируется сам: проверьте, что устройство есть в списке."
   source: "54c4041903b5"
@@ -3153,7 +3153,7 @@ salad.cashout.notes:
   source: "5128232e4f57"
 salad.payout.notes:
   text: "Только PayPal и подарочные карты, никогда не криптовалюта. Адреса кошелька нет, поэтому у CashPilotClub нет ончейн-баланса для отображения."
-  source: "202ba88e23ba"
+  source: "3a97497ed189"
 salad.collector.credential_hint:
   text: "Войдите на <a href='https://app.salad.io' target='_blank'>app.salad.io</a>, нажмите F12 → Application → Cookies и скопируйте значение cookie <b>auth</b>."
   source: "06866b08538f"
@@ -3210,7 +3210,7 @@ sentinel-dvpn.payment.frequency:
   source: "02466db591a8"
 sentinel-dvpn.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 sentinel-dvpn.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -3261,7 +3261,7 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.description:
   source: "f6d6275a3a95"
 sia-hostd.docker.setup:
   text: "При развёртывании CashPilotClub создаёт новый кошелёк на машине, где работает узел, и один раз показывает его сид-фразу: запишите её. Чтобы использовать уже имеющийся кошелёк, вставьте вместо этого его сид-фразу. После развёртывания отправьте немного Siacoin на кошелёк узла для залога и комиссий, затем в панели добавьте папку хранилища (/storage), задайте цены и объявите хост.\n"
-  source: "63ba7c0d2fe1"
+  source: "31c8f6965b55"
 sia-hostd.docker.critical_volumes.0.holds:
   text: "Сид-фраза кошелька (hostd.yml), база данных кошелька, настройки хоста и состояние контрактов. Потеряв их, вы потеряете идентификатор узла и учёт доходов по контрактам; тогда единственным способом восстановить средства останется записанная вами сид-фраза."
   source: "d4893e66d686"
@@ -3279,7 +3279,7 @@ sia-hostd.cashout.notes:
   source: "d7cd78aecc51"
 sia-hostd.payout.notes:
   text: "Средства хранятся в кошельке Sia внутри узла, которым управляет сид-фраза. Сид-фраза хранится только в томе данных hostd на машине, где он работает; CashPilotClub её никогда не сохраняет. Фраза, которую вы записываете при создании кошелька, — единственный способ восстановления.\n"
-  source: "1ebb53c82965"
+  source: "4eb0c63fb3e0"
 sia-hostd.requirements.note:
   text: "Стабильный публичный адрес с проброшенными портами 9981 (TCP, консенсус) и 9984 (TCP и UDP, контракты арендаторов). Хостинг в дата-центрах и на VPS для Sia — обычное дело. Прежде чем узел сможет брать контракты, на кошельке должны быть Siacoin."
   source: "c703c483d7de"
@@ -3345,7 +3345,7 @@ spide.payment.frequency:
   source: "be820103712e"
 spide.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 spide.referral.bonus.referrer:
   text: "10% их заработка"
   source: "4a3b60ba9934"
@@ -3378,7 +3378,7 @@ spide.rating.cons.6.text:
   source: "008103c5731f"
 srbminer-multi.description:
   text: "Майните Pearl, Zano или Ravencoin на одном GPU NVIDIA. При первом запуске CashPilotClub скачивает официальный релиз SRBMiner-Multi и проверяет его SHA-256. Выбранный вами пул платит на ваш публичный адрес выплат. SRBMiner-Multi оставляет себе 2% времени хеширования на Pearl и 0.85% на двух других монетах. Электричество может стоить больше, чем монеты, которые вы заработаете."
-  source: "a32202ef76d4"
+  source: "a4ed682210fc"
 srbminer-multi.short_description:
   text: "Майнинг Pearl и других GPU-монет на GPU NVIDIA"
   source: "21ebe0c11493"
@@ -3534,7 +3534,7 @@ storj.payout.notes:
   source: "40cd2cdd19a1"
 storj.collector.credential_hint:
   text: "URL панели узла на порту 14002, с LAN IP сервера, а не localhost, например <b>http://192.168.1.10:14002</b>. Для нескольких узлов перечислите их URL через запятую: CashPilotClub их суммирует."
-  source: "e582f1e74baa"
+  source: "9347161aae3c"
 storj.requirements.note:
   text: "При распределении входящих данных Storj считает узлы в одной публичной подсети /24 одним узлом."
   source: "04fcb6c34704"
@@ -3591,7 +3591,7 @@ storj.rating.pros.2.text:
   source: "ebaa97a32f46"
 supportxmr.description:
   text: "SupportXMR — майнинг-пул Monero без аккаунта: ваш майнер входит, указывая ваш адрес Monero в качестве имени пользователя, и пул платит на этот адрес. CashPilotClub здесь не запускает майнер. Он считывает баланс, который SupportXMR хранит для вашего адреса, чтобы вы видели заработок своего CPU-майнера рядом с другими доходами. Баланс заработан, но не получен: пул выплачивает его, как только он превысит ваш порог выплаты.\n"
-  source: "46775dea0e78"
+  source: "57d988aa9511"
 supportxmr.short_description:
   text: "Майнинг-пул Monero, отслеживается по адресу выплат"
   source: "9addded0c933"
@@ -3606,7 +3606,7 @@ supportxmr.cashout.notes:
   source: "f3c8eaa23884"
 supportxmr.payout.notes:
   text: "Баланс заработан, но не получен, пока SupportXMR не выплатит его на этот адрес. Балансы Monero нельзя прочитать ончейн без приватного ключа просмотра (view key), а CashPilotClub его никогда не запрашивает, поэтому каждую выплату вы подтверждаете сами."
-  source: "cef087f09264"
+  source: "53144d52119c"
 supportxmr.collector.credential_hint:
   text: "Ваш адрес выплат Monero: имя пользователя, которое ваш майнер использует на SupportXMR, без частей <b>.workername</b> или <b>+difficulty</b>. Он публичный и не даёт доступа к средствам."
   source: "aa51d0d3b25f"
@@ -3840,7 +3840,7 @@ theta-edge.payment.frequency:
   source: "04f13cecbc50"
 theta-edge.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 theta-edge.rating.cons.0.text:
   text: "Theta платит операторам Edge Node в TFUEL."
   source: "454427152bbc"
@@ -3873,7 +3873,7 @@ titan.payment.frequency:
   source: "55a76f1b70c8"
 titan.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 titan.referral.bonus.referrer:
   text: "20% баллов за время работы расширения у тех, кого вы пригласили, и 10% у приглашённых ими пользователей, пока они держат расширение включённым. Дополнительно 2 500 TNTIP, когда приглашённый вами пользователь наберёт 100 часов работы расширения через домашнее подключение."
   source: "322c22bd4697"
@@ -4002,7 +4002,7 @@ traffmonetizer.rating.pros.3.text:
   source: "aee07e2646e6"
 unmineable.description:
   text: "Майните на CPU и получайте оплату в выбранной монете, например SHIB, DOGE или XMR. CashPilotClub запускает XMRig на пуле RandomX от unMineable, а unMineable конвертирует добытые вашим CPU Monero в вашу монету. Он платит на ваш публичный адрес, как только баланс достигает порога выплаты для этой монеты. Каждый воркер, который разворачивает CashPilotClub, содержит реферальный код CashPilotClub для unMineable, который снижает вашу комиссию платформы с 1% до 0.75%. Электричество может стоить больше, чем вы заработаете."
-  source: "a91a1a6282bd"
+  source: "2ecfbaafbfeb"
 unmineable.short_description:
   text: "Майните на CPU и получайте оплату в выбранной монете"
   source: "03bd0d4f2004"
@@ -4038,7 +4038,7 @@ unmineable.payment.frequency:
   source: "6132dc539a14"
 unmineable.cashout.notes:
   text: "unMineable платит на ваш адрес, как только баланс достигает порога выплаты для монеты. Пороги зависят от монеты и сети; CashPilotClub считывает тот, который unMineable сообщает для вашего адреса."
-  source: "119caa81a181"
+  source: "f0bac1367dfa"
 unmineable.payout.notes:
   text: "Баланс заработан, но не получен, пока unMineable не выплатит его на этот адрес. Сеть зависит от выбранной монеты."
   source: "25091c7aca36"
@@ -4056,7 +4056,7 @@ unmineable.requirements.hosting_note:
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
   text: "unMineable берёт комиссию платформы 1%. CashPilotClub добавляет свой реферальный код (#cashpilot-club) после имени каждого воркера, что снижает вашу комиссию до 0.75%. Затем unMineable платит мейнтейнеру CashPilotClub 0.25% ваших вознаграждений за майнинг; вы сохраняете 99.25%. У каждой монеты свой порог выплаты, например 0.03 XMR."
-  source: "6287ce9a3acf"
+  source: "07707d14143e"
 unmineable.disclosure.sells:
   text: "вычисления"
   source: "b04a12f6483e"
@@ -4119,7 +4119,7 @@ uprock.cashout.notes:
   source: "bdd272a48663"
 uprock.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 uprock.daily_reward.what:
   text: "Ежедневный чек-ин: раз в 24 часа на каждом устройстве отмечайтесь и смотрите три короткие рекламы, чтобы получить дополнительные UPT."
   source: "ea11313f606e"
@@ -4233,7 +4233,7 @@ vast-ai.cashout.notes:
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 vast-ai.referral.bonus.referrer:
   text: "3% от трат приглашённых арендаторов на всё время существования их аккаунта, в виде реферальных кредитов; до 75% можно вывести с отдельного реферального аккаунта"
   source: "a52e6fabeaac"
@@ -4293,7 +4293,7 @@ wipter.cashout.notes:
   source: "80cc5b3e017b"
 wipter.payout.notes:
   text: "Пока не определено: CashPilotClub ещё не проверил, где этот сервис хранит ваш заработок."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 wipter.referral.bonus.referrer:
   text: "10% их заработка на трафике после того, как они достигнут минимальной выплаты, за любое число приглашённых друзей"
   source: "1626bbf63745"
@@ -4329,7 +4329,7 @@ wipter.rating.cons.8.text:
   source: "10474b652f3e"
 xmrig.description:
   text: "Майните Monero на CPU. CashPilotClub запускает XMRig, а выбранный вами пул платит Monero на ваш публичный адрес выплат. XMRig отдаёт 1% времени хеширования на поддержку своих разработчиков. Электричество может стоить больше, чем XMR, которые вы заработаете."
-  source: "a578c826aa2d"
+  source: "84c0458b90e8"
 xmrig.short_description:
   text: "Майнинг Monero на CPU в выбранном вами пуле"
   source: "67b33077256d"

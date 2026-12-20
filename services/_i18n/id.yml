@@ -6,7 +6,7 @@
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/id.yml --restamp '<key>'
 "2miners-etc.description":
   text: "Pantau saldo Ethereum Classic yang belum dibayar, yang disimpan 2Miners untuk alamat pembayaran ETC publik Anda. Jalankan miner Anda sendiri dan arahkan ke pool. CashPilotClub membaca saldo tersebut dan meminta Anda mengonfirmasi pembayaran saat saldonya turun.\n"
-  source: "747461faaaff"
+  source: "67292a2ffc42"
 "2miners-etc.short_description":
   text: "Pool penambangan Ethereum Classic, dipantau lewat alamat pembayaran Anda"
   source: "9a19622426b4"
@@ -21,7 +21,7 @@
   source: "67ca63927abf"
 "2miners-etc.payout.notes":
   text: "Saldo yang belum dibayar terkumpul di 2Miners. Saldo dompet dibaca terpisah dari jaringan Ethereum Classic. Periksa jumlah yang Anda terima di dompet sebelum mengonfirmasi pembayaran di CashPilotClub.\n"
-  source: "72e95aebfc18"
+  source: "5443d2646c8c"
 "2miners-etc.collector.credential_hint":
   text: "Masukkan alamat pembayaran Ethereum Classic publik yang digunakan miner Anda di 2Miners, diawali dengan <b>0x</b>. Jangan sertakan nama worker.\n"
   source: "70b5e684377a"
@@ -60,7 +60,7 @@
   source: "ddf49b1ead74"
 anyone-protocol.description:
   text: "Anyone Protocol (dulu ATOR) adalah jaringan privasi onion routing terdesentralisasi. Operator node menjalankan node relay dan mendapatkan token ANYONE atas bandwidth yang disumbangkan. Anggap saja \"Tor berinsentif.\" CashPilotClub menjalankannya dari image miliknya sendiri, yang dibangun dari paket Debian bertanda tangan milik proyek tersebut, untuk amd64 dan arm64. Konfigurasi berbasis file melalui file anonrc yang di-mount ke dalam kontainer (Nickname, ContactInfo, ORPort, dll.). Relay tidak menghasilkan apa pun sampai 100 ANYONE dikunci untuknya selama minimal 180 hari, dan reward diklaim dengan menandatangani di dompet Anda. Relay juga mencantumkan IP publik Anda di direktori relay jaringan, yang dapat merusak reputasi IP yang dibayar oleh aplikasi bandwidth residensial.\n"
-  source: "386991ed6f0d"
+  source: "fbc0a53bf102"
 anyone-protocol.short_description:
   text: "Onion routing terdesentralisasi - node relay Tor berinsentif"
   source: "08395b97ce31"
@@ -78,7 +78,7 @@ anyone-protocol.payout.notes:
   source: "c1a9df600b29"
 anyone-protocol.collector.credential_hint:
   text: "Fingerprint relay yang dipisahkan koma. Tidak ada dasbor online yang menampilkannya. Untuk relay yang dijalankan CashPilotClub, jalankan <b>docker exec cashpilot-anyone-protocol cat /var/lib/anon/fingerprint</b> di host tempat relay itu berjalan. Untuk relay perangkat keras, buka Relay Control Panel-nya di <b>http://relayup.local</b> dan baca Fingerprint di halaman Home.\n"
-  source: "ffa5be0d4953"
+  source: "91f458320217"
 anyone-protocol.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -96,7 +96,7 @@ anyone-protocol.disclosure.isp_risk:
   source: "d459ba0e209d"
 anyone-protocol.disclosure.account_rules:
   text: "Tidak ada akun yang perlu didaftarkan, jadi tidak ada batas per akun. Untuk menghasilkan, Anda tetap memerlukan dompet Ethereum dengan 100 ANYONE dikunci untuk setiap relay selama minimal 180 hari, dan CashPilotClub memerlukan fingerprint relay untuk membaca reward. Proyek ini tidak memublikasikan batas relay per IP, dan katalog juga tidak mencantumkannya."
-  source: "291f7428f6a2"
+  source: "b02c95378168"
 anyone-protocol.rating.cons.0.text:
   text: "Relay tidak menghasilkan apa pun kecuali 100 ANYONE dikunci untuknya selama minimal 180 hari, dan setiap klaim reward ditandatangani di dompet Anda."
   source: "28f5fad0e47d"
@@ -123,7 +123,7 @@ anyone-protocol.rating.pros.1.text:
   source: "0574b7d829b6"
 anyone-protocol.rating.pros.2.text:
   text: "CashPilotClub membangun image miliknya sendiri dari perangkat lunak relay Anyone yang dipublikasikan, yang tidak memerlukan akun."
-  source: "2e36c9093df6"
+  source: "29f92ef23821"
 anyone-protocol.rating.pros.3.text:
   text: "Ketentuannya menyebut Foundation for Anyone sebagai operator."
   source: "01c79e657711"
@@ -213,7 +213,7 @@ bitping.rating.pros.3.text:
   source: "ed18d77e904e"
 blockcast.description:
   text: "Blockcast BEACON adalah node telemetri dan keterjangkauan yang hanya memakai koneksi keluar, untuk jaringan CDN siaran Blockcast. Node ini hanya mendapat poin: dokumentasi Blockcast menyebut perolehan dan pelacakan reward akan segera hadir, dan belum ada token yang diluncurkan. CashPilotClub hanya mencantumkan BEACON (tidak pernah RELAY, yang memerlukan stake dan port masuk 53, 80, 443, dan 2268 yang merusak pagar LAN). CashPilotClub tidak menerapkan Blockcast secara langsung karena stack Docker Compose resminya memasang /var/run/docker.sock sebagai root untuk menjalankan kontainer saudara, dan itu bertentangan dengan dasar keamanan proxy soket CashPilotClub."
-  source: "90939cf8addf"
+  source: "151174c60229"
 blockcast.short_description:
   text: "Node beacon DePIN khusus koneksi keluar (hanya poin, dikelola sendiri; tanpa RELAY)"
   source: "279a5545f4bc"
@@ -231,7 +231,7 @@ blockcast.payout.notes:
   source: "28caaa574671"
 blockcast.requirements.note:
   text: "Hanya BEACON (khusus koneksi keluar, tanpa port masuk; JANGAN PERNAH aktifkan mode RELAY). Dikelola sendiri lewat Blockcast/beacon-docker-compose karena blockcastd memasang /var/run/docker.sock sebagai root untuk menjalankan beacond dan control-proxy, dan itu bertentangan dengan dasar kontainer tanpa hak istimewa CashPilotClub. Perlu pendaftaran sekali di browser dengan Hardware ID dan Challenge Key dari `blockcastd init`."
-  source: "695e731cfe82"
+  source: "56410adce8d0"
 blockcast.disclosure.sells:
   text: "Sinyal keterjangkauan jaringan dan telemetri CDN (hanya mode BEACON)."
   source: "b4d93bb03f41"
@@ -243,7 +243,7 @@ blockcast.disclosure.data_collected:
   source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Rendah dalam mode BEACON saja (khusus koneksi keluar, tanpa port masuk). Mode RELAY membuka port 53, 80, 443, dan 2268 serta melayani lalu lintas CDN, jadi CashPilotClub menolaknya."
-  source: "7ddb7b883bf9"
+  source: "c6f24f5d9a90"
 blockcast.disclosure.account_rules:
   text: "Daftarkan setiap BEACON di aplikasi Blockcast dengan Hardware ID dan Challenge Key yang ditampilkan `blockcastd init`. Poin dimulai setelah 24 jam online."
   source: "8d759f4c484a"
@@ -279,7 +279,7 @@ bytebenefit.payment.frequency:
   source: "be820103712e"
 bytebenefit.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 bytebenefit.referral.bonus.referrer:
   text: "20% dari penghasilan lalu lintas referal"
   source: "096a1e669ce2"
@@ -489,7 +489,7 @@ dawn.cashout.notes:
   source: "512e9e539167"
 dawn.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 dawn.referral.bonus.referrer:
   text: "20% dari imbalan seumur hidup orang yang Anda referensikan, 10% dari imbalan seumur hidup orang yang mereka referensikan, dan 5% dari imbalan di tingkat berikutnya. Menurut DAWN, persentase ini bisa berubah."
   source: "2f2c4dcfe01c"
@@ -537,7 +537,7 @@ deeper-network.payment.frequency:
   source: "04f13cecbc50"
 deeper-network.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 deeper-network.referral.bonus.referrer:
   text: "Komisi dari penjualan perangkat"
   source: "571e7524161f"
@@ -564,7 +564,7 @@ deeper-network.rating.pros.1.text:
   source: "3247517e52f3"
 earnapp.description:
   text: "EarnApp dari Bright Data memungkinkan Anda menjual bandwidth yang tidak terpakai untuk penghasilan pasif. Bright Data adalah jaringan proxy terbesar di dunia, yang menjalankan pengumpulan data untuk perusahaan Fortune 500. CashPilotClub menjalankannya dari image miliknya sendiri, yang mengunduh build EarnApp yang dipatok dari CDN Bright Data saat pertama kali dijalankan, memeriksa sha256-nya, dan menjalankannya dalam mode lite hanya dengan UUID.\n"
-  source: "ae6a864e8bbb"
+  source: "0cbb8e331141"
 earnapp.short_description:
   text: "Berbagi bandwidth - didukung oleh Bright Data"
   source: "1b9f049172c9"
@@ -573,7 +573,7 @@ earnapp.docker.env.EARNAPP_UUID.label:
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
   text: "ID node dari 'earnapp showid' (sdk-node- diikuti 32 karakter heksadesimal huruf kecil). Setelah deployment, masuk ke EarnApp dan buka alamat penautan perangkat dari log kontainer. Jika alamat tidak terlihat, minta pemilik CashPilotClub untuk menautkan node. Penghasilan masuk ke saldo setelah node ditautkan."
-  source: "0b7e7ed7f90b"
+  source: "5458f4c4758e"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp terus gagal menjangkau servernya dan terus restart, sehingga menghasilkan sedikit atau tidak sama sekali. Restart salinan ini; jika terus terjadi, periksa koneksi internet mesin ini."
   source: "5a0ef895b7d5"
@@ -615,7 +615,7 @@ earnapp.disclosure.account_rules:
   source: "3db063b70a3c"
 earnapp.rating.cons.0.text:
   text: "Pusat bantuan EarnApp menyebutkan bahwa memasangnya di kontainer Docker, mesin virtual, layanan hosting, atau server rumahan dilarang keras, padahal begitulah cara CashPilotClub menjalankannya."
-  source: "f37a60bfdb30"
+  source: "1d05cb41eb49"
 earnapp.rating.cons.1.text:
   text: "Artikel bantuan yang sama menyebutkan bahwa akun yang ketahuan berjalan dengan cara itu ditutup tanpa pemberitahuan dan pembayaran yang tertunda dibatalkan."
   source: "a800fa42ea79"
@@ -744,7 +744,7 @@ ebesucher.cashout.notes:
   source: "abf928e1d583"
 ebesucher.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 ebesucher.referral.bonus.referrer:
   text: "8% dari penghasilan setiap referal, seumur hidup, ditambah 5% dari orang yang mereka referensikan; eBesucher membayarnya sebagai tambahan"
   source: "0fede1f29d48"
@@ -801,7 +801,7 @@ flux.payment.frequency:
   source: "590433237f8a"
 flux.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 flux.requirements.min_bandwidth:
   text: "25 Mbps"
   source: "414c5c9be937"
@@ -837,7 +837,7 @@ golem.short_description:
   source: "88f817c25848"
 golem.earnings.notes:
   text: "Penghasilan bergantung pada perangkat keras, harga, dan permintaan tugas. Node yang hanya CPU menghasilkan lebih sedikit. Node GPU menghasilkan lebih banyak tetapi memerlukan NVIDIA. Siapkan agen penyedia Yagna di Linux di luar CashPilotClub, dengan image Docker Golem atau melalui instalasi langsung. Pembayaran di Polygon dalam token GLM."
-  source: "bdbc739c771a"
+  source: "ae9eed217e42"
 golem.payment.frequency:
   text: "Per penyelesaian tugas"
   source: "1036d0c453bb"
@@ -846,7 +846,7 @@ golem.cashout.notes:
   source: "b796f82bcc3a"
 golem.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 golem.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -981,7 +981,7 @@ helium.payment.frequency:
   source: "75743e03bad2"
 helium.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 helium.rating.cons.0.text:
   text: "HIP 149 menghentikan reward Proof-of-Coverage pada 6 Juli 2026; hotspot IoT kini hanya menghasilkan dari data yang mereka bawa, dan lebih dari 114.000 di antaranya tidak membawa data sama sekali."
   source: "e05c0111696f"
@@ -1002,7 +1002,7 @@ helium.rating.pros.1.text:
   source: "5b8501af73da"
 herominers-kas.description:
   text: "Pantau saldo Kaspa yang belum dibayar, yang disimpan HeroMiners untuk alamat pembayaran publik Anda. Jalankan miner Kaspa Anda sendiri dan arahkan ke pool. CashPilotClub membaca saldo pool dan meminta Anda mengonfirmasi pembayaran saat saldonya turun.\n"
-  source: "d27cc4c96f02"
+  source: "255265fdca7b"
 herominers-kas.short_description:
   text: "Pool penambangan Kaspa, dipantau lewat alamat pembayaran Anda"
   source: "92c5784dcf30"
@@ -1017,7 +1017,7 @@ herominers-kas.cashout.notes:
   source: "ec7d597521ec"
 herominers-kas.payout.notes:
   text: "Saldo terkumpul di HeroMiners. Periksa jumlah yang Anda terima di dompet sebelum mengonfirmasi pembayaran di CashPilotClub.\n"
-  source: "547b95fc6f1f"
+  source: "ce27915cf157"
 herominers-kas.collector.credential_hint:
   text: "Masukkan alamat pembayaran Kaspa publik lengkap yang digunakan miner Anda di HeroMiners. Sertakan awalan <b>kaspa:</b> dan jangan sertakan nama worker.\n"
   source: "11b04c49529a"
@@ -1182,7 +1182,7 @@ honeygain.rating.pros.6.text:
   source: "25754dd4a31f"
 idlepay.description:
   text: "Belum terverifikasi: kami belum menemukan bukti independen bahwa IdlePay melakukan pembayaran, perusahaannya masih muda (domainnya berasal dari Mei 2025), dan perusahaan ini juga menjual proxy serta SDK aplikasi. CashPilotClub hanya menjalankan klien bandwidth. IdlePay membayar tarif tetap per GB untuk bandwidth yang dialirkan koneksi Anda: $0.10/GB di koneksi rumah dan $0.05/GB di alamat pusat data atau VPS. Image Docker resmi menautkan dirinya ke akun Anda dengan kunci pendaftaran dan menyimpan sesi masuknya di volume. Hanya satu koneksi per IP publik yang menghasilkan di seluruh akun. Pembayaran dalam USDT mulai $10, dan setiap pembayaran ditinjau serta dikirim secara manual.\n"
-  source: "687e81693c85"
+  source: "a007f1c88525"
 idlepay.short_description:
   text: "Belum terverifikasi. Berbagi bandwidth - tarif tetap per GB, pembayaran USDT"
   source: "f214ea4900eb"
@@ -1224,7 +1224,7 @@ idlepay.requirements.hosting_note:
   source: "9eca7f46cada"
 idlepay.disclosure.sells:
   text: "Bandwidth, dirutekan untuk pelanggan bisnis IdlePay. IdlePay juga menjual proxy statis dan berotasi serta SDK untuk pengembang aplikasi; CashPilotClub hanya menjalankan klien bandwidth."
-  source: "d4508c4f98e1"
+  source: "6dfb2503d3d4"
 idlepay.disclosure.third_party_traffic:
   text: "Ya. Pelanggan bisnis IdlePay merutekan lalu lintas melalui koneksi Anda, dan situs web melihatnya sebagai lalu lintas yang berasal dari IP Anda."
   source: "ff5e150aa16b"
@@ -1281,7 +1281,7 @@ ionet.payment.frequency:
   source: "75743e03bad2"
 ionet.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 ionet.rating.cons.0.text:
   text: "Reward pemasok dibayar dari emisi token terlepas dari ada tidaknya pekerjaan berbayar, dan pemilik GPU melaporkan kartu mereka menganggur hampir sepanjang waktu."
   source: "177f8e83c339"
@@ -1968,7 +1968,7 @@ kryptex-tari-randomx.rating.cons.3.text:
   source: "e292fa4b5cd3"
 kryptex-tari-randomx.rating.pros.0.text:
   text: "XMRig bersifat open source, jadi siapa pun dapat meninjau miner yang dijalankan CashPilotClub."
-  source: "9ae720451ae5"
+  source: "d64c217de8c0"
 kryptex-tari-randomx.rating.pros.1.text:
   text: "Kryptex membayar langsung ke dompet penambangan tanpa memerlukan akun Kryptex."
   source: "464376797028"
@@ -2085,7 +2085,7 @@ kryptex-xelis.rating.pros.6.text:
   source: "3c8d6d513ec6"
 kryptex-xmr.description:
   text: "Tambang Monero (XMR) dengan CPU Anda memakai XMRig yang diarahkan ke Kryptex Pool. Jika menambang dengan email akun Kryptex, reward masuk ke saldo Kryptex Anda sehingga Anda bisa tarik dana dalam BTC, USDT, atau kartu hadiah mulai $1 (atau menambang XMR dengan minimum pool 0.01 XMR). XMRig memakai 1% waktu hashing untuk pengembangnya, dan Kryptex Pool mengenakan biaya pool PPS+ 1%. CashPilotClub tetap menjadikan unMineable opsi penambangan CPU bawaan (biaya platform 0.75% dengan kode referal CashPilotClub). Biaya listrik bisa lebih besar daripada penghasilan Anda."
-  source: "471959561ae7"
+  source: "830b81b4636b"
 kryptex-xmr.short_description:
   text: "Tambang Monero di CPU Anda dengan XMRig yang diarahkan ke Kryptex Pool"
   source: "cd1de529ff59"
@@ -2130,7 +2130,7 @@ kryptex-xmr.requirements.hosting_note:
   source: "8896f33e3cc8"
 kryptex-xmr.mining.pool_fee_note:
   text: "XMRig memakai biaya pengembang penambang 1%. Kryptex Pool mengenakan biaya pool PPS+ 1% secara terpisah (1% untuk SOLO). Pembayaran minimum 0.01 XMR langsung, atau mulai $1 lewat tarik dana dari akun Kryptex (BTC, USDT, atau kartu hadiah; biaya berbeda menurut metode). unMineable tetap menjadi opsi CPU bawaan CashPilotClub dengan biaya platform 0.75% memakai kode referal CashPilotClub."
-  source: "0d34da44c21a"
+  source: "a1b3c8e65fd2"
 kryptex-xmr.disclosure.sells:
   text: "komputasi"
   source: "b04a12f6483e"
@@ -2157,13 +2157,13 @@ kryptex-xmr.rating.cons.2.text:
   source: "b9e573d31feb"
 kryptex-xmr.rating.pros.0.text:
   text: "XMRig bersifat open source dan CashPilotClub menjalankan rilis resmi yang disematkan dan ditandatangani."
-  source: "988296f3388f"
+  source: "47a5e54b0670"
 kryptex-xmr.rating.pros.1.text:
   text: "Penambang mengirim hash ke endpoint Kryptex Pool yang dipublikasikan dan tidak meneruskan lalu lintas orang lain."
   source: "9f0da232d6c8"
 kryptex-xmr.rating.pros.2.text:
   text: "XMRig bersifat open source, jadi siapa pun dapat meninjau miner yang dijalankan CashPilotClub."
-  source: "9ae720451ae5"
+  source: "d64c217de8c0"
 kryptex-xmr.rating.pros.3.text:
   text: "Kryptex membayar langsung ke dompet penambangan tanpa memerlukan akun Kryptex."
   source: "464376797028"
@@ -2196,7 +2196,7 @@ mysterium.docker.env.UI_ADDRESS.description:
   source: "45c712be523e"
 mysterium.docker.env.UDP_PORTS.description:
   text: "Port UDP yang digunakan node untuk sesi VPN, dalam format start:end. Teruskan rentang yang sama ini di router Anda. Setiap sesi memakai sekitar dua port, jadi 30 port default menampung sekitar 15 sesi sekaligus, lebih dari yang didapat node rumahan. Rentang yang lebih lebar tidak memperbaiki apa pun dan lebih mahal: setiap port yang dipublikasikan memperlambat start dan penghapusan node (300 port butuh sekitar 12 detik untuk start), CashPilotClub menerima paling banyak 300, dan dengan userland proxy default Docker setiap port juga memakan sekitar 2.5 MB memori. Jika semua sesi gagal, masalahnya ada di router, bukan karena port terlalu sedikit: lihat \"Routers that rewrite UDP source ports\" di panduan Mysterium. Jaga di bawah 32768: port 32768-60999 adalah rentang ephemeral Linux, tempat program apa pun di host bisa memakainya sesaat, dan satu port yang terpakai membuat start node gagal. Node yang sudah memiliki rentang tetap mempertahankannya."
-  source: "530524e2e718"
+  source: "0a56621a9daa"
 mysterium.docker.runtime_reason:
   text: "gVisor tidak menyediakan iptables-nft maupun WireGuard kernel, yang dibutuhkannya untuk membawa lalu lintas."
   source: "d8a72a275579"
@@ -2205,7 +2205,7 @@ mysterium.docker.critical_volumes.0.holds:
   source: "97272764fec0"
 mysterium.docker.health_signals.0.means:
   text: "Node tidak dapat menjalankan sudo di dalam kontainernya, sehingga tidak dapat mengonfigurasi antarmuka VPN atau firewall-nya dan setiap sesi gagal saat penyiapan: node terlihat online tetapi tidak menghasilkan apa pun. Kontainer dibuat tanpa capability SETUID dan SETGID. Perbarui CashPilotClub dan worker yang menjalankan node ini, lalu terapkan ulang Mysterium dari dasbor; identitas node tersimpan di volume datanya dan tetap dipertahankan."
-  source: "8b06c9deb5fd"
+  source: "8205142d40e1"
 mysterium.docker.health_signals.1.means:
   text: "Tidak ada sesi VPN dalam 6 jam terakhir yang menjangkau node ini secara langsung. Semuanya beralih ke hole punching, dan banyak pembeli gagal terhubung dengan cara itu, sehingga node menghasilkan lebih sedikit. Port UDP-nya tidak dapat dijangkau dari internet. Di router Anda, teruskan rentang port UDP ${UDP_PORTS} (start:end, rentang yang sama di kedua sisi) ke ${HOST_ADDRESS}. Peringatan ini hilang dengan sendirinya begitu ada sesi yang terhubung langsung."
   source: "86ff9f3ffbb4"
@@ -2307,7 +2307,7 @@ nodepay.cashout.notes:
   source: "432a7c5ca989"
 nodepay.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 nodepay.daily_reward.what:
   text: "Check-in harian di aplikasi Nodepay."
   source: "5d284d5194d1"
@@ -2412,7 +2412,7 @@ nodle.cashout.notes:
   source: "1de691823f55"
 nodle.payout.notes:
   text: "NODL Anda berada di dompet milik aplikasi Nodle sendiri di ZKsync Era. CashPilotClub tidak dapat melihat alamat dompet itu."
-  source: "796d67192f5f"
+  source: "cfa0f2f728cc"
 nodle.referral.bonus.referrer:
   text: "Reward NODL untuk setiap pengguna aktif baru yang bergabung melalui undangan (Nodle tidak memublikasikan jumlahnya)"
   source: "03308fe33661"
@@ -2481,7 +2481,7 @@ nosana.rating.pros.1.text:
   source: "2fa79986d603"
 ocean.description:
   text: "OCEAN adalah pool penambangan Bitcoin tanpa akun: miner Anda masuk dengan alamat Bitcoin Anda sebagai nama pengguna, dan pool membayar ke alamat itu. CashPilotClub tidak menjalankan miner di sini. CashPilotClub membaca saldo belum dibayar yang disimpan OCEAN untuk alamat Anda, sehingga Anda melihat apa yang dihasilkan ASIC Anda (Bitaxe, Antminer) di samping penghasilan Anda yang lain. Saldo belum dibayar sudah diperoleh tetapi belum diterima: OCEAN membayarnya on-chain begitu melewati ambang pembayaran.\n"
-  source: "5d25f28a3de5"
+  source: "403b0d773aa2"
 ocean.short_description:
   text: "Pool penambangan Bitcoin, dipantau lewat alamat pembayaran Anda"
   source: "7fb9a12a78b2"
@@ -2493,7 +2493,7 @@ ocean.payment.frequency:
   source: "8e74f0cc80ec"
 ocean.cashout.notes:
   text: "OCEAN membayar on-chain ke alamat Anda begitu saldo belum dibayar mencapai ambang. Pembayaran Lightning (opsional, BOLT12) tidak terdeteksi oleh CashPilotClub."
-  source: "2d0f3e2d7422"
+  source: "efcb3b41abcb"
 ocean.payout.notes:
   text: "Saldo belum dibayar sudah diperoleh tetapi belum diterima sampai OCEAN membayarnya on-chain ke alamat ini, kecuali Anda mengaktifkan pembayaran Lightning."
   source: "ede2765fcbdd"
@@ -2622,7 +2622,7 @@ onocoy.rating.cons.4.text:
   source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
   text: "Wrapper RTKLIB yang dipakai CashPilotClub memublikasikan Dockerfile dan skrip untuk meneruskan data penerima."
-  source: "b141ae8912fc"
+  source: "f9da1efa897c"
 onocoy.rating.pros.1.text:
   text: "onocoy Association didirikan di Swiss pada 2021."
   source: "a62172b6135e"
@@ -2736,7 +2736,7 @@ passiveapp.payment.frequency:
   source: "be820103712e"
 passiveapp.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 passiveapp.referral.bonus.referrer:
   text: "10% dari penghasilan mereka seumur hidup"
   source: "f0262d54b65c"
@@ -2916,7 +2916,7 @@ proxylite.payment.frequency:
   source: "be820103712e"
 proxylite.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 proxylite.referral.bonus.referrer:
   text: "15% dari penghasilan mereka seumur hidup"
   source: "3168431b6644"
@@ -2979,7 +2979,7 @@ proxyrack.docker.health_signals.0.means:
   source: "0df8b8cfac10"
 proxyrack.docker.health_signals.1.means:
   text: "Klien ProxyRack tidak terunduh saat salinan ini dimulai, karena server pembaruan ProxyRack tidak dapat dijangkau, jadi salinan ini berjalan tetapi tidak menghasilkan apa pun. CashPilotClub memulai ulang salinan ini setiap 6 jam untuk mencoba lagi. Terapkan ulang salinan ini agar mendapat proses mulai milik CashPilotClub sendiri, yang menyimpan klien dan mencoba lagi dengan sendirinya setiap 5 menit."
-  source: "0a2ee4b478b2"
+  source: "10145f22138d"
 proxyrack.device_link.steps:
   text: "Masuk ke ProxyRack, buka Devices, pilih Add device, dan tempel UUID ini. Sampai perangkat ada di akun Anda, perangkat itu tidak menghasilkan untuk siapa pun. Jika Anda memasukkan kunci API, kontainer mendaftarkan dirinya sendiri: periksa bahwa perangkat tercantum di sana."
   source: "54c4041903b5"
@@ -3153,7 +3153,7 @@ salad.cashout.notes:
   source: "5128232e4f57"
 salad.payout.notes:
   text: "Hanya PayPal dan kartu hadiah, tidak pernah kripto. Tidak ada alamat dompet, sehingga CashPilotClub tidak punya saldo on-chain untuk ditampilkan."
-  source: "202ba88e23ba"
+  source: "3a97497ed189"
 salad.collector.credential_hint:
   text: "Masuk di <a href='https://app.salad.io' target='_blank'>app.salad.io</a>, tekan F12 → Application → Cookies, salin nilai cookie <b>auth</b>."
   source: "06866b08538f"
@@ -3210,7 +3210,7 @@ sentinel-dvpn.payment.frequency:
   source: "02466db591a8"
 sentinel-dvpn.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 sentinel-dvpn.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -3261,7 +3261,7 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.description:
   source: "f6d6275a3a95"
 sia-hostd.docker.setup:
   text: "Saat penerapan, CashPilotClub membuat dompet baru di mesin yang menjalankan node dan menampilkan frasa pemulihannya satu kali: catatlah. Untuk menggunakan dompet yang sudah Anda miliki, tempel frasa pemulihannya sebagai gantinya. Setelah penerapan, kirim sejumlah Siacoin ke dompet node untuk jaminan dan biaya, lalu tambahkan folder penyimpanan (/storage), atur harga, dan umumkan host di dasbor.\n"
-  source: "63ba7c0d2fe1"
+  source: "31c8f6965b55"
 sia-hostd.docker.critical_volumes.0.holds:
   text: "Frasa pemulihan dompet (hostd.yml), database dompet, pengaturan host, dan state kontrak. Kehilangan ini berarti kehilangan identitas node dan pencatatan pendapatan kontrak; frasa pemulihan yang Anda catat lalu menjadi satu-satunya jalan untuk memulihkan dana."
   source: "d4893e66d686"
@@ -3279,7 +3279,7 @@ sia-hostd.cashout.notes:
   source: "d7cd78aecc51"
 sia-hostd.payout.notes:
   text: "Dana berada di dompet Sia yang dikendalikan frasa pemulihan di dalam node. Frasa pemulihan hanya ada di volume data hostd di mesin yang menjalankannya; CashPilotClub tidak pernah menyimpannya. Frasa yang Anda catat saat dompet dibuat adalah satu-satunya jalan pemulihan.\n"
-  source: "1ebb53c82965"
+  source: "4eb0c63fb3e0"
 sia-hostd.requirements.note:
   text: "Alamat publik yang stabil dengan port 9981 (TCP, konsensus) dan 9984 (TCP dan UDP, kontrak penyewa) diteruskan. Hosting di pusat data/VPS umum di Sia. Dompet memerlukan Siacoin sebelum node dapat menerima kontrak."
   source: "c703c483d7de"
@@ -3345,7 +3345,7 @@ spide.payment.frequency:
   source: "be820103712e"
 spide.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 spide.referral.bonus.referrer:
   text: "10% dari penghasilan mereka"
   source: "4a3b60ba9934"
@@ -3378,7 +3378,7 @@ spide.rating.cons.6.text:
   source: "008103c5731f"
 srbminer-multi.description:
   text: "Tambang Pearl, Zano, atau Ravencoin dengan satu GPU NVIDIA. CashPilotClub mengunduh rilis resmi SRBMiner-Multi saat pertama kali dijalankan dan memeriksa SHA-256-nya. Pool yang Anda pilih membayar ke alamat pembayaran publik Anda. SRBMiner-Multi mengambil 2% waktu hashing untuk Pearl dan 0.85% untuk dua koin lainnya. Listrik bisa lebih mahal daripada koin yang Anda hasilkan."
-  source: "a32202ef76d4"
+  source: "a4ed682210fc"
 srbminer-multi.short_description:
   text: "Tambang Pearl dan koin GPU lainnya di GPU NVIDIA"
   source: "21ebe0c11493"
@@ -3534,7 +3534,7 @@ storj.payout.notes:
   source: "40cd2cdd19a1"
 storj.collector.credential_hint:
   text: "URL dasbor node di port 14002, dengan IP LAN server, bukan localhost, misalnya <b>http://192.168.1.10:14002</b>. Untuk beberapa node, cantumkan URL-nya dipisahkan koma: CashPilotClub menjumlahkannya."
-  source: "e582f1e74baa"
+  source: "9347161aae3c"
 storj.requirements.note:
   text: "Untuk data masuk, Storj memperlakukan node di subnet publik /24 yang sama sebagai satu node."
   source: "04fcb6c34704"
@@ -3591,7 +3591,7 @@ storj.rating.pros.2.text:
   source: "ebaa97a32f46"
 supportxmr.description:
   text: "SupportXMR adalah pool penambangan Monero tanpa akun: miner Anda masuk dengan alamat Monero Anda sebagai nama pengguna, dan pool membayar ke alamat itu. CashPilotClub tidak menjalankan miner di sini. CashPilotClub membaca saldo yang disimpan SupportXMR untuk alamat Anda, sehingga Anda melihat apa yang dihasilkan miner CPU Anda di samping penghasilan Anda yang lain. Saldo sudah diperoleh tetapi belum diterima: pool membayarnya begitu melewati ambang pembayaran Anda.\n"
-  source: "46775dea0e78"
+  source: "57d988aa9511"
 supportxmr.short_description:
   text: "Pool penambangan Monero, dipantau lewat alamat pembayaran Anda"
   source: "9addded0c933"
@@ -3606,7 +3606,7 @@ supportxmr.cashout.notes:
   source: "f3c8eaa23884"
 supportxmr.payout.notes:
   text: "Saldo sudah diperoleh tetapi belum diterima sampai SupportXMR membayarnya ke alamat ini. Saldo Monero tidak dapat dibaca on-chain tanpa private view key, yang tidak pernah diminta CashPilotClub, jadi Anda mengonfirmasi setiap pembayaran sendiri."
-  source: "cef087f09264"
+  source: "53144d52119c"
 supportxmr.collector.credential_hint:
   text: "Alamat pembayaran Monero Anda: nama pengguna yang digunakan miner Anda di SupportXMR, tanpa bagian <b>.workername</b> atau <b>+difficulty</b>. Alamat ini publik dan tidak membuka akses ke dana apa pun."
   source: "aa51d0d3b25f"
@@ -3840,7 +3840,7 @@ theta-edge.payment.frequency:
   source: "04f13cecbc50"
 theta-edge.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 theta-edge.rating.cons.0.text:
   text: "Theta membayar operator Edge Node dalam TFUEL."
   source: "454427152bbc"
@@ -3873,7 +3873,7 @@ titan.payment.frequency:
   source: "55a76f1b70c8"
 titan.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 titan.referral.bonus.referrer:
   text: "20% dari poin waktu aktif orang yang Anda undang dan 10% dari poin orang yang mereka undang, selama mereka menjalankan ekstensi. Tambahan 2.500 TNTIP saat salah satu orang yang Anda undang mencapai 100 jam penggunaan ekstensi melalui koneksi internet rumah."
   source: "322c22bd4697"
@@ -4002,7 +4002,7 @@ traffmonetizer.rating.pros.3.text:
   source: "aee07e2646e6"
 unmineable.description:
   text: "Menambang dengan CPU Anda dan dibayar dengan koin pilihan Anda, seperti SHIB, DOGE, atau XMR. CashPilotClub menjalankan XMRig ke pool RandomX milik unMineable, dan unMineable mengonversi Monero yang ditambang CPU Anda menjadi koin Anda. Pembayaran dikirim ke alamat publik Anda begitu saldo mencapai ambang pembayaran koin tersebut. Setiap worker yang diterapkan CashPilotClub membawa kode referal unMineable milik CashPilotClub, yang menurunkan biaya platform Anda dari 1% menjadi 0.75%. Listrik bisa lebih mahal daripada yang Anda hasilkan."
-  source: "a91a1a6282bd"
+  source: "2ecfbaafbfeb"
 unmineable.short_description:
   text: "Menambang dengan CPU Anda dan dibayar dengan koin pilihan Anda"
   source: "03bd0d4f2004"
@@ -4038,7 +4038,7 @@ unmineable.payment.frequency:
   source: "6132dc539a14"
 unmineable.cashout.notes:
   text: "unMineable membayar ke alamat Anda begitu saldo mencapai ambang pembayaran koin tersebut. Ambang berbeda menurut koin dan jaringan; CashPilotClub membaca ambang yang dilaporkan unMineable untuk alamat Anda."
-  source: "119caa81a181"
+  source: "f0bac1367dfa"
 unmineable.payout.notes:
   text: "Saldo sudah diperoleh tetapi belum diterima sampai unMineable membayarnya ke alamat ini. Jaringannya bergantung pada koin yang Anda pilih."
   source: "25091c7aca36"
@@ -4056,7 +4056,7 @@ unmineable.requirements.hosting_note:
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
   text: "unMineable mengenakan biaya platform 1%. CashPilotClub menambahkan kode referalnya (#cashpilot-club) setelah setiap nama worker, yang menurunkan biaya Anda menjadi 0.75%. unMineable kemudian membayar pengelola CashPilotClub 0.25% dari reward penambangan Anda; Anda tetap mendapat 99.25%. Setiap koin memiliki ambang pembayarannya sendiri, misalnya 0.03 XMR."
-  source: "6287ce9a3acf"
+  source: "07707d14143e"
 unmineable.disclosure.sells:
   text: "komputasi"
   source: "b04a12f6483e"
@@ -4119,7 +4119,7 @@ uprock.cashout.notes:
   source: "bdd272a48663"
 uprock.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 uprock.daily_reward.what:
   text: "Check-in harian: sekali setiap 24 jam per perangkat, lakukan check-in dan tonton tiga iklan pendek untuk UPT tambahan."
   source: "ea11313f606e"
@@ -4233,7 +4233,7 @@ vast-ai.cashout.notes:
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 vast-ai.referral.bonus.referrer:
   text: "3% dari pengeluaran penyewa yang diajak, selama akun mereka ada, sebagai kredit referal; hingga 75% dapat dicairkan dari akun referal khusus"
   source: "a52e6fabeaac"
@@ -4293,7 +4293,7 @@ wipter.cashout.notes:
   source: "80cc5b3e017b"
 wipter.payout.notes:
   text: "Belum ditentukan: CashPilotClub belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 wipter.referral.bonus.referrer:
   text: "10% dari penghasilan lalu lintas mereka begitu mereka mencapai pembayaran minimum, untuk berapa pun teman yang Anda ajak"
   source: "1626bbf63745"
@@ -4329,7 +4329,7 @@ wipter.rating.cons.8.text:
   source: "10474b652f3e"
 xmrig.description:
   text: "Tambang Monero dengan CPU Anda. CashPilotClub menjalankan XMRig, dan pool pilihan Anda membayar Monero ke alamat pembayaran publik Anda. XMRig memakai 1% waktu hashing untuk mendukung pengembangnya. Listrik bisa lebih mahal daripada XMR yang Anda hasilkan."
-  source: "a578c826aa2d"
+  source: "84c0458b90e8"
 xmrig.short_description:
   text: "Tambang Monero dengan CPU Anda dan pool pilihan Anda"
   source: "67b33077256d"

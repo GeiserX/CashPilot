@@ -6,7 +6,7 @@
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/zh-Hans.yml --restamp '<key>'
 "2miners-etc.description":
   text: "跟踪 2Miners 为你的公开 ETC 收款地址保留的未付以太坊经典（Ethereum Classic）余额。请自行运行矿机程序并将其指向该矿池。CashPilotClub 会读取余额，并在余额下降时请你确认付款。\n"
-  source: "747461faaaff"
+  source: "67292a2ffc42"
 "2miners-etc.short_description":
   text: "以太坊经典矿池，按你的收款地址跟踪"
   source: "9a19622426b4"
@@ -21,7 +21,7 @@
   source: "67ca63927abf"
 "2miners-etc.payout.notes":
   text: "未付余额在 2Miners 累积。钱包余额是从以太坊经典链上单独读取的。在 CashPilotClub 中确认付款之前，请先在钱包中核对实际到账金额。\n"
-  source: "72e95aebfc18"
+  source: "5443d2646c8c"
 "2miners-etc.collector.credential_hint":
   text: "输入你的矿机在 2Miners 上使用的公开以太坊经典收款地址，以 <b>0x</b> 开头。不要包含任何矿工名。\n"
   source: "70b5e684377a"
@@ -60,7 +60,7 @@
   source: "ddf49b1ead74"
 anyone-protocol.description:
   text: "Anyone Protocol（原名 ATOR）是一个去中心化的洋葱路由隐私网络。节点运营者运行中继节点，并按贡献的带宽赚取 ANYONE 代币。可以把它理解为“有激励的 Tor”。CashPilotClub 使用自有镜像运行它，该镜像由项目签名的 Debian 软件包构建，支持 amd64 和 arm64。配置通过挂载到容器中的 anonrc 文件完成（Nickname、ContactInfo、ORPort 等）。中继在为其锁定 100 ANYONE 至少 180 天之前没有任何收益，奖励需要在你的钱包中签名领取。中继还会把你的公网 IP 列入网络的中继目录，这可能损害住宅带宽类应用所看重的 IP 信誉。\n"
-  source: "386991ed6f0d"
+  source: "fbc0a53bf102"
 anyone-protocol.short_description:
   text: "去中心化洋葱路由 - 有激励的 Tor 中继节点"
   source: "08395b97ce31"
@@ -78,7 +78,7 @@ anyone-protocol.payout.notes:
   source: "c1a9df600b29"
 anyone-protocol.collector.credential_hint:
   text: "以逗号分隔的中继指纹。没有任何在线仪表板会显示它们。对于 CashPilotClub 运行的中继，请在运行它的主机上执行 <b>docker exec cashpilot-anyone-protocol cat /var/lib/anon/fingerprint</b>。对于硬件中继，请在 <b>http://relayup.local</b> 打开它的 Relay Control Panel，并在 Home 页面查看 Fingerprint。\n"
-  source: "ffa5be0d4953"
+  source: "91f458320217"
 anyone-protocol.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -96,7 +96,7 @@ anyone-protocol.disclosure.isp_risk:
   source: "d459ba0e209d"
 anyone-protocol.disclosure.account_rules:
   text: "无需注册账户，因此也没有按账户的限制。要获得收益，你仍需要一个以太坊钱包，为每个中继锁定 100 ANYONE 至少 180 天，并且 CashPilotClub 需要中继指纹来读取奖励。该项目没有公布每个 IP 的中继数量上限，目录中也没有声明。"
-  source: "291f7428f6a2"
+  source: "b02c95378168"
 anyone-protocol.rating.cons.0.text:
   text: "除非为中继锁定 100 ANYONE 至少 180 天，否则中继没有任何收益，而且每次领取奖励都要在你的钱包中签名。"
   source: "28f5fad0e47d"
@@ -123,7 +123,7 @@ anyone-protocol.rating.pros.1.text:
   source: "0574b7d829b6"
 anyone-protocol.rating.pros.2.text:
   text: "CashPilotClub 使用 Anyone 公开的中继软件构建自有镜像，无需账户。"
-  source: "2e36c9093df6"
+  source: "29f92ef23821"
 anyone-protocol.rating.pros.3.text:
   text: "条款指明 Foundation for Anyone 为运营方。"
   source: "01c79e657711"
@@ -213,7 +213,7 @@ bitping.rating.pros.3.text:
   source: "ed18d77e904e"
 blockcast.description:
   text: "Blockcast BEACON 是 Blockcast 广播 CDN 网络的遥测与可达性节点，只使用出站连接。它只赚积分：Blockcast 的文档称赚取和跟踪奖励即将推出，目前还没有发行代币。CashPilotClub 只列出 BEACON（从不列出 RELAY，因为它需要质押，并需要开放入站端口 53、80、443 和 2268，会破坏局域网隔离墙）。CashPilotClub 不直接部署 Blockcast，因为其官方 Docker Compose 栈以 root 身份挂载 /var/run/docker.sock 来启动同级容器，这与 CashPilotClub 基于套接字代理的安全基线相冲突。"
-  source: "90939cf8addf"
+  source: "151174c60229"
 blockcast.short_description:
   text: "仅出站的 DePIN beacon 节点（只有积分，自行管理；不使用 RELAY）"
   source: "279a5545f4bc"
@@ -231,7 +231,7 @@ blockcast.payout.notes:
   source: "28caaa574671"
 blockcast.requirements.note:
   text: "仅限 BEACON（仅出站，无入站端口；切勿开启 RELAY 模式）。通过 Blockcast/beacon-docker-compose 自行管理，因为 blockcastd 以 root 身份挂载 /var/run/docker.sock 来启动 beacond 和 control-proxy，这与 CashPilotClub 的无特权容器基线相冲突。需要用 `blockcastd init` 给出的 Hardware ID 和 Challenge Key 在浏览器中注册一次。"
-  source: "695e731cfe82"
+  source: "56410adce8d0"
 blockcast.disclosure.sells:
   text: "网络可达性和 CDN 遥测信号（仅 BEACON 模式）。"
   source: "b4d93bb03f41"
@@ -243,7 +243,7 @@ blockcast.disclosure.data_collected:
   source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "在仅 BEACON 模式下较低（仅出站，无入站端口）。RELAY 模式会开放端口 53、80、443 和 2268 并提供 CDN 流量，因此 CashPilotClub 拒绝使用它。"
-  source: "7ddb7b883bf9"
+  source: "c6f24f5d9a90"
 blockcast.disclosure.account_rules:
   text: "用 `blockcastd init` 输出的 Hardware ID 和 Challenge Key 在 Blockcast 应用中注册每个 BEACON。在线 24 小时后开始计积分。"
   source: "8d759f4c484a"
@@ -279,7 +279,7 @@ bytebenefit.payment.frequency:
   source: "be820103712e"
 bytebenefit.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 bytebenefit.referral.bonus.referrer:
   text: "被推荐人流量收益的 20%"
   source: "096a1e669ce2"
@@ -489,7 +489,7 @@ dawn.cashout.notes:
   source: "512e9e539167"
 dawn.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 dawn.referral.bonus.referrer:
   text: "直接推荐用户终身所得奖励的 20%、他们推荐的用户终身所得奖励的 10%，以及下一级推荐用户所得奖励的 5%。DAWN 表示这些比例可能会变动。"
   source: "2f2c4dcfe01c"
@@ -537,7 +537,7 @@ deeper-network.payment.frequency:
   source: "04f13cecbc50"
 deeper-network.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 deeper-network.referral.bonus.referrer:
   text: "设备销售佣金"
   source: "571e7524161f"
@@ -564,7 +564,7 @@ deeper-network.rating.pros.1.text:
   source: "3247517e52f3"
 earnapp.description:
   text: "Bright Data 旗下的 EarnApp 让你出售闲置带宽来获得被动收入。Bright Data 是全球最大的代理网络，为财富 500 强企业的数据采集提供支持。CashPilotClub 使用自有镜像运行它：首次启动时从 Bright Data 的 CDN 下载固定版本的 EarnApp，校验其 sha256，然后以 lite 模式运行，只需一个 UUID。\n"
-  source: "ae6a864e8bbb"
+  source: "0cbb8e331141"
 earnapp.short_description:
   text: "带宽共享 - 由 Bright Data 支持"
   source: "1b9f049172c9"
@@ -573,7 +573,7 @@ earnapp.docker.env.EARNAPP_UUID.label:
   source: "085ebaea0cd9"
 earnapp.docker.env.EARNAPP_UUID.description:
   text: "节点 ID 由 'earnapp showid' 显示（sdk-node- 后接 32 个小写十六进制字符）。部署后登录 EarnApp，打开容器日志中的设备绑定地址。如果看不到该地址，请让 CashPilotClub 所有者绑定节点。节点绑定后，收益才会计入余额。"
-  source: "0b7e7ed7f90b"
+  source: "5458f4c4758e"
 earnapp.docker.health_signals.0.means:
   text: "EarnApp 一直无法连接其服务器并反复重启，因此收益很少或没有。请重启这个副本；如果问题持续，请检查这台机器的网络连接。"
   source: "5a0ef895b7d5"
@@ -615,7 +615,7 @@ earnapp.disclosure.account_rules:
   source: "3db063b70a3c"
 earnapp.rating.cons.0.text:
   text: "EarnApp 的帮助中心说，严禁将其安装在 Docker 容器、虚拟机、托管服务或家用服务器中，而 CashPilotClub 正是这样运行它的。"
-  source: "f37a60bfdb30"
+  source: "1d05cb41eb49"
 earnapp.rating.cons.1.text:
   text: "同一篇帮助文章说，一旦发现账户以这种方式运行，会在不另行通知的情况下终止账户，并取消其待付款项。"
   source: "a800fa42ea79"
@@ -744,7 +744,7 @@ ebesucher.cashout.notes:
   source: "abf928e1d583"
 ebesucher.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 ebesucher.referral.bonus.referrer:
   text: "每位被推荐人收益的 8%，终身有效，另加其推荐的人收益的 5%；由 eBesucher 额外支付"
   source: "0fede1f29d48"
@@ -801,7 +801,7 @@ flux.payment.frequency:
   source: "590433237f8a"
 flux.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 flux.requirements.min_bandwidth:
   text: "25 Mbps"
   source: "414c5c9be937"
@@ -837,7 +837,7 @@ golem.short_description:
   source: "88f817c25848"
 golem.earnings.notes:
   text: "收益取决于硬件、定价和任务需求。仅有 CPU 的节点收益较低。GPU 节点收益更高，但需要 NVIDIA。在 Linux 上独立于 CashPilotClub 设置 Yagna 提供者代理，可使用 Golem 的 Docker 镜像或直接安装。在 Polygon 上以 GLM 代币付款。"
-  source: "bdbc739c771a"
+  source: "ae9eed217e42"
 golem.payment.frequency:
   text: "每完成一个任务"
   source: "1036d0c453bb"
@@ -846,7 +846,7 @@ golem.cashout.notes:
   source: "b796f82bcc3a"
 golem.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 golem.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -981,7 +981,7 @@ helium.payment.frequency:
   source: "75743e03bad2"
 helium.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 helium.rating.cons.0.text:
   text: "HIP 149 于 2026 年 7 月 6 日取消了 Proof-of-Coverage 奖励；IoT 热点现在只按实际传输的数据获得收益，其中超过 114,000 个热点没有传输任何数据。"
   source: "e05c0111696f"
@@ -1002,7 +1002,7 @@ helium.rating.pros.1.text:
   source: "5b8501af73da"
 herominers-kas.description:
   text: "跟踪 HeroMiners 为你的公开收款地址保留的未付 Kaspa 余额。请自行运行 Kaspa 矿机程序并将其指向该矿池。CashPilotClub 会读取矿池余额，并在余额下降时请你确认付款。\n"
-  source: "d27cc4c96f02"
+  source: "255265fdca7b"
 herominers-kas.short_description:
   text: "Kaspa 矿池，按你的收款地址跟踪"
   source: "92c5784dcf30"
@@ -1017,7 +1017,7 @@ herominers-kas.cashout.notes:
   source: "ec7d597521ec"
 herominers-kas.payout.notes:
   text: "余额在 HeroMiners 累积。在 CashPilotClub 中确认付款之前，请先在钱包中核对实际到账金额。\n"
-  source: "547b95fc6f1f"
+  source: "ce27915cf157"
 herominers-kas.collector.credential_hint:
   text: "输入你的矿机在 HeroMiners 上使用的完整公开 Kaspa 收款地址。请包含 <b>kaspa:</b> 前缀，并去掉矿工名。\n"
   source: "11b04c49529a"
@@ -1182,7 +1182,7 @@ honeygain.rating.pros.6.text:
   source: "25754dd4a31f"
 idlepay.description:
   text: "尚未验证：我们没有找到 IdlePay 会付款的独立证据，该公司成立不久（其域名注册于 2025 年 5 月），而且它还出售代理和应用 SDK。CashPilotClub 只运行带宽客户端。IdlePay 按你的网络连接承载的带宽，以每 GB 固定费率付费：家庭网络 $0.10/GB，数据中心或 VPS 地址 $0.05/GB。官方 Docker 镜像通过接入密钥把自己关联到你的账户，并把登录信息保存在卷中。整个账户中每个公网 IP 只有一个连接能获得收益。付款以 USDT 支付，$10 起，每笔都经人工审核并手动发送。\n"
-  source: "687e81693c85"
+  source: "a007f1c88525"
 idlepay.short_description:
   text: "尚未验证。带宽共享 - 每 GB 固定费率，USDT 付款"
   source: "f214ea4900eb"
@@ -1224,7 +1224,7 @@ idlepay.requirements.hosting_note:
   source: "9eca7f46cada"
 idlepay.disclosure.sells:
   text: "带宽，为 IdlePay 的企业客户转发流量。IdlePay 还出售静态和轮换代理，以及面向应用开发者的 SDK；CashPilotClub 只运行带宽客户端。"
-  source: "d4508c4f98e1"
+  source: "6dfb2503d3d4"
 idlepay.disclosure.third_party_traffic:
   text: "是。IdlePay 的企业客户会通过你的网络连接转发流量，网站会看到这些流量来自你的 IP。"
   source: "ff5e150aa16b"
@@ -1281,7 +1281,7 @@ ionet.payment.frequency:
   source: "75743e03bad2"
 ionet.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 ionet.rating.cons.0.text:
   text: "供应方奖励来自代币增发，与是否有付费任务无关，GPU 所有者反映大部分时间处于闲置状态。"
   source: "177f8e83c339"
@@ -1968,7 +1968,7 @@ kryptex-tari-randomx.rating.cons.3.text:
   source: "e292fa4b5cd3"
 kryptex-tari-randomx.rating.pros.0.text:
   text: "XMRig 是开源的，因此任何人都可以审查 CashPilotClub 运行的挖矿软件。"
-  source: "9ae720451ae5"
+  source: "d64c217de8c0"
 kryptex-tari-randomx.rating.pros.1.text:
   text: "Kryptex 直接付款到挖矿钱包，无需 Kryptex 账户。"
   source: "464376797028"
@@ -2085,7 +2085,7 @@ kryptex-xelis.rating.pros.6.text:
   source: "3c8d6d513ec6"
 kryptex-xmr.description:
   text: "用 XMRig 指向 Kryptex Pool，以 CPU 挖 Monero（XMR）。用 Kryptex 账户邮箱挖矿时，奖励计入你的 Kryptex 余额，可从 $1 起提现为 BTC、USDT 或礼品卡（也可以直接挖 XMR，矿池最低 0.01 XMR）。XMRig 把 1% 的哈希时间用于支持开发者，Kryptex Pool 收取 1% 的 PPS+ 矿池费。CashPilotClub 仍以 unMineable 作为默认的 CPU 挖矿选项（使用 CashPilotClub 推荐码时平台费为 0.75%）。电费可能高于你的收益。"
-  source: "471959561ae7"
+  source: "830b81b4636b"
 kryptex-xmr.short_description:
   text: "用 XMRig 指向 Kryptex Pool，在 CPU 上挖 Monero"
   source: "cd1de529ff59"
@@ -2130,7 +2130,7 @@ kryptex-xmr.requirements.hosting_note:
   source: "8896f33e3cc8"
 kryptex-xmr.mining.pool_fee_note:
   text: "XMRig 收取 1% 的矿工开发者费。Kryptex Pool 另收 1% 的 PPS+ 矿池费（SOLO 为 1%）。最低付款额为直接 0.01 XMR，或通过 Kryptex 账户提现从 $1 起（BTC、USDT 或礼品卡；费用因方式而异）。unMineable 仍是 CashPilotClub 的默认 CPU 选项，使用 CashPilotClub 推荐码时平台费为 0.75%。"
-  source: "0d34da44c21a"
+  source: "a1b3c8e65fd2"
 kryptex-xmr.disclosure.sells:
   text: "算力"
   source: "b04a12f6483e"
@@ -2157,13 +2157,13 @@ kryptex-xmr.rating.cons.2.text:
   source: "b9e573d31feb"
 kryptex-xmr.rating.pros.0.text:
   text: "XMRig 开源，CashPilotClub 运行的是固定版本并经过签名的官方发布。"
-  source: "988296f3388f"
+  source: "47a5e54b0670"
 kryptex-xmr.rating.pros.1.text:
   text: "矿工只把哈希发送到 Kryptex Pool 公开的端点，不转发任何其他人的流量。"
   source: "9f0da232d6c8"
 kryptex-xmr.rating.pros.2.text:
   text: "XMRig 是开源的，因此任何人都可以审查 CashPilotClub 运行的挖矿软件。"
-  source: "9ae720451ae5"
+  source: "d64c217de8c0"
 kryptex-xmr.rating.pros.3.text:
   text: "Kryptex 直接付款到挖矿钱包，无需 Kryptex 账户。"
   source: "464376797028"
@@ -2196,7 +2196,7 @@ mysterium.docker.env.UI_ADDRESS.description:
   source: "45c712be523e"
 mysterium.docker.env.UDP_PORTS.description:
   text: "节点用于 VPN 会话的 UDP 端口，格式为 起始:结束。请在路由器上转发同样的范围。每个会话约占两个端口，所以默认的 30 个端口可同时承载约 15 个会话，比家用节点实际获得的还多。更大的范围解决不了任何问题，反而代价更高：每个发布的端口都会拖慢节点的启动和移除（300 个端口约需 12 s 启动），CashPilotClub 最多接受 300 个，而在 Docker 默认的 userland proxy 下，每个端口还会占用约 2.5 MB 内存。如果所有会话都失败，那是路由器的问题，而不是端口太少：请参阅 Mysterium 指南中的 \"Routers that rewrite UDP source ports\"。请保持在 32768 以下：32768-60999 是 Linux 的临时端口范围，主机上的任何程序都可能短暂占用其中某个端口，只要有一个端口被占用，节点就会启动失败。已有端口范围的节点会保留原范围。"
-  source: "530524e2e718"
+  source: "0a56621a9daa"
 mysterium.docker.runtime_reason:
   text: "gVisor 不提供 iptables-nft 和内核 WireGuard，而它需要这两者来传输流量。"
   source: "d8a72a275579"
@@ -2205,7 +2205,7 @@ mysterium.docker.critical_volumes.0.holds:
   source: "97272764fec0"
 mysterium.docker.health_signals.0.means:
   text: "节点无法在容器内运行 sudo，因此无法配置其 VPN 接口或防火墙，每个会话都在建立时失败：它看起来在线，却没有任何收益。该容器创建时没有 SETUID 和 SETGID 能力。请更新 CashPilotClub 和运行此节点的工作节点，然后在仪表板中重新部署 Mysterium；节点身份保存在其数据卷中，会被保留。"
-  source: "8b06c9deb5fd"
+  source: "8205142d40e1"
 mysterium.docker.health_signals.1.means:
   text: "过去 6 小时内没有任何 VPN 会话直接连到此节点。所有会话都退回到了打洞（hole punching）方式，而许多买家无法以这种方式连接，所以节点收益减少。它的 UDP 端口无法从互联网访问。请在路由器上将 UDP 端口范围 ${UDP_PORTS}（起始:结束，两侧使用相同范围）转发到 ${HOST_ADDRESS}。一旦有会话直接连接，此提示会自动消失。"
   source: "86ff9f3ffbb4"
@@ -2307,7 +2307,7 @@ nodepay.cashout.notes:
   source: "432a7c5ca989"
 nodepay.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 nodepay.daily_reward.what:
   text: "在 Nodepay 应用中每日签到。"
   source: "5d284d5194d1"
@@ -2412,7 +2412,7 @@ nodle.cashout.notes:
   source: "1de691823f55"
 nodle.payout.notes:
   text: "你的 NODL 存放在 Nodle 应用自己的钱包中，位于 ZKsync Era。CashPilotClub 无法看到该钱包的地址。"
-  source: "796d67192f5f"
+  source: "cfa0f2f728cc"
 nodle.referral.bonus.referrer:
   text: "每有一位通过邀请加入的新活跃用户，即可获得一笔 NODL 奖励（Nodle 未公布金额）"
   source: "03308fe33661"
@@ -2481,7 +2481,7 @@ nosana.rating.pros.1.text:
   source: "2fa79986d603"
 ocean.description:
   text: "OCEAN 是一个无需账户的比特币矿池：你的矿机以你的比特币地址作为用户名登录，矿池向该地址付款。CashPilotClub 在这里不运行矿机。它读取 OCEAN 为你的地址保留的未付余额，让你在其他收入旁边看到你的 ASIC 矿机（Bitaxe、Antminer）赚了多少。未付余额是已赚到但尚未收到的：一旦超过付款门槛，OCEAN 就会在链上支付。\n"
-  source: "5d25f28a3de5"
+  source: "403b0d773aa2"
 ocean.short_description:
   text: "比特币矿池，按你的收款地址跟踪"
   source: "7fb9a12a78b2"
@@ -2493,7 +2493,7 @@ ocean.payment.frequency:
   source: "8e74f0cc80ec"
 ocean.cashout.notes:
   text: "未付余额达到门槛后，OCEAN 会在链上向你的地址付款。CashPilotClub 检测不到 Lightning 付款（需选择开启，BOLT12）。"
-  source: "2d0f3e2d7422"
+  source: "efcb3b41abcb"
 ocean.payout.notes:
   text: "未付金额是已赚到但尚未收到的，直到 OCEAN 在链上付到此地址；如果你开启了 Lightning 付款则另当别论。"
   source: "ede2765fcbdd"
@@ -2622,7 +2622,7 @@ onocoy.rating.cons.4.text:
   source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
   text: "CashPilotClub 使用的 RTKLIB 封装公开了其 Dockerfile 和转发接收机数据的脚本。"
-  source: "b141ae8912fc"
+  source: "f9da1efa897c"
 onocoy.rating.pros.1.text:
   text: "onocoy Association 于 2021 年在瑞士成立。"
   source: "a62172b6135e"
@@ -2736,7 +2736,7 @@ passiveapp.payment.frequency:
   source: "be820103712e"
 passiveapp.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 passiveapp.referral.bonus.referrer:
   text: "终身获得其收益的 10%"
   source: "f0262d54b65c"
@@ -2916,7 +2916,7 @@ proxylite.payment.frequency:
   source: "be820103712e"
 proxylite.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 proxylite.referral.bonus.referrer:
   text: "终身获得其收益的 15%"
   source: "3168431b6644"
@@ -2979,7 +2979,7 @@ proxyrack.docker.health_signals.0.means:
   source: "0df8b8cfac10"
 proxyrack.docker.health_signals.1.means:
   text: "这个副本启动时没有下载到 ProxyRack 的客户端，因为无法连接 ProxyRack 的更新服务器，所以副本在运行，但没有任何收益。CashPilotClub 每 6 小时重启一次副本以便重试。请重新部署它，让它使用 CashPilotClub 自己的启动方式，这种方式会保留客户端，并每 5 分钟自行重试。"
-  source: "0a2ee4b478b2"
+  source: "10145f22138d"
 proxyrack.device_link.steps:
   text: "登录 ProxyRack，打开 Devices，选择 Add device 并粘贴此 UUID。设备加入你的账户之前，它不会为任何人产生收益。如果你填写了 API 密钥，容器会自行注册：请确认设备已出现在列表中。"
   source: "54c4041903b5"
@@ -3153,7 +3153,7 @@ salad.cashout.notes:
   source: "5128232e4f57"
 salad.payout.notes:
   text: "仅限 PayPal 和礼品卡，从不支持加密货币。没有钱包地址，因此 CashPilotClub 没有可显示的链上余额。"
-  source: "202ba88e23ba"
+  source: "3a97497ed189"
 salad.collector.credential_hint:
   text: "登录 <a href='https://app.salad.io' target='_blank'>app.salad.io</a>，按 F12 → Application → Cookies，复制 <b>auth</b> Cookie 的值。"
   source: "06866b08538f"
@@ -3210,7 +3210,7 @@ sentinel-dvpn.payment.frequency:
   source: "02466db591a8"
 sentinel-dvpn.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 sentinel-dvpn.requirements.min_bandwidth:
   text: "10 Mbps"
   source: "9941480e122c"
@@ -3261,7 +3261,7 @@ sia-hostd.docker.env.SIA_STORAGE_DIR.description:
   source: "f6d6275a3a95"
 sia-hostd.docker.setup:
   text: "部署时，CashPilotClub 会在运行节点的机器上创建一个新钱包，并只显示一次助记词：请把它抄下来。如果要使用你已有的钱包，请改为粘贴其助记词。部署完成后，向节点钱包转入一些 Siacoin 用于抵押和手续费，然后在仪表板中添加存储文件夹（/storage）、设置价格并发布托管公告。\n"
-  source: "63ba7c0d2fe1"
+  source: "31c8f6965b55"
 sia-hostd.docker.critical_volumes.0.holds:
   text: "钱包助记词（hostd.yml）、钱包数据库、托管设置和合约状态。丢失它会失去节点的身份和合约收入记录；此时你抄下的助记词就是找回资金的唯一途径。"
   source: "d4893e66d686"
@@ -3279,7 +3279,7 @@ sia-hostd.cashout.notes:
   source: "d7cd78aecc51"
 sia-hostd.payout.notes:
   text: "资金存放在节点内由助记词控制的 Sia 钱包中。助记词只保存在运行它的机器上 hostd 的数据卷中；CashPilotClub 从不存储它。创建钱包时你抄下的助记词是唯一的恢复途径。\n"
-  source: "1ebb53c82965"
+  source: "4eb0c63fb3e0"
 sia-hostd.requirements.note:
   text: "需要一个稳定的公网地址，并转发端口 9981（TCP，共识）和 9984（TCP 和 UDP，租用合约）。在 Sia 上使用数据中心/VPS 托管很常见。节点开始接受合约之前，钱包中需要有 Siacoin。"
   source: "c703c483d7de"
@@ -3345,7 +3345,7 @@ spide.payment.frequency:
   source: "be820103712e"
 spide.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 spide.referral.bonus.referrer:
   text: "其收益的 10%"
   source: "4a3b60ba9934"
@@ -3378,7 +3378,7 @@ spide.rating.cons.6.text:
   source: "008103c5731f"
 srbminer-multi.description:
   text: "用一张 NVIDIA GPU 挖 Pearl、Zano 或 Ravencoin。CashPilotClub 在首次启动时下载官方的 SRBMiner-Multi 发布版本并校验其 SHA-256。你选择的矿池会向你的公开收款地址付款。SRBMiner-Multi 在 Pearl 上抽取 2% 的哈希时间，在另外两种币上抽取 0.85%。电费可能高于你挖到的币的价值。"
-  source: "a32202ef76d4"
+  source: "a4ed682210fc"
 srbminer-multi.short_description:
   text: "用 NVIDIA GPU 挖 Pearl 及其他 GPU 币"
   source: "21ebe0c11493"
@@ -3534,7 +3534,7 @@ storj.payout.notes:
   source: "40cd2cdd19a1"
 storj.collector.credential_hint:
   text: "节点仪表板在端口 14002 上的 URL，使用服务器的局域网 IP 而不是 localhost，例如 <b>http://192.168.1.10:14002</b>。有多个节点时，请用逗号分隔列出它们的 URL：CashPilotClub 会把它们加总。"
-  source: "e582f1e74baa"
+  source: "9347161aae3c"
 storj.requirements.note:
   text: "分配传入数据时，Storj 将同一公网 /24 子网内的节点视为一个节点。"
   source: "04fcb6c34704"
@@ -3591,7 +3591,7 @@ storj.rating.pros.2.text:
   source: "ebaa97a32f46"
 supportxmr.description:
   text: "SupportXMR 是一个无需账户的门罗币（Monero）矿池：你的矿机以你的门罗币地址作为用户名登录，矿池向该地址付款。CashPilotClub 在这里不运行矿机。它读取 SupportXMR 为你的地址保留的余额，让你在其他收入旁边看到你的 CPU 矿机赚了多少。该余额是已赚到但尚未收到的：一旦超过你的付款门槛，矿池就会支付。\n"
-  source: "46775dea0e78"
+  source: "57d988aa9511"
 supportxmr.short_description:
   text: "门罗币矿池，按你的收款地址跟踪"
   source: "9addded0c933"
@@ -3606,7 +3606,7 @@ supportxmr.cashout.notes:
   source: "f3c8eaa23884"
 supportxmr.payout.notes:
   text: "该余额是已赚到但尚未收到的，直到 SupportXMR 付到此地址。没有私有查看密钥（view key）就无法在链上读取门罗币余额，而 CashPilotClub 从不索要该密钥，因此每笔付款都需要你自己确认。"
-  source: "cef087f09264"
+  source: "53144d52119c"
 supportxmr.collector.credential_hint:
   text: "你的门罗币收款地址：即你的矿机在 SupportXMR 上使用的用户名，去掉任何 <b>.workername</b> 或 <b>+difficulty</b> 部分。它是公开的，无法用来动用任何资金。"
   source: "aa51d0d3b25f"
@@ -3840,7 +3840,7 @@ theta-edge.payment.frequency:
   source: "04f13cecbc50"
 theta-edge.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 theta-edge.rating.cons.0.text:
   text: "Theta 以 TFUEL 向 Edge Node 运营者付款。"
   source: "454427152bbc"
@@ -3873,7 +3873,7 @@ titan.payment.frequency:
   source: "55a76f1b70c8"
 titan.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 titan.referral.bonus.referrer:
   text: "直接邀请的用户运行扩展所得积分的 20%，以及他们邀请的用户运行扩展所得积分的 10%。只要这些用户运行扩展，就会持续获得佣金。你直接邀请的用户在家庭网络上累计运行扩展满 100 小时后，你还可获得 2,500 TNTIP。"
   source: "322c22bd4697"
@@ -4002,7 +4002,7 @@ traffmonetizer.rating.pros.3.text:
   source: "aee07e2646e6"
 unmineable.description:
   text: "用你的 CPU 挖矿，并以你选择的币种收款，例如 SHIB、DOGE 或 XMR。CashPilotClub 运行 XMRig 连接 unMineable 的 RandomX 矿池，unMineable 会把你的 CPU 挖到的门罗币换成你选择的币。余额达到该币的付款门槛后，它会向你的公开地址付款。CashPilotClub 部署的每个矿工都带有 CashPilotClub 的 unMineable 推荐码，可将你的平台费从 1% 降至 0.75%。电费可能高于你的收益。"
-  source: "a91a1a6282bd"
+  source: "2ecfbaafbfeb"
 unmineable.short_description:
   text: "用 CPU 挖矿，以你选择的币种收款"
   source: "03bd0d4f2004"
@@ -4038,7 +4038,7 @@ unmineable.payment.frequency:
   source: "6132dc539a14"
 unmineable.cashout.notes:
   text: "余额达到该币的付款门槛后，unMineable 会向你的地址付款。门槛因币种和网络而异；CashPilotClub 读取 unMineable 为你的地址报告的门槛。"
-  source: "119caa81a181"
+  source: "f0bac1367dfa"
 unmineable.payout.notes:
   text: "该余额是已赚到但尚未收到的，直到 unMineable 付到此地址。所用的链取决于你选择的币种。"
   source: "25091c7aca36"
@@ -4056,7 +4056,7 @@ unmineable.requirements.hosting_note:
   source: "8896f33e3cc8"
 unmineable.mining.pool_fee_note:
   text: "unMineable 收取 1% 的平台费。CashPilotClub 会在每个矿工名后加上它的推荐码（#cashpilot-club），将你的费用降至 0.75%。随后 unMineable 会把你挖矿奖励的 0.25% 付给 CashPilotClub 的维护者；你保留 99.25%。每种币都有各自的付款门槛，例如 0.03 XMR。"
-  source: "6287ce9a3acf"
+  source: "07707d14143e"
 unmineable.disclosure.sells:
   text: "算力"
   source: "b04a12f6483e"
@@ -4119,7 +4119,7 @@ uprock.cashout.notes:
   source: "bdd272a48663"
 uprock.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 uprock.daily_reward.what:
   text: "每日签到：每台设备每 24 小时一次，签到并观看三条短广告，获得额外 UPT。"
   source: "ea11313f606e"
@@ -4233,7 +4233,7 @@ vast-ai.cashout.notes:
   source: "4fd2a1b89e19"
 vast-ai.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 vast-ai.referral.bonus.referrer:
   text: "被推荐租用者在其账户存续期间消费金额的 3%，以推荐额度形式发放；其中最多 75% 可从专用的推荐账户提现"
   source: "a52e6fabeaac"
@@ -4293,7 +4293,7 @@ wipter.cashout.notes:
   source: "80cc5b3e017b"
 wipter.payout.notes:
   text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "8d61a71de590"
+  source: "35306ed1b582"
 wipter.referral.bonus.referrer:
   text: "好友达到最低付款额后，获得其流量收益的 10%，推荐人数不限"
   source: "1626bbf63745"
@@ -4329,7 +4329,7 @@ wipter.rating.cons.8.text:
   source: "10474b652f3e"
 xmrig.description:
   text: "用你的 CPU 挖门罗币。CashPilotClub 运行 XMRig，你选择的矿池会以门罗币向你的公开收款地址付款。XMRig 会用 1% 的哈希时间支持其开发者。电费可能高于你挖到的 XMR 的价值。"
-  source: "a578c826aa2d"
+  source: "84c0458b90e8"
 xmrig.short_description:
   text: "用你的 CPU 和自选矿池挖门罗币"
   source: "67b33077256d"
