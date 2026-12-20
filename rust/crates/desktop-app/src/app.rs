@@ -4429,8 +4429,11 @@ fn staged_join_proven(
     match backend.get(KEYRING_SERVICE, account) {
         Ok(secret) => Ok(proves(secret.expose())),
         Err(KeychainError::NotFound) => Ok(false),
-        // No keychain on this computer (as `read_secret` reads it): nothing staged there.
-        Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => Ok(false),
+        // An unreachable keychain (a Secret Service that is down) may still hold the
+        // staged key, so it proves nothing either way: report it and change nothing, so
+        // the next start retries. Go never rolls config.json back on a keychain read
+        // (`internal/config/pairing.go:215-234`, `pairing.go:328-338`); the fleet twin
+        // `PairingStore::repair_interrupted_publication` errors the same way.
         Err(e) => Err(format!(
             "cannot check the staged pairing key in {account}: {e}"
         )),
@@ -6841,6 +6844,85 @@ mod tests {
         assert!(err.contains("Desktop 1.x"), "{err}");
         assert_eq!(std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
         assert!(read_pairing_file(dir.path()).unwrap().is_none());
+    }
+
+    /// An interrupted join whose proof can only sit in an unreachable keychain is left
+    /// as it is, with an error, so the next start retries; a proof in the fallback file
+    /// still completes it.
+    #[test]
+    fn interrupted_join_with_unavailable_keychain_is_kept_for_retry() {
+        use cashpilot_desktop_runtime::keychain::KeychainError;
+        struct UnavailSecretService;
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for UnavailSecretService {
+            fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+                Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+            }
+            fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+                Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+                Err(KeychainError::Unavailable("no Secret Service".to_owned()))
+            }
+            fn is_always_present(&self) -> bool {
+                false
+            }
+        }
+        const OLD: &str = "https://old-hub.example.test:8443";
+        const NEW: &str = "https://new-hub.example.test:8443";
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut cfg = seed_pairing(dir.path(), "rev-old", OLD, false);
+        cfg.pairing_revision = "rev-new".to_owned();
+        cfg.upstream_url = NEW.to_owned();
+        write_config_atomic(dir.path(), &cfg).unwrap();
+        let owner = pairing_owner_id(dir.path());
+
+        let err = complete_interrupted_publication_locked(
+            dir.path(),
+            &UnavailSecretService,
+            &Ok(None),
+            false,
+        )
+        .map(|_| ())
+        .expect_err("an unreachable keychain proves nothing");
+        assert!(
+            err.contains("cannot check the staged pairing key"),
+            "unexpected error: {err}"
+        );
+        let (cfg, _) = load_config(dir.path()).unwrap();
+        assert_eq!(
+            (cfg.pairing_revision.as_str(), cfg.upstream_url.as_str()),
+            ("rev-new", NEW),
+            "the pending join is not rolled back"
+        );
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            "rev-old"
+        );
+
+        // Positive control: the same proof in the fallback file completes the join.
+        let (_, fallback) = pairing_slot(true);
+        std::fs::write(
+            dir.path().join(fallback),
+            serde_json::to_string(&OwnedPairingCredential {
+                revision: "rev-new",
+                worker: "",
+                enrolment: "enr-new",
+                owner: &owner,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        complete_interrupted_publication_locked(
+            dir.path(),
+            &UnavailSecretService,
+            &Ok(None),
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            read_pairing_file(dir.path()).unwrap().unwrap().revision,
+            "rev-new"
+        );
     }
 
     /// A start adopts an interrupted join only when its staged credential proves it:
