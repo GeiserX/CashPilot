@@ -321,3 +321,52 @@ async fn a_join_saved_on_disk_between_calls_stops_collection() {
     assert!(view.joined);
     assert_eq!(view.server_url, "https://club.example.com");
 }
+
+/// Go keeps the config it holds when `config.json` cannot be read
+/// (`mode.go:35-42`): a missing file between two calls leaves a follower one.
+#[tokio::test]
+async fn a_missing_config_file_keeps_the_join() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    h.earnings
+        .save_credentials("honeygain", &map(&[("HONEYGAIN_EMAIL", "a@example.com")]))
+        .unwrap();
+    h.collectors
+        .answer("honeygain", ok("honeygain", 3.0, "USD"));
+    join_on_disk(dir.path());
+    assert_eq!(
+        h.earnings.collect_service("honeygain").await.unwrap_err(),
+        ERR_JOINED_NO_COLLECT
+    );
+    std::fs::remove_file(
+        dir.path()
+            .join(cashpilot_desktop_runtime::config::CONFIG_FILE),
+    )
+    .unwrap();
+    assert_eq!(
+        h.earnings.collect_service("honeygain").await.unwrap_err(),
+        ERR_JOINED_NO_COLLECT
+    );
+    h.earnings.collect_all(h.desktop.cancellation_token()).await;
+    assert!(h.collectors.calls().is_empty());
+    assert!(h.earnings.get_reminders().unwrap().joined);
+}
+
+/// Go `GetAppState` reads the saved config again before it answers
+/// (`app.go:803-815`, `reminders_app.go:40-45`).
+#[tokio::test]
+async fn a_join_saved_on_disk_shows_in_the_app_state() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let before = h.earnings.get_app_state().await.unwrap();
+    assert!(!before.reminders.joined);
+
+    join_on_disk(dir.path());
+
+    let after = h.earnings.get_app_state().await.unwrap();
+    assert!(after.reminders.joined);
+    assert_eq!(after.reminders.server_url, "https://club.example.com");
+    assert!(after.reminders.items.is_empty());
+    let plain = h.desktop.get_app_state().await.unwrap();
+    assert!(plain.reminders.joined);
+}

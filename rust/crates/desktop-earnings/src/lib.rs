@@ -119,12 +119,13 @@ pub struct EarningsApp {
     /// Go `credentialChecks.last`, Unix ms.
     pub(crate) credential_checks: Mutex<BTreeMap<String, i64>>,
     pub(crate) sched: collect::SchedulerState,
+    /// Go `App.stalls`; every check also feeds the notification bell.
+    pub(crate) stalls: stall::StallAlerts,
 }
 
 impl EarningsApp {
     pub fn new(app: Arc<DesktopApp>, deps: EarningsDeps) -> Arc<Self> {
         Arc::new(Self {
-            app,
             catalog: deps.catalog,
             exchange: deps.exchange,
             collectors: deps.collectors,
@@ -133,7 +134,15 @@ impl EarningsApp {
             credentials_mu: Mutex::new(BTreeMap::new()),
             credential_checks: Mutex::new(BTreeMap::new()),
             sched: collect::SchedulerState::default(),
+            stalls: stall::StallAlerts::for_app(Arc::clone(&app)),
+            app,
         })
+    }
+
+    /// The stall alerts that Go's usage sampler checks after each sample
+    /// (`usage_sampler.go:72`); a check here reaches the bell.
+    pub fn stalls(&self) -> &stall::StallAlerts {
+        &self.stalls
     }
 
     pub fn app(&self) -> &Arc<DesktopApp> {

@@ -253,8 +253,9 @@ async fn a_stall_reaches_the_notification_bell_as_a_warning() {
     sent(&mut rows, "honeygain", 2, NOW, 12, 20_000);
     let dir = tempfile::TempDir::new().unwrap();
     let h = cashpilot_desktop_earnings::testing::started(dir.path(), vec![], NOW * 1000, &[], &[]);
-    let s = StallAlerts::for_app(std::sync::Arc::clone(&h.desktop));
-    check(&s, &listing("honeygain", 2, &[]), &rows, NOW);
+    // The alerts the app holds for its usage sampler, as Go's `App.stalls`.
+    let s = h.earnings.stalls();
+    check(s, &listing("honeygain", 2, &[]), &rows, NOW);
     let current = s.current();
     assert_eq!(current.len(), 1);
 
@@ -278,7 +279,7 @@ async fn a_stall_reaches_the_notification_bell_as_a_warning() {
     let later = NOW + 3600;
     sent(&mut rows, "honeygain", 1, later, 1, 30_000_000);
     sent(&mut rows, "honeygain", 2, later, 1, 5_000_000);
-    check(&s, &listing("honeygain", 2, &[]), &rows, later);
+    check(s, &listing("honeygain", 2, &[]), &rows, later);
     assert!(s.current().is_empty());
     assert!(stall_rows(h.desktop.notifications().await.unwrap()).is_empty());
 }

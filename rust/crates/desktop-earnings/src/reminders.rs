@@ -336,6 +336,23 @@ impl EarningsApp {
         }
     }
 
+    /// Go `GetAppState` (`app.go:803-815`): the config is read again and the
+    /// reminders evaluated, so a join or a change another process saved shows.
+    pub async fn get_app_state(&self) -> Result<cashpilot_desktop_app::AppState, String> {
+        self.app.ready()?;
+        let view = self.reminders();
+        let _ = self.app.set_reminders(if view.joined {
+            Vec::new()
+        } else {
+            view.items.clone()
+        });
+        let mut state = self.app.get_app_state().await?;
+        state.reminders = serde_json::to_value(&view)
+            .and_then(serde_json::from_value)
+            .map_err(|e| e.to_string())?;
+        Ok(state)
+    }
+
     /// E07: Go `GetReminders`.
     pub fn get_reminders(&self) -> Result<RemindersView, String> {
         self.app.ready()?;

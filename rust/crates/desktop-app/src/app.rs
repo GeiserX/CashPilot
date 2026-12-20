@@ -1591,7 +1591,11 @@ impl DesktopApp {
             require_ready(&guard)?.app_dir.clone()
         };
         with_config_lock(&app_dir, || {
-            let (cfg, _) = load_config(&app_dir)?;
+            let (cfg, found) = load_config(&app_dir)?;
+            if !found {
+                // Go keeps the config it holds when the file cannot be read.
+                return Ok(());
+            }
             let mut guard = self.lock_state()?;
             let core = require_ready_mut(&mut guard)?;
             core.config = cfg;
@@ -1661,6 +1665,8 @@ impl DesktopApp {
     /// E01: Assemble the full `AppState` snapshot asynchronously matching Go `GetAppState`.
     pub async fn get_app_state(&self) -> Result<AppState, String> {
         self.ready()?;
+        // Go `GetAppState` reads the saved config again (`remindersServer`).
+        let _ = self.reload_config();
         let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
         let isolation = Some(
             self.engines
