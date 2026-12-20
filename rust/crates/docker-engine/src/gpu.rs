@@ -9,10 +9,40 @@
 //!   receives `NVIDIA_VISIBLE_DEVICES=void`.
 //! - Host device allowlist (`is_allowed_device`) permits only `/dev/net/tun`.
 
+use cashpilot_desktop_app::ContainerError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::RwLock;
+
+/// The language of the GPU messages below. Go reads them through `i18n.T`, which follows
+/// the window's current language; the app sets this one when its language changes.
+/// Empty reads as English.
+static LOCALE: RwLock<String> = RwLock::new(String::new());
+
+/// Set the language of the GPU messages (Go `i18n.T`'s current language).
+pub fn set_locale(locale: &str) {
+    *LOCALE.write().unwrap_or_else(|e| e.into_inner()) = locale.to_owned();
+}
+
+/// Go's message `key` in the current language, with English as the fallback.
+fn tr(key: &str, args: &[(&str, &str)]) -> String {
+    let locale = LOCALE.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let locale = if locale.trim().is_empty() {
+        "en"
+    } else {
+        locale.as_str()
+    };
+    cashpilot_desktop_app::i18n::t(locale, key, args)
+}
+
+/// Where Go sends a user who needs the NVIDIA Container Toolkit (`gpu.go:55`).
+const TOOLKIT_URL: &str =
+    "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html";
+/// The command Go's NVIDIA hint names (`gpu.go:60`).
+const TOOLKIT_COMMAND: &str =
+    "`sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`";
 
 /// Exact device path for AMD ROCm kernel fusion driver.
 pub const KFD_DEVICE: &str = "/dev/kfd";
@@ -140,26 +170,33 @@ pub fn same_kernel(
     os_release_path: &Path,
     local_hostname: Option<&str>,
 ) -> Result<(), String> {
+    // Go names the OS by GOOS (gpu.go:144-146), where a Mac is "darwin".
     if host_os != "linux" {
-        return Err(format!("GPU sysfs detection is not supported on {host_os}"));
+        let os = if host_os == "macos" {
+            "darwin"
+        } else {
+            host_os
+        };
+        return Err(tr("go.runtime.gpu.reason.notImplemented", &[("os", os)]));
     }
     let release = read_sysfs_value(os_release_path).unwrap_or_default();
     if release.contains("microsoft") {
-        return Err("WSL kernel cannot expose host sysfs directly".to_owned());
+        return Err(tr("go.runtime.gpu.reason.wsl", &[]));
     }
     if !local_daemon_host(&facts.daemon_host) {
-        return Err("Docker daemon is remote".to_owned());
+        return Err(tr("go.runtime.gpu.reason.remote", &[]));
     }
     if facts.hostname.trim().is_empty() {
-        return Err("Docker daemon did not report a hostname".to_owned());
+        return Err(tr("go.runtime.gpu.reason.unknownHost", &[]));
     }
+    // Go: a hostname that cannot be read counts as another machine (gpu.go:159-164).
     let Some(host) = local_hostname.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Err("local hostname unavailable".to_owned());
+        return Err(tr("go.runtime.gpu.reason.vm", &[]));
     };
     let other_kernel =
         !facts.kernel_version.is_empty() && !facts.kernel_version.eq_ignore_ascii_case(&release);
     if !host.eq_ignore_ascii_case(facts.hostname.trim()) || other_kernel {
-        return Err("Docker daemon runs in a different VM or kernel".to_owned());
+        return Err(tr("go.runtime.gpu.reason.vm", &[]));
     }
     Ok(())
 }
@@ -201,7 +238,11 @@ pub fn read_host_gpus_from(
     let entries = match std::fs::read_dir(&pci_dir) {
         Ok(e) => e,
         Err(err) => {
-            result.reason = format!("cannot read {}: {err}", pci_dir.display());
+            let error = format!("open {}: {err}", pci_dir.display());
+            result.reason = tr(
+                "go.runtime.gpu.reason.unreadable",
+                &[("error", error.as_str())],
+            );
             return result;
         }
     };
@@ -284,7 +325,10 @@ pub fn read_host_gpus_from(
     if !failed.is_empty() {
         return HostGpus {
             conclusive: false,
-            reason: format!("partial sysfs read: {}", failed.join("; ")),
+            reason: tr(
+                "go.runtime.gpu.reason.partial",
+                &[("failures", failed.join("; ").as_str())],
+            ),
             vendors: BTreeMap::new(),
             kfd: false,
         };
@@ -331,19 +375,21 @@ impl HostGpus {
         }
         let label = vendor_display_name(&grant.vendor);
         if !self.vendors.contains_key(&grant.vendor) {
-            return Some(format!(
-                "This service needs an {label} GPU, but this computer sees {}.",
-                self.describe()
+            return Some(tr(
+                "go.runtime.gpu.missing.vendor",
+                &[("vendor", label), ("sees", &self.describe())],
             ));
         }
         if grant.vendor != "nvidia" && self.render_nodes(&grant.vendor).is_empty() {
-            return Some(format!(
-                "This service needs an {label} DRM render node under /dev/dri/renderD128-135."
+            return Some(tr(
+                "go.runtime.gpu.missing.renderNode",
+                &[("vendor", label)],
             ));
         }
         if grant.wants_rocm() && !self.kfd {
-            return Some(format!(
-                "This {label} ROCm service requires {KFD_DEVICE}, which is not present."
+            return Some(tr(
+                "go.runtime.gpu.missing.kfd",
+                &[("vendor", label), ("device", KFD_DEVICE)],
             ));
         }
         None
@@ -374,8 +420,7 @@ pub fn build_gpu_resources(
             devices: Vec::new(),
         });
     }
-    let mut devices = host.render_nodes(&grant.vendor);
-    if devices.is_empty() {
+    if host.render_nodes(&grant.vendor).is_empty() {
         return Err(format!(
             "No {} DRM render node found on this host ({}).",
             vendor_display_name(&grant.vendor),
@@ -386,19 +431,100 @@ pub fn build_gpu_resources(
             }
         ));
     }
-    // Go internal/runtime/gpu.go:349-358: grant only the first render node unless count is "all".
-    if !grant.is_all() && devices.len() > 1 {
-        devices.truncate(1);
-    }
-    if grant.wants_rocm() {
-        devices.push(KFD_DEVICE.to_owned());
-    }
     Ok(GpuResources {
         nvidia: false,
         nvidia_all: false,
         device_requests: Vec::new(),
-        devices,
+        devices: grant_devices(grant, host),
     })
+}
+
+/// Go `grantDevices` (`gpu.go:349-358`): the device paths an AMD or Intel grant gets from
+/// a conclusive read that has the vendor: its first render node (or all of them with
+/// `count: all`) and, for ROCm, `/dev/kfd`.
+fn grant_devices(grant: &GpuGrant, host: &HostGpus) -> Vec<String> {
+    let mut nodes = host.render_nodes(&grant.vendor);
+    if !grant.is_all() {
+        nodes.truncate(1);
+    }
+    if grant.wants_rocm() {
+        nodes.push(KFD_DEVICE.to_owned());
+    }
+    nodes
+}
+
+/// Go `hostGPUDevices` (`gpu.go:360-387`): the device paths a deploy on this computer
+/// would pass in for an AMD or Intel grant, for the compose export, which has to name
+/// them. It fails when they cannot be known: the runtime runs elsewhere, the read is not
+/// conclusive, or the vendor is missing. `facts` are the daemon's (`/info`).
+pub fn host_gpu_devices(facts: &DaemonFacts, grant: &GpuGrant) -> Result<Vec<String>, String> {
+    if grant.vendor == "nvidia" {
+        return Err(NVIDIA_BY_REQUEST.to_owned());
+    }
+    host_gpu_devices_on(&read_host_gpus(facts), grant)
+}
+
+/// [`host_gpu_devices`] on a read already made.
+pub fn host_gpu_devices_on(host: &HostGpus, grant: &GpuGrant) -> Result<Vec<String>, String> {
+    if grant.vendor == "nvidia" {
+        return Err(NVIDIA_BY_REQUEST.to_owned());
+    }
+    if !host.conclusive {
+        return Err(host.reason.clone());
+    }
+    if let Some(problem) = host.missing_reason(grant) {
+        return Err(problem);
+    }
+    Ok(grant_devices(grant, host))
+}
+
+/// Go `gpu.go:375`.
+const NVIDIA_BY_REQUEST: &str =
+    "an NVIDIA GPU is passed in by a device request, not by device paths";
+
+/// Go `withGPUHint` (`gpu.go:415-436`): add what to do to a GPU error Docker gives at
+/// create or start. The message is kept and the hint follows it; any other error is
+/// returned as it is. `host_os` is this computer's (`std::env::consts::OS`).
+pub fn with_gpu_hint(err: ContainerError, host_os: &str) -> ContainerError {
+    let hinted = |reason: &str| -> Option<String> {
+        if reason.contains(r#"could not select device driver "nvidia""#)
+            || reason.contains("failed to discover GPU vendor from CDI")
+        {
+            let hint = if host_os == "macos" || host_os == "darwin" {
+                tr("go.runtime.gpu.macNvidiaHint", &[])
+            } else {
+                tr(
+                    "go.runtime.gpu.nvidiaHint",
+                    &[("url", TOOLKIT_URL), ("command", TOOLKIT_COMMAND)],
+                )
+            };
+            return Some(format!("{reason}. {hint}"));
+        }
+        if reason.contains("error gathering device information while adding custom device") {
+            if reason.contains(KFD_DEVICE) {
+                return Some(tr(
+                    "go.runtime.gpu.kfdMissing",
+                    &[("error", reason), ("device", KFD_DEVICE)],
+                ));
+            }
+            if reason.contains("/dev/dri/") {
+                return Some(tr("go.runtime.gpu.renderNodeGone", &[("error", reason)]));
+            }
+        }
+        None
+    };
+    let rewrap = |msg: String, make: fn(String) -> ContainerError| match hinted(&msg) {
+        Some(text) => make(text),
+        None => make(msg),
+    };
+    match err {
+        ContainerError::Failed(msg) => rewrap(msg, ContainerError::Failed),
+        ContainerError::Conflict(msg) => rewrap(msg, ContainerError::Conflict),
+        ContainerError::NotFound(msg) => rewrap(msg, ContainerError::NotFound),
+        ContainerError::Unavailable(msg) => rewrap(msg, ContainerError::Unavailable),
+        ContainerError::Timeout(msg) => rewrap(msg, ContainerError::Timeout),
+        other => other,
+    }
 }
 
 /// Report whether `path` is an allowed USB serial receiver (`/dev/ttyUSB0-9` or `/dev/ttyACM0-9`,
@@ -545,7 +671,11 @@ mod tests {
         assert!(!gpus.conclusive);
         assert!(gpus.vendors.is_empty());
         assert_eq!(gpus.describe(), "no GPU");
-        assert!(gpus.reason.contains("not supported"));
+        assert!(
+            gpus.reason.contains("is not implemented for"),
+            "{}",
+            gpus.reason
+        );
     }
 
     #[test]
@@ -578,6 +708,175 @@ mod tests {
         assert!(!is_allowed_device("/dev/sda"));
     }
 
+    /// Go `TestWithGPUHint` (gpu_test.go:447-466): Docker's own messages keep their text
+    /// and gain the hint; anything else, and a non-GPU device, is left alone.
+    #[test]
+    fn with_gpu_hint_matches_go() {
+        let cases = [
+            (
+                r#"Error response from daemon: could not select device driver "nvidia" with capabilities: [[gpu]]"#,
+                "NVIDIA Container Toolkit",
+            ),
+            (
+                "Error response from daemon: failed to discover GPU vendor from CDI: no known GPU vendor found",
+                "NVIDIA Container Toolkit",
+            ),
+            (
+                r#"error gathering device information while adding custom device "/dev/dri/renderD128": no such file or directory"#,
+                "render node is gone",
+            ),
+            (
+                r#"error gathering device information while adding custom device "/dev/kfd": no such file or directory"#,
+                "ROCm driver",
+            ),
+        ];
+        for (msg, want) in cases {
+            let ContainerError::Failed(got) =
+                with_gpu_hint(ContainerError::Failed(msg.to_owned()), "linux")
+            else {
+                panic!("the variant changed");
+            };
+            assert!(
+                got.starts_with(msg) && got.contains(want),
+                "{msg:?} -> {got:?}"
+            );
+        }
+        let nvidia = r#"could not select device driver "nvidia""#;
+        let ContainerError::Conflict(mac) =
+            with_gpu_hint(ContainerError::Conflict(nvidia.to_owned()), "macos")
+        else {
+            panic!("the variant changed");
+        };
+        assert_eq!(
+            mac,
+            format!(
+                "{nvidia}. Docker on a Mac cannot pass an NVIDIA GPU into a container. Run this miner on a Linux or Windows computer with an NVIDIA GPU, for example as a CashPilotClub worker."
+            )
+        );
+        for plain in [
+            "port is already allocated",
+            r#"error gathering device information while adding custom device "/dev/net/tun": x"#,
+        ] {
+            assert_eq!(
+                with_gpu_hint(ContainerError::Failed(plain.to_owned()), "linux"),
+                ContainerError::Failed(plain.to_owned())
+            );
+        }
+        assert_eq!(
+            with_gpu_hint(ContainerError::Cancelled, "linux"),
+            ContainerError::Cancelled
+        );
+    }
+
+    /// Go `fakeSysfs` (gpu_test.go:23-65) on every OS: PCI names use '_' for ':'.
+    fn go_fake_sysfs(
+        root: &Path,
+        pci: &[(&str, &str, &str)],
+        render: &[(&str, &str)],
+        kfd: bool,
+    ) -> (DaemonFacts, std::path::PathBuf) {
+        let write = |path: std::path::PathBuf, value: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, format!("{value}\n")).unwrap();
+        };
+        std::fs::create_dir_all(root.join("bus/pci/devices")).unwrap();
+        for (name, class, vendor) in pci {
+            let dir = root.join("bus/pci/devices").join(name.replace(':', "_"));
+            write(dir.join("class"), class);
+            write(dir.join("vendor"), vendor);
+        }
+        for (node, vendor) in render {
+            write(
+                root.join("class/drm").join(node).join("device/vendor"),
+                vendor,
+            );
+        }
+        write(root.join("class/drm/card0/device/vendor"), "0x1002");
+        if kfd {
+            write(root.join("class/kfd/kfd/dev"), "511:0");
+        }
+        let release = root.join("osrelease");
+        write(release.clone(), "6.8.0-generic");
+        let facts = DaemonFacts {
+            daemon_host: "unix:///var/run/docker.sock".to_owned(),
+            hostname: "minerbox".to_owned(),
+            os_type: "linux".to_owned(),
+            ..DaemonFacts::default()
+        };
+        (facts, release)
+    }
+
+    /// Go `TestHostGPUDevicesIsWhatTheDeployPassesIn` (gpu_test.go:261-286).
+    #[test]
+    fn host_gpu_devices_is_what_the_deploy_passes_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sys = tmp.path().join("sys");
+        let (mut facts, release) = go_fake_sysfs(
+            &sys,
+            &[
+                ("0000:00:02.0", "0x030000", "0x8086"),
+                ("0000:03:00.0", "0x030000", "0x1002"),
+            ],
+            &[("renderD128", "0x8086"), ("renderD129", "0x1002")],
+            true,
+        );
+        let read = |facts: &DaemonFacts| {
+            read_host_gpus_from(facts, "linux", &sys, &release, Some("minerbox"))
+        };
+        let grant = |vendor: &str, rocm: bool| GpuGrant {
+            vendor: vendor.to_owned(),
+            count: None,
+            rocm: rocm.then_some(true),
+        };
+        let host = read(&facts);
+        assert_eq!(
+            host_gpu_devices_on(&host, &grant("amd", true)).unwrap(),
+            vec!["/dev/dri/renderD129", KFD_DEVICE],
+            "the AMD node, not the Intel renderD128"
+        );
+        assert_eq!(
+            host_gpu_devices_on(&host, &grant("intel", false)).unwrap(),
+            vec!["/dev/dri/renderD128"]
+        );
+        assert!(host_gpu_devices_on(&host, &grant("nvidia", false)).is_err());
+        // The deploy passes the same nodes in.
+        assert_eq!(
+            build_gpu_resources(Some(&grant("amd", true)), &host)
+                .unwrap()
+                .devices,
+            vec!["/dev/dri/renderD129", KFD_DEVICE]
+        );
+
+        facts.daemon_host = "tcp://10.0.0.5:2376".to_owned();
+        let err = host_gpu_devices_on(&read(&facts), &grant("amd", false)).unwrap_err();
+        assert!(err.contains("network endpoint"), "{err}");
+
+        // Go watchtowerSysfs (gpu_test.go:76-86): Intel, a BMC's ASPEED chip, audio.
+        let tmp = tempfile::tempdir().unwrap();
+        let sys = tmp.path().join("sys");
+        let (facts, release) = go_fake_sysfs(
+            &sys,
+            &[
+                ("0000:00:02.0", "0x030000", "0x8086"),
+                ("0000:00:02.1", "0x030000", "0x8086"),
+                ("0000:09:00.0", "0x030000", "0x1a03"),
+                ("0000:00:1f.3", "0x040300", "0x8086"),
+            ],
+            &[
+                ("renderD128", "0x8086"),
+                ("renderD129", "0x8086"),
+                ("renderD130", "0x8086"),
+            ],
+            false,
+        );
+        let host = read_host_gpus_from(&facts, "linux", &sys, &release, Some("minerbox"));
+        let err = host_gpu_devices_on(&host, &grant("amd", false)).unwrap_err();
+        assert_eq!(
+            err,
+            "This computer has no AMD GPU CashPilotClub can pass in (it sees: Intel)"
+        );
+    }
+
     #[test]
     fn remote_daemon_is_inconclusive_even_with_matching_hostname() {
         let tmp = tempfile::tempdir().unwrap();
@@ -592,6 +891,6 @@ mod tests {
         };
         let gpus = read_host_gpus_from(&facts, "linux", tmp.path(), &osrel, Some("rig-1"));
         assert!(!gpus.conclusive);
-        assert!(gpus.reason.contains("remote"));
+        assert!(gpus.reason.contains("network endpoint"), "{}", gpus.reason);
     }
 }

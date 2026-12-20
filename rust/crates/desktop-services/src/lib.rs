@@ -1489,11 +1489,34 @@ impl ServiceManager {
     // --- B11: ExportCompose ---
 
     /// B11: Generate a `docker-compose.yml` for `slugs` and optional `arch`, optionally writing to `save_path`.
-    pub fn export_compose(
+    ///
+    /// An AMD or Intel GPU entry names the render node a deploy on this computer would
+    /// pass in, read from the daemon the runtime reaches (Go `app.go:2858-2860`,
+    /// `runtime.HostGPUDevices`), or the entry is refused when that node cannot be known.
+    pub async fn export_compose(
         &self,
         slugs: &[String],
         arch: &str,
         save_path: Option<&Path>,
+    ) -> Result<String, String> {
+        self.app.ready()?;
+        let status = self
+            .app
+            .engines()
+            .runtime
+            .status(self.app.cancellation_token())
+            .await;
+        let host = read_host_gpus(&deploy_rules::daemon_facts_from_status(&status));
+        self.export_compose_on(slugs, arch, save_path, &host)
+    }
+
+    /// [`Self::export_compose`] on a read of this computer's GPUs already made.
+    fn export_compose_on(
+        &self,
+        slugs: &[String],
+        arch: &str,
+        save_path: Option<&Path>,
+        host: &HostGpus,
     ) -> Result<String, String> {
         self.app.ready()?;
         let mut selected = Vec::with_capacity(slugs.len());
@@ -1508,7 +1531,9 @@ impl ServiceManager {
             },
             hostname: cashpilot_desktop_app::device_hostname(),
         };
-        let yaml = generate_compose(&selected, &opts, |_| Ok(Vec::new()))?;
+        let yaml = generate_compose(&selected, &opts, |grant| {
+            cashpilot_docker_engine::host_gpu_devices_on(host, grant)
+        })?;
         if let Some(path) = save_path {
             write_compose_file(path, &yaml)?;
         }
@@ -1729,9 +1754,17 @@ mod tests {
     }
 
     fn setup_harness() -> TestHarness {
+        setup_harness_with(&[])
+    }
+
+    /// [`setup_harness`] with more catalog entries, as `(file name, YAML)`.
+    fn setup_harness_with(extra: &[(&str, &str)]) -> TestHarness {
         let tmp = tempfile::tempdir().unwrap();
         let services_dir = tmp.path().join("services");
         std::fs::create_dir_all(&services_dir).unwrap();
+        for (file, yaml) in extra {
+            std::fs::write(services_dir.join(file), yaml).unwrap();
+        }
         std::fs::write(
             services_dir.join("pawns.yml"),
             r#"
@@ -1791,6 +1824,187 @@ requirements:
             fence,
             mgr,
         }
+    }
+
+    /// A GPU miner entry of `vendor` for the B11 tests.
+    fn gpu_entry(slug: &str, name: &str, gpu: &str) -> (String, String) {
+        (
+            format!("{slug}.yml"),
+            format!(
+                "name: {name}\nslug: {slug}\ncategory: mining\nstatus: active\ndescription: Mines\nshort_description: Mines\ndocker:\n  image: example/{slug}:1.0\n  gpu:\n{gpu}requirements:\n  gpu: true\n"
+            ),
+        )
+    }
+
+    fn gpu_harness() -> TestHarness {
+        let entries = [
+            gpu_entry(
+                "amd-miner",
+                "AMD Miner",
+                "    vendor: amd\n    rocm: true\n",
+            ),
+            gpu_entry("intel-miner", "Intel Miner", "    vendor: intel\n"),
+            gpu_entry("nvidia-miner", "NVIDIA Miner", "    vendor: nvidia\n"),
+        ];
+        let extra: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|(f, y)| (f.as_str(), y.as_str()))
+            .collect();
+        setup_harness_with(&extra)
+    }
+
+    /// Go `fakeSysfs` with the vector of `TestHostGPUDevicesIsWhatTheDeployPassesIn`
+    /// (gpu_test.go:261-266): an Intel GPU on renderD128, an AMD one on renderD129, and
+    /// /dev/kfd, on a daemon that shares this kernel.
+    fn go_gpu_host(root: &Path) -> HostGpus {
+        let write = |path: std::path::PathBuf, value: &str| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, format!("{value}\n")).unwrap();
+        };
+        for (name, vendor) in [("0000_00_02.0", "0x8086"), ("0000_03_00.0", "0x1002")] {
+            let dir = root.join("bus/pci/devices").join(name);
+            write(dir.join("class"), "0x030000");
+            write(dir.join("vendor"), vendor);
+        }
+        for (node, vendor) in [
+            ("renderD128", "0x8086"),
+            ("renderD129", "0x1002"),
+            ("card0", "0x1002"),
+        ] {
+            write(
+                root.join("class/drm").join(node).join("device/vendor"),
+                vendor,
+            );
+        }
+        write(root.join("class/kfd/kfd/dev"), "511:0");
+        let release = root.join("osrelease");
+        write(release.clone(), "6.8.0-generic");
+        let facts = cashpilot_docker_engine::DaemonFacts {
+            daemon_host: "unix:///var/run/docker.sock".to_owned(),
+            hostname: "minerbox".to_owned(),
+            os_type: "linux".to_owned(),
+            ..Default::default()
+        };
+        let host = cashpilot_docker_engine::read_host_gpus_from(
+            &facts,
+            "linux",
+            root,
+            &release,
+            Some("minerbox"),
+        );
+        assert!(host.conclusive, "{}", host.reason);
+        host
+    }
+
+    /// B11 (Go compose.go:244-277, app.go:2858-2860): an AMD or Intel entry exports the
+    /// render node a deploy on this computer passes in, as `path:path`; NVIDIA stays a
+    /// device reservation.
+    #[test]
+    fn b11_gpu_export_names_this_computers_render_node() {
+        let h = gpu_harness();
+        let tmp = tempfile::tempdir().unwrap();
+        let host = go_gpu_host(tmp.path());
+        let export = |slug: &str| {
+            h.mgr
+                .export_compose_on(&[slug.to_owned()], "amd64", None, &host)
+                .unwrap()
+        };
+
+        let amd = export("amd-miner");
+        assert!(
+            amd.contains(
+                "    devices:\n      - \"/dev/dri/renderD129:/dev/dri/renderD129\"\n      - \"/dev/kfd:/dev/kfd\"\n"
+            ),
+            "{amd}"
+        );
+        assert!(
+            !amd.contains("renderD128"),
+            "the Intel node went to AMD: {amd}"
+        );
+
+        let intel = export("intel-miner");
+        assert!(
+            intel.contains("    devices:\n      - \"/dev/dri/renderD128:/dev/dri/renderD128\"\n"),
+            "{intel}"
+        );
+        assert!(!intel.contains("/dev/kfd"), "{intel}");
+
+        let nvidia = export("nvidia-miner");
+        assert!(
+            nvidia.contains(
+                "            - driver: nvidia\n              count: 1\n              capabilities: [gpu]\n"
+            ),
+            "{nvidia}"
+        );
+        assert!(!nvidia.contains("/dev/dri/"), "{nvidia}");
+    }
+
+    /// B11: when the render node cannot be known, the entry is refused with Go's text
+    /// (compose.go:270-274), never exported without its GPU.
+    #[test]
+    fn b11_gpu_export_refuses_when_the_node_cannot_be_known() {
+        let h = gpu_harness();
+        let unknown = HostGpus {
+            conclusive: false,
+            reason: "the container runtime did not say which computer it runs on".to_owned(),
+            ..HostGpus::default()
+        };
+        let err = h
+            .mgr
+            .export_compose_on(&["amd-miner".to_owned()], "amd64", None, &unknown)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            "AMD Miner needs an AMD GPU, which a compose file passes in by this computer's render node, and CashPilotClub could not tell which one (the container runtime did not say which computer it runs on). So it has no compose export. Deploy it from the dashboard"
+        );
+
+        // A conclusive read without the vendor refuses too.
+        let intel_only = HostGpus {
+            conclusive: true,
+            vendors: [(
+                "intel".to_owned(),
+                cashpilot_docker_engine::GpuVendorInfo {
+                    pci_count: 1,
+                    render_nodes: vec!["/dev/dri/renderD128".to_owned()],
+                },
+            )]
+            .into_iter()
+            .collect(),
+            ..HostGpus::default()
+        };
+        let err = h
+            .mgr
+            .export_compose_on(&["amd-miner".to_owned()], "amd64", None, &intel_only)
+            .unwrap_err();
+        assert!(
+            err.contains(
+                "(This computer has no AMD GPU CashPilotClub can pass in (it sees: Intel))"
+            ),
+            "{err}"
+        );
+    }
+
+    /// B11 through the daemon the runtime reaches: the fake runtime is not this
+    /// computer's own kernel, so an AMD entry is refused and NVIDIA still exports.
+    #[tokio::test]
+    async fn b11_export_compose_asks_the_daemon() {
+        let h = gpu_harness();
+        let err = h
+            .mgr
+            .export_compose(&["amd-miner".to_owned()], "amd64", None)
+            .await
+            .unwrap_err();
+        assert!(
+            err.starts_with("AMD Miner needs an AMD GPU")
+                && err.contains("So it has no compose export"),
+            "{err}"
+        );
+        let yaml = h
+            .mgr
+            .export_compose(&["nvidia-miner".to_owned()], "amd64", None)
+            .await
+            .unwrap();
+        assert!(yaml.contains("- driver: nvidia"), "{yaml}");
     }
 
     #[tokio::test]
@@ -1954,6 +2168,7 @@ requirements:
         let yaml = h
             .mgr
             .export_compose(&["pawns".to_owned()], "amd64", Some(&compose_path))
+            .await
             .unwrap();
         assert!(yaml.contains("iproyal/pawns-cli:latest"));
         assert!(compose_path.exists());
@@ -2250,7 +2465,12 @@ requirements:
         // M12: Mysterium cannot be exported to Compose.
         let compose_err = h
             .mgr
-            .export_compose(&["mysterium".to_owned()], "amd64", None)
+            .export_compose_on(
+                &["mysterium".to_owned()],
+                "amd64",
+                None,
+                &HostGpus::default(),
+            )
             .unwrap_err();
         assert!(compose_err.contains("fence-gated"));
 
@@ -2306,7 +2526,7 @@ requirements:
         assert!(storj_spec.labels.contains_key(LABEL_ENTRYPOINT_HINT));
         let storj_yaml = h
             .mgr
-            .export_compose(&["storj".to_owned()], "amd64", None)
+            .export_compose_on(&["storj".to_owned()], "amd64", None, &HostGpus::default())
             .unwrap();
         assert!(storj_yaml.contains("stop_grace_period: 300s"));
         assert!(storj_yaml.contains("entrypoint:"));
@@ -2339,7 +2559,12 @@ requirements:
         );
         let pl_yaml = h
             .mgr
-            .export_compose(&["proxylite".to_owned()], "amd64", None)
+            .export_compose_on(
+                &["proxylite".to_owned()],
+                "amd64",
+                None,
+                &HostGpus::default(),
+            )
             .unwrap();
         assert!(
             !pl_yaml.contains("init: true"),
@@ -2693,7 +2918,12 @@ requirements:
         let h = setup_real_catalog_harness();
         let yaml = h
             .mgr
-            .export_compose(&["sia-hostd".to_owned()], "amd64", None)
+            .export_compose_on(
+                &["sia-hostd".to_owned()],
+                "amd64",
+                None,
+                &HostGpus::default(),
+            )
             .unwrap();
         assert!(!yaml.contains("HOSTD_WALLET_SEED"), "{yaml}");
         assert!(yaml.contains(

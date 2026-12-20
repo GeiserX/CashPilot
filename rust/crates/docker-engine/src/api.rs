@@ -6,7 +6,7 @@
 use crate::drift::{ContainerShape, LABEL_DEPLOYED_BY, cap_names};
 use crate::gpu::{
     DaemonFacts, KFD_DEVICE, is_allowed_device, is_allowed_render_node, is_serial_device,
-    stamp_gpu_env,
+    stamp_gpu_env, with_gpu_hint,
 };
 use crate::session::{EngineSession, SessionError};
 use crate::settle::{
@@ -1888,6 +1888,8 @@ async fn replace_container(
     {
         Ok(id) => id,
         Err(err) => {
+            // Go runtime.go:673: a GPU error at create says what to do.
+            let err = with_gpu_hint(err, std::env::consts::OS);
             return Err(roll_back(session, err, None, set_aside.as_ref(), fence_gated, name).await);
         }
     };
@@ -1957,9 +1959,10 @@ async fn replace_container(
     progress(&format!("Starting {name}"));
     let since = unix_now() - 1;
     if let Err(err) = start_container_by_name(session, &created_id).await {
+        // Go runtime.go:724: a GPU error at start says what to do.
         let err = roll_back(
             session,
-            err,
+            with_gpu_hint(err, std::env::consts::OS),
             Some(&created_id),
             set_aside.as_ref(),
             fence_gated,

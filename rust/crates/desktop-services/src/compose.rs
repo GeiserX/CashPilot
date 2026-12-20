@@ -226,8 +226,20 @@ where
                 out.push_str(&format!("              count: {count_yaml}\n"));
                 out.push_str("              capabilities: [gpu]\n");
             } else {
-                let host_devs = gpu_devices(grant)?;
-                devices.extend(host_devs);
+                // Go compose.go:266-277: the vendor's own render node on this computer,
+                // or no export when it cannot be known; never a guess.
+                let paths = gpu_devices(grant).map_err(|err| {
+                    let vendor = match grant.vendor.as_str() {
+                        "amd" => "AMD",
+                        "intel" => "Intel",
+                        _ => "",
+                    };
+                    format!(
+                        "{} needs an {vendor} GPU, which a compose file passes in by this computer's render node, and CashPilotClub could not tell which one ({err}). So it has no compose export. Deploy it from the dashboard",
+                        svc.name
+                    )
+                })?;
+                devices.extend(paths.iter().map(|p| format!("{p}:{p}")));
             }
         }
         if !devices.is_empty() {

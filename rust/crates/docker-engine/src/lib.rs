@@ -35,8 +35,9 @@ pub use drift::{
 pub use gpu::{
     DaemonFacts, GPU_ENV_PREFIX, GPU_VENDORS, GpuGrant, GpuResources, GpuVendorInfo, HostGpus,
     KFD_DEVICE, NVIDIA_VISIBLE_DEVICES, NVIDIA_VISIBLE_VOID, apply_nvidia_void_stamp,
-    build_gpu_resources, is_allowed_device, is_allowed_render_node, is_serial_device,
-    local_daemon_host, read_host_gpus, read_host_gpus_from, same_kernel, stamp_gpu_env,
+    build_gpu_resources, host_gpu_devices, host_gpu_devices_on, is_allowed_device,
+    is_allowed_render_node, is_serial_device, local_daemon_host, read_host_gpus,
+    read_host_gpus_from, same_kernel, set_locale, stamp_gpu_env, with_gpu_hint,
 };
 pub use host::{
     DEFAULT_PODMAN_SOCKET, DEFAULT_UNIX_SOCKET, DEFAULT_WINDOWS_NPIPE, EndpointTarget, HostError,
@@ -603,6 +604,9 @@ mod tests {
         fail_create_named: Option<String>,
         /// The build Docker records at create time, when another pull moved the tag.
         create_image_id: Option<String>,
+        /// The daemon's message for a refused create, or start.
+        create_error: Option<String>,
+        start_error: Option<String>,
     }
 
     fn mock_image_id(g: &MockDaemonState) -> String {
@@ -739,6 +743,12 @@ mod tests {
             (Method::POST, "/containers/create") => {
                 let mut g = st.lock().unwrap();
                 let named = query.strip_prefix("name=").unwrap_or("");
+                if let Some(message) = g.create_error.clone() {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({ "message": message }),
+                    );
+                }
                 if g.fail_create || g.fail_create_named.as_deref() == Some(named) {
                     return json_resp(
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -842,6 +852,12 @@ mod tests {
                     .trim_start_matches("/containers/")
                     .trim_end_matches("/start");
                 let mut g = st.lock().unwrap();
+                if let Some(message) = g.start_error.clone() {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({ "message": message }),
+                    );
+                }
                 let exits = g.exits_image.clone();
                 for (name, c) in g.containers.iter_mut() {
                     if name == target || c["Id"] == target {
@@ -1492,6 +1508,74 @@ mod tests {
         );
         assert_eq!(g.containers.len(), 1);
         drop(g);
+        handle.abort();
+    }
+
+    /// Go `withGPUHint` at create (runtime.go:673) and start (runtime.go:724), with
+    /// Docker's own messages (Go gpu_test.go:447-466) and Go's English hint texts.
+    #[tokio::test]
+    async fn gpu_errors_at_create_and_start_carry_go_hints() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("pawns").unwrap();
+        let mut spec = DeploySpec::default();
+        spec.slug = "pawns".to_owned();
+        spec.image = "iproyal/pawns-cli:latest".to_owned();
+        macro_rules! deploy_err {
+            () => {
+                engine
+                    .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+                    .await
+                    .unwrap_err()
+                    .to_string()
+            };
+        }
+
+        let nvidia = r#"could not select device driver "nvidia" with capabilities: [[gpu]]"#;
+        state.lock().unwrap().create_error = Some(nvidia.to_owned());
+        let hint = if cfg!(target_os = "macos") {
+            "Docker on a Mac cannot pass an NVIDIA GPU into a container. Run this miner on a Linux or Windows computer with an NVIDIA GPU, for example as a CashPilotClub worker."
+        } else {
+            "This computer's Docker cannot pass NVIDIA GPUs into containers: the NVIDIA Container Toolkit is missing, or Docker was not restarted after it was installed. Install it (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), run `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` (on Windows, update the NVIDIA driver and Docker Desktop with the WSL 2 backend), then deploy again."
+        };
+        let err = deploy_err!();
+        assert!(err.contains(&format!("{nvidia}. {hint}")), "{err}");
+        state.lock().unwrap().create_error = None;
+
+        let kfd = r#"error gathering device information while adding custom device "/dev/kfd": no such file or directory"#;
+        state.lock().unwrap().start_error = Some(kfd.to_owned());
+        let err = deploy_err!();
+        assert!(
+            err.contains(&format!(
+                "{kfd}. /dev/kfd is missing on this computer: the ROCm driver (amdgpu with KFD) is not loaded"
+            )),
+            "{err}"
+        );
+
+        let node = r#"error gathering device information while adding custom device "/dev/dri/renderD128": no such file or directory"#;
+        state.lock().unwrap().start_error = Some(node.to_owned());
+        let err = deploy_err!();
+        assert!(
+            err.contains(&format!(
+                "{node}. That render node is gone since CashPilotClub read it: a driver update or a reboot can number them again. Deploy again"
+            )),
+            "{err}"
+        );
+
+        // Any other start error is left as it is.
+        state.lock().unwrap().start_error = Some("port is already allocated".to_owned());
+        let err = deploy_err!();
+        assert!(
+            err.contains("port is already allocated") && !err.contains("CashPilotClub"),
+            "{err}"
+        );
+        assert!(
+            !state
+                .lock()
+                .unwrap()
+                .containers
+                .contains_key("cashpilot-pawns")
+        );
         handle.abort();
     }
 
