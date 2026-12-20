@@ -32,6 +32,9 @@ use std::time::Duration;
 
 pub const BACKUP_DIR_NAME: &str = "pre-3.0.0";
 pub const BACKUP_MANIFEST_FILE: &str = "manifest.json";
+/// Marker left when a snapshot failed restore verification and could not be
+/// completely removed. Its presence makes the snapshot fail closed on retry.
+pub const BACKUP_REJECTED_MARKER: &str = "pre-3.0.0.rejected";
 
 /// Fault-injection hook compiled ONLY into test / `fault-injection` builds (Minor 4, M8).
 #[cfg(any(test, feature = "fault-injection"))]
@@ -236,6 +239,23 @@ fn inspect_pre_300_backup_into(
             return BackupState::CorruptManifest(format!(
                 "backups directory {} is unreadable: {e}",
                 backups_root.display()
+            ));
+        }
+    }
+
+    let rejected_marker = backups_root.join(BACKUP_REJECTED_MARKER);
+    match fs::symlink_metadata(&rejected_marker) {
+        Ok(_) => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 backup {} was rejected after restore verification; refusing to trust it",
+                rejected_marker.display()
+            ));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return BackupState::CorruptManifest(format!(
+                "pre-3.0.0 rejection marker {} is unreadable: {e}",
+                rejected_marker.display()
             ));
         }
     }

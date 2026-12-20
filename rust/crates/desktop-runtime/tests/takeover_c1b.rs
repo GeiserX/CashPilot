@@ -1092,6 +1092,64 @@ fn c2_a_corrupt_final_snapshot_refuses() {
     assert!(backup_dir.join(BACKUP_MANIFEST_FILE).is_file());
 }
 
+/// A cleanup failure cannot leave a rejected complete snapshot trusted on the next launch.
+#[test]
+fn c2_rejected_snapshot_cleanup_failure_fails_closed_on_retry() {
+    let tmp = TempDir::new().unwrap();
+    let key = generate_master_key();
+    create_go_2x_fixture(tmp.path(), false, Some(&key));
+    let exe = "/usr/local/bin/cashpilot-desktop";
+    let env = BTreeMap::new();
+    let procs = FakeProcessTable::default();
+    procs.insert_alive(1200, exe, 12000);
+    let reg = FakeRegistrar::with_2x(exe);
+    let kc = FakeKeychain::with_master_key(&key);
+    let clock = FakeClock::instant();
+    let mk = || {
+        TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Linux,
+            tmp.path(),
+            None,
+            &env,
+            1200,
+            Some(1),
+            exe,
+            12000,
+            &procs,
+            &reg,
+            &kc,
+            &clock,
+        )
+    };
+
+    let first = takeover::run(&mk().with_fault(TakeoverFault::SnapshotCleanupFailure)).unwrap();
+    assert_eq!(first.state, TakeoverState::Refused, "{first:?}");
+    assert_eq!(first.reason, "corrupt_backup", "{first:?}");
+    let marker = tmp.path().join("backups").join("pre-3.0.0.rejected");
+    assert!(
+        marker.is_file(),
+        "rejected snapshot marker must survive cleanup failure"
+    );
+    assert!(
+        !tmp.path()
+            .join("backups")
+            .join(BACKUP_DIR_NAME)
+            .join(BACKUP_MANIFEST_FILE)
+            .is_file(),
+        "the manifest is unpublished before cleanup"
+    );
+
+    let second = takeover::run(&mk()).unwrap();
+    assert_eq!(second.state, TakeoverState::Refused, "{second:?}");
+    assert_eq!(second.reason, "corrupt_backup", "{second:?}");
+    assert!(
+        second
+            .detail
+            .contains("rejected after restore verification")
+    );
+}
+
 #[test]
 fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
     let exe = "/usr/bin/cashpilot-desktop";

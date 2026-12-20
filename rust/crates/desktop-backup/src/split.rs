@@ -184,15 +184,22 @@ fn each_member(
         let mut pax: BTreeMap<String, String> = BTreeMap::new();
         let mut long_name: Option<String> = None;
         let mut long_link: Option<String> = None;
+        let mut pending_extension = false;
         loop {
             if payload.len() - off < 512 {
                 if seen && off == payload.len() {
+                    if pending_extension {
+                        return Err(damaged("extension header has no following entry"));
+                    }
                     break;
                 }
                 return Err(damaged("unexpected EOF"));
             }
             let block = &payload[off..off + 512];
             if is_zero_block(block) {
+                if pending_extension {
+                    return Err(damaged("extension header has no following entry"));
+                }
                 break;
             }
             let stored = parse_numeric(&block[148..156]).map_err(|e| damaged(&e))?;
@@ -247,14 +254,17 @@ fn each_member(
             }
             match typeflag {
                 TYPE_XHEADER => {
+                    pending_extension = true;
                     pax.extend(parse_pax(data).map_err(|e| damaged(&e))?);
                     continue;
                 }
                 TYPE_GNU_LONGNAME => {
+                    pending_extension = true;
                     long_name = Some(cstr(data).map_err(|e| damaged(&e))?);
                     continue;
                 }
                 TYPE_GNU_LONGLINK => {
+                    pending_extension = true;
                     long_link = Some(cstr(data).map_err(|e| damaged(&e))?);
                     continue;
                 }
@@ -300,6 +310,7 @@ fn each_member(
                 }
                 hdr.pax = local;
             }
+            pending_extension = false;
             // Go's archive/tar treats a legacy NUL type flag with a trailing slash
             // as a directory, preserving archives made by older tar writers.
             if hdr.typeflag == TYPE_REG_A && hdr.name.ends_with('/') {
@@ -583,7 +594,7 @@ fn header_block(name: &str, link: &str, kind: u8, size: u64, stamp: &Stamp) -> [
         mtime,
     } = *stamp;
     let mut b = [0u8; 512];
-    let n = name.as_bytes();
+    let n = truncate_utf8(name, 100).as_bytes();
     b[..n.len().min(100)].copy_from_slice(&n[..n.len().min(100)]);
     octal(&mut b[100..108], mode as u64);
     octal(
@@ -604,7 +615,7 @@ fn header_block(name: &str, link: &str, kind: u8, size: u64, stamp: &Stamp) -> [
         },
     );
     b[156] = kind;
-    let l = link.as_bytes();
+    let l = truncate_utf8(link, 100).as_bytes();
     b[157..157 + l.len().min(100)].copy_from_slice(&l[..l.len().min(100)]);
     b[257..263].copy_from_slice(b"ustar\0");
     b[263..265].copy_from_slice(b"00");
@@ -615,6 +626,15 @@ fn header_block(name: &str, link: &str, kind: u8, size: u64, stamp: &Stamp) -> [
     let text = format!("{sum:06o}\0 ");
     b[148..156].copy_from_slice(text.as_bytes());
     b
+}
+
+fn truncate_utf8(value: &str, max: usize) -> &str {
+    let end = value.len().min(max);
+    let mut end = end;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    &value[..end]
 }
 
 fn pad(buf: &mut Vec<u8>, n: usize) {
@@ -702,7 +722,7 @@ pub fn read_entries(archive: &[u8]) -> Result<Vec<Entry>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_entries, split_archives};
+    use super::{Entry, read_entries, split_archives, write_entry};
 
     fn tar_header(name: &[u8], typeflag: u8) -> Vec<u8> {
         let mut block = [0u8; 512];
@@ -719,6 +739,15 @@ mod tests {
         let sum: u32 = block.iter().map(|byte| u32::from(*byte)).sum();
         block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
         block.to_vec()
+    }
+
+    fn tar_header_with_size(name: &[u8], typeflag: u8, size: usize) -> Vec<u8> {
+        let mut block = tar_header(name, typeflag);
+        block[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
+        block[148..156].copy_from_slice(b"        ");
+        let sum: u32 = block.iter().map(|byte| u32::from(*byte)).sum();
+        block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        block
     }
 
     #[test]
@@ -745,5 +774,37 @@ mod tests {
         let entries = read_entries(&archives["node"]).unwrap();
         assert_eq!(entries[0].kind, '5');
         assert_eq!(entries[0].name, "node/");
+    }
+
+    #[test]
+    fn rejects_orphaned_gnu_extension_record() {
+        let mut payload = tar_header_with_size(b"long", b'L', 4);
+        payload.extend_from_slice(b"name");
+        payload.extend_from_slice(&[0u8; 508]);
+        payload.extend_from_slice(&[0u8; 1024]);
+        let err = split_archives(&payload).unwrap_err();
+        assert!(
+            err.contains("extension header has no following entry"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn generated_fallback_headers_keep_utf8_boundaries() {
+        let entry = Entry {
+            name: format!("node/{}é", "a".repeat(94)),
+            kind: '0',
+            mode: 0o644,
+            uid: 0,
+            gid: 0,
+            mtime: 0,
+            linkname: String::new(),
+            data: Vec::new(),
+        };
+        let mut archive = Vec::new();
+        write_entry(&mut archive, &entry);
+        archive.extend_from_slice(&[0u8; 1024]);
+        let entries = read_entries(&archive).unwrap();
+        assert_eq!(entries[0].name, entry.name);
     }
 }

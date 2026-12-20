@@ -221,7 +221,12 @@ fn watch_release_notice(notice: RwSignal<Option<ReleaseNotice>>) {
             .await
             .ok();
         match (weak.upgrade(), stop) {
-            (Some(active), Some(stop)) => active.stops.borrow_mut().push(stop),
+            (Some(active), Some(stop)) => {
+                active.stops.borrow_mut().push(stop);
+                // Registration must complete before the initial read so an event
+                // cannot land in the gap and leave the notice stale.
+                read_release_notice(notice);
+            }
             (None, Some(stop)) => detach(stop),
             _ => {}
         }

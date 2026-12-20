@@ -142,18 +142,23 @@ pub fn run(
         "keygen" => {
             return match cashpilot_backup::generate_recipient_keypair() {
                 Ok((private, public)) => {
-                    if writeln!(
+                    if let Err(e) = writeln!(
                         stdout,
                         "private key (keep this, offline; it opens your backups): {}",
                         private.to_hex()
-                    )
-                    .is_err()
-                        || writeln!(
-                            stdout,
-                            "public key (paste this into CashPilotClub): {public}"
-                        )
-                        .is_err()
-                    {
+                    ) {
+                        let _ = writeln!(stderr, "error: could not write key output: {e}");
+                        return 1;
+                    }
+                    if let Err(e) = writeln!(
+                        stdout,
+                        "public key (paste this into CashPilotClub): {public}"
+                    ) {
+                        let _ = writeln!(stderr, "error: could not write key output: {e}");
+                        return 1;
+                    }
+                    if let Err(e) = stdout.flush() {
+                        let _ = writeln!(stderr, "error: could not flush key output: {e}");
                         1
                     } else {
                         0
@@ -487,6 +492,21 @@ mod tests {
         }
     }
 
+    struct FlushFailWriter {
+        bytes: Vec<u8>,
+    }
+
+    impl io::Write for FlushFailWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.bytes.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("flush failed"))
+        }
+    }
+
     /// Go `filepath.Join` keeps a root's separator: `/` and `C:\` stay roots.
     #[test]
     fn join_keeps_a_root_and_trims_other_trailing_separators() {
@@ -566,6 +586,40 @@ mod tests {
                 &mut create
             ),
             1
+        );
+        assert!(
+            String::from_utf8(err)
+                .unwrap()
+                .contains("could not write key output")
+        );
+    }
+
+    #[test]
+    fn keygen_reports_flush_failure() {
+        let mut out = FlushFailWriter { bytes: Vec::new() };
+        let mut err = Vec::new();
+        fn secret(_: &str) -> io::Result<String> {
+            Ok(String::new())
+        }
+        fn create(_: &Path) -> io::Result<std::fs::File> {
+            Err(io::Error::other("not used"))
+        }
+        let mut secret = secret;
+        let mut create = create;
+        assert_eq!(
+            super::run(
+                &["keygen".to_owned()],
+                &mut out,
+                &mut err,
+                &mut secret,
+                &mut create
+            ),
+            1
+        );
+        assert!(
+            String::from_utf8(err)
+                .unwrap()
+                .contains("could not flush key output")
         );
     }
 }

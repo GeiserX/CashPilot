@@ -31,7 +31,7 @@ use crate::process_probe::{self, LiveProcessProbe, strip_linux_deleted_suffix};
 #[cfg(any(test, feature = "fault-injection"))]
 use crate::upgrade::FaultPoint;
 use crate::upgrade::{
-    AccountsDbCoverage, AccountsDbIdentity, BackupState, MigrationParams,
+    AccountsDbCoverage, AccountsDbIdentity, BACKUP_REJECTED_MARKER, BackupState, MigrationParams,
     accounts_db_created_marker_path, accounts_db_identity, check_db_compatible_no_copy,
     check_opened_accounts_db, check_verified_backup_covers_live_accounts_db,
     connection_holds_no_rows, inspect_pre_300_backup_with_manifest,
@@ -418,6 +418,8 @@ pub enum TakeoverFault {
     SnapshotCrashBeforeManifest,
     /// The snapshot Step 6b wrote is damaged on disk before it is verified.
     SnapshotDamagedAfterWrite,
+    /// Cleanup of a rejected snapshot fails after the rejection marker is written.
+    SnapshotCleanupFailure,
 }
 
 /// Windows Task Scheduler numeric state (`TASK_STATE` COM enum).
@@ -6478,19 +6480,45 @@ fn write_and_check_final_snapshot(
         #[cfg(feature = "fault-injection")]
         fault,
     );
+    #[cfg(any(test, feature = "fault-injection"))]
+    let cleanup_failure = ctx.fault == TakeoverFault::SnapshotCleanupFailure;
+    #[cfg(not(any(test, feature = "fault-injection")))]
+    let cleanup_failure = false;
     match written {
-        Ok(_) => {}
+        Ok(_) => {
+            let rejected_marker = ctx
+                .app_dir
+                .join("backups")
+                .join(crate::upgrade::BACKUP_REJECTED_MARKER);
+            if let Err(e) = fs::remove_file(&rejected_marker)
+                && e.kind() != ErrorKind::NotFound
+            {
+                return Err((
+                    "backup_failed",
+                    format!(
+                        "cannot clear the rejected pre-3.0.0 backup marker {}: {e}",
+                        rejected_marker.display()
+                    ),
+                ));
+            }
+        }
         Err(SnapshotError::Write(msg)) => return Err(("backup_failed", msg)),
         Err(SnapshotError::Verify(msg)) => return Err(("corrupt_backup", msg)),
     }
     #[cfg(any(test, feature = "fault-injection"))]
-    if ctx.fault == TakeoverFault::SnapshotDamagedAfterWrite {
+    if matches!(
+        ctx.fault,
+        TakeoverFault::SnapshotDamagedAfterWrite | TakeoverFault::SnapshotCleanupFailure
+    ) {
         fault_damage_snapshot_database(ctx.app_dir).map_err(|e| ("backup_failed", e))?;
     }
     let manifest = match inspect_pre_300_backup_with_manifest(ctx.app_dir) {
         (BackupState::Complete, Some(manifest)) => manifest,
         (BackupState::CorruptManifest(msg), _) => {
-            return Err(("corrupt_backup", discard_failed_snapshot(ctx.app_dir, msg)));
+            return Err((
+                "corrupt_backup",
+                discard_failed_snapshot(ctx.app_dir, msg, cleanup_failure),
+            ));
         }
         (state, _) => {
             return Err((
@@ -6498,12 +6526,16 @@ fn write_and_check_final_snapshot(
                 discard_failed_snapshot(
                     ctx.app_dir,
                     format!("the pre-3.0.0 backup just written is not complete ({state:?})"),
+                    cleanup_failure,
                 ),
             ));
         }
     };
     if let Err(err) = verify_snapshot_restores(ctx.app_dir, &manifest) {
-        return Err(("corrupt_backup", discard_failed_snapshot(ctx.app_dir, err)));
+        return Err((
+            "corrupt_backup",
+            discard_failed_snapshot(ctx.app_dir, err, cleanup_failure),
+        ));
     }
     let coverage = check_verified_backup_covers_live_accounts_db(ctx.app_dir, &manifest)
         .map_err(|e| ("corrupt_backup", e))?;
@@ -6513,14 +6545,38 @@ fn write_and_check_final_snapshot(
 
 /// Remove a snapshot that this handoff just wrote but could not admit. Leaving its
 /// manifest published would make the next launch treat a rejected snapshot as complete.
-fn discard_failed_snapshot(app_dir: &Path, detail: String) -> String {
+fn discard_failed_snapshot(app_dir: &Path, detail: String, force_cleanup_failure: bool) -> String {
+    let backups_root = app_dir.join("backups");
+    let rejected_marker = backups_root.join(BACKUP_REJECTED_MARKER);
+    if let Err(marker_err) = write_private_atomic(&rejected_marker, detail.as_bytes()) {
+        return format!(
+            "{detail}; could not mark the failed pre-3.0.0 backup as rejected {}: {marker_err}",
+            rejected_marker.display()
+        );
+    }
     let backup_dir = app_dir
         .join("backups")
         .join(crate::upgrade::BACKUP_DIR_NAME);
-    match fs::remove_dir_all(&backup_dir) {
-        Ok(()) => detail,
-        Err(cleanup) => format!(
-            "{detail}; could not discard the failed pre-3.0.0 backup {}: {cleanup}",
+    // Unpublish the manifest first. If directory cleanup is interrupted, the
+    // next launch still sees the rejection marker and cannot admit the snapshot.
+    let manifest = backup_dir.join(crate::upgrade::BACKUP_MANIFEST_FILE);
+    let manifest_result = fs::remove_file(&manifest);
+    let cleanup_result = if force_cleanup_failure {
+        Err(std::io::Error::other("injected snapshot cleanup failure"))
+    } else {
+        fs::remove_dir_all(&backup_dir)
+    };
+    match (manifest_result, cleanup_result) {
+        (Ok(()), Ok(())) => {
+            let _ = fs::remove_file(&rejected_marker);
+            detail
+        }
+        (Err(e), Ok(())) if e.kind() == ErrorKind::NotFound => {
+            let _ = fs::remove_file(&rejected_marker);
+            detail
+        }
+        (manifest, cleanup) => format!(
+            "{detail}; could not discard the failed pre-3.0.0 backup {}: manifest cleanup {manifest:?}, directory cleanup {cleanup:?}",
             backup_dir.display()
         ),
     }
