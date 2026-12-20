@@ -1113,6 +1113,15 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         let today = Utc::now().timestamp().div_euclid(86_400);
         let earnings = serde_json::from_value::<Heartbeat>(payload.clone())
             .ok()
+            .filter(|report| {
+                // No platform slug means no figures (fleet worker.rs:133), so skip the read.
+                report
+                    .apps
+                    .iter()
+                    .chain(&report.containers)
+                    .filter_map(|item| item.get("slug")?.as_str())
+                    .any(|slug| !slug.trim().is_empty())
+            })
             .and_then(|report| {
                 heartbeat_account(&auth.store, today)?
                     .earnings(&report)
@@ -1320,13 +1329,10 @@ fn heartbeat_account(store: &ServerStore, today: Day) -> Option<Account> {
             let measured = report
                 .priced_spans
                 .iter()
-                .any(|&(since, day)| since >= cutoff && day >= cutoff);
+                .any(|&(since, day, _)| since >= cutoff && day >= cutoff);
             let mut usd = 0.0;
-            for step in &report.steps {
-                if step.day >= cutoff
-                    && step.since < cutoff
-                    && let Some(amount) = step.usd
-                {
+            for &(since, day, amount) in &report.priced_spans {
+                if day >= cutoff && since < cutoff {
                     usd -= amount;
                 }
             }

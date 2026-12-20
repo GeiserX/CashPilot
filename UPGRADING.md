@@ -119,7 +119,8 @@ are not kept.
 3. Put back the `docker-compose.yml` and `.env` you saved.
 4. Pin the 3.x images by an exact version or `:3`, such as
    `drumsergio/cashpilot:3.7` and `drumsergio/cashpilot-worker:3.7`.
-5. Start 3.x: `docker compose up -d`.
+5. Start 3.x with the same file you stopped: `docker compose up -d`, or
+   `docker compose -f <your file> up -d` if you name it.
 6. Roll back every worker host you upgraded, the failed one included. On each
    one:
    1. Stop the worker: `docker compose -f docker-compose.worker.yml stop`, or
@@ -181,8 +182,9 @@ Four things differ from 3.x:
 - Balances in other currencies count in `cashpilot_earnings_balance_usd` at
   the USD value stored with each reading.
 - Counters start again from zero when the server restarts.
-- A request that gets 404 counts under the path label `/{other}`, unless its
-  path matches a known route such as `/api/workers/{id}`, and a
+- A request refused with 401, 403, 404 or 405 counts under the path label
+  `/{other}`, unless its path is exactly one of the templates
+  `/api/workers/{id}` or `/api/<services|deploy|stop|restart|remove|compose>/{slug}`. A
   method outside GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS counts as
   `OTHER`. 3.x kept each unknown path and method as its own series, so
   anyone could add series without limit.

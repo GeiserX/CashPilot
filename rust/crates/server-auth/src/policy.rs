@@ -62,7 +62,8 @@ pub fn classify_server_route(method: &Method, path: &str) -> AccessClass {
     }
 
     // Metrics
-    if *method == Method::GET && trimmed == "/metrics" {
+    // Axum runs the GET handler for HEAD too, so HEAD needs the same scrape token.
+    if (*method == Method::GET || *method == Method::HEAD) && trimmed == "/metrics" {
         return AccessClass::Metrics;
     }
 

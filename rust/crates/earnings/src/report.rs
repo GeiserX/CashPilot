@@ -84,9 +84,9 @@ pub struct Report {
     pub largest: Amounts,
     /// Positive native steps for income export, excluding non-monetary points.
     pub steps: Vec<Step>,
-    /// Opening and closing day of every priced step, zero gains included
-    /// (3.x `get_earned_by_platform` marks a platform measured on any of them).
-    pub priced_spans: Vec<(Day, Day)>,
+    /// Opening day, closing day and USD of every priced step, zero gains and
+    /// points included (3.x `get_earned_by_platform` measures on any of them).
+    pub priced_spans: Vec<(Day, Day, f64)>,
     projection: Vec<Step>,
     recorded: BTreeMap<String, RecordedValue>,
     latest_days: BTreeMap<String, Day>,
@@ -296,8 +296,8 @@ impl Provider {
             if let Some(step) = step {
                 day.accrue(&step);
                 report.total.accrue(&step);
-                if step.usd.is_some() {
-                    report.priced_spans.push((step.since, step.day));
+                if let Some(usd) = step.usd {
+                    report.priced_spans.push((step.since, step.day, usd));
                 }
                 if step.amount > 0.0 && step.currency != "GRASS" {
                     report.steps.push(step);

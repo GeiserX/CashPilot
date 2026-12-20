@@ -99,7 +99,9 @@ fn path_label(path: &str, status: u16) -> String {
         .unwrap()
     });
     let path = normalize(path);
-    if status == 404 && !TEMPLATE.is_match(&path) {
+    // 401 and 403 can answer before routing, and 404 and 405 mean no route
+    // took the request, so the path text is still the client's own.
+    if matches!(status, 401 | 403 | 404 | 405) && !TEMPLATE.is_match(&path) {
         return "/{other}".into();
     }
     path
@@ -217,12 +219,16 @@ mod tests {
         http_finished("GET", "/api/workers/7", 404, 0.01, 5.0);
         http_finished("GET", "/api/services/x/extra", 404, 0.01, 5.0);
         http_finished("GET", "/api/services/abc", 200, 0.01, 5.0);
+        // Refused before dispatch: the auth layer answers before any route matches.
+        for (i, status) in [401u16, 403, 405].into_iter().cycle().take(60).enumerate() {
+            http_finished("GET", &format!("/api/secret-{i}/x"), status, 0.01, 5.0);
+        }
         let text = exposition(&json!({"created_at": 1.0}));
         let totals: Vec<_> = text
             .lines()
             .filter(|l| l.starts_with("cashpilot_http_requests_total{"))
             .collect();
-        assert_eq!(totals.len(), 4, "{totals:#?}");
+        assert_eq!(totals.len(), 7, "{totals:#?}");
         for line in [
             "cashpilot_http_requests_total{method=\"OTHER\",path=\"/{other}\",status=\"404\"} 200.0\n",
             "cashpilot_http_requests_total{method=\"GET\",path=\"/api/workers/{id}\",status=\"404\"} 1.0\n",
@@ -233,6 +239,10 @@ mod tests {
             assert!(text.contains(line), "missing {line:?} in\n{text}");
         }
         assert!(!text.contains("probe-"));
+        assert!(!text.contains("secret-"));
+        assert!(text.contains(
+            "cashpilot_http_requests_total{method=\"GET\",path=\"/{other}\",status=\"401\"} 20.0\n"
+        ));
         assert!(!text.contains("M1"));
         reset();
     }
