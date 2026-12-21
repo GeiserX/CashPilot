@@ -871,7 +871,7 @@ impl ActivityEngine for DockerActivityEngine {
                 .unwrap_or(false)
             };
             session.close().await;
-            let leftover = !create_cancelled && !cleanup_ok;
+            let leftover = create_attempted && !cleanup_ok;
 
             match outcome {
                 Ok(out) => (out, leftover, None),
@@ -907,19 +907,6 @@ async fn fetch_probe_logs_bounded(
         return Err(ProbeError::new("bad_output"));
     }
     demux_stdout_only(&raw, MAX_PROBE_STDOUT).map_err(|()| ProbeError::new("bad_output"))
-}
-
-#[cfg(test)]
-mod bounded_log_tests {
-    use super::*;
-
-    #[test]
-    fn probe_log_buffer_is_capped_at_one_mib() {
-        let mut raw = Vec::new();
-        let chunk = vec![b'x'; MAX_PROBE_STDOUT + 1];
-        assert!(!append_bounded(&mut raw, &chunk, MAX_PROBE_STDOUT));
-        assert_eq!(raw.len(), MAX_PROBE_STDOUT);
-    }
 }
 
 async fn run_created_probe(
@@ -972,4 +959,17 @@ async fn run_created_probe(
     }
 
     fetch_probe_logs_bounded(engine, session, id, cancel).await
+}
+
+#[cfg(test)]
+mod bounded_log_tests {
+    use super::*;
+
+    #[test]
+    fn probe_log_buffer_is_capped_at_one_mib() {
+        let mut raw = Vec::new();
+        let chunk = vec![b'x'; MAX_PROBE_STDOUT + 1];
+        assert!(!append_bounded(&mut raw, &chunk, MAX_PROBE_STDOUT));
+        assert_eq!(raw.len(), MAX_PROBE_STDOUT);
+    }
 }
