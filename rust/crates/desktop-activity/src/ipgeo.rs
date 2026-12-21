@@ -242,7 +242,19 @@ impl IpGeo {
         min_rows: usize,
         max_rows: usize,
     ) -> Result<usize, String> {
-        build_table_at(&self.dir, reader, min_rows, max_rows)
+        self.build_with_table_limit(reader, min_rows, max_rows, IPGEO_MAX_TABLE)
+    }
+
+    /// Build `ipgeo.sqlite` with explicit row limits and an explicit cap on the
+    /// unpacked table size (used by tests to verify the size cap without 512 MiB of input).
+    pub fn build_with_table_limit<R: Read>(
+        &self,
+        reader: R,
+        min_rows: usize,
+        max_rows: usize,
+        max_table: u64,
+    ) -> Result<usize, String> {
+        build_table_at(&self.dir, reader, min_rows, max_rows, max_table)
     }
 
     /// Download and build the table, guarded by an in-process lock and a cross-process
@@ -354,6 +366,7 @@ impl IpGeo {
                                 GzDecoder::new(f).take(IPGEO_MAX_TABLE + 1),
                                 IPGEO_MIN_ROWS,
                                 IPGEO_MAX_ROWS,
+                                IPGEO_MAX_TABLE,
                             )
                         });
                     let _ = fs::remove_file(&gz_for_build);
@@ -409,6 +422,7 @@ fn build_table_at<R: Read>(
     reader: R,
     min_rows: usize,
     max_rows: usize,
+    max_table: u64,
 ) -> Result<usize, String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let target = dir.join(IPGEO_FILE_NAME);
@@ -421,7 +435,7 @@ fn build_table_at<R: Read>(
 
     let build_res = (|| -> Result<usize, String> {
         let mut conn = Connection::open(&tmp).map_err(|e| e.to_string())?;
-        build_into(&mut conn, reader, min_rows, max_rows)
+        build_into(&mut conn, reader, min_rows, max_rows, max_table)
     })();
 
     match build_res {
@@ -462,6 +476,7 @@ fn build_into<R: Read>(
     reader: R,
     min_rows: usize,
     max_rows: usize,
+    max_table: u64,
 ) -> Result<usize, String> {
     conn.execute_batch(
         "CREATE TABLE ranges (start TEXT PRIMARY KEY, end TEXT NOT NULL, asn INTEGER, cc TEXT, name TEXT) WITHOUT ROWID; \
@@ -469,7 +484,11 @@ fn build_into<R: Read>(
     )
     .map_err(|e| e.to_string())?;
 
-    let mut br = BufReader::with_capacity(64 << 10, reader);
+    // The cap also counts raw bytes, line breaks included. Go's total skips line
+    // breaks (`ipgeo.go:297-298`, `readLine` at `ipgeo.go:357-371`), so blank lines
+    // could use up `io.LimitReader(zr, ipgeoMaxTable+1)` (`ipgeo.go:232`) unseen and
+    // the cut-off would read as a clean end of file. Here reaching the limit fails.
+    let mut br = BufReader::with_capacity(64 << 10, reader.take(max_table.saturating_add(1)));
     let mut total: u64 = 0;
     let mut bad: usize = 0;
     let mut n: usize = 0;
@@ -504,7 +523,7 @@ fn build_into<R: Read>(
             break;
         }
         total = total.saturating_add(line_buf.len() as u64);
-        if total > IPGEO_MAX_TABLE {
+        if total > max_table {
             return Err("the table unpacks to more than the real one".to_owned());
         }
         let line = String::from_utf8_lossy(&line_buf);
@@ -563,6 +582,9 @@ fn build_into<R: Read>(
         }
     }
 
+    if br.get_ref().limit() == 0 {
+        return Err("the table unpacks to more than the real one".to_owned());
+    }
     flush(conn, &mut batch, &mut n)?;
     if n < min_rows {
         return Err("the table is too small to be the real one".to_owned());
