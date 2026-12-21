@@ -632,6 +632,11 @@ mod tests {
         stop_cut_once: bool,
         /// The next rename happens, then its connection is dropped without an answer (once).
         rename_cut_once: bool,
+        /// The next create happens, then its connection is dropped without an answer (once).
+        create_cut_once: bool,
+        /// The next create puts this container under the name instead of the one asked for
+        /// and answers 500 (once): something else took the name while the answer was lost.
+        create_makes: Option<Value>,
     }
 
     fn mock_image_id(g: &MockDaemonState) -> String {
@@ -698,6 +703,8 @@ mod tests {
                                             && std::mem::take(&mut g.stop_cut_once))
                                             || (path.ends_with("/rename")
                                                 && std::mem::take(&mut g.rename_cut_once))
+                                            || (path.ends_with("/containers/create")
+                                                && std::mem::take(&mut g.create_cut_once))
                                     };
                                     if cut {
                                         return Err(std::io::Error::other("cut off"));
@@ -799,6 +806,13 @@ mod tests {
             (Method::POST, "/containers/create") => {
                 let mut g = st.lock().unwrap();
                 let named = query.strip_prefix("name=").unwrap_or("");
+                if let Some(holder) = g.create_makes.take() {
+                    g.containers.insert(named.to_owned(), holder);
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "injected lost create reply"}),
+                    );
+                }
                 if let Some(message) = g.create_error.clone() {
                     return json_resp(
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -897,27 +911,29 @@ mod tests {
                             {"Type": "volume", "Name": v, "Destination": format!("/{v}"), "RW": true}
                         ));
                     }
-                    json_resp(
-                        StatusCode::OK,
-                        json!({
-                            "Id": c["Id"],
-                            "Name": c["Name"],
-                            "Image": c["ImageId"].as_str().unwrap_or("sha256:img1"),
-                            "State": {
-                                "Status": c["Status"],
-                                "Running": c["Status"] == "running",
-                                "RestartCount": c["RestartCount"].as_i64().unwrap_or(0)
-                            },
-                            "Config": {
-                                "Image": c["Image"],
-                                "Env": c["Env"],
-                                "Labels": c["Labels"]
-                            },
-                            "HostConfig": c["HostConfig"],
-                            "NetworkSettings": {"Networks": {"bridge": {}}},
-                            "Mounts": mounts
-                        }),
-                    )
+                    let mut inspect = json!({
+                        "Id": c["Id"],
+                        "Name": c["Name"],
+                        "Image": c["ImageId"].as_str().unwrap_or("sha256:img1"),
+                        "State": {
+                            "Status": c["Status"],
+                            "Running": c["Status"] == "running",
+                            "RestartCount": c["RestartCount"].as_i64().unwrap_or(0)
+                        },
+                        "Config": {
+                            "Image": c["Image"],
+                            "Env": c["Env"],
+                            "Labels": c["Labels"]
+                        },
+                        "HostConfig": c["HostConfig"],
+                        "NetworkSettings": {"Networks": {"bridge": {}}},
+                        "Mounts": mounts
+                    });
+                    // A container marked `NoState` is inspected without its State.
+                    if c["NoState"] == json!(true) {
+                        inspect.as_object_mut().unwrap().remove("State");
+                    }
+                    json_resp(StatusCode::OK, inspect)
                 } else {
                     json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
                 }
@@ -2043,6 +2059,109 @@ mod tests {
         assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
         drop(g);
         handle.abort();
+    }
+
+    /// Docker made the replacement, then the create's connection dropped without an
+    /// answer. Go looks at the name over its pooled client, so on a new connection
+    /// (runtime.go:652-674, :323): the replacement goes and the old container runs again.
+    /// The create is never sent twice. Without the redial the look fails, the replacement
+    /// keeps the name and the old container stays set aside, stopped.
+    #[tokio::test]
+    async fn cut_off_create_removes_the_replacement_on_a_new_connection() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+            g.create_cut_once = true;
+        }
+        let spec = update_spec();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let err = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            engine.deploy(&held, &spec, &|_| {}, CancellationToken::new()),
+        )
+        .await
+        .expect("the deploy must not wait on the cut-off create")
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("is running again"), "{err}");
+        let g = state.lock().unwrap();
+        assert!(!g.create_cut_once, "the create was cut off");
+        let back = &g.containers["cashpilot-sia-hostd"];
+        assert_eq!(back["Id"], json!("old-1"), "{:?}", g.containers.keys());
+        assert_eq!(back["Status"], json!("running"));
+        assert_eq!(g.containers.len(), 1, "{:?}", g.containers.keys());
+        drop(g);
+        assert_eq!(
+            requests_with(&state, "POST /v1.45/containers/create"),
+            1,
+            "the create is never sent again"
+        );
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
+        handle.abort();
+    }
+
+    /// Go runtime.go:660-668: after a failed create, only positive evidence makes the
+    /// holder of the name the replacement Docker made: a State that says it does not run,
+    /// an ID that is not the old one, the Desktop's own labels and this copy's service and
+    /// instance. A holder another program made, or one inspected without a State, is
+    /// left alone.
+    #[tokio::test]
+    async fn failed_create_leaves_a_holder_it_cannot_prove_alone() {
+        let mut foreign =
+            desktop_container("other-1", "cashpilot-sia-hostd", "sha256:new", "created");
+        foreign["Labels"]["cashpilot.runtime"] = json!("worker");
+        let mut stateless =
+            desktop_container("other-2", "cashpilot-sia-hostd", "sha256:new", "created");
+        stateless["NoState"] = json!(true);
+        for (case, holder) in [("not the Desktop's", foreign), ("no State", stateless)] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            let engine = engine.with_settle_timing(fast_timing());
+            let dir = tempfile::tempdir().unwrap();
+            engine.set_settling_dir(dir.path().to_path_buf());
+            {
+                let mut g = state.lock().unwrap();
+                g.containers.insert(
+                    "cashpilot-sia-hostd".to_owned(),
+                    desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+                );
+                g.image_id = Some("sha256:new".to_owned());
+                g.create_makes = Some(holder.clone());
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let err = engine
+                .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("injected lost create reply"), "{case}: {err}");
+            let g = state.lock().unwrap();
+            assert_eq!(
+                g.containers["cashpilot-sia-hostd"]["Id"], holder["Id"],
+                "{case}: the holder keeps the name"
+            );
+            assert!(
+                g.containers.contains_key("cashpilot-sia-hostd-replaced"),
+                "{case}: the old container stays set aside"
+            );
+            drop(g);
+            assert_eq!(
+                requests_with(&state, "DELETE /"),
+                0,
+                "{case}: the holder was removed"
+            );
+            handle.abort();
+        }
     }
 
     /// Go `withGPUHint` at create (runtime.go:673) and start (runtime.go:724), with

@@ -559,6 +559,13 @@ pub(crate) struct ApiInspectState {
     pub(crate) restarting: bool,
     #[serde(default, rename = "Health")]
     pub(crate) health: Option<ApiInspectHealth>,
+    /// Docker sent a State: false only when the inspect had none (Go's nil `State`).
+    #[serde(skip_deserializing, default = "state_reported")]
+    pub(crate) reported: bool,
+}
+
+fn state_reported() -> bool {
+    true
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1930,6 +1937,9 @@ async fn replace_container(
     // 11. Create the replacement.
     progress(&format!("Creating {name}"));
     let create_path = format!("/containers/create?name={}", encode_seg(name));
+    // The create's connection failed (lost, or no answer in time): Docker may have made
+    // the container all the same.
+    let mut create_cut_off = false;
     let created_id = match async {
         let create_resp = session
             .request(
@@ -1940,7 +1950,10 @@ async fn replace_container(
                 DEFAULT_REQUEST_TIMEOUT,
             )
             .await
-            .map_err(map_transport_err)?;
+            .map_err(|e| {
+                create_cut_off = true;
+                map_transport_err(e)
+            })?;
         check_status(&create_resp, &format!("create {name}"))?;
         #[derive(Deserialize)]
         struct CreateResp {
@@ -1960,11 +1973,23 @@ async fn replace_container(
             // Go runtime.go:656-671: a create can fail after Docker made the container (a
             // reply that never arrived). One of ours under the name that does not run is
             // that one, so the roll-back removes it before it puts the old one back.
+            if create_cut_off && set_aside.is_some() {
+                // Go looks over its pooled client, so on a new connection (runtime.go:323);
+                // the cut-off pinned one would fail the look. The create is never sent again.
+                let _ = session.redial().await;
+            }
+            // Only positive evidence makes the holder that one: a State that says it does
+            // not run (Go :666 needs a non-nil State), a usable ID that is not the old one,
+            // the Desktop's own labels (stricter than Go, which reads only the next two), and
+            // this copy's service and instance.
             let mut made_id = None;
             if let Some(aside) = set_aside.as_ref()
                 && let Ok(made) = inspect_raw(session, name).await
+                && !made.id.is_empty()
                 && made.id != aside.old.id
+                && made.state.reported
                 && !made.state.runs_or_restarts()
+                && is_desktop_container(&made.config.labels)
                 && made.config.labels.get(LABEL_SERVICE) == labels.get(LABEL_SERVICE)
                 && instance_of(&made.config.labels) == instance_of(&labels)
             {
