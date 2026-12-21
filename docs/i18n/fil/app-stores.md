@@ -22,7 +22,7 @@ ang socket, katumbas iyon ng root sa host.
 
 Kailangan ng Unraid ng lisensya. Kung wala ka pa nito, mabibili mo ito sa aming [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: kumikita ang CashPilotClub ng 10% ng lisensya, nang walang dagdag na gastos sa iyo.
 
-Hanapin ang **CashPilotClub** sa Apps tab at i-install ang tatlong template:
+Hanapin ang **CashPilot** sa Apps tab at i-install ang tatlong template:
 `cashpilot` (ang dashboard), `cashpilot-socket-proxy` at `cashpilot-worker`.
 
 1. I-install ang `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Ito lang ang container na nagmo-mount ng `/var/run/docker.sock`, read-only, walang network, at nasa loob na ng image ang sockguard policy at ang digest nito.
@@ -78,7 +78,7 @@ Ang mga template sa https://github.com/GeiserX/CashPilot/tree/main/unraid ay nak
 ### TrueNAS SCALE { #truenas-scale }
 
 Nasa **community** train ng TrueNAS ang CashPilotClub. Buksan ang Apps, pagkatapos ang Discover Apps,
-at hanapin ang **CashPilotClub**.
+at hanapin ang **CashPilot**.
 
 Pinapanatili ang app definition sa
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot at nagpi-pin ito

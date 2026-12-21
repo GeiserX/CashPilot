@@ -22,7 +22,7 @@ lui-même le socket, cela équivaut à root sur l'hôte.
 
 Unraid nécessite une licence. Si vous n'en avez pas encore, vous pouvez l'acheter via notre [lien de parrainage](https://unraid.net/pricing?via=b4de8c). Lien de parrainage : CashPilotClub touche 10 % du prix de la licence, sans surcoût pour vous.
 
-Cherchez **CashPilotClub** dans l'onglet Apps et installez les trois modèles :
+Cherchez **CashPilot** dans l'onglet Apps et installez les trois modèles :
 `cashpilot` (le tableau de bord), `cashpilot-socket-proxy` et `cashpilot-worker`.
 
 1. Installe `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). C'est le seul conteneur qui monte `/var/run/docker.sock`, en lecture seule ; il n'a pas de réseau et embarque la politique sockguard et son empreinte dans l'image.
@@ -78,7 +78,7 @@ Les modèles sur https://github.com/GeiserX/CashPilot/tree/main/unraid fixent le
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub fait partie du train **community** de TrueNAS. Ouvrez Apps, puis Discover Apps,
-et cherchez **CashPilotClub**.
+et cherchez **CashPilot**.
 
 La définition de l'application est maintenue sur
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot et épingle

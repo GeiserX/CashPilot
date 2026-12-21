@@ -22,7 +22,7 @@ source_hash: 66d4fbfd102f
 
 يحتاج Unraid إلى ترخيص. إن لم يكن لديك ترخيص بعد، يمكنك شراؤه عبر [رابط الإحالة](https://unraid.net/pricing?via=b4de8c) الخاص بنا. رابط إحالة: تحصل CashPilotClub على 10% من سعر الترخيص، دون أي تكلفة إضافية عليك.
 
-ابحث عن **CashPilotClub** في تبويب Apps وثبّت ثلاثة قوالب:
+ابحث عن **CashPilot** في تبويب Apps وثبّت ثلاثة قوالب:
 `cashpilot` (لوحة التحكم) و`cashpilot-socket-proxy` و`cashpilot-worker`.
 
 1. ثبّت `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). هي الحاوية الوحيدة التي تركّب `/var/run/docker.sock`، للقراءة فقط، وليس لها شبكة، وتأتي سياسة sockguard وبصمتها مدمجتين في الصورة.
@@ -78,7 +78,7 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
 ### TrueNAS SCALE { #truenas-scale }
 
 يوجد CashPilotClub في قناة **community** الخاصة بـ TrueNAS. افتح Apps، ثم Discover Apps،
-وابحث عن **CashPilotClub**.
+وابحث عن **CashPilot**.
 
 يُحافَظ على تعريف التطبيق في
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot وهو يثبّت
