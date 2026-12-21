@@ -212,6 +212,24 @@ fn detail(d: &str) -> Value {
 
 // ---------------------------------------------------------------- finding 1
 
+/// A malformed offline inventory is a per-row read failure in 3.x. Every read
+/// route must keep serving the rest of the answer instead of turning it into a
+/// whole-request 500.
+#[tokio::test]
+async fn r00_read_routes_skip_one_corrupt_worker_row() {
+    let e = env();
+    worker(&e.store, "Corrupt", "offline", OLD, "[", COMPLETE);
+    for (method, path, who) in [
+        ("GET", "/api/fleet/summary", Who::Bearer(READONLY_KEY)),
+        ("GET", "/api/earnings/net?days=30", Who::Cookie(&e.owner)),
+        ("GET", "/api/collectors/meta", Who::Cookie(&e.owner)),
+        ("GET", "/api/image-updates", Who::Cookie(&e.owner)),
+    ] {
+        let reply = send(&e.app, method, path, who, None).await;
+        assert_eq!(reply.status, StatusCode::OK, "{method} {path}: {}", reply.text);
+    }
+}
+
 const NO_CHECK: &str = "CashPilotClub could not check whether every recorded deployment still runs. Reload the page to try again.";
 
 fn managed(store: &ServerStore, deployed_at: &str, spec: Option<&str>) {

@@ -170,7 +170,7 @@ fn build_net_snapshot(
             // 3.x `api_earnings_net`: `_get_all_worker_containers()` (online workers'
             // containers, routed copies and Android apps) and every worker's row
             // for its metering and draw (app/main.py:317-484,12605-12702).
-            let rows = crate::placement::list_workers(&tx)?;
+            let rows = crate::placement::list_workers_read(&tx)?;
             let readings = crate::placement::worker_containers(&rows);
             let workers: Vec<NetWorker> = rows
                 .iter()

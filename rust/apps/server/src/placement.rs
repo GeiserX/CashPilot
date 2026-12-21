@@ -51,6 +51,27 @@ impl Worker {
         })
     }
 
+    /// Read routes follow 3.x and degrade a malformed inventory row to an empty
+    /// list/object. SQL and column errors still fail the whole query.
+    pub fn from_read_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        let containers: Option<String> = row.get(5)?;
+        let apps: Option<String> = row.get(6)?;
+        let system_info: Option<String> = row.get(7)?;
+        Ok(Self {
+            listed: decode_list_lossy(containers.as_deref()),
+            applications: decode_list_lossy(apps.as_deref()),
+            info: decode_info_lossy(system_info.as_deref()),
+            id: row.get(0)?,
+            name: row.get(1)?,
+            client_id: row.get(2)?,
+            status: row.get(3)?,
+            last_heartbeat: row.get(4)?,
+            containers,
+            apps,
+            system_info,
+        })
+    }
+
     pub fn online(&self) -> bool {
         self.status.as_deref() == Some("online")
     }
@@ -70,6 +91,15 @@ pub fn list_workers(conn: &Connection) -> rusqlite::Result<Vec<Worker>> {
         "SELECT {WORKER_COLUMNS} FROM workers ORDER BY name"
     ))?;
     stmt.query_map([], Worker::from_row)?.collect()
+}
+
+/// Read-route variant of [`list_workers`]. Per-row JSON corruption follows
+/// 3.x's `_safe_json`/`placement._json` fallback, while SQL errors propagate.
+pub fn list_workers_read(conn: &Connection) -> rusqlite::Result<Vec<Worker>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {WORKER_COLUMNS} FROM workers ORDER BY name"
+    ))?;
+    stmt.query_map([], Worker::from_read_row)?.collect()
 }
 
 /// A missing legacy column can be displayed as empty. A malformed inventory
@@ -92,6 +122,19 @@ pub fn decode_info(raw: Option<&str>) -> rusqlite::Result<Value> {
         ));
     }
     Ok(info)
+}
+
+/// 3.x read-route fallback for malformed worker container/app JSON.
+pub fn decode_list_lossy(raw: Option<&str>) -> Vec<Value> {
+    serde_json::from_str(raw.unwrap_or("[]")).unwrap_or_default()
+}
+
+/// 3.x read-route fallback for malformed or non-object worker info JSON.
+pub fn decode_info_lossy(raw: Option<&str>) -> Value {
+    serde_json::from_str::<Value>(raw.unwrap_or("{}"))
+        .ok()
+        .filter(Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}))
 }
 
 /// Python truthiness of a JSON value.

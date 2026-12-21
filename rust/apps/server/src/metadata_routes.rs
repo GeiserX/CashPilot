@@ -156,7 +156,7 @@ async fn get_collectors_meta(State(state): State<MetaState>) -> Response {
         let mut deployed = stmt
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<BTreeSet<_>>>()?;
-        let workers = crate::placement::list_workers(conn)?;
+        let workers = crate::placement::list_workers_read(conn)?;
         deployed.extend(
             crate::placement::worker_containers(&workers)
                 .into_iter()
@@ -398,7 +398,7 @@ async fn post_backup_confirm(
     else {
         return t(StatusCode::BAD_REQUEST, "api.worker_id_must_number");
     };
-    let Ok(workers) = state.store.with_connection(crate::placement::list_workers) else {
+    let Ok(workers) = state.store.with_connection(crate::placement::list_workers_read) else {
         return crate::pycompat::internal_server_error();
     };
     let Some(worker_id) = worker_id.small.filter(|id| {
@@ -610,7 +610,7 @@ async fn get_image_updates(State(state): State<MetaState>) -> Response {
         let mut workers = Vec::new();
         let mut names: BTreeMap<i64, String> = BTreeMap::new();
         let mut services: BTreeMap<String, String> = BTreeMap::new();
-        for w in crate::placement::list_workers(conn)? {
+        for w in crate::placement::list_workers_read(conn)? {
             let info = &w.info;
             let targets = image_update_targets(&w);
             names.insert(w.id, w.label());
@@ -872,7 +872,7 @@ fn find_activity_worker(
     let Some(id) = worker_id.small else {
         return Ok(None);
     };
-    let workers = store.with_connection(crate::placement::list_workers)?;
+    let workers = store.with_connection(crate::placement::list_workers_read)?;
     let Some(w) = workers
         .into_iter()
         .find(|w| w.id == id && !crate::placement::is_android(&w.info))

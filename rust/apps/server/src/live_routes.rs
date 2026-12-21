@@ -165,16 +165,16 @@ async fn get_fleet_summary(State(state): State<LiveState>) -> Response {
             for row in rows {
                 let (status, c_raw, a_raw, si_raw, key_confirmed, key_issued_at) = row?;
                 total_workers += 1;
-                let si = crate::placement::decode_info(Some(&si_raw))?;
+                let si = crate::placement::decode_info_lossy(Some(&si_raw));
                 let (container_count, running_count) = if is_phone_system_info(Some(&si)) {
-                    let apps = crate::placement::decode_list(Some(&a_raw))?;
+                    let apps = crate::placement::decode_list_lossy(Some(&a_raw));
                     let running = apps
                         .iter()
                         .filter(|item| item.get("running").is_some_and(py_truthy))
                         .count();
                     (apps.len(), running)
                 } else {
-                    let containers = crate::placement::decode_list(Some(&c_raw))?;
+                    let containers = crate::placement::decode_list_lossy(Some(&c_raw));
                     let running = containers
                         .iter()
                         .filter(|c| c.get("status").and_then(Value::as_str) == Some("running"))
@@ -214,7 +214,7 @@ async fn get_fleet_summary(State(state): State<LiveState>) -> Response {
         });
     match summary {
         Ok(v) => (StatusCode::OK, Json(v)).into_response(),
-        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Err(_) => crate::pycompat::internal_server_error(),
     }
 }
 
