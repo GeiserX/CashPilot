@@ -1942,6 +1942,21 @@ async fn replace_container(
         None
     };
 
+    // Go creates on the deploy's ctx (runtime.go:652): a cancel that lands during the
+    // set-aside rename fails the create, and rollBack puts the old one back (:626-646).
+    if ctx.cancel.is_cancelled() {
+        let _ = roll_back(
+            session,
+            ContainerError::Cancelled,
+            None,
+            set_aside.as_ref(),
+            fence_gated,
+            name,
+        )
+        .await;
+        return Err(ContainerError::Cancelled);
+    }
+
     // 11. Create the replacement.
     progress(&format!("Creating {name}"));
     let create_path = format!("/containers/create?name={}", encode_seg(name));
@@ -2075,7 +2090,22 @@ async fn replace_container(
     }
     progress(&format!("Starting {name}"));
     let since = unix_now() - 1;
-    if let Err(err) = start_container_by_name(session, &created_id).await {
+    // Go starts on the deploy's ctx (runtime.go:723): a cancel that lands during the create
+    // or the start removes the new container and puts the old one back (:724, :626-646).
+    if let Err(err) = cancellable(ctx.cancel, start_container_by_name(session, &created_id)).await {
+        if matches!(err, ContainerError::Cancelled) {
+            let _ = roll_back(
+                session,
+                ContainerError::Cancelled,
+                Some(&created_id),
+                set_aside.as_ref(),
+                fence_gated,
+                name,
+            )
+            .await;
+            clear_mark_unless_aside_remains(session, ctx.settling, name, set_aside.as_ref()).await;
+            return Err(ContainerError::Cancelled);
+        }
         // Go runtime.go:724: a GPU error at start says what to do.
         let err = roll_back(
             session,

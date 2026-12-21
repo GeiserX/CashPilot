@@ -2151,6 +2151,69 @@ mod tests {
         handle.abort();
     }
 
+    /// Go creates and starts on the deploy's ctx (runtime.go:652, :723): a cancel during
+    /// the set-aside rename makes no replacement, and one during the create removes the
+    /// new container before any start. Either way the old one runs again under its name
+    /// and nothing old is deleted (rollBack, runtime.go:626-646).
+    #[tokio::test]
+    async fn cancel_during_rename_or_create_puts_the_old_container_back() {
+        for (step, creates) in [("/rename", 0), ("/containers/create", 1)] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            let engine = engine.with_settle_timing(fast_timing());
+            let dir = tempfile::tempdir().unwrap();
+            engine.set_settling_dir(dir.path().to_path_buf());
+            {
+                let mut g = state.lock().unwrap();
+                g.containers.insert(
+                    "cashpilot-sia-hostd".to_owned(),
+                    desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+                );
+                g.image_id = Some("sha256:new".to_owned());
+                g.hold = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                cancel_when_seen(&state, step, &cancel),
+            );
+            assert_eq!(res.map(|_| ()), Err(ContainerError::Cancelled), "{step}");
+            assert_eq!(
+                requests_with(&state, "/containers/create"),
+                creates,
+                "{step}: creates"
+            );
+            let g = state.lock().unwrap();
+            assert!(
+                !g.requests
+                    .iter()
+                    .any(|r| r.contains("/start") && !r.contains("old-1")),
+                "{step}: the replacement was started: {:?}",
+                g.requests
+            );
+            assert!(
+                !g.requests
+                    .iter()
+                    .any(|r| r.starts_with("DELETE")
+                        && (r.contains("old-1") || r.contains("/images/"))),
+                "{step}: the old container or image was deleted: {:?}",
+                g.requests
+            );
+            assert_eq!(g.containers.len(), 1, "{step}: {:?}", g.containers.keys());
+            let old = &g.containers["cashpilot-sia-hostd"];
+            assert_eq!(old["Id"], json!("old-1"), "{step}");
+            assert_eq!(
+                old["Status"],
+                json!("running"),
+                "{step}: the old one runs again"
+            );
+            drop(g);
+            handle.abort();
+        }
+    }
+
     /// Go Start, Stop and Restart pass ctx into each engine call (runtime.go:794-857,
     /// :943-957): a cancel while the session opens sends no start, stop or restart.
     #[tokio::test]
