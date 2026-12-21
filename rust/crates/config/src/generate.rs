@@ -132,9 +132,6 @@ pub fn docs() -> String {
     out.push_str(&format!(
         "- An empty value means unset, so the default applies. {EMPTY_EXCEPTIONS}\n"
     ));
-    out.push_str(
-        "- The version is built into each binary. `CASHPILOT_VERSION` is no longer read.\n",
-    );
     out.push_str("- A bad value refuses the start only where 3.x crashed on it, for a key new in 4.x, or when a secret that guards access or signs is not valid UTF-8, because ignoring it could put a stored, generated or default value in its place. An optional outbound secret that is not valid UTF-8, such as `CASHPILOT_TELEGRAM_BOT_TOKEN`, logs a warning and turns its feature off. Otherwise the start keeps the 3.x fallback and logs a warning. The error names the key and the value, never a secret: `CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got \"6o\" (from the environment)`.\n\n");
     let sections = [
         ("Server", Role::Server),

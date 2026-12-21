@@ -519,11 +519,12 @@ static KEYS: &[Key] = &[
         )
     },
     Key {
-        status: Status::Constant("the version is built into each binary"),
+        default: Default::Value("dev"),
+        invalid: Invalid::Fallback("dev"),
         platforms: platform::NONE,
-        doc: "No longer read.",
-        example: "3.7.0",
-        ..key_("CASHPILOT_VERSION", "Version", Both, Type::Text)
+        doc: "Release tag supplied by the server image. Read once when the server starts.",
+        example: "4.0.1",
+        ..key_("CASHPILOT_VERSION", "Version", Server, Type::Text)
     },
     Key {
         default: Default::Value("false"),

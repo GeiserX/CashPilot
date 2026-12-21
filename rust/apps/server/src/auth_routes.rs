@@ -496,7 +496,7 @@ fn render_login_page(
     username: &str,
     next_path: Option<&str>,
 ) -> Response {
-    let fixture = json!({"base_path": prefix, "version": concat!("v", env!("CARGO_PKG_VERSION"))});
+    let fixture = json!({"base_path": prefix, "version": crate::store_bridge::release().display});
     let layout = cashpilot_pages_api::layout::Layout::new(headers, &fixture, "");
     let config = captcha::installed();
     // Only pass the public widget settings to the template.

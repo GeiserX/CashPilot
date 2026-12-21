@@ -314,7 +314,10 @@ pub fn build_routers_with_setup_token(
     if cfg.fleet_tls_enabled {
         features.push("fleet_tls".to_owned());
     }
-    let version = version_routes(VersionInfo::server(env!("CARGO_PKG_VERSION"), features));
+    let version = version_routes(VersionInfo::server(
+        crate::store_bridge::release().current.as_str(),
+        features,
+    ));
 
     let payout_rates = shared_rates.clone();
     let payout_router = cashpilot_payout_api::router_with_connection_and_rates(

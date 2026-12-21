@@ -165,8 +165,18 @@ impl ServerSettings {
         Self::read(&Env::from_lookup(get)).into_result()
     }
 
+    /// app/version.py current(). Python strip also removes ASCII separators.
+    pub fn release_version(raw: Option<&str>) -> &str {
+        raw.map(|s| {
+            s.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c))
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or("dev")
+    }
+
     fn parse_ctx(ctx: &mut Ctx<'_>) -> Self {
-        let common = Common::parse(ctx);
+        let mut common = Common::parse(ctx);
+        common.version = Self::release_version(ctx.value("CASHPILOT_VERSION")).to_owned();
         let fleet_port = fleet_port(ctx);
         let hostname_prefix = ctx
             .value("CASHPILOT_HOSTNAME_PREFIX")
