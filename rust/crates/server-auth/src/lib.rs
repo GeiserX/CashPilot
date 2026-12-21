@@ -526,7 +526,8 @@ pub async fn enforce_server_auth(
     };
 
     // 5. Enforce route access class.
-    let tr = |key: &str| request_messages(request.headers()).t(key, &json!({}));
+    let headers = request.headers();
+    let tr = move |key: &str| request_messages(headers).t(key, &json!({}));
     let decision = match class {
         AccessClass::Public => {
             if let Some(p) = principal {
