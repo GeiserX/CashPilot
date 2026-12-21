@@ -5,7 +5,7 @@ use std::{
 };
 
 use axum::{
-    Form, Json, Router,
+    Form, Router,
     extract::{ConnectInfo, Extension, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse, Response},
@@ -18,7 +18,10 @@ use cashpilot_server_auth::{
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::captcha;
+use crate::{
+    captcha,
+    metadata_routes::{t_detail, tr},
+};
 
 #[derive(Deserialize)]
 struct LoginQuery {
@@ -223,7 +226,7 @@ fn has_any_users(auth: &AuthState) -> bool {
     })
 }
 
-fn require_private_network(ip_str: Option<&str>) -> Result<(), Response> {
+fn require_private_network(headers: &HeaderMap, ip_str: Option<&str>) -> Result<(), Response> {
     let Some(raw) = ip_str else {
         return Ok(());
     };
@@ -231,11 +234,12 @@ fn require_private_network(ip_str: Option<&str>) -> Result<(), Response> {
         return Ok(());
     };
     if !is_private_or_loopback(ip) {
-        return Err((
+        return Err(t_detail(
+            headers,
             StatusCode::FORBIDDEN,
-            Json(json!({ "detail": "First-run setup is only allowed from a private network" })),
-        )
-            .into_response());
+            "api.first_run_setup_only_allowed",
+            &json!({}),
+        ));
     }
     Ok(())
 }
@@ -285,11 +289,12 @@ async fn post_login(
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
     let peer = connect_info.map(|ci| ci.0.0);
     if !is_same_origin(&headers) {
-        return (
+        return t_detail(
+            &headers,
             StatusCode::FORBIDDEN,
-            Json(json!({ "detail": "Cross-site request refused" })),
-        )
-            .into_response();
+            "api.cross_site_request_refused",
+            &json!({}),
+        );
     }
     let resolved_ip =
         client_ip(&headers, peer, auth.trusted_proxy).unwrap_or_else(|| "unknown".to_owned());
@@ -301,9 +306,10 @@ async fn post_login(
     {
         crate::metrics_bridge::record_rate_limit();
         let minutes = wait_secs.div_ceil(60).max(1);
-        let msg = format!(
-            "Too many login attempts. Try again in {minutes} minute{}.",
-            if minutes == 1 { "" } else { "s" }
+        let msg = tr(
+            &headers,
+            "auth.error.locked",
+            &json!({ "minutes": minutes }),
         );
         let mut resp = render_login_page(
             &prefix,
@@ -327,13 +333,13 @@ async fn post_login(
         let token = form.captcha_token(&cfg.provider);
         let remote_ip = client_ip(&headers, peer, auth.trusted_proxy);
         let outcome = captcha::verify(&cfg, token, remote_ip.as_deref()).await;
-        if outcome != captcha::Outcome::Ok {
+        if let Some(key) = outcome.error_key() {
             crate::metrics_bridge::record_login(false);
             crate::metrics_bridge::record_captcha_failure(outcome.reason());
             return render_login_page(
                 &prefix,
                 StatusCode::BAD_REQUEST,
-                outcome.message(),
+                &tr(&headers, key, &json!({})),
                 &form.username,
                 next_safe.as_deref(),
             );
@@ -380,7 +386,7 @@ async fn post_login(
         return render_login_page(
             &prefix,
             StatusCode::UNAUTHORIZED,
-            "Invalid username or password",
+            &tr(&headers, "auth.error.login", &json!({})),
             &form.username,
             next_safe.as_deref(),
         );
@@ -456,7 +462,7 @@ async fn get_register(
     }
     if is_first {
         let ip = client_ip(&headers, connect_info.map(|ci| ci.0.0), auth.trusted_proxy);
-        if let Err(resp) = require_private_network(ip.as_deref()) {
+        if let Err(resp) = require_private_network(&headers, ip.as_deref()) {
             return resp;
         }
     }
@@ -475,16 +481,17 @@ async fn post_register(
     let is_first = !has_any_users(&auth);
 
     if !is_first && principal.as_ref().map(|p| p.role) != Some(Role::Owner) {
-        return (
+        return t_detail(
+            &headers,
             StatusCode::FORBIDDEN,
-            Json(json!({ "detail": "Owner access required" })),
-        )
-            .into_response();
+            "auth.error.owner_only",
+            &json!({}),
+        );
     }
 
     if is_first {
         let ip = client_ip(&headers, connect_info.map(|ci| ci.0.0), auth.trusted_proxy);
-        if let Err(resp) = require_private_network(ip.as_deref()) {
+        if let Err(resp) = require_private_network(&headers, ip.as_deref()) {
             return resp;
         }
 
@@ -500,19 +507,21 @@ async fn post_register(
 
         let Some(expected) = expected_token else {
             if auth.arm_setup_token_if_needed().is_some() {
-                return (
+                return t_detail(
+                    &headers,
                     StatusCode::FORBIDDEN,
-                    Json(json!({ "detail": "A setup token has been written to the server logs" })),
-                )
-                    .into_response();
+                    "auth.setup_token.written",
+                    &json!({}),
+                );
             }
             if has_any_users(&auth) {
                 let _ = auth.store.delete_config("_setup_token");
-                return (
+                return t_detail(
+                    &headers,
                     StatusCode::CONFLICT,
-                    Json(json!({ "detail": "An owner account already exists" })),
-                )
-                    .into_response();
+                    "auth.error.exists",
+                    &json!({}),
+                );
             }
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         };
@@ -528,11 +537,12 @@ async fn post_register(
         };
 
         if !provided.is_some_and(|p| ct_eq_secret(p, &expected)) {
-            return (
+            return t_detail(
+                &headers,
                 StatusCode::FORBIDDEN,
-                Json(json!({ "detail": "First-run setup requires the setup token from the server logs" })),
-            )
-                .into_response();
+                "api.first_run_setup_requires_setup",
+                &json!({}),
+            );
         }
     }
 
@@ -547,7 +557,7 @@ async fn post_register(
             &prefix,
             StatusCode::BAD_REQUEST,
             is_first,
-            "Username must be 3-32 characters (letters, digits, _ or -)",
+            &tr(&headers, "auth.error.username", &json!({})),
             token_echo,
         );
     }
@@ -556,7 +566,7 @@ async fn post_register(
             &prefix,
             StatusCode::BAD_REQUEST,
             is_first,
-            "Passwords do not match",
+            &tr(&headers, "auth.error.mismatch", &json!({})),
             token_echo,
         );
     }
@@ -565,7 +575,7 @@ async fn post_register(
             &prefix,
             StatusCode::BAD_REQUEST,
             is_first,
-            "Password must be at least 10 characters",
+            &tr(&headers, "auth.error.short", &json!({})),
             token_echo,
         );
     }
@@ -631,7 +641,7 @@ async fn post_register(
                 &prefix,
                 StatusCode::CONFLICT,
                 false,
-                "An owner account already exists",
+                &tr(&headers, "auth.error.exists", &json!({})),
                 "",
             ),
             FirstOwnerOutcome::DbError => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
@@ -651,7 +661,7 @@ async fn post_register(
             &prefix,
             StatusCode::BAD_REQUEST,
             false,
-            "Username already exists",
+            &tr(&headers, "auth.error.taken", &json!({})),
             "",
         );
     }

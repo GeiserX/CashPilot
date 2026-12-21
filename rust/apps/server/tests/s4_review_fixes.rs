@@ -35,6 +35,7 @@ struct Env {
     _dir: tempfile::TempDir,
     store: Arc<ServerStore>,
     app: Router,
+    fleet: Router,
     owner: String,
     writer: String,
     viewer: String,
@@ -98,6 +99,7 @@ fn setup(fixed_now: Option<DateTime<Utc>>, rates: Option<LiveRates>, fleet_key: 
         _dir: dir,
         store,
         app: routers.ui,
+        fleet: routers.fleet,
     }
 }
 
@@ -113,6 +115,8 @@ enum Who<'a> {
 }
 
 struct Reply {
+    challenge: Option<String>,
+    retry_after: Option<u64>,
     status: StatusCode,
     text: String,
 }
@@ -154,8 +158,18 @@ async fn send_full(
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
     let status = resp.status();
+    let challenge = resp
+        .headers()
+        .get(header::WWW_AUTHENTICATE)
+        .map(|v| v.to_str().unwrap().to_owned());
+    let retry_after = resp
+        .headers()
+        .get(header::RETRY_AFTER)
+        .map(|v| v.to_str().unwrap().parse().unwrap());
     let bytes = to_bytes(resp.into_body(), 4 * 1024 * 1024).await.unwrap();
     Reply {
+        challenge,
+        retry_after,
         status,
         text: String::from_utf8(bytes.to_vec()).unwrap(),
     }
@@ -1994,4 +2008,318 @@ async fn r10_shared_refusals_use_the_request_locale() {
         r.json(),
         json!({"detail":"Solicitud entre sitios rechazada","hint":"Detrás de un proxy inverso, pasa la cabecera Host original o envía X-Forwarded-Host."})
     );
+}
+
+// Status, detail and challenge observed through app.main.app with ASGITransport.
+// Exercise the actual router, including /api/audit's deferred guard.
+#[tokio::test]
+async fn auth_i18n_matches_3x_for_every_caller() {
+    let e = env();
+    let ok = (200, "", "");
+    let anonymous = (401, "Not authenticated", "No autenticado");
+    let fleet = (
+        403,
+        "The fleet key only enrolls workers",
+        "La clave de flota solo sirve para dar de alta workers",
+    );
+    let reader = (403, "Read-only token", "Token de solo lectura");
+    let writer = (403, "Insufficient permissions", "Permisos insuficientes");
+    let owner = (
+        403,
+        "Owner access required",
+        "Se requiere acceso de propietario",
+    );
+    let session = (
+        403,
+        "Sign in to the dashboard as the owner to see device ids",
+        "Inicia sesión en el panel como propietario para ver los IDs de dispositivo",
+    );
+    let register = (
+        403,
+        "Only owners can add users",
+        "Solo los propietarios pueden añadir usuarios",
+    );
+    // An invalid username reaches form validation for either kind of owner.
+    let invalid = (400, "", "");
+    let mut differences = Vec::new();
+    for (name, who, [read, auth, write, admin, registration, interactive]) in [
+        // Reader, Auth, Writer, Owner, registration, OwnerSession
+        (
+            "anonymous",
+            Who::Anon,
+            [
+                anonymous, anonymous, anonymous, anonymous, register, anonymous,
+            ],
+        ),
+        (
+            "owner",
+            Who::Cookie(&e.owner),
+            [ok, ok, ok, ok, invalid, ok],
+        ),
+        (
+            "writer",
+            Who::Cookie(&e.writer),
+            [ok, ok, ok, owner, register, owner],
+        ),
+        (
+            "viewer",
+            Who::Cookie(&e.viewer),
+            [ok, ok, writer, owner, register, owner],
+        ),
+        (
+            "admin",
+            Who::Bearer(ADMIN_KEY),
+            [ok, ok, ok, ok, invalid, session],
+        ),
+        (
+            "fleet",
+            Who::Bearer(FLEET_KEY),
+            [fleet, fleet, fleet, fleet, register, fleet],
+        ),
+        (
+            "readonly",
+            Who::Bearer(READONLY_KEY),
+            [ok, reader, reader, reader, register, reader],
+        ),
+    ] {
+        for (path, (status, en, es)) in [
+            ("/api/earnings/summary", read),
+            ("/api/mode", auth),
+            ("/api/star-prompt", write),
+            ("/api/audit", admin),
+            ("/register", registration),
+            ("/api/restore", interactive),
+            ("/api/identities/1/change", interactive),
+        ] {
+            // These two handlers are still carried on S4. Only compare their denials.
+            let (method, body, content_type) = match path {
+                "/register" => (
+                    "POST",
+                    Some("username=x&password=short&password_confirm=short"),
+                    Some("application/x-www-form-urlencoded"),
+                ),
+                "/api/restore" | "/api/identities/1/change" if status == 200 => continue,
+                "/api/restore" => (
+                    "POST",
+                    Some(r#"{"upload_id":"missing"}"#),
+                    Some("application/json"),
+                ),
+                "/api/identities/1/change" => ("POST", Some("{}"), Some("application/json")),
+                _ => ("GET", None, None),
+            };
+            for (source, language, message) in
+                [("en", "en", en), ("es", "es", es), ("cookie", "en", es)]
+            {
+                let mut headers = vec![("accept-language", language)];
+                let cookie;
+                let caller = match (source, who) {
+                    ("cookie", Who::Cookie(c)) => {
+                        cookie = format!("{c}; cp-lang=es");
+                        Who::Cookie(&cookie)
+                    }
+                    ("cookie", _) => {
+                        headers.push(("cookie", "cp-lang=es"));
+                        who
+                    }
+                    _ => who,
+                };
+                let r = send_full(
+                    &e.app,
+                    method,
+                    path,
+                    caller,
+                    body.map(str::as_bytes),
+                    content_type,
+                    &headers,
+                )
+                .await;
+                let detail = if r.status == 400 && path == "/register" {
+                    Value::Null
+                } else {
+                    r.json()["detail"].clone()
+                };
+                let case = format!("{source} {name} {path}");
+                let actual = json!([r.status.as_u16(), detail, r.challenge]);
+                let wanted = json!([
+                    status,
+                    (!message.is_empty()).then_some(message),
+                    (status == 401).then_some("Bearer")
+                ]);
+                if actual != wanted {
+                    differences.push(format!("{case}: {actual} != {wanted}"));
+                }
+            }
+        }
+    }
+    for (headers, expected) in [
+        (vec![], anonymous.1),
+        (
+            vec![
+                ("cookie", "cp-lang=bogus"),
+                ("accept-language", "en;q=0.2, es-MX;q=0.8"),
+            ],
+            anonymous.2,
+        ),
+    ] {
+        let r = send_full(&e.app, "GET", "/api/mode", Who::Anon, None, None, &headers).await;
+        assert_eq!(r.status, 401);
+        assert_eq!(r.json(), detail(expected));
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+#[tokio::test]
+async fn auth_i18n_login_errors_and_retry_after() {
+    let e = env();
+    let mut invalid_login = None;
+    for attempt in 1..=6 {
+        let r = send_full(
+            &e.app,
+            "POST",
+            "/login",
+            Who::Anon,
+            Some(b"username=nobody&password=wrong"),
+            Some("application/x-www-form-urlencoded"),
+            &[("cookie", "cp-lang=es"), ("accept-language", "en")],
+        )
+        .await;
+        if attempt == 6 {
+            assert_eq!(r.status, 429);
+            assert!((241..=300).contains(&r.retry_after.unwrap()));
+            assert!(r.text.contains("Demasiados intentos de inicio de sesión. Espera 5 minutos y vuelve a intentarlo."), "{}", r.text);
+        } else {
+            assert_eq!(r.status, 401);
+            assert!(r.challenge.is_none());
+            invalid_login = Some(r.text);
+        }
+    }
+    assert!(
+        invalid_login
+            .unwrap()
+            .contains("Nombre de usuario o contraseña no válidos")
+    );
+}
+
+#[tokio::test]
+async fn auth_i18n_login_origin() {
+    let e = env();
+    let form = Some("application/x-www-form-urlencoded");
+    let r = send_full(
+        &e.app,
+        "POST",
+        "/login",
+        Who::Anon,
+        Some(b"username=x&password=x"),
+        form,
+        &[
+            ("host", "localhost"),
+            ("origin", "http://evil.example"),
+            ("accept-language", "es"),
+        ],
+    )
+    .await;
+    assert_eq!(r.status, 403);
+    assert_eq!(r.json(), detail("Solicitud entre sitios rechazada"));
+}
+
+#[tokio::test]
+async fn auth_i18n_registration_errors() {
+    let e = env();
+    let form = Some("application/x-www-form-urlencoded");
+    for (name, password, confirmation, message) in [
+        (
+            "x",
+            "short",
+            "short",
+            "El nombre de usuario debe tener entre 3 y 32 caracteres alfanuméricos (a-z, 0-9, _ -)",
+        ),
+        ("new", "short", "different", "Las contraseñas no coinciden"),
+        (
+            "owner",
+            "longenough",
+            "longenough",
+            "Ese nombre de usuario ya está en uso",
+        ),
+        (
+            "new",
+            "short",
+            "short",
+            "La contraseña debe tener al menos 10 caracteres",
+        ),
+    ] {
+        let body = format!("username={name}&password={password}&password_confirm={confirmation}");
+        let r = send_full(
+            &e.app,
+            "POST",
+            "/register",
+            Who::Cookie(&e.owner),
+            Some(body.as_bytes()),
+            form,
+            &[("accept-language", "es")],
+        )
+        .await;
+        assert_eq!(r.status, 400);
+        assert!(r.text.contains(message), "{}", r.text);
+    }
+}
+
+#[tokio::test]
+async fn auth_i18n_first_run_denials() {
+    let e = env();
+    exec(
+        &e.store,
+        "DELETE FROM users; DELETE FROM config WHERE key = '_setup_token';",
+    );
+    // First the network check, then a missing token is rearmed. A second
+    // request without the token gets the ordinary first-run refusal.
+    for (peer, expected) in [
+        (
+            "8.8.8.8:5000",
+            "La configuración inicial solo se permite desde redes privadas",
+        ),
+        (
+            "127.0.0.1:5000",
+            "Se acaba de escribir un token de configuración en el registro del contenedor.",
+        ),
+        (
+            "127.0.0.1:5000",
+            "La configuración inicial requiere el token de configuración que aparece en los registros del servidor",
+        ),
+    ] {
+        let req = Request::post("/register")
+            .extension(axum::extract::ConnectInfo::<std::net::SocketAddr>(
+                peer.parse().unwrap(),
+            ))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::ACCEPT_LANGUAGE, "es")
+            .body(Body::from("username=x&password=x&password_confirm=x"))
+            .unwrap();
+        let response = e.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(response.status(), 403);
+        let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            detail(expected)
+        );
+    }
+}
+
+#[tokio::test]
+async fn auth_i18n_worker_challenge_matches_on_both_listeners() {
+    let e = env();
+    for app in [&e.app, &e.fleet] {
+        let r = send_full(
+            app,
+            "POST",
+            "/api/workers/heartbeat",
+            Who::Anon,
+            Some(br#"{"name":"phone","url":"","containers":[]}"#),
+            Some("application/json"),
+            &[("cookie", "cp-lang=es"), ("accept-language", "en")],
+        )
+        .await;
+        assert_eq!(r.status, 401);
+        assert_eq!(r.challenge.as_deref(), Some("Bearer"));
+        assert_eq!(r.json(), detail("Clave de API no válida"));
+    }
 }

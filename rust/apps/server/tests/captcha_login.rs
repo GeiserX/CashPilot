@@ -253,3 +253,33 @@ async fn rate_limit_comes_before_the_provider_call() {
     assert_eq!(seen("bad-l1"), 5);
     assert_eq!(seen("bad-l2"), 0);
 }
+
+#[tokio::test]
+async fn auth_i18n_captcha_denials_use_request_language() {
+    let env = setup();
+    for (token, message) in [
+        (
+            "bad-es",
+            "Completa la verificación CAPTCHA y vuelve a intentarlo.",
+        ),
+        (
+            "down-es",
+            "No se pudo completar la verificación CAPTCHA. Vuelve a intentarlo en un momento.",
+        ),
+    ] {
+        let request = Request::post("/login")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::ACCEPT_LANGUAGE, "es")
+            .body(Body::from(format!(
+                "username=owner&password=x&cf-turnstile-response={token}"
+            )))
+            .unwrap();
+        let response = env.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        assert!(
+            String::from_utf8_lossy(&body).contains(message),
+            "{message}"
+        );
+    }
+}

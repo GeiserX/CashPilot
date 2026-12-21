@@ -452,6 +452,25 @@ fn login_redirect(base_path: &str, path: &str, query: Option<&str>) -> Response 
     resp
 }
 
+/// Both the UI and the fleet TLS listener challenge unauthenticated workers
+/// with the same localized detail and Bearer header.
+pub async fn require_worker_auth(
+    State(auth): State<Arc<AuthState>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    request.extensions_mut().remove::<WorkerPrincipal>();
+    let Some(worker) =
+        authenticate_worker_headers(request.headers(), &auth.store, auth.bearer.fleet.as_ref())
+    else {
+        return unauthorized_api(
+            &request_messages(request.headers()).t("api.invalid_api_key", &json!({})),
+        );
+    };
+    request.extensions_mut().insert(worker);
+    next.run(request).await
+}
+
 /// Axum middleware enforcing CSRF, Bearer/Session authentication, and route-level
 /// authorization for all 182 server routes BEFORE dispatch.
 pub async fn enforce_server_auth(
@@ -507,15 +526,7 @@ pub async fn enforce_server_auth(
 
     // 3. Worker ingestion routes authenticate against per-worker keys, fleet key, or enrollment tokens.
     if class == AccessClass::WorkerAuth {
-        let Some(worker) =
-            authenticate_worker_headers(request.headers(), &auth.store, auth.bearer.fleet.as_ref())
-        else {
-            return unauthorized_api(
-                &request_messages(request.headers()).t("api.invalid_api_key", &json!({})),
-            );
-        };
-        request.extensions_mut().insert(worker);
-        return next.run(request).await;
+        return require_worker_auth(State(auth), request, next).await;
     }
 
     // 4. Resolve the Bearer key, else the session cookie (3.x app/auth.py:160-190).
