@@ -463,7 +463,7 @@ enum LogFailure {
 /// count, as docker-py sends `tail=all` then).
 async fn tail_logs(state: &WorkerState, id: &str, lines: i64) -> Result<String, LogFailure> {
     let tail = usize::try_from(lines).ok();
-    let res = state.docker.container_logs(id, tail, None, true).await;
+    let res = state.docker.container_logs_text(id, tail, None, true).await;
     state.record_docker_result(&res);
     res.map_err(LogFailure::Docker)
 }

@@ -895,10 +895,11 @@ impl DockerClient {
         Ok(())
     }
 
-    /// Read container stdout+stderr logs (`GET /containers/{id}/logs`).
-    /// Demultiplexes Docker's 8-byte framed stream format when present, falling back to
-    /// raw UTF-8 lossy text for TTY containers or plain mock responses.
-    pub async fn container_logs(
+    /// Read container stdout+stderr logs (`GET /containers/{id}/logs`) as text, for the 8081
+    /// logs routes. Demultiplexes Docker's 8-byte framed stream format when present, falling
+    /// back to raw UTF-8 lossy text for TTY containers or plain mock responses. The owner
+    /// migration reads logs with the strict [`Self::container_logs`] instead.
+    pub async fn container_logs_text(
         &self,
         id_or_name: &str,
         tail: Option<usize>,
