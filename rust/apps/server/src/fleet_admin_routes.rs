@@ -312,7 +312,7 @@ async fn create_enrollment_token(
     }
 
     // 3.x `enrollment.compose_ref()`: the running release (CASHPILOT_VERSION), else main.
-    let git_ref = compose_ref(Some(&crate::store_bridge::current_release_version()));
+    let git_ref = compose_ref(Some(&crate::store_bridge::release().current));
     let Ok(command) = build_command(&CommandSpec {
         token: &token,
         name: &name,

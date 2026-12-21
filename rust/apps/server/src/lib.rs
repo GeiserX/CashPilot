@@ -33,7 +33,7 @@ pub async fn configure(
     #[cfg(feature = "demo")]
     let demo = demo::routes().await;
     let version = cashpilot_health::version_routes(cashpilot_contracts::VersionInfo::server(
-        env!("CARGO_PKG_VERSION"),
+        crate::store_bridge::release().current.as_str(),
         vec!["protocol_v1".into()],
     ));
     move |routes: axum::Router| {
