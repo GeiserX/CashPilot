@@ -489,44 +489,34 @@ fn escape_html(input: &str) -> String {
 }
 
 fn render_login_page(
+    headers: &HeaderMap,
     prefix: &str,
     status: StatusCode,
     error: &str,
     username: &str,
     next_path: Option<&str>,
 ) -> Response {
-    let action = format!("{prefix}/login");
-    let safe_action = escape_html(&action);
-    let safe_user = escape_html(username);
-    let safe_next_val = escape_html(next_path.unwrap_or(""));
-    let error_block = if error.is_empty() {
-        String::new()
-    } else {
-        format!(
-            r#"<div class="auth-error" role="alert">{}</div>"#,
-            escape_html(error)
-        )
-    };
-    // The sign-in CAPTCHA widget and its script (3.x templates/auth.html:94-123).
-    // Off, this renders nothing at all.
-    let (widget, widget_script) = match captcha::installed() {
-        Some(cfg) => (
-            format!(
-                r#"<div id="cp-captcha" class="{}" data-sitekey="{}" data-theme="dark"></div>"#,
-                escape_html(cfg.provider.widget_class),
-                escape_html(&cfg.site_key)
-            ),
-            format!(
-                r#"<script src="{}" async defer></script>"#,
-                escape_html(cfg.provider.script_url)
-            ),
-        ),
-        None => (String::new(), String::new()),
-    };
-    let html = format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign in — CashPilot</title></head><body><main><h1>Sign in</h1>{error_block}<form method="post" action="{safe_action}"><input type="hidden" name="next" value="{safe_next_val}"><label>Username <input name="username" value="{safe_user}" autocomplete="username" required></label><label>Password <input name="password" type="password" autocomplete="current-password" required></label>{widget}<button type="submit">Sign in</button></form></main>{widget_script}</body></html>"#
-    );
-    (status, Html(html)).into_response()
+    let fixture = json!({"base_path": prefix, "version": concat!("v", env!("CARGO_PKG_VERSION"))});
+    let layout = cashpilot_pages_api::layout::Layout::new(headers, &fixture, "");
+    let config = captcha::installed();
+    // Only pass the public widget settings to the template.
+    let widget = config.as_ref().map(|cfg| {
+        json!({
+            "site_key": cfg.site_key,
+            "provider": {
+                "widget_class": cfg.provider.widget_class,
+                "script_url": cfg.provider.script_url,
+            },
+        })
+    });
+    let mut response = layout.login(error, username, next_path, widget.unwrap_or(Value::Null));
+    if response.status().is_success() {
+        *response.status_mut() = status;
+        if let Some(cfg) = config {
+            response.extensions_mut().insert(cfg.provider);
+        }
+    }
+    response
 }
 
 fn render_register_page(
@@ -613,6 +603,7 @@ pub(crate) fn routes(auth: Arc<AuthState>) -> Router {
 async fn get_login(
     State(auth): State<Arc<AuthState>>,
     Query(query): Query<LoginQuery>,
+    headers: HeaderMap,
     principal: Option<Extension<Principal>>,
     base: Option<Extension<RequestBasePath>>,
 ) -> Response {
@@ -625,7 +616,7 @@ async fn get_login(
         let dest = back.as_deref().unwrap_or("/");
         return redirect(&format!("{prefix}{dest}"));
     }
-    render_login_page(&prefix, StatusCode::OK, "", "", back.as_deref())
+    render_login_page(&headers, &prefix, StatusCode::OK, "", "", back.as_deref())
 }
 
 async fn post_login(
@@ -678,6 +669,7 @@ async fn post_login(
             &json!({ "minutes": minutes }),
         );
         let mut resp = render_login_page(
+            &headers,
             &prefix,
             StatusCode::TOO_MANY_REQUESTS,
             &msg,
@@ -703,6 +695,7 @@ async fn post_login(
             crate::metrics_bridge::record_login(false);
             crate::metrics_bridge::record_captcha_failure(outcome.reason());
             return render_login_page(
+                &headers,
                 &prefix,
                 StatusCode::BAD_REQUEST,
                 &tr(&headers, key, &json!({})),
@@ -750,6 +743,7 @@ async fn post_login(
     let Some((uid, username, role)) = verified else {
         crate::metrics_bridge::record_login(false);
         return render_login_page(
+            &headers,
             &prefix,
             StatusCode::UNAUTHORIZED,
             &tr(&headers, "auth.error.login", &json!({})),

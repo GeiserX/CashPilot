@@ -554,7 +554,28 @@ async fn failed_login_localizes_the_error() {
         )
         .unwrap();
         assert!(html.contains(text), "{lang}: {text}");
+        assert!(html.contains(&format!(r#"<html lang="{lang}""#)));
+        if lang == "es" {
+            assert!(html.contains(r#"class="gate-title">Iniciar sesión</h1>"#));
+        }
     }
+}
+
+#[tokio::test]
+async fn failed_login_renders_the_auth_template() {
+    let (app, _store, _auth, _dir) = build_app();
+    let (status, _, _, html) = post_login_raw(
+        &app,
+        "127.0.0.19",
+        Some("application/x-www-form-urlencoded"),
+        b"username=%3Cb%3E&password=x&next=/fleet".to_vec(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(html.contains(r#"class="gate-title">Sign In</h1>"#));
+    assert!(html.contains(r#"class="auth-error">Invalid username or password</div>"#));
+    assert!(html.contains(r#"name="username" value="&lt;b&gt;""#));
+    assert!(html.contains(r#"name="next" value="/fleet""#));
 }
 
 #[tokio::test]
