@@ -373,7 +373,7 @@ impl IpGeo {
 }
 
 /// Removes every leftover download gzip (`ipgeo.tsv.gz.tmp` and
-/// `ipgeo.tsv.gz.<pid>.<n>.tmp`) in `dir`. Callers must hold `ipgeo.lock`.
+/// `ipgeo.tsv.gz.<pid>.<n>.tmp`) in `dir`, and no other file. Callers must hold `ipgeo.lock`.
 fn remove_stale_gz(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -381,13 +381,27 @@ fn remove_stale_gz(dir: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with("ipgeo.tsv.gz.")
-            && name.ends_with(".tmp")
-            && entry.file_type().is_ok_and(|t| t.is_file())
-        {
+        if is_download_gz(&name) && entry.file_type().is_ok_and(|t| t.is_file()) {
             let _ = fs::remove_file(entry.path());
         }
     }
+}
+
+/// Whether `name` is a download gzip this code writes: the legacy fixed
+/// `ipgeo.tsv.gz.tmp` or exactly `ipgeo.tsv.gz.<digits>.<digits>.tmp`.
+fn is_download_gz(name: &str) -> bool {
+    if name == "ipgeo.tsv.gz.tmp" {
+        return true;
+    }
+    let Some(mid) = name
+        .strip_prefix("ipgeo.tsv.gz.")
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+    else {
+        return false;
+    };
+    let all_digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+    mid.split_once('.')
+        .is_some_and(|(pid, n)| all_digits(pid) && all_digits(n))
 }
 
 fn build_table_at<R: Read>(

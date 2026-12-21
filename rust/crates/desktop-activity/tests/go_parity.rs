@@ -930,15 +930,27 @@ async fn ipgeo_download_removes_gzip_left_by_a_dropped_attempt() {
         std::fs::write(dir.path().join(stray), b"partial").unwrap();
     }
     std::fs::write(dir.path().join("unrelated.tmp"), b"keep").unwrap();
+    // Names no download writes stay: only the legacy name and <digits>.<digits> go.
+    let kept = [
+        "ipgeo.tsv.gz..1.tmp",
+        "ipgeo.tsv.gz.1.2.3.tmp",
+        "ipgeo.tsv.gz.1.tmp",
+        "ipgeo.tsv.gz.1.x.tmp",
+        "ipgeo.tsv.gz.backup.tmp",
+    ];
+    for name in kept {
+        std::fs::write(dir.path().join(name), b"keep").unwrap();
+    }
     let g = IpGeo::new(dir.path(), format!("http://{addr}/ipgeo.tsv.gz"));
     assert_eq!(g.download().await, Ok(1202));
 
-    let left: Vec<String> = std::fs::read_dir(dir.path())
+    let mut left: Vec<String> = std::fs::read_dir(dir.path())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|n| n.starts_with("ipgeo.tsv.gz") && n.ends_with(".tmp"))
         .collect();
-    assert!(left.is_empty(), "{left:?}");
+    left.sort();
+    assert_eq!(left, kept, "{left:?}");
     assert!(dir.path().join("unrelated.tmp").exists());
 
     server.abort();
