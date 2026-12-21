@@ -437,17 +437,50 @@ fn multipart_body(boundary: &str, fields: &[(&str, &str)]) -> Vec<u8> {
     out
 }
 
+fn multipart_body_with_file(boundary: &str, file_bytes: usize) -> Vec<u8> {
+    let password = test_password();
+    let mut out = multipart_body(
+        boundary,
+        &[("username", "owner_user"), ("password", &password)],
+    );
+    let closing = format!("--{boundary}--\r\n").into_bytes();
+    assert!(out.ends_with(&closing));
+    out.truncate(out.len() - closing.len());
+    out.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"ignored\"; filename=\"blob.bin\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    out.extend(std::iter::repeat_n(b'x', file_bytes));
+    out.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    out
+}
+
 async fn post_login_raw(
     app: &Router,
     ip: &str,
     content_type: Option<&str>,
     body: Vec<u8>,
 ) -> (StatusCode, Option<String>, Option<String>, String) {
+    post_login_raw_with_length(app, ip, content_type, body, None).await
+}
+
+async fn post_login_raw_with_length(
+    app: &Router,
+    ip: &str,
+    content_type: Option<&str>,
+    body: Vec<u8>,
+    declared_length: Option<usize>,
+) -> (StatusCode, Option<String>, Option<String>, String) {
     let mut builder = Request::post("/login")
         .header("host", "localhost")
         .header("origin", "http://localhost");
     if let Some(ct) = content_type {
         builder = builder.header(header::CONTENT_TYPE, ct);
+    }
+    if let Some(length) = declared_length {
+        builder = builder.header(header::CONTENT_LENGTH, length.to_string());
     }
     let mut req = builder.body(Body::from(body)).unwrap();
     req.extensions_mut().insert(ConnectInfo(
@@ -871,24 +904,41 @@ async fn login_multipart_edge_cases_match_starlette() {
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(text.contains("string_type"));
 
-    // A declared body above the hard bound is refused before the body stream is
-    // read, so an endless request cannot grow memory without limit.
-    let declared = (2usize * 1024 * 1024 * 1024 + 1).to_string();
-    let mut req = Request::post("/login")
-        .header("host", "localhost")
-        .header("origin", "http://localhost")
-        .header(header::CONTENT_TYPE, &ct)
-        .header(header::CONTENT_LENGTH, declared)
-        .body(Body::from("x"))
-        .unwrap();
-    req.extensions_mut().insert(ConnectInfo(
-        "127.0.1.40:42000".parse::<SocketAddr>().unwrap(),
-    ));
-    let resp = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-    let bytes = to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
-    assert_eq!(
-        serde_json::from_slice::<Value>(&bytes).unwrap(),
-        json!({"detail": "There was an error parsing the body"})
-    );
+    // A valid multipart login just over the 8 MiB safety cap is rejected with
+    // the documented deviation detail, with and without Content-Length.
+    const LOGIN_CAP: usize = 8 * 1024 * 1024;
+    let over_cap = multipart_body_with_file(boundary, LOGIN_CAP + 4096);
+    let under_cap = multipart_body_with_file(boundary, LOGIN_CAP - 4096);
+    for (ip, body, declared) in [
+        ("127.0.1.40", over_cap.clone(), Some(over_cap.len())),
+        ("127.0.1.41", over_cap, None),
+    ] {
+        let (st, _, cookie, text) =
+            post_login_raw_with_length(&app, ip, Some(&ct), body, declared).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert!(cookie.is_none());
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap(),
+            json!({"detail": "There was an error parsing the body"})
+        );
+    }
+
+    // A body just below the cap still logs in. Lying Content-Length values do
+    // not change the result because the stream's actual bytes are bounded.
+    for (ip, declared) in [
+        ("127.0.1.42", Some(under_cap.len())),
+        ("127.0.1.43", Some(LOGIN_CAP + 1)),
+        ("127.0.1.44", Some(1)),
+    ] {
+        let (st, _, cookie, _) = post_login_raw_with_length(
+            &app,
+            ip,
+            Some(&ct),
+            under_cap.clone(),
+            declared,
+        )
+        .await;
+        assert_eq!(st, StatusCode::SEE_OTHER);
+        assert!(cookie.is_some());
+    }
 }
