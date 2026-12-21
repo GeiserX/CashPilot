@@ -610,30 +610,33 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                 } else {
                     raw_host
                 };
-                let pending = cashpilot_worker_runtime::DockerEndpoint::parse(docker_host)
-                    .ok()
-                    .and_then(|endpoint| {
-                        let client = cashpilot_worker_runtime::DockerClient::new(endpoint)
-                            .with_timeout(std::time::Duration::from_secs(2));
-                        let rt = tokio::runtime::Builder::new_current_thread()
-                            .enable_all()
-                            .build()
-                            .ok()?;
-                        rt.block_on(cashpilot_worker_runtime::pending_owner_migration(&client))
-                            .ok()
-                    });
+                let endpoint = cashpilot_worker_runtime::DockerEndpoint::parse(docker_host).ok();
+                let owner_proxy = endpoint.as_ref().is_some_and(owner_scoped_proxy_endpoint);
+                let pending = endpoint.and_then(|endpoint| {
+                    let client = cashpilot_worker_runtime::DockerClient::new(endpoint)
+                        .with_timeout(std::time::Duration::from_secs(2));
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .ok()?;
+                    rt.block_on(cashpilot_worker_runtime::pending_owner_migration(&client))
+                        .ok()
+                });
                 // Appended after the settings findings: the report groups by level,
                 // and the order within a level stays as found.
                 match pending {
-                    Some(pending) => report.findings.extend(owner_migration_findings(&pending)),
+                    Some(pending) => {
+                        report.findings.extend(owner_migration_findings(&pending));
+                        if owner_proxy {
+                            report.findings.push(owner_proxy_visibility_finding());
+                        }
+                    }
                     // An inspection that did not finish says nothing about what is
                     // pending, so the report must not read as a clean host.
-                    None => report.findings.push(cashpilot_config::Finding {
-                        key: "docker".into(),
-                        level: cashpilot_config::Level::Warn,
-                        message: cashpilot_config::shown!(
-                            "Docker could not be inspected for volumes and containers from before 3.0, so this report cannot say whether they need migrating; run check again where the worker reaches Docker."
-                        ),
+                    None => report.findings.push(if owner_proxy {
+                        owner_proxy_visibility_finding()
+                    } else {
+                        docker_inspection_finding()
                     }),
                 }
             }
@@ -651,6 +654,35 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         }
     };
     Some(ExitCode::from(code))
+}
+
+fn owner_scoped_proxy_endpoint(endpoint: &cashpilot_worker_runtime::DockerEndpoint) -> bool {
+    match endpoint {
+        cashpilot_worker_runtime::DockerEndpoint::Unix(path) => path
+            .parent()
+            .is_some_and(|dir| dir.starts_with(cashpilot_worker_runtime::PROXY_SOCKET_DIR)),
+        cashpilot_worker_runtime::DockerEndpoint::Tcp { .. } => false,
+    }
+}
+
+fn docker_inspection_finding() -> cashpilot_config::Finding {
+    cashpilot_config::Finding {
+        key: "docker".into(),
+        level: cashpilot_config::Level::Warn,
+        message: cashpilot_config::shown!(
+            "Docker could not be inspected for volumes and containers from before 3.0, so this report cannot say whether they need migrating; run check again where the worker reaches Docker."
+        ),
+    }
+}
+
+fn owner_proxy_visibility_finding() -> cashpilot_config::Finding {
+    cashpilot_config::Finding {
+        key: "docker".into(),
+        level: cashpilot_config::Level::Warn,
+        message: cashpilot_config::shown!(
+            "The owner-scoped Docker socket hides containers from before 3.0, so this report cannot say whether they need migrating; run `DOCKER_HOST=unix:///var/run/docker.sock cashpilot-worker check` against the host's raw Docker socket, then run `DOCKER_HOST=unix:///var/run/docker.sock cashpilot-worker migrate-owners` after a backup."
+        ),
+    }
 }
 
 /// The `check` warnings that send the operator to the documented owner migration

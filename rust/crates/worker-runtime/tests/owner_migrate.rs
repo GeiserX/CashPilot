@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use cashpilot_worker_runtime::owner_migrate::{
     BACKUP_LABEL, Engine, EngineError, HELPER_NAME, LABEL_STATE_CREATED, Level, MIGRATION_LABEL,
     Migrator, OWNER, OWNER_LABEL, RECREATED_LABEL, State, backup_name, cli, owned, pairs,
+    pending_from_inventory,
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -1989,6 +1990,29 @@ fn earners_the_pre_worker_deploy_path_made_are_adopted_with_the_fence() {
     assert_eq!(go(&d, dir.path()).code, 0);
     assert_eq!(d.copies().len(), copies);
     assert_eq!(d.get("cashpilot-honeygain").unwrap()["Id"], hg["Id"]);
+}
+
+#[test]
+fn owner_scoped_proxy_hides_an_unlabelled_pre_3_0_container_from_owner_filter() {
+    let d = Fake::new();
+    d.add(
+        "cashpilot-legacy",
+        json!({"cashpilot.managed": "true", "cashpilot.service": "legacy"}),
+        &[],
+        &["bridge"],
+        true,
+    );
+
+    let hidden = d
+        .containers(true, &json!({"label": [OWNER_LABEL]}))
+        .unwrap();
+    assert!(hidden.is_empty(), "the owner-scoped proxy must hide it");
+
+    let visible = d
+        .containers(true, &json!({"label": ["cashpilot.managed=true"]}))
+        .unwrap();
+    let pending = pending_from_inventory(&visible, &BTreeMap::new());
+    assert_eq!(pending.direct_containers, ["cashpilot-legacy"]);
 }
 
 #[test]

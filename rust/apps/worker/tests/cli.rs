@@ -747,6 +747,7 @@ fn check_stays_clean_when_owned_volume_is_already_labelled() {
 }
 
 const UNINSPECTED_WARNING: &str = "Docker could not be inspected for volumes and containers from before 3.0, so this report cannot say whether they need migrating; run check again where the worker reaches Docker.";
+const OWNER_PROXY_WARNING: &str = "The owner-scoped Docker socket hides containers from before 3.0, so this report cannot say whether they need migrating; run `DOCKER_HOST=unix:///var/run/docker.sock cashpilot-worker check` against the host's raw Docker socket, then run `DOCKER_HOST=unix:///var/run/docker.sock cashpilot-worker migrate-owners` after a backup.";
 
 /// An inspection that stops at a volume Docker fails to answer is not a clean host.
 #[test]
@@ -780,5 +781,21 @@ fn check_warns_when_docker_is_unreachable() {
         warnings_with_key(&report, "docker"),
         [UNINSPECTED_WARNING],
         "{report:#}"
+    );
+}
+
+/// An owner-scoped proxy can hide a pre-3.0 container before the worker can
+/// inspect it, so check must stay non-clean and give the raw-socket command.
+#[test]
+fn check_warns_when_owner_proxy_hides_pre_3_0_containers() {
+    let (code, report, text) = check_at(
+        "unix:///run/cashpilot-docker/docker.sock",
+        "owner-proxy-hidden",
+    );
+    assert_eq!(code, Some(2), "{report:#}");
+    assert_eq!(warnings_with_key(&report, "docker"), [OWNER_PROXY_WARNING]);
+    assert!(
+        text.contains(&format!("  - {OWNER_PROXY_WARNING}\n")),
+        "{text}"
     );
 }
