@@ -50,7 +50,8 @@ fn items(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
 }
 
-fn command(spec: &Value) -> Option<&[Value]> {
+/// The declared command, when it is a non-empty list of strings.
+pub fn command(spec: &Value) -> Option<&[Value]> {
     let args = items(&spec["command"]);
     (!args.is_empty() && args.iter().all(Value::is_string)).then_some(args)
 }
@@ -101,7 +102,8 @@ fn capture_regex(raw: &Value) -> Option<Regex> {
     (pattern.captures_len() >= 2).then_some(pattern)
 }
 
-fn capture<'a>(pattern: &Regex, text: &'a str) -> Option<&'a str> {
+/// Group 1 of the first match of `pattern` in `text`.
+pub fn capture<'a>(pattern: &Regex, text: &'a str) -> Option<&'a str> {
     Some(pattern.captures(text)?.get(1)?.as_str())
 }
 
@@ -117,7 +119,8 @@ fn total(pattern: &Regex, text: &str) -> Option<f64> {
     sum.is_finite().then_some(sum)
 }
 
-struct NodeReader {
+/// A well-formed `collector.node_read` declaration (`app/node_read.py:readers`).
+pub struct NodeReader {
     node: Regex,
     balance: Regex,
     lifetime: Regex,
@@ -125,7 +128,7 @@ struct NodeReader {
 }
 
 impl NodeReader {
-    fn from_spec(spec: &Value) -> Option<Self> {
+    pub fn from_spec(spec: &Value) -> Option<Self> {
         command(spec)?;
         let single = |key: &str| capture_regex(&spec[key]).filter(|p| p.captures_len() == 2);
         Some(Self {
@@ -136,7 +139,8 @@ impl NodeReader {
         })
     }
 
-    fn figures(&self, text: &str, row: &mut Value) -> Option<()> {
+    /// Fill `row` with the node's figures (`app/node_read.py:extract`); `None` when any is missing.
+    pub fn figures(&self, text: &str, row: &mut Value) -> Option<()> {
         let node = capture(&self.node, text)?;
         let balance = amount(capture(&self.balance, text)?)?;
         let lifetime = amount(capture(&self.lifetime, text)?)?;
@@ -183,7 +187,8 @@ fn nodes(f: &Value) -> Vec<Value> {
     rows
 }
 
-fn address_pattern(spec: &Value) -> Option<Regex> {
+/// The compiled pattern of a well-formed `payout.address_read` declaration.
+pub fn address_pattern(spec: &Value) -> Option<Regex> {
     command(spec)?;
     let pattern = spec["pattern"].as_str()?;
     // The Anyone declaration ends in a negative lookahead. Consuming the
@@ -240,7 +245,8 @@ fn addresses(f: &Value) -> Vec<Value> {
     rows
 }
 
-struct FileReader<'a> {
+/// A well-formed `payout.address_file` declaration (`app/payout_read.py:file_readers`).
+pub struct FileReader<'a> {
     field: &'a str,
     chain: String,
 }
@@ -258,7 +264,7 @@ fn components(path: &str) -> Option<Vec<&str>> {
 }
 
 impl<'a> FileReader<'a> {
-    fn from_service(service: &'a Value) -> Option<Self> {
+    pub fn from_service(service: &'a Value) -> Option<Self> {
         let payout = &service["payout"];
         let spec = &payout["address_file"];
         let field = spec["field"].as_str()?;
@@ -282,7 +288,8 @@ impl<'a> FileReader<'a> {
             .then_some(Self { field, chain })
     }
 
-    fn extract(&self, file: &Value) -> Option<String> {
+    /// The validated address in one keyfile read (`app/payout_read.py:_read_one_file`).
+    pub fn extract(&self, file: &Value) -> Option<String> {
         let raw = file["payload"].as_str()?;
         if !file["failure"].is_null()
             || file["archive_bytes"].as_u64()? > 16_384
@@ -425,10 +432,11 @@ fn base32_checksum(text: &str, kaspa: bool) -> Option<()> {
     (checksum == expected).then_some(())
 }
 
+/// Where the next health-probe batch starts (`app/health_probe.py:_resume*`).
 #[derive(Default)]
-struct Resume {
-    service: Option<String>,
-    copies: BTreeMap<String, usize>,
+pub struct Resume {
+    pub service: Option<String>,
+    pub copies: BTreeMap<String, usize>,
 }
 
 async fn health(
@@ -560,13 +568,14 @@ fn fingerprint(spec: &Value) -> String {
     format!("{:x}", Sha256::digest(encoded.as_bytes()))[..16].to_owned()
 }
 
-struct Probe {
-    definition: String,
+/// A well-formed `docker.health_probe` declaration (`app/health_probe.py:probes`).
+pub struct Probe {
+    pub definition: String,
     checks: Vec<Check>,
 }
 
 impl Probe {
-    fn from_spec(spec: &Value) -> Option<Self> {
+    pub fn from_spec(spec: &Value) -> Option<Self> {
         let cmd = command(spec)?;
         let seconds = cmd.get(1)?.as_str()?;
         let checks = items(&spec["checks"]);
@@ -584,7 +593,8 @@ impl Probe {
         })
     }
 
-    fn judge(&self, read: &Value, row: &mut Value) -> Result<(), &'static str> {
+    /// Judge one read (`app/health_probe.py:_read_one` and `_read_error`).
+    pub fn judge(&self, read: &Value, row: &mut Value) -> Result<(), &'static str> {
         match read["failure"].as_str() {
             Some("proxy") if read["policy_stale"] == true => {
                 return Err(concat!(

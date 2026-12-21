@@ -13,6 +13,12 @@ use std::{
 };
 
 fn main() -> ExitCode {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "gvisor-probe")
+    {
+        return gvisor_probe();
+    }
     if let Some(code) = cashpilot_socket_policy::fix_owner::maybe_run_cli() {
         return ExitCode::from(code);
     }
@@ -604,31 +610,38 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
                 } else {
                     raw_host
                 };
-                let pending = cashpilot_worker_runtime::DockerEndpoint::parse(docker_host)
-                    .ok()
-                    .and_then(|endpoint| {
-                        let client = cashpilot_worker_runtime::DockerClient::new(endpoint)
-                            .with_timeout(std::time::Duration::from_secs(2));
-                        let rt = tokio::runtime::Builder::new_current_thread()
-                            .enable_all()
-                            .build()
-                            .ok()?;
-                        rt.block_on(cashpilot_worker_runtime::pending_owner_migration(&client))
-                            .ok()
-                    });
+                let endpoint = cashpilot_worker_runtime::DockerEndpoint::parse(docker_host).ok();
+                let owner_proxy = endpoint.as_ref().is_some_and(owner_scoped_proxy_endpoint);
+                let visibility_uncertain = endpoint
+                    .as_ref()
+                    .is_some_and(|endpoint| !raw_docker_endpoint(endpoint));
+                let pending = endpoint.and_then(|endpoint| {
+                    let client = cashpilot_worker_runtime::DockerClient::new(endpoint)
+                        .with_timeout(std::time::Duration::from_secs(2));
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .ok()?;
+                    rt.block_on(cashpilot_worker_runtime::pending_owner_migration(&client))
+                        .ok()
+                });
                 // Appended after the settings findings: the report groups by level,
                 // and the order within a level stays as found.
                 match pending {
-                    Some(pending) => report.findings.extend(owner_migration_findings(&pending)),
+                    Some(pending) => {
+                        let empty = pending.is_empty();
+                        report.findings.extend(owner_migration_findings(&pending));
+                        if owner_proxy || (visibility_uncertain && empty) {
+                            report.findings.push(if owner_proxy {
+                                owner_proxy_visibility_finding()
+                            } else {
+                                uncertain_visibility_finding()
+                            });
+                        }
+                    }
                     // An inspection that did not finish says nothing about what is
                     // pending, so the report must not read as a clean host.
-                    None => report.findings.push(cashpilot_config::Finding {
-                        key: "docker".into(),
-                        level: cashpilot_config::Level::Warn,
-                        message: cashpilot_config::shown!(
-                            "Docker could not be inspected for volumes and containers from before 3.0, so this report cannot say whether they need migrating; run check again where the worker reaches Docker."
-                        ),
-                    }),
+                    None => report.findings.push(docker_inspection_finding()),
                 }
             }
             let output = if json {
@@ -645,6 +658,55 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
         }
     };
     Some(ExitCode::from(code))
+}
+
+fn owner_scoped_proxy_endpoint(endpoint: &cashpilot_worker_runtime::DockerEndpoint) -> bool {
+    match endpoint {
+        cashpilot_worker_runtime::DockerEndpoint::Unix(path) => path.parent().is_some_and(|dir| {
+            dir.starts_with(cashpilot_worker_runtime::PROXY_SOCKET_DIR)
+                || dir.file_name().and_then(|name| name.to_str()) == Some("cashpilot-docker")
+        }),
+        cashpilot_worker_runtime::DockerEndpoint::Tcp { .. } => false,
+    }
+}
+
+fn raw_docker_endpoint(endpoint: &cashpilot_worker_runtime::DockerEndpoint) -> bool {
+    match endpoint {
+        cashpilot_worker_runtime::DockerEndpoint::Unix(path) => {
+            path == Path::new("/var/run/docker.sock") || path == Path::new("/run/docker.sock")
+        }
+        cashpilot_worker_runtime::DockerEndpoint::Tcp { .. } => false,
+    }
+}
+
+fn docker_inspection_finding() -> cashpilot_config::Finding {
+    cashpilot_config::Finding {
+        key: "docker".into(),
+        level: cashpilot_config::Level::Warn,
+        message: cashpilot_config::shown!(
+            "Docker could not be inspected for volumes and containers from before 3.0, so this report cannot say whether they need migrating; run check again where the worker reaches Docker."
+        ),
+    }
+}
+
+fn owner_proxy_visibility_finding() -> cashpilot_config::Finding {
+    cashpilot_config::Finding {
+        key: "docker".into(),
+        level: cashpilot_config::Level::Warn,
+        message: cashpilot_config::shown!(
+            "The owner-scoped Docker socket hides containers from before 3.0, so this report cannot say whether they need migrating; after a backup, change only `cashpilot-migrate` to the 4.0 worker image and run `docker compose up cashpilot-migrate` with the host's raw socket, then run check again."
+        ),
+    }
+}
+
+fn uncertain_visibility_finding() -> cashpilot_config::Finding {
+    cashpilot_config::Finding {
+        key: "docker".into(),
+        level: cashpilot_config::Level::Warn,
+        message: cashpilot_config::shown!(
+            "Docker answered through an endpoint whose full container visibility could not be established, so a clean result is inconclusive; after a backup, change only `cashpilot-migrate` to the 4.0 worker image and run `docker compose up cashpilot-migrate` with the host's raw socket, then run check again."
+        ),
+    }
 }
 
 /// The `check` warnings that send the operator to the documented owner migration
@@ -690,7 +752,57 @@ fn owner_migration_findings(
             message,
         });
     }
+    let legacy = pending.legacy_containers.len();
+    if legacy > 0 {
+        let message = if legacy == 1 {
+            cashpilot_config::shown!(
+                "1 pre-3.0 container has no owner label and needs recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (after a backup) to recreate it."
+            )
+        } else {
+            cashpilot_config::shown!(
+                "{} pre-3.0 containers have no owner label and need recreating with cashpilot.deployed-by=worker; follow \"Moving an existing install\" in docs/security-defaults.md (after a backup) to recreate them.",
+                legacy
+            )
+        };
+        findings.push(cashpilot_config::Finding {
+            key: "containers".into(),
+            level: cashpilot_config::Level::Warn,
+            message,
+        });
+    }
     findings
+}
+
+/// Fixed, unprivileged entrypoint in the worker image. This command runs
+/// before reading credentials or evaluating worker startup settings.
+fn gvisor_probe() -> ExitCode {
+    use std::{collections::BTreeSet, net::ToSocketAddrs, sync::mpsc, time::Duration};
+    let Ok(release) = fs::read_to_string("/proc/sys/kernel/osrelease") else {
+        return ExitCode::FAILURE;
+    };
+    let Ok(version) = fs::read_to_string("/proc/version") else {
+        return ExitCode::FAILURE;
+    };
+    let mut out = serde_json::json!({"release":release.trim(),"version":version.trim()});
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let addresses = ("cloudflare.com", 443).to_socket_addrs().map(|answers| {
+            answers
+                .map(|a| a.ip().to_string())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .take(4)
+                .collect::<Vec<_>>()
+        });
+        let _ = tx.send(addresses);
+    });
+    match rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(Ok(addresses)) => out["dns"] = serde_json::json!(addresses),
+        Ok(Err(error)) => out["dns_error"] = serde_json::json!(format!("gaierror: {error}")),
+        Err(_) => out["dns_error"] = serde_json::json!("timeout"),
+    }
+    println!("{out}");
+    ExitCode::SUCCESS
 }
 
 #[cfg(all(test, unix))]

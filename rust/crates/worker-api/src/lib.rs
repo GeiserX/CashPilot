@@ -6,11 +6,12 @@ mod deployment;
 mod docs;
 mod inventory;
 mod isolation;
-pub use isolation::operator_outside_names;
+pub use isolation::{operator_outside_names, proxy_errors};
+pub use lifecycle::int_text;
 mod landing;
 pub mod lenient_json;
 mod lifecycle;
-mod observations;
+pub mod observations;
 mod proxied;
 mod updates;
 

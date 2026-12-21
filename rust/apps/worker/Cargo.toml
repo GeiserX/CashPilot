@@ -6,18 +6,33 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+base64 = "0.22"
 cashpilot-backup = { path = "../../crates/backup" }
+cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
+cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-config = { path = "../../crates/config" }
+cashpilot-enrollment-api = { path = "../../crates/enrollment-api" }
 cashpilot-health = { path = "../../crates/health" }
+cashpilot-i18n = { path = "../../crates/i18n" }
 cashpilot-server-auth = { path = "../../crates/server-auth" }
 cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-store-worker = { path = "../../crates/store-worker" }
 cashpilot-worker-api = { path = "../../crates/worker-api" }
 cashpilot-worker-runtime = { path = "../../crates/worker-runtime" }
+chrono = "0.4"
+hex = "0.4"
+regex = "1"
+ring = "0.17"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "time"] }
+serde_norway = "0.9"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 tempfile = "3"
-tower = { version = "0.5", features = ["util"] }

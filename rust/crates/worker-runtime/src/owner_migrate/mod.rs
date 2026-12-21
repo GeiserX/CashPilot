@@ -55,6 +55,9 @@ pub const FENCE_LABEL: &str = "cashpilot.isolation";
 pub const BUILTIN_NETWORKS: [&str; 4] = ["bridge", "host", "none", "default"];
 /// Labels of the short-lived containers older workers left behind on a crash.
 pub const HELPER_KINDS: [&str; 2] = ["cashpilot.updater", "cashpilot.probe"];
+/// Label carried by every container CashPilot deploys, including containers made
+/// before owner isolation added `cashpilot.deployed-by`.
+pub const MANAGED_LABEL: &str = "cashpilot.managed";
 /// `app/constants.py:LABEL_STATE_CREATED`.
 pub const LABEL_STATE_CREATED: &str = "cashpilot.state-created";
 /// `app/constants.py:CASHPILOT_DEPLOYED`.
@@ -174,6 +177,105 @@ pub fn ours(labels: Option<&Value>) -> bool {
         .and_then(|m| m.get(OWNER_LABEL))
         .and_then(Value::as_str)
         .is_some_and(|v| CASHPILOT_DEPLOYED.contains(&v))
+}
+
+/// A container that the owner migration may have to recreate. Containers made
+/// before owner isolation have the managed label but no owner label yet.
+pub fn migration_container(labels: Option<&Value>) -> bool {
+    let Some(labels) = labels_of(labels) else {
+        return false;
+    };
+    match labels.get(OWNER_LABEL).and_then(Value::as_str) {
+        Some(owner) => CASHPILOT_DEPLOYED.contains(&owner),
+        None => labels.get(MANAGED_LABEL).and_then(Value::as_str) == Some("true"),
+    }
+}
+
+/// Docker cannot express the owner-or-legacy predicate as one label filter. Fetch the inventory
+/// once and apply [`migration_container`] client-side so the migrator and `check` see the same set.
+pub fn migration_container_filters() -> Value {
+    json!({})
+}
+
+/// The visible part of the owner migration inventory. The caller supplies the
+/// volume inspections so this same classification is used by both the real
+/// migrator and `check`.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PendingOwnerMigration {
+    pub volumes: Vec<String>,
+    pub direct_containers: Vec<String>,
+    pub legacy_containers: Vec<String>,
+}
+
+impl PendingOwnerMigration {
+    pub fn is_empty(&self) -> bool {
+        self.volumes.is_empty()
+            && self.direct_containers.is_empty()
+            && self.legacy_containers.is_empty()
+    }
+}
+
+pub fn pending_from_inventory(
+    containers: &[Value],
+    volumes: &BTreeMap<String, Value>,
+) -> PendingOwnerMigration {
+    let mut candidate_volumes = BTreeSet::new();
+    let mut direct = BTreeSet::new();
+    let mut legacy = BTreeSet::new();
+    for c in containers {
+        let labels = c.get("Labels").or_else(|| container_labels(c));
+        if !migration_container(labels) {
+            continue;
+        }
+        if !owned(labels) {
+            let name = c
+                .get("Name")
+                .and_then(Value::as_str)
+                .map(|n| n.trim_start_matches('/'))
+                .filter(|n| !n.is_empty())
+                .or_else(|| {
+                    c.get("Names")
+                        .and_then(Value::as_array)
+                        .and_then(|names| names.first())
+                        .and_then(Value::as_str)
+                        .map(|n| n.trim_start_matches('/'))
+                        .filter(|n| !n.is_empty())
+                })
+                .or_else(|| c.get("Id").and_then(Value::as_str))
+                .unwrap_or_default();
+            if labels_of(labels)
+                .and_then(|m| m.get(OWNER_LABEL))
+                .and_then(Value::as_str)
+                == Some("direct")
+            {
+                direct.insert(name.to_owned());
+            } else {
+                legacy.insert(name.to_owned());
+            }
+        }
+        if let Some(mounts) = c.get("Mounts").and_then(Value::as_array) {
+            for mount in mounts {
+                if mount.get("Type").and_then(Value::as_str) == Some("volume")
+                    && let Some(name) = mount
+                        .get("Name")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                    && volumes.contains_key(name)
+                {
+                    candidate_volumes.insert(name.to_owned());
+                }
+            }
+        }
+    }
+    let volumes = candidate_volumes
+        .into_iter()
+        .filter(|name| !owned(volumes.get(name).and_then(|v| v.get("Labels"))))
+        .collect();
+    PendingOwnerMigration {
+        volumes,
+        direct_containers: direct.into_iter().collect(),
+        legacy_containers: legacy.into_iter().collect(),
+    }
 }
 
 /// The volume a backup volume holds the data of (`cashpilot.backup-of`).
@@ -765,11 +867,14 @@ impl<'a, E: Engine> Migrator<'a, E> {
     }
 
     fn ours_containers(&self) -> Step<Vec<Value>> {
+        // Docker label filters are AND-only. Fetch the inventory once so owner-labelled
+        // containers without `cashpilot.managed` and pre-isolation managed containers both pass
+        // through the shared predicate.
         Ok(self
             .engine
-            .containers(true, &json!({"label": [OWNER_LABEL]}))?
+            .containers(true, &migration_container_filters())?
             .into_iter()
-            .filter(|c| ours(container_labels(c)))
+            .filter(|c| migration_container(container_labels(c)))
             .collect())
     }
 
@@ -969,7 +1074,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 let attrs = self.engine.network(name)?;
                 let mut members = Vec::new();
                 for c in self.on_network(name)? {
-                    if !ours(container_labels(&c)) {
+                    if !migration_container(container_labels(&c)) {
                         let cname = name_of(&c);
                         return Err(Fault::Left(format!(
                             "{cname} is on it and was not deployed by the worker, so the network was left as it \
@@ -1014,7 +1119,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
             for c in self.on_network(name)? {
                 let cname = name_of(&c);
                 // A recorded name proves nothing: whoever holds it now must be the worker's.
-                if !ours(container_labels(&c)) {
+                if !migration_container(container_labels(&c)) {
                     // Leave it as it is, with the members an earlier run took off back on.
                     self.reconnect(current, &record)?;
                     self.state.drop_record("networks", name)?;
@@ -1079,7 +1184,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
                 Err(EngineError::NotFound(_)) => continue, // a volume plan recreates it on this network
                 Err(e) => return Err(e.into()),
             };
-            if !ours(container_labels(&c)) {
+            if !migration_container(container_labels(&c)) {
                 // Another container took the recorded name; it is not the member, so it stays off.
                 continue;
             }
@@ -1257,7 +1362,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
             let label_of = |cid: &String| container_labels(&attrs[cid]).cloned();
             let mut strangers: Vec<String> = cids
                 .iter()
-                .filter(|cid| !ours(label_of(cid).as_ref()))
+                .filter(|cid| !migration_container(label_of(cid).as_ref()))
                 .map(|cid| name_of(&attrs[cid]))
                 .collect();
             strangers.sort();
@@ -1265,7 +1370,7 @@ impl<'a, E: Engine> Migrator<'a, E> {
             if !strangers.is_empty() {
                 let mut mine: Vec<String> = cids
                     .iter()
-                    .filter(|cid| ours(label_of(cid).as_ref()))
+                    .filter(|cid| migration_container(label_of(cid).as_ref()))
                     .map(|cid| name_of(&attrs[cid]))
                     .collect();
                 mine.sort();

@@ -478,7 +478,17 @@ pub fn parse_python_json(input: &str) -> Result<PyJson, JsonSyntaxError> {
                             items.push(completed);
                             skip_ws(&mut pos);
                             if pos < bytes.len() && bytes[pos] == b',' {
+                                let comma = pos;
                                 pos += 1;
+                                skip_ws(&mut pos);
+                                // Python 3.13+: "Illegal trailing comma before end of array",
+                                // reported at the comma.
+                                if pos < bytes.len() && bytes[pos] == b']' {
+                                    return Err(JsonSyntaxError {
+                                        offset: comma,
+                                        message: "trailing comma".into(),
+                                    });
+                                }
                                 expecting_value = true;
                                 break;
                             } else if pos < bytes.len() && bytes[pos] == b']' {
@@ -503,8 +513,17 @@ pub fn parse_python_json(input: &str) -> Result<PyJson, JsonSyntaxError> {
                             entries.push((key, completed));
                             skip_ws(&mut pos);
                             if pos < bytes.len() && bytes[pos] == b',' {
+                                let comma = pos;
                                 pos += 1;
                                 skip_ws(&mut pos);
+                                // Python 3.13+: "Illegal trailing comma before end of object",
+                                // reported at the comma.
+                                if pos < bytes.len() && bytes[pos] == b'}' {
+                                    return Err(JsonSyntaxError {
+                                        offset: comma,
+                                        message: "trailing comma".into(),
+                                    });
+                                }
                                 let next_key = parse_string(input, &mut pos)?;
                                 skip_ws(&mut pos);
                                 if pos >= bytes.len() || bytes[pos] != b':' {

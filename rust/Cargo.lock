@@ -2489,18 +2489,33 @@ name = "cashpilot-worker"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "cashpilot-backup",
+ "cashpilot-bundled-assets",
+ "cashpilot-catalog",
  "cashpilot-config",
+ "cashpilot-enrollment-api",
  "cashpilot-health",
+ "cashpilot-i18n",
  "cashpilot-server-auth",
  "cashpilot-socket-policy",
  "cashpilot-store-worker",
  "cashpilot-worker-api",
  "cashpilot-worker-runtime",
+ "chrono",
+ "hex",
+ "regex",
+ "ring",
+ "rusqlite",
+ "serde",
  "serde_json",
+ "serde_norway",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tower",
+ "url",
+ "uuid",
 ]
 
 [[package]]
