@@ -303,16 +303,43 @@ impl EngineSession {
         timeout: Duration,
     ) -> Result<HttpResponse, TransportError> {
         let path = versioned_path(&self.engine_ref.api_version, path_and_query);
-        self.conn
-            .request(method, &path, body, content_type, &[], timeout)
+        match self
+            .conn
+            .request(
+                method.clone(),
+                &path,
+                body.clone(),
+                content_type,
+                &[],
+                timeout,
+            )
             .await
+        {
+            // The engine closed the connection after its last answer (`Connection: close`,
+            // or a request before this one was cut off), so nothing of this request was
+            // sent. Go's pooled client goes on over a new connection (runtime.go:1486);
+            // this goes on over one checked as `open_pinned` checks it. An engine that
+            // cannot be checked is not redialled, and a second close is returned as is.
+            Err(TransportError::Closed(msg)) => {
+                if let Err(err) = self.redial().await {
+                    return Err(TransportError::Closed(format!(
+                        "{msg}; no checked connection could replace it: {err}"
+                    )));
+                }
+                self.conn
+                    .request(method, &path, body, content_type, &[], timeout)
+                    .await
+            }
+            other => other,
+        }
     }
 
     /// Go on over a new connection to the same engine, checked as `open_pinned` checks
-    /// it. A request cut off mid-flight leaves a pinned connection closed or busy; Go's
-    /// deploy talks through a pooled client (runtime.go:323 `dockerClient()`), so its
-    /// next request rides a new connection, and this is the pinned equivalent. An engine
-    /// that cannot be checked (no daemon ID, no socket identity) is not redialled.
+    /// it. `request` calls it when the engine closed the pinned connection, which a
+    /// request cut off mid-flight also does; Go talks through a pooled client
+    /// (runtime.go:1486), so its next request rides a new connection, and this is the
+    /// pinned equivalent. An engine that cannot be checked (no daemon ID, no socket
+    /// identity) is not redialled.
     pub async fn redial(&self) -> Result<(), SessionError> {
         let fresh = Self::open_pinned(
             &self.target,

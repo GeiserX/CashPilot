@@ -613,9 +613,12 @@ mod tests {
         fail_create: bool,
         /// A create makes the container but answers 500, as when the reply is lost.
         create_lost_reply: bool,
-        /// The next create's answer says `Connection: close`, so the daemon closes the
-        /// connection after it (once).
-        create_close_once: bool,
+        /// The next answer to a request whose `METHOD path` contains this says
+        /// `Connection: close`, so the daemon closes the connection after it (once).
+        close_once: Option<String>,
+        /// A request whose `METHOD path` contains this is carried out, then its answer is
+        /// held this long: Docker did it, the reply is late.
+        hold_after: Option<(String, std::time::Duration)>,
         /// ID of the image a pull leaves under any tag (default `sha256:img1`).
         image_id: Option<String>,
         /// A container started from this image ID exits at once.
@@ -719,11 +722,20 @@ mod tests {
 
                                     let mut resp =
                                         handle_mock(&st, method, &path, &query, &body_bytes);
+                                    let held_after = st
+                                        .lock()
+                                        .unwrap()
+                                        .hold_after
+                                        .clone()
+                                        .filter(|(pat, _)| line.contains(pat.as_str()));
+                                    if let Some((_, hold)) = held_after {
+                                        tokio::time::sleep(hold).await;
+                                    }
                                     let cut = {
                                         let mut g = st.lock().unwrap();
-                                        if path.ends_with("/containers/create")
-                                            && std::mem::take(&mut g.create_close_once)
+                                        if g.close_once.as_deref().is_some_and(|p| line.contains(p))
                                         {
+                                            g.close_once = None;
                                             resp.headers_mut().insert(
                                                 hyper::header::CONNECTION,
                                                 hyper::header::HeaderValue::from_static("close"),
@@ -2019,7 +2031,7 @@ mod tests {
 
     /// A create that failed with a whole answer that closes the connection (a 500 with
     /// `Connection: close`) leaves the pinned connection finished all the same. The
-    /// reconcile redials the checked engine first, as for a cut-off create, so the
+    /// session goes on over a new checked connection, as for a cut-off create, so the
     /// replacement Docker made goes and the old container runs again under its name.
     #[tokio::test]
     async fn failed_create_that_closes_the_connection_still_puts_the_old_one_back() {
@@ -2041,7 +2053,7 @@ mod tests {
         {
             let mut g = state.lock().unwrap();
             g.create_lost_reply = true;
-            g.create_close_once = true;
+            g.close_once = Some("/containers/create".to_owned());
         }
         let err = engine
             .deploy(&held, &spec, &|_| {}, CancellationToken::new())
@@ -2052,7 +2064,7 @@ mod tests {
         {
             let g = state.lock().unwrap();
             assert!(
-                !g.create_close_once,
+                g.close_once.is_none(),
                 "the create answer closed the connection"
             );
             let back = &g.containers["cashpilot-pawns"];
@@ -2064,6 +2076,175 @@ mod tests {
         // One create per deploy: the failed one is never sent again.
         assert_eq!(requests_with(&state, "POST /v1.45/containers/create"), 2);
         assert_eq!(requests_with(&state, "DELETE /v1.45/containers/cid-"), 1);
+        handle.abort();
+    }
+
+    /// A mock with `old-1` running as `cashpilot-sia-hostd`, a pull that leaves
+    /// `sha256:new`, a fast check period and a settling folder.
+    async fn update_mock() -> (
+        DockerEngine,
+        Arc<Mutex<MockDaemonState>>,
+        tokio::task::JoinHandle<()>,
+        tempfile::TempDir,
+    ) {
+        let (engine, state, handle) = start_mock_daemon().await;
+        let engine = engine.with_settle_timing(fast_timing());
+        let dir = tempfile::tempdir().unwrap();
+        engine.set_settling_dir(dir.path().to_path_buf());
+        {
+            let mut g = state.lock().unwrap();
+            g.containers.insert(
+                "cashpilot-sia-hostd".to_owned(),
+                desktop_container("old-1", "cashpilot-sia-hostd", "sha256:old", "running"),
+            );
+            g.image_id = Some("sha256:new".to_owned());
+        }
+        (engine, state, handle, dir)
+    }
+
+    /// The names the mock holds, and the ID and status of `cashpilot-sia-hostd`.
+    fn holder_of_name(
+        state: &Arc<Mutex<MockDaemonState>>,
+    ) -> (Vec<String>, Option<(Value, Value)>) {
+        let g = state.lock().unwrap();
+        (
+            g.containers.keys().cloned().collect(),
+            g.containers
+                .get("cashpilot-sia-hostd")
+                .map(|c| (c["Id"].clone(), c["Status"].clone())),
+        )
+    }
+
+    fn deleted_old(state: &Arc<Mutex<MockDaemonState>>) -> bool {
+        state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|r| r.starts_with("DELETE") && r.contains("old-1"))
+    }
+
+    /// A deploy cancelled while Docker stops or renames the old container, whose answer
+    /// then closes the connection. Go puts the old container back on a new pooled
+    /// connection (runtime.go:603-620, setaside.go:267-296); the session goes on over a new
+    /// checked one, so the old container runs again under its name and nothing is made.
+    #[tokio::test]
+    async fn cancel_with_a_closing_answer_to_the_stop_or_rename_puts_the_old_container_back() {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for step in ["/stop", "/rename"] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.hold_after = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                g.close_once = Some(step.to_owned());
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                cancel_when_seen(&state, step, &cancel),
+            );
+            let closed = state.lock().unwrap().close_once.is_none();
+            got.push((
+                step,
+                format!("{:?}", res.map(|_| ())),
+                closed,
+                requests_with(&state, "/containers/create"),
+                holder_of_name(&state),
+                deleted_old(&state),
+            ));
+            want.push((
+                step,
+                format!("{:?}", Err::<(), _>(ContainerError::Cancelled)),
+                true,
+                0,
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running"))),
+                ),
+                false,
+            ));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
+    /// An update (`expect_image` set, as the updater sets it) cancelled while Docker makes
+    /// the replacement, whose answer then closes the connection. Go never looks at the
+    /// made container on a cancelled ctx and rolls back on a new pooled connection
+    /// (runtime.go:652-692, :626-646): the replacement goes, the old container runs again
+    /// under its name, and the replacement is never started.
+    #[tokio::test]
+    async fn cancel_during_a_checked_create_with_a_closing_answer_puts_the_old_container_back() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.hold_after = Some((
+                "/containers/create".to_owned(),
+                std::time::Duration::from_millis(300),
+            ));
+            g.close_once = Some("/containers/create".to_owned());
+        }
+        let mut spec = update_spec();
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "/containers/create", &cancel),
+        );
+        assert_eq!(res.map(|_| ()), Err(ContainerError::Cancelled));
+        assert!(
+            state.lock().unwrap().close_once.is_none(),
+            "the create answer closed the connection"
+        );
+        assert_eq!(requests_with(&state, "POST /v1.45/containers/create"), 1);
+        assert_eq!(
+            requests_with(&state, "DELETE /v1.45/containers/cid-0001"),
+            1
+        );
+        assert_eq!(requests_with(&state, "cid-0001/start"), 0);
+        assert_eq!(
+            holder_of_name(&state),
+            (
+                vec!["cashpilot-sia-hostd".to_owned()],
+                Some((json!("old-1"), json!("running")))
+            )
+        );
+        assert!(!deleted_old(&state));
+        handle.abort();
+    }
+
+    /// Answers that close the connection, with no cancel, do not fail a deploy: Go's
+    /// pooled client goes on over a new connection (runtime.go:1486), and the session goes
+    /// on over a new checked one. The update goes through and the old container goes.
+    #[tokio::test]
+    async fn closing_answers_without_a_cancel_do_not_fail_the_deploy() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        state.lock().unwrap().close_once = Some("/containers/create".to_owned());
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let res = engine
+            .deploy(&held, &spec, &|_| {}, CancellationToken::new())
+            .await;
+        assert!(res.is_ok(), "{:?}", res.err().map(|e| e.to_string()));
+        assert!(
+            state.lock().unwrap().close_once.is_none(),
+            "the create answer closed the connection"
+        );
+        let (names, holder) = holder_of_name(&state);
+        assert_eq!(names, vec!["cashpilot-sia-hostd".to_owned()]);
+        let (id, status) = holder.unwrap();
+        assert_ne!(id, json!("old-1"));
+        assert_eq!(status, json!("running"));
+        assert_eq!(requests_with(&state, "DELETE /v1.45/containers/old-1"), 1);
         handle.abort();
     }
 

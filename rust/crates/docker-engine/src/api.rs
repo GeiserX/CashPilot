@@ -1901,10 +1901,8 @@ async fn replace_container(
         if was_running
             && let Err(stop_err) = stop_container_by_name(session, &aside.old.id, stop_secs).await
         {
-            // Go inspects after a failed stop over its pooled client, so on a new
-            // connection (runtime.go:585-588, :323). A cut-off stop leaves the pinned one
-            // closed or busy; a redial that fails leaves the look to fail as Go's would.
-            let _ = session.redial().await;
+            // The look rides a new checked connection if the cut-off stop closed this one
+            // (`EngineSession::request`), as Go's does on its pooled client (runtime.go:587).
             match inspect_raw(session, &aside.old.id).await {
                 Err(_) => {
                     let restored = put_back(session, &aside, fence_gated, name).await;
@@ -1932,8 +1930,8 @@ async fn replace_container(
         }
         progress(&format!("Setting {name} aside as {aside_name}"));
         if let Err(rename_err) = rename_container(session, &aside.old.id, &aside_name).await {
-            // putBack runs on new connections too (runtime.go:615-620, setaside.go:267-296).
-            let _ = session.redial().await;
+            // The put-back rides a new checked connection if the cut-off rename closed this
+            // one (`EngineSession::request`; Go putBack, setaside.go:267-296).
             let restored = put_back(session, &aside, fence_gated, name).await;
             return Err(refused(rename_err, &restored));
         }
@@ -1990,13 +1988,9 @@ async fn replace_container(
             // Go runtime.go:656-671: a create can fail after Docker made the container (a
             // reply that never arrived). One of ours under the name that does not run is
             // that one, so the roll-back removes it before it puts the old one back.
-            if set_aside.is_some() {
-                // Go looks over its pooled client, so on a usable connection (runtime.go:323).
-                // A cut-off create, or a whole answer that closed the connection, leaves the
-                // pinned one finished, so redial the checked engine first; a redial that fails
-                // keeps the pinned one. The create is never sent again.
-                let _ = session.redial().await;
-            }
+            // The look rides a new checked connection if the create's answer closed this
+            // one (`EngineSession::request`; Go runtime.go:662). The create is never sent
+            // again.
             // Only positive evidence makes the holder that one: a State that says it does
             // not run (Go :666 needs a non-nil State), a usable ID that is not the old one,
             // the Desktop's own labels (stricter than Go, which reads only the next two), and
