@@ -6,7 +6,7 @@ mod power;
 use std::collections::BTreeMap;
 
 pub use cashpilot_pricing::Rates;
-pub use http::{Caller, demo_router};
+pub use http::{Caller, demo_router, live_router};
 pub use power::{energy_cost, estimate_watts};
 use serde::Serialize;
 
@@ -127,6 +127,11 @@ fn round4(value: f64) -> f64 {
 }
 
 impl Snapshot {
+    /// Apply the same metering override when reading CPU as when pricing it.
+    pub fn is_metered(&self, worker: &Worker) -> bool {
+        power::worker_terms(self, Some(worker)).0
+    }
+
     fn setting(&self, key: &str) -> Option<&str> {
         self.config
             .get(key)

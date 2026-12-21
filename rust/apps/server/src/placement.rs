@@ -22,6 +22,10 @@ pub struct Worker {
     pub containers: Option<String>,
     pub apps: Option<String>,
     pub system_info: Option<String>,
+    // Preserve the original columns for the transaction's byte-for-byte reread.
+    pub info: Value,
+    pub listed: Vec<Value>,
+    pub applications: Vec<Value>,
 }
 
 pub const WORKER_COLUMNS: &str =
@@ -29,15 +33,21 @@ pub const WORKER_COLUMNS: &str =
 
 impl Worker {
     pub fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        let containers: Option<String> = row.get(5)?;
+        let apps: Option<String> = row.get(6)?;
+        let system_info: Option<String> = row.get(7)?;
         Ok(Self {
+            listed: decode_list(containers.as_deref())?,
+            applications: decode_list(apps.as_deref())?,
+            info: decode_info(system_info.as_deref())?,
             id: row.get(0)?,
             name: row.get(1)?,
             client_id: row.get(2)?,
             status: row.get(3)?,
             last_heartbeat: row.get(4)?,
-            containers: row.get(5)?,
-            apps: row.get(6)?,
-            system_info: row.get(7)?,
+            containers,
+            apps,
+            system_info,
         })
     }
 
@@ -52,21 +62,6 @@ impl Worker {
             _ => self.id.to_string(),
         }
     }
-
-    pub fn info(&self) -> Value {
-        json_or(
-            self.system_info.as_deref(),
-            Value::Object(Default::default()),
-        )
-    }
-
-    pub fn containers(&self) -> Vec<Value> {
-        list_of(self.containers.as_deref())
-    }
-
-    pub fn apps(&self) -> Vec<Value> {
-        list_of(self.apps.as_deref())
-    }
 }
 
 /// 3.x `list_workers`: every row, `ORDER BY name`.
@@ -77,19 +72,26 @@ pub fn list_workers(conn: &Connection) -> rusqlite::Result<Vec<Worker>> {
     stmt.query_map([], Worker::from_row)?.collect()
 }
 
-/// 3.x `placement._json`: parse, else the fallback; a wrong type is the fallback.
-fn json_or(raw: Option<&str>, fallback: Value) -> Value {
-    match serde_json::from_str::<Value>(raw.unwrap_or("")) {
-        Ok(v) if std::mem::discriminant(&v) == std::mem::discriminant(&fallback) => v,
-        _ => fallback,
-    }
+/// A missing legacy column can be displayed as empty. A malformed inventory
+/// must never be mistaken for a successful listing.
+pub fn decode_list(raw: Option<&str>) -> rusqlite::Result<Vec<Value>> {
+    serde_json::from_str(raw.unwrap_or("[]")).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(e))
+    })
 }
 
-fn list_of(raw: Option<&str>) -> Vec<Value> {
-    match json_or(raw, Value::Array(Vec::new())) {
-        Value::Array(items) => items,
-        _ => Vec::new(),
+pub fn decode_info(raw: Option<&str>) -> rusqlite::Result<Value> {
+    let info = serde_json::from_str::<Value>(raw.unwrap_or("{}")).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(7, rusqlite::types::Type::Text, Box::new(e))
+    })?;
+    if !info.is_object() {
+        return Err(rusqlite::Error::FromSqlConversionFailure(
+            7,
+            rusqlite::types::Type::Text,
+            "expected a worker info object".into(),
+        ));
     }
+    Ok(info)
 }
 
 /// Python truthiness of a JSON value.
@@ -186,17 +188,17 @@ pub enum Inventory {
 }
 
 pub fn inventory_state(worker: &Worker) -> Inventory {
-    let info = worker.info();
-    if is_android(&info) || is_desktop(&info) {
+    let info = &worker.info;
+    if is_android(info) || is_desktop(info) {
         return Inventory::NotDocker;
     }
-    if is_blind(&info) {
+    if is_blind(info) {
         return Inventory::Blind;
     }
     let flag = info.get("containers_listed");
-    let complete = is_true(flag)
-        || (matches!(flag, None | Some(Value::Null)) && !worker.containers().is_empty());
-    if !complete || heartbeat_partial(&info) {
+    let complete =
+        is_true(flag) || (matches!(flag, None | Some(Value::Null)) && !worker.listed.is_empty());
+    if worker.containers.is_none() || !complete || heartbeat_partial(info) {
         return Inventory::Partial;
     }
     Inventory::Complete
@@ -278,7 +280,7 @@ fn status_text(v: Option<&Value>) -> String {
 pub fn reported(workers: &[Worker]) -> Vec<Reported> {
     let mut out = Vec::new();
     for w in workers {
-        let info = w.info();
+        let info = &w.info;
         let online = w.online();
         let row = |slug: String, android: bool, status: String| Reported {
             slug,
@@ -288,8 +290,8 @@ pub fn reported(workers: &[Worker]) -> Vec<Reported> {
             android,
             status,
         };
-        if is_android(&info) {
-            for app in w.apps() {
+        if is_android(info) {
+            for app in &w.applications {
                 let Some(app) = app.as_object() else { continue };
                 let Some(slug) = app.get("slug").filter(|v| truthy(Some(v))) else {
                     continue;
@@ -303,7 +305,7 @@ pub fn reported(workers: &[Worker]) -> Vec<Reported> {
             }
             continue;
         }
-        for c in w.containers() {
+        for c in &w.listed {
             let Some(c) = c.as_object() else { continue };
             let Some(slug) = c.get("slug").filter(|v| truthy(Some(v))) else {
                 continue;
@@ -313,7 +315,7 @@ pub fn reported(workers: &[Worker]) -> Vec<Reported> {
             }
             out.push(row(py_str(slug), false, status_text(c.get("status"))));
         }
-        for e in routed_entries(&info) {
+        for e in routed_entries(info) {
             if e.get("status").and_then(Value::as_str) == Some("missing") {
                 continue;
             }
@@ -379,7 +381,7 @@ pub fn routed_moves(worker: &Worker, cutoff: Option<DateTime<Utc>>) -> Vec<Strin
             return Vec::new();
         }
     }
-    let info = worker.info();
+    let info = &worker.info;
     let Some(copies) = info.get("proxied").and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -393,8 +395,9 @@ pub fn routed_moves(worker: &Worker, cutoff: Option<DateTime<Utc>>) -> Vec<Strin
 
 /// 3.x `inventory_time`.
 pub fn inventory_time(worker: &Worker, cutoff: Option<DateTime<Utc>>) -> Option<DateTime<Utc>> {
-    let info = worker.info();
-    if (cutoff.is_some() && !worker.online())
+    let info = &worker.info;
+    if worker.containers.is_none()
+        || (cutoff.is_some() && !worker.online())
         || !is_true(info.get("docker_available"))
         || !is_true(info.get("containers_listed"))
         || !info.get("proxied").is_some_and(Value::is_array)
@@ -422,12 +425,6 @@ pub struct WorkerContainer {
     pub android: bool,
 }
 
-/// 3.x `_safe_json`: parsed JSON, or the fallback on bad text or NULL.
-fn safe_json(raw: Option<&str>, fallback: Value) -> Value {
-    raw.and_then(|r| serde_json::from_str(r).ok())
-        .unwrap_or(fallback)
-}
-
 fn nonblank_str(v: Option<&Value>) -> Option<&str> {
     v.and_then(Value::as_str).filter(|s| !s.trim().is_empty())
 }
@@ -436,30 +433,22 @@ fn nonblank_str(v: Option<&Value>) -> Option<&str> {
 pub fn worker_containers(workers: &[Worker]) -> Vec<WorkerContainer> {
     let mut out = Vec::new();
     for w in workers.iter().filter(|w| w.online()) {
-        let info = match safe_json(w.system_info.as_deref(), json_obj()) {
-            v @ Value::Object(_) => v,
-            _ => json_obj(),
-        };
-        let android = is_android(&info);
-        if !android {
-            if let Value::Array(items) =
-                safe_json(w.containers.as_deref(), Value::Array(Vec::new()))
-            {
-                for c in items.iter().filter_map(Value::as_object) {
-                    let Some(slug) = nonblank_str(c.get("slug")) else {
-                        continue;
-                    };
-                    out.push(WorkerContainer {
-                        slug: slug.to_owned(),
-                        worker_id: w.id,
-                        status: c.get("status").cloned().unwrap_or_else(|| "unknown".into()),
-                        cpu_percent: c.get("cpu_percent").cloned().unwrap_or_else(|| 0.into()),
-                        routed: false,
-                        android: false,
-                    });
-                }
+        let info = &w.info;
+        if !is_android(info) {
+            for c in w.listed.iter().filter_map(Value::as_object) {
+                let Some(slug) = nonblank_str(c.get("slug")) else {
+                    continue;
+                };
+                out.push(WorkerContainer {
+                    slug: slug.to_owned(),
+                    worker_id: w.id,
+                    status: c.get("status").cloned().unwrap_or_else(|| "unknown".into()),
+                    cpu_percent: c.get("cpu_percent").cloned().unwrap_or_else(|| 0.into()),
+                    routed: false,
+                    android: false,
+                });
             }
-            for e in routed_entries(&info) {
+            for e in routed_entries(info) {
                 let Some(slug) = nonblank_str(e.get("slug")) else {
                     continue;
                 };
@@ -472,8 +461,8 @@ pub fn worker_containers(workers: &[Worker]) -> Vec<WorkerContainer> {
                     android: false,
                 });
             }
-        } else if let Value::Array(apps) = safe_json(w.apps.as_deref(), Value::Array(Vec::new())) {
-            for a in apps.iter().filter_map(Value::as_object) {
+        } else {
+            for a in w.applications.iter().filter_map(Value::as_object) {
                 let Some(slug) = nonblank_str(a.get("slug")) else {
                     continue;
                 };
@@ -494,8 +483,4 @@ pub fn worker_containers(workers: &[Worker]) -> Vec<WorkerContainer> {
         }
     }
     out
-}
-
-fn json_obj() -> Value {
-    Value::Object(serde_json::Map::new())
 }

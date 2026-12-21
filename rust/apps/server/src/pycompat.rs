@@ -83,11 +83,13 @@ pub fn dict_get<'a>(dict: &'a Dict, key: &str) -> Option<&'a PyVal> {
 // Python json.loads
 // ---------------------------------------------------------------------------
 
-/// `json.JSONDecodeError`: message and character position.
+const MAX_INT_DIGITS: usize = 4300;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct JsonError {
-    pub msg: &'static str,
-    pub pos: usize,
+pub enum JsonError {
+    Syntax { msg: &'static str, pos: usize },
+    // CPython raises ValueError, distinct from JSONDecodeError.
+    IntegerTooLong,
 }
 
 /// `json.detect_encoding` plus `bytes.decode(enc, "surrogatepass")`. `None`
@@ -187,7 +189,7 @@ pub fn py_json_loads(text: &str) -> Result<PyVal, JsonError> {
     let (value, end) = match scan_once(&s, idx) {
         Ok(v) => v,
         Err(Scan::Stop(pos)) => {
-            return Err(JsonError {
+            return Err(JsonError::Syntax {
                 msg: "Expecting value",
                 pos,
             });
@@ -199,7 +201,7 @@ pub fn py_json_loads(text: &str) -> Result<PyVal, JsonError> {
         end += 1;
     }
     if end != s.len() {
-        return Err(JsonError {
+        return Err(JsonError::Syntax {
             msg: "Extra data",
             pos: end,
         });
@@ -214,7 +216,7 @@ enum Scan {
 }
 
 fn err(msg: &'static str, pos: usize) -> Scan {
-    Scan::Error(JsonError { msg, pos })
+    Scan::Error(JsonError::Syntax { msg, pos })
 }
 
 fn starts(s: &[char], idx: usize, lit: &str) -> bool {
@@ -289,16 +291,18 @@ fn match_number(s: &[char], start: usize) -> Result<(PyVal, usize), Scan> {
             idx = e_start;
         }
     }
-    let text: String = s[start..idx].iter().collect();
     if is_float {
+        let text: String = s[start..idx].iter().collect();
         // Python float() rounds correctly; overflow gives inf, like Rust's parse.
         let v: f64 = text.parse().unwrap_or(f64::NAN);
         Ok((PyVal::Float(v), idx))
     } else {
         let negative = s[start] == '-';
-        let digits: String = s[if negative { start + 1 } else { start }..int_end]
-            .iter()
-            .collect();
+        let first = start + usize::from(negative);
+        if int_end - first > MAX_INT_DIGITS {
+            return Err(Scan::Error(JsonError::IntegerTooLong));
+        }
+        let digits: String = s[first..int_end].iter().collect();
         Ok((PyVal::Int(PyInt::from_digits(negative, &digits)), idx))
     }
 }
@@ -677,7 +681,7 @@ const INT_SIZE: &str = "Unable to parse input string as an integer, exceeded max
 /// pydantic lax `int` from a string (pydantic-core `str_as_int`).
 pub fn lax_int_str(raw: &str) -> Result<PyInt, (&'static str, &'static str)> {
     let s = raw.trim();
-    if s.len() > 4300 {
+    if s.len() > MAX_INT_DIGITS {
         return Err(("int_parsing_size", INT_SIZE));
     }
     let parse = |t: &str| -> Option<PyInt> {
@@ -739,7 +743,8 @@ pub fn py_space(c: char) -> bool {
 /// Python's builtin `int(text)`: stripped, an optional sign, decimal digits of
 /// any script with single underscores between them.
 pub fn py_int_builtin(text: &str) -> Option<PyInt> {
-    let s = text.trim_matches(py_space);
+    // int() rejects ASCII separators U+001C..U+001F accepted by str.isspace().
+    let s = text.trim();
     let (negative, rest) = match s.chars().next() {
         Some('-') => (true, &s[1..]),
         Some('+') => (false, &s[1..]),
@@ -752,6 +757,9 @@ pub fn py_int_builtin(text: &str) -> Option<PyInt> {
     for c in rest.chars() {
         if c == '_' {
             continue;
+        }
+        if digits.len() == MAX_INT_DIGITS {
+            return None;
         }
         digits.push(char::from_digit(nd_digit(c)?, 10)?);
     }
@@ -914,16 +922,20 @@ pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
         );
         return Body::Invalid;
     }
-    let Some(text) = py_decode_json_bytes(bytes) else {
-        return Body::Reject(
+    let parse_failure = || {
+        Body::Reject(
             (
                 StatusCode::BAD_REQUEST,
                 axum::Json(serde_json::json!({"detail": "There was an error parsing the body"})),
             )
                 .into_response(),
-        );
+        )
+    };
+    let Some(text) = py_decode_json_bytes(bytes) else {
+        return parse_failure();
     };
     match py_json_loads(&text) {
+        Err(JsonError::IntegerTooLong) => parse_failure(),
         Ok(PyVal::Dict(d)) => Body::Object(d),
         Ok(other) => {
             errs.push(
@@ -934,13 +946,13 @@ pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
             );
             Body::Invalid
         }
-        Err(e) => {
+        Err(JsonError::Syntax { msg, pos }) => {
             errs.0.push(ErrItem {
                 kind: "json_invalid",
-                loc: vec![Loc::Key("body".into()), Loc::Index(e.pos)],
+                loc: vec![Loc::Key("body".into()), Loc::Index(pos)],
                 msg: "JSON decode error".into(),
                 input: PyVal::Dict(Vec::new()),
-                ctx: Some(vec![("error".into(), PyVal::Str(e.msg.into()))]),
+                ctx: Some(vec![("error".into(), PyVal::Str(msg.into()))]),
             });
             Body::Invalid
         }
@@ -1143,8 +1155,10 @@ mod tests {
     use super::*;
 
     fn pos(s: &str) -> (&'static str, usize) {
-        let e = py_json_loads(s).unwrap_err();
-        (e.msg, e.pos)
+        let JsonError::Syntax { msg, pos } = py_json_loads(s).unwrap_err() else {
+            panic!("expected syntax error")
+        };
+        (msg, pos)
     }
 
     #[test]

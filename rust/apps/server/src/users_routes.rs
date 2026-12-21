@@ -82,26 +82,21 @@ fn persist_session_revocation(
 /// Port of `app/routers/users.py:api_list_users` (`GET /api/users`).
 async fn list_users(State(state): State<UsersState>) -> Response {
     let rows = state.store.with_connection(|conn| {
-        let mut stmt = conn
-            .prepare("SELECT id, username, role, created_at FROM users ORDER BY id")
-            .ok()?;
-        let items = stmt
-            .query_map([], |r| {
-                Ok(json!({
-                    "id": r.get::<_, i64>(0)?,
-                    "username": r.get::<_, String>(1)?,
-                    "role": r.get::<_, String>(2)?,
-                    "created_at": r.get::<_, String>(3)?,
-                }))
-            })
-            .ok()?
-            .collect::<rusqlite::Result<Vec<Value>>>()
-            .ok()?;
-        Some(items)
+        let mut stmt =
+            conn.prepare("SELECT id, username, role, created_at FROM users ORDER BY id")?;
+        stmt.query_map([], |r| {
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "username": r.get::<_, String>(1)?,
+                "role": r.get::<_, String>(2)?,
+                "created_at": r.get::<_, String>(3)?,
+            }))
+        })?
+        .collect::<rusqlite::Result<Vec<Value>>>()
     });
     match rows {
-        Some(items) => (StatusCode::OK, Json(Value::Array(items))).into_response(),
-        None => error_json(StatusCode::INTERNAL_SERVER_ERROR, "Failed to list users"),
+        Ok(items) => (StatusCode::OK, Json(Value::Array(items))).into_response(),
+        Err(_) => error_json(StatusCode::INTERNAL_SERVER_ERROR, "Failed to list users"),
     }
 }
 
@@ -160,15 +155,16 @@ async fn update_user_role(
     };
 
     let current = principal.as_ref().map(|Extension(p)| p);
-    let target_role: Option<String> = state.store.with_connection(|conn| {
+    let Ok(target_role): rusqlite::Result<Option<String>> = state.store.with_connection(|conn| {
         conn.query_row(
             "SELECT role FROM users WHERE id = ?1",
             rusqlite::params![user_id],
             |r| r.get(0),
         )
         .optional()
-        .unwrap_or(None)
-    });
+    }) else {
+        return internal_server_error();
+    };
     let Some(existing_role) = target_role else {
         return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     };
@@ -188,12 +184,13 @@ async fn update_user_role(
         );
     }
     if existing_role == "owner" && role != "owner" {
-        let owner_count: i64 = state.store.with_connection(|conn| {
+        let Ok(owner_count): rusqlite::Result<i64> = state.store.with_connection(|conn| {
             conn.query_row("SELECT COUNT(*) FROM users WHERE role = 'owner'", [], |r| {
                 r.get(0)
             })
-            .unwrap_or(0)
-        });
+        }) else {
+            return internal_server_error();
+        };
         if owner_count <= 1 {
             return t_err(
                 &headers,
@@ -247,15 +244,16 @@ async fn delete_user(
     let Some(user_id) = user_id.small else {
         return internal_server_error();
     };
-    let exists: bool = state.store.with_connection(|conn| {
+    let Ok(exists) = state.store.with_connection(|conn| {
         conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1)",
             rusqlite::params![user_id],
             |r| r.get::<_, i64>(0),
         )
-        .unwrap_or(0)
-            != 0
-    });
+        .map(|n| n != 0)
+    }) else {
+        return internal_server_error();
+    };
     if !exists {
         return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     }
@@ -311,15 +309,18 @@ async fn change_own_password(
             "api.api_key_sessions_cannot_change",
         );
     }
-    let record: Option<(String, String)> = state.store.with_connection(|conn| {
-        conn.query_row(
-            "SELECT username, password FROM users WHERE id = ?1",
-            rusqlite::params![caller.uid],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()
-        .unwrap_or(None)
-    });
+    let Ok(record): rusqlite::Result<Option<(String, String)>> =
+        state.store.with_connection(|conn| {
+            conn.query_row(
+                "SELECT username, password FROM users WHERE id = ?1",
+                rusqlite::params![caller.uid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+        })
+    else {
+        return internal_server_error();
+    };
     let Some((username, stored_hash)) = record else {
         return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     };
@@ -402,15 +403,16 @@ async fn admin_set_password(
     let Some(user_id) = user_id.small else {
         return internal_server_error();
     };
-    let target_role: Option<String> = state.store.with_connection(|conn| {
+    let Ok(target_role): rusqlite::Result<Option<String>> = state.store.with_connection(|conn| {
         conn.query_row(
             "SELECT role FROM users WHERE id = ?1",
             rusqlite::params![user_id],
             |r| r.get(0),
         )
         .optional()
-        .unwrap_or(None)
-    });
+    }) else {
+        return internal_server_error();
+    };
     let Some(role) = target_role else {
         return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     };
@@ -443,15 +445,16 @@ async fn admin_set_password(
         .with_connection(|conn| conn.execute(sql, rusqlite::params![hashed, changed_at, user_id]));
     match rows_changed {
         Ok(0) => {
-            let still_exists: bool = state.store.with_connection(|conn| {
+            let Ok(still_exists) = state.store.with_connection(|conn| {
                 conn.query_row(
                     "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1)",
                     rusqlite::params![user_id],
                     |r| r.get::<_, i64>(0),
                 )
-                .unwrap_or(0)
-                    != 0
-            });
+                .map(|n| n != 0)
+            }) else {
+                return internal_server_error();
+            };
             if !still_exists {
                 return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
             }

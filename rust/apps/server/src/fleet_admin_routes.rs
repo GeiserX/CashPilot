@@ -286,7 +286,7 @@ async fn create_enrollment_token(
         Err(_) => return internal_server_error(),
     };
 
-    if let Err(e) = add_audit_event(
+    if add_audit_event(
         &state.store,
         "enroll_token_create",
         &name,
@@ -294,14 +294,20 @@ async fn create_enrollment_token(
         actor,
         None,
         &format!("token {}", row.id),
-    ) {
-        let _ = state.store.with_connection(|conn| {
-            conn.execute(
-                "UPDATE enrollment_tokens SET revoked_at = datetime('now') WHERE id = ?1",
-                rusqlite::params![row.id],
-            )
-        });
-        let _ = e;
+    )
+    .is_err()
+    {
+        if !matches!(
+            state.store.with_connection(|conn| {
+                conn.execute(
+                    "UPDATE enrollment_tokens SET revoked_at = datetime('now') WHERE id = ?1",
+                    rusqlite::params![row.id],
+                )
+            }),
+            Ok(1)
+        ) {
+            eprintln!("Could not revoke unaudited enrollment token {}", row.id);
+        }
         return internal_server_error();
     }
 
@@ -335,36 +341,30 @@ async fn create_enrollment_token(
 async fn list_enrollment_tokens(State(state): State<FleetAdminState>) -> Response {
     let now = state.fixed_now.unwrap_or_else(Utc::now);
     let rows = state.store.with_connection(|conn| {
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, name, upgrade_mode, created_at, expires_at, used_at, client_id, revoked_at \
+        let mut stmt = conn.prepare(
+            "SELECT id, name, upgrade_mode, created_at, expires_at, used_at, client_id, revoked_at \
                  FROM enrollment_tokens ORDER BY id DESC LIMIT 50",
-            )
-            .ok()?;
-        let items = stmt
-            .query_map([], |r| {
-                Ok(TokenRow {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    upgrade_mode: r.get(2)?,
-                    created_at: r.get(3)?,
-                    expires_at: r.get(4)?,
-                    used_at: r.get(5)?,
-                    client_id: r.get(6)?,
-                    revoked_at: r.get(7)?,
-                })
+        )?;
+        stmt.query_map([], |r| {
+            Ok(TokenRow {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                upgrade_mode: r.get(2)?,
+                created_at: r.get(3)?,
+                expires_at: r.get(4)?,
+                used_at: r.get(5)?,
+                client_id: r.get(6)?,
+                revoked_at: r.get(7)?,
             })
-            .ok()?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .ok()?;
-        Some(items)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()
     });
     match rows {
-        Some(items) => {
+        Ok(items) => {
             let views: Vec<Value> = items.iter().map(|r| token_view(r, now)).collect();
             (StatusCode::OK, Json(Value::Array(views))).into_response()
         }
-        None => error_json(
+        Err(_) => error_json(
             StatusCode::INTERNAL_SERVER_ERROR,
             json!("Failed to list enrollment tokens"),
         ),
@@ -393,8 +393,8 @@ async fn get_enrollment_token(
     };
     let probe = probe.unwrap_or(false);
     let now = state.fixed_now.unwrap_or_else(Utc::now);
-    let loaded = state.store.with_connection(|conn| {
-        let row = conn
+    let loaded = state.store.with_connection(|conn| -> rusqlite::Result<_> {
+        let Some(row) = conn
             .query_row(
                 "SELECT id, name, upgrade_mode, created_at, expires_at, used_at, client_id, revoked_at \
                  FROM enrollment_tokens WHERE id = ?1",
@@ -412,9 +412,8 @@ async fn get_enrollment_token(
                     })
                 },
             )
-            .optional()
-            .ok()??;
-        let worker = row.client_id.as_deref().and_then(|cid| {
+            .optional()? else { return Ok(None) };
+        let worker = if let Some(cid) = row.client_id.as_deref() {
             conn.query_row(
                 "SELECT id, name, COALESCE(status, 'offline'), key_issued_at, COALESCE(key_confirmed, 0) \
                  FROM workers WHERE client_id = ?1",
@@ -433,12 +432,13 @@ async fn get_enrollment_token(
                     }))
                 },
             )
-            .optional()
-            .ok()
-            .flatten()
-        });
-        Some((row, worker))
+            .optional()?
+        } else { None };
+        Ok(Some((row, worker)))
     });
+    let Ok(loaded) = loaded else {
+        return internal_server_error();
+    };
     let Some((row, worker)) = loaded else {
         return t_detail(
             &headers,
@@ -484,15 +484,16 @@ async fn revoke_enrollment_token(
     let Some(token_id) = token_id.small else {
         return internal_server_error();
     };
-    let name: Option<String> = state.store.with_connection(|conn| {
+    let Ok(name): rusqlite::Result<Option<String>> = state.store.with_connection(|conn| {
         conn.query_row(
             "SELECT name FROM enrollment_tokens WHERE id = ?1",
             rusqlite::params![token_id],
             |r| r.get(0),
         )
         .optional()
-        .unwrap_or(None)
-    });
+    }) else {
+        return internal_server_error();
+    };
     let Some(name) = name else {
         return t_detail(
             &headers,
@@ -522,7 +523,7 @@ async fn revoke_enrollment_token(
         Ok(_) => {}
     }
     let actor = principal.as_ref().map(|Extension(p)| p);
-    let _ = add_audit_event(
+    if add_audit_event(
         &state.store,
         "enroll_token_revoke",
         &name,
@@ -530,7 +531,12 @@ async fn revoke_enrollment_token(
         actor,
         None,
         &format!("token {token_id}"),
-    );
+    )
+    .is_err()
+    {
+        // 3.x does not undo a successful revoke for a failed audit.
+        eprintln!("Could not audit revocation of enrollment token {token_id}");
+    }
     (StatusCode::OK, Json(json!({ "status": "revoked" }))).into_response()
 }
 
@@ -550,34 +556,28 @@ async fn get_audit(
     // 3.x database.get_audit_events: max(1, min(limit, 1000)), any size.
     let limit = limit.map_or(100, |l| l.clamp(1, 1000));
     let rows = state.store.with_connection(|conn| {
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, created_at, action, target, outcome, actor, actor_uid, worker_id, detail \
+        let mut stmt = conn.prepare(
+            "SELECT id, created_at, action, target, outcome, actor, actor_uid, worker_id, detail \
                  FROM audit_events ORDER BY id DESC LIMIT ?1",
-            )
-            .ok()?;
-        let items = stmt
-            .query_map(rusqlite::params![limit], |r| {
-                Ok(json!({
-                    "id": r.get::<_, i64>(0)?,
-                    "created_at": r.get::<_, String>(1)?,
-                    "action": r.get::<_, String>(2)?,
-                    "target": r.get::<_, String>(3)?,
-                    "outcome": r.get::<_, String>(4)?,
-                    "actor": r.get::<_, Option<String>>(5)?,
-                    "actor_uid": r.get::<_, Option<i64>>(6)?,
-                    "worker_id": r.get::<_, Option<i64>>(7)?,
-                    "detail": r.get::<_, String>(8)?,
-                }))
-            })
-            .ok()?
-            .collect::<rusqlite::Result<Vec<Value>>>()
-            .ok()?;
-        Some(items)
+        )?;
+        stmt.query_map(rusqlite::params![limit], |r| {
+            Ok(json!({
+                "id": r.get::<_, i64>(0)?,
+                "created_at": r.get::<_, String>(1)?,
+                "action": r.get::<_, String>(2)?,
+                "target": r.get::<_, String>(3)?,
+                "outcome": r.get::<_, String>(4)?,
+                "actor": r.get::<_, Option<String>>(5)?,
+                "actor_uid": r.get::<_, Option<i64>>(6)?,
+                "worker_id": r.get::<_, Option<i64>>(7)?,
+                "detail": r.get::<_, String>(8)?,
+            }))
+        })?
+        .collect::<rusqlite::Result<Vec<Value>>>()
     });
     match rows {
-        Some(items) => (StatusCode::OK, Json(Value::Array(items))).into_response(),
-        None => error_json(
+        Ok(items) => (StatusCode::OK, Json(Value::Array(items))).into_response(),
+        Err(_) => error_json(
             StatusCode::INTERNAL_SERVER_ERROR,
             json!("Failed to read audit events"),
         ),

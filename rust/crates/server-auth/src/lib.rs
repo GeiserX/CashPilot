@@ -11,8 +11,9 @@ pub mod session;
 pub mod worker_auth;
 
 use std::{
+    borrow::Cow,
     net::{IpAddr, SocketAddr},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 use axum::{
@@ -335,54 +336,79 @@ impl AuthState {
     /// Ensure a first-run `_setup_token` exists and is logged when no users exist yet
     /// (`app/main.py:3876-3882`).
     pub fn arm_setup_token_if_needed(&self) -> Option<String> {
-        let token = self.store.with_connection_mut(|conn| {
-            if conn.execute_batch("BEGIN IMMEDIATE").is_err() {
-                return None;
+        use rusqlite::OptionalExtension;
+        let result = self.store.with_connection_mut(|conn| -> rusqlite::Result<_> {
+            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            if tx.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| r.get::<_,bool>(0))? {
+                return Ok(None);
             }
-            let has_users = conn
-                .query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
-                    r.get::<_, i64>(0)
-                })
-                .unwrap_or(1)
-                != 0;
-            if has_users {
-                let _ = conn.execute_batch("ROLLBACK");
-                return None;
-            }
-            let existing = conn
-                .query_row(
-                    "SELECT value FROM config WHERE key = '_setup_token'",
-                    [],
-                    |r| r.get::<_, String>(0),
-                )
-                .ok()
+            let existing = tx.query_row("SELECT value FROM config WHERE key = '_setup_token'", [], |r| r.get::<_,String>(0))
+                .optional()?
                 .map(|value| value.trim().to_owned())
                 .filter(|value| !value.is_empty());
             let token = existing.unwrap_or_else(generate_setup_token);
-            let saved = conn
-                .execute(
-                    "INSERT INTO config (key, value, updated_at) VALUES ('_setup_token', ?1, datetime('now')) \
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
-                    [&token],
-                )
-                .is_ok()
-                && conn.execute_batch("COMMIT").is_ok();
-            if saved {
-                Some(token)
-            } else {
-                // Never leave the shared connection inside a transaction: the next
-                // BEGIN IMMEDIATE would fail even after the cause clears.
-                if !conn.is_autocommit() {
-                    let _ = conn.execute_batch("ROLLBACK");
-                }
-                None
-            }
+            tx.execute(
+                "INSERT INTO config (key, value, updated_at) VALUES ('_setup_token', ?1, datetime('now')) \
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')",
+                [&token],
+            )?;
+            tx.commit()?;
+            Ok(Some(token))
         });
+        let Ok(token) = result else {
+            eprintln!("First-run setup token unavailable");
+            return None;
+        };
         if let Some(token) = token.as_deref() {
             announce_setup_token(token);
         }
         token
     }
+}
+
+pub fn resolve_locale(headers: &HeaderMap) -> &'static str {
+    // Match Python's LocaleMiddleware and `demo.rs`: the last field and last
+    // `cp-lang` cookie win, exact picker code only (unknown values fall through
+    // to Accept-Language rather than fuzzy-matching to "en").
+    let last = |name| {
+        let value = headers.get_all(name).into_iter().next_back()?;
+        Some(match value.to_str() {
+            Ok(text) => Cow::Borrowed(text),
+            Err(_) => Cow::Owned(value.as_bytes().iter().copied().map(char::from).collect()),
+        })
+    };
+    let cookies = last(header::COOKIE);
+    let cookie = cookies.as_deref().and_then(|cookies| {
+        cookies.split(';').rev().find_map(|part| {
+            let part = part.trim();
+            let (name, value) = part.split_once('=').unwrap_or((part, ""));
+            (name == cashpilot_i18n::COOKIE).then(|| value.trim())
+        })
+    });
+    cashpilot_i18n::resolve(None, cookie, last(header::ACCEPT_LANGUAGE).as_deref())
+}
+
+/// Share the catalog and the same locale precedence between guards and handlers.
+/// Build the translation index only on the first use of a language.
+pub fn request_messages(headers: &HeaderMap) -> &'static cashpilot_i18n::Catalog<'static> {
+    use cashpilot_i18n::{Catalog, LANGUAGES};
+    use serde_json::Value;
+    static TEXT: [OnceLock<Value>; LANGUAGES.len()] = [const { OnceLock::new() }; LANGUAGES.len()];
+    static INDEX: [OnceLock<Catalog<'static>>; LANGUAGES.len()] =
+        [const { OnceLock::new() }; LANGUAGES.len()];
+    let locale = resolve_locale(headers);
+    let index = LANGUAGES
+        .iter()
+        .position(|(code, _)| *code == locale)
+        .expect("resolved picker locale");
+    let table = |i: usize| {
+        TEXT[i].get_or_init(|| {
+            let raw =
+                cashpilot_bundled_assets::locale_json(LANGUAGES[i].0).expect("bundled locale");
+            serde_json::from_slice(raw).expect("valid bundled locale")
+        })
+    };
+    INDEX[index].get_or_init(|| Catalog::web(locale, table(0), table(index)))
 }
 
 fn unauthorized_api(detail: &str) -> Response {
@@ -448,12 +474,12 @@ pub async fn enforce_server_auth(
 
     // 1. CSRF check on unsafe cookie-carrying requests (including mixed requests).
     if should_refuse_csrf(&method, request.headers(), &base_path) {
-        // 3.x app/main.py:4252-4264, texts from app/i18n/en.json:245,204.
+        let messages = request_messages(request.headers());
         return (
             StatusCode::FORBIDDEN,
             Json(json!({
-                "detail": "Cross-site request refused",
-                "hint": "Behind a reverse proxy, pass the original Host header or send X-Forwarded-Host.",
+                "detail": messages.t("api.cross_site_request_refused", &json!({})),
+                "hint": messages.t("api.behind_reverse_proxy_pass_original", &json!({})),
             })),
         )
             .into_response();
@@ -483,7 +509,9 @@ pub async fn enforce_server_auth(
         let Some(worker) =
             authenticate_worker_headers(request.headers(), &auth.store, auth.bearer.fleet.as_ref())
         else {
-            return unauthorized_api("Invalid API key");
+            return unauthorized_api(
+                &request_messages(request.headers()).t("api.invalid_api_key", &json!({})),
+            );
         };
         request.extensions_mut().insert(worker);
         return next.run(request).await;
@@ -498,6 +526,7 @@ pub async fn enforce_server_auth(
     };
 
     // 5. Enforce route access class.
+    let tr = |key: &str| request_messages(request.headers()).t(key, &json!({}));
     let decision = match class {
         AccessClass::Public => {
             if let Some(p) = principal {
@@ -510,25 +539,31 @@ pub async fn enforce_server_auth(
                 return login_redirect(&base_path, &path, query.as_deref());
             };
             if p.role == Role::Fleet {
-                return forbidden_api(FLEET_ONLY_ENROLLS);
+                return forbidden_api(&tr("api.fleet_key_only_enrolls_workers"));
             }
             Ok(p)
         }
         AccessClass::Reader => match principal {
-            None => Err(unauthorized_api("Not authenticated")),
-            Some(p) if p.role == Role::Fleet => Err(forbidden_api(FLEET_ONLY_ENROLLS)),
+            None => Err(unauthorized_api(&tr("api.not_authenticated"))),
+            Some(p) if p.role == Role::Fleet => {
+                Err(forbidden_api(&tr("api.fleet_key_only_enrolls_workers")))
+            }
             Some(p) => Ok(p),
         },
-        AccessClass::Auth => api_guard(principal, |_| None),
-        AccessClass::Writer => api_guard(principal, |p| {
-            (!matches!(p.role, Role::Owner | Role::Writer)).then_some("Insufficient permissions")
+        AccessClass::Auth => api_guard(principal, tr, |_| None),
+        AccessClass::Writer => api_guard(principal, tr, |p| {
+            (!matches!(p.role, Role::Owner | Role::Writer))
+                .then(|| tr("api.insufficient_permissions"))
         }),
-        AccessClass::Owner => api_guard(principal, |p| {
-            (p.role != Role::Owner).then_some("Owner access required")
+        AccessClass::Owner => api_guard(principal, tr, |p| {
+            (p.role != Role::Owner).then(|| tr("api.owner_access_required"))
         }),
-        AccessClass::OwnerSession => api_guard(principal, |p| {
-            (p.role != Role::Owner || p.method != AuthMethod::Session)
-                .then_some("Owner session required")
+        AccessClass::OwnerSession => api_guard(principal, tr, |p| {
+            if p.role != Role::Owner {
+                Some(tr("api.owner_access_required"))
+            } else {
+                (p.method != AuthMethod::Session).then(|| tr("api.sign_dashboard_owner_see_device"))
+            }
         }),
         AccessClass::Metrics | AccessClass::WorkerAuth => unreachable!(),
     };
@@ -555,9 +590,6 @@ pub async fn enforce_server_auth(
     }
 }
 
-/// 3.x `api.fleet_key_only_enrolls_workers` (app/i18n/en.json:297).
-const FLEET_ONLY_ENROLLS: &str = "The fleet key only enrolls workers";
-
 /// Marker the middleware inserts on a [`validates_before_guard`] route when the
 /// guard refused the caller. The handler must validate its input, then return
 /// at once without any side effect when this marker is present.
@@ -567,19 +599,20 @@ pub struct GuardDeferred;
 /// 3.x `deps._require_auth_api` (app/deps.py:161-180) plus a role test.
 fn api_guard(
     principal: Option<Principal>,
-    refuse: impl FnOnce(&Principal) -> Option<&'static str>,
+    tr: impl Fn(&str) -> String,
+    refuse: impl FnOnce(&Principal) -> Option<String>,
 ) -> Result<Principal, Response> {
     let Some(p) = principal else {
-        return Err(unauthorized_api("Not authenticated"));
+        return Err(unauthorized_api(&tr("api.not_authenticated")));
     };
     if p.role == Role::Reader {
-        return Err(forbidden_api("Read-only token"));
+        return Err(forbidden_api(&tr("api.read_only_token")));
     }
     if p.role == Role::Fleet {
-        return Err(forbidden_api(FLEET_ONLY_ENROLLS));
+        return Err(forbidden_api(&tr("api.fleet_key_only_enrolls_workers")));
     }
     match refuse(&p) {
-        Some(detail) => Err(forbidden_api(detail)),
+        Some(detail) => Err(forbidden_api(&detail)),
         None => Ok(p),
     }
 }

@@ -15,6 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, post},
 };
+use cashpilot_account_history::Error as HistoryError;
 use cashpilot_earnings::Day;
 use cashpilot_income_export::{
     Error as ExportError, Payout as ExportPayout, Provider as ExportProvider, Rates as ExportRates,
@@ -88,15 +89,26 @@ fn iso_day(day: Day) -> String {
 
 /// A container's CPU reading as 3.x reads it: null is unread; otherwise
 /// `float(value or 0.0)`.
-fn cpu_reading(v: &Value) -> Option<f64> {
-    match v {
-        Value::Null => None,
+fn cpu_reading(v: &Value) -> Result<Option<f64>, HistoryError> {
+    let cpu = match v {
+        Value::Null => return Ok(None),
         Value::Number(n) => n.as_f64(),
         Value::Bool(b) => Some(f64::from(u8::from(*b))),
-        Value::String(t) if t.is_empty() => Some(0.0),
-        Value::String(t) => Some(t.trim().parse::<f64>().unwrap_or(0.0)),
-        _ => Some(0.0),
-    }
+        Value::String(t) => Some(
+            t.trim()
+                .parse::<f64>()
+                .map_err(|_| HistoryError::InvalidHistory)?,
+        ),
+        _ => None,
+    };
+    cpu.filter(|n| n.is_finite())
+        .map(Some)
+        .ok_or(HistoryError::InvalidHistory)
+}
+
+fn earning_platforms(tx: &rusqlite::Connection) -> rusqlite::Result<BTreeSet<String>> {
+    let mut stmt = tx.prepare("SELECT DISTINCT platform FROM main.earnings")?;
+    stmt.query_map([], |r| r.get(0))?.collect()
 }
 
 /// Build a live `cashpilot_net_earnings::Snapshot` from `ServerStore`, `Catalog`, and `LiveRates`
@@ -106,116 +118,89 @@ fn build_net_snapshot(
     live_rates: &LiveRates,
     fixed_now: Option<DateTime<Utc>>,
     days: i64,
-) -> Option<NetSnapshot> {
+) -> Result<NetSnapshot, HistoryError> {
     let window_days = days.max(1);
     let through = now_day(fixed_now);
     let since = through - window_days;
 
-    let (config, earned, external_slugs, workers, containers) = store.with_connection(|conn| {
-        let tx =
-            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Deferred)
-                .ok()?;
-        let ledger = cashpilot_account_history::load(&tx).ok()?;
+    let (config, earned, external_slugs, workers, readings) =
+        store.with_connection(|conn| -> Result<_, HistoryError> {
+            let tx = rusqlite::Transaction::new_unchecked(
+                conn,
+                rusqlite::TransactionBehavior::Deferred,
+            )?;
+            let ledger = cashpilot_account_history::load(&tx)?;
+            let config = {
+                let mut stmt = tx.prepare("SELECT key, value FROM config")?;
+                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<BTreeMap<String, String>>>()?
+            };
+            let platforms = earning_platforms(&tx)?;
 
-        let mut config = BTreeMap::new();
-        if let Ok(mut stmt) = tx.prepare("SELECT key, value FROM config")
-            && let Ok(rows) =
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        {
-            for (k, v) in rows.flatten() {
-                config.insert(k, v);
-            }
-        }
-
-        let platforms: BTreeSet<String> = {
-            let mut stmt = tx
-                .prepare("SELECT DISTINCT platform FROM main.earnings")
-                .ok()?;
-            stmt.query_map([], |r| r.get::<_, String>(0))
-                .ok()?
-                .collect::<rusqlite::Result<_>>()
-                .ok()?
-        };
-
-        let mut earned = BTreeMap::new();
-        for platform in platforms {
-            let report = ledger.report(&platform, through);
-            if report.days.range(since..=through).next().is_none() {
-                continue;
-            }
-            let mut sum = 0.0;
-            let mut measured = false;
-            for &(open_day, close_day, usd) in &report.priced_spans {
-                if open_day >= since && close_day <= through {
-                    sum += usd;
-                    measured = true;
+            let mut earned = BTreeMap::new();
+            for platform in platforms {
+                let report = ledger.report(&platform, through);
+                if report.days.range(since..=through).next().is_none() {
+                    continue;
                 }
-            }
-            earned.insert(
-                platform,
-                NetEarning {
-                    usd: Some(sum),
-                    measured,
-                },
-            );
-        }
-
-        let mut external_slugs = BTreeSet::new();
-        if let Ok(mut stmt) = tx.prepare("SELECT slug FROM deployments WHERE status = 'external'")
-            && let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0))
-        {
-            for slug in rows.flatten() {
-                external_slugs.insert(slug);
-            }
-        }
-
-        // 3.x `api_earnings_net`: `_get_all_worker_containers()` (online workers'
-        // containers, routed copies and Android apps) and every worker's row
-        // for its metering and draw (app/main.py:317-484,12605-12702).
-        let rows = crate::placement::list_workers(&tx).ok()?;
-        let containers: Vec<NetContainer> = crate::placement::worker_containers(&rows)
-            .into_iter()
-            .map(|c| NetContainer {
-                worker_id: Some(c.worker_id),
-                slug: c.slug,
-                service: String::new(),
-                status: crate::placement::py_str(&c.status),
-                cpu_percent: cpu_reading(&c.cpu_percent),
-            })
-            .collect();
-        let workers: Vec<NetWorker> = rows
-            .iter()
-            .map(|w| {
-                let info =
-                    match serde_json::from_str::<Value>(w.system_info.as_deref().unwrap_or("{}")) {
-                        Ok(v @ Value::Object(_)) => v,
-                        _ => json!({}),
-                    };
-                NetWorker {
-                    id: w.id,
-                    client_id: w.client_id.clone().unwrap_or_default(),
-                    // power.is_metered: `bool(info["metered"])` when present, else metered.
-                    metered: info
-                        .get("metered")
-                        .filter(|v| !v.is_null())
-                        .map(|v| crate::placement::truthy(Some(v))),
-                    // `float(info.get("host_tdp_watts") or host_tdp)`.
-                    host_tdp_watts: info
-                        .get("host_tdp_watts")
-                        .filter(|v| crate::placement::truthy(Some(v)))
-                        .and_then(|v| match v {
-                            Value::Number(n) => n.as_f64(),
-                            Value::Bool(b) => Some(f64::from(u8::from(*b))),
-                            Value::String(t) => t.trim().parse::<f64>().ok(),
-                            _ => None,
-                        }),
+                let mut sum = 0.0;
+                let mut measured = false;
+                for &(open_day, close_day, usd) in &report.priced_spans {
+                    if open_day >= since && close_day <= through {
+                        sum += usd;
+                        measured = true;
+                    }
                 }
-            })
-            .collect();
+                earned.insert(
+                    platform,
+                    NetEarning {
+                        usd: Some(sum),
+                        measured,
+                    },
+                );
+            }
 
-        tx.commit().ok()?;
-        Some((config, earned, external_slugs, workers, containers))
-    })?;
+            let external_slugs = {
+                let mut stmt =
+                    tx.prepare("SELECT slug FROM deployments WHERE status = 'external'")?;
+                stmt.query_map([], |r| r.get(0))?
+                    .collect::<rusqlite::Result<BTreeSet<String>>>()?
+            };
+
+            // 3.x `api_earnings_net`: `_get_all_worker_containers()` (online workers'
+            // containers, routed copies and Android apps) and every worker's row
+            // for its metering and draw (app/main.py:317-484,12605-12702).
+            let rows = crate::placement::list_workers(&tx)?;
+            let readings = crate::placement::worker_containers(&rows);
+            let workers: Vec<NetWorker> = rows
+                .iter()
+                .map(|w| {
+                    let info = &w.info;
+                    NetWorker {
+                        id: w.id,
+                        client_id: w.client_id.clone().unwrap_or_default(),
+                        // power.is_metered: `bool(info["metered"])` when present, else metered.
+                        metered: info
+                            .get("metered")
+                            .filter(|v| !v.is_null())
+                            .map(|v| crate::placement::truthy(Some(v))),
+                        // `float(info.get("host_tdp_watts") or host_tdp)`.
+                        host_tdp_watts: info
+                            .get("host_tdp_watts")
+                            .filter(|v| crate::placement::truthy(Some(v)))
+                            .and_then(|v| match v {
+                                Value::Number(n) => n.as_f64(),
+                                Value::Bool(b) => Some(f64::from(u8::from(*b))),
+                                Value::String(t) => t.trim().parse::<f64>().ok(),
+                                _ => None,
+                            }),
+                    }
+                })
+                .collect();
+
+            tx.commit()?;
+            Ok((config, earned, external_slugs, workers, readings))
+        })?;
 
     let cat = live_routes::load_catalog();
     let mut services = BTreeMap::new();
@@ -256,16 +241,41 @@ fn build_net_snapshot(
         });
     }
 
-    Some(NetSnapshot {
+    let mut snapshot = NetSnapshot {
         config,
         rates: live_rates.snapshot(),
         earned,
         services,
-        inventory: Some(NetInventory {
-            workers,
-            containers,
-        }),
-    })
+        inventory: None,
+    };
+    let metered: BTreeSet<_> = workers
+        .iter()
+        .filter(|w| snapshot.is_metered(w))
+        .map(|w| w.id)
+        .collect();
+    let mut containers = Vec::with_capacity(readings.len());
+    for c in readings {
+        let status = crate::placement::py_str(&c.status);
+        // 3.x converts CPU only for running containers on metered hosts.
+        let cpu_percent =
+            if status.eq_ignore_ascii_case("running") && metered.contains(&c.worker_id) {
+                cpu_reading(&c.cpu_percent)?
+            } else {
+                None
+            };
+        containers.push(NetContainer {
+            worker_id: Some(c.worker_id),
+            slug: c.slug,
+            service: String::new(),
+            status,
+            cpu_percent,
+        });
+    }
+    snapshot.inventory = Some(NetInventory {
+        workers,
+        containers,
+    });
+    Ok(snapshot)
 }
 
 #[derive(Clone)]
@@ -393,54 +403,47 @@ async fn get_income_csv(
     };
     let (win_start, win_end) = req.window();
 
-    let loaded = state.store.with_connection(|conn| {
-        let tx =
-            rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Deferred)
-                .ok()?;
-        let ledger = cashpilot_account_history::load(&tx).ok()?;
-        let platforms: BTreeSet<String> = {
-            let mut stmt = tx
-                .prepare("SELECT DISTINCT platform FROM main.earnings")
-                .ok()?;
-            stmt.query_map([], |r| r.get::<_, String>(0))
-                .ok()?
-                .collect::<rusqlite::Result<_>>()
-                .ok()?
-        };
-        let mut reports = Vec::new();
-        for platform in platforms {
-            let report = ledger.report(&platform, win_end);
-            reports.push((platform, report));
-        }
+    let loaded = state
+        .store
+        .with_connection(|conn| -> Result<_, HistoryError> {
+            let tx = rusqlite::Transaction::new_unchecked(
+                conn,
+                rusqlite::TransactionBehavior::Deferred,
+            )?;
+            let ledger = cashpilot_account_history::load(&tx)?;
+            let platforms = earning_platforms(&tx)?;
+            let mut reports = Vec::new();
+            for platform in platforms {
+                let report = ledger.report(&platform, win_end);
+                reports.push((platform, report));
+            }
 
-        let mut payouts = Vec::new();
-        if let Ok(mut stmt) = tx.prepare(
-            "SELECT id, platform, amount, currency, fx_rate_usd, COALESCE(confirmed, 0), \
+            let payouts = {
+                let mut stmt = tx.prepare(
+                    "SELECT id, platform, amount, currency, fx_rate_usd, COALESCE(confirmed, 0), \
              COALESCE(method, ''), COALESCE(detected_at, '') \
              FROM payouts WHERE confirmed = 1 ORDER BY detected_at, id",
-        ) && let Ok(rows) = stmt.query_map([], |r| {
-            Ok(OwnedPayoutRow {
-                id: r.get(0)?,
-                platform: r.get(1)?,
-                amount: r.get(2)?,
-                currency: r.get(3)?,
-                fx_rate_usd: r.get(4)?,
-                confirmed: r.get::<_, i64>(5)? != 0,
-                method: r.get(6)?,
-                detected_at: r.get(7)?,
-            })
-        }) {
-            payouts.extend(rows.flatten());
-        }
-        tx.commit().ok()?;
-        Some((reports, payouts))
-    });
+                )?;
+                stmt.query_map([], |r| {
+                    Ok(OwnedPayoutRow {
+                        id: r.get(0)?,
+                        platform: r.get(1)?,
+                        amount: r.get(2)?,
+                        currency: r.get(3)?,
+                        fx_rate_usd: r.get(4)?,
+                        confirmed: r.get::<_, i64>(5)? != 0,
+                        method: r.get(6)?,
+                        detected_at: r.get(7)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            tx.commit()?;
+            Ok((reports, payouts))
+        });
 
-    let Some((reports, payout_rows)) = loaded else {
-        return error_json(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Earnings history unavailable",
-        );
+    let Ok((reports, payout_rows)) = loaded else {
+        return crate::pycompat::internal_server_error();
     };
 
     let cat = live_routes::load_catalog();
@@ -632,7 +635,7 @@ pub(crate) fn routes(
 ) -> Router {
     let net_store = store.clone();
     let net_rates = rates;
-    let net_router = cashpilot_net_earnings::demo_router(move |days| {
+    let net_router = cashpilot_net_earnings::live_router(move |days| {
         build_net_snapshot(&net_store, &net_rates, fixed_now, days)
     });
 

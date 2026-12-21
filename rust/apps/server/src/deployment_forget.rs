@@ -70,7 +70,12 @@ pub fn forget(
                 placement::list_workers(conn)?,
             ))
         })
-        .map_err(|_| Refusal::Internal)?;
+        .map_err(|err| match err {
+            rusqlite::Error::FromSqlConversionFailure(..) => {
+                Refusal::Conflict("app.attn.no_missing_check", json!({}))
+            }
+            _ => Refusal::Internal,
+        })?;
     let worker_id = match worker {
         WorkerArg::All => None,
         WorkerArg::One(id) => Some(*id),
@@ -133,12 +138,12 @@ pub fn forget(
         if !legacy && !target {
             continue;
         }
-        let info = w.info();
-        if placement::is_android(&info) || placement::is_desktop(&info) {
+        let info = &w.info;
+        if placement::is_android(info) || placement::is_desktop(info) {
             continue;
         }
         let online = w.online();
-        if online && placement::is_blind(&info) {
+        if online && placement::is_blind(info) {
             return Err(Refusal::Conflict(
                 "api.cannot_read_docker_right_now",
                 json!({"names": w.label(), "slug": slug}),
@@ -244,6 +249,12 @@ fn forget_if_unchanged(
     if overflow && scope.is_some() {
         return Ok(Txn::Overflow);
     }
+    let fleet_spec = decode_spec(store, record.as_ref().and_then(|r| r.3.as_deref()))?;
+    let scoped_specs = specs
+        .iter()
+        .filter(|(wid, _, _)| scope.is_none_or(|id| id == *wid))
+        .map(|(wid, _, blob)| Ok((*wid, decode_spec(store, blob.as_deref())?)))
+        .collect::<rusqlite::Result<std::collections::BTreeMap<_, _>>>()?;
     type Inv = (
         i64,
         Option<String>,
@@ -304,18 +315,12 @@ fn forget_if_unchanged(
         if removing_since.is_some() {
             return Ok(Txn::Conflict("api.worker_has_not_confirmed_yet"));
         }
-        let blob = if specs.is_empty() {
-            record.as_ref().map(|r| r.3.clone())
+        let spec = if specs.is_empty() {
+            fleet_spec.as_ref()
         } else {
-            specs
-                .iter()
-                .find(|(w, _, _)| *w == copy_worker)
-                .map(|(_, _, blob)| blob.clone())
+            scoped_specs.get(&copy_worker).and_then(Option::as_ref)
         };
-        if let Some(blob) = blob
-            && proxy_id.is_some()
-            && route_of(decode_spec(store, blob.as_deref()).as_ref()) == proxy_id
-        {
+        if proxy_id.is_some() && route_of(spec) == proxy_id {
             return Ok(Txn::Conflict("api.remove_copies_running_through_proxy"));
         }
     }
@@ -327,16 +332,21 @@ fn forget_if_unchanged(
     Ok(Txn::Done)
 }
 
-/// 3.x `database._decode_spec`: decrypt, parse, a dict or nothing.
-pub fn decode_spec(store: &ServerStore, blob: Option<&str>) -> Option<Value> {
-    let blob = blob.filter(|b| !b.is_empty())?;
-    let raw = store.fernet().decrypt_value(blob).ok()?;
-    if raw.is_empty() {
-        return None;
+/// Only a legacy record without a blob lacks a spec. An unreadable blob
+/// could still own a route or hold the only copy of a device identity.
+fn decode_spec(store: &ServerStore, blob: Option<&str>) -> rusqlite::Result<Option<Value>> {
+    let Some(blob) = blob.filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let raw = store
+        .fernet()
+        .decrypt_value(blob)
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let spec = serde_json::from_str::<Value>(&raw).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    if !spec.is_object() {
+        return Err(rusqlite::Error::InvalidQuery);
     }
-    serde_json::from_str::<Value>(&raw)
-        .ok()
-        .filter(Value::is_object)
+    Ok(Some(spec))
 }
 
 /// 3.x `proxies.route_of`: a positive integer proxy id, else none.
@@ -402,27 +412,13 @@ fn deployed_on_another_worker(conn: &Connection, slug: &str, wid: i64) -> rusqli
         .query_map([wid], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (containers, info) in rows {
-        let w = Worker {
-            id: 0,
-            name: None,
-            client_id: None,
-            status: None,
-            last_heartbeat: None,
-            containers: None,
-            apps: None,
-            system_info: info,
-        };
-        if placement::docker_lost(&w.info()) {
+        if placement::docker_lost(&placement::decode_info(info.as_deref())?) {
             return Ok(true);
         }
-        let Ok(list) = serde_json::from_str::<Value>(containers.as_deref().unwrap_or("[]")) else {
-            continue;
-        };
-        if list.as_array().is_some_and(|items| {
-            items
-                .iter()
-                .any(|e| e.get("slug").and_then(Value::as_str) == Some(slug))
-        }) {
+        if placement::decode_list(containers.as_deref())?
+            .iter()
+            .any(|e| e.get("slug").and_then(Value::as_str) == Some(slug))
+        {
             return Ok(true);
         }
     }
@@ -430,20 +426,14 @@ fn deployed_on_another_worker(conn: &Connection, slug: &str, wid: i64) -> rusqli
 }
 
 /// 3.x `database._runs_container`.
-fn runs_container(containers: Option<&str>, slug: &str, recorded: &str) -> bool {
-    if recorded.is_empty() {
-        return false;
-    }
-    let Ok(list) = serde_json::from_str::<Value>(containers.unwrap_or("[]")) else {
-        return false;
-    };
-    list.as_array().into_iter().flatten().any(|e| {
+fn runs_container(containers: Option<&str>, slug: &str, recorded: &str) -> rusqlite::Result<bool> {
+    Ok(placement::decode_list(containers)?.iter().any(|e| {
         e.get("slug").and_then(Value::as_str) == Some(slug)
             && e.get("container_id")
                 .filter(|v| placement::truthy(Some(v)))
                 .map(placement::py_str)
                 .is_some_and(|short| short.chars().count() >= 12 && recorded.starts_with(&short))
-    })
+    }))
 }
 
 /// 3.x `database._legacy_deployment_spec`.
@@ -471,8 +461,8 @@ fn legacy_spec(
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, containers) in workers {
-        if runs_container(containers.as_deref(), slug, &recorded) {
-            return Ok(decode_spec(store, blob.as_deref()).map(|spec| (id, spec)));
+        if runs_container(containers.as_deref(), slug, &recorded)? {
+            return Ok(decode_spec(store, blob.as_deref())?.map(|spec| (id, spec)));
         }
     }
     Ok(None)
@@ -623,14 +613,18 @@ fn find_identity(
     let blobs: Vec<Option<String>> = stmt
         .query_map(params![slug, wid, instance, name, status], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(blobs.into_iter().any(|b| {
-        // 3.x decrypt_value returns "" when it cannot decrypt.
-        store
+    for blob in blobs {
+        let raw = blob.ok_or(rusqlite::Error::InvalidQuery)?;
+        if store
             .fernet()
-            .decrypt_value(b.as_deref().unwrap_or(""))
-            .unwrap_or_default()
+            .decrypt_value(&raw)
+            .map_err(|_| rusqlite::Error::InvalidQuery)?
             == value
-    }))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// 3.x `database._deploy_records`.
@@ -659,15 +653,12 @@ fn deploy_records(
             .query_map([slug], map)?
             .collect::<rusqlite::Result<_>>()?,
     };
-    let mut records: Vec<(i64, Value)> = rows
-        .into_iter()
-        .map(|(w, blob)| {
-            (
-                w,
-                decode_spec(store, blob.as_deref()).unwrap_or_else(|| json!({})),
-            )
-        })
-        .collect();
+    let mut records = Vec::new();
+    for (wid, blob) in rows {
+        if let Some(spec) = decode_spec(store, blob.as_deref())? {
+            records.push((wid, spec));
+        }
+    }
     if let Some((owner, spec)) = legacy_spec(store, conn, slug)?
         && !records.iter().any(|(w, _)| *w == owner)
         && worker_id.is_none_or(|w| w == owner)
