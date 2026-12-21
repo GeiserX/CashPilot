@@ -13,6 +13,12 @@ use std::{
 };
 
 fn main() -> ExitCode {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "gvisor-probe")
+    {
+        return gvisor_probe();
+    }
     if let Some(code) = cashpilot_socket_policy::fix_owner::maybe_run_cli() {
         return ExitCode::from(code);
     }
@@ -691,6 +697,38 @@ fn owner_migration_findings(
         });
     }
     findings
+}
+
+/// Fixed, unprivileged entrypoint in the worker image. This command runs
+/// before reading credentials or evaluating worker startup settings.
+fn gvisor_probe() -> ExitCode {
+    use std::{collections::BTreeSet, net::ToSocketAddrs, sync::mpsc, time::Duration};
+    let Ok(release) = fs::read_to_string("/proc/sys/kernel/osrelease") else {
+        return ExitCode::FAILURE;
+    };
+    let Ok(version) = fs::read_to_string("/proc/version") else {
+        return ExitCode::FAILURE;
+    };
+    let mut out = serde_json::json!({"release":release.trim(),"version":version.trim()});
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let addresses = ("cloudflare.com", 443).to_socket_addrs().map(|answers| {
+            answers
+                .map(|a| a.ip().to_string())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .take(4)
+                .collect::<Vec<_>>()
+        });
+        let _ = tx.send(addresses);
+    });
+    match rx.recv_timeout(Duration::from_secs(10)) {
+        Ok(Ok(addresses)) => out["dns"] = serde_json::json!(addresses),
+        Ok(Err(error)) => out["dns_error"] = serde_json::json!(format!("gaierror: {error}")),
+        Err(_) => out["dns_error"] = serde_json::json!("timeout"),
+    }
+    println!("{out}");
+    ExitCode::SUCCESS
 }
 
 #[cfg(all(test, unix))]

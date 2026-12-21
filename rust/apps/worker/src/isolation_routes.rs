@@ -24,7 +24,7 @@ use axum::{
 use cashpilot_server_auth::{ct_eq_secret, parse_bearer};
 use serde_json::{Value, json};
 
-use crate::{lenient, state::WorkerState};
+use crate::{guards::detail, i18n::t, lenient, state::WorkerState};
 
 pub fn routes() -> Router<Arc<WorkerState>> {
     Router::new()
@@ -106,135 +106,58 @@ async fn api_isolation(State(state): State<Arc<WorkerState>>, body: Bytes) -> Re
 }
 
 async fn api_isolation_check(State(state): State<Arc<WorkerState>>) -> Response {
+    // The two network probes and the firewall observations must all belong to
+    // one check. Until they can run together do not emit a synthetic report.
     if !state.try_acquire_isolation_check() {
-        return (
+        return detail(
             StatusCode::CONFLICT,
-            Json(json!({
-                "detail": {
-                    "error": "isolation_check_busy",
-                    "message": "An isolation check is already running on this worker."
-                }
-            })),
-        )
-            .into_response();
+            json!({
+                "error":"isolation_check_busy",
+                "message": t("err.isolation_check.isolation_check_already_running_worker", json!({}))
+            }),
+        );
     }
-    let ping = state.docker.ping().await;
-    state.record_docker_result(&ping);
     state.release_isolation_check();
-    if ping.is_err() {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({
-                "detail": {
-                    "error": "isolation_check_unavailable",
-                    "message": "The worker's Docker daemon did not answer, so it cannot run the check."
-                }
-            })),
-        )
-            .into_response();
-    }
-    let mode = state
-        .isolation
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .mode
-        .clone()
-        .unwrap_or_else(|| "legacy".to_owned());
-    Json(json!({
-        "status": "could_not_test",
-        "tested_from": null,
-        "groups": [],
-        "internet": null,
-        "not_answering_from_host": [],
-        "addresses_left_out": [],
-        "findings": [],
-        "mode": mode,
-        "fence": null,
-        "node_firewall": null,
-        "leftover_probes": [],
-        "reason": "The probe on the earner side returned an incomplete answer."
-    }))
-    .into_response()
+    detail(
+        StatusCode::SERVICE_UNAVAILABLE,
+        json!({
+            "error":"isolation_check_unavailable",
+            "message":t("worker.worker_s_docker_daemon_did",json!({}))
+        }),
+    )
 }
 
 async fn api_gvisor_check(State(state): State<Arc<WorkerState>>) -> Response {
     if !state.try_acquire_gvisor_check() {
-        return (
+        return detail(
             StatusCode::CONFLICT,
-            Json(json!({
-                "detail": {
-                    "error": "gvisor_check_busy",
-                    "message": "A gVisor check is already running on this worker."
-                }
-            })),
-        )
-            .into_response();
-    }
-    let info_res = state.docker.info().await;
-    state.record_docker_result(&info_res);
-    state.release_gvisor_check();
-    let info = match info_res {
-        Ok(v) => v,
-        Err(_) => {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({
-                    "detail": {
-                        "error": "gvisor_check_unavailable",
-                        "message": "The worker's Docker daemon did not answer, so it cannot run the gVisor check."
-                    }
-                })),
-            )
-                .into_response();
-        }
-    };
-    let gvisor_runtimes: Vec<String> = info
-        .get("Runtimes")
-        .and_then(Value::as_object)
-        .map(|m| {
-            m.keys()
-                .filter(|k| k.to_ascii_lowercase().contains("runsc"))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
-    let network = state
-        .isolation
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .network
-        .clone()
-        .unwrap_or_else(|| "bridge".to_owned());
-    let checked_at = "1970-01-01T00:00:00+00:00";
-    if gvisor_runtimes.is_empty() {
-        return Json(json!({
-            "state": "not_installed",
-            "message": "Docker on this host has no gVisor runtime registered.",
-            "runtimes": [],
-            "checked_at": checked_at,
-            "network": network,
-        }))
-        .into_response();
-    }
-    let rows: Vec<Value> = gvisor_runtimes
-        .into_iter()
-        .map(|name| {
             json!({
-                "name": name,
-                "kernel": false,
-                "dns": false,
-                "error": "Incomplete observation",
-            })
-        })
-        .collect();
-    Json(json!({
-        "state": "red",
-        "message": "gVisor is not protecting the earners correctly on this host; see each runtime below.",
-        "runtimes": rows,
-        "checked_at": checked_at,
-        "network": network,
-    }))
-    .into_response()
+                "error":"gvisor_check_busy",
+                "message":"A gVisor check is already running on this worker."
+            }),
+        );
+    }
+    // A disconnected caller must not cancel cleanup or admit a second probe.
+    let task = tokio::spawn(async move {
+        struct Check(Arc<WorkerState>);
+        impl Drop for Check {
+            fn drop(&mut self) {
+                self.0.release_gvisor_check();
+            }
+        }
+        let guard = Check(state);
+        crate::gvisor::run(&guard.0).await
+    });
+    match task.await {
+        Ok(Ok(result)) => Json(result).into_response(),
+        _ => detail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({
+                "error":"gvisor_check_unavailable",
+                "message":"The worker's Docker daemon did not answer, so it cannot run the gVisor check."
+            }),
+        ),
+    }
 }
 
 async fn api_secure_vm_selftest(
@@ -291,23 +214,21 @@ async fn api_secure_vm_selftest(
 }
 
 async fn api_update_self(State(state): State<Arc<WorkerState>>) -> Response {
-    let ping = state.docker.ping().await;
-    state.record_docker_result(&ping);
-    if let Err(err) = ping {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"detail": err.to_string()})),
+    // _refuse_if_upgrade_locked precedes even Docker discovery. Without the
+    // scoped Compose helper and drift checks we cannot establish an update target.
+    let message = if crate::read_routes::upgrade_locked(&state) {
+        t(
+            "err.orchestrator.upgrade_locked",
+            json!({"env":"CASHPILOT_UPGRADE_MODE"}),
         )
-            .into_response();
-    }
-    (
+    } else {
+        t(
+            "err.orchestrator.worker_cannot_identify_own_container",
+            json!({}),
+        )
+    };
+    detail(
         StatusCode::CONFLICT,
-        Json(json!({
-            "detail": {
-                "error": "self_update_unavailable",
-                "message": "This worker was not started with Docker Compose, so it cannot update itself. Run `docker compose pull && docker compose up -d` on the host."
-            }
-        })),
+        json!({"error":"self_update_unavailable","message":message}),
     )
-        .into_response()
 }

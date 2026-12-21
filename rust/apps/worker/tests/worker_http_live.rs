@@ -30,8 +30,11 @@ use tower::ServiceExt;
 #[derive(Default)]
 struct FakeDockerState {
     down: bool,
+    requests: Vec<String>,
+    replies: HashMap<String, (StatusCode, Vec<u8>)>,
     containers: HashMap<String, Value>,
     logs: HashMap<String, Vec<u8>>,
+    runtime_logs: HashMap<String, Vec<u8>>,
     runtimes: Vec<String>,
     networks: HashMap<String, Value>,
     images: HashMap<String, Value>,
@@ -84,6 +87,7 @@ fn make_docker_frame(stream: u8, payload: &[u8]) -> Vec<u8> {
 
 async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
     let app = Router::new()
+        .route("/version", get(|| async { Json(json!({"Platform":{"Name":"Docker Engine"}})) }))
         .route(
             "/_ping",
             get(|State(st): State<Arc<Mutex<FakeDockerState>>>| async move {
@@ -156,7 +160,11 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                     let mut recorded = spec.clone();
                     recorded["name"] = json!(name);
                     guard.created.push(recorded);
-                    let id = format!("cid-{name}-1234567890ab");
+                    let id = if name.starts_with("cashpilot-gvisor-probe-") {
+                        "a".repeat(64)
+                    } else {
+                        format!("cid-{name}-1234567890ab")
+                    };
                     let entry = json!({
                         "Id": id,
                         "Names": [format!("/{name}")],
@@ -164,6 +172,8 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                         "ImageID": "sha256:img111111111111",
                         "State": "created",
                         "Labels": spec["Labels"],
+                        "Config": {"Labels":spec["Labels"]},
+                        "Name":format!("/{name}"),
                         "HostConfig": spec["HostConfig"],
                         "NetworkSettings": {"Networks": {"bridge": {}}},
                         "Mounts": []
@@ -299,7 +309,10 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                     if guard.down {
                         return (StatusCode::INTERNAL_SERVER_ERROR, "down").into_response();
                     }
-                    if let Some(bytes) = resolve(&guard, &id).and_then(|k| guard.logs.get(&k)) {
+                    if let Some(bytes) = resolve(&guard, &id).and_then(|k| {
+                        guard.containers[&k]["HostConfig"]["Runtime"].as_str()
+                            .and_then(|runtime|guard.runtime_logs.get(runtime)).or_else(||guard.logs.get(&k))
+                    }) {
                         return (StatusCode::OK, bytes.clone()).into_response();
                     }
                     (
@@ -413,6 +426,20 @@ async fn spawn_fake_docker(state: Arc<Mutex<FakeDockerState>>) -> DockerClient {
                 },
             ),
         )
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            |State(st): State<Arc<Mutex<FakeDockerState>>>, req: Request<Body>, next: axum::middleware::Next| async move {
+                let reply = {
+                    let mut guard = st.lock().unwrap();
+                    guard.requests.push(format!("{} {}", req.method(), req.uri()));
+                    guard.replies.get(&format!("{} {}", req.method(), req.uri().path())).cloned()
+                };
+                if let Some(reply) = reply {
+                    return reply.into_response();
+                }
+                next.run(req).await
+            },
+        ))
         .with_state(state);
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1062,7 +1089,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     fake.containers.insert(
         "cashpilot-earnapp".into(),
         json!({
-            "Id": "cid-earnapp",
+            "Id": "1".repeat(64),
             "Names": ["/cashpilot-earnapp"],
             "Image": "earnapp:latest",
             "State": "running",
@@ -1074,7 +1101,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     fake.containers.insert(
         "cashpilot-pawns".into(),
         json!({
-            "Id": "cid-pawns",
+            "Id": "2".repeat(64),
             "Names": ["/cashpilot-pawns"],
             "Image": "pawns:latest",
             "State": "restarting",
@@ -1086,7 +1113,7 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
     fake.containers.insert(
         "cashpilot-traffmonetizer".into(),
         json!({
-            "Id": "cid-tm",
+            "Id": "3".repeat(64),
             "Names": ["/cashpilot-traffmonetizer"],
             "Image": "tm:latest",
             "State": "paused",
@@ -1165,8 +1192,8 @@ async fn proxied_and_isolation_routes_wire_lenient_json_and_earners_outside_rest
 
     // POST /api/isolation-check & /api/layers/gvisor-check
     let (st, body) = send(&app, Method::POST, "/api/isolation-check", tok, None).await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(body["mode"], "legacy");
+    assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["detail"]["error"], "isolation_check_unavailable");
 
     let (st, body) = send(&app, Method::POST, "/api/layers/gvisor-check", tok, None).await;
     assert_eq!(st, StatusCode::OK);
@@ -2054,4 +2081,557 @@ async fn error_texts_match_3x() {
     let (st, body) = send(&h.app, Method::GET, "/api/containers", TOK, None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body, json!([]));
+}
+
+const CHECK: &str = "/api/layers/gvisor-check";
+const PROXY_TEST: &str = "/api/proxy-test";
+const VALID_PROXY: &str = r#"{"proxy":{"kind":"http","host":"proxy.example","port":8080}}"#;
+
+#[tokio::test]
+async fn w2b_proxy_guards_and_no_tunnel_do_not_diagnose_an_exit() {
+    for down in [false, true] {
+        let mut fake = FakeDockerState {
+            down,
+            ..Default::default()
+        };
+        if down {
+            fake.containers.insert(
+                "cashpilot-tunnel-p1".into(),
+                json!({"State":"exited","Labels":{"cashpilot.role":"tunnel"}}),
+            );
+        }
+        let docker = Arc::new(Mutex::new(fake));
+        let app = build_worker_router_with_state(Arc::new(WorkerState::new(
+            default_auth(),
+            spawn_fake_docker(docker.clone()).await,
+        )));
+        let (code, body) = send(&app, Method::POST, PROXY_TEST, TOK, Some(VALID_PROXY)).await;
+        assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body, json!({"detail":"The proxied copy operation failed"}));
+        for (proxy, message) in [
+            (
+                json!({"kind":"wireguard"}),
+                r#"Paste the WireGuard file, or pick it under "Or pick the .conf file"."#,
+            ),
+            (
+                json!({"kind":"wireguard","wg_config":"[Interface]\nPostUp=secret\n[Peer]"}),
+                "PostUp runs a command on the worker. CashPilotClub does not run commands from a VPN file: delete the PostUp line.",
+            ),
+            (json!({"kind":"https"}), "Unknown proxy type 'https'"),
+            (
+                json!({"kind":"socks5","host":"a/b","port":80}),
+                "A proxy needs a host name or IPv4 address and a port",
+            ),
+            (
+                json!({"kind":"tailscale","auth_key":"x","exit_node":"node","login_server":"http://bad"}),
+                "The Tailscale login server must be an https:// URL",
+            ),
+            (
+                json!({"kind":"tailscale"}),
+                "A Tailscale proxy needs an auth key and the exit node's 100.x address",
+            ),
+        ] {
+            assert_eq!(
+                send(
+                    &app,
+                    Method::POST,
+                    PROXY_TEST,
+                    TOK,
+                    Some(&json!({"proxy":proxy}).to_string())
+                )
+                .await,
+                (StatusCode::BAD_REQUEST, json!({"detail":message}))
+            );
+        }
+        let (code, body) = send(
+            &app,
+            Method::POST,
+            PROXY_TEST,
+            TOK,
+            Some(r#"{"proxy":{"port":"no","password":{"secret":"hidden"}}}"#),
+        )
+        .await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            body,
+            json!({"detail":[
+                {"type":"missing","loc":["body","proxy","kind"],"msg":"Field required"},
+                {"type":"int_parsing","loc":["body","proxy","port"],"msg":"Input should be a valid integer, unable to parse string as an integer"},
+                {"type":"string_type","loc":["body","proxy","password"],"msg":"Input should be a valid string"}
+            ]})
+        );
+        assert!(docker.lock().unwrap().requests.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn w2b_worker_auth_csrf_and_isolation_unavailable_never_contact_docker() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::default()));
+    let state = Arc::new(WorkerState::new(
+        default_auth(),
+        spawn_fake_docker(docker.clone()).await,
+    ));
+    let app = build_worker_router_with_state(state.clone());
+    for path in [
+        CHECK,
+        PROXY_TEST,
+        "/api/update/self",
+        "/api/isolation-check",
+    ] {
+        let req = Request::post(path)
+            .header(header::COOKIE, "session=owner")
+            .header(header::ORIGIN, "https://elsewhere.example")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(VALID_PROXY))
+            .unwrap();
+        let response = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()[header::WWW_AUTHENTICATE], "Bearer");
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                path,
+                Some("fleet-shared-key-test"),
+                Some(VALID_PROXY)
+            )
+            .await,
+            (
+                StatusCode::UNAUTHORIZED,
+                json!({"detail":"Invalid API key"})
+            )
+        );
+    }
+    let path = "/api/isolation-check";
+    assert_eq!(
+        send(&app, Method::GET, path, TOK, None).await,
+        (
+            StatusCode::METHOD_NOT_ALLOWED,
+            json!({"detail":"Method Not Allowed"})
+        )
+    );
+    assert!(state.try_acquire_isolation_check());
+    assert_eq!(
+        send(&app, Method::POST, path, TOK, None).await,
+        (
+            StatusCode::CONFLICT,
+            json!({"detail":{"error":"isolation_check_busy","message":"An isolation check is already running on this worker."}})
+        )
+    );
+    state.release_isolation_check();
+    assert_eq!(
+        send(&app, Method::POST, path, TOK, None).await,
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"detail":{"error":"isolation_check_unavailable","message":"The worker's Docker daemon did not answer, so it cannot run the check."}})
+        )
+    );
+    assert!(docker.lock().unwrap().requests.is_empty());
+}
+
+#[tokio::test]
+async fn w2b_update_lock_precedes_docker_and_no_helper_is_spawned() {
+    let docker = Arc::new(Mutex::new(FakeDockerState {
+        down: true,
+        ..Default::default()
+    }));
+    let client = spawn_fake_docker(docker.clone()).await;
+    for mode in [Some("announce"), Some("typo"), Some(" MANAGED "), None] {
+        let mut state = WorkerState::new(default_auth(), client.clone());
+        state.upgrade_mode = mode.map(str::to_owned);
+        let app = build_worker_router_with_state(Arc::new(state));
+        let expected = if matches!(mode, Some("announce" | "typo")) {
+            "This server refuses updates from the dashboard because CASHPILOT_UPGRADE_MODE is set on its worker. Update it with your own pipeline. To update it from here, set CASHPILOT_UPGRADE_MODE=managed (or remove it) and recreate the worker."
+        } else {
+            "The worker cannot identify its own container, so it cannot locate your compose project. Update manually: docker compose pull && docker compose up -d"
+        };
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                "/api/update/self",
+                TOK,
+                Some(r#"{"image":"ignored"}"#)
+            )
+            .await,
+            (
+                StatusCode::CONFLICT,
+                json!({"detail":{"error":"self_update_unavailable","message":expected}})
+            )
+        );
+        assert!(docker.lock().unwrap().requests.is_empty());
+    }
+}
+
+fn probe_name() -> String {
+    format!(
+        "cashpilot-gvisor-probe-{}",
+        &hex::encode(Sha256::digest(b"box-1"))[..8]
+    )
+}
+
+fn gvisor_engine() -> FakeDockerState {
+    let mut fake = FakeDockerState::default();
+    fake.replies.insert(
+        "GET /info".into(),
+        (
+            StatusCode::OK,
+            json!({"Runtimes":{
+                "runsc-fake":{"path":"/usr/bin/runc","runtimeArgs":["--network=host"]},
+                "runsc":{"path":"runsc"},
+                "sandbox":{"path":"/bin/runsc","runtimeArgs":["--network","host"]}
+            }})
+            .to_string()
+            .into_bytes(),
+        ),
+    );
+    fake.containers.insert(
+        "cashpilot-worker".into(),
+        json!({"Image":format!("sha256:{}","b".repeat(64))}),
+    );
+    fake.replies.insert(
+        format!("POST /containers/{}/wait", "a".repeat(64)),
+        (StatusCode::OK, br#"{"StatusCode":0}"#.to_vec()),
+    );
+    fake.logs.insert(
+        probe_name(),
+        make_docker_frame(
+            1,
+            br#"{"release":"4.19.0-gvisor","version":"Linux","dns":["1.1.1.1"]}"#,
+        ),
+    );
+    fake
+}
+
+async fn probe_app(fake: FakeDockerState) -> (Router, Arc<Mutex<FakeDockerState>>) {
+    let docker = Arc::new(Mutex::new(fake));
+    let mut state = WorkerState::new(default_auth(), spawn_fake_docker(docker.clone()).await);
+    state.hostname = "cashpilot-worker".into();
+    state.container_network = Some("earners".into());
+    (build_worker_router_with_state(Arc::new(state)), docker)
+}
+
+fn assert_probe_cleaned(engine: &FakeDockerState) {
+    let id = "a".repeat(64);
+    assert_eq!(engine.created.len(), 1);
+    assert_eq!(engine.started, [probe_name()]);
+    assert_eq!(engine.removed, [probe_name()]);
+    assert!(!engine.containers.contains_key(&probe_name()));
+    assert!(
+        engine
+            .requests
+            .contains(&format!("DELETE /containers/{id}?force=1&v=1"))
+    );
+    assert!(engine.pulled_images.is_empty());
+}
+
+#[tokio::test]
+async fn w2b_gvisor_green_requires_the_earner_runtime_kernel_and_dns() {
+    let (app, engine) = probe_app(gvisor_engine()).await;
+    let (status, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["state"], "green");
+    assert_eq!(body["network"], "earners");
+    assert!(body["checked_at"].as_str().unwrap().ends_with("+00:00"));
+    assert!(!body["checked_at"].as_str().unwrap().starts_with("1970"));
+    assert_eq!(
+        body["runtimes"],
+        json!([{"name":"sandbox","kernel":true,"kernel_why":"gVisor's kernel answered (4.19.0-gvisor)","dns":true,"dns_why":"cloudflare.com resolved"}])
+    );
+    let engine = engine.lock().unwrap();
+    assert_probe_cleaned(&engine);
+    let spec = &engine.created[0];
+    assert_eq!(spec["name"], probe_name());
+    assert_eq!(spec["Image"], format!("sha256:{}", "b".repeat(64)));
+    assert_eq!(
+        spec["Entrypoint"],
+        json!(["/app/cashpilot-worker", "gvisor-probe"])
+    );
+    assert_eq!(
+        spec["Labels"],
+        json!({"cashpilot.probe":"gvisor-check","cashpilot.probe.worker":"box-1"})
+    );
+    assert_eq!(spec["User"], "65534:65534");
+    assert_eq!(spec["Healthcheck"]["Test"], json!(["NONE"]));
+    assert_eq!(
+        spec["HostConfig"],
+        json!({"Runtime":"sandbox","NetworkMode":"earners","ReadonlyRootfs":true,"CapDrop":["ALL"],"SecurityOpt":["no-new-privileges:true"],"Privileged":false,"PidsLimit":64,"Memory":134217728})
+    );
+}
+
+#[tokio::test]
+async fn w2b_gvisor_red_measures_failures_and_cleans_up() {
+    for (logs, kernel, dns) in [
+        (
+            br#"{"release":"6.1","dns":["1.1.1.1"]}"#.as_slice(),
+            false,
+            true,
+        ),
+        (
+            br#"{"release":"4-gvisor","dns_error":"timeout"}"#,
+            true,
+            false,
+        ),
+    ] {
+        let mut fake = gvisor_engine();
+        fake.logs.insert(probe_name(), make_docker_frame(1, logs));
+        let (app, engine) = probe_app(fake).await;
+        let (status, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["state"], "red");
+        assert_eq!(body["runtimes"][0]["kernel"], kernel);
+        assert_eq!(body["runtimes"][0]["dns"], dns);
+        assert_probe_cleaned(&engine.lock().unwrap());
+    }
+}
+
+#[tokio::test]
+async fn w2b_gvisor_malformed_wait_logs_and_failed_exit_never_pass() {
+    for (wait, logs) in [
+        ("{", None),
+        (
+            r#"{"StatusCode":0}"#,
+            Some(
+                [
+                    make_docker_frame(1, br#"{"release":"gvisor","dns":["1.1.1.1"]}"#),
+                    vec![1, 0, 0],
+                ]
+                .concat(),
+            ),
+        ),
+        (
+            r#"{"StatusCode":0}"#,
+            Some(make_docker_frame(
+                1,
+                br#"{"release":"gvisor","dns":"1.1.1.1"}"#,
+            )),
+        ),
+        (
+            r#"{"StatusCode":0}"#,
+            Some(make_docker_frame(
+                1,
+                br#"{"release":"gvisor","dns":["1.1.1.1"],"error":"timeout"}"#,
+            )),
+        ),
+        (r#"{"StatusCode":false}"#, None),
+        (r#"{"StatusCode":0,"Error":{"Message":"failed"}}"#, None),
+        (r#"{"StatusCode":1}"#, None),
+        (
+            r#"{"StatusCode":0}"#,
+            Some(make_docker_frame(
+                1,
+                br#"{"release":"gvisor","dns":["garbage"]}"#,
+            )),
+        ),
+        (
+            r#"{"StatusCode":0}"#,
+            Some(make_docker_frame(
+                1,
+                br#"{"release":"gvisor","dns":["1.1.1.1"],"dns_error":"timeout"}"#,
+            )),
+        ),
+        (
+            r#"{"StatusCode":0}"#,
+            Some(make_docker_frame(
+                2,
+                br#"{"release":"gvisor","dns":["1.1.1.1"]}"#,
+            )),
+        ),
+    ] {
+        let mut fake = gvisor_engine();
+        fake.replies.insert(
+            format!("POST /containers/{}/wait", "a".repeat(64)),
+            (StatusCode::OK, wait.as_bytes().to_vec()),
+        );
+        if let Some(logs) = logs {
+            fake.logs.insert(probe_name(), logs);
+        }
+        let (app, engine) = probe_app(fake).await;
+        let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+        assert_eq!(body["state"], "red");
+        assert!(body["runtimes"][0]["error"].is_string());
+        assert_probe_cleaned(&engine.lock().unwrap());
+    }
+}
+
+#[tokio::test]
+async fn w2b_gvisor_down_or_bad_engine_is_unavailable_without_creation() {
+    for reply in [
+        None,
+        Some("{"),
+        Some("{}"),
+        Some(r#"{"Runtimes":{"runsc":null}}"#),
+        Some(r#"{"Runtimes":{"runsc":{"args":42}}}"#),
+    ] {
+        let mut fake = gvisor_engine();
+        if let Some(reply) = reply {
+            fake.replies.insert(
+                "GET /info".into(),
+                (StatusCode::OK, reply.as_bytes().to_vec()),
+            );
+        } else {
+            fake.down = true;
+        }
+        let (app, engine) = probe_app(fake).await;
+        assert_eq!(
+            send(&app, Method::POST, CHECK, TOK, None).await,
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({"detail":{"error":"gvisor_check_unavailable","message":"The worker's Docker daemon did not answer, so it cannot run the gVisor check."}})
+            )
+        );
+        let engine = engine.lock().unwrap();
+        assert_eq!(engine.requests[0], "GET /_ping");
+        assert!(engine.created.is_empty() && engine.removed.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn w2b_gvisor_plain_runsc_and_foreign_probe_are_never_started() {
+    for foreign in [false, true] {
+        let mut fake = gvisor_engine();
+        if foreign {
+            fake.containers.insert(probe_name(),json!({"Id":"b".repeat(64),"Config":{"Labels":{"cashpilot.probe":"gvisor-check","cashpilot.probe.worker":"another"}}}));
+        } else {
+            fake.replies.insert(
+                "GET /info".into(),
+                (
+                    StatusCode::OK,
+                    br#"{"Runtimes":{"runsc":{"path":"runsc"}}}"#.to_vec(),
+                ),
+            );
+        }
+        let (app, engine) = probe_app(fake).await;
+        let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+        assert_eq!(body["state"], if foreign { "red" } else { "not_installed" });
+        if !foreign {
+            assert_eq!(
+                body["message"],
+                "Docker has gVisor registered, but not with --network=host, which Docker's DNS needs on this network."
+            );
+        }
+        let engine = engine.lock().unwrap();
+        assert!(
+            engine.created.is_empty() && engine.started.is_empty() && engine.removed.is_empty()
+        );
+    }
+}
+
+#[tokio::test]
+async fn w2b_gvisor_cleanup_failure_or_unexpected_start_vetoes_green() {
+    for fail in ["start", "delete", "create"] {
+        let mut fake = gvisor_engine();
+        let id = "a".repeat(64);
+        match fail {
+            "start" => {
+                fake.replies.insert(
+                    format!("POST /containers/{id}/start"),
+                    (StatusCode::NOT_MODIFIED, vec![]),
+                );
+            }
+            "delete" => {
+                fake.replies.insert(
+                    format!("DELETE /containers/{id}"),
+                    (StatusCode::INTERNAL_SERVER_ERROR, vec![]),
+                );
+            }
+            _ => {
+                fake.replies.insert(
+                    "POST /containers/create".into(),
+                    (
+                        StatusCode::CREATED,
+                        br#"{"Id":"cashpilot-worker"}"#.to_vec(),
+                    ),
+                );
+            }
+        }
+        let (app, engine) = probe_app(fake).await;
+        let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+        assert_eq!(body["state"], "red");
+        let engine = engine.lock().unwrap();
+        assert!(engine.containers.contains_key("cashpilot-worker"));
+        match fail {
+            "start" => assert_eq!(engine.removed, [probe_name()]),
+            "delete" => assert_eq!(body["leftovers"], json!([probe_name()])),
+            _ => assert!(engine.removed.is_empty() && engine.started.is_empty()),
+        }
+        assert!(
+            engine
+                .requests
+                .iter()
+                .any(|r| r.starts_with("POST /containers/create?"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn w2b_gvisor_all_targets_and_default_network() {
+    let mut fake = gvisor_engine();
+    fake.replies.insert("GET /info".into(),(StatusCode::OK,br#"{"Runtimes":{"runsc-hostnet":{"path":"runsc","args":["--network=host"]},"runsc-hostnet-raw":{"path":"runsc","args":["--network=host","--net-raw"]},"other":{"path":"runsc","args":["--network=host"]}}}"#.to_vec()));
+    let docker = Arc::new(Mutex::new(fake));
+    let mut state = WorkerState::new(default_auth(), spawn_fake_docker(docker.clone()).await);
+    state.docker_proxied = true;
+    state.hostname = "cashpilot-worker".into();
+    let state = Arc::new(state);
+    let app = build_worker_router_with_state(state.clone());
+    assert!(state.try_acquire_gvisor_check());
+    assert_eq!(
+        send(&app, Method::POST, CHECK, TOK, None).await,
+        (
+            StatusCode::CONFLICT,
+            json!({"detail":{"error":"gvisor_check_busy","message":"A gVisor check is already running on this worker."}})
+        )
+    );
+    assert!(docker.lock().unwrap().requests.is_empty());
+    state.release_gvisor_check();
+    let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(body["state"], "green");
+    assert_eq!(body["network"], "cashpilot-isolated");
+    let engine = docker.lock().unwrap();
+    assert_eq!(engine.created.len(), 2);
+    assert_eq!(engine.removed.len(), 2);
+    assert_eq!(engine.created[0]["HostConfig"]["Runtime"], "runsc-hostnet");
+    assert_eq!(
+        engine.created[1]["HostConfig"]["Runtime"],
+        "runsc-hostnet-raw"
+    );
+    assert_eq!(
+        engine.created[1]["HostConfig"]["NetworkMode"],
+        "cashpilot-isolated"
+    );
+}
+
+#[tokio::test]
+async fn w2b_gvisor_cleans_stale_owned_probe_and_checks_a_second_runtime() {
+    let mut fake = gvisor_engine();
+    fake.containers.insert(
+        probe_name(),
+        json!({
+            "Name":format!("/{}",probe_name()),"Id":"c".repeat(64),
+            "Config":{"Labels":{"cashpilot.probe":"gvisor-check","cashpilot.probe.worker":"box-1"}}
+        }),
+    );
+    fake.replies.insert("GET /info".into(),(StatusCode::OK,br#"{"Runtimes":{"alpha":{"path":"runsc","args":["--network=host"]},"beta":{"path":"runsc","args":["--network=host"]}}}"#.to_vec()));
+    fake.runtime_logs.insert(
+        "beta".into(),
+        make_docker_frame(1, br#"{"release":"6.1","dns":["1.1.1.1"]}"#),
+    );
+    let (app, engine) = probe_app(fake).await;
+    let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(body["state"], "red");
+    assert_eq!(body["runtimes"][0]["kernel"], true);
+    assert_eq!(body["runtimes"][1]["kernel"], false);
+    let engine = engine.lock().unwrap();
+    assert_eq!(
+        engine
+            .requests
+            .iter()
+            .find(|r| r.starts_with("DELETE "))
+            .unwrap(),
+        &format!("DELETE /containers/{}?force=1&v=1", "c".repeat(64))
+    );
+    assert_eq!(engine.created.len(), 2);
+    assert_eq!(engine.removed.len(), 3);
+    assert_eq!(engine.started.len(), 2);
+    assert!(!engine.containers.contains_key(&probe_name()));
 }

@@ -19,6 +19,7 @@ cashpilot-socket-policy = { path = "../../crates/socket-policy" }
 cashpilot-store-worker = { path = "../../crates/store-worker" }
 cashpilot-worker-api = { path = "../../crates/worker-api" }
 cashpilot-worker-runtime = { path = "../../crates/worker-runtime" }
+chrono = "0.4"
 hex = "0.4"
 regex = "1"
 ring = "0.17"

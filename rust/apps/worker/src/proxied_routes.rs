@@ -321,7 +321,7 @@ async fn api_proxied_remove(
     proxied_not_ported(&slug, proxy_id)
 }
 
-async fn api_proxy_test(State(state): State<Arc<WorkerState>>, body: Bytes) -> Response {
+async fn api_proxy_test(body: Bytes) -> Response {
     if body.is_empty() || body.trim_ascii() == b"null" {
         return lenient::validation_error(json!(["body"]), "missing", "Field required")
             .into_response();
@@ -342,27 +342,38 @@ async fn api_proxy_test(State(state): State<Arc<WorkerState>>, body: Bytes) -> R
         )
         .into_response();
     };
-    let Some(proxy) = obj.get("proxy").and_then(Value::as_object) else {
-        return lenient::validation_error(json!(["body", "proxy"]), "missing", "Field required")
+    let proxy = match obj.get("proxy") {
+        None => {
+            return lenient::validation_error(
+                json!(["body", "proxy"]),
+                "missing",
+                "Field required",
+            )
             .into_response();
+        }
+        Some(Value::Object(proxy)) => proxy,
+        _ => {
+            return lenient::validation_error(
+                json!(["body", "proxy"]),
+                "model_attributes_type",
+                "Input should be a valid dictionary or object to extract fields from",
+            )
+            .into_response();
+        }
     };
-    if let Err(resp) = validate_proxy_object(proxy) {
-        return resp;
+    let errors = cashpilot_worker_api::proxy_errors(proxy);
+    if !errors.is_empty() {
+        return detail(StatusCode::UNPROCESSABLE_ENTITY, errors);
     }
-    let ping = state.docker.ping().await;
-    state.record_docker_result(&ping);
-    if ping.is_err() {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"detail": "The Docker daemon is not answering."})),
-        )
-            .into_response();
+    if let Err(message) = proxy_test::validate(proxy) {
+        return detail(StatusCode::BAD_REQUEST, message);
     }
-    (
-        StatusCode::CONFLICT,
-        Json(json!({
-            "detail": "The tunnel came up, but its exit address is not a public IP"
-        })),
+    // proxy_tunnel.test creates a fresh, credential-provisioned sidecar.
+    // An existing tunnel says nothing about the supplied configuration.
+    detail(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        t("worker.proxied_copy_operation_failed", json!({})),
     )
-        .into_response()
 }
+
+mod proxy_test;

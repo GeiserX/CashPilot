@@ -2501,6 +2501,7 @@ dependencies = [
  "cashpilot-store-worker",
  "cashpilot-worker-api",
  "cashpilot-worker-runtime",
+ "chrono",
  "hex",
  "regex",
  "ring",
