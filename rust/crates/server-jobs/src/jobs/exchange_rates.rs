@@ -479,7 +479,12 @@ async fn fetch_daily_fiat_currency(
         }
         output.insert(day_number(day), rate);
     }
-    if output.is_empty() {
+    if output.is_empty()
+        || output
+            .keys()
+            .next()
+            .is_some_and(|opening| *opening > day_number(start))
+    {
         return Err(DailyFiatError::Unavailable);
     }
     Ok(output)

@@ -3110,6 +3110,36 @@ async fn s7a_daily_rates_convert_and_audit_once() {
 }
 
 #[tokio::test]
+async fn s7d_historical_range_starts_at_first_record() {
+    let e = setup(Some(now()), Some(daily_fixture().await), true);
+    exec(
+        &e.store,
+        "INSERT INTO payouts (platform, amount, currency, fx_rate_usd, confirmed, method, detected_at) VALUES ('honeygain', 10.0, 'USD', 1.0, 1, 'paypal', '2024-06-03 08:00:00');",
+    );
+    let historical = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2024-06-01&end=2024-06-30&currency=EUR",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(historical.status, StatusCode::OK, "{}", historical.text);
+    assert!(
+        historical.text.contains(",EUR,0.93,9.3,"),
+        "{}",
+        historical.text
+    );
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action = 'income_export'"
+        ),
+        1
+    );
+}
+
+#[tokio::test]
 async fn s7a_confirmed_probe_returns_reachability_result() {
     let e = env();
     exec(
