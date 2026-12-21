@@ -6,7 +6,7 @@
 //! `failureSignal`, `signalScan`, `removeOldImage`) and `internal/runtime/settling.go`
 //! (`settlingMarks`).
 
-use crate::api::{ApiInspectResponse, encode_seg, inspect_raw, map_transport_err};
+use crate::api::{ApiInspectResponse, DeployContext, encode_seg, inspect_raw, map_transport_err};
 use crate::session::EngineSession;
 use crate::transport::DEFAULT_REQUEST_TIMEOUT;
 use cashpilot_desktop_app::ContainerError;
@@ -162,9 +162,14 @@ fn write_empty_private(path: &std::path::Path) -> std::io::Result<()> {
     opts.open(path).map(drop)
 }
 
-/// Watch container `id` for `seconds`. `Ok` when it passed; `Err` says why it failed
-/// (Go `settle`, `imageupdate.go:188-220`). `since_unix` is when it was started, less a
-/// second; the log is read from then on.
+/// Watch container `id` for `seconds`, polled as `ctx.timing` says. `Ok` when it passed;
+/// `Failed` says why it failed, `Cancelled` when `ctx.cancel` came first (Go `settle`,
+/// `imageupdate.go:188-220`). `since_unix` is when it was started, less a second; the log
+/// is read from then on.
+///
+/// A cancel is taken between looks, never during one, so the undo runs on a connection
+/// with no request left in flight. Go cuts the look instead (imageupdate.go:196, :214-216);
+/// either way a cancel that comes before the final look passed undoes the update.
 pub async fn settle(
     session: &EngineSession,
     id: &str,
@@ -172,8 +177,9 @@ pub async fn settle(
     signals: &[SettleSignal],
     seconds: u32,
     since_unix: i64,
-    timing: &SettleTiming,
-) -> Result<(), String> {
+    ctx: DeployContext<'_>,
+) -> Result<(), ContainerError> {
+    let (timing, cancel) = (ctx.timing, ctx.cancel);
     let deadline = Instant::now() + Duration::from_secs(u64::from(seconds));
     loop {
         let started = Instant::now();
@@ -188,9 +194,12 @@ pub async fn settle(
         let (problem, seen) = look.unwrap_or_else(|_| (String::new(), false));
         if !problem.is_empty() {
             // Go go.runtime.update.failed.
-            return Err(format!(
+            return Err(ContainerError::Failed(format!(
                 "The new {name} {problem} within its {seconds} s check, so it was undone"
-            ));
+            )));
+        }
+        if cancel.is_cancelled() {
+            return Err(ContainerError::Cancelled);
         }
         if is_final && seen {
             return Ok(());
@@ -198,16 +207,20 @@ pub async fn settle(
         let now = Instant::now();
         if now >= deadline + timing.grace {
             // Go go.runtime.update.unreadable.
-            return Err(format!(
+            return Err(ContainerError::Failed(format!(
                 "Docker did not describe the new {name} at the end of its {seconds} s check, so it was undone"
-            ));
+            )));
         }
         let wait = if now < deadline {
             timing.poll.min(deadline - now)
         } else {
             timing.poll
         };
-        tokio::time::sleep(wait).await;
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ContainerError::Cancelled),
+            () = tokio::time::sleep(wait) => {}
+        }
     }
 }
 

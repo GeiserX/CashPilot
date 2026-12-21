@@ -1217,10 +1217,11 @@ pub async fn remove_set_aside(
 pub struct DeployContext<'a> {
     pub settling: &'a SettlingMarks,
     pub timing: &'a SettleTiming,
-    /// The caller's cancellation. Checked before each step that changes the running
-    /// service (the wallet write, setting the old container aside); once the old
-    /// container is set aside the deploy runs to its end, so the roll-back still runs
-    /// (Go passes ctx to every call and rolls back on a detached one, runtime.go:576-692).
+    /// The caller's cancellation. Checked between steps: before the wallet write and the
+    /// set-aside, after the stop, before the create, after the create, after the start,
+    /// and between check-period looks. A request already sent always gets its answer, so
+    /// an undo runs on a live connection. Go cuts the request and cleans up on a new pooled
+    /// connection instead (runtime.go:585-616, :626-646); the result is the same.
     pub cancel: &'a tokio_util::sync::CancellationToken,
 }
 
@@ -1925,8 +1926,15 @@ async fn replace_container(
         // old one goes back under its name and, if it ran, starts again (Go
         // runtime.go:603-608; its rename on the cancelled ctx fails the same way, :615-620).
         if ctx.cancel.is_cancelled() {
-            let _ = put_back(session, &aside, fence_gated, name).await;
-            return Err(ContainerError::Cancelled);
+            return Err(undo_cancelled(
+                session,
+                ctx.settling,
+                None,
+                Some(&aside),
+                fence_gated,
+                name,
+            )
+            .await);
         }
         progress(&format!("Setting {name} aside as {aside_name}"));
         if let Err(rename_err) = rename_container(session, &aside.old.id, &aside_name).await {
@@ -1943,16 +1951,15 @@ async fn replace_container(
     // Go creates on the deploy's ctx (runtime.go:652): a cancel that lands during the
     // set-aside rename fails the create, and rollBack puts the old one back (:626-646).
     if ctx.cancel.is_cancelled() {
-        let _ = roll_back(
+        return Err(undo_cancelled(
             session,
-            ContainerError::Cancelled,
+            ctx.settling,
             None,
             set_aside.as_ref(),
             fence_gated,
             name,
         )
-        .await;
-        return Err(ContainerError::Cancelled);
+        .await);
     }
 
     // 11. Create the replacement.
@@ -2020,6 +2027,21 @@ async fn replace_container(
         }
     };
 
+    // Go creates on the deploy's ctx (runtime.go:652) and never looks at the made container
+    // on a cancelled one (:685): a cancel that came while Docker made it removes it and
+    // puts the old one back (rollBack, :626-646).
+    if ctx.cancel.is_cancelled() {
+        return Err(undo_cancelled(
+            session,
+            ctx.settling,
+            Some(&created_id),
+            set_aside.as_ref(),
+            fence_gated,
+            name,
+        )
+        .await);
+    }
+
     // 12. The new container must hold the checked build (Go runtime.go:681-692). The
     // check above proved `pulled_id` is that build, so compare image IDs, like Go.
     if spec.expect_image.as_deref().is_some_and(|e| !e.is_empty()) {
@@ -2084,20 +2106,7 @@ async fn replace_container(
     }
     progress(&format!("Starting {name}"));
     let since = unix_now() - 1;
-    // Go starts on the deploy's ctx (runtime.go:723): a cancel that lands during the create
-    // or the start removes the new container and puts the old one back (:724, :626-646).
-    if let Err(err) = cancellable(ctx.cancel, start_container_by_name(session, &created_id)).await {
-        if matches!(err, ContainerError::Cancelled) {
-            return Err(undo_cancelled(
-                session,
-                ctx.settling,
-                &created_id,
-                set_aside.as_ref(),
-                fence_gated,
-                name,
-            )
-            .await);
-        }
+    if let Err(err) = start_container_by_name(session, &created_id).await {
         // Go runtime.go:724: a GPU error at start says what to do.
         let err = roll_back(
             session,
@@ -2111,6 +2120,19 @@ async fn replace_container(
         clear_mark_unless_aside_remains(session, ctx.settling, name, set_aside.as_ref()).await;
         return Err(err);
     }
+    // Go starts on the deploy's ctx (runtime.go:723-725): a cancel that came while Docker
+    // started it removes the new container and puts the old one back.
+    if ctx.cancel.is_cancelled() {
+        return Err(undo_cancelled(
+            session,
+            ctx.settling,
+            Some(&created_id),
+            set_aside.as_ref(),
+            fence_gated,
+            name,
+        )
+        .await);
+    }
     if checked {
         progress(&format!(
             "Watching {name} for {} s before the previous container is removed",
@@ -2118,25 +2140,21 @@ async fn replace_container(
         ));
         // Go settles on the deploy's ctx and rolls back when it is cancelled
         // (imageupdate.go:215-216, runtime.go:731-732).
-        let checked_out = cancellable(ctx.cancel, async {
-            settle(
-                session,
-                &created_id,
-                name,
-                &signals,
-                spec.settle_seconds,
-                since,
-                ctx.timing,
-            )
-            .await
-            .map_err(ContainerError::Failed)
-        })
+        let checked_out = settle(
+            session,
+            &created_id,
+            name,
+            &signals,
+            spec.settle_seconds,
+            since,
+            ctx,
+        )
         .await;
         if matches!(checked_out, Err(ContainerError::Cancelled)) {
             return Err(undo_cancelled(
                 session,
                 ctx.settling,
-                &created_id,
+                Some(&created_id),
                 set_aside.as_ref(),
                 fence_gated,
                 name,
@@ -2193,50 +2211,63 @@ async fn replace_container(
     })
 }
 
-/// Undo a deploy cancelled once its replacement exists: remove the new container, put the
-/// old one back and take the mark away (Go rollBack, runtime.go:626-646, :699-707). A cancel
-/// can cut a start or a look in flight and leave the pinned connection finished; Go rolls
-/// back on its pooled client (runtime.go:630-631), so the checked engine is redialled first.
+/// Undo a cancelled deploy: remove the new container when one was made, put the old one
+/// back and take the mark away (Go rollBack, runtime.go:626-646, :699-707). `Cancelled`
+/// comes back only when the old container holds its name again, and runs again if it ran;
+/// otherwise the roll-back's own failure, which says what became of the old container, so
+/// an undo that did not finish is shown, never dropped.
 async fn undo_cancelled(
     session: &EngineSession,
     settling: &SettlingMarks,
-    created_id: &str,
+    created_id: Option<&str>,
     aside: Option<&SetAside>,
     gated: bool,
     name: &str,
 ) -> ContainerError {
-    let _ = session.redial().await;
-    let _ = roll_back(
+    let undone = roll_back(
         session,
         ContainerError::Cancelled,
-        Some(created_id),
+        created_id,
         aside,
         gated,
         name,
     )
     .await;
-    clear_mark_unless_aside_remains(session, settling, name, aside).await;
-    ContainerError::Cancelled
+    if clear_mark_unless_aside_remains(session, settling, name, aside).await {
+        return undone;
+    }
+    let Some(aside) = aside else {
+        return ContainerError::Cancelled;
+    };
+    match inspect_raw(session, name).await {
+        Ok(now)
+            if now.id == aside.old.id && (!aside.was_running || now.state.runs_or_restarts()) =>
+        {
+            ContainerError::Cancelled
+        }
+        _ => undone,
+    }
 }
 
 /// Take the check-period mark away once the update is undone, unless the old container is
 /// still set aside (an undo that could not put it back): then the next deploy undoes the
-/// update (Go `runtime.go:699-707`).
+/// update (Go `runtime.go:699-707`). Reports whether it is still set aside, or may be.
 async fn clear_mark_unless_aside_remains(
     session: &EngineSession,
     settling: &SettlingMarks,
     name: &str,
     aside: Option<&SetAside>,
-) {
+) -> bool {
     let Some(aside) = aside else {
         let _ = settling.clear(name);
-        return;
+        return false;
     };
     match inspect_raw(session, &format!("{name}{SET_ASIDE_SUFFIX}")).await {
-        Ok(left) if left.id == aside.old.id => {}
-        Err(err) if !matches!(err, ContainerError::NotFound(_)) => {}
+        Ok(left) if left.id == aside.old.id => true,
+        Err(err) if !matches!(err, ContainerError::NotFound(_)) => true,
         _ => {
             let _ = settling.clear(name);
+            false
         }
     }
 }

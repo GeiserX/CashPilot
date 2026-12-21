@@ -619,6 +619,8 @@ mod tests {
         /// A request whose `METHOD path` contains this is carried out, then its answer is
         /// held this long: Docker did it, the reply is late.
         hold_after: Option<(String, std::time::Duration)>,
+        /// `/info` gives a new ID on each read, so the engine cannot be checked by its ID.
+        unstable_id: bool,
         /// ID of the image a pull leaves under any tag (default `sha256:img1`).
         image_id: Option<String>,
         /// A container started from this image ID exits at once.
@@ -809,8 +811,15 @@ mod tests {
                 .body(Full::new(Bytes::from_static(b"OK")))
                 .unwrap(),
             (Method::GET, "/info") => {
+                let g = st.lock().unwrap();
+                let id = if g.unstable_id {
+                    format!("MOCK-{}", g.requests.len())
+                } else {
+                    "MOCK-DAEMON-1".to_owned()
+                };
+                drop(g);
                 let mut info = json!({
-                    "ID": "MOCK-DAEMON-1",
+                    "ID": id,
                     "Name": "mock-host",
                     "Architecture": "x86_64",
                     "OSType": "linux"
@@ -2342,8 +2351,9 @@ mod tests {
     async fn cancel_during_rename_or_create_puts_the_old_container_back() {
         // (case, request held and for how long, request the cancel waits for, creates sent,
         // replacement starts sent). In the check period the cancel comes once the start is
-        // answered and cuts the first look. That hold is short enough for every look to
-        // pass, so without the cancel the update would pass and delete the old container.
+        // answered and is taken after the start or after the first look. That hold is short
+        // enough for every look to pass, so without the cancel the update would pass and
+        // delete the old container.
         for (step, hold, hold_ms, cancel_on, creates, starts) in [
             ("/rename", "/rename", 300, "/rename", 0, 0),
             (
@@ -2420,6 +2430,67 @@ mod tests {
             drop(g);
             handle.abort();
         }
+    }
+
+    /// A cancel while Docker starts the replacement of an ordinary deploy, or while it
+    /// answers a check-period look, on an engine whose ID cannot be checked (so no new
+    /// connection can be trusted). Docker carries the step out and answers late. The deploy
+    /// waits for that answer, then undoes the replacement on the same live connection (Go
+    /// rolls back, runtime.go:723-725, :731-732, :626-646): the old container runs again under
+    /// its name, and a later recovery finds nothing to do and never deletes it.
+    #[tokio::test]
+    async fn cancel_during_a_held_start_or_look_puts_the_old_container_back_on_an_unchecked_engine()
+    {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for (step, settle_seconds, held_req) in [
+            ("start", 0, "cid-0001/start"),
+            ("check period", 1, "cid-0001/json"),
+        ] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.unstable_id = true;
+                g.hold_after = Some((held_req.to_owned(), std::time::Duration::from_millis(300)));
+            }
+            let mut spec = update_spec();
+            spec.settle_seconds = settle_seconds;
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                cancel_when_seen(&state, held_req, &cancel),
+            );
+            let after_deploy = (holder_of_name(&state), deleted_old(&state));
+            let pending = engine.settling.pending("cashpilot-sia-hostd");
+            let s = engine.open_engine_session().await.unwrap();
+            let note = recover_set_aside(&s, "cashpilot-sia-hostd", pending).await;
+            s.close().await;
+            got.push((
+                step,
+                format!("{:?}", res.map(|_| ())),
+                after_deploy,
+                format!("{note:?}"),
+                (holder_of_name(&state), deleted_old(&state)),
+            ));
+            let back = (
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running"))),
+                ),
+                false,
+            );
+            want.push((
+                step,
+                format!("{:?}", Err::<(), _>(ContainerError::Cancelled)),
+                back.clone(),
+                format!("{:?}", Ok::<_, ContainerError>(String::new())),
+                back,
+            ));
+            handle.abort();
+        }
+        assert_eq!(got, want);
     }
 
     /// Go Start, Stop and Restart pass ctx into each engine call (runtime.go:794-857,
