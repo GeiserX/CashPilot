@@ -36,13 +36,14 @@
 //!   same predecessor. Async callers take both locks on the async timer.
 
 use base64::Engine;
-use cashpilot_desktop_app::{BoxFuture, Keychain, KeychainError};
+use cashpilot_desktop_app::{BoxFuture, Keychain};
 use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_firewall::fs_atomic::write_private_atomic;
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, InterruptedPublication, PAIRING_FILE, Pairing,
-    PairingCredential, UNTAGGED_CREDENTIAL_ORIGIN, decide_interrupted_publication,
-    legacy_1x_carry_over_present, pairing_json, staged_by_go,
+    PairingCredential, StagedKeychainEntry, UNTAGGED_CREDENTIAL_ORIGIN,
+    decide_interrupted_publication, legacy_1x_carry_over_present, pairing_json, staged_by_go,
+    staged_keychain_entry,
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
@@ -919,7 +920,11 @@ impl<'a> PairingStore<'a> {
     /// `firewall_needed` is whether this computer uses the server-commands firewall
     /// rule, as a Leave passes it (Go `mode.go:356`). Nothing changes when the marker,
     /// this folder's client ID or a credential store cannot be read, so the next start
-    /// retries.
+    /// retries. A staged slot that cannot be checked now (no value in the fallback file
+    /// and a keychain that may be absent reporting it unavailable) changes nothing
+    /// either, with no error: [`PublicationRepair::Unchecked`], under the policy the
+    /// desktop app's startup shares
+    /// (`cashpilot_desktop_runtime::config::staged_keychain_entry`).
     pub fn repair_interrupted_publication(
         &self,
         firewall_needed: bool,
@@ -937,13 +942,16 @@ impl<'a> PairingStore<'a> {
             on_disk.as_ref(),
             firewall_needed,
             |next| {
-                let go_staged = self.staged_untagged(next)?;
+                let Some(go_staged) = self.staged_untagged(next)? else {
+                    return Ok(None);
+                };
                 legacy_1x_carry_over_present(
                     &self.app_dir,
                     &cashpilot_desktop_app::KeychainBackendAdapter(self.keychain),
                     &cfg.upstream_url,
                     go_staged,
                 )
+                .map(Some)
                 .map_err(PairingStoreError::Io)
             },
             |next| self.staged_join_proven(&cfg, next),
@@ -954,6 +962,7 @@ impl<'a> PairingStore<'a> {
                 save_config(&self.config_path(), &back)?;
                 return Ok(PublicationRepair::RolledBack);
             }
+            InterruptedPublication::Unchecked => return Ok(PublicationRepair::Unchecked),
         };
         // A first publication retired the prompt record it still finds.
         next.remove_firewall =
@@ -971,33 +980,48 @@ impl<'a> PairingStore<'a> {
     /// app stages a tagged credential in, with `next`'s revision and this folder's
     /// exact owner tag. A URL-only join stages a credential with no keys (Go
     /// `pairing.go:97-101`), and it proves the join the same way. An unreadable client
-    /// ID or store is an error, so the repair changes nothing.
+    /// ID or store is an error, so the repair changes nothing; `None` when the shared
+    /// entry cannot be checked now ([`Self::staged_slot_check`]).
     fn staged_join_proven(
         &self,
         cfg: &DesktopConfig,
         next: &Pairing,
-    ) -> Result<bool, PairingStoreError> {
+    ) -> Result<Option<bool>, PairingStoreError> {
         let owner = self.checked_owner_id()?;
         if owner.is_empty() || cfg.mode != MODE_FOLLOWER || self.is_revoked(&next.revision)? {
-            return Ok(false);
+            return Ok(Some(false));
         }
-        let proven = |raw: &str| {
+        self.staged_slot_check(next, |raw| {
             serde_json::from_str::<StoredCredential>(raw)
                 .is_ok_and(|c| c.revision == next.revision && c.owner == owner)
-        };
+        })
+    }
+
+    /// Check the slot `next` used with `holds`: this folder's fallback file first, then
+    /// the shared keychain entry under the policy the desktop app's startup shares
+    /// ([`staged_keychain_entry`]). `None` when the entry cannot be checked now; a store
+    /// that cannot be read is an error.
+    fn staged_slot_check(
+        &self,
+        next: &Pairing,
+        holds: impl Fn(&str) -> bool,
+    ) -> Result<Option<bool>, PairingStoreError> {
         let unreadable = |e: &dyn fmt::Display| {
             PairingStoreError::Io(format!("cannot check the staged pairing key: {e}"))
         };
         let (account, _, fallback) = self.credential_slot(next);
-        match fs::read_to_string(&fallback) {
-            Ok(raw) if proven(&raw) => return Ok(true),
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        // Whitespace only is no value, as the desktop app's secret reader reads it.
+        let fallback_held = match fs::read_to_string(&fallback) {
+            Ok(raw) if holds(&raw) => return Ok(Some(true)),
+            Ok(raw) => !raw.trim().is_empty(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
             Err(e) => return Err(unreadable(&e)),
-        }
-        match self.keychain.get(KEYRING_SERVICE, account) {
-            Ok(secret) => Ok(proven(secret.expose())),
-            Err(KeychainError::NotFound) => Ok(false),
+        };
+        let backend = cashpilot_desktop_app::KeychainBackendAdapter(self.keychain);
+        match staged_keychain_entry(&backend, account, fallback_held) {
+            Ok(StagedKeychainEntry::Entry(secret)) => Ok(Some(holds(secret.expose()))),
+            Ok(StagedKeychainEntry::Absent) => Ok(Some(false)),
+            Ok(StagedKeychainEntry::Unchecked) => Ok(None),
             Err(e) => Err(unreadable(&e)),
         }
     }
@@ -1006,24 +1030,10 @@ impl<'a> PairingStore<'a> {
     /// `savePairingCredential` at `pairing.go:297-305`): [`staged_by_go`], so not an
     /// untagged one this build wrote. Only then do the shared 1.x keychain accounts tie
     /// a carry-over to this interrupted publication. An unreadable store is an error, so
-    /// the repair changes nothing.
-    fn staged_untagged(&self, next: &Pairing) -> Result<bool, PairingStoreError> {
-        let untagged = |raw: &str| staged_by_go(raw, &next.revision);
-        let unreadable = |e: &dyn fmt::Display| {
-            PairingStoreError::Io(format!("cannot check the staged pairing key: {e}"))
-        };
-        let (account, _, fallback) = self.credential_slot(next);
-        match fs::read_to_string(&fallback) {
-            Ok(raw) if untagged(&raw) => return Ok(true),
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(unreadable(&e)),
-        }
-        match self.keychain.get(KEYRING_SERVICE, account) {
-            Ok(secret) => Ok(untagged(secret.expose())),
-            Err(KeychainError::NotFound) => Ok(false),
-            Err(e) => Err(unreadable(&e)),
-        }
+    /// the repair changes nothing; `None` when the shared entry cannot be checked now
+    /// ([`Self::staged_slot_check`]).
+    fn staged_untagged(&self, next: &Pairing) -> Result<Option<bool>, PairingStoreError> {
+        self.staged_slot_check(next, |raw| staged_by_go(raw, &next.revision))
     }
 }
 
@@ -1037,6 +1047,10 @@ pub enum PublicationRepair {
     Completed(Pairing),
     /// Nothing proved the join; `config.json` is back where the publication started.
     RolledBack,
+    /// Nothing changed: the staged slot cannot be checked now, so the publication stays
+    /// pending and inactive until a later start
+    /// (`cashpilot_desktop_runtime::config::staged_keychain_entry`).
+    Unchecked,
 }
 
 /// `pairing.json.lock` and then this folder's `config.json.lock`, held for one

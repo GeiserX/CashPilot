@@ -555,6 +555,61 @@ fn legacy_worker_key_present(
     Ok(false)
 }
 
+/// What the shared keychain entry of an interrupted publication's staged slot tells a
+/// startup repair, read after this folder's fallback file for that slot
+/// ([`staged_keychain_entry`]).
+pub enum StagedKeychainEntry {
+    /// The entry, to check as it is.
+    Entry(Secret),
+    /// Nothing for the check: no entry, or a keychain that is absent here while the
+    /// fallback file is the store.
+    Absent,
+    /// The entry cannot be checked now: the change stays inactive until a later start.
+    Unchecked,
+}
+
+/// The one policy both startup repairs follow for the keychain side of a staged slot:
+/// the desktop app's (`complete_interrupted_publication_locked`) and the fleet's
+/// (`PairingStore::repair_interrupted_publication`). `fallback_held` is whether this
+/// folder's fallback file for the slot holds a value (whitespace only counts as none).
+///
+/// - An entry is checked as it is; `NotFound` holds nothing.
+/// - `Unavailable` from a keychain that may be absent (Linux with no Secret Service):
+///   - When the fallback file holds a value, that file is the store, and the repair has
+///     already read it: a write puts the credential in the file only when the keychain
+///     write fails, and a keychain write that works removes the file (Go `writeSecret`,
+///     `internal/config/config.go:767-773`). So the entry holds nothing for the check.
+///   - With no value in the fallback file (missing, or whitespace only), the staged
+///     credential may sit in a keychain that is only down for now. `Unavailable` then
+///     proves nothing either way, so it is neither proof nor a reason to roll back:
+///     [`StagedKeychainEntry::Unchecked`]. The repair changes no file and the start
+///     goes on with the pending change inactive. `config.json` keeps its marker, so
+///     neither the marked revision (not in `pairing.json`) nor `pairing.json`'s
+///     (superseded by the marker) hands out a credential, as Go leaves a superseded
+///     pairing until the user joins or leaves (Go `mode.go:443-447`). Go never rolls
+///     `config.json` back on a keychain read (`pairing.go:215-234`, `:328-338`). A later
+///     start that can read the keychain completes or rolls back the change.
+/// - Any other error, or `Unavailable` from a keychain that is always present (macOS,
+///   Windows), is returned: the repair changes nothing and the start reports it.
+pub fn staged_keychain_entry(
+    backend: &dyn KeychainBackend,
+    account: &str,
+    fallback_held: bool,
+) -> Result<StagedKeychainEntry, KeychainError> {
+    match backend.get(KEYRING_SERVICE, account) {
+        Ok(secret) => Ok(StagedKeychainEntry::Entry(secret)),
+        Err(KeychainError::NotFound) => Ok(StagedKeychainEntry::Absent),
+        Err(KeychainError::Unavailable(_)) if !backend.is_always_present() => {
+            Ok(if fallback_held {
+                StagedKeychainEntry::Absent
+            } else {
+                StagedKeychainEntry::Unchecked
+            })
+        }
+        Err(err) => Err(err),
+    }
+}
+
 /// What a start does with a publication that marked `config.json` but never wrote
 /// `pairing.json` (a process stopped between Go `pairing.go:106` and `:110`).
 /// No `Debug`: a rollback holds a `DesktopConfig`, which never derives it.
@@ -567,6 +622,9 @@ pub enum InterruptedPublication {
     /// the publication started, as Go's rollback does (`markPairing`'s unmark,
     /// `pairing.go:178-182`).
     RollBack(Box<DesktopConfig>),
+    /// Change nothing: the staged slot cannot be checked now ([`staged_keychain_entry`]),
+    /// so the change stays inactive until a later start.
+    Unchecked,
 }
 
 /// The one decision both startup repairs (the desktop app's and the fleet's) make for
@@ -581,13 +639,15 @@ pub enum InterruptedPublication {
 /// [`legacy_1x_carry_over_present`]), the publication was that carry-over, so only its
 /// marker goes. `carry_over_source` is asked with the pairing the publication was
 /// writing, whose staged slot ties shared 1.x evidence to it. An error from either check
-/// stops the decision, and nothing changes.
+/// stops the decision, and nothing changes. A check that returns `None` could not read
+/// the staged slot ([`staged_keychain_entry`]): the decision is
+/// [`InterruptedPublication::Unchecked`].
 pub fn decide_interrupted_publication<E>(
     cfg: &DesktopConfig,
     current: Option<&Pairing>,
     firewall_needed: bool,
-    carry_over_source: impl FnOnce(&Pairing) -> Result<bool, E>,
-    join_proven: impl FnOnce(&Pairing) -> Result<bool, E>,
+    carry_over_source: impl FnOnce(&Pairing) -> Result<Option<bool>, E>,
+    join_proven: impl FnOnce(&Pairing) -> Result<Option<bool>, E>,
 ) -> Result<InterruptedPublication, E> {
     let left = cfg.upstream_url.is_empty() && current.is_some_and(|p| !p.server_url.is_empty());
     // Go `PublishPairing` (`pairing.go:83-88`), with Leave's `left && firewallRuleNeeded`
@@ -601,12 +661,20 @@ pub fn decide_interrupted_publication<E>(
         remove_firewall: (left && firewall_needed)
             || current.is_some_and(|p| p.remove_firewall || !p.firewall_program.is_empty()),
     };
-    if next.server_url.is_empty() || join_proven(&next)? {
+    if next.server_url.is_empty() {
         return Ok(InterruptedPublication::Complete(next));
+    }
+    match join_proven(&next)? {
+        Some(true) => return Ok(InterruptedPublication::Complete(next)),
+        Some(false) => {}
+        None => return Ok(InterruptedPublication::Unchecked),
     }
     let mut back = cfg.clone();
     // Read only now: a Leave or a proven join never waits on the 1.x sources.
-    if carry_over_source(&next)? {
+    let Some(carry_over) = carry_over_source(&next)? else {
+        return Ok(InterruptedPublication::Unchecked);
+    };
+    if carry_over {
         // A 1.x carry-over republishes the server config.json already names (Go
         // `mode.go:431-462`), so it started from this same config with no marker. Only
         // the marker goes: the 1.x server and mode stay, and the carry-over can run
@@ -1253,11 +1321,11 @@ mod pairing_shape {
             first_run_complete: true,
             ..DesktopConfig::default()
         };
-        let never = |_: &Pairing| -> Result<bool, ()> { panic!("a Leave needs no proof") };
-        let no_carry = |_: &Pairing| -> Result<bool, ()> { Ok(false) };
-        let carry = |_: &Pairing| -> Result<bool, ()> { Ok(true) };
+        let never = |_: &Pairing| -> Result<Option<bool>, ()> { panic!("a Leave needs no proof") };
+        let no_carry = |_: &Pairing| -> Result<Option<bool>, ()> { Ok(Some(false)) };
+        let carry = |_: &Pairing| -> Result<Option<bool>, ()> { Ok(Some(true)) };
         let carry_unread =
-            |_: &Pairing| -> Result<bool, ()> { panic!("only an unproven join reads 1.x") };
+            |_: &Pairing| -> Result<Option<bool>, ()> { panic!("only an unproven join reads 1.x") };
 
         // A Leave completes, with `left && firewallRuleNeeded` (Go `mode.go:356`).
         let InterruptedPublication::Complete(next) = decide_interrupted_publication(
@@ -1277,14 +1345,14 @@ mod pairing_shape {
 
         // A proven join completes in the other slot.
         let join = marked("http://192.168.1.20:8080", "follower");
-        let proven = |p: &Pairing| -> Result<bool, ()> { Ok(!p.alternate) };
+        let proven = |p: &Pairing| -> Result<Option<bool>, ()> { Ok(Some(!p.alternate)) };
         assert!(matches!(
             decide_interrupted_publication(&join, Some(&live), false, carry_unread, proven),
             Ok(InterruptedPublication::Complete(ref p)) if p.revision == "rev-new"
         ));
 
         // An unproven join goes back to pairing.json's revision, server and mode.
-        let unproven = |_: &Pairing| -> Result<bool, ()> { Ok(false) };
+        let unproven = |_: &Pairing| -> Result<Option<bool>, ()> { Ok(Some(false)) };
         let Ok(InterruptedPublication::RollBack(back)) =
             decide_interrupted_publication(&join, Some(&live), false, no_carry, unproven)
         else {
@@ -1340,18 +1408,76 @@ mod pairing_shape {
 
         // A store that cannot be read stops the decision, and so do 1.x sources that
         // cannot be read: Go waits for a later start (`mode.go:432-439`).
-        let unreadable = |_: &Pairing| -> Result<bool, ()> { Err(()) };
+        let unreadable = |_: &Pairing| -> Result<Option<bool>, ()> { Err(()) };
         assert!(
             decide_interrupted_publication(&join, Some(&live), false, no_carry, unreadable)
                 .is_err()
         );
-        let carry_failed = |_: &Pairing| -> Result<bool, ()> { Err(()) };
+        let carry_failed = |_: &Pairing| -> Result<Option<bool>, ()> { Err(()) };
         for current in [Some(&live), None] {
             assert!(
                 decide_interrupted_publication(&join, current, false, carry_failed, unproven)
                     .is_err()
             );
         }
+
+        // A staged slot that cannot be checked now leaves everything as it is, whether
+        // the join's proof or the carry-over's staged credential could not be read
+        // (`staged_keychain_entry`).
+        let unchecked = |_: &Pairing| -> Result<Option<bool>, ()> { Ok(None) };
+        assert!(matches!(
+            decide_interrupted_publication(&join, Some(&live), false, carry_unread, unchecked),
+            Ok(InterruptedPublication::Unchecked)
+        ));
+        for current in [Some(&live), None] {
+            assert!(matches!(
+                decide_interrupted_publication(&join, current, false, unchecked, unproven),
+                Ok(InterruptedPublication::Unchecked)
+            ));
+        }
+    }
+
+    /// The staged-slot keychain policy both startup repairs share
+    /// (`staged_keychain_entry`): an absent Secret Service proves nothing when the
+    /// fallback file holds no value, and is no entry when the fallback is the store.
+    #[test]
+    fn staged_keychain_entry_policy() {
+        use crate::keychain::ACCOUNT_PAIRING;
+        let kc =
+            |always_present: bool, entry: Option<Result<String, KeychainError>>| LegacyKeychain {
+                entries: entry
+                    .map(|e| BTreeMap::from([(ACCOUNT_PAIRING, e)]))
+                    .unwrap_or_default(),
+                always_present,
+            };
+        let down = || {
+            Some(Err(KeychainError::Unavailable(
+                "no Secret Service".to_owned(),
+            )))
+        };
+        let check = |backend: &LegacyKeychain, fallback_held: bool| {
+            staged_keychain_entry(backend, ACCOUNT_PAIRING, fallback_held)
+        };
+        assert!(matches!(
+            check(&kc(false, down()), true),
+            Ok(StagedKeychainEntry::Absent)
+        ));
+        assert!(matches!(
+            check(&kc(false, down()), false),
+            Ok(StagedKeychainEntry::Unchecked)
+        ));
+        assert!(check(&kc(true, down()), false).is_err());
+        assert!(check(&kc(true, down()), true).is_err());
+        let locked = || Some(Err(KeychainError::LockedOrDenied("locked".to_owned())));
+        assert!(check(&kc(false, locked()), false).is_err());
+        assert!(matches!(
+            check(&kc(false, Some(Ok("staged".to_owned()))), false),
+            Ok(StagedKeychainEntry::Entry(ref s)) if s.expose() == "staged"
+        ));
+        assert!(matches!(
+            check(&kc(true, None), false),
+            Ok(StagedKeychainEntry::Absent)
+        ));
     }
 
     /// A keychain double for the two 1.x accounts. Values are built at run time.

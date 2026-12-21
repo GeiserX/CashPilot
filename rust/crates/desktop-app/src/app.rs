@@ -4424,13 +4424,15 @@ fn slot_holds_revision(
 /// or the shared keychain entry. The same proof as the fleet's
 /// `PairingStore::repair_interrupted_publication`. A folder with no client ID, or a
 /// path that is not UTF-8, proves nothing; an unreadable or invalid client ID, or a
-/// store that cannot be read, is an error.
+/// store that cannot be read, is an error. `None` when the shared entry cannot be
+/// checked now (`cashpilot_desktop_runtime::config::staged_keychain_entry`, the policy
+/// both repairs share).
 fn staged_join_proven(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     alternate: bool,
     revision: &str,
-) -> Result<bool, String> {
+) -> Result<Option<bool>, String> {
     let id = cashpilot_desktop_runtime::client_id::ClientIdentity::validate_existing(app_dir)
         .map_err(|e| {
             format!(
@@ -4440,15 +4442,30 @@ fn staged_join_proven(
         })?;
     let owner = match (id, folder_path(app_dir)) {
         (Some(id), Some(folder)) if !id.id.is_empty() => format!("{}@{folder}", id.id),
-        _ => return Ok(false),
+        _ => return Ok(Some(false)),
     };
     let proves = |raw: &str| {
         parse_stored_pairing_credential(raw)
             .is_ok_and(|(cred, tag)| cred.revision == revision && tag == owner)
     };
+    staged_slot_check(app_dir, backend, alternate, proves)
+}
+
+/// Check the staged slot `alternate` with `holds`: this folder's fallback file first,
+/// then the shared keychain entry under the policy both startup repairs share
+/// (`cashpilot_desktop_runtime::config::staged_keychain_entry`). `None` when the entry
+/// cannot be checked now; a store that cannot be read is an error.
+fn staged_slot_check(
+    app_dir: &Path,
+    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
+    alternate: bool,
+    holds: impl Fn(&str) -> bool,
+) -> Result<Option<bool>, String> {
+    use cashpilot_desktop_runtime::config::StagedKeychainEntry;
     let (account, fallback) = pairing_slot(alternate);
+    // The bounded secret reader: whitespace only reads as no value.
     let fallback_held = match read_secret(&FallbackOnly, app_dir, account, fallback) {
-        Ok(Some(secret)) if proves(secret.expose()) => return Ok(true),
+        Ok(Some(secret)) if holds(secret.expose()) => return Ok(Some(true)),
         Ok(found) => found.is_some(),
         Err(e) => {
             return Err(format!(
@@ -4456,31 +4473,12 @@ fn staged_join_proven(
             ));
         }
     };
-    match backend.get(KEYRING_SERVICE, account) {
-        Ok(secret) => Ok(proves(secret.expose())),
-        Err(KeychainError::NotFound) => Ok(false),
-        Err(e) => unreachable_keychain_slot(backend, &e, fallback_held, account),
-    }
-}
-
-/// What an unreadable shared keychain entry tells a staged-slot check. With no
-/// keychain on this computer (Linux without a Secret Service), `write_secret` stages
-/// into the fallback file, and a keychain write that works removes that file (Go
-/// `writeSecret`, `internal/config/config.go:767-773`). So a fallback file in the slot
-/// means the fallback is the store, and it was already read: nothing is staged in the
-/// keychain. With no fallback file, an unreachable keychain may still hold the staged
-/// key, so it proves nothing either way: report it and change nothing, so the next
-/// start retries. Go never rolls `config.json` back on a keychain read
-/// (`internal/config/pairing.go:215-234`, `pairing.go:328-338`).
-fn unreachable_keychain_slot(
-    backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
-    err: &KeychainError,
-    fallback_held: bool,
-    account: &str,
-) -> Result<bool, String> {
-    match err {
-        KeychainError::Unavailable(_) if fallback_held && !backend.is_always_present() => Ok(false),
-        e => Err(format!(
+    match cashpilot_desktop_runtime::config::staged_keychain_entry(backend, account, fallback_held)
+    {
+        Ok(StagedKeychainEntry::Entry(secret)) => Ok(Some(holds(secret.expose()))),
+        Ok(StagedKeychainEntry::Absent) => Ok(Some(false)),
+        Ok(StagedKeychainEntry::Unchecked) => Ok(None),
+        Err(e) => Err(format!(
             "cannot check the staged pairing key in {account}: {e}"
         )),
     }
@@ -4493,29 +4491,17 @@ fn unreachable_keychain_slot(
 /// build writes on an untagged credential
 /// (`cashpilot_desktop_runtime::config::staged_by_go`). Only then do the shared 1.x
 /// keychain accounts tie a carry-over to the interrupted publication. A store that
-/// cannot be read is an error.
+/// cannot be read is an error; `None` when the shared entry cannot be checked now
+/// ([`staged_slot_check`]).
 fn staged_untagged_for_revision(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
     alternate: bool,
     revision: &str,
-) -> Result<bool, String> {
-    let untagged = |raw: &str| cashpilot_desktop_runtime::config::staged_by_go(raw, revision);
-    let (account, fallback) = pairing_slot(alternate);
-    let fallback_held = match read_secret(&FallbackOnly, app_dir, account, fallback) {
-        Ok(Some(secret)) if untagged(secret.expose()) => return Ok(true),
-        Ok(found) => found.is_some(),
-        Err(e) => {
-            return Err(format!(
-                "cannot check the staged pairing key in {fallback}: {e}"
-            ));
-        }
-    };
-    match backend.get(KEYRING_SERVICE, account) {
-        Ok(secret) => Ok(untagged(secret.expose())),
-        Err(KeychainError::NotFound) => Ok(false),
-        Err(e) => unreachable_keychain_slot(backend, &e, fallback_held, account),
-    }
+) -> Result<Option<bool>, String> {
+    staged_slot_check(app_dir, backend, alternate, |raw| {
+        cashpilot_desktop_runtime::config::staged_by_go(raw, revision)
+    })
 }
 
 /// A publication finished by [`complete_interrupted_publication_locked`].
@@ -4581,7 +4567,9 @@ fn slot_worker_presence(
 /// The marker names the new revision and server, and the credential for it was written
 /// before the marker, so finishing the publication needs no input from the user. The
 /// caller holds the config lock. Returns `None` when config and pairing.json agree and
-/// no persisted Leave firewall retirement is pending.
+/// no persisted Leave firewall retirement is pending, or when the change's staged slot
+/// cannot be checked now and the change stays inactive
+/// (`cashpilot_desktop_runtime::config::staged_keychain_entry`).
 fn complete_interrupted_publication_locked(
     app_dir: &Path,
     backend: &dyn cashpilot_desktop_runtime::keychain::KeychainBackend,
@@ -4706,18 +4694,26 @@ fn complete_interrupted_publication_locked(
         prev.as_ref(),
         firewall_needed,
         |next| {
-            let go_staged =
-                staged_untagged_for_revision(app_dir, backend, next.alternate, &next.revision)?;
+            let Some(go_staged) =
+                staged_untagged_for_revision(app_dir, backend, next.alternate, &next.revision)?
+            else {
+                return Ok(None);
+            };
             cashpilot_desktop_runtime::config::legacy_1x_carry_over_present(
                 app_dir,
                 backend,
                 &cfg.upstream_url,
                 go_staged,
             )
+            .map(Some)
         },
         |next| staged_join_proven(app_dir, backend, next.alternate, &next.revision),
     )? {
         cashpilot_desktop_runtime::config::InterruptedPublication::Complete(pairing) => pairing,
+        // The staged slot cannot be checked now: no file changes, and the start goes on
+        // with the change inactive (the shared policy,
+        // `cashpilot_desktop_runtime::config::staged_keychain_entry`).
+        cashpilot_desktop_runtime::config::InterruptedPublication::Unchecked => return Ok(None),
         cashpilot_desktop_runtime::config::InterruptedPublication::RollBack(back) => {
             // The caller holds the config lock.
             cashpilot_desktop_runtime::config::write_config_unlocked(app_dir, &back)?;
@@ -7002,8 +6998,9 @@ mod tests {
     }
 
     /// An interrupted join whose proof can only sit in an unreachable keychain is left
-    /// as it is, with an error, so the next start retries; a proof in the fallback file
-    /// still completes it.
+    /// as it is, so the next start retries. On a keychain that may be absent this is no
+    /// error: the start runs with the change inactive (the shared policy,
+    /// `staged_keychain_entry`). A proof in the fallback file still completes it.
     #[test]
     fn interrupted_join_with_unavailable_keychain_is_kept_for_retry() {
         use cashpilot_desktop_runtime::keychain::KeychainError;
@@ -7031,18 +7028,14 @@ mod tests {
         write_config_atomic(dir.path(), &cfg).unwrap();
         let owner = pairing_owner_id(dir.path());
 
-        let err = complete_interrupted_publication_locked(
+        let recovered = complete_interrupted_publication_locked(
             dir.path(),
             &UnavailSecretService,
             &Ok(None),
             false,
         )
-        .map(|_| ())
-        .expect_err("an unreachable keychain proves nothing");
-        assert!(
-            err.contains("cannot check the staged pairing key"),
-            "unexpected error: {err}"
-        );
+        .expect("an unreachable optional keychain does not fail the start");
+        assert!(recovered.is_none(), "nothing is recovered");
         let (cfg, _) = load_config(dir.path()).unwrap();
         assert_eq!(
             (cfg.pairing_revision.as_str(), cfg.upstream_url.as_str()),
@@ -7078,6 +7071,95 @@ mod tests {
             read_pairing_file(dir.path()).unwrap().unwrap().revision,
             "rev-new"
         );
+    }
+
+    /// On a computer with no Secret Service, an interrupted join whose fallback file is
+    /// gone or holds only whitespace cannot be checked: its staged key may sit in a
+    /// keychain that is only down for now. The start runs with the change inactive and
+    /// changes no file (the shared policy, `staged_keychain_entry`), and so does the
+    /// start after it. A later start that can read the keychain completes the join
+    /// when the keychain proves it, and rolls it back to the old pairing when it does
+    /// not.
+    #[test]
+    fn headless_interrupted_join_without_a_fallback_starts_inactive_and_resolves_later() {
+        use crate::traits::{Keychain, KeychainError};
+        const OLD: &str = "https://old-hub.example.test:8443";
+        const NEW: &str = "https://new-hub.example.test:8443";
+        let start = |dir: &Path, kc: &Arc<FakeKeychain>| {
+            let mut engines = engines_with(
+                Arc::new(crate::traits::FakeLanFence::default()),
+                Arc::new(crate::traits::FakeFirewall::new(true)),
+            );
+            engines.keychain = Arc::clone(kc) as Arc<dyn Keychain>;
+            let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+            app.startup(StartupOptions::new(dir)).map(|_| ())
+        };
+        for fallback in [None, Some(" \n")] {
+            for proven in [true, false] {
+                let case = format!("fallback {fallback:?}, keychain proof {proven}");
+                let dir = tempfile::TempDir::new().unwrap();
+                let mut cfg = seed_pairing(dir.path(), "rev-old", OLD, false);
+                cfg.pairing_revision = "rev-new".to_owned();
+                cfg.upstream_url = NEW.to_owned();
+                write_config_atomic(dir.path(), &cfg).unwrap();
+                let owner = pairing_owner_id(dir.path());
+                let (account, fallback_name) = pairing_slot(true);
+                if let Some(raw) = fallback {
+                    std::fs::write(dir.path().join(fallback_name), raw).unwrap();
+                }
+                let kc = Arc::new(FakeKeychain::new(false));
+                if proven {
+                    let staged = serde_json::to_string(&OwnedPairingCredential {
+                        revision: "rev-new",
+                        worker: "",
+                        enrolment: "enr-new",
+                        owner: &owner,
+                    })
+                    .unwrap();
+                    kc.set(KEYRING_SERVICE, account, &Secret::new(staged))
+                        .unwrap();
+                }
+                kc.set_get_error(Some(KeychainError::Unavailable(
+                    "no Secret Service".to_owned(),
+                )));
+                let config_before = std::fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+                let pairing_before = std::fs::read(dir.path().join(PAIRING_FILE)).unwrap();
+
+                for attempt in 0..2 {
+                    if let Err(err) = start(dir.path(), &kc) {
+                        panic!("{case}: headless start {attempt} must run: {err}");
+                    }
+                    assert_eq!(
+                        std::fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
+                        config_before,
+                        "{case}: start {attempt} keeps the marker"
+                    );
+                    assert_eq!(
+                        std::fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
+                        pairing_before,
+                        "{case}: start {attempt} keeps pairing.json"
+                    );
+                }
+
+                kc.set_get_error(None);
+                if let Err(err) = start(dir.path(), &kc) {
+                    panic!("{case}: the start with a readable keychain must run: {err}");
+                }
+                let (cfg, _) = load_config(dir.path()).unwrap();
+                let pairing = read_pairing_file(dir.path()).unwrap().unwrap();
+                let expected = if proven {
+                    ("rev-new", NEW)
+                } else {
+                    ("rev-old", OLD)
+                };
+                assert_eq!(
+                    (cfg.pairing_revision.as_str(), cfg.upstream_url.as_str()),
+                    expected,
+                    "{case}: config.json after the readable start"
+                );
+                assert_eq!(pairing.revision, expected.0, "{case}: pairing.json");
+            }
+        }
     }
 
     /// On a computer with no Secret Service the fallback file is the store, so a staged

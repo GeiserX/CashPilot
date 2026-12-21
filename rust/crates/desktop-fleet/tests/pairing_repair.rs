@@ -491,6 +491,85 @@ fn a_tagged_shared_entry_proves_the_join_and_a_locked_keychain_changes_nothing()
     ));
 }
 
+/// The desktop app's policy for a computer with no Secret Service, shared
+/// (`staged_keychain_entry`). A staged slot whose fallback file is gone or holds only
+/// whitespace cannot be checked while the keychain reports itself unavailable: the
+/// repair changes nothing and is no error, on this start and the next. A start that
+/// can read the keychain completes the join when the keychain proves it and rolls it
+/// back when it does not. A fallback file that holds a value is the store: when it does
+/// not prove the join, the join rolls back on the first start.
+#[test]
+fn a_headless_join_with_no_fallback_value_waits_for_a_readable_keychain() {
+    let unavailable = || Some(KeychainError::Unavailable("no Secret Service".to_owned()));
+    for fallback in [None, Some(" \n")] {
+        for proven in [true, false] {
+            let case = format!("fallback {fallback:?}, keychain proof {proven}");
+            let dir = TempDir::new().unwrap();
+            let kc = FakeKeychain::new(false);
+            let (old_rev, new_rev) = stopped_join(&kc, dir.path());
+            let staged = dir.path().join(FALLBACK_PAIRING);
+            let raw = fs::read_to_string(&staged).unwrap();
+            if proven {
+                kc.set(KEYRING_SERVICE, ACCOUNT_PAIRING, &Secret::new(raw))
+                    .unwrap();
+            }
+            match fallback {
+                Some(blank) => fs::write(&staged, blank).unwrap(),
+                None => fs::remove_file(&staged).unwrap(),
+            }
+            kc.set_get_error(unavailable());
+            let config_before = fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+            let pairing_before = fs::read(dir.path().join(PAIRING_FILE)).unwrap();
+            let store = PairingStore::new(dir.path(), &kc);
+            for attempt in 0..2 {
+                assert_eq!(
+                    store.repair_interrupted_publication(false),
+                    Ok(PublicationRepair::Unchecked),
+                    "{case}: start {attempt}"
+                );
+                assert_eq!(
+                    fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
+                    config_before,
+                    "{case}: start {attempt} keeps the marker"
+                );
+                assert_eq!(
+                    fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
+                    pairing_before,
+                    "{case}: start {attempt} keeps pairing.json"
+                );
+            }
+
+            kc.set_get_error(None);
+            let repaired = store.repair_interrupted_publication(false).unwrap();
+            if proven {
+                assert!(
+                    matches!(repaired, PublicationRepair::Completed(ref p) if p.revision == new_rev),
+                    "{case}: {repaired:?}"
+                );
+            } else {
+                assert_eq!(repaired, PublicationRepair::RolledBack, "{case}");
+                assert_eq!(marker(dir.path()), old_rev, "{case}");
+            }
+        }
+    }
+
+    // A readable fallback that does not prove the join: the fallback is the store, so
+    // the unavailable keychain changes nothing and the join rolls back at once.
+    let dir = TempDir::new().unwrap();
+    let kc = FakeKeychain::new(false);
+    let (old_rev, _) = stopped_join(&kc, dir.path());
+    let staged = dir.path().join(FALLBACK_PAIRING);
+    let mut c: Value = serde_json::from_str(&fs::read_to_string(&staged).unwrap()).unwrap();
+    c["owner"] = Value::from("another-id@/another/folder");
+    fs::write(&staged, c.to_string()).unwrap();
+    kc.set_get_error(unavailable());
+    assert_eq!(
+        PairingStore::new(dir.path(), &kc).repair_interrupted_publication(false),
+        Ok(PublicationRepair::RolledBack)
+    );
+    assert_eq!(marker(dir.path()), old_rev);
+}
+
 /// An unreadable or invalid client ID can neither prove nor disprove the join: the
 /// repair fails and changes nothing, and the next start, with the ID readable again,
 /// adopts the join.
