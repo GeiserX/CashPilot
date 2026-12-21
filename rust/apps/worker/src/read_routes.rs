@@ -773,7 +773,9 @@ fn config_image(c: &Value) -> String {
 }
 
 /// This process's effective uid, effective gid and supplementary groups, from
-/// `/proc/self/status` (the worker runs on Linux).
+/// `/proc/self/status` (the worker runs on Linux). Only the unix branch of
+/// [`raw_socket_usable`] asks.
+#[cfg(unix)]
 fn process_ids() -> Option<(u32, u32, Vec<u32>)> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let field = |name: &str| -> Option<Vec<u32>> {

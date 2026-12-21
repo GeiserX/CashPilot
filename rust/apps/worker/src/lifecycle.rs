@@ -1011,14 +1011,19 @@ fn normpath(path: &str) -> String {
 }
 
 /// `os.path.realpath` in this worker's own namespace: the longest existing prefix resolved,
-/// the rest normalised onto it.
+/// the rest normalised onto it. Bind sources are POSIX paths on the Docker host, as 3.x (which
+/// runs only on Linux) reads them. Only a resolution that is itself a POSIX path counts: on a
+/// host whose filesystem is not POSIX (Windows resolves `/` to `\\?\C:\`), the path stays
+/// lexical, so the blocked-root checks judge it exactly as they do on Linux.
 fn realpath(path: &str) -> String {
     let norm = normpath(path);
     let mut head = std::path::PathBuf::from(&norm);
     let mut tail: Vec<String> = Vec::new();
     loop {
-        if let Ok(real) = std::fs::canonicalize(&head) {
-            let mut out = real.display().to_string();
+        if let Ok(real) = std::fs::canonicalize(&head)
+            && let Some(real) = real.to_str().filter(|r| r.starts_with('/'))
+        {
+            let mut out = real.to_owned();
             for part in tail.iter().rev() {
                 if !out.ends_with('/') {
                     out.push('/');
