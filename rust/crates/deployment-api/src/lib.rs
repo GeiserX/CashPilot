@@ -6,7 +6,7 @@ mod preflight;
 mod risk;
 mod validation;
 pub use plan::{catalog_fingerprint, device_hostname};
-pub use preflight::assess;
+pub use preflight::{Egress, assess, assess_with};
 pub use risk::{coverage, deploy_risk, disclosure, parse_verdict};
 use validation::Validation;
 

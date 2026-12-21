@@ -26,6 +26,7 @@ pub mod placement;
 pub mod proxy_routes;
 pub mod pycompat;
 pub mod router;
+pub mod s6a_support;
 pub mod status_routes;
 pub mod store_bridge;
 pub mod ui_routes;

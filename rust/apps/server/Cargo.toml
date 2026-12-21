@@ -76,6 +76,7 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 ipnet = "2"
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+regex = "1"
 ring = "0.17"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

@@ -13,7 +13,7 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::get,
@@ -23,37 +23,38 @@ use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use rusqlite::params;
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
     fleet_bridge::is_phone_system_info, live_routes, status_routes::all_worker_containers,
 };
 
+/// `app/collectors/__init__.py:_COLLECTOR_ARGS`, in its insertion order (the
+/// credential report walks it in this order).
 const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
-    ("2miners-etc", &["address"]),
     ("anyone-protocol", &["fingerprints"]),
+    ("honeygain", &["email", "password"]),
+    ("earnapp", &["oauth_token"]),
+    ("iproyal", &["email", "password"]),
+    ("mysterium", &["email", "password"]),
+    ("storj", &["?api_url"]),
+    ("traffmonetizer", &["token"]),
+    ("repocket", &["email", "password"]),
+    ("proxyrack", &["api_key"]),
     ("bitping", &["email", "password"]),
+    ("earnfm", &["email", "password"]),
+    ("idlepay", &["email", "password"]),
+    ("packetstream", &["auth_token"]),
+    ("grass", &["access_token"]),
     (
         "bytelixir",
         &["session_cookie", "?remember_web", "?xsrf_token"],
     ),
-    ("earnapp", &["oauth_token"]),
-    ("earnfm", &["email", "password"]),
-    ("grass", &["access_token"]),
-    ("herominers-kas", &["address"]),
-    ("honeygain", &["email", "password"]),
-    ("idlepay", &["email", "password"]),
-    ("iproyal", &["email", "password"]),
-    ("mysterium", &["email", "password"]),
-    ("ocean", &["address"]),
-    ("packetstream", &["auth_token"]),
-    ("proxyrack", &["api_key"]),
-    ("repocket", &["email", "password"]),
     ("salad", &["auth_cookie"]),
-    ("storj", &["?api_url"]),
+    ("ocean", &["address"]),
     ("supportxmr", &["address"]),
-    ("traffmonetizer", &["token"]),
+    ("herominers-kas", &["address"]),
+    ("2miners-etc", &["address"]),
     ("unmineable", &["address", "coin"]),
 ];
 
@@ -82,14 +83,42 @@ fn now_utc(fixed_now: Option<DateTime<Utc>>) -> DateTime<Utc> {
     fixed_now.unwrap_or_else(Utc::now)
 }
 
+/// `datetime.fromisoformat(stamp).replace(tzinfo=UTC)`: an offset in the
+/// stamp is dropped, not applied, exactly as 3.x does.
 fn parse_stamp(raw: &str) -> Option<DateTime<Utc>> {
     if let Ok(dt) = DateTime::parse_from_rfc3339(raw) {
-        return Some(dt.with_timezone(&Utc));
+        return Some(dt.naive_local().and_utc());
     }
-    NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S")
-        .or_else(|_| NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S"))
-        .ok()
-        .map(|ndt| ndt.and_utc())
+    [
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M",
+    ]
+    .iter()
+    .find_map(|f| NaiveDateTime::parse_from_str(raw, f).ok())
+    .or_else(|| {
+        chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+            .ok()
+            .and_then(|d| d.and_hms_opt(0, 0, 0))
+    })
+    .map(|ndt| ndt.and_utc())
+}
+
+/// `datetime.isoformat()` of an aware UTC stamp.
+fn py_isoformat(dt: DateTime<Utc>) -> String {
+    if dt.timestamp_subsec_micros() == 0 {
+        dt.format("%Y-%m-%dT%H:%M:%S+00:00").to_string()
+    } else {
+        dt.format("%Y-%m-%dT%H:%M:%S%.6f+00:00").to_string()
+    }
+}
+
+fn hours_between(later: DateTime<Utc>, earlier: DateTime<Utc>) -> f64 {
+    (later - earlier).num_microseconds().map_or_else(
+        || (later - earlier).num_seconds() as f64,
+        |us| us as f64 / 1e6,
+    ) / 3600.0
 }
 
 fn jwt_times(value: &str) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
@@ -108,7 +137,9 @@ fn jwt_times(value: &str) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
         if !secs.is_finite() {
             return None;
         }
-        DateTime::from_timestamp(secs as i64, 0)
+        let whole = secs.floor();
+        let micros = ((secs - whole) * 1e6).round() as u32;
+        DateTime::from_timestamp(whole as i64, micros.min(999_999) * 1000)
     };
     let exp = stamp("exp");
     if exp.is_none() {
@@ -117,282 +148,275 @@ fn jwt_times(value: &str) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
     (stamp("iat"), exp)
 }
 
-/// Port of `app/main.py:api_credential_health` (`GET /api/credentials/health`).
+/// Port of `app/main.py:api_credential_health` (`GET /api/credentials/health`),
+/// which is `_credential_report` over `app/credential_expiry.py:report`.
+///
+/// 3.x's `rejected` set comes from `_collector_alerts`, an in-memory list the
+/// Rust server does not keep yet (see `deployed.rs`), so it is empty here.
 async fn get_credentials_health(State(state): State<InsightsState>) -> Response {
     let now = now_utc(state.fixed_now);
-    let updated: BTreeMap<String, String> = state.store.with_connection(|conn| {
+    let updated: rusqlite::Result<BTreeMap<String, String>> = state.store.with_connection(|conn| {
+        let mut stmt =
+            conn.prepare("SELECT key, updated_at FROM config WHERE updated_at IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, crate::s6a_support::sql_value(r, 1)?))
+        })?;
         let mut out = BTreeMap::new();
-        if let Ok(mut stmt) =
-            conn.prepare("SELECT key, COALESCE(updated_at, '') FROM config WHERE value != ''")
-            && let Ok(rows) =
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-        {
-            for (k, v) in rows.flatten() {
-                if !v.is_empty() {
-                    out.insert(k, v);
-                }
-            }
+        for row in rows {
+            let (k, v) = row?;
+            let v = match v {
+                Value::String(s) => s,
+                other => crate::s6a_support::py_str(Some(&other)),
+            };
+            out.insert(k, v);
         }
-        out
+        Ok(out)
     });
+    let Ok(updated) = updated else {
+        return crate::s6a_support::internal_error();
+    };
+    // 3.x: "a value-less report is still a report".
     let values = state.store.get_all_config().unwrap_or_default();
+    let Ok(waiting) = state.store.import_waiting_slugs() else {
+        return crate::s6a_support::internal_error();
+    };
+    let rejected: BTreeSet<String> = BTreeSet::new();
 
     let mut rows = Vec::new();
     for &(slug, args) in COLLECTOR_ARGS {
+        let durable = cashpilot_collectors_live::durable_alternative(slug);
+        let missing_durable: Vec<&str> = durable
+            .iter()
+            .copied()
+            .filter(|f| !updated.contains_key(&format!("{slug}_{f}")))
+            .collect();
         for &arg in args {
             let field = arg.trim_start_matches('?');
             let key = format!("{slug}_{field}");
-            let Some(stamp) = updated.get(&key) else {
+            let Some(stamp) = updated.get(&key).filter(|s| !s.is_empty()) else {
                 continue;
             };
+            let meta = cashpilot_collectors_live::credential_lifetime(slug, field);
+            let mut hours_total: Option<i64> = meta.and_then(|m| m.hours).map(i64::from);
             let Some(dt) = parse_stamp(stamp) else {
                 continue;
             };
-            let age_hours = (now - dt).num_seconds() as f64 / 3600.0;
-            let mut hours_total: Option<i64> = None;
-            let mut status = "no_known_expiry";
+            let age_hours = hours_between(now, dt);
+            let mut status = match hours_total {
+                None => "no_known_expiry",
+                Some(t) if age_hours >= t as f64 => "likely_expired",
+                Some(t) if age_hours >= t as f64 * 0.75 => "expiring_soon",
+                Some(_) => "fresh",
+            };
 
             let val = values.get(&key).map(String::as_str).unwrap_or("");
             let (iat, exp) = jwt_times(val);
             if let Some(exp_dt) = exp {
-                let rem_hours = (exp_dt - now).num_seconds() as f64 / 3600.0;
+                let rem_hours = hours_between(exp_dt, now);
                 let span_hours = iat
                     .filter(|i| exp_dt > *i)
-                    .map(|i| (exp_dt - i).num_seconds() as f64 / 3600.0);
+                    .map(|i| hours_between(exp_dt, i))
+                    .filter(|s| *s != 0.0);
                 let warn_hours = span_hours.map_or(48.0, |s| (s * 0.25).max(48.0));
-                if rem_hours <= 0.0 {
-                    status = "likely_expired";
+                status = if rem_hours <= 0.0 {
+                    "likely_expired"
                 } else if rem_hours <= warn_hours {
-                    status = "expiring_soon";
+                    "expiring_soon"
                 } else {
-                    status = "fresh";
-                }
+                    "fresh"
+                };
                 if let Some(s) = span_hours {
-                    hours_total = Some(s.round() as i64);
+                    hours_total = Some(s.round_ties_even() as i64);
                 }
             }
 
-            let mut entry = json!({
-                "service": slug,
-                "field": field,
-                "age_hours": (age_hours * 10.0).round() / 10.0,
-                "expected_lifetime_hours": hours_total,
-                "status": status,
-            });
-            if let Some(exp_dt) = exp
-                && let Some(obj) = entry.as_object_mut()
-            {
-                obj.insert("expires_at".to_owned(), json!(exp_dt.to_rfc3339()));
+            let mut why: Option<String> = meta.map(|m| m.why.to_owned()).filter(|w| !w.is_empty());
+            let covered = !durable.is_empty()
+                && missing_durable.is_empty()
+                && !meta.is_some_and(|m| m.durable);
+            if covered && exp.is_none() {
+                status = "no_known_expiry";
+                hours_total = None;
+                why = Some(format!(
+                    "Short-lived on its own, but re-created on every run from the saved {}, so its age does not matter.",
+                    durable.join(" and ")
+                ));
             }
-            rows.push(entry);
+            if rejected.contains(slug) {
+                status = "likely_expired";
+                why = Some(
+                    "The provider rejected the saved credentials on the last run, so they need replacing whatever their age."
+                        .to_owned(),
+                );
+            }
+
+            let mut entry = serde_json::Map::new();
+            entry.insert("service".into(), json!(slug));
+            entry.insert("field".into(), json!(field));
+            entry.insert("age_hours".into(), json!(py_round1(age_hours)));
+            entry.insert("expected_lifetime_hours".into(), json!(hours_total));
+            entry.insert("status".into(), json!(status));
+            if let Some(exp_dt) = exp {
+                entry.insert("expires_at".into(), json!(py_isoformat(exp_dt)));
+            }
+            if let Some(w) = why {
+                entry.insert("why".into(), json!(w));
+            }
+            if !missing_durable.is_empty()
+                && hours_total.is_some()
+                && !meta.is_some_and(|m| m.durable)
+            {
+                entry.insert("durable_alternative_missing".into(), json!(missing_durable));
+            }
+            if !waiting.contains(slug) {
+                rows.push(Value::Object(entry));
+            }
         }
     }
     (StatusCode::OK, Json(Value::Array(rows))).into_response()
 }
 
-#[derive(Deserialize)]
-struct PreflightQuery {
-    worker_id: Option<i64>,
-    planned: Option<String>,
-    instances: Option<i64>,
+/// Python's `round(x, 1)` (round half to even on the decimal repr).
+fn py_round1(x: f64) -> f64 {
+    format!("{x:.1}").parse().unwrap_or(x)
 }
 
-fn severity(v: &str) -> u8 {
-    match v {
-        "will_earn_nothing" => 3,
-        "reduced_earnings" => 2,
-        "check_these" => 1,
-        _ => 0,
-    }
+/// A worker row decoded the way 3.x's `_decoded_worker` decodes it, plus the
+/// Android `apps` column.
+fn decoded_worker(w: &cashpilot_store_server::WorkerRow, apps: Option<&String>) -> Value {
+    use crate::s6a_support::{parse_json_list, system_info};
+    json!({
+        "id": w.id,
+        "client_id": w.client_id,
+        "name": w.name,
+        "status": w.status,
+        "containers": parse_json_list(&w.containers_json),
+        "system_info": system_info(w),
+        "apps": apps.map(|a| parse_json_list(a)).unwrap_or_default(),
+    })
 }
 
-/// Port of `app/main.py:api_service_preflight` (`GET /api/services/{slug}/preflight`).
+/// `egress.egress_of`: the worker's public egress IP, or None when unknown.
+fn egress_of(w: &Value) -> Option<String> {
+    w["system_info"]["egress_ip"]
+        .as_str()
+        .and_then(cashpilot_store_server::public_ip)
+}
+
+/// Port of `app/main.py:api_service_preflight` (`GET /api/services/{slug}/preflight`)
+/// over `app/preflight.py:assess`, shared with the deployment crate.
 async fn get_service_preflight(
     State(state): State<InsightsState>,
+    tr: crate::s6a_support::Tr,
     Path(slug): Path<String>,
-    Query(q): Query<PreflightQuery>,
+    uri: axum::http::Uri,
 ) -> Response {
+    use crate::s6a_support::{internal_error, issue, parse_query_int, query_last, validation};
+    let query = uri.query();
+    let mut errors = Vec::new();
+    let mut int_param = |name: &str| -> Option<i64> {
+        let raw = query_last(query, name)?;
+        let parsed = parse_query_int(&raw);
+        if parsed.is_none() {
+            errors.push(issue(
+                json!(["query", name]),
+                "int_parsing",
+                "Input should be a valid integer, unable to parse string as an integer",
+                None,
+            ));
+        }
+        parsed
+    };
+    let worker_id = int_param("worker_id");
+    let instances = int_param("instances");
+    if !errors.is_empty() {
+        return validation(errors);
+    }
+    let planned = query_last(query, "planned").unwrap_or_default();
+
     let cat = live_routes::load_catalog();
     let Some(svc) = cat.get(&slug) else {
-        return error_json(StatusCode::NOT_FOUND, &format!("Unknown service '{slug}'"));
+        return error_json(
+            StatusCode::NOT_FOUND,
+            &tr.t("api.unknown_service", json!({ "slug": slug })),
+        );
     };
-    let data = svc.data();
-    let name = data
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or(slug.as_str());
-    let reqs = data.get("requirements").and_then(Value::as_object);
+    let service = svc.data();
 
-    let mut sys_info = json!({});
-    let mut already_deployed = BTreeSet::new();
-    let mut replacing = false;
+    let fleet = match worker_id {
+        None => {
+            let Ok(deployed) = state.store.list_deployments() else {
+                return internal_error();
+            };
+            json!({
+                "deployments": deployed.iter().map(|d| json!({ "slug": d.slug })).collect::<Vec<_>>(),
+            })
+        }
+        Some(_) => {
+            let (Ok(workers), Ok(apps)) = (
+                crate::s6a_support::list_workers(&state.store),
+                crate::s6a_support::worker_apps(&state.store),
+            ) else {
+                return internal_error();
+            };
+            json!({
+                "workers": workers.iter().map(|w| decoded_worker(w, apps.get(&w.id))).collect::<Vec<_>>(),
+            })
+        }
+    };
 
-    if let Some(wid) = q.worker_id {
-        let worker_row: Option<(String, String)> = state.store.with_connection(|conn| {
-            conn.query_row(
-                "SELECT COALESCE(containers, '[]'), COALESCE(system_info, '{}') FROM workers WHERE id = ?1",
-                params![wid],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
-            )
-            .ok()
-        });
-        let Some((containers_raw, sys_raw)) = worker_row else {
-            return error_json(StatusCode::NOT_FOUND, &format!("Unknown worker {wid}"));
+    let mut resolved = instances;
+    if let Some(wid) = worker_id {
+        let Some(worker) = fleet["workers"]
+            .as_array()
+            .and_then(|ws| ws.iter().find(|w| w["id"] == wid))
+        else {
+            return error_json(
+                StatusCode::NOT_FOUND,
+                &tr.t("api.unknown_worker", json!({ "worker_id": wid })),
+            );
         };
-        sys_info = serde_json::from_str(&sys_raw).unwrap_or_else(|_| json!({}));
-        let mut running_here = 0i64;
-        if let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&containers_raw) {
-            for c in items {
-                let cslug = c
-                    .get("slug")
-                    .and_then(Value::as_str)
-                    .or_else(|| c.get("service").and_then(Value::as_str))
-                    .unwrap_or("");
-                let running = c
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("running"));
-                if running && !cslug.is_empty() {
-                    already_deployed.insert(cslug.to_owned());
-                    if cslug == slug {
-                        running_here += 1;
-                    }
-                }
-            }
-        }
-        let mut instances = q.instances;
+        let running_here = worker["containers"].as_array().map_or(0, |cs| {
+            cs.iter()
+                .filter(|c| {
+                    c.is_object()
+                        && crate::s6a_support::container_slug(c) == slug
+                        && crate::s6a_support::py_str(c.get("status")).to_lowercase() == "running"
+                })
+                .count()
+        });
         if instances.is_none() && running_here > 0 {
-            instances = state
-                .store
-                .get_deployment_spec(&slug, wid)
-                .ok()
-                .flatten()
-                .and_then(|s| s.get("instances").and_then(Value::as_i64))
-                .or(Some(1));
+            let Ok(recorded) = state.store.get_deployment_spec(&slug, wid) else {
+                return internal_error();
+            };
+            let raw = recorded
+                .as_ref()
+                .and_then(|r| r.get("instances"))
+                .filter(|v| crate::s6a_support::truthy(Some(v)))
+                .cloned()
+                .unwrap_or(json!(1));
+            resolved = Some(crate::s6a_support::py_int(&raw).unwrap_or(1));
         }
-        replacing = running_here > 0 && instances.is_none_or(|i| i <= running_here);
-    } else if let Ok(deps) = state.store.list_deployments() {
-        for d in deps {
-            already_deployed.insert(d.slug);
-        }
-    }
-    let _ = q.planned;
-
-    let mut findings: Vec<Value> = Vec::new();
-    let mut worst = "looks_fine";
-    let mut push_finding = |verdict: &'static str, msg: String| {
-        if severity(verdict) > severity(worst) {
-            worst = verdict;
-        }
-        findings.push(json!({ "verdict": verdict, "message": msg }));
-    };
-
-    if already_deployed.contains(&slug) && !replacing {
-        if reqs
-            .and_then(|r| r.get("devices_per_ip"))
-            .and_then(Value::as_i64)
-            == Some(1)
-        {
-            push_finding(
-                "will_earn_nothing",
-                format!(
-                    "{name} is already running on this machine and allows only one device per IP."
-                ),
-            );
-        } else {
-            push_finding(
-                "reduced_earnings",
-                format!(
-                    "{name} is already running on this machine; a second instance shares the same connection."
-                ),
-            );
-        }
-    }
-    if reqs
-        .and_then(|r| r.get("container_prohibited"))
-        .is_some_and(|v| !v.is_null() && v != &json!(false))
-    {
-        push_finding(
-            "will_earn_nothing",
-            "The provider forbids running this software in Docker.".to_owned(),
-        );
-    }
-    if let Some(min_storage) = reqs
-        .and_then(|r| r.get("min_storage"))
-        .and_then(Value::as_str)
-        && !min_storage.is_empty()
-    {
-        push_finding(
-            "check_these",
-            format!("Needs at least {min_storage} of disk space."),
-        );
-    }
-    let net_type = sys_info
-        .get("egress_network_type")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown")
-        .to_ascii_lowercase();
-    let residential = reqs
-        .and_then(|r| r.get("residential_ip"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let vps_allowed = reqs
-        .and_then(|r| r.get("vps_allowed"))
-        .and_then(Value::as_bool);
-    if residential && vps_allowed == Some(false) {
-        if net_type == "hosting" {
-            push_finding(
-                "will_earn_nothing",
-                "This machine identifies itself as a hosted VPS/datacentre IP.".to_owned(),
-            );
-        } else {
-            push_finding(
-                "check_these",
-                "Needs a residential IP; VPS/datacentre IPs are rejected.".to_owned(),
-            );
-        }
-    }
-    if let Some(min_bw) = reqs
-        .and_then(|r| r.get("min_bandwidth"))
-        .and_then(Value::as_str)
-        && !min_bw.is_empty()
-    {
-        push_finding("check_these", format!("Wants at least {min_bw} bandwidth."));
-    }
-    if let Some(note) = reqs.and_then(|r| r.get("note")).and_then(Value::as_str)
-        && !note.is_empty()
-    {
-        push_finding("check_these", note.to_owned());
     }
 
-    let mut not_checked = vec!["connection speed", "available disk"];
-    if net_type == "unknown" || net_type.is_empty() {
-        not_checked.insert(0, "egress IP type");
-    }
-    let summary = match worst {
-        "will_earn_nothing" => format!("{name} is unlikely to earn on this machine."),
-        "reduced_earnings" => format!("{name} may earn less than expected here."),
-        "check_these" => format!("Check the requirements below before deploying {name}."),
-        _ => format!("{name} looks fine for this machine."),
-    };
-    (
-        StatusCode::OK,
-        Json(json!({
-            "slug": slug,
-            "verdict": worst,
-            "summary": summary,
-            "findings": findings,
-            "not_checked": not_checked,
-            "worker_arch": sys_info.get("arch").cloned().unwrap_or(Value::Null),
-            "blocking": false,
-        })),
-    )
-        .into_response()
+    let body = cashpilot_deployment_api::assess_with(
+        service,
+        cat,
+        &tr.messages(),
+        &fleet,
+        worker_id,
+        &planned,
+        resolved,
+        &egress_of,
+    );
+    (StatusCode::OK, Json(body)).into_response()
 }
 
 /// Port of `app/main.py:api_fleet_economics` (`GET /api/fleet/economics`).
 async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
-    let config = state.store.get_all_config().unwrap_or_default();
+    let Ok(config) = state.store.get_all_config() else {
+        return crate::s6a_support::internal_error();
+    };
     let tariff_local: f64 = config
         .get("power_price_per_kwh")
         .or_else(|| config.get("electricity_price_per_kwh"))
@@ -416,7 +440,9 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
         }
     }
 
-    let containers = all_worker_containers(&state.store);
+    let Ok(containers) = all_worker_containers(&state.store, crate::s6a_support::Tr::EN) else {
+        return crate::s6a_support::internal_error();
+    };
     let mut hosts: BTreeMap<String, Vec<i64>> = BTreeMap::new();
     for c in &containers {
         if let Some(slug) = c.get("slug").and_then(Value::as_str)
@@ -426,7 +452,9 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
         }
     }
 
-    let workers = state.store.list_workers().unwrap_or_default();
+    let Ok(workers) = state.store.list_workers() else {
+        return crate::s6a_support::internal_error();
+    };
     let mut machines = Vec::new();
     let mut total_gross = 0.0f64;
     let mut total_cost = 0.0f64;
@@ -521,17 +549,46 @@ async fn get_fleet_economics(State(state): State<InsightsState>) -> Response {
     (StatusCode::OK, Json(summary)).into_response()
 }
 
-#[derive(Deserialize)]
+/// `days: int = 7, worker_id: int | None = None, container: str | None = None`,
+/// validated together the way FastAPI does (a 422 that keeps each input).
 struct UsageQuery {
-    #[serde(default = "default_usage_days")]
     days: i64,
     worker_id: Option<i64>,
     container: Option<String>,
 }
 
-fn default_usage_days() -> i64 {
-    7
+impl UsageQuery {
+    fn parse(query: Option<&str>) -> Result<Self, Response> {
+        use crate::s6a_support::{issue, parse_query_int, query_last, validation};
+        let mut errors = Vec::new();
+        let mut int_param = |name: &str| -> Option<i64> {
+            let raw = query_last(query, name)?;
+            let parsed = parse_query_int(&raw);
+            if parsed.is_none() {
+                errors.push(issue(
+                    json!(["query", name]),
+                    "int_parsing",
+                    "Input should be a valid integer, unable to parse string as an integer",
+                    Some(json!(raw)),
+                ));
+            }
+            parsed
+        };
+        let days = int_param("days");
+        let worker_id = int_param("worker_id");
+        if !errors.is_empty() {
+            return Err(validation(errors));
+        }
+        Ok(Self {
+            days: days.unwrap_or(7),
+            worker_id,
+            container: query_last(query, "container"),
+        })
+    }
 }
+
+/// `(worker_id, container, hour, slug, totals)` of one `usage_hourly` row.
+type UsageRow = (i64, String, i64, String, UsageAgg);
 
 struct UsageAgg {
     beats: i64,
@@ -547,7 +604,11 @@ struct UsageAgg {
 }
 
 /// Port of `app/main.py:api_usage` (`GET /api/usage`).
-async fn get_usage(State(state): State<InsightsState>, Query(q): Query<UsageQuery>) -> Response {
+async fn get_usage(State(state): State<InsightsState>, uri: axum::http::Uri) -> Response {
+    let q = match UsageQuery::parse(uri.query()) {
+        Ok(q) => q,
+        Err(resp) => return resp,
+    };
     let days = q.days.clamp(1, 30);
     let step: i64 = if days <= 7 { 3600 } else { 6 * 3600 };
     let now_ts = now_utc(state.fixed_now).timestamp();
@@ -557,7 +618,9 @@ async fn get_usage(State(state): State<InsightsState>, Query(q): Query<UsageQuer
     let since = hours.first().copied().unwrap_or(now_point);
 
     let cat = live_routes::load_catalog();
-    let workers_all = state.store.list_workers().unwrap_or_default();
+    let Ok(workers_all) = state.store.list_workers() else {
+        return crate::s6a_support::internal_error();
+    };
     let mut workers: BTreeMap<i64, (String, String)> = BTreeMap::new();
     for w in workers_all {
         let info: Value = serde_json::from_str(&w.system_info_json).unwrap_or_else(|_| json!({}));
@@ -566,13 +629,14 @@ async fn get_usage(State(state): State<InsightsState>, Query(q): Query<UsageQuer
         }
     }
 
-    let rows: Vec<(i64, String, i64, String, UsageAgg)> = state.store.with_connection(|conn| {
+    let rows: rusqlite::Result<Vec<UsageRow>> = state.store.with_connection(|conn| {
         let mut out = Vec::new();
-        if let Ok(mut stmt) = conn.prepare(
+        let mut stmt = conn.prepare(
             "SELECT worker_id, container, hour, slug, beats, cpu_sum, cpu_n, mem_sum, mem_n, \
              rx_bytes, tx_bytes, net_seconds, no_counters, traffic_lost \
              FROM usage_hourly WHERE hour >= ?1 ORDER BY hour",
-        ) && let Ok(mapped) = stmt.query_map(params![since], |r| {
+        )?;
+        let mapped = stmt.query_map(params![since], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
@@ -591,15 +655,18 @@ async fn get_usage(State(state): State<InsightsState>, Query(q): Query<UsageQuer
                     traffic_lost: r.get(13)?,
                 },
             ))
-        }) {
-            for row in mapped.flatten() {
-                if workers.contains_key(&row.0) {
-                    out.push(row);
-                }
+        })?;
+        for row in mapped {
+            let row = row?;
+            if workers.contains_key(&row.0) {
+                out.push(row);
             }
         }
-        out
+        Ok(out)
     });
+    let Ok(rows) = rows else {
+        return crate::s6a_support::internal_error();
+    };
 
     let mut by_worker: BTreeMap<i64, BTreeMap<String, (String, bool)>> = BTreeMap::new();
     for (wid, container, _, slug, agg) in &rows {
@@ -830,7 +897,7 @@ async fn get_usage(State(state): State<InsightsState>, Query(q): Query<UsageQuer
 }
 
 /// Port of `app/main.py:api_isolation_guide` (`GET /api/fleet/isolation-guide`).
-async fn get_isolation_guide() -> Response {
+async fn get_isolation_guide(tr: crate::s6a_support::Tr) -> Response {
     let cat = live_routes::load_catalog();
     let mut isolatable = Vec::new();
     let mut needs_exceptions = Vec::new();
@@ -849,7 +916,7 @@ async fn get_isolation_guide() -> Response {
         if host_net {
             exceptions.push(json!({
                 "kind": "host_network",
-                "detail": "Runs on the host network; a container bridge cannot isolate it.",
+                "detail": tr.s("lan_isolation.service_runs_host_network_container"),
             }));
         }
         if let Some(ports) = docker
@@ -863,7 +930,7 @@ async fn get_isolation_guide() -> Response {
                 {
                     exceptions.push(json!({
                         "kind": "inbound_port",
-                        "detail": format!("Port {ps} must accept inbound connections."),
+                        "detail": tr.t("lan_isolation.port_must_accept_inbound_connections", json!({ "port": ps })),
                     }));
                 }
             }
@@ -884,7 +951,10 @@ async fn get_isolation_guide() -> Response {
         {
             exceptions.push(json!({
                 "kind": "inbound_port",
-                "detail": format!("Port {default_val}/udp must accept inbound connections."),
+                "detail": tr.t(
+                    "lan_isolation.port_must_accept_inbound_connections",
+                    json!({ "port": format!("{default_val}/udp") }),
+                ),
             }));
         }
         if let Some((_, args)) = COLLECTOR_ARGS.iter().find(|(s, _)| *s == slug) {
@@ -896,7 +966,10 @@ async fn get_isolation_guide() -> Response {
             if !url_args.is_empty() {
                 exceptions.push(json!({
                     "kind": "collector_reachability",
-                    "detail": format!("CashPilot reads this service's earnings via {}.", url_args.join(", ")),
+                    "detail": tr.t(
+                        "lan_isolation.cashpilot_reads_service_s_earnings",
+                        json!({ "url_args": url_args.join(", ") }),
+                    ),
                 }));
             }
         }

@@ -48,6 +48,10 @@ fn exit_label(w: &Value) -> Option<&str> {
     .then_some(key)
 }
 
+/// The public exit a worker reports, as a fleet peer comparison key.
+pub type Egress<'e> = &'e dyn Fn(&Value) -> Option<String>;
+
+#[allow(clippy::too_many_arguments)]
 fn fleet(
     s: &Value,
     f: &Value,
@@ -55,6 +59,7 @@ fn fleet(
     planned: &str,
     replacing: bool,
     m: &Messages<'_>,
+    egress: Egress<'_>,
     out: &mut Findings,
 ) {
     let slug = text(&s["slug"]);
@@ -65,7 +70,7 @@ fn fleet(
         .filter(|p| p.bytes().all(|b| b.is_ascii_digit()))
         .filter_map(|p| p.parse::<i64>().ok())
         .collect();
-    let exit = exit_label(w);
+    let exit = egress(w);
     let mut names = BTreeSet::new();
     let mut peers = 0;
     let mut total = 1;
@@ -83,7 +88,7 @@ fn fleet(
             || (!target && other["id"].as_i64().is_some_and(|id| planned.contains(&id)))
         {
             total += 1;
-            if !target && exit.is_some() && exit == exit_label(other) {
+            if !target && exit.is_some() && exit == egress(other) {
                 peers += 1;
                 names.insert(
                     ["name", "client_id"]
@@ -273,6 +278,24 @@ pub fn assess(
     planned: &str,
     instances: Option<i64>,
 ) -> Value {
+    assess_with(s, catalog, m, f, id, planned, instances, &|w| {
+        exit_label(w).map(str::to_owned)
+    })
+}
+
+/// [`assess`] with the caller's own reading of a worker's public exit (the
+/// live server passes `egress.egress_of`; the fixture routes use `exit-` labels).
+#[allow(clippy::too_many_arguments)]
+pub fn assess_with(
+    s: &Value,
+    catalog: &Catalog,
+    m: &Messages<'_>,
+    f: &Value,
+    id: Option<i64>,
+    planned: &str,
+    instances: Option<i64>,
+    egress: Egress<'_>,
+) -> Value {
     let slug = text(&s["slug"]);
     let w = id.map(|i| worker(f, i)).unwrap_or(&Value::Null);
     let info = &w["system_info"];
@@ -359,7 +382,7 @@ pub fn assess(
         }
     }
     if id.is_some() {
-        fleet(s, f, w, planned, replacing, m, &mut out)
+        fleet(s, f, w, planned, replacing, m, egress, &mut out)
     }
     let verdict = out.worst();
     let summary = if refused {

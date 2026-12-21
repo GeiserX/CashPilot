@@ -2328,6 +2328,7 @@ dependencies = [
  "hyper-util",
  "ipnet",
  "jiff 1.1.1",
+ "regex",
  "ring",
  "rusqlite",
  "rustls",

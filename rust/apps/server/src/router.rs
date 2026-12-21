@@ -384,7 +384,11 @@ pub fn build_routers_with_setup_token(
             shared_rates.clone(),
             fixed_now,
         ))
-        .merge(identities_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(identities_routes::routes(
+            cfg.store.clone(),
+            auth.clone(),
+            fixed_now,
+        ))
         .merge(activity_layers_routes::routes(cfg.store.clone(), fixed_now))
         .merge(earnings_router)
         .merge(payout_router.reset_fallback())
