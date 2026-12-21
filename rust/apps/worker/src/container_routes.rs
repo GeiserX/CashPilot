@@ -15,7 +15,10 @@
 //! - `POST /api/containers/{slug}/backup/verify` (line 3762)
 //! - `POST /api/containers/{slug}/restore` (line 3819)
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock},
+};
 
 use axum::{
     Json, Router,
@@ -26,6 +29,8 @@ use axum::{
     routing::{delete, post},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use cashpilot_worker_runtime::DockerError;
+use regex::Regex;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -197,6 +202,36 @@ fn repo_digest_for_ref(img: &Value, image_ref: &str) -> String {
     String::new()
 }
 
+/// worker_api.api_image_check and log_redaction.redact_urls. A signed
+/// request can use any query key. Cutting the raw URL first could leave
+/// the login in the result without the @ that identifies it.
+fn image_check_error(operation: &str, image: &str, error: DockerError) -> Response {
+    static USERINFO: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(?i)(\b[a-z][a-z0-9+.-]*://)[^/?#\s@"]+@"#).unwrap());
+    static TOKEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\d{6,12}:[A-Za-z0-9_-]{30,}").unwrap());
+    static PARAM: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)((?:token|api[_-]?key|key|secret|password|passwd|pwd|auth|session|sess|cookie|sig|signature)=)[^&\s"']+"#).unwrap()
+    });
+    static QUERY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(?i)(https?://[^\s?#'"]+)\?[^\s'"]*"#).unwrap());
+    let reason = match error {
+        DockerError::Api { message, .. } => message,
+        other => other.to_string(),
+    };
+    let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+    let message = format!("Could not {operation} {image}: {reason}");
+    let clean = USERINFO.replace_all(&message, "${1}<redacted>@");
+    let clean = TOKEN.replace_all(&clean, "<redacted>");
+    let clean = PARAM.replace_all(&clean, "${1}<redacted>");
+    let clean = QUERY.replace_all(&clean, "${1}?<redacted>");
+    let message: String = clean.chars().take(400).collect();
+    crate::guards::detail(
+        StatusCode::BAD_GATEWAY,
+        json!({"error":"image_check_failed","message":message}),
+    )
+}
+
 async fn api_image_check(
     State(state): State<Arc<WorkerState>>,
     Path(slug): Path<String>,
@@ -254,32 +289,11 @@ async fn api_image_check(
     }
 
     if let Err(err) = state.docker.pull_image(&image_ref).await {
-        return (
-            StatusCode::BAD_GATEWAY,
-            Json(json!({
-                "detail": {
-                    "error": "image_check_failed",
-                    "message": format!("Could not check {image_ref}: {err}")
-                }
-            })),
-        )
-            .into_response();
+        return image_check_error("check", &image_ref, err);
     }
-
     let latest_img = match state.docker.inspect_image(&image_ref).await {
         Ok(v) => v,
-        Err(err) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                Json(json!({
-                    "detail": {
-                        "error": "image_check_failed",
-                        "message": format!("Could not inspect {image_ref}: {err}")
-                    }
-                })),
-            )
-                .into_response();
-        }
+        Err(err) => return image_check_error("inspect", &image_ref, err),
     };
     let latest_id = latest_img
         .get("Id")
