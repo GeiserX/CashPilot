@@ -12,6 +12,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use cashpilot_config::secrets::Secret;
+use cashpilot_income_export::parse_day;
 use cashpilot_server::router::{ServerRouterConfig, build_routers};
 use cashpilot_server_auth::{BearerKeys, Role, SecureCookiePolicy, hash_password};
 use cashpilot_server_jobs::LiveRates;
@@ -1056,7 +1057,8 @@ async fn f09_token_list_probe_and_revoke() {
         None,
     )
     .await;
-    assert_ne!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json()["worker"]["reachable"], false);
 }
 
 // ---------------------------------------------------------------- finding 10
@@ -2990,4 +2992,139 @@ async fn pass2_scoped_forget_only_marks_proven_removal() {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------- S7a carried parity
+
+#[tokio::test]
+async fn s7a_daily_rates_convert_and_audit_once() {
+    let rates = LiveRates::from_rates(cashpilot_pricing::Rates {
+        fiat: Default::default(),
+        crypto_usd: Default::default(),
+    });
+    rates.set_daily_fiat_rates(
+        "EUR",
+        [(parse_day("2026-11-03").unwrap(), 0.91)]
+            .into_iter()
+            .collect(),
+    );
+    let e = setup(Some(now()), Some(rates), true);
+    exec(
+        &e.store,
+        "INSERT INTO payouts (platform, amount, currency, fx_rate_usd, confirmed, method, detected_at) VALUES ('honeygain', 12.0, 'USD', 1.0, 1, 'paypal', '2026-11-03 08:00:00');",
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2026-11-01&end=2026-11-30&currency=EUR",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert!(r.text.contains(",EUR,0.91,10.92,"), "{}", r.text);
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action = 'income_export'"
+        ),
+        1
+    );
+    let unknown = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2026-11-01&end=2026-11-30&currency=ZZZ",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST);
+    let unavailable = send(
+        &e.app,
+        "GET",
+        "/api/earnings/income.csv?start=2026-11-01&end=2026-11-30&currency=GBP",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(unavailable.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM audit_events WHERE action = 'income_export'"
+        ),
+        1
+    );
+}
+
+#[tokio::test]
+async fn s7a_confirmed_probe_returns_reachability_result() {
+    let e = env();
+    exec(
+        &e.store,
+        "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, client_id, expires_at) VALUES ('hash', 'box', 'announce', 'client-1', '2027-01-01 00:00:00'); INSERT INTO workers (name, url, client_id, status, key_confirmed, key_issued_at) VALUES ('box', 'http://127.0.0.1:1', 'client-1', 'online', 1, '2026-01-01 00:00:00');",
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/1?probe=true",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json()["worker"]["reachable"], false);
+    assert_eq!(r.json()["worker"]["url"], "http://127.0.0.1:1");
+}
+
+#[tokio::test]
+async fn s7a_scoped_forget_recomputes_missing_alert_with_healthy_copy() {
+    let e = env();
+    let blob = e.store.fernet().encrypt_value("{}").unwrap();
+    exec(
+        &e.store,
+        &format!(
+            r#"INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('honeygain', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('honeygain', 1, '{blob}', '2026-01-01 00:00:00'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (1, 'box-a', 'cid-a', 'online', '2026-12-15 11:59:00', '[]', '{{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}}'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (2, 'box-b', 'cid-b', 'online', '2026-12-15 11:00:00', '[{{"slug":"honeygain","status":"running"}}]', '{{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}}'); INSERT INTO alerts (kind, subject, message) VALUES ('missing', 'honeygain', 'missing');"#
+        ),
+    );
+    let r = send(
+        &e.app,
+        "DELETE",
+        "/api/deployments/honeygain?worker_id=1",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM alerts WHERE kind = 'missing' AND subject = 'honeygain'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn s7a_forget_observes_shared_deploy_lock() {
+    let _guard = cashpilot_server::deployment_forget::acquire_deploy_lock("lock-only", Some(1))
+        .expect("lock");
+    let e = env();
+    exec(
+        &e.store,
+        "INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('lock-only', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('lock-only', 1, 'encrypted', '2026-01-01 00:00:00');",
+    );
+    let result = cashpilot_server::deployment_forget::forget(
+        &e.store,
+        "lock-only",
+        &cashpilot_server::deployment_forget::WorkerArg::One(1),
+        now(),
+    );
+    assert!(matches!(
+        result,
+        Err(cashpilot_server::deployment_forget::Refusal::Conflict(
+            "app.attn.no_missing_check",
+            _
+        ))
+    ));
 }

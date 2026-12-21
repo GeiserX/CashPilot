@@ -94,6 +94,8 @@ pub struct ExchangeRatesCache {
     pub fiat_last_fetch: f64,
     /// Aggregate clock: `min(crypto_last_fetch, fiat_last_fetch)`.
     pub last_fetch: f64,
+    /// Stub-able daily USD-to-fiat series used by income.csv. The scheduler may hydrate this later.
+    pub daily_fiat: BTreeMap<String, BTreeMap<i64, f64>>,
 }
 
 impl Default for ExchangeRatesCache {
@@ -112,6 +114,7 @@ impl ExchangeRatesCache {
             crypto_last_fetch: 0.0,
             fiat_last_fetch: 0.0,
             last_fetch: 0.0,
+            daily_fiat: BTreeMap::new(),
         }
     }
 
@@ -126,6 +129,22 @@ impl ExchangeRatesCache {
     /// the amount even when it is 0 or negative.
     pub fn to_usd(&self, amount: f64, currency: &str) -> Option<f64> {
         self.rates().server_to_usd(amount, currency)
+    }
+
+    /// Return the daily USD-to-fiat series covering the requested export range.
+    pub fn daily_fiat_rates(
+        &self,
+        currency: &str,
+        first: i64,
+        last: i64,
+    ) -> Option<BTreeMap<i64, f64>> {
+        let series = self.daily_fiat.get(currency)?;
+        let mut filtered = BTreeMap::new();
+        if let Some((&day, &rate)) = series.range(..=first).next_back() {
+            filtered.insert(day, rate);
+        }
+        filtered.extend(series.range(first..=last).map(|(&d, &r)| (d, r)));
+        (!filtered.is_empty()).then_some(filtered)
     }
 
     /// Port of `app/exchange_rates.py:rates_stale` (`277-288`).
@@ -195,6 +214,27 @@ impl LiveRates {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .to_usd(amount, currency)
+    }
+
+    /// Install a deterministic daily series. Production hydration can replace this cache entry.
+    pub fn set_daily_fiat_rates(&self, currency: impl Into<String>, rates: BTreeMap<i64, f64>) {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .daily_fiat
+            .insert(currency.into(), rates);
+    }
+
+    pub fn daily_fiat_rates(
+        &self,
+        currency: &str,
+        first: i64,
+        last: i64,
+    ) -> Option<BTreeMap<i64, f64>> {
+        self.inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .daily_fiat_rates(currency, first, last)
     }
 
     /// Port of `app/exchange_rates.py:refresh` (`90-125`).

@@ -5,6 +5,11 @@
 //! runs in one `BEGIN IMMEDIATE` transaction that first re-reads the records
 //! and inventories the checks used, so nothing that changed in between is lost.
 
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex, OnceLock},
+};
+
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -19,6 +24,53 @@ pub enum Refusal {
     /// 3.x reaches SQLite with an integer it cannot bind: a plain 500.
     Overflow,
     Internal,
+}
+
+#[derive(Debug)]
+pub struct DeployLockGuard {
+    key: DeployLockKey,
+}
+
+#[derive(Debug)]
+pub enum DeployLockError {
+    Busy,
+    Poisoned,
+}
+
+type DeployLockKey = (Option<i64>, String);
+type DeployLockSet = Arc<Mutex<BTreeSet<DeployLockKey>>>;
+
+static DEPLOY_LOCKS: OnceLock<DeployLockSet> = OnceLock::new();
+
+fn deploy_locks() -> &'static DeployLockSet {
+    DEPLOY_LOCKS.get_or_init(|| Arc::new(Mutex::new(BTreeSet::new())))
+}
+
+/// Acquire the shared per-service deploy/restore lock. None is a fleet/legacy lock.
+pub fn acquire_deploy_lock(
+    slug: &str,
+    worker_id: Option<i64>,
+) -> Result<DeployLockGuard, DeployLockError> {
+    let mut locks = deploy_locks()
+        .lock()
+        .map_err(|_| DeployLockError::Poisoned)?;
+    if locks.iter().any(|(held_worker, held_slug)| {
+        held_slug == slug
+            && (held_worker.is_none() || worker_id.is_none() || held_worker == &worker_id)
+    }) {
+        return Err(DeployLockError::Busy);
+    }
+    let key = (worker_id, slug.to_owned());
+    locks.insert(key.clone());
+    Ok(DeployLockGuard { key })
+}
+
+impl Drop for DeployLockGuard {
+    fn drop(&mut self) {
+        if let Ok(mut locks) = deploy_locks().lock() {
+            locks.remove(&self.key);
+        }
+    }
 }
 
 /// The fleet-wide `deployments` columns the transaction compares.
@@ -89,6 +141,14 @@ pub fn forget(
             }
             _ => Refusal::Internal,
         })?;
+
+    // The fleet/legacy form uses a fleet-wide key because its owner worker is
+    // discovered from the deployment record. The guard spans all rereads and
+    // the commit, matching 3.x worker deploy locking.
+    let lock_worker = if placed.is_empty() { None } else { worker_id };
+    let _deploy_lock = acquire_deploy_lock(slug, lock_worker)
+        .map_err(|_| Refusal::Conflict("app.attn.no_missing_check", json!({})))?;
+
     let running = placement::runs_on(&workers, slug);
     let names = || {
         running
@@ -192,25 +252,34 @@ pub fn forget(
         Txn::Overflow => return Err(Refusal::Overflow),
     }
 
-    // Nothing left to be missing: the alert goes now (3.x `_drop_missing_alert`).
-    // The in-process missing recomputation is rust/PLAN.md CARRIED.
-    store
-        .with_connection(|conn| -> rusqlite::Result<()> {
-            let still: bool = conn.query_row(
+    // Recompute the missing-deployment bell after the commit. A scoped forget
+    // may leave a healthy copy reported by another box, which clears the stale
+    // alert even though the deployment row remains.
+    let missing = store
+        .with_connection(|conn| -> rusqlite::Result<bool> {
+            let workers = placement::list_workers(conn)?;
+            let healthy_copy = placement::runs_on(&workers, slug)
+                .iter()
+                .any(|r| r.online && r.status == "running");
+            let recorded: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM deployments WHERE slug = ?1) \
-                 OR EXISTS(SELECT 1 FROM deployment_specs WHERE slug = ?1)",
+             OR EXISTS(SELECT 1 FROM deployment_specs WHERE slug = ?1)",
                 [slug],
                 |r| r.get(0),
             )?;
-            if !still {
+            Ok(recorded && !healthy_copy)
+        })
+        .map_err(|_| Refusal::Internal)?;
+    if !missing {
+        store
+            .with_connection(|conn| {
                 conn.execute(
                     "DELETE FROM alerts WHERE kind = 'missing' AND subject = ?1",
                     [slug],
-                )?;
-            }
-            Ok(())
-        })
-        .map_err(|_| Refusal::Internal)?;
+                )
+            })
+            .map_err(|_| Refusal::Internal)?;
+    }
     Ok(())
 }
 

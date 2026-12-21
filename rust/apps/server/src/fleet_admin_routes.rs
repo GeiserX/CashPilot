@@ -9,7 +9,7 @@
 //! - `DELETE /api/fleet/enrollment-tokens/{token_id}` (`app/main.py:17755`)
 //! - `GET /api/audit` (`app/main.py:17769`)
 //! - `DELETE /api/deployments/{slug}` (`app/main.py:8425`)
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::{
     Extension, Json, Router,
@@ -19,6 +19,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
+use cashpilot_collectors_live::HttpClient;
 use cashpilot_enrollment_api::{
     command::{
         CommandSpec, build_command, check_bind_ip, check_name, check_ui_url, check_worker_host,
@@ -49,10 +50,19 @@ struct FleetAdminState {
     store: Arc<ServerStore>,
     auth: Arc<AuthState>,
     fixed_now: Option<DateTime<Utc>>,
+    worker_client: HttpClient,
 }
 
 fn error_json(status: StatusCode, detail: Value) -> Response {
     (status, Json(json!({ "detail": detail }))).into_response()
+}
+
+fn worker_failure_text(status: u16) -> String {
+    if status == 404 {
+        "The worker does not know this request (HTTP 404); it may be older than the UI, so update it".to_owned()
+    } else {
+        format!("Worker request failed (HTTP {status}); the worker's log has the reason")
+    }
 }
 
 /// Port of `app/main.py:api_fleet_api_key` (`GET /api/fleet/api-key`).
@@ -415,7 +425,7 @@ async fn get_enrollment_token(
             .optional()? else { return Ok(None) };
         let worker = if let Some(cid) = row.client_id.as_deref() {
             conn.query_row(
-                "SELECT id, name, COALESCE(status, 'offline'), key_issued_at, COALESCE(key_confirmed, 0) \
+                "SELECT id, name, COALESCE(status, 'offline'), key_issued_at, COALESCE(key_confirmed, 0), url \
                  FROM workers WHERE client_id = ?1",
                 rusqlite::params![cid],
                 |r| {
@@ -424,10 +434,12 @@ async fn get_enrollment_token(
                     let status: String = r.get(2)?;
                     let issued_at: Option<String> = r.get(3)?;
                     let confirmed: bool = r.get::<_, i64>(4)? != 0;
+                    let url: String = r.get(5)?;
                     Ok(json!({
                         "id": id,
                         "name": name,
                         "status": status,
+                        "url": url,
                         "enrollment": enrollment_state(issued_at.as_deref(), confirmed, now),
                     }))
                 },
@@ -447,21 +459,43 @@ async fn get_enrollment_token(
             &json!({}),
         );
     };
-    if probe
-        && worker
-            .as_ref()
-            .is_some_and(|w| w["enrollment"] == "confirmed")
-    {
-        // 3.x asks the worker for /api/status; the Rust server has no worker
-        // transport yet (rust/PLAN.md CARRIED), so it refuses rather than guess.
-        return error_json(
-            StatusCode::NOT_IMPLEMENTED,
-            json!("not_implemented_in_rust_yet"),
-        );
-    }
     let mut view = token_view(&row, now);
     if let Some(obj) = view.as_object_mut() {
-        obj.insert("worker".to_owned(), worker.unwrap_or(Value::Null));
+        let mut worker = worker.unwrap_or(Value::Null);
+        if probe && worker["enrollment"] == "confirmed" {
+            let url = worker["url"]
+                .as_str()
+                .unwrap_or_default()
+                .trim_end_matches('/')
+                .to_owned();
+            let endpoint = format!("{url}/api/status");
+            let client = state
+                .worker_client
+                .clone()
+                .with_timeout(Duration::from_secs(5));
+            let result = client.get(&endpoint, &[], None, false).await;
+            let reachable = result.as_ref().is_ok_and(|answer| {
+                answer.status == 200
+                    && answer.json().get("client_id").and_then(Value::as_str)
+                        == row.client_id.as_deref()
+            });
+            if let Some(worker_obj) = worker.as_object_mut() {
+                worker_obj.insert("reachable".to_owned(), json!(reachable));
+                if !reachable {
+                    worker_obj.insert("url".to_owned(), json!(url));
+                    let error = match result {
+                        Ok(answer) => worker_failure_text(answer.status),
+                        Err(_) => tr(&headers, "api.worker_communication_failed", &json!({})),
+                    };
+                    worker_obj.insert("error".to_owned(), json!(error));
+                } else {
+                    worker_obj.remove("url");
+                }
+            }
+        } else if let Some(worker_obj) = worker.as_object_mut() {
+            worker_obj.remove("url");
+        }
+        obj.insert("worker".to_owned(), worker);
     }
     (StatusCode::OK, Json(view)).into_response()
 }
@@ -638,5 +672,6 @@ pub(crate) fn routes(
             store,
             auth,
             fixed_now,
+            worker_client: HttpClient::new(Duration::from_secs(5)),
         })
 }

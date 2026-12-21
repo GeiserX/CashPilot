@@ -18,7 +18,7 @@ use axum::{
 use cashpilot_account_history::Error as HistoryError;
 use cashpilot_earnings::Day;
 use cashpilot_income_export::{
-    Error as ExportError, Payout as ExportPayout, Provider as ExportProvider, Rates as ExportRates,
+    Error as ExportError, Payout as ExportPayout, Provider as ExportProvider,
     Request as ExportRequest, Service as ExportService, TAX_REMINDER_KEY, parse_day,
 };
 use cashpilot_net_earnings::{
@@ -282,7 +282,47 @@ fn build_net_snapshot(
 #[derive(Clone)]
 struct IncomeState {
     store: Arc<ServerStore>,
+    rates: LiveRates,
     fixed_now: Option<DateTime<Utc>>,
+}
+
+/// Frankfurter's supported fiat universe. Unknown three-letter codes are a 400,
+/// while a known series that could not be fetched is a 502.
+fn supported_daily_fiat(currency: &str) -> bool {
+    matches!(
+        currency,
+        "AUD"
+            | "BGN"
+            | "BRL"
+            | "CAD"
+            | "CHF"
+            | "CNY"
+            | "CZK"
+            | "DKK"
+            | "EUR"
+            | "GBP"
+            | "HKD"
+            | "HUF"
+            | "IDR"
+            | "ILS"
+            | "INR"
+            | "ISK"
+            | "JPY"
+            | "KRW"
+            | "MXN"
+            | "MYR"
+            | "NOK"
+            | "NZD"
+            | "PHP"
+            | "PLN"
+            | "RON"
+            | "SEK"
+            | "SGD"
+            | "THB"
+            | "TRY"
+            | "USD"
+            | "ZAR"
+    )
 }
 
 fn is_iso_date_shape(s: &str) -> bool {
@@ -500,13 +540,17 @@ async fn get_income_csv(
         })
         .collect();
 
-    // 3.x prices every row at its own day's ECB rate, fetched for this export
-    // from Frankfurter (`_income_fiat_rates`, app/main.py:13319-13333). The Rust
-    // server has no daily-rates provider yet (rust/PLAN.md CARRIED), so a
-    // non-USD export with rows answers as 3.x does when the provider cannot be
-    // reached: 502, and no audit row. One live quote is never a daily rate.
-    let csv = match req.build(&providers, &payouts, |_unit, _first, _last| {
-        Err::<ExportRates, _>(ExportError::RatesUnavailable)
+    // 3.x prices every row at its own day's ECB rate, supplied by the daily
+    // series cache. Unknown fiats are rejected as 400 and unavailable series as
+    // 502 before the audit is written. One live quote is never a daily rate.
+    let daily_rates = state.rates.clone();
+    let csv = match req.build(&providers, &payouts, |unit, first, last| {
+        if !supported_daily_fiat(unit) {
+            return Err(ExportError::UnknownFiat);
+        }
+        daily_rates
+            .daily_fiat_rates(unit, first, last)
+            .ok_or(ExportError::RatesUnavailable)
     }) {
         Ok(c) => c,
         Err(ExportError::InvalidDate) => {
@@ -630,12 +674,16 @@ pub(crate) fn routes(
     fixed_now: Option<DateTime<Utc>>,
 ) -> Router {
     let net_store = store.clone();
-    let net_rates = rates;
+    let net_rates = rates.clone();
     let net_router = cashpilot_net_earnings::live_router(move |days| {
         build_net_snapshot(&net_store, &net_rates, fixed_now, days)
     });
 
-    let income_state = IncomeState { store, fixed_now };
+    let income_state = IncomeState {
+        store,
+        rates,
+        fixed_now,
+    };
 
     Router::new()
         .route("/api/earnings/income.csv", any(get_income_csv))
