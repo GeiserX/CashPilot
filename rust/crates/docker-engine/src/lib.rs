@@ -2530,9 +2530,10 @@ mod tests {
     }
 
     /// A cancel while Docker starts the replacement of an ordinary deploy, or while it
-    /// answers a check-period look, on an engine whose ID cannot be checked (so no new
-    /// connection can be trusted). Docker carries the step out and answers late. The deploy
-    /// waits for that answer, then undoes the replacement on the same live connection (Go
+    /// answers a check-period look, on an engine whose ID cannot be checked and that takes
+    /// no new connection from the cancel on. Docker carries the step out and answers late.
+    /// The deploy waits for that answer, then undoes the replacement on the same live
+    /// connection, which a cut-off request would have lost (Go
     /// rolls back, runtime.go:723-725, :731-732, :626-646): the old container runs again under
     /// its name, and a later recovery finds nothing to do and never deletes it.
     #[tokio::test]
@@ -2557,9 +2558,13 @@ mod tests {
             let cancel = CancellationToken::new();
             let (res, ()) = tokio::join!(
                 engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
-                cancel_when_seen(&state, held_req, &cancel),
+                async {
+                    cancel_when_seen(&state, held_req, &cancel).await;
+                    state.lock().unwrap().refuse_connections = true;
+                },
             );
             let after_deploy = (holder_of_name(&state), deleted_old(&state));
+            state.lock().unwrap().refuse_connections = false;
             let pending = engine.settling.pending("cashpilot-sia-hostd");
             let s = engine.open_engine_session().await.unwrap();
             let note = recover_set_aside(&s, "cashpilot-sia-hostd", pending).await;
