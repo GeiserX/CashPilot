@@ -1,6 +1,6 @@
 # Prometheus Metrics
 
-CashPilot exposes rich Prometheus metrics when enabled, allowing you to monitor your passive income fleet with Grafana, Alertmanager, or any Prometheus-compatible tool.
+CashPilotClub exposes rich Prometheus metrics when enabled, allowing you to monitor your passive income fleet with Grafana, Alertmanager, or any Prometheus-compatible tool.
 
 ## Enabling Metrics
 
@@ -76,7 +76,7 @@ scrape_configs:
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
-| `cashpilot_uptime_seconds` | Gauge | -- | Seconds since CashPilot process started |
+| `cashpilot_uptime_seconds` | Gauge | -- | Seconds since CashPilotClub process started |
 | `cashpilot_info` | Info | `version`, `title` | Build information |
 
 ### HTTP
@@ -147,10 +147,10 @@ scrape_configs:
 
 ## Example Alerts
 
-Every rule below is computed from CashPilot's own metrics, so **the whole
+Every rule below is computed from CashPilotClub's own metrics, so **the whole
 section requires `CASHPILOT_METRICS_ENABLED=true`** (it is off by default —
 see [Enabling Metrics](#enabling-metrics)). Without it none of these alerts
-exist, including `CashPilotDown`.
+exist, including `CashPilotClubDown`.
 
 ```yaml
 groups:
@@ -207,16 +207,16 @@ groups:
           summary: "Out-of-band alert deliveries are failing — pushes are not reaching you"
 
       # THE ONE THAT WATCHES THE WATCHER. Every alert above is computed FROM
-      # CashPilot's own metrics, so if CashPilot itself stops, none of them
+      # CashPilotClub's own metrics, so if CashPilotClub itself stops, none of them
       # fire -- there is simply no data, and silence reads exactly like health.
       # This is the only rule here that survives the thing it monitors dying.
-      - alert: CashPilotDown
+      - alert: CashPilotClubDown
         expr: up{job="cashpilot"} == 0
         for: 5m
         labels:
           severity: critical
         annotations:
-          summary: "Prometheus cannot scrape CashPilot — every other CashPilot alert is now blind"
+          summary: "Prometheus cannot scrape CashPilotClub — every other CashPilotClub alert is now blind"
 ```
 
 ## The container can be "up" and failing
@@ -237,7 +237,7 @@ reschedule unhealthy tasks; plain Docker and Compose do not.)
 
 Three ways to close that, in increasing order of effort:
 
-**1. Alert on it.** If you already run Prometheus, the `CashPilotDown` rule
+**1. Alert on it.** If you already run Prometheus, the `CashPilotClubDown` rule
 above covers the case that matters: a failing healthcheck almost always means
 the HTTP endpoint stopped answering, which is the same thing a failed scrape
 detects.

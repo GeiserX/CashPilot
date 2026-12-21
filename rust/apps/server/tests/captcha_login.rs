@@ -146,6 +146,7 @@ fn setup() -> Env {
         collect_interval_minutes: 60,
         trusted_proxy: false,
         scheduler: None,
+        rates: None,
         fixed_now: None,
     })
     .unwrap();

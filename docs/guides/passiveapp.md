@@ -4,7 +4,7 @@
 >
 > **Website:** [PassiveApp](https://passiveapp.com/i/bqpC4M)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -36,7 +36,7 @@ PassiveApp is a DePIN platform that lets you earn crypto and PayPal rewards by s
 
 Sign up at [PassiveApp](https://passiveapp.com/i/bqpC4M).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Install the Windows app
 
@@ -44,8 +44,8 @@ Download the Windows desktop app from the vendor's download page and log in. Tha
 only released client — Android, iOS and Linux are vendor-announced "coming soon" and have
 never shipped.
 
-### 3. What CashPilot can and cannot do here
+### 3. What CashPilotClub can and cannot do here
 
-There is no Docker image and no public API, so CashPilot can neither deploy nor track
+There is no Docker image and no public API, so CashPilotClub can neither deploy nor track
 PassiveApp automatically. It is listed for completeness; earnings tracking is manual via
 the vendor dashboard.

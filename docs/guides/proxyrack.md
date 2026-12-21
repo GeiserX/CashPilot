@@ -4,7 +4,7 @@
 >
 > **Website:** [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -37,7 +37,7 @@ ProxyRack's Peer program lets you earn by sharing your bandwidth as part of thei
 
 Sign up at [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Get your credentials
 
@@ -49,9 +49,9 @@ cat /dev/urandom | tr -dc 'a-f0-9' | fold -w 64 | head -n 1
 
 The API key is optional: it is shown on the main page of your ProxyRack dashboard, and with it the container registers itself on your account. Need an account? Sign up with [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn).
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **ProxyRack** row, or click **+ Add service** in the top bar and pick it there. Paste a new UUID into **Device UUID**, add your API key if you have one, then click **Deploy ProxyRack**.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **ProxyRack** row, or click **+ Add service** in the top bar and pick it there. Paste a new UUID into **Device UUID**, add your API key if you have one, then click **Deploy ProxyRack**.
 
 ### 4. Link the device to your account
 
@@ -76,10 +76,10 @@ Until the device is on your account it earns for nobody. Sign in to your ProxyRa
 
 The ProxyRack image has no client inside it. It downloads the client from ProxyRack's update server (`app-updates.sock.sh`) each time the container starts. The client also needs that server each time it starts. No copy can start while that server is down. A copy that already runs keeps earning until it restarts.
 
-CashPilot starts the client only when that server answers. When it does not answer, the logs show `ProxyRack's update server cannot be reached`, and CashPilot shows the copy under **Needs fixing**. The copy earns nothing while it waits. It tries again every 5 minutes and starts by itself once the server answers. There is nothing to fix on your side. On 27 November 2026 that server refused every connection for hours.
+CashPilotClub starts the client only when that server answers. When it does not answer, the logs show `ProxyRack's update server cannot be reached`, and CashPilotClub shows the copy under **Needs fixing**. The copy earns nothing while it waits. It tries again every 5 minutes and starts by itself once the server answers. There is nothing to fix on your side. On 27 November 2026 that server refused every connection for hours.
 
 ### Logs show `Cannot find module '/app/script.js'`
 
-Copies deployed before CashPilot had its own start use the image's start. That start deletes the client at each start and downloads it again, with no retry. When that download fails, the client never starts. The container still shows as running, but it earns nothing.
+Copies deployed before CashPilotClub had its own start use the image's start. That start deletes the client at each start and downloads it again, with no retry. When that download fails, the client never starts. The container still shows as running, but it earns nothing.
 
-CashPilot reads the last 12 hours of the copy's logs. When they hold this error and no `connected to server` line, it shows the copy under **Needs fixing** and restarts the copy itself, at most once every 6 hours. A restart fixes the copy only when the update server answers. Redeploy the copy to give it CashPilot's start, which keeps the client and tries again by itself.
+CashPilotClub reads the last 12 hours of the copy's logs. When they hold this error and no `connected to server` line, it shows the copy under **Needs fixing** and restarts the copy itself, at most once every 6 hours. A restart fixes the copy only when the update server answers. Redeploy the copy to give it CashPilotClub's start, which keeps the client and tries again by itself.

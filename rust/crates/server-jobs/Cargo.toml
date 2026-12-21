@@ -13,6 +13,7 @@ cashpilot-collectors-live = { path = "../collectors-live" }
 cashpilot-config = { path = "../config" }
 cashpilot-earnings = { path = "../earnings" }
 cashpilot-i18n = { path = "../i18n" }
+cashpilot-pricing = { path = "../pricing" }
 cashpilot-scheduler = { path = "../scheduler" }
 cashpilot-scheduler-runtime = { path = "../scheduler-runtime" }
 cashpilot-store-server = { path = "../store-server" }

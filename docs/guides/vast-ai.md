@@ -4,7 +4,7 @@
 >
 > **Website:** [Vast.ai](https://cloud.vast.ai/?ref_id=452772)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -36,14 +36,14 @@ Vast.ai is a GPU cloud marketplace where you rent out your NVIDIA GPU to AI/ML r
 
 Sign up at [Vast.ai](https://cloud.vast.ai/?ref_id=452772).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub
 
-CashPilot cannot deploy Vast.ai. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run Vast.ai's host software on a Linux machine with a GPU. CashPilot does not read Vast.ai earnings either, so check them in the provider's dashboard.
+CashPilotClub cannot deploy Vast.ai. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. Run Vast.ai's host software on a Linux machine with a GPU. CashPilotClub does not read Vast.ai earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 
 None. The catalog has no Docker image for Vast.ai.
 
-The catalog defines a `VAST_API_KEY` field (your Vast.ai host API key), but nothing in CashPilot reads it yet.
+The catalog defines a `VAST_API_KEY` field (your Vast.ai host API key), but nothing in CashPilotClub reads it yet.

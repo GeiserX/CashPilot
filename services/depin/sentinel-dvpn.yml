@@ -61,7 +61,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilot has not checked yet where this service keeps your earnings."
+  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -84,7 +84,7 @@ rating:
     payout_terms: Paid in P2P token, 20% of each payment goes to stakers
     account_safety: No signup is required. Nodes can lose future subscription traffic after a failed health
       check. We found no evidence that Sentinel keeps accrued payouts.
-    terms_fit: CashPilot does not run Sentinel. Use the provider’s node software.
+    terms_fit: CashPilotClub does not run Sentinel. Use the provider’s node software.
     traffic_transparency: Subscribers and users of Sentinel-based VPN apps use the node. The earnings
       guide leaves user screening unexplained.
     privacy: Node source code published under its own licence

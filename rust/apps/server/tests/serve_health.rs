@@ -105,6 +105,7 @@ async fn health_reflects_scheduler_state_and_collection_age() {
         collect_interval_minutes: 1,
         trusted_proxy: false,
         scheduler: Some(handle.clone()),
+        rates: None,
         fixed_now: None,
     })
     .unwrap();

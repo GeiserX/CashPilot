@@ -119,13 +119,21 @@ smoke_role worker 8081 '{"8081/tcp":{}}' \
     '{"worker":"box","heartbeat":{"state":"unconfigured"},"docker":{"state":"reachable"}}' \
     '{"status":"ok","worker":"box"}'
 
-# Matrix row 1 + CARRIED q5: `cashpilot check` alias works in both images.
+# Matrix row 1 + CARRIED q5: `cashpilot check` alias works in both images. The worker
+# has no Docker here, so its check exits 2: ownership could not be inspected.
 for role in server worker; do
+    check_rc=0
     docker_local run --rm --pull=never --network=none --user 1000:0 --read-only \
         --cap-drop=ALL --security-opt=no-new-privileges \
         --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
         --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
-        --entrypoint /usr/local/bin/cashpilot "cashpilot-rust-$role:disposable" check --json >/dev/null
+        --entrypoint /usr/local/bin/cashpilot "cashpilot-rust-$role:disposable" check --json >/dev/null || check_rc=$?
+    want_rc=0
+    [[ $role == worker ]] && want_rc=2
+    [[ $check_rc -eq $want_rc ]] || {
+        echo "FAIL: $role check exited $check_rc, expected $want_rc" >&2
+        exit 1
+    }
 done
 
 # Matrix row 8 (§7 #13, #35): root-owned /data and custom mounted CASHPILOT_DATA_DIR / FLEET_DIR

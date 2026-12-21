@@ -4,7 +4,7 @@
 >
 > **Website:** [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -38,12 +38,12 @@ See [Bytebenefit's payout guide](https://bytebenefit.io/payouts) for how payouts
 
 Sign up at [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3); signing up through this link gives you a **$1 (10,000 Coins) welcome bonus**.
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Install the app
 
 Install the Windows desktop app or the Android app; those are the only clients.
 
-### 3. CashPilot
+### 3. CashPilotClub
 
-There is no Docker image, so CashPilot cannot deploy Bytebenefit, and its catalog row has only a **Visit** link. CashPilot has no earnings collector for it either; check your balance on the Bytebenefit dashboard.
+There is no Docker image, so CashPilotClub cannot deploy Bytebenefit, and its catalog row has only a **Visit** link. CashPilotClub has no earnings collector for it either; check your balance on the Bytebenefit dashboard.

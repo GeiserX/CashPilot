@@ -1,11 +1,26 @@
+ARG BIN_LAYOUT=flat
+
+FROM scratch AS bin-flat
+COPY cashpilot-server /cashpilot-server
+
+FROM scratch AS bin-multiarch
+ARG TARGETARCH
+COPY bin/${TARGETARCH}/cashpilot-server /cashpilot-server
+
+FROM bin-${BIN_LAYOUT} AS bin-selected
+
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+ARG CASHPILOT_VERSION=dev
+# .github/trivy/read-version.sh reads the version from the image env.
+ENV CASHPILOT_VERSION=${CASHPILOT_VERSION}
+LABEL org.opencontainers.image.version="${CASHPILOT_VERSION}"
 WORKDIR /app
 RUN useradd -M -u 1000 -g 0 -d /data -s /usr/sbin/nologin cashpilot \
     && install -d -m 0700 -o 1000 -g 0 /data /fleet
 COPY probe.sh /app/probe.sh
 COPY entrypoint.sh /app/entrypoint.sh
 COPY cashpilot-cli.sh /usr/local/bin/cashpilot
-COPY cashpilot-server /app/cashpilot-server
+COPY --from=bin-selected /cashpilot-server /app/cashpilot-server
 COPY services /app/services
 COPY app/i18n /app/app/i18n
 COPY app/themes.json /app/app/themes.json

@@ -106,7 +106,7 @@ rating:
       deposits or staking, with too little evidence about withdrawals of host earnings.
     payout_terms: Crypto only, low minimums, an extra 15% fee on non-CLORE rentals
     account_safety: Sole-discretion termination; forfeiture on prohibited use; no pattern of reports found
-    terms_fit: CashPilot does not run Clore.ai. Install Clore’s hosting agent on your GPU server.
+    terms_fit: CashPilotClub does not run Clore.ai. Install Clore’s hosting agent on your GPU server.
     traffic_transparency: Forbidden uses listed; how renters are checked is not described
     privacy: Clore’s public agent repository describes hardware monitoring. We could not verify an open-source
       licence or a complete list of data the agent collects.

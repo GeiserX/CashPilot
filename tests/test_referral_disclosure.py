@@ -117,7 +117,7 @@ def test_the_note_only_states_the_commission():
     note = referral_note(
         {"referral": {"code": "A1", "signup_url": "https://x.example/r/A1"}, "website": "https://www.x.example"}
     )
-    assert note == "<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>"
+    assert note == "<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>"
 
 
 def test_the_readme_discloses_before_the_first_list_of_links():

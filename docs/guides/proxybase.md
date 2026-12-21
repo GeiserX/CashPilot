@@ -4,7 +4,7 @@
 >
 > **Website:** [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 >
 > Sign up with an email and a password. The Google sign-in does not send the referral code.
 
@@ -43,17 +43,17 @@ The site lists a $0.20 minimum. A request always withdraws the full balance, as 
 
 Sign up at [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO). If the referral field is not pre-filled, enter referral code `nXzS3c6iTO` in the **Referral Code** box before creating your account. Create the account with an email and a password, not with Google: the Google sign-in does not send the referral code.
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Get your Access Token
 
 After signing up and verifying your email, open your ProxyBase dashboard and copy your **Access Token**. It is shown in the Docker command on the setup page and looks like a short alphanumeric string.
 
-### 3. Deploy with CashPilot
+### 3. Deploy with CashPilotClub
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **ProxyBase** row, or click **+ Add service** in the top bar and pick it there. Enter your Access Token and a device name (no spaces), then click **Deploy ProxyBase**.
+In the CashPilotClub web UI, open **Catalog** and click **Add** on the **ProxyBase** row, or click **+ Add service** in the top bar and pick it there. Enter your Access Token and a device name (no spaces), then click **Deploy ProxyBase**.
 
-> **Upgrading from an older CashPilot?** ProxyBase moved to a new client image and replaced its credentials: the old `USER_ID`/`DEVICE_NAME` values are retired and cannot be reused. Generate a fresh **Access Token** in your ProxyBase dashboard, then re-deploy ProxyBase from the catalog with it (plus a Device Name); existing containers built on the old image have stopped earning.
+> **Upgrading from an older CashPilotClub?** ProxyBase moved to a new client image and replaced its credentials: the old `USER_ID`/`DEVICE_NAME` values are retired and cannot be reused. Generate a fresh **Access Token** in your ProxyBase dashboard, then re-deploy ProxyBase from the catalog with it (plus a Device Name); existing containers built on the old image have stopped earning.
 
 ## Docker Configuration
 
@@ -79,10 +79,10 @@ Fix: **Remove** the ProxyBase service, then **Deploy** it again from the catalog
 
 The client asks ProxyBase for a relay once, when it starts. If that request fails, it uses a built-in default relay that no longer answers, and it keeps retrying that relay without asking again. It earns nothing, but the container still looks healthy. A restart fixes it.
 
-CashPilot notices after half an hour of retries with no `Balance:` line. It shows the copy under **Needs fixing** and restarts the copy itself, at most once every 6 hours. It also restarts a copy through a proxy (the **Proxies** page) the same way, but that copy does not show under **Needs fixing**. If the warning stays after a restart, check that the box can reach the internet.
+CashPilotClub notices after half an hour of retries with no `Balance:` line. It shows the copy under **Needs fixing** and restarts the copy itself, at most once every 6 hours. It also restarts a copy through a proxy (the **Proxies** page) the same way, but that copy does not show under **Needs fixing**. If the warning stays after a restart, check that the box can reach the internet.
 
 ### Container loops on `Missing ID and NAME`
 
 The peer client accepts its credentials **only as command-line arguments**. Its error text also offers "environment variables ID and NAME", but no published image actually reads them. A container started with only the environment variables loops on `Missing ID and NAME` forever while showing as "running".
 
-CashPilot releases from 2026-07-17 through 1.35.x deployed exactly that shape, so **every fresh ProxyBase deploy in that window hit this** (issue #343). Current CashPilot passes the token and device name as arguments. Fix: upgrade CashPilot, then **Deploy** ProxyBase again from the catalog. If you used an exported compose file from an affected release, re-export it, because old exports carried literal `${ID}` placeholders in the command.
+CashPilotClub releases from 2026-07-17 through 1.35.x deployed exactly that shape, so **every fresh ProxyBase deploy in that window hit this** (issue #343). Current CashPilotClub passes the token and device name as arguments. Fix: upgrade CashPilotClub, then **Deploy** ProxyBase again from the catalog. If you used an exported compose file from an affected release, re-export it, because old exports carried literal `${ID}` placeholders in the command.

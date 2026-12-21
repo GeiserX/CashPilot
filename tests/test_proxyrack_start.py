@@ -20,10 +20,12 @@ from app import catalog, orchestrator, producer_state
 from tests.test_storj_stop_grace import _run_kwargs
 
 WAITING = (
-    "2026-11-27T23:24:37.000000000Z [CashPilot] ProxyRack's update server cannot be reached, and ProxyRack's "
+    "2026-11-27T23:24:37.000000000Z [CashPilotClub] ProxyRack's update server cannot be reached, and ProxyRack's "
     "client cannot start without it. Trying again in 5 minutes."
 )
-STOPPED = "2026-11-27T23:18:08.000000000Z [CashPilot] ProxyRack's client stopped. Starting it again in 5 minutes."
+STOPPED = "2026-11-27T23:18:08.000000000Z [CashPilotClub] ProxyRack's client stopped. Starting it again in 5 minutes."
+LEGACY_WAITING = WAITING.replace("[CashPilotClub]", "[CashPilot]")
+LEGACY_STOPPED = STOPPED.replace("[CashPilotClub]", "[CashPilot]")
 CONNECTED = "2026-11-27T23:03:07.000000000Z INFO\tdialer_listener/dialer_listener.go:56\tconnected to server"
 
 
@@ -95,5 +97,8 @@ def test_a_waiting_copy_is_shown_and_never_restarted():
         printed = line.split("Z ", 1)[1]
         assert printed in _script(), "the signal must match a line the start really prints"
         assert producer_state.windowed_hit(line, signal)
+        assert not producer_state.windowed_hit(f"{line}\n{CONNECTED}", signal)
+    for line in (LEGACY_WAITING, LEGACY_STOPPED):
+        assert producer_state.windowed_hit(line, signal), "existing CashPilot logs remain covered"
         assert not producer_state.windowed_hit(f"{line}\n{CONNECTED}", signal)
     assert "nothing to fix on your side" in signal["means"]

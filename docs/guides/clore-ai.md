@@ -4,7 +4,7 @@
 >
 > **Website:** [Clore.ai](https://clore.ai/register?ref_id=hq5z8kvc)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -36,11 +36,11 @@ Clore.ai is a peer-to-peer GPU marketplace. You list a Linux machine with NVIDIA
 
 Sign up at [Clore.ai](https://clore.ai/register?ref_id=hq5z8kvc).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
-### 2. Run it outside CashPilot
+### 2. Run it outside CashPilotClub
 
-CashPilot cannot deploy Clore. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. In Clore.ai's dashboard, open **My Servers**, click **Add Server** and run the install command it gives you as root on the GPU machine. The installer sets up Docker and Clore.ai's hosting agent, but not the NVIDIA driver: `nvidia-smi` must work first. Renters reach their containers through forwarded ports (22, 8080 and 3000-4000 by default), so open or forward them on your router. CashPilot does not read Clore.ai earnings either, so check them in the provider's dashboard.
+CashPilotClub cannot deploy Clore. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. In Clore.ai's dashboard, open **My Servers**, click **Add Server** and run the install command it gives you as root on the GPU machine. The installer sets up Docker and Clore.ai's hosting agent, but not the NVIDIA driver: `nvidia-smi` must work first. Renters reach their containers through forwarded ports (22, 8080 and 3000-4000 by default), so open or forward them on your router. CashPilotClub does not read Clore.ai earnings either, so check them in the provider's dashboard.
 
 ## Docker Configuration
 
