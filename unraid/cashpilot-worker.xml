@@ -8,7 +8,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/GeiserX/CashPilot/issues</Support>
   <Project>https://github.com/GeiserX/CashPilot</Project>
-  <Overview>(CashPilotClub UI and CashPilot Socket Proxy required separately) CashPilotClub Worker is the Docker agent that deploys and monitors passive income containers on this server.&#xD;
+  <Overview>(CashPilotClub UI and CashPilotClub Socket Proxy required separately) CashPilotClub Worker is the Docker agent that deploys and monitors passive income containers on this server.&#xD;
 [br][br]&#xD;
 The worker has no Docker socket. It reaches Docker only through the cashpilot-socket-proxy container, which refuses every Docker call the worker does not make. Install and start that template first, and give both the same Filtered socket folder.&#xD;
 [br][br]&#xD;

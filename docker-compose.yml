@@ -6,9 +6,9 @@
 #
 #   Start / update:  docker compose pull && docker compose up -d
 #
-# ONE CashPilot per Docker host. The container names in this file are fixed,
+# ONE CashPilotClub per Docker host. The container names in this file are fixed,
 # and a worker manages every container on its Docker engine that carries
-# CashPilot's labels, whichever install made it. Put a second install on
+# CashPilotClub's labels, whichever install made it. Put a second install on
 # another host or VM. docs/getting-started.md has the details.
 #
 # Images are PINNED to a major.minor series tag (replaced by the release

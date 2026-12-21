@@ -4,7 +4,7 @@
 >
 > **Website:** [AntGain](https://link.antgain.app/L3R06636)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -33,7 +33,7 @@ Not verified yet: we have found no independent proof that AntGain pays out, no c
 
 1. Sign up at [AntGain](https://link.antgain.app/L3R06636).
 
-    <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+    <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 2. Confirm your email with the code AntGain sends, or sign in with Google or GitHub. The referral link sets a cookie that lasts 24 hours, so finish sign-up in the same browser that day.
 3. In the AntGain dashboard, open **Settings** and find **API Key** under Account Settings. Click **Generate API Key** if there is none yet, and copy it. Treat it like a password.

@@ -4,7 +4,7 @@
 >
 > **Website:** [Trees App](https://api.trees.app/invite/?invite_code=Q73XKFB3)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -30,7 +30,7 @@ App-store reviewers report payouts, and we have yet to receive one ourselves. Tr
 
 1. Sign up at [Trees App](https://api.trees.app/invite/?invite_code=Q73XKFB3).
 
-    <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+    <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 2. Install Trees App on a device you own. Trees App offers Windows and macOS downloads (Apple Silicon and Intel), and Google Play lists the Android app. The App Store lists an iOS app, but it was last updated in July 2026 and the website still marks iOS as coming soon.
 3. Sign in with an emailed one-time code, Google, or Apple on iOS. If the app asks for an invite code, enter `Q73XKFB3`.

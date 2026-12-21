@@ -4,7 +4,7 @@
 >
 > **Website:** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -40,16 +40,16 @@ Crypto only. The minimum depends on the coin: USDT $5, USDC $5, TON $8, LTC $10,
 
 Sign up at [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ).
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Install the app
 
 Open **Download** in your Bytelixir dashboard to get the Windows or Android app.
 The official FAQ says Bytelixir has no plans for a Linux or Docker client.
 
-### 3. Track earnings in CashPilot
+### 3. Track earnings in CashPilotClub
 
-There is no container to deploy; CashPilot tracks Bytelixir's earnings through your
+There is no container to deploy; CashPilotClub tracks Bytelixir's earnings through your
 dashboard session. Sign in to Bytelixir with **Remember Me** ticked, press F12 →
 Application → Cookies, and paste three values under **Settings → Earnings collection**:
 `bytelixir_session`, `remember_web_…` and `XSRF-TOKEN`. The session cookie alone expires

@@ -4,7 +4,7 @@
 >
 > **Website:** [Teneo](https://hub.teneo.pro/signup?ref=PSA3BHPJ)
 >
-> <small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ## Description
 
@@ -48,7 +48,7 @@ A machine in a datacentre earns only on hosting providers Teneo has enabled, at 
 
 Open the [Expedition Hub sign-up page](https://hub.teneo.pro/signup?ref=PSA3BHPJ). The link fills in referral code `PSA3BHPJ`. If you open the Hub another way, type `PSA3BHPJ` in **Referral Code (optional)** on the sign-up page.
 
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+<small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
 
 ### 2. Install the Beacon and sign in
 
@@ -56,9 +56,9 @@ After creating your account, open **Teneo Beacon** under **Earn** on Teneo's web
 
 For a Raspberry Pi or a home server, install the Beacon CLI with the [install command in its README](https://github.com/TeneoProtocolAI/teneo-beacon-cli#install) instead. Run `teneo-beacon`, scan the QR code with your phone while you are signed in at the Hub, and confirm.
 
-### 3. Run it outside CashPilot
+### 3. Run it outside CashPilotClub
 
-CashPilot cannot deploy Teneo Protocol. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. CashPilot does not read Teneo Protocol earnings either, so check your Points and Fragments in your Expedition Hub account.
+CashPilotClub cannot deploy Teneo Protocol. The catalog has no Docker image for it, so its row in **Catalog** shows **Visit** instead of **Add**. CashPilotClub does not read Teneo Protocol earnings either, so check your Points and Fragments in your Expedition Hub account.
 
 ### 4. Bind a wallet for the USDC prizes
 
