@@ -3289,6 +3289,30 @@ async fn s7a_scoped_forget_recomputes_missing_alert_with_healthy_copy() {
 }
 
 #[test]
+fn s7c_forget_running_check_precedes_deploy_lock() {
+    let _guard = cashpilot_server::deployment_forget::acquire_deploy_lock("lock-running", Some(1))
+        .expect("lock");
+    let e = env();
+    exec(
+        &e.store,
+        r#"INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('lock-running', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('lock-running', 1, 'encrypted', '2026-01-01 00:00:00'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (1, 'box-a', 'cid-a', 'online', '2026-12-15 11:59:00', '[{"slug":"lock-running","status":"running"}]', '{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}');"#,
+    );
+    let result = cashpilot_server::deployment_forget::forget(
+        &e.store,
+        "lock-running",
+        &cashpilot_server::deployment_forget::WorkerArg::One(1),
+        now(),
+    );
+    assert!(matches!(
+        result,
+        Err(cashpilot_server::deployment_forget::Refusal::Conflict(
+            "api.still_runs_box_remove_there",
+            _
+        ))
+    ));
+}
+
+#[test]
 fn s7a_forget_observes_shared_deploy_lock() {
     let _guard = cashpilot_server::deployment_forget::acquire_deploy_lock("lock-only", Some(1))
         .expect("lock");
@@ -3399,4 +3423,12 @@ async fn s7b_confirmed_probe_mismatched_client_id_is_unreachable() {
             .unwrap()
             .starts_with("The worker refused the key")
     );
+}
+
+#[test]
+fn s7d_unrecorded_forget_ignores_other_worker_lock() {
+    use cashpilot_server::deployment_forget::{WorkerArg, acquire_deploy_lock, forget};
+    let _guard = acquire_deploy_lock("unrecorded", Some(1)).unwrap();
+    let e = env();
+    forget(&e.store, "unrecorded", &WorkerArg::One(2), now()).unwrap();
 }

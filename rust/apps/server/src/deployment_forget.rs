@@ -142,13 +142,6 @@ pub fn forget(
             _ => Refusal::Internal,
         })?;
 
-    // The fleet/legacy form uses a fleet-wide key because its owner worker is
-    // discovered from the deployment record. The guard spans all rereads and
-    // the commit, matching 3.x worker deploy locking.
-    let lock_worker = if placed.is_empty() { None } else { worker_id };
-    let _deploy_lock = acquire_deploy_lock(slug, lock_worker)
-        .map_err(|_| Refusal::Conflict("app.attn.no_missing_check", json!({})))?;
-
     let running = placement::runs_on(&workers, slug);
     let names = || {
         running
@@ -181,13 +174,16 @@ pub fn forget(
             json!({"slug": slug, "names": names()}),
         ));
     }
+    // 3.x checks all running placements before its deploy lock. Legacy records
+    // use the fleet key, while a recorded worker uses its own per-worker key.
+    let lock_worker = if managed && unplaced { None } else { worker_id };
+    let _deploy_lock = acquire_deploy_lock(slug, lock_worker)
+        .map_err(|_| Refusal::Conflict("app.attn.no_missing_check", json!({})))?;
     let deployed_at = if managed && (worker_id.is_none() || unplaced) {
         placement::sqlite_time(fleet.as_ref().and_then(|d| d.1.as_deref()))
     } else {
         None
     };
-    // Deploy locks: the Rust server has no deploy route yet, so none is held
-    // (rust/PLAN.md CARRIED).
     let cutoff = now - Duration::seconds(placement::STALE_WORKER_SECONDS);
     let grace = Duration::seconds(placement::MISSING_GRACE_SECONDS);
     let no_check = || Refusal::Conflict("app.attn.no_missing_check", json!({}));
