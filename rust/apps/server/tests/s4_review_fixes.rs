@@ -3128,3 +3128,71 @@ fn s7a_forget_observes_shared_deploy_lock() {
         ))
     ));
 }
+
+#[tokio::test]
+async fn s7b_confirmed_probe_matching_client_id_is_reachable() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0_u8; 2048];
+        let _ = stream.read(&mut request);
+        let body = r#"{"client_id":"client-1"}"#;
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+    });
+    let e = env();
+    exec(
+        &e.store,
+        &format!(
+            "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, client_id, expires_at) VALUES ('hash', 'box', 'announce', 'client-1', '2027-01-01 00:00:00'); INSERT INTO workers (name, url, client_id, status, key_confirmed, key_issued_at) VALUES ('box', 'http://{addr}', 'client-1', 'online', 1, '2026-01-01 00:00:00');"
+        ),
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/1?probe=true",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json()["worker"]["reachable"], true);
+    handle.join().unwrap();
+}
+
+#[tokio::test]
+async fn s7b_confirmed_probe_mismatched_client_id_is_unreachable() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0_u8; 2048];
+        let _ = stream.read(&mut request);
+        let body = r#"{"client_id":"another-worker"}"#;
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+    });
+    let e = env();
+    exec(
+        &e.store,
+        &format!(
+            "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, client_id, expires_at) VALUES ('hash', 'box', 'announce', 'client-1', '2027-01-01 00:00:00'); INSERT INTO workers (name, url, client_id, status, key_confirmed, key_issued_at) VALUES ('box', 'http://{addr}', 'client-1', 'online', 1, '2026-01-01 00:00:00');"
+        ),
+    );
+    let r = send(
+        &e.app,
+        "GET",
+        "/api/fleet/enrollment-tokens/1?probe=true",
+        Who::Cookie(&e.owner),
+        None,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.json()["worker"]["reachable"], false);
+    handle.join().unwrap();
+}
