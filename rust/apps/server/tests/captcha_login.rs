@@ -185,8 +185,22 @@ async fn login_page_shows_the_widget() {
         .insert(ConnectInfo(SocketAddr::from(([10, 1, 0, 1], 50000))));
     let resp = env.app.clone().oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+    let policy = resp.headers()[header::CONTENT_SECURITY_POLICY]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(policy.contains("frame-src 'self' https://challenges.cloudflare.com;"));
+    assert!(!policy.contains("hcaptcha.com"));
     let html =
         String::from_utf8_lossy(&to_bytes(resp.into_body(), 1 << 20).await.unwrap()).into_owned();
+    let nonce = html
+        .split_once(r#"nonce=""#)
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    assert!(policy.contains(&format!("'nonce-{nonce}'")));
     assert!(
         html.contains(r#"class="cf-turnstile" data-sitekey="site-id-for-tests""#),
         "{html}"
