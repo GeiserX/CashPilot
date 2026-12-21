@@ -21,7 +21,7 @@ CasaOS アプリストアへの未マージのプルリクエストにあるパ�
 
 Unraid にはライセンスが必要です。まだお持ちでない場合は、私たちの[紹介リンク](https://unraid.net/pricing?via=b4de8c)から購入できます。紹介リンクです。CashPilotClub がライセンス価格の 10% を受け取りますが、あなたの費用は増えません。
 
-Apps タブで **CashPilotClub** を検索し、3 つのテンプレートをインストールします。
+Apps タブで **CashPilot** を検索し、3 つのテンプレートをインストールします。
 `cashpilot`(ダッシュボード)、`cashpilot-socket-proxy`、`cashpilot-worker` です。
 
 1. `cashpilot-socket-proxy`（`drumsergio/cashpilot-socket-proxy`）をインストールします。`/var/run/docker.sock` を読み取り専用でマウントする唯一のコンテナで、ネットワークを持たず、sockguard ポリシーとそのダイジェストがイメージに組み込まれています。
@@ -76,7 +76,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid のテンプレートは�
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub は TrueNAS の **community** トレインにあります。Apps を開き、次に Discover Apps を開いて、
-**CashPilotClub** を検索してください。
+**CashPilot** を検索してください。
 
 アプリの定義は
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot

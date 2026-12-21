@@ -22,7 +22,7 @@ CasaOS 앱 스토어에 열려 있는 풀 리퀘스트의 패키지는 여전히
 
 Unraid에는 라이선스가 필요합니다. 아직 없다면 저희 [추천 링크](https://unraid.net/pricing?via=b4de8c)를 통해 구입할 수 있습니다. 추천 링크: CashPilotClub이 라이선스 가격의 10%를 받으며, 사용자에게는 추가 비용이 없습니다.
 
-Apps 탭에서 **CashPilotClub**을 검색하고 세 템플릿을 설치하십시오:
+Apps 탭에서 **CashPilot**을 검색하고 세 템플릿을 설치하십시오:
 `cashpilot`(대시보드), `cashpilot-socket-proxy`, `cashpilot-worker`입니다.
 
 1. `cashpilot-socket-proxy`(`drumsergio/cashpilot-socket-proxy`)를 설치합니다. `/var/run/docker.sock`을 읽기 전용으로 마운트하는 유일한 컨테이너이며, 네트워크가 없고 sockguard 정책과 그 다이제스트가 이미지에 내장되어 있습니다.
@@ -77,7 +77,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid 의 템플릿은 대시보
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub은 TrueNAS **community** 트레인에 있습니다. Apps를 열고 Discover Apps로
-이동한 다음 **CashPilotClub**을 검색하십시오.
+이동한 다음 **CashPilot**을 검색하십시오.
 
 앱 정의는
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot 에서 관리되며

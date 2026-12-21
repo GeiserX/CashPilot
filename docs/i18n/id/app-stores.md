@@ -22,7 +22,7 @@ socket itu sendiri, itu setara dengan root di host.
 
 Unraid memerlukan lisensi. Jika Anda belum punya, Anda bisa membelinya melalui [tautan referal](https://unraid.net/pricing?via=b4de8c) kami. Tautan referal: CashPilotClub mendapat 10% dari harga lisensi, tanpa biaya tambahan bagi Anda.
 
-Cari **CashPilotClub** di tab Apps dan pasang tiga template:
+Cari **CashPilot** di tab Apps dan pasang tiga template:
 `cashpilot` (dasbor), `cashpilot-socket-proxy`, dan `cashpilot-worker`.
 
 1. Instal `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Ini satu-satunya kontainer yang memasang `/var/run/docker.sock`, hanya-baca, tidak punya jaringan, dan membawa kebijakan sockguard beserta digest-nya di dalam image.
@@ -78,7 +78,7 @@ Template di https://github.com/GeiserX/CashPilot/tree/main/unraid mematok dasbor
 ### TrueNAS SCALE { #truenas-scale }
 
 CashPilotClub ada di train **community** TrueNAS. Buka Apps, lalu Discover Apps,
-dan cari **CashPilotClub**.
+dan cari **CashPilot**.
 
 Definisi aplikasinya dikelola di
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot dan mengunci
