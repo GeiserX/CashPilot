@@ -10,6 +10,8 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
+use tokio::sync::Notify;
+
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -41,6 +43,11 @@ type DeployLockKey = (Option<i64>, String);
 type DeployLockSet = Arc<Mutex<BTreeSet<DeployLockKey>>>;
 
 static DEPLOY_LOCKS: OnceLock<DeployLockSet> = OnceLock::new();
+static DEPLOY_LOCK_NOTIFY: OnceLock<Arc<Notify>> = OnceLock::new();
+
+fn deploy_lock_notify() -> &'static Arc<Notify> {
+    DEPLOY_LOCK_NOTIFY.get_or_init(|| Arc::new(Notify::new()))
+}
 
 fn deploy_locks() -> &'static DeployLockSet {
     DEPLOY_LOCKS.get_or_init(|| Arc::new(Mutex::new(BTreeSet::new())))
@@ -69,6 +76,23 @@ impl Drop for DeployLockGuard {
     fn drop(&mut self) {
         if let Ok(mut locks) = deploy_locks().lock() {
             locks.remove(&self.key);
+        }
+        deploy_lock_notify().notify_waiters();
+    }
+}
+
+/// Wait for the shared per-service lock. Deploy and restore owners use this
+/// async form because 3.x serializes concurrent owners with `asyncio.Lock`.
+pub async fn acquire_deploy_lock_waiting(
+    slug: &str,
+    worker_id: Option<i64>,
+) -> Result<DeployLockGuard, DeployLockError> {
+    loop {
+        let notified = deploy_lock_notify().notified();
+        match acquire_deploy_lock(slug, worker_id) {
+            Ok(guard) => return Ok(guard),
+            Err(DeployLockError::Busy) => notified.await,
+            Err(error) => return Err(error),
         }
     }
 }

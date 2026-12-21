@@ -3288,6 +3288,22 @@ async fn s7a_scoped_forget_recomputes_missing_alert_with_healthy_copy() {
     );
 }
 
+#[tokio::test]
+async fn s7c_deploy_lock_waiting_owner_serializes() {
+    let guard = cashpilot_server::deployment_forget::acquire_deploy_lock("wait-lock", Some(1))
+        .expect("first lock");
+    let waiter = tokio::spawn(async {
+        cashpilot_server::deployment_forget::acquire_deploy_lock_waiting("wait-lock", Some(1))
+            .await
+            .expect("waiting lock")
+    });
+    tokio::task::yield_now().await;
+    assert!(!waiter.is_finished());
+    drop(guard);
+    let second = waiter.await.unwrap();
+    drop(second);
+}
+
 #[test]
 fn s7c_forget_running_check_precedes_deploy_lock() {
     let _guard = cashpilot_server::deployment_forget::acquire_deploy_lock("lock-running", Some(1))
