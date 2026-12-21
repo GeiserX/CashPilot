@@ -336,6 +336,50 @@ fn first_join_ignores_another_folders_legacy_keychain() {
     );
     assert_eq!(detect_desktop_1x(dir.path(), &cfg), None);
 
+    // A malformed record for the marker's revision is not Go's: Go writes `worker` and
+    // `enrolment` as strings (`pairing.go:26-30`). The same full rollback, and the next
+    // start finds nothing to repair and no 1.x folder.
+    for (worker, enrolment) in [
+        (serde_json::json!({}), serde_json::json!("")),
+        (serde_json::json!(""), serde_json::json!(5)),
+        (serde_json::Value::Null, serde_json::json!("")),
+    ] {
+        let kc = FakeKeychain::new(true);
+        let (dir, before) = stopped_first_join(
+            &DesktopConfig {
+                mode: "lead".to_owned(),
+                first_run_complete: true,
+                ..DesktopConfig::default()
+            },
+            &kc,
+        );
+        let malformed = serde_json::json!({
+            "revision": marker(dir.path()),
+            "worker": worker,
+            "enrolment": enrolment,
+        });
+        fs::write(
+            dir.path().join(FALLBACK_PAIRING_ALT),
+            serde_json::to_vec(&malformed).unwrap(),
+        )
+        .unwrap();
+        let store = PairingStore::new(dir.path(), &kc);
+        for expected in [PublicationRepair::RolledBack, PublicationRepair::Nothing] {
+            assert_eq!(
+                store.repair_interrupted_publication(false).unwrap(),
+                expected,
+                "{malformed}"
+            );
+            assert_eq!(
+                fs::read(dir.path().join(CONFIG_FILE)).unwrap(),
+                before,
+                "{malformed}"
+            );
+            let (cfg, _) = load_config(dir.path()).unwrap();
+            assert_eq!(detect_desktop_1x(dir.path(), &cfg), None, "{malformed}");
+        }
+    }
+
     // A Go 2.x carry-over: an untagged credential staged for the marker's revision.
     let kc = FakeKeychain::new(true);
     let (dir, before) = stopped_first_join(
