@@ -315,18 +315,39 @@ pub fn default_bind_ip() -> IpAddr {
 pub struct BoundWorker {
     tcp: TcpListener,
     router: Router,
+    state: Arc<WorkerState>,
 }
 
+/// Seconds between two looks at Docker while serving (`lan_fence.GUARD_SECONDS`, the cadence of
+/// 3.x's wait-for-Docker and guard loops).
+pub const DOCKER_OBSERVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl BoundWorker {
-    /// Serve until `shutdown` resolves, then drain the open connections.
+    /// The state the routes serve, shared with the Docker observer.
+    pub fn state(&self) -> Arc<WorkerState> {
+        self.state.clone()
+    }
+
+    /// Serve until `shutdown` resolves, then drain the open connections. Docker is looked at
+    /// once at the start and every [`DOCKER_OBSERVE_INTERVAL`] after, so `/api/health` reports
+    /// an outage without calling Docker itself, as 3.x's does.
     pub async fn serve<S>(self, shutdown: S) -> Result<(), String>
     where
         S: std::future::Future<Output = ()> + Send + 'static,
     {
-        axum::serve(self.tcp, self.router)
+        let state = self.state.clone();
+        let observer = tokio::spawn(async move {
+            loop {
+                state.observe_docker().await;
+                tokio::time::sleep(DOCKER_OBSERVE_INTERVAL).await;
+            }
+        });
+        let served = axum::serve(self.tcp, self.router)
             .with_graceful_shutdown(shutdown)
             .await
-            .map_err(|e| format!("worker server error: {e}"))
+            .map_err(|e| format!("worker server error: {e}"));
+        observer.abort();
+        served
     }
 }
 
@@ -412,10 +433,53 @@ pub async fn bind(
     {
         state.secure_vm_of = Some(vm.chars().take(64).collect());
     }
-    let router = build_worker_router_with_state(Arc::new(state));
+    let state = Arc::new(state);
+    let router = build_worker_router_with_state(state.clone());
     let addr = SocketAddr::new(bind_ip, port);
     let tcp = TcpListener::bind(addr)
         .await
         .map_err(|e| format!("bind {addr}: {e}"))?;
-    Ok(BoundWorker { tcp, router })
+    Ok(BoundWorker { tcp, router, state })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A worker whose Docker never answers reports the outage through `/api/health`'s state
+    /// even when no request calls Docker, as 3.x's start and loops record it.
+    #[tokio::test]
+    async fn serving_records_a_docker_outage_without_any_request() {
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = closed.local_addr().unwrap().port();
+        drop(closed);
+        let docker = DockerClient::new(DockerEndpoint::Tcp {
+            host: "127.0.0.1".to_owned(),
+            port,
+        });
+        let auth = WorkerAuthConfig {
+            worker_key: None,
+            fleet_key: None,
+            key_pending: false,
+            worker_name: "box-1".to_owned(),
+            worker_url: "http://127.0.0.1:8081".to_owned(),
+        };
+        let state = Arc::new(WorkerState::new(auth, docker));
+        let bound = BoundWorker {
+            tcp: TcpListener::bind("127.0.0.1:0").await.unwrap(),
+            router: build_worker_router_with_state(state.clone()),
+            state: state.clone(),
+        };
+        assert!(state.health.lock().unwrap().docker_unreachable_since.is_none());
+        let serving = tokio::spawn(bound.serve(std::future::pending()));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while state.health.lock().unwrap().docker_unreachable_since.is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no outage recorded while serving"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        serving.abort();
+    }
 }

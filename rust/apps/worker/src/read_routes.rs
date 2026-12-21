@@ -177,7 +177,7 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
         .docker
         .list_containers_with_filters(true, Some(&filters))
         .await;
-    state.record_docker_result(&res);
+    state.record_listing_result(&res);
     let raw_list = res?;
     let mut rows = Vec::new();
     for c in raw_list {

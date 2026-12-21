@@ -3049,3 +3049,28 @@ async fn repeated_body_keys_keep_the_last_value() {
     assert_eq!(body["detail"][0]["type"], "finite_number");
     assert_eq!(body["detail"][0]["loc"], json!(["body", "settle_seconds"]));
 }
+
+/// A listing Docker refuses is an outage that a working ping does not end: `/api/containers`
+/// still answers `[]`, and only a listing that works ends it (`_mark_listing_failed`,
+/// `_mark_docker_listed`).
+#[tokio::test]
+async fn a_failed_listing_stays_an_outage_until_a_listing_works() {
+    let mut fake = FakeDockerState::default();
+    fake.replies.insert(
+        "GET /containers/json".into(),
+        (StatusCode::INTERNAL_SERVER_ERROR, br#"{"message":"containerd wedged"}"#.to_vec()),
+    );
+    let h = harness(fake, |_| {}).await;
+    let outage = |h: &Harness| h.state.health.lock().unwrap().docker_unreachable_since.is_some();
+    let (st, body) = send(&h.app, Method::GET, "/api/containers", TOK, None).await;
+    assert_eq!((st, body), (StatusCode::OK, json!([])));
+    assert!(outage(&h), "a refused listing is an outage");
+    // The status route pings after its listing; the ping answers.
+    let (st, _) = send(&h.app, Method::GET, "/api/status", TOK, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(outage(&h), "a ping does not end a listing outage");
+    h.fake.lock().unwrap().replies.remove("GET /containers/json");
+    let (st, _) = send(&h.app, Method::GET, "/api/containers", TOK, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!outage(&h), "a listing that works ends it");
+}

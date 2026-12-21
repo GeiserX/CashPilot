@@ -39,6 +39,9 @@ pub const MAX_INSTANCES: i64 = 10;
 #[derive(Debug, Clone)]
 pub struct HealthTracker {
     pub docker_unreachable_since: Option<Instant>,
+    /// A container listing failed (`orchestrator._docker_listing_failed`): only a listing that
+    /// works ends the outage, never a ping or another call Docker answers.
+    pub docker_listing_failed: bool,
     pub ui_connected: bool,
     pub last_heartbeat: String,
     pub last_heartbeat_ok: Instant,
@@ -51,6 +54,7 @@ impl Default for HealthTracker {
     fn default() -> Self {
         Self {
             docker_unreachable_since: None,
+            docker_listing_failed: false,
             ui_connected: false,
             last_heartbeat: "never".to_owned(),
             last_heartbeat_ok: Instant::now(),
@@ -245,7 +249,10 @@ impl WorkerState {
                 | DockerError::Api { .. }
                 | DockerError::ResponseTooLarge { .. },
             ) => {
-                tracker.docker_unreachable_since = None;
+                // `_mark_docker_available`: an answer does not end a listing outage.
+                if !tracker.docker_listing_failed {
+                    tracker.docker_unreachable_since = None;
+                }
             }
             Err(
                 DockerError::Connect(_)
@@ -257,6 +264,38 @@ impl WorkerState {
                     .docker_unreachable_since
                     .get_or_insert_with(Instant::now);
             }
+        }
+    }
+
+    /// The outcome of a container listing (`_mark_listing_failed` / `_mark_docker_listed`).
+    /// Any failure, an error status included, is an outage that only a listing that works ends:
+    /// a daemon that answers the ping but cannot list its containers manages nothing.
+    pub fn record_listing_result<T>(&self, res: &Result<T, DockerError>) {
+        let mut tracker = self.health.lock().unwrap_or_else(|e| e.into_inner());
+        if res.is_ok() {
+            tracker.docker_listing_failed = false;
+            tracker.docker_unreachable_since = None;
+        } else {
+            tracker.docker_listing_failed = true;
+            tracker
+                .docker_unreachable_since
+                .get_or_insert_with(Instant::now);
+        }
+    }
+
+    /// One look at Docker, as 3.x's start, wait-for-Docker, guard and fence loops take it, so
+    /// `/api/health` sees an outage even when nothing else calls Docker: a ping, then, while a
+    /// listing outage is open, the listing again (`_recheck_status_listing`).
+    pub async fn observe_docker(&self) {
+        let ping = self.docker.ping().await;
+        self.record_docker_result(&ping);
+        let listing_failed = self
+            .health
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .docker_listing_failed;
+        if listing_failed {
+            let _ = crate::read_routes::list_managed_containers(self).await;
         }
     }
 
