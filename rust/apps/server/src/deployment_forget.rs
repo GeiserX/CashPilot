@@ -667,3 +667,66 @@ fn deploy_records(
     }
     Ok(records)
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cashpilot_store_server::OpenOptions;
+
+    #[test]
+    fn transaction_rereads_inventory_before_forget() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO deployments (slug, container_id, status) VALUES ('honeygain', '', 'running')",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO workers (name, client_id, url, status, key_confirmed, containers, system_info, last_heartbeat) \
+                 VALUES ('Box', 'cid-box', 'http://localhost', 'offline', 1, '[]', '{\"docker_available\":true}', '2026-01-01 00:00:00')",
+                [],
+            )
+            .unwrap();
+        });
+
+        let (fleet, placed, workers) = store.with_connection(|conn| {
+            (
+                deployment(conn, "honeygain").unwrap(),
+                placements(conn, "honeygain").unwrap(),
+                placement::list_workers(conn).unwrap(),
+            )
+        });
+        let outcome = store.with_connection_mut(|conn| {
+            conn.execute(
+                "UPDATE workers SET containers='[{\"slug\":\"honeygain\",\"status\":\"running\"}]'",
+                [],
+            )
+            .unwrap();
+            forget_if_unchanged(
+                &store,
+                conn,
+                "honeygain",
+                None,
+                false,
+                &fleet,
+                &placed,
+                &workers,
+            )
+        });
+        assert!(matches!(outcome, Ok(Txn::Conflict("app.attn.no_missing_check"))));
+        assert_eq!(
+            store.with_connection(|conn| {
+                conn.query_row(
+                    "SELECT COUNT(*) FROM deployments WHERE slug='honeygain'",
+                    [],
+                    |r| r.get::<_, i64>(0),
+                )
+                .unwrap()
+            }),
+            1
+        );
+    }
+}
