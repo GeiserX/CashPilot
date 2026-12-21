@@ -30,6 +30,10 @@ fn allowlist_repository_and_names_match_go() {
 
     let def = LinuxVmNames::for_instance(&InstanceId::DEFAULT);
     assert_eq!(def.vm, "CashPilot-VM");
+    assert_eq!(
+        def.install_file.to_string_lossy(),
+        "/var/lib/cashpilot-vm-desktop/install.json"
+    );
     let second = LinuxVmNames::for_instance(&InstanceId::parse("box-2").unwrap());
     assert_eq!(second.vm, "CashPilot-VM-box-2");
     assert_ne!(def.state_dir, second.state_dir);
@@ -58,6 +62,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
             Ok(HostScan {
                 copies,
                 engines_checked: Vec::new(),
+                skipped: Vec::new(),
             })
         }),
         Box::new(|_, _, _, _| Ok(())),
@@ -97,6 +102,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
             Ok(HostScan {
                 copies,
                 engines_checked: Vec::new(),
+                skipped: Vec::new(),
             })
         }),
         Box::new(|| {

@@ -7,7 +7,7 @@
 use crate::names::{Names, product_names};
 use cashpilot_securevm_core::GoTime;
 use cashpilot_securevm_core::goflag::go_quote;
-use cashpilot_securevm_core::gojson::{marshal_indent, write_atomic};
+use cashpilot_securevm_core::gojson::marshal_indent;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -815,18 +815,44 @@ pub fn new_plan(o: PlanOptions, prev: Option<&Plan>) -> Result<Plan, String> {
     Ok(p)
 }
 
-/// plan.go:454 `Dynamic`.
+/// Deserializes a JSON `null` as `Vec::new()` (matching Go's `nil` slice).
+pub fn null_as_empty<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Option::<Vec<T>>::deserialize(d)?.unwrap_or_default())
+}
+
+/// plan.go:454 `Dynamic`. Uses `Option<Vec<Prefix>>` and Go's exact field names
+/// (`HostAddrs`, `OnLink`, `OwnIPs`, `Tunnels`) so `vm-inspect` JSON matches Go
+/// byte for byte (`null` for unset slices).
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase")]
 pub struct Dynamic {
-    #[serde(default)]
-    pub host_addrs: Vec<Prefix>,
-    #[serde(default)]
-    pub on_link: Vec<Prefix>,
-    #[serde(default)]
-    pub own_ips: Vec<Prefix>,
-    #[serde(default)]
-    pub tunnels: Vec<Prefix>,
+    #[serde(rename = "HostAddrs", default)]
+    pub host_addrs: Option<Vec<Prefix>>,
+    #[serde(rename = "OnLink", default)]
+    pub on_link: Option<Vec<Prefix>>,
+    #[serde(rename = "OwnIPs", default)]
+    pub own_ips: Option<Vec<Prefix>>,
+    #[serde(rename = "Tunnels", default)]
+    pub tunnels: Option<Vec<Prefix>>,
+}
+
+impl Dynamic {
+    pub fn from_vecs(
+        host_addrs: Vec<Prefix>,
+        on_link: Vec<Prefix>,
+        own_ips: Vec<Prefix>,
+        tunnels: Vec<Prefix>,
+    ) -> Self {
+        Self {
+            host_addrs: (!host_addrs.is_empty()).then_some(host_addrs),
+            on_link: (!on_link.is_empty()).then_some(on_link),
+            own_ips: (!own_ips.is_empty()).then_some(own_ips),
+            tunnels: (!tunnels.is_empty()).then_some(tunnels),
+        }
+    }
 }
 
 impl Plan {
@@ -856,8 +882,11 @@ impl Plan {
             }
         }
         let mut dyn_rows: Vec<Prefix> = Vec::new();
-        for set in [&d.host_addrs, &d.on_link, &d.own_ips, &d.tunnels] {
-            for &q in set {
+        for items in [&d.host_addrs, &d.on_link, &d.own_ips, &d.tunnels]
+            .into_iter()
+            .flatten()
+        {
+            for &q in items {
                 if let Some(u) = q.unmap() {
                     dyn_rows.push(u);
                 }
@@ -1611,7 +1640,7 @@ pub fn write_status(dir: &Path, mut s: Status) -> Result<(), String> {
     s.version = STATUS_VERSION;
     let mut text = marshal_indent(&s)?;
     text.push('\n');
-    write_atomic(&dir.join(STATUS_FILE), text.as_bytes(), 0o644)
+    crate::artifacts::write_journaled_atomic(dir, STATUS_FILE, text.as_bytes(), 0o644)
 }
 
 /// status.go:81 `ReadStatus`.

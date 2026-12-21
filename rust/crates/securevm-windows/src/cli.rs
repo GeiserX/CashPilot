@@ -168,8 +168,9 @@ impl RotatingLog {
 }
 
 /// vm_guard.go `runVMGuardMain`, the product entry. Off Windows it is Go's
-/// refusal. On Windows the folder check runs as in Go and then runs the real
-/// [`crate::guard::GuardEngine`] over [`crate::host::WinHost`].
+/// refusal. On Windows it verifies the provisioned directory identity, wires
+/// `default_echo` and the rotating log (echoing to stderr when `once != ""`),
+/// and runs [`crate::guard::GuardEngine`].
 pub fn run_vm_guard_main(dir: &str, once: &str, on_windows: bool, stderr: &mut dyn Write) -> i32 {
     if !on_windows {
         let _ = writeln!(stderr, "vm-guard: {ERR_UNSUPPORTED}");
@@ -182,13 +183,31 @@ pub fn run_vm_guard_main(dir: &str, once: &str, on_windows: bool, stderr: &mut d
             return 2;
         }
     };
-    let log = RotatingLog::new(Path::new(&clean_dir));
-    let logf = |msg: &str| {
+    if let Err(e) = crate::artifacts::check_created_directory(Path::new(&clean_dir)) {
+        let _ = writeln!(stderr, "vm-guard: {e}");
+        return 2;
+    }
+    let log_dir = PathBuf::from(&clean_dir);
+    let echo_stderr = !once.is_empty();
+    let log_for_engine = RotatingLog::new(&log_dir);
+    let log_for_cli = RotatingLog::new(&log_dir);
+    let logf = move |msg: &str| {
         let line = utc_log_line(chrono::Utc::now(), msg);
-        log.write(line.as_bytes());
+        log_for_cli.write(line.as_bytes());
+        if echo_stderr {
+            let _ = std::io::stderr().write_all(line.as_bytes());
+        }
     };
     let mut engine =
         crate::guard::GuardEngine::new(crate::host::WinHost::new(&clean_dir), &clean_dir);
+    engine.echo = Some(Box::new(crate::host::default_echo));
+    engine.logf = Some(Box::new(move |msg: &str| {
+        let line = utc_log_line(chrono::Utc::now(), msg);
+        log_for_engine.write(line.as_bytes());
+        if echo_stderr {
+            let _ = std::io::stderr().write_all(line.as_bytes());
+        }
+    }));
     let ctx = Ctx::background();
     run_vm_guard(&ctx, &mut engine, once, &logf)
 }

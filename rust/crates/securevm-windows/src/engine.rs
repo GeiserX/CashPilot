@@ -2,19 +2,20 @@
 //! `cashpilot_desktop_app::securevm::SecureVmEngine` for rows R01–R11 on Windows,
 //! keyed by [`InstanceId`] (`InstanceId::DEFAULT` maps to `CashPilot-VM`).
 
-use crate::build::{INSTALL_HAS_VM, INSTALL_STAGE_FILE, PRODUCT_KEY_RE, PROOF_FILE};
+use crate::build::{INSTALL_HAS_VM, INSTALL_STAGE_FILE, PRODUCT_KEY_RE};
 use crate::guard::GUARD_INTERVAL;
 use crate::host::{WimImage, is_valid_edition, pick_image};
 use crate::names::{Names, instance_names};
+use crate::proof::{PROOF_FILE, read_proof_doc};
 use crate::types::{
-    DEFAULT_GUEST_MEMORY, FENCE_CUT, FENCE_HELD, FENCE_REPROVE, FENCE_UNPROVEN, GIB, LOCK_FILE,
-    NET_ABSENT, PLAN_FILE, STATUS_FILE, WIN_PATH_RE, read_status,
+    DEFAULT_GUEST_MEMORY, FENCE_UNPROVEN, GIB, LOCK_FILE, NET_ABSENT, PLAN_FILE, STATUS_FILE,
+    WIN_PATH_RE, read_status,
 };
 use cashpilot_desktop_app::i18n;
 use cashpilot_desktop_app::securevm::{
     PlaceError, Placement, ProgressFn, SecureVmCost, SecureVmEngine, SecureVmStatus,
 };
-use cashpilot_securevm_core::types::{Proof, RemoveResult};
+use cashpilot_securevm_core::types::{FENCE_UNKNOWN, NET_UNKNOWN, Proof, RemoveResult};
 use cashpilot_securevm_core::{Clock, Ctx, InstanceId, SystemClock};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -52,7 +53,8 @@ pub struct Media {
 pub type ImagesFn = Box<dyn Fn(&Ctx, &str) -> Result<Vec<WimImage>, String> + Send + Sync>;
 pub type HostCheckFn = Box<dyn Fn() -> HostVerdict + Send + Sync>;
 pub type ConsoleFn = Box<dyn Fn(&Ctx, &str) -> Result<(), String> + Send + Sync>;
-pub type ActionFn = Box<dyn Fn(&Ctx, &Media, &ProgressFn<'_>) -> Result<(), String> + Send + Sync>;
+pub type ActionFn =
+    Box<dyn Fn(&Ctx, Option<&Media>, &ProgressFn<'_>) -> Result<(), String> + Send + Sync>;
 pub type VerifyFn = Box<dyn Fn(&Ctx, &ProgressFn<'_>) -> Result<Proof, String> + Send + Sync>;
 pub type UndoFn =
     Box<dyn Fn(&Ctx, &ProgressFn<'_>) -> (RemoveResult, Result<(), String>) + Send + Sync>;
@@ -147,20 +149,23 @@ impl WinVmEngine {
         std::fs::symlink_metadata(self.dir.join(rel)).is_ok()
     }
 
+    /// Reads Go's `proof.json` (`ProofDoc` with `version`/`reason`/`steps`) and maps to UI `Proof`.
     fn read_proof(&self) -> Option<Proof> {
-        let raw = std::fs::read(self.dir.join(PROOF_FILE)).ok()?;
-        serde_json::from_slice(&raw).ok()
+        read_proof_doc(&self.dir.join(PROOF_FILE))
+            .ok()
+            .map(|d| d.to_ui_proof())
     }
 
     fn install_media(&self, planned: bool) -> (bool, bool) {
         if !planned {
             return (true, true);
         }
-        let stage = std::fs::read_to_string(self.dir.join(INSTALL_STAGE_FILE)).unwrap_or_default();
-        if stage == INSTALL_HAS_VM {
-            (false, false)
-        } else {
-            (true, true)
+        match std::fs::read_to_string(self.dir.join(INSTALL_STAGE_FILE)) {
+            Ok(stage) if stage == INSTALL_HAS_VM => (false, false),
+            Ok(_) => (true, true),
+            // Legacy plan with no install-stage file: if proof exists, VM is already built.
+            Err(_) if self.read_proof().is_some() => (false, false),
+            Err(_) => (true, true),
         }
     }
 
@@ -204,7 +209,8 @@ impl SecureVmEngine for WinVmEngine {
         self.instance_id.clone()
     }
 
-    /// engine.go:186 `Status`.
+    /// engine.go:186 `Status`: maps stale or read-only guard status to `unknown`
+    /// so stale data is never shown as held.
     fn status(&self, _ctx: &Ctx) -> SecureVmStatus {
         let mut st = SecureVmStatus {
             platform: "windows".into(),
@@ -252,13 +258,19 @@ impl SecureVmEngine for WinVmEngine {
         let status_path = self.dir.join(STATUS_FILE);
         match read_status(&status_path) {
             Err(_) => {
+                st.network = NET_UNKNOWN.into();
+                st.fence = FENCE_UNKNOWN.into();
                 st.reason = "The guard has not reported status yet.".into();
             }
             Ok(s) => {
                 let read_only = s.read_only();
-                st.network = s.network;
-                st.fence = s.fence;
-                st.reason = s.reason;
+                let stale = s.written_at.0.is_some_and(|written| {
+                    let age = (self.clock.now().with_timezone(&chrono::Utc)
+                        - written.with_timezone(&chrono::Utc))
+                    .to_std()
+                    .unwrap_or_default();
+                    age > STATUS_STALE && !st.proving
+                });
                 st.proved_at = s.proved_at;
                 st.blocked = s.blocked;
                 st.blocked_since = s.blocked_since;
@@ -271,21 +283,23 @@ impl SecureVmEngine for WinVmEngine {
                             .collect(),
                     );
                 }
-                if let Some(written) = s.written_at.0 {
-                    let age = (self.clock.now().with_timezone(&chrono::Utc)
-                        - written.with_timezone(&chrono::Utc))
-                    .to_std()
-                    .unwrap_or_default();
-                    if age > STATUS_STALE && !st.proving {
-                        st.hint = "The Secure VM guard status is stale.".into();
-                    }
-                }
                 if read_only {
                     st.update_needed = true;
+                    st.network = NET_UNKNOWN.into();
+                    st.fence = FENCE_UNKNOWN.into();
+                    st.reason =
+                        "The Secure VM guard uses a newer status format. Run Repair.".into();
+                } else if stale {
+                    st.network = NET_UNKNOWN.into();
+                    st.fence = FENCE_UNKNOWN.into();
+                    st.reason = "The Secure VM guard has not reported recently.".into();
+                } else {
+                    st.network = s.network;
+                    st.fence = s.fence;
+                    st.reason = s.reason;
                 }
             }
         }
-        let _ = (FENCE_CUT, FENCE_HELD, FENCE_REPROVE);
         st
     }
 
@@ -319,21 +333,30 @@ impl SecureVmEngine for WinVmEngine {
         Ok(())
     }
 
+    /// engine.go:309 `Install`: repairs without media when `has-vm`, clears media on success.
     fn install(&self, ctx: &Ctx, progress: &ProgressFn<'_>) -> Result<(), String> {
         self.begin("install")?;
-        let media = self.media().ok_or_else(|| {
+        let planned = self.exists(PLAN_FILE);
+        let (_, required) = self.install_media(planned);
+        let media = self.media();
+        if required && media.is_none() {
             let e = i18n::t(&self.locale, "go.winvm.engine.badISO", &[]);
             self.finish(Some(&e));
-            e
-        })?;
+            return Err(e);
+        }
         let tee = |step: &str, frac: f64| {
             self.update_step(step, frac);
             progress(step, frac);
         };
         let res = match &self.on_install {
-            Some(f) => f(ctx, &media, &tee),
+            Some(f) => f(ctx, media.as_ref(), &tee),
             None => Err(crate::cli::ERR_UNSUPPORTED.into()),
         };
+        if res.is_ok()
+            && let Ok(mut s) = self.state.lock()
+        {
+            s.media = None;
+        }
         self.finish(res.as_ref().err().map(String::as_str));
         res
     }
@@ -378,7 +401,6 @@ impl SecureVmEngine for WinVmEngine {
         _where_: Placement,
         _progress: &ProgressFn<'_>,
     ) -> Result<(), PlaceError> {
-        // engine.go:33: Phase 2a Windows earners are installed by hand in the VM window.
         Err(PlaceError::Other(i18n::t(
             &self.locale,
             "go.securevm.unavailable",
@@ -386,31 +408,25 @@ impl SecureVmEngine for WinVmEngine {
         )))
     }
 
+    /// engine.go:550 `OpenScreen`: refuses when no plan exists.
     fn open_screen(&self, ctx: &Ctx, _slug: &str) -> Result<(), String> {
+        if !self.exists(PLAN_FILE) {
+            return Err(i18n::t(&self.locale, "go.securevm.unavailable", &[]));
+        }
         (self.console)(ctx, &self.names.vm)
     }
 
+    /// engine.go:560 `Start`: refused on Windows because the SYSTEM guard alone starts the VM.
     fn start(&self, _ctx: &Ctx) -> Result<(), String> {
-        // Guard alone starts the Windows Secure VM (`engine.go:34`).
-        let path = self.dir.join(crate::types::PREFS_FILE);
-        let mut prefs = crate::types::load_prefs(&self.dir).unwrap_or_default();
-        prefs.keep_off = false;
-        let mut text = cashpilot_securevm_core::gojson::marshal_indent(&prefs)?;
-        text.push('\n');
-        cashpilot_securevm_core::gojson::write_atomic(&path, text.as_bytes(), 0o644)
+        Err(i18n::t(&self.locale, "go.securevm.unavailable", &[]))
     }
 
+    /// engine.go:565 `Stop`: refused on Windows because the SYSTEM guard manages power state.
     fn stop(&self, _ctx: &Ctx) -> Result<(), String> {
-        let path = self.dir.join(crate::types::PREFS_FILE);
-        let mut prefs = crate::types::load_prefs(&self.dir).unwrap_or_default();
-        prefs.keep_off = true;
-        let mut text = cashpilot_securevm_core::gojson::marshal_indent(&prefs)?;
-        text.push('\n');
-        cashpilot_securevm_core::gojson::write_atomic(&path, text.as_bytes(), 0o644)
+        Err(i18n::t(&self.locale, "go.securevm.unavailable", &[]))
     }
 }
 
-/// Ensure a data directory exists (used by tests & callers).
 pub fn ensure_dir(p: &Path) -> Result<(), String> {
     std::fs::create_dir_all(p).map_err(|e| e.to_string())
 }

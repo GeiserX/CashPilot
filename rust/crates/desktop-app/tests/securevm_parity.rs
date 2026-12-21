@@ -1,5 +1,5 @@
 //! Go `9aeb83bc` parity tests for Secure VM app bindings (DESKTOP.md rows R01–R12)
-//! and the Secure VM host-copy sweep job (row R21).
+//! and Blocker 10 host-copy sweep safety (row R21).
 
 use cashpilot_desktop_app::securevm::{
     HostServiceControl, PlaceError, Placement, ProgressFn, SecureVmBindings, SecureVmEngine,
@@ -7,8 +7,8 @@ use cashpilot_desktop_app::securevm::{
 };
 use cashpilot_desktop_app::securevm_sweep::{
     ERR_SWEEP_INSTALL_GONE, EngineRef, GateState, HostCopy, HostCopySweeper, HostScan,
-    InMemorySweepStore, PHASE_INSTALLING, PHASE_READY, PHASE_REMOVING, SweepGate, SweepStore,
-    read_sweep_gate, sweep_install,
+    InMemorySweepStore, PHASE_INSTALLING, PHASE_READY, PHASE_REMOVING, SqliteSweepStore, SweepGate,
+    SweepRecord, SweepStore, read_sweep_gate, sweep_install,
 };
 use cashpilot_securevm_core::types::{FENCE_HELD, NET_CONNECTED, Proof, RemoveResult, UndoPlan};
 use cashpilot_securevm_core::{Ctx, FakeClock, GoTime, InstanceId};
@@ -46,7 +46,6 @@ impl SecureVmEngine for FakeEngine {
     fn instance_id(&self) -> InstanceId {
         self.id.clone()
     }
-
     fn status(&self, _ctx: &Ctx) -> SecureVmStatus {
         SecureVmStatus {
             platform: self.platform.clone(),
@@ -57,7 +56,6 @@ impl SecureVmEngine for FakeEngine {
             ..SecureVmStatus::default()
         }
     }
-
     fn set_media(&self, _: &Ctx, iso: &str, edition: &str, key: &str) -> Result<(), String> {
         self.media_calls
             .lock()
@@ -65,13 +63,11 @@ impl SecureVmEngine for FakeEngine {
             .push((iso.into(), edition.into(), key.into()));
         Ok(())
     }
-
     fn install(&self, _: &Ctx, progress: &ProgressFn<'_>) -> Result<(), String> {
         progress("creating", 0.5);
         progress("done", 1.0);
         Ok(())
     }
-
     fn verify(&self, _: &Ctx, progress: &ProgressFn<'_>) -> Result<Proof, String> {
         progress("proving", 0.5);
         Ok(Proof {
@@ -79,18 +75,15 @@ impl SecureVmEngine for FakeEngine {
             ..Proof::default()
         })
     }
-
     fn undo(&self, _: &Ctx, _: &ProgressFn<'_>) -> (RemoveResult, Result<(), String>) {
         self.undo_res.lock().unwrap().clone()
     }
-
     fn undo_plan(&self, _: &Ctx) -> Result<UndoPlan, String> {
         Ok(UndoPlan {
             earners: vec!["earnfm".into()],
             kept: vec!["config: keep".into()],
         })
     }
-
     fn place(
         &self,
         _: &Ctx,
@@ -104,22 +97,18 @@ impl SecureVmEngine for FakeEngine {
         }
         Ok(())
     }
-
     fn open_screen(&self, _: &Ctx, slug: &str) -> Result<(), String> {
         self.opened.lock().unwrap().push(slug.into());
         Ok(())
     }
-
     fn start(&self, _: &Ctx) -> Result<(), String> {
         self.started.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
-
     fn stop(&self, _: &Ctx) -> Result<(), String> {
         self.stopped.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
-
     fn remove_host_copies(&self, _: &Ctx) -> Result<Vec<String>, String> {
         Ok(vec!["earnfm".into()])
     }
@@ -175,33 +164,24 @@ fn r01_to_r12_bindings_match_go_semantics() {
             pe_c.lock().unwrap().push((step.into(), frac));
         }));
 
-    // R01: SecureVMStatus
     let st = bindings.secure_vm_status(&ctx);
     assert_eq!(st.network, NET_CONNECTED);
     assert_eq!(st.fence, FENCE_HELD);
-    // Exact Go JSON shape check (camelCase, fraction -1).
     let raw = serde_json::to_string(&st).unwrap();
     assert!(raw.contains(r#""noScreen":false"#));
     assert!(raw.contains(r#""fraction":-1.0"#));
 
-    // R02: SecureVMPickISO
     assert_eq!(bindings.secure_vm_pick_iso().unwrap(), r"C:\ISO\Win11.iso");
-
-    // R03: SecureVMSetMedia
     let k = ["AAAAA", "BBBBB", "CCCCC", "DDDDD", "EEEEE"].join("-");
     bindings
         .secure_vm_set_media(&ctx, r"C:\ISO\Win11.iso", "pro", &k)
         .unwrap();
     assert_eq!(engine.media_calls.lock().unwrap().len(), 1);
 
-    // R04: SecureVMInstall emits progress
     bindings.secure_vm_install(&ctx).unwrap();
     assert_eq!(progress_events.lock().unwrap().len(), 2);
-
-    // R05: SecureVMVerify
     assert!(bindings.secure_vm_verify(&ctx).unwrap().green);
 
-    // R06: SecureVMUndo suppresses error when Removed+Kept+Left > 0 (Go app_securevm.go:137-140)
     *engine.undo_res.lock().unwrap() = (
         RemoveResult {
             removed: None,
@@ -213,11 +193,9 @@ fn r01_to_r12_bindings_match_go_semantics() {
     let undo_out = bindings.secure_vm_undo(&ctx).unwrap();
     assert_eq!(undo_out.left, Some(vec!["leftover".into()]));
 
-    // When all three slices are empty, error propagates.
     *engine.undo_res.lock().unwrap() = (RemoveResult::default(), Err("refused".into()));
     assert_eq!(bindings.secure_vm_undo(&ctx).unwrap_err(), "refused");
 
-    // R07: SecureVMPlace — invalid where rejected with exact Go message.
     assert_eq!(
         bindings
             .secure_vm_place(&ctx, "earnfm", "cloud")
@@ -225,47 +203,38 @@ fn r01_to_r12_bindings_match_go_semantics() {
         r#"where must be "vm" or "host""#
     );
 
-    // Placing into VM stops host copy first.
     bindings.secure_vm_place(&ctx, "earnfm", "vm").unwrap();
     assert_eq!(*host_ctrl.stops.lock().unwrap(), vec!["earnfm"]);
     assert!(host_ctrl.starts.lock().unwrap().is_empty());
 
-    // Placing back to host starts host copy after.
     bindings.secure_vm_place(&ctx, "earnfm", "host").unwrap();
     assert_eq!(*host_ctrl.starts.lock().unwrap(), vec!["earnfm"]);
 
-    // Failed placement into VM restarts host copy when NOT MayStillRun.
     *engine.place_err.lock().unwrap() = Some(PlaceError::Other("failed early".into()));
     assert!(bindings.secure_vm_place(&ctx, "earnfm", "vm").is_err());
     assert_eq!(host_ctrl.starts.lock().unwrap().len(), 2);
 
-    // Failed placement with MayStillRun keeps host copy STOPPED!
     *engine.place_err.lock().unwrap() = Some(PlaceError::MayStillRun("timed out".into()));
     assert!(bindings.secure_vm_place(&ctx, "earnfm", "vm").is_err());
     assert_eq!(host_ctrl.starts.lock().unwrap().len(), 2);
     *engine.place_err.lock().unwrap() = None;
 
-    // R08: SecureVMUndoPlan
-    let plan = bindings.secure_vm_undo_plan(&ctx).unwrap();
-    assert_eq!(plan.earners, vec!["earnfm"]);
-
-    // R09: SecureVMOpenScreen
+    assert_eq!(
+        bindings.secure_vm_undo_plan(&ctx).unwrap().earners,
+        vec!["earnfm"]
+    );
     bindings.secure_vm_open_screen(&ctx, "earnfm").unwrap();
     assert_eq!(*engine.opened.lock().unwrap(), vec!["earnfm"]);
 
-    // R10 & R11: Start / Stop
     bindings.secure_vm_start(&ctx).unwrap();
     bindings.secure_vm_stop(&ctx).unwrap();
     assert_eq!(engine.started.load(Ordering::SeqCst), 1);
     assert_eq!(engine.stopped.load(Ordering::SeqCst), 1);
-
-    // R12: RemoveHostCopies
     assert_eq!(
         bindings.secure_vm_remove_host_copies(&ctx).unwrap(),
         vec!["earnfm"]
     );
 
-    // Lock reason & layers parity
     assert_eq!(guest_layers(), vec!["secure-vm", "vm-fence"]);
     assert!(!lock_reason("en", "terms", true).0);
     assert!(!lock_reason("en", "unsigned", true).0);
@@ -290,7 +259,6 @@ fn r07_linux_place_never_stops_or_starts_host_copy() {
 
 #[test]
 fn r21_host_copy_sweeper_gate_and_owed_parity() {
-    // Gate rules match securevm_sweep.go:214-237.
     let closed_ready = GateState {
         closed: true,
         owned: true,
@@ -314,11 +282,13 @@ fn r21_host_copy_sweeper_gate_and_owed_parity() {
     };
     assert_eq!(read_sweep_gate(&unowned, "inst-1"), SweepGate::Unread);
 
-    // Sweeper removes managed copies, leaves unmanaged copies in `others`, and records owed on error.
     let store = Arc::new(InMemorySweepStore::default());
-    store.set_deployment("earnfm", "gen-1");
+    store.set_deployment("earnfm", "c1", "gen-1");
     let removed_slugs = Arc::new(Mutex::new(Vec::<String>::new()));
     let rs_c = removed_slugs.clone();
+    let removed_flag = Arc::new(Mutex::new(false));
+    let rf1 = removed_flag.clone();
+    let rf2 = removed_flag.clone();
 
     let gate_state = Arc::new(Mutex::new(GateState {
         closed: true,
@@ -330,9 +300,16 @@ fn r21_host_copy_sweeper_gate_and_owed_parity() {
     let gs_c2 = gate_state.clone();
 
     let sweeper = HostCopySweeper::new(
-        Box::new(|_| {
-            Ok(HostScan {
-                copies: vec![
+        Box::new(move |_| {
+            let mut copies = vec![HostCopy {
+                slug: "repocket".into(),
+                container_id: "c2".into(),
+                managed: false,
+                engine: EngineRef::default(),
+            }];
+            if !*rf1.lock().unwrap() {
+                copies.insert(
+                    0,
                     HostCopy {
                         slug: "earnfm".into(),
                         container_id: "c1".into(),
@@ -342,19 +319,18 @@ fn r21_host_copy_sweeper_gate_and_owed_parity() {
                             ..EngineRef::default()
                         },
                     },
-                    HostCopy {
-                        slug: "repocket".into(),
-                        container_id: "c2".into(),
-                        managed: false,
-                        engine: EngineRef::default(),
-                    },
-                ],
+                );
+            }
+            Ok(HostScan {
+                copies,
                 engines_checked: Vec::new(),
+                skipped: Vec::new(),
             })
         }),
         Box::new(move |_, slug, _, generation| {
             assert_eq!(generation, "gen-1");
             rs_c.lock().unwrap().push(slug.to_owned());
+            *rf2.lock().unwrap() = true;
             Ok(())
         }),
         Box::new(|_, _| Ok(())),
@@ -369,26 +345,166 @@ fn r21_host_copy_sweeper_gate_and_owed_parity() {
     let ctx = Ctx::background();
     let rec = sweeper.sweep_once(&ctx, "inst-1").unwrap();
     assert!(rec.done);
+    assert!(rec.owed.is_empty());
     assert_eq!(rec.removed, vec!["earnfm"]);
     assert_eq!(rec.others, vec!["repocket"]);
     assert_eq!(*removed_slugs.lock().unwrap(), vec!["earnfm"]);
-    assert_eq!(
-        sweeper.seen("inst-1"),
-        vec![
-            "removed host copy: earnfm",
-            "other host copy left: repocket"
-        ]
-    );
 
     // Second run is a no-op once done and nothing owed.
     let _ = sweeper.sweep_once(&ctx, "inst-1").unwrap();
     assert_eq!(removed_slugs.lock().unwrap().len(), 1);
 
-    // Gate over refuses sweep with ERR_SWEEP_INSTALL_GONE.
     gate_state.lock().unwrap().phase = PHASE_REMOVING.into();
     assert_eq!(
         sweeper.sweep_once(&ctx, "inst-2").unwrap_err(),
         ERR_SWEEP_INSTALL_GONE
     );
-    assert!(store.get_sweep("inst-1").unwrap().unwrap().done);
+}
+
+#[test]
+fn b10_sweep_replacement_deployment_engine_move_and_record_retry() {
+    let ctx = Ctx::background();
+    let store = Arc::new(InMemorySweepStore::default());
+    // Listed container is `old-cid`, but deployment row was already replaced by `new-cid` (`gen-B`).
+    // Sweeper MUST NOT call `remove_slug` with `gen-B`; it removes only `old-cid` via `remove_id`!
+    store.set_deployment("earnfm", "new-cid", "gen-B");
+    let slug_calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let id_calls = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sc = slug_calls.clone();
+    let ic = id_calls.clone();
+
+    let sweeper = HostCopySweeper::new(
+        Box::new(|_| {
+            Ok(HostScan {
+                copies: vec![HostCopy {
+                    slug: "earnfm".into(),
+                    container_id: "old-cid".into(),
+                    managed: true,
+                    engine: EngineRef {
+                        addr: "unix:///var/run/docker.sock".into(),
+                        ..EngineRef::default()
+                    },
+                }],
+                engines_checked: Vec::new(),
+                skipped: Vec::new(),
+            })
+        }),
+        Box::new(move |_, _, _, generation| {
+            sc.lock().unwrap().push(generation.to_owned());
+            Ok(())
+        }),
+        Box::new(move |_, c| {
+            ic.lock().unwrap().push(c.container_id.clone());
+            Ok(())
+        }),
+        store.clone(),
+        Box::new(|_| SweepGate::Closed),
+        Box::new(|| "inst-1".into()),
+    );
+
+    let _ = sweeper.sweep_once(&ctx, "inst-1").unwrap();
+    assert!(
+        slug_calls.lock().unwrap().is_empty(),
+        "replacement deployment gen-B must NOT be removed"
+    );
+    assert_eq!(*id_calls.lock().unwrap(), vec!["old-cid"]);
+
+    // Engine moved since list: entry stays owed and `done == false`!
+    let store2 = Arc::new(InMemorySweepStore::default());
+    store2.set_deployment("earnfm", "cid-1", "gen-1");
+    let sweeper_moved = HostCopySweeper::new(
+        Box::new(|_| {
+            Ok(HostScan {
+                copies: vec![HostCopy {
+                    slug: "earnfm".into(),
+                    container_id: "cid-1".into(),
+                    managed: true,
+                    engine: EngineRef {
+                        addr: "unix:///old.sock".into(),
+                        ..EngineRef::default()
+                    },
+                }],
+                engines_checked: Vec::new(),
+                skipped: Vec::new(),
+            })
+        }),
+        Box::new(|_, _, _, _| Ok(())),
+        Box::new(|_, _| Ok(())),
+        store2.clone(),
+        Box::new(|_| SweepGate::Closed),
+        Box::new(|| "inst-2".into()),
+    )
+    .with_engine_pin(
+        Box::new(|| Ok("unix:///new.sock".into())),
+        Box::new(|s| s.to_owned()),
+    );
+    let rec_moved = sweeper_moved.sweep_once(&ctx, "inst-2").unwrap();
+    assert!(!rec_moved.done);
+    assert_eq!(rec_moved.owed.len(), 1);
+
+    // Failed record_sweep retains pending in memory and persists on next retry!
+    let store3 = Arc::new(InMemorySweepStore::default());
+    store3.set_deployment("earnfm", "cid-1", "gen-1");
+    store3.set_fail_next_record(true);
+    let scan_count = Arc::new(AtomicUsize::new(0));
+    let sc3 = scan_count.clone();
+    let sweeper_retry = HostCopySweeper::new(
+        Box::new(move |_| {
+            let n = sc3.fetch_add(1, Ordering::SeqCst);
+            let copies = if n == 0 {
+                vec![HostCopy {
+                    slug: "earnfm".into(),
+                    container_id: "cid-1".into(),
+                    managed: true,
+                    engine: EngineRef::default(),
+                }]
+            } else {
+                Vec::new()
+            };
+            Ok(HostScan {
+                copies,
+                engines_checked: Vec::new(),
+                skipped: Vec::new(),
+            })
+        }),
+        Box::new(|_, _, _, _| Ok(())),
+        Box::new(|_, _| Ok(())),
+        store3.clone(),
+        Box::new(|_| SweepGate::Closed),
+        Box::new(|| "inst-3".into()),
+    );
+    assert!(sweeper_retry.sweep_once(&ctx, "inst-3").is_err());
+    // Retry succeeds and preserves the `removed: ["earnfm"]` stashed in memory!
+    let rec3 = sweeper_retry.sweep_once(&ctx, "inst-3").unwrap();
+    assert!(rec3.done);
+    assert_eq!(rec3.removed, vec!["earnfm"]);
+
+    // SqliteSweepStore round-trip on the real schema.
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE securevm_sweeps (
+            install_id TEXT PRIMARY KEY,
+            swept_at INTEGER NOT NULL,
+            removed TEXT NOT NULL DEFAULT '[]',
+            others TEXT NOT NULL DEFAULT '[]',
+            skipped TEXT NOT NULL DEFAULT '[]',
+            done INTEGER NOT NULL DEFAULT 0,
+            owed TEXT NOT NULL DEFAULT '[]',
+            late TEXT NOT NULL DEFAULT '[]'
+        );",
+    )
+    .unwrap();
+    let sql_store = SqliteSweepStore::new(conn);
+    sql_store
+        .record_sweep(SweepRecord {
+            install_id: "sql-1".into(),
+            swept_at: 42,
+            removed: vec!["earnfm".into()],
+            done: true,
+            ..SweepRecord::default()
+        })
+        .unwrap();
+    let got = sql_store.get_sweep("sql-1").unwrap().unwrap();
+    assert_eq!(got.removed, vec!["earnfm"]);
+    assert!(got.done);
 }

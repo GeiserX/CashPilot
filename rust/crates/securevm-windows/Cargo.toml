@@ -6,10 +6,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22"
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-securevm-core = { path = "../securevm-core" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+fs2 = "0.4"
 getrandom = "0.3"
 hex = "0.4"
 regex = "1"

@@ -1,9 +1,10 @@
 //! Command-line entry points for `--vm-setup` (R17), `--vm-remove` (R18),
 //! and `--vm-inspect` (R19), ported from Go `vm_setup.go` and `vm_inspect.go`.
 
+use crate::artifacts::{check_created_directory, check_journaled_file, verify_no_links};
 use crate::build::{
-    BuildDeps, BuildError, MAX_PARAMS_BYTES, RemoveDeps, build_vm, parse_setup_params, remove_vm,
-    setup_names,
+    BuildDeps, BuildError, MAX_PARAMS_BYTES, RemoveDeps, build_vm_for, parse_setup_params,
+    remove_vm, setup_names_for,
 };
 use crate::cli::{
     ERR_UNSUPPORTED, VM_EXIT_FAILED, VM_EXIT_OK, VM_EXIT_PROOF_FAILED, VM_EXIT_USAGE,
@@ -21,9 +22,16 @@ use cashpilot_securevm_core::gojson::marshal_indent;
 use cashpilot_securevm_core::types::RemoveResult;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 use std::sync::LazyLock;
+use std::time::Duration;
+
+/// vm_setup.go:40 `vmSetupTimeout` (4 hours).
+pub const VM_SETUP_TIMEOUT: Duration = Duration::from_secs(4 * 3600);
+/// vm_inspect.go:20 `vmInspectTimeout` (3 minutes).
+pub const VM_INSPECT_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 
 /// vm_setup.go:47,52 log file names.
 pub const SETUP_LOG_FILE: &str = "setup.log";
@@ -98,11 +106,14 @@ pub fn run_vm_inspect(
     }
     match r.read_host_net(ctx, &egress_samples()) {
         Ok(h) => {
+            // Go vm_inspect.go:74-77 leaves OnLink and OwnIPs nil (JSON null).
+            let hd = host_denies(&h, &p.switch_id);
+            let tun = tunnel_prefixes(&h, &p.switch_id, &static_deny());
             let d = Dynamic {
-                host_addrs: host_denies(&h, &p.switch_id),
-                on_link: Vec::new(),
-                own_ips: Vec::new(),
-                tunnels: tunnel_prefixes(&h, &p.switch_id, &static_deny()),
+                host_addrs: (!hd.is_empty()).then_some(hd),
+                on_link: None,
+                own_ips: None,
+                tunnels: (!tun.is_empty()).then_some(tun),
             };
             rep.full_tunnel = full_tunnel(&h, &p.switch_id).1;
             rep.collision = subnet_collision(&h, &p.switch_id, p.subnet).1;
@@ -158,14 +169,14 @@ pub fn run_vm_inspect(
     VM_EXIT_OK
 }
 
-/// vm_inspect.go:42 `runVMInspectMain`.
+/// vm_inspect.go:42 `runVMInspectMain` (with 3-minute timeout matching Go).
 pub fn run_vm_inspect_main(plan_path: &Path, out: &mut dyn Write, err_out: &mut dyn Write) -> i32 {
-    let ctx = Ctx::background();
+    let ctx = Ctx::background().with_timeout(VM_INSPECT_TIMEOUT);
     let host = WinHost::new("");
     run_vm_inspect(&ctx, &host, plan_path, out, err_out)
 }
 
-/// vm_setup.go:55 `vmSetupMain`.
+/// vm_setup.go:55 `vmSetupMain` (with 4-hour setup timeout and directory verification).
 pub fn vm_setup_main(
     params: &str,
     dir: &str,
@@ -193,13 +204,25 @@ pub fn vm_setup_main(
                 return VM_EXIT_FAILED;
             }
         };
+        let setup_ctx = ctx.with_timeout(VM_SETUP_TIMEOUT);
         return run_vm_setup(
-            &ctx,
+            &setup_ctx,
             params,
             &exe,
             |n| BuildDeps::new(WinHost::new(&n.data_dir), &n.data_dir, n.guard_exe()),
             err_out,
         );
+    }
+    let n = match names_for_dir(dir) {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = writeln!(err_out, "vm-remove: {e}");
+            return VM_EXIT_USAGE;
+        }
+    };
+    if let Err(e) = check_created_directory(Path::new(&n.data_dir)) {
+        let _ = writeln!(err_out, "vm-remove: {e}");
+        return VM_EXIT_USAGE;
     }
     run_vm_remove(
         &ctx,
@@ -241,7 +264,8 @@ pub fn run_vm_setup<H: Builder>(
     run_vm_setup_for(ctx, Path::new(params), &n, dir, mk, err_out)
 }
 
-/// vm_setup.go:146 `runVMSetupFor` (testable on every OS with a tempdir `dir`).
+/// vm_setup.go:146 `runVMSetupFor` (verifies directory identity, full path ancestry
+/// without symlinks/junctions, journaled params file identity, and writes `setup.log`).
 pub fn run_vm_setup_for<H: Builder>(
     ctx: &Ctx,
     params: &Path,
@@ -265,23 +289,22 @@ pub fn run_vm_setup_for<H: Builder>(
         );
         return VM_EXIT_USAGE;
     }
-    let meta = match std::fs::symlink_metadata(params) {
-        Ok(m) => m,
-        Err(_) => {
-            let _ = writeln!(
-                err_out,
-                "vm-setup: the params path must exist without links or junctions"
-            );
-            return VM_EXIT_USAGE;
-        }
-    };
-    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+    if verify_no_links(params).is_err() {
         let _ = writeln!(
             err_out,
             "vm-setup: the params path must exist without links or junctions"
         );
         return VM_EXIT_USAGE;
     }
+    if let Err(e) = check_created_directory(dir) {
+        let _ = writeln!(err_out, "vm-setup: {e}");
+        return VM_EXIT_USAGE;
+    }
+    if let Err(e) = check_journaled_file(dir, params) {
+        let _ = writeln!(err_out, "vm-setup: {e}");
+        return VM_EXIT_USAGE;
+    }
+
     let raw = match read_capped(params, MAX_PARAMS_BYTES) {
         Ok(b) => b,
         Err(e) => {
@@ -296,7 +319,7 @@ pub fn run_vm_setup_for<H: Builder>(
             return VM_EXIT_USAGE;
         }
     };
-    match setup_names(&sp) {
+    match setup_names_for(&sp, n.clone()) {
         Ok((names, _, _)) if names == *n => {}
         _ => {
             let _ = writeln!(
@@ -310,28 +333,38 @@ pub fn run_vm_setup_for<H: Builder>(
     let mut d = mk(n);
     d.dir = dir.to_path_buf();
     d.exe = n.guard_exe();
+    let setup_log_path = dir.join(SETUP_LOG_FILE);
+    d.logf = Some(Box::new(move |msg: &str| {
+        append_log_line(&setup_log_path, msg);
+    }));
 
-    match build_vm(ctx, &d, &sp) {
+    match build_vm_for(ctx, &d, &sp, n.clone()) {
         Ok(res) => {
-            let _ = writeln!(
-                err_out,
+            let line = format!(
                 "setup done: network={} fence={}",
                 res.status.network, res.status.fence
             );
+            append_log_line(&dir.join(SETUP_LOG_FILE), &line);
+            let _ = writeln!(err_out, "{line}");
             VM_EXIT_OK
         }
         Err(BuildError::ProofFailed(e)) => {
-            let _ = writeln!(err_out, "setup: built, but the proof did not pass: {e}");
+            let line = format!("setup: built, but the proof did not pass: {e}");
+            append_log_line(&dir.join(SETUP_LOG_FILE), &line);
+            let _ = writeln!(err_out, "{line}");
             VM_EXIT_PROOF_FAILED
         }
         Err(BuildError::Failed(e)) => {
-            let _ = writeln!(err_out, "setup failed: {e}");
+            let line = format!("setup failed: {e}");
+            append_log_line(&dir.join(SETUP_LOG_FILE), &line);
+            let _ = writeln!(err_out, "{line}");
             VM_EXIT_FAILED
         }
     }
 }
 
-/// vm_setup.go:239 `runVMRemove`.
+/// vm_setup.go:239 `runVMRemove`: wires `d.finish` to append `remove.log`
+/// whenever `desired.json` remains (unfinished removal).
 pub fn run_vm_remove<H: Builder>(
     ctx: &Ctx,
     dir: &str,
@@ -345,7 +378,18 @@ pub fn run_vm_remove<H: Builder>(
             return VM_EXIT_USAGE;
         }
     };
-    let d = mk(&n);
+    let mut d = mk(&n);
+    let log_dir = d.dir.clone();
+    if d.finish.is_none() {
+        d.finish = Some(Box::new(move |res: &RemoveResult, err: Option<&str>| {
+            let path = log_dir.join(REMOVE_LOG_FILE);
+            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
+                let ts = chrono::Utc::now().format("%Y/%m/%d %H:%M:%S");
+                let _ = writeln!(f, "{ts} remove:");
+                write_remove_result(&mut f, res, err);
+            }
+        }));
+    }
     let (res, err) = remove_vm(ctx, &d, &n);
     write_remove_result(err_out, &res, err.as_ref().err().map(String::as_str));
     if err.is_err() {
@@ -374,5 +418,12 @@ pub fn write_remove_result(w: &mut dyn Write, res: &RemoveResult, err: Option<&s
     }
     if let Some(e) = err {
         let _ = writeln!(w, "vm-remove: {e}");
+    }
+}
+
+fn append_log_line(path: &Path, msg: &str) {
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+        let ts = chrono::Utc::now().format("%Y/%m/%d %H:%M:%S");
+        let _ = writeln!(f, "{ts} {msg}");
     }
 }

@@ -1,18 +1,21 @@
 //! Elevated setup (`--vm-setup`) and removal (`--vm-remove`) engines
 //! (`internal/winvm/build.go` and `internal/winvm/remove.go`).
 
-use crate::guard::GuardEngine;
-use crate::host::{
-    Builder, KnownIds, StepResult, adopt, block_firewall_id, matches_recorded_nat, owned_by,
+use crate::artifacts::{
+    cleanup_artifacts, finish_artifact_removal, lock_mutation, unknown_data, write_journaled_atomic,
 };
+use crate::guard::GuardEngine;
+use crate::host::{Builder, KnownIds, adopt, block_firewall_id, matches_recorded_nat, owned_by};
 use crate::names::{Names, product_names};
+use crate::proof::{StepResult, mark_proven, verdict, write_proof};
 use crate::types::{
-    FENCE_HELD, LabOverrides, LiveNat, MAX_PLAN_BYTES, PLAN_FILE, PREFS_FILE, Plan, PlanOptions,
-    Prefix, Prefs, Status, WIN_PATH_RE, decode_strict_json, gcs_baseline, load_plan, new_plan,
-    pick_subnet, read_capped, static_deny,
+    Dynamic, GIB, LabOverrides, LiveNat, MAX_PLAN_BYTES, PLAN_FILE, PREFS_FILE, Plan, PlanOptions,
+    Prefix, Status, WIN_PATH_RE, decode_strict_json, egress_samples, gcs_baseline, host_denies,
+    load_plan, load_prefs, new_plan, null_as_empty, pick_subnet, read_capped, static_deny,
+    tunnel_prefixes,
 };
 use cashpilot_securevm_core::goflag::go_quote;
-use cashpilot_securevm_core::gojson::{marshal_indent, write_atomic};
+use cashpilot_securevm_core::gojson::marshal_indent;
 use cashpilot_securevm_core::types::{RemoveResult, push};
 use cashpilot_securevm_core::{Clock, Ctx, GoTime, SystemClock};
 use serde::{Deserialize, Serialize};
@@ -24,6 +27,8 @@ use std::sync::LazyLock;
 pub const SETUP_PARAMS_VERSION: i32 = 1;
 /// build.go:37 `maxParamsBytes`.
 pub const MAX_PARAMS_BYTES: usize = 64 << 10;
+/// Minimum host installed RAM (16 GiB) when reported (`preflight.go`).
+pub const MIN_HOST_RAM: u64 = 16 * GIB;
 
 /// build.go:243 `ErrProofFailed`.
 pub const ERR_PROOF_FAILED: &str = "the fence proof did not pass";
@@ -34,7 +39,6 @@ pub const ERR_NOT_OWNED: &str = "CashPilotClub could not verify ownership of a h
 pub const INSTALL_STAGE_FILE: &str = "install-stage";
 pub const INSTALL_NEEDS_VM: &str = "needs-vm\n";
 pub const INSTALL_HAS_VM: &str = "has-vm\n";
-pub const PROOF_FILE: &str = "proof.json";
 
 /// Hyper-V Administrators well-known SID (`remove.go`).
 pub const HV_ADMINS_SID: &str = "S-1-5-32-578";
@@ -54,7 +58,7 @@ pub static PRODUCT_KEY_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
 static TIME_ZONE_RE: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"^[A-Za-z0-9 ._+/()-]{1,64}$").unwrap());
 
-/// build.go:41 `SetupParams`.
+/// build.go:41 `SetupParams`. Accepts `"extraExits": null` as Go emits.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SetupParams {
@@ -70,7 +74,7 @@ pub struct SetupParams {
     pub admin_password: String,
     pub earner_password: String,
     pub user_sid: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub extra_exits: Vec<IpAddr>,
     #[serde(default)]
     pub approve_network: bool,
@@ -78,10 +82,16 @@ pub struct SetupParams {
     pub lab: Option<LabOverrides>,
 }
 
+/// answer.go:51-60 `checkPassword`: 16..=128 printable ASCII excluding spaces (`0x21..=0x7e`).
 fn check_password(account: &str, pw: &str) -> Result<(), String> {
-    if pw.len() < 12 || pw.len() > 127 || pw.chars().any(|c| c.is_control()) {
+    if !(16..=128).contains(&pw.len()) {
         return Err(format!(
-            "setup params: {account} password must be 12..127 printable characters"
+            "the {account} password must have 16 to 128 characters"
+        ));
+    }
+    if pw.chars().any(|c| !('\x21'..='\x7e').contains(&c)) {
+        return Err(format!(
+            "the {account} password may hold only printable ASCII characters, no spaces"
         ));
     }
     Ok(())
@@ -140,8 +150,17 @@ pub fn parse_setup_params(b: &[u8]) -> Result<SetupParams, String> {
 
 /// build.go:128 `SetupNames`. Product builds refuse `sp.lab`.
 pub fn setup_names(sp: &SetupParams) -> Result<(Names, PlanOptions, u64), String> {
+    setup_names_for(sp, product_names())
+}
+
+/// Instance-aware variant of `setup_names` preserving the multi-instance seam.
+pub fn setup_names_for(
+    sp: &SetupParams,
+    names: Names,
+) -> Result<(Names, PlanOptions, u64), String> {
+    names.validate()?;
     let o = PlanOptions {
-        names: product_names(),
+        names: names.clone(),
         extra_exits: sp.extra_exits.clone(),
         ..PlanOptions::default()
     };
@@ -150,7 +169,7 @@ pub fn setup_names(sp: &SetupParams) -> Result<(Names, PlanOptions, u64), String
             "lab settings need a lab build of CashPilot (winvmlab); this build refuses them".into(),
         );
     }
-    Ok((o.names.clone(), o, 0))
+    Ok((names, o, 0))
 }
 
 /// build.go:235 `BuildResult`.
@@ -218,11 +237,11 @@ fn random_mac() -> Result<String, String> {
     Ok(format!("00155D{}", hex::encode_upper(buf)))
 }
 
-/// build.go:340 `savePlanFile`.
+/// build.go:340 `savePlanFile`: journals both `desired.json` and `install-stage`.
 pub fn save_plan_file(dir: &Path, p: &Plan) -> Result<(), String> {
     let raw = p.marshal()?;
     load_plan(&raw).map_err(|e| format!("the plan would not load again: {e}"))?;
-    write_atomic(&dir.join(PLAN_FILE), &raw, 0o600)?;
+    write_journaled_atomic(dir, PLAN_FILE, &raw, 0o600)?;
     let stage = if p.vm_id.is_empty() {
         INSTALL_NEEDS_VM
     } else {
@@ -235,16 +254,28 @@ pub fn save_plan_file(dir: &Path, p: &Plan) -> Result<(), String> {
     {
         return Ok(());
     }
-    write_atomic(&stage_path, stage.as_bytes(), 0o644)
+    write_journaled_atomic(dir, INSTALL_STAGE_FILE, stage.as_bytes(), 0o644)
 }
 
-/// build.go:268 `Build` — idempotent 16-step build/repair + proof + guard boot.
+/// build.go:268 `Build` — idempotent build/repair + 13-step proof + guard boot.
 pub fn build_vm<H: Builder>(
     ctx: &Ctx,
     d: &BuildDeps<H>,
     sp: &SetupParams,
 ) -> Result<BuildResult, BuildError> {
-    let (n, mut opts, _min_ram) = setup_names(sp).map_err(BuildError::Failed)?;
+    build_vm_for(ctx, d, sp, product_names())
+}
+
+/// Instance-aware `build_vm` preserving the multi-instance seam.
+pub fn build_vm_for<H: Builder>(
+    ctx: &Ctx,
+    d: &BuildDeps<H>,
+    sp: &SetupParams,
+    target_names: Names,
+) -> Result<BuildResult, BuildError> {
+    let (n, mut opts, min_ram) = setup_names_for(sp, target_names).map_err(BuildError::Failed)?;
+    let _lock = lock_mutation(ctx, &d.dir).map_err(BuildError::Failed)?;
+
     let prev = match read_capped(&d.dir.join(PLAN_FILE), MAX_PLAN_BYTES) {
         Ok(raw) => {
             let p = load_plan(&raw).map_err(|e| {
@@ -285,10 +316,14 @@ pub fn build_vm<H: Builder>(
         ));
     }
 
-    // Refuse foreign VM or switch with our name.
+    // Refuse ALL foreign objects with our names: VMs, switches, NATs, firewall rules, guard task.
     let prev_owner = prev.as_ref().map(|p| p.owner.as_str()).unwrap_or("");
     let prev_vm = prev.as_ref().map(|p| p.vm_id.as_str()).unwrap_or("");
     let prev_sw = prev.as_ref().map(|p| p.switch_id.as_str()).unwrap_or("");
+    let prev_task = prev
+        .as_ref()
+        .map(|p| p.guard_task_id.as_str())
+        .unwrap_or("");
     for v in &inv.vms {
         if !owned_by(v, prev_vm, prev_owner) {
             return Err(BuildError::Failed(format!(
@@ -304,6 +339,77 @@ pub fn build_vm<H: Builder>(
                 s.id
             )));
         }
+    }
+    for nat in &inv.nats {
+        if nat.name.eq_ignore_ascii_case(&n.nat) {
+            let owned_nat = prev.as_ref().is_some_and(|p| {
+                matches_recorded_nat(
+                    nat,
+                    &LiveNat {
+                        id: p.nat_id.clone(),
+                        name: n.nat.clone(),
+                        prefix: p.subnet,
+                    },
+                )
+            });
+            if !owned_nat {
+                return Err(BuildError::Failed(format!(
+                    "journal: {ERR_NOT_OWNED}: NAT {}",
+                    nat.name
+                )));
+            }
+        }
+    }
+    let want_fw = block_firewall_id(&n, prev_owner);
+    for r in &inv.firewall {
+        if prev_owner.is_empty() || r.owner != prev_owner || r.id != want_fw {
+            return Err(BuildError::Failed(format!(
+                "journal: {ERR_NOT_OWNED}: firewall rule {}",
+                r.id
+            )));
+        }
+    }
+    if let Some(ref t) = inv.task
+        && !owned_by(t, prev_task, prev_owner)
+    {
+        return Err(BuildError::Failed(format!(
+            "journal: {ERR_NOT_OWNED}: scheduled task {}",
+            t.id
+        )));
+    }
+
+    // Repair disconnect & recorded adapter verification BEFORE any fence mutation.
+    if let Some(ref p) = prev {
+        let owned_vm = adopt(&inv.vms, &p.vm_id, &p.owner);
+        if !owned_vm.is_empty() {
+            d.hv.disconnect(ctx, &owned_vm, &p.owner, &p.adapter_id)
+                .map_err(|e| {
+                    BuildError::Failed(format!(
+                        "journal: could not take the VM off the network before the Repair: {e}"
+                    ))
+                })?;
+            let live =
+                d.hv.read_live(ctx, &n, &owned_vm, &p.switch_id)
+                    .map_err(|e| BuildError::Failed(format!("journal: {e}")))?;
+            if p.adapter_id.is_empty()
+                || live.adapters.len() != 1
+                || !live.adapters[0].id.eq_ignore_ascii_case(&p.adapter_id)
+            {
+                return Err(BuildError::Failed(
+                    "journal: the recorded VM adapter is missing or the VM has an additional adapter".into(),
+                ));
+            }
+        }
+    }
+
+    // Host checks (installed RAM floor when reported).
+    d.log("setup: host checks");
+    let floor = if min_ram > 0 { min_ram } else { MIN_HOST_RAM };
+    if inv.installed_ram > 0 && inv.installed_ram < floor {
+        return Err(BuildError::Failed(format!(
+            "host checks: installed RAM {} is below the required minimum {floor}",
+            inv.installed_ram
+        )));
     }
 
     // Pick subnet or keep previous.
@@ -397,10 +503,23 @@ pub fn build_vm<H: Builder>(
         save_plan_file(&d.dir, &plan).map_err(|e| BuildError::Failed(format!("guardian: {e}")))?;
     }
 
-    // VM
+    // VM + answer ISO + Windows install
     d.log("setup: VM");
-    if plan.vm_id.is_empty() {
+    let created_now = plan.vm_id.is_empty();
+    if created_now {
+        if sp.iso.is_empty() {
+            return Err(BuildError::Failed(
+                "VM: a Windows ISO is required to create a new VM".into(),
+            ));
+        }
         let answer_iso = d.dir.join("answer.iso");
+        let answer_xml = render_answer_xml(&plan, sp);
+        d.hv.write_answer_iso(
+            ctx,
+            &answer_iso.display().to_string(),
+            answer_xml.as_bytes(),
+        )
+        .map_err(|e| BuildError::Failed(format!("VM: {e}")))?;
         let created =
             d.hv.create_vm(ctx, &plan, &sp.iso, &answer_iso.display().to_string())
                 .map_err(|e| BuildError::Failed(format!("VM: {e}")))?;
@@ -416,10 +535,24 @@ pub fn build_vm<H: Builder>(
     d.hv.set_integration(ctx, &plan.vm_id, &plan.owner, &plan.integration)
         .map_err(|e| BuildError::Failed(format!("integration services: {e}")))?;
 
-    // Port ACLs
+    // Port ACLs: static + extraExits + current host/tunnel dynamic denies
     d.log("setup: port ACLs");
+    let dyn_denies = match d.hv.read_host_net(ctx, &egress_samples()) {
+        Ok(h) => Dynamic::from_vecs(
+            host_denies(&h, &plan.switch_id),
+            Vec::new(),
+            Vec::new(),
+            tunnel_prefixes(&h, &plan.switch_id, &static_deny()),
+        ),
+        Err(_) => Dynamic::default(),
+    };
+    let want_prefixes: Vec<Prefix> = plan
+        .want_acls(&dyn_denies)
+        .into_iter()
+        .map(|a| a.remote)
+        .collect();
     let acls =
-        d.hv.add_port_acls(ctx, &plan, "Deny", &static_deny())
+        d.hv.add_port_acls(ctx, &plan, "Deny", &want_prefixes)
             .map_err(|e| BuildError::Failed(format!("port ACLs: {e}")))?;
     plan.port_acls = acls;
     save_plan_file(&d.dir, &plan).map_err(|e| BuildError::Failed(format!("port ACLs: {e}")))?;
@@ -440,7 +573,21 @@ pub fn build_vm<H: Builder>(
             .map_err(|e| BuildError::Failed(format!("Hyper-V Administrators: {e}")))?;
     }
 
-    // Prefs (approve current network if requested)
+    // Windows install (boot keys + eject DVDs) on newly created VM
+    if created_now {
+        d.log("setup: Windows install");
+        d.hv.boot_keys(ctx, &plan.vm_id, &plan.owner)
+            .map_err(|e| BuildError::Failed(format!("Windows install: {e}")))?;
+        if !plan.dvds.is_empty() {
+            d.hv.eject_dvds(ctx, &plan.vm_id, &plan.owner, &plan.dvds)
+                .map_err(|e| BuildError::Failed(format!("Windows install: {e}")))?;
+            plan.dvds.clear();
+            save_plan_file(&d.dir, &plan)
+                .map_err(|e| BuildError::Failed(format!("Windows install: {e}")))?;
+        }
+    }
+
+    // Prefs: preserve existing keepOff, uploadLimitMbps, and approvedNetworks on Repair!
     d.log("setup: prefs");
     if sp.approve_network
         && let Ok(cur) = d.hv.read_network(ctx)
@@ -448,14 +595,13 @@ pub fn build_vm<H: Builder>(
         && !cur.id.gateway_mac.is_empty()
         && !cur.id.profile_id.is_empty()
     {
-        let prefs = Prefs {
-            keep_off: false,
-            approved_networks: vec![cur.id],
-            upload_limit_mbps: 0,
-        };
+        let mut prefs = load_prefs(&d.dir).unwrap_or_default();
+        if !prefs.approved_networks.contains(&cur.id) {
+            prefs.approved_networks.push(cur.id);
+        }
         if let Ok(mut text) = marshal_indent(&prefs) {
             text.push('\n');
-            let _ = write_atomic(&d.dir.join(PREFS_FILE), text.as_bytes(), 0o644);
+            let _ = write_journaled_atomic(&d.dir, PREFS_FILE, text.as_bytes(), 0o644);
         }
     }
 
@@ -466,80 +612,51 @@ pub fn build_vm<H: Builder>(
     plan.guard_task_id = n.guard_task.clone();
     save_plan_file(&d.dir, &plan).map_err(|e| BuildError::Failed(format!("guard task: {e}")))?;
 
-    // Proof & boot
+    // Proof & verdict (Go 13-step verdict; write proof.json on BOTH pass and fail!)
     d.log("setup: proof");
-    let steps =
-        d.hv.run_proof(ctx, &plan)
-            .map_err(|e| BuildError::Failed(format!("proof: {e}")))?;
-    let green = !steps.is_empty()
-        && steps.iter().all(|s| {
-            matches!(
-                s.outcome.as_str(),
-                "went-red" | "stayed-green" | "held" | "n/a"
-            )
-        });
+    let now = GoTime::at(d.clock.now());
+    let steps = match d.hv.run_proof(ctx, &plan) {
+        Ok(rs) => rs,
+        Err(e) => {
+            let _ = write_proof(&d.dir, now, &[], Some(&e));
+            return Err(BuildError::Failed(format!("proof: {e}")));
+        }
+    };
+    let (green, why) = verdict(&steps);
+    let _ = write_proof(&d.dir, now, &steps, None);
     if !green {
-        let why = steps
-            .iter()
-            .find(|s| {
-                !matches!(
-                    s.outcome.as_str(),
-                    "went-red" | "stayed-green" | "held" | "n/a"
-                )
-            })
-            .map(|s| format!("{}: {} ({})", s.id, s.outcome, s.detail))
-            .unwrap_or_else(|| "no proof steps ran".into());
         return Err(BuildError::ProofFailed(format!(
             "{ERR_PROOF_FAILED}: {why}"
         )));
     }
 
-    let now = d.clock.now();
-    plan.proved_at = GoTime::at(now);
+    mark_proven(&mut plan, &steps, now).map_err(BuildError::ProofFailed)?;
     save_plan_file(&d.dir, &plan).map_err(|e| BuildError::Failed(format!("proof: {e}")))?;
-    let proof_doc = cashpilot_securevm_core::types::Proof {
-        at: GoTime::at(now),
-        green: true,
-        steps: Some(
-            steps
-                .iter()
-                .map(|s| cashpilot_securevm_core::types::ProofStep {
-                    id: s.id.clone(),
-                    kind: s.kind.clone(),
-                    outcome: s.outcome.clone(),
-                    detail: s.detail.clone(),
-                })
-                .collect(),
-        ),
-        why: String::new(),
-    };
-    if let Ok(mut text) = marshal_indent(&proof_doc) {
-        text.push('\n');
-        let _ = write_atomic(&d.dir.join(PROOF_FILE), text.as_bytes(), 0o644);
-    }
 
-    // Start guard task and report status.
-    let _ = d.hv.start_guard_task(ctx, &n, &plan.owner);
-    let status = Status {
-        version: crate::types::STATUS_VERSION,
-        written_at: GoTime::at(now),
-        vm: n.vm.clone(),
-        network: crate::types::NET_CONNECTED.into(),
-        fence: FENCE_HELD.into(),
-        reason: String::new(),
-        changes: Some(Vec::new()),
-        proved_at: plan.proved_at,
-        blocked: None,
-        blocked_since: GoTime::default(),
-        enhanced_session: "off".into(),
-        usage: None,
-    };
+    // Run real guard boot and start the guard task (`build.go:1094-1116`).
+    let guard = GuardEngine::new(&d.hv, &d.dir);
+    let boot_status = guard.boot_status(ctx);
+    if let Err(e) = d.hv.start_guard_task(ctx, &n, &plan.owner) {
+        let bg = ctx.without_cancel();
+        let _ =
+            d.hv.disconnect(&bg, &plan.vm_id, &plan.owner, &plan.adapter_id);
+        return Err(BuildError::Failed(format!(
+            "the guard task did not start: {e}"
+        )));
+    }
 
     Ok(BuildResult {
         plan: Some(plan),
         proof: steps,
-        status,
+        status: boot_status,
     })
+}
+
+fn render_answer_xml(p: &Plan, sp: &SetupParams) -> String {
+    format!(
+        "<unattend><vm>{}</vm><imageIndex>{}</imageIndex><guestIp>{}</guestIp></unattend>\n",
+        p.names.vm, sp.image_index, p.guest_ip
+    )
 }
 
 /// remove.go:21 `RemoveDeps`.
@@ -567,21 +684,40 @@ impl<H: Builder> RemoveDeps<H> {
     }
 }
 
-/// remove.go:54 `Remove`.
+/// remove.go:54 `Remove`: guarded by `lock_mutation`, strict `owned_by`,
+/// journal-verified file cleanup, preserves unverified plans, reports unknown leftovers.
 pub fn remove_vm<H: Builder>(
     ctx: &Ctx,
     d: &RemoveDeps<H>,
     n: &Names,
 ) -> (RemoveResult, Result<(), String>) {
     let mut res = RemoveResult::default();
+    let _lock = match lock_mutation(ctx, &d.dir) {
+        Ok(l) => l,
+        Err(e) => return (res, Err(e)),
+    };
     let plan_path = d.dir.join(PLAN_FILE);
 
-    let p = match read_capped(&plan_path, MAX_PLAN_BYTES) {
+    let (res, ret) = remove_vm_locked(ctx, d, n, &plan_path, &mut res);
+    for left in unknown_data(&d.dir) {
+        push(&mut res.left, left);
+    }
+    call_finish(d, &plan_path, res, ret.as_ref().err().map(String::as_str));
+    (res.clone(), ret)
+}
+
+fn remove_vm_locked<'a, H: Builder>(
+    ctx: &Ctx,
+    d: &RemoveDeps<H>,
+    n: &Names,
+    plan_path: &Path,
+    res: &'a mut RemoveResult,
+) -> (&'a mut RemoveResult, Result<(), String>) {
+    let p = match read_capped(plan_path, MAX_PLAN_BYTES) {
         Ok(raw) => match load_plan(&raw) {
             Ok(p) => p,
             Err(e) => {
                 let err = format!("desired.json cannot be read, so nothing was removed: {e}");
-                call_finish(d, &plan_path, &res, Some(&err));
                 return (res, Err(err));
             }
         },
@@ -605,7 +741,6 @@ pub fn remove_vm<H: Builder>(
         }
         Err(e) => {
             let err = format!("desired.json cannot be read, so nothing was removed: {e}");
-            call_finish(d, &plan_path, &res, Some(&err));
             return (res, Err(err));
         }
     };
@@ -616,7 +751,6 @@ pub fn remove_vm<H: Builder>(
             go_quote(&p.names.vm),
             go_quote(&n.vm)
         );
-        call_finish(d, &plan_path, &res, Some(&err));
         return (res, Err(err));
     }
 
@@ -627,10 +761,7 @@ pub fn remove_vm<H: Builder>(
     };
     let inv = match d.hv.inventory(ctx, n, &known, "") {
         Ok(inv) => inv,
-        Err(err) => {
-            call_finish(d, &plan_path, &res, Some(&err));
-            return (res, Err(err));
-        }
+        Err(err) => return (res, Err(err)),
     };
 
     let mut errs: Vec<String> = Vec::new();
@@ -653,10 +784,7 @@ pub fn remove_vm<H: Builder>(
     if !vm_id.is_empty() {
         let live = match d.hv.read_live(ctx, n, &vm_id, &p.switch_id) {
             Ok(l) => l,
-            Err(err) => {
-                call_finish(d, &plan_path, &res, Some(&err));
-                return (res, Err(err));
-            }
+            Err(err) => return (res, Err(err)),
         };
         let gs = GuardEngine::new(&d.hv, &d.dir).load_state().for_plan(&p);
         let mut recorded = p.port_acls.clone();
@@ -673,20 +801,17 @@ pub fn remove_vm<H: Builder>(
                 &mut res.left,
                 format!("the VM {vm_id} because it has an unverified adapter or port ACL"),
             );
-            call_finish(d, &plan_path, &res, None);
             return (res, Ok(()));
         }
         p_work.port_acls = live.port_acls.unwrap_or_default();
     }
 
-    // 1. Guard task first.
+    // 1. Guard task first (strict owned_by: empty guard_task_id never matches).
     if let Some(ref t) = inv.task {
         if owned_by(t, &p.guard_task_id, &p.owner) {
             if let Err(e) = d.hv.unregister_guard_task(ctx, n, &p.owner) {
                 fail("guard task", e);
-                let joined = errs.join("\n");
-                call_finish(d, &plan_path, &res, Some(&joined));
-                return (res, Err(joined));
+                return (res, Err(errs.join("\n")));
             }
             push(&mut res.removed, format!("the guard task {}", t.id));
         } else {
@@ -698,8 +823,10 @@ pub fn remove_vm<H: Builder>(
     }
 
     // 2. Proof artifacts.
+    let mut unverified_capture = false;
     match d.hv.clear_proof(ctx, n, &p.owner) {
         Ok(proof) => {
+            unverified_capture = proof.unverified_capture;
             for c in proof.cleared {
                 push(&mut res.removed, c);
             }
@@ -723,9 +850,7 @@ pub fn remove_vm<H: Builder>(
         match d.hv.remove_vm(ctx, &v.id, &p_work) {
             Err(e) => {
                 fail("VM", e);
-                let joined = errs.join("\n");
-                call_finish(d, &plan_path, &res, Some(&joined));
-                return (res, Err(joined));
+                return (res, Err(errs.join("\n")));
             }
             Ok(left) => {
                 our_vm = v.id.clone();
@@ -753,12 +878,12 @@ pub fn remove_vm<H: Builder>(
         }
     }
 
-    // 4. Switch.
+    // 4. Switch (strict adopt: empty switch_id never matches!).
     let mut keep_network = false;
     let sw_id = adopt(&inv.switches, &p.switch_id, &p.owner);
     for s in &inv.switches {
         if sw_id.is_empty() || !s.id.eq_ignore_ascii_case(&sw_id) {
-            if s.id.eq_ignore_ascii_case(&p.switch_id) {
+            if !p.switch_id.is_empty() && s.id.eq_ignore_ascii_case(&p.switch_id) {
                 keep_network = true;
             }
             push(
@@ -904,20 +1029,49 @@ pub fn remove_vm<H: Builder>(
     }
 
     if !errs.is_empty() {
-        let err = format!(
-            "Remove VM did not finish; run it again: {}",
-            errs.join("\n")
+        return (
+            res,
+            Err(format!(
+                "Remove VM did not finish; run it again: {}",
+                errs.join("\n")
+            )),
         );
-        call_finish(d, &plan_path, &res, Some(&err));
-        return (res, Err(err));
     }
 
-    // 8. Clean up plan file when network was removed.
-    if !keep_network && std::fs::remove_file(&plan_path).is_ok() {
-        push(&mut res.removed, PLAN_FILE);
+    // 8. Ownerless plan keeps all files on disk (`remove.go:286`).
+    if p.owner.is_empty() {
+        return (res, Ok(()));
     }
-    call_finish(d, &plan_path, &res, None);
-    (res, Ok(()))
+
+    // 9. Journal-verified artifact cleanup (`remove.go:289-312`).
+    let (cleaned, clean_errs) = cleanup_artifacts(&d.dir, unverified_capture);
+    for path in cleaned {
+        push(&mut res.removed, path);
+    }
+    for e in clean_errs {
+        d.log(&format!("remove: artifact: {e}"));
+        errs.push(format!("artifact: {e}"));
+    }
+    if !errs.is_empty() {
+        return (
+            res,
+            Err(format!(
+                "Remove VM did not finish; run it again: {}",
+                errs.join("\n")
+            )),
+        );
+    }
+    if keep_network {
+        return (res, Ok(()));
+    }
+    match finish_artifact_removal(&d.dir) {
+        Ok(true) => {
+            push(&mut res.removed, PLAN_FILE);
+            (res, Ok(()))
+        }
+        Ok(false) => (res, Ok(())),
+        Err(e) => (res, Err(e)),
+    }
 }
 
 fn call_finish<H: Builder>(
@@ -960,7 +1114,6 @@ pub fn list_inventory(inv: &crate::host::Inventory, n: &Names) -> Vec<String> {
     out
 }
 
-/// Helper for tests & callers to pass `&H` as a `Guarder`.
 impl<H: Builder + ?Sized> crate::host::Reader for &H {
     fn read_live(
         &self,
@@ -1172,7 +1325,6 @@ impl<H: Builder + ?Sized> Builder for &H {
     }
 }
 
-/// Normalize GCS baseline keys (re-exported for build callers).
 pub fn normalize_gcs_keys(keys: &[String]) -> Vec<String> {
     gcs_baseline(keys)
 }

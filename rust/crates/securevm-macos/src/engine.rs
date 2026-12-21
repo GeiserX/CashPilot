@@ -1,6 +1,7 @@
 //! App-side macOS Secure VM engine (`internal/macvm/engine.go`), implementing
 //! `cashpilot_desktop_app::securevm::SecureVmEngine` for rows R01–R11 on macOS,
-//! preserving the [`InstanceId`] + `vnc_endpoint()` multi-instance seam.
+//! preserving the [`InstanceId`] + `vnc_endpoint()` multi-instance seam and
+//! Go's `MayStillRun` host-restart safeguard on every error path (including busy).
 
 use crate::names::{INSTALL_FILE, MacNames, STATUS_FILE};
 use crate::start::VNC_EXACT;
@@ -15,6 +16,7 @@ use cashpilot_securevm_core::types::{FENCE_UNPROVEN, NET_ABSENT, Proof, RemoveRe
 use cashpilot_securevm_core::{Ctx, InstanceId};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// `engine.go:24 AppSpec`.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -45,6 +47,8 @@ pub fn macos_cost() -> SecureVmCost {
 pub type AppsFn = Box<dyn Fn() -> Vec<AppSpec> + Send + Sync>;
 pub type OpenVncFn = Box<dyn Fn(&Ctx, &str, &str) -> Result<(), String> + Send + Sync>;
 pub type RequestFn = Box<dyn Fn(&Ctx, &str) -> Result<(), String> + Send + Sync>;
+pub type StopVmFn = Box<dyn Fn(&Ctx, &str) -> Result<(), String> + Send + Sync>;
+pub type GuestMayRunFn = Box<dyn Fn(&Ctx, &str) -> Result<bool, String> + Send + Sync>;
 pub type ActionFn = Box<dyn Fn(&Ctx, &ProgressFn<'_>) -> Result<(), String> + Send + Sync>;
 pub type VerifyFn = Box<dyn Fn(&Ctx, &ProgressFn<'_>) -> Result<Proof, String> + Send + Sync>;
 pub type UndoFn =
@@ -69,6 +73,8 @@ pub struct MacVmEngine {
     apps: AppsFn,
     open_vnc: OpenVncFn,
     send_request: RequestFn,
+    stop_vm: Option<StopVmFn>,
+    guest_may_run: Option<GuestMayRunFn>,
     on_install: Option<ActionFn>,
     on_verify: Option<VerifyFn>,
     on_undo: Option<UndoFn>,
@@ -95,6 +101,8 @@ impl MacVmEngine {
             apps,
             open_vnc,
             send_request,
+            stop_vm: None,
+            guest_may_run: None,
             on_install: None,
             on_verify: None,
             on_undo: None,
@@ -113,6 +121,16 @@ impl MacVmEngine {
         self
     }
 
+    pub fn with_stop_vm(mut self, stop_vm: StopVmFn) -> Self {
+        self.stop_vm = Some(stop_vm);
+        self
+    }
+
+    pub fn with_guest_may_run(mut self, probe: GuestMayRunFn) -> Self {
+        self.guest_may_run = Some(probe);
+        self
+    }
+
     pub fn with_hooks(
         mut self,
         on_install: ActionFn,
@@ -125,6 +143,13 @@ impl MacVmEngine {
         self.on_undo = Some(on_undo);
         self.on_place = Some(on_place);
         self
+    }
+
+    /// Expose busy lock for tests verifying concurrent busy placement behavior.
+    pub fn set_busy_for_test(&self, action: &str) {
+        if let Ok(mut s) = self.state.lock() {
+            s.busy = action.to_owned();
+        }
     }
 
     pub fn names(&self) -> &MacNames {
@@ -141,6 +166,28 @@ impl MacVmEngine {
             return Err(format!("invalid VNC endpoint in {}", path.display()));
         }
         Ok(url.to_owned())
+    }
+
+    /// engine.go:717 `guestMayRun`: false ONLY when there is surely no VM
+    /// (both `install.json` and `config.json` do not exist) OR the guest probe
+    /// explicitly reports `Ok(false)` (not running). Any unreadable state or
+    /// missing probe returns `true` (uncertain -> fail closed as `MayStillRun`).
+    fn check_guest_may_run(&self, ctx: &Ctx, slug: &str) -> bool {
+        let inst_missing = std::fs::metadata(self.names.paths.state.join(INSTALL_FILE))
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        let vm_missing = std::fs::metadata(self.names.vm_dir(&self.tart_home).join("config.json"))
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        if inst_missing && vm_missing {
+            return false;
+        }
+        let check_ctx = ctx.without_cancel().with_timeout(Duration::from_secs(20));
+        match &self.guest_may_run {
+            Some(probe) => match probe(&check_ctx, slug) {
+                Ok(false) => false,
+                Ok(true) | Err(_) => true,
+            },
+            None => true,
+        }
     }
 
     fn begin(&self, action: &str) -> Result<(), String> {
@@ -255,7 +302,7 @@ impl SecureVmEngine for MacVmEngine {
                     let layers = if placement == Placement::Vm {
                         Some(guest_layers())
                     } else {
-                        None
+                        Some(Vec::new())
                     };
                     SecureVmApp {
                         slug: sp.slug,
@@ -326,6 +373,10 @@ impl SecureVmEngine for MacVmEngine {
         (res, err)
     }
 
+    /// engine.go:668-727 `Place`: installs the `MayStillRun` safeguard BEFORE
+    /// `begin("place")`, so ANY failure (including `busy`!) on an eligible guest
+    /// checks `guest_may_run` and wraps as `PlaceError::MayStillRun` whenever the
+    /// guest may still be running or its state is unreadable.
     fn place(
         &self,
         ctx: &Ctx,
@@ -333,7 +384,25 @@ impl SecureVmEngine for MacVmEngine {
         where_: Placement,
         progress: &ProgressFn<'_>,
     ) -> Result<(), PlaceError> {
-        self.begin("place").map_err(PlaceError::Other)?;
+        let specs = (self.apps)();
+        let spec = specs
+            .iter()
+            .find(|s| s.slug == slug)
+            .ok_or_else(|| PlaceError::Other(format!("unknown app \"{slug}\"")))?;
+        let check_may_run = where_ == Placement::Vm && spec.has_macos_guest;
+
+        let wrap_err = |err: PlaceError| -> PlaceError {
+            if check_may_run && !err.is_may_still_run() && self.check_guest_may_run(ctx, slug) {
+                PlaceError::MayStillRun(err.to_string())
+            } else {
+                err
+            }
+        };
+
+        if let Err(e) = self.begin("place") {
+            return Err(wrap_err(PlaceError::Other(e)));
+        }
+
         let tee = |step: &str, frac: f64| {
             self.update_step(step, frac);
             progress(step, frac);
@@ -347,7 +416,7 @@ impl SecureVmEngine for MacVmEngine {
             ))),
         };
         self.finish(res.as_ref().err().map(|e| e.to_string()).as_deref());
-        res
+        res.map_err(wrap_err)
     }
 
     /// R09: Open the VM's VNC screen via the instance's `vnc_endpoint()`.
@@ -356,13 +425,29 @@ impl SecureVmEngine for MacVmEngine {
         (self.open_vnc)(ctx, &url, slug)
     }
 
-    /// R10: Request daemon to start the Secure VM.
+    /// R10: Request daemon to start the Secure VM (requires installed + not busy).
     fn start(&self, ctx: &Ctx) -> Result<(), String> {
-        (self.send_request)(ctx, "start")
+        if !self.names.paths.state.join(INSTALL_FILE).exists() {
+            return Err(i18n::t(&self.locale, "go.securevm.unavailable", &[]));
+        }
+        self.begin("start")?;
+        let res = (self.send_request)(ctx, "start");
+        self.finish(res.as_ref().err().map(String::as_str));
+        res
     }
 
-    /// R11: Request daemon to stop the Secure VM.
+    /// R11: Stop Tart directly (`engine.go:762-788`), never sending an
+    /// unrecognized `"stop"` request to the daemon.
     fn stop(&self, ctx: &Ctx) -> Result<(), String> {
-        (self.send_request)(ctx, "stop")
+        if !self.names.paths.state.join(INSTALL_FILE).exists() {
+            return Err(i18n::t(&self.locale, "go.securevm.unavailable", &[]));
+        }
+        self.begin("stop")?;
+        let res = match &self.stop_vm {
+            Some(f) => f(ctx, &self.names.vm),
+            None => Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
+        };
+        self.finish(res.as_ref().err().map(String::as_str));
+        res
     }
 }

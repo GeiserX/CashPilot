@@ -91,9 +91,10 @@ pub struct LinuxVmNames {
 impl LinuxVmNames {
     pub fn for_instance(id: &InstanceId) -> Self {
         let vm = id.suffixed("CashPilot-VM", "-");
+        // allow/gate.go:17-20: default install file is /var/lib/cashpilot-vm-desktop/install.json.
         let state_dir = match id.slug() {
-            None => PathBuf::from("/var/lib/cashpilot-securevm"),
-            Some(slug) => PathBuf::from(format!("/var/lib/cashpilot-securevm-{slug}")),
+            None => PathBuf::from("/var/lib/cashpilot-vm-desktop"),
+            Some(slug) => PathBuf::from(format!("/var/lib/cashpilot-vm-desktop-{slug}")),
         };
         let install_file = state_dir.join("install.json");
         Self {
@@ -344,11 +345,15 @@ impl SecureVmEngine for LinuxVmEngine {
                         can_vm: true,
                         locked: String::new(),
                         installed: if in_vm { Tri::Yes } else { Tri::No },
-                        running: if in_vm { Tri::Yes } else { Tri::No },
+                        running: Tri::Unknown,
                         signed_in: Tri::Unknown,
                         detail: String::new(),
                         note: String::new(),
-                        layers: if in_vm { Some(guest_layers()) } else { None },
+                        layers: if in_vm {
+                            Some(guest_layers())
+                        } else {
+                            Some(Vec::new())
+                        },
                         record: sp.placement_record,
                     }
                 })

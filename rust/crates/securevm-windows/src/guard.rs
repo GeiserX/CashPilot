@@ -5,18 +5,22 @@
 //! against `desired.json` via [`crate::diff::diff`], cuts off the VM on any
 //! fence change, tracks drop counters, and writes `state.json` and `status.json`.
 
+use crate::artifacts::write_journaled_atomic;
 use crate::cli::{Guard, GuardStatus};
-use crate::diff::{Inputs, Mode, decide, diff, enhanced_session_label, proof_lock_valid};
+use crate::diff::{
+    Inputs, Mode, decide, diff, enhanced_session_label, fold_both, proof_lock_valid,
+};
 use crate::host::{Guarder, KnownIds, adopt};
-use crate::names::Names;
+use crate::names::{Names, names_for_dir};
 use crate::types::{
     Acl, Change, DropTracker, Dynamic, FENCE_CUT, FENCE_HELD, FENCE_REPROVE, FENCE_UNPROVEN,
     LOCK_FILE, LiveState, MAX_PLAN_BYTES, NET_ABSENT, NET_CONNECTED, NET_DISCONNECTED, NET_OFF,
     NETWORK_UNKNOWN, OwnIps, PLAN_FILE, Plan, PortAcl, Prefix, STATE_FILE, STATUS_VERSION, Status,
-    egress_samples, full_tunnel, host_denies, is_valid_owner, load_plan, load_prefs, network_ok,
-    read_capped, static_deny, subnet_collision, tunnel_prefixes, write_status,
+    decode_strict_json, egress_samples, full_tunnel, host_denies, is_valid_owner, load_plan,
+    load_prefs, network_ok, null_as_empty, read_capped, static_deny, subnet_collision,
+    tunnel_prefixes, write_status,
 };
-use cashpilot_securevm_core::gojson::{marshal_indent, write_atomic};
+use cashpilot_securevm_core::gojson::marshal_indent;
 use cashpilot_securevm_core::{Clock, Ctx, GoTime, SystemClock};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
@@ -29,10 +33,13 @@ pub const GUARD_INTERVAL: Duration = Duration::from_secs(60);
 pub const RESUME_GAP: Duration = Duration::from_secs(90);
 /// guard.go:40 `maxLockBytes`.
 pub const MAX_LOCK_BYTES: usize = 4 << 10;
+/// guard.go:604 `undoTimeout`.
+pub const UNDO_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// guard.go:59 `GuardState` persisted in `dir\state.json`.
+/// Tolerates Go `null` slices on read so a Go-written state file never resets.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct GuardState {
     #[serde(default)]
     pub own_ips: OwnIps,
@@ -44,9 +51,13 @@ pub struct GuardState {
     pub adapter_id: String,
     #[serde(default)]
     pub blocked_since: GoTime,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub denied: Vec<Prefix>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_as_empty"
+    )]
     pub port_acls: Vec<PortAcl>,
     #[serde(default)]
     pub vm_id: String,
@@ -56,27 +67,36 @@ pub struct GuardState {
     pub names: Option<Names>,
     #[serde(default)]
     pub cut: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_empty")]
     pub cut_changes: Vec<Change>,
 }
 
 impl GuardState {
-    /// Reset per-adapter state when the plan moved to a new adapter.
+    /// guard.go:819 `forPlan`: a new adapter starts the counter and the guard's
+    /// own Deny list again; a cut HOLDS across adapter changes.
     pub fn for_plan(mut self, p: &Plan) -> Self {
         if !self.adapter_id.eq_ignore_ascii_case(&p.adapter_id) {
-            self.drops = DropTracker::default();
-            self.blocked_since = GoTime::default();
-            self.denied.clear();
-            self.port_acls.clear();
-            self.cut = false;
-            self.cut_changes.clear();
-            self.adapter_id = p.adapter_id.clone();
+            self = Self {
+                own_ips: self.own_ips,
+                last_build: self.last_build,
+                adapter_id: p.adapter_id.clone(),
+                cut: self.cut,
+                cut_changes: self.cut_changes,
+                ..Self::default()
+            };
         }
         self.vm_id = p.vm_id.clone();
         self.owner = p.owner.clone();
         self.names = Some(p.names.clone());
         self
     }
+}
+
+/// guard.go:853 `proofLockFile`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ProofLockFile {
+    taken_at: GoTime,
 }
 
 #[allow(clippy::enum_variant_names)]
@@ -133,7 +153,16 @@ impl<H: Guarder> GuardEngine<H> {
     fn load_plan(&self) -> Result<Plan, String> {
         let path = self.dir.join(PLAN_FILE);
         let raw = read_capped(&path, MAX_PLAN_BYTES).map_err(|e| e.to_string())?;
-        load_plan(&raw)
+        let p = load_plan(&raw)?;
+        if let Ok(expected) = names_for_dir(&self.dir.to_string_lossy())
+            && p.names != expected
+        {
+            return Err(format!(
+                "plan belongs to {}, not {}",
+                p.names.vm, expected.vm
+            ));
+        }
+        Ok(p)
     }
 
     pub fn load_state(&self) -> GuardState {
@@ -141,25 +170,26 @@ impl<H: Guarder> GuardEngine<H> {
         let Ok(raw) = read_capped(&path, MAX_PLAN_BYTES) else {
             return GuardState::default();
         };
-        serde_json::from_slice(&raw).unwrap_or_default()
+        match decode_strict_json::<GuardState>(&raw, MAX_PLAN_BYTES) {
+            Ok(gs) => gs,
+            Err(e) => {
+                self.log(&format!("state: starting fresh: {e}"));
+                GuardState::default()
+            }
+        }
     }
 
     fn save_state(&self, gs: &GuardState) -> Result<(), String> {
         let mut text = marshal_indent(gs)?;
         text.push('\n');
-        write_atomic(&self.dir.join(STATE_FILE), text.as_bytes(), 0o600)
+        write_journaled_atomic(&self.dir, STATE_FILE, text.as_bytes(), 0o600)
     }
 
     fn proof_lock(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
-        let path = self.dir.join(LOCK_FILE);
-        let Ok(raw) = read_capped(&path, MAX_LOCK_BYTES) else {
-            return false;
-        };
-        let s = String::from_utf8_lossy(&raw);
-        let taken = chrono::DateTime::parse_from_rfc3339(s.trim())
-            .ok()
-            .map(|dt| dt.with_timezone(&chrono::Utc));
-        proof_lock_valid(taken, now)
+        match read_proof_lock(&self.dir) {
+            Ok(taken) => proof_lock_valid(taken.0.map(|t| t.with_timezone(&chrono::Utc)), now),
+            Err(_) => false,
+        }
     }
 
     /// guard.go:90 `Boot`.
@@ -266,6 +296,7 @@ impl<H: Guarder> GuardEngine<H> {
             let mut owned = String::new();
             if let Some(n) = names
                 && is_valid_owner(&owner)
+                && !vm_id.is_empty()
             {
                 let known = KnownIds {
                     vm: vm_id.clone(),
@@ -439,12 +470,12 @@ impl<H: Guarder> GuardEngine<H> {
         match &h_res {
             Err(e) => self.log(&format!("read host network: {e}")),
             Ok(h) => {
-                dyn_denies = Dynamic {
-                    host_addrs: host_denies(h, &p.switch_id),
-                    on_link: Vec::new(),
-                    own_ips: gs.own_ips.prefixes(),
-                    tunnels: tunnel_prefixes(h, &p.switch_id, &static_deny()),
-                };
+                dyn_denies = Dynamic::from_vecs(
+                    host_denies(h, &p.switch_id),
+                    Vec::new(),
+                    gs.own_ips.prefixes(),
+                    tunnel_prefixes(h, &p.switch_id, &static_deny()),
+                );
                 inp.full_tunnel = full_tunnel(h, &p.switch_id).1;
                 inp.collision = subnet_collision(h, &p.switch_id, p.subnet).1;
             }
@@ -461,7 +492,7 @@ impl<H: Guarder> GuardEngine<H> {
             }
         }
 
-        // 2. Read live state and refresh dynamic Denies.
+        // 2. Read live state and refresh dynamic Denies (guard.go:668-758).
         let mut live_res = self.hv.read_live(ctx, &p.names, &p.vm_id, &p.switch_id);
         let (mut not_added, mut not_removed) = (Vec::new(), Vec::new());
         if let (Ok(live), Ok(_)) = (&live_res, &h_res)
@@ -563,7 +594,8 @@ impl<H: Guarder> GuardEngine<H> {
             start_err = se;
             if let Some(ref e) = start_err {
                 reason = format!(
-                    "The VM could not be started ({e}), so it stays off the network. The guard tries again at its next check."
+                    "The VM could not be started ({}), so it stays off the network. The guard tries again at its next check.",
+                    short_err(e)
                 );
             } else if !connected {
                 reason =
@@ -603,8 +635,10 @@ impl<H: Guarder> GuardEngine<H> {
         }
 
         let mut live_for_net = live_res.ok();
+        let mut live_host_build = String::new();
         if let Some(ref mut live) = live_for_net {
             gs.last_build = live.host_build.clone();
+            live_host_build = live.host_build.clone();
             st.enhanced_session = enhanced_session_label(&p, live.enhanced_session).into();
             if started {
                 live.vm_state = "Running".into();
@@ -617,49 +651,64 @@ impl<H: Guarder> GuardEngine<H> {
             all_changes.extend(gs.cut_changes.iter().cloned());
         }
         st.changes = Some(all_changes);
+
+        // guard.go:515-545 exact reason and fence precedence.
         st.reason = if !reason.is_empty() && (!connected || start_err.is_some()) {
             reason
         } else {
             act.reason
         };
+        if check_interrupted && !connected {
+            // Keep current reading or write failure while cut holds.
+        } else if gs.cut && !connected {
+            st.reason = cut_reason(&gs.cut_changes);
+        } else if gs.cut {
+            // Cut holds but Disconnect failed: VM is still on the network.
+            st.reason = "The VM's protection changed, but the guard could not take the VM off the network. It tries again at its next check.".into();
+        }
+        if st.reason.is_empty() && !connected && live_for_net.as_ref().is_some_and(|l| l.vm_exists)
+        {
+            st.reason = "The VM is off the network. The guard checks its protection again and connects it at its next check.".into();
+        }
 
-        st.network = network_state(live_for_net.as_ref(), connected).into();
-        let build_changed =
-            !p.host_build.is_empty() && !gs.last_build.is_empty() && p.host_build != gs.last_build;
-
-        let outcome = if gs.cut {
+        if gs.cut
+            || live_for_net.is_none()
+            || h_res.is_err()
+            || !drift.is_empty()
+            || !after_connect.is_empty()
+        {
             st.fence = FENCE_CUT.into();
-            if check_interrupted && !connected {
-                Outcome::LeftRecheck
-            } else {
-                Outcome::LeftCut
-            }
         } else if p.proved_at.is_zero() {
             st.fence = FENCE_UNPROVEN.into();
-            Outcome::LeftOff
-        } else if build_changed {
+        } else if live_host_build != p.host_build {
             st.fence = FENCE_REPROVE.into();
-            if connected && (m == Mode::Periodic || booted) {
-                Outcome::LeftOn
-            } else {
-                Outcome::LeftOff
+            if st.reason.is_empty() {
+                st.reason = "Windows was updated since the VM's protection was proven. Run Repair to prove it again.".into();
             }
-        } else if live_for_net.is_none() || h_res.is_err() || own_write {
-            st.fence = FENCE_CUT.into();
-            Outcome::LeftOff
         } else {
             st.fence = FENCE_HELD.into();
-            if connected && (m == Mode::Periodic || booted) {
-                Outcome::LeftOn
-            } else {
-                Outcome::LeftOff
-            }
+        }
+
+        st.network = network_state(live_for_net.as_ref(), connected).into();
+        let outcome = if check_interrupted {
+            Outcome::LeftRecheck
+        } else if gs.cut {
+            Outcome::LeftCut
+        } else if connected && (m == Mode::Periodic || booted) {
+            Outcome::LeftOn
+        } else {
+            Outcome::LeftOff
         };
 
         self.finish_state_and_status(&gs, &st, mem);
         (st, outcome)
     }
 
+    /// guard.go:668-758 `refreshDenies`:
+    /// - Refuses mutation if recorded adapter is missing/extra or `live.port_acls` is unread.
+    /// - Requires `Both` directions for `in_place`; folds live Deny rows.
+    /// - Adds before remove; if add fails, retains all old denies (`not_removed = remove`).
+    /// - Intersects live `PortAcl` with recorded `p.port_acls` / `gs.port_acls` before removing.
     fn refresh_denies(
         &self,
         ctx: &Ctx,
@@ -668,36 +717,60 @@ impl<H: Guarder> GuardEngine<H> {
         dyn_denies: &Dynamic,
         gs: &mut GuardState,
     ) -> (bool, Vec<Prefix>, Vec<Prefix>) {
-        let want_all = p.want_acls(dyn_denies);
-        let mut fixed_prefixes: Vec<Prefix> = p.static_deny.iter().map(|x| x.masked()).collect();
-        for &a in &p.extra_exits {
-            if let Some(pr) = Prefix::new(a, 32) {
-                fixed_prefixes.push(pr);
-            }
+        let adapter_ok = !p.adapter_id.is_empty()
+            && live.adapters.len() == 1
+            && live.adapters[0].id.eq_ignore_ascii_case(&p.adapter_id);
+        let Some(ref live_port_acls) = live.port_acls else {
+            return (false, Vec::new(), Vec::new());
+        };
+        if !adapter_ok {
+            return (false, Vec::new(), Vec::new());
         }
-        let want_dyn: Vec<Prefix> = want_all
-            .iter()
-            .map(|a| a.remote.masked())
-            .filter(|r| !fixed_prefixes.contains(r))
+
+        let base: Vec<Prefix> = p
+            .want_acls(&Dynamic::default())
+            .into_iter()
+            .map(|a| a.remote)
+            .collect();
+        let owned: Vec<Prefix> = p
+            .want_acls(dyn_denies)
+            .into_iter()
+            .map(|a| a.remote)
+            .filter(|r| !base.contains(r))
             .collect();
 
-        let live_prefixes: Vec<Prefix> = live
+        let live_deny_rows: Vec<Acl> = live
             .acls
             .iter()
             .filter(|a| a.action.eq_ignore_ascii_case("Deny"))
-            .map(|a| a.remote.masked())
+            .map(|a| Acl {
+                action: "Deny".into(),
+                direction: a.direction.clone(),
+                remote: a.remote.masked(),
+            })
             .collect();
 
-        let to_add: Vec<Prefix> = want_dyn
+        let mut in_place: Vec<Prefix> = Vec::new();
+        let mut present: Vec<Prefix> = Vec::new();
+        for a in fold_both(&live_deny_rows) {
+            if !present.contains(&a.remote) {
+                present.push(a.remote);
+            }
+            if a.direction == "Both" && !in_place.contains(&a.remote) {
+                in_place.push(a.remote);
+            }
+        }
+
+        let to_add: Vec<Prefix> = owned
             .iter()
             .copied()
-            .filter(|r| !live_prefixes.contains(r) && !gs.denied.contains(r))
+            .filter(|q| !in_place.contains(q) && !gs.denied.contains(q))
             .collect();
         let to_remove: Vec<Prefix> = gs
             .denied
             .iter()
             .copied()
-            .filter(|r| !want_dyn.contains(r))
+            .filter(|q| present.contains(q) && !owned.contains(q) && !base.contains(q))
             .collect();
 
         let mut changed = false;
@@ -707,48 +780,62 @@ impl<H: Guarder> GuardEngine<H> {
         if !to_add.is_empty() {
             match self.hv.add_port_acls(ctx, p, "Deny", &to_add) {
                 Ok(added) => {
-                    changed = true;
-                    for r in &to_add {
-                        if !gs.denied.contains(r) {
-                            gs.denied.push(*r);
+                    gs.port_acls.extend(added);
+                    for &q in &to_add {
+                        if !in_place.contains(&q) {
+                            in_place.push(q);
                         }
                     }
-                    gs.port_acls.extend(added);
+                    self.log(&format!("added Deny {to_add:?}"));
                 }
                 Err(e) => {
-                    self.log(&format!("add dynamic denies: {e}"));
+                    self.log(&format!("add Deny {to_add:?} failed: {e}"));
                     not_added = to_add;
                 }
             }
+            changed = true;
         }
+
         if !to_remove.is_empty() {
-            let rows: Vec<PortAcl> = gs
-                .port_acls
-                .iter()
-                .filter(|a| a.prefix().is_some_and(|pr| to_remove.contains(&pr)))
-                .cloned()
-                .collect();
-            if !rows.is_empty() {
-                match self.hv.remove_port_acls(ctx, p, &rows) {
-                    Ok(()) => {
-                        changed = true;
-                        gs.denied.retain(|r| !to_remove.contains(r));
-                        gs.port_acls
-                            .retain(|a| !a.prefix().is_some_and(|pr| to_remove.contains(&pr)));
-                    }
-                    Err(e) => {
-                        self.log(&format!("remove expired denies: {e}"));
-                        not_removed = to_remove;
-                    }
-                }
+            if !not_added.is_empty() {
+                // Retain old protection when adding replacements failed.
+                not_removed = to_remove;
             } else {
-                gs.denied.retain(|r| !to_remove.contains(r));
+                let rows: Vec<PortAcl> = live_port_acls
+                    .iter()
+                    .filter(|a| {
+                        a.prefix().is_some_and(|pr| to_remove.contains(&pr))
+                            && (p.port_acls.contains(a) || gs.port_acls.contains(a))
+                    })
+                    .cloned()
+                    .collect();
+                if let Err(e) = self.hv.remove_port_acls(ctx, p, &rows) {
+                    self.log(&format!("remove Deny {to_remove:?} failed: {e}"));
+                    not_removed = to_remove;
+                } else {
+                    gs.port_acls
+                        .retain(|a| !a.prefix().is_some_and(|pr| to_remove.contains(&pr)));
+                    self.log(&format!("checked expired Deny {to_remove:?}"));
+                }
+                changed = true;
             }
         }
 
+        let mut next_denied: Vec<Prefix> = owned
+            .into_iter()
+            .filter(|q| in_place.contains(q) || gs.denied.contains(q))
+            .collect();
+        for &q in &not_removed {
+            if !next_denied.contains(&q) {
+                next_denied.push(q);
+            }
+        }
+        gs.denied = next_denied;
         (changed, not_added, not_removed)
     }
 
+    /// guard.go:611-661 `connect`: bounded uncancelled rollback even on connect error,
+    /// verifies post-connect attachment, avoids starting an already-running VM.
     fn connect_and_start(
         &self,
         ctx: &Ctx,
@@ -756,32 +843,57 @@ impl<H: Guarder> GuardEngine<H> {
         dyn_denies: &Dynamic,
         do_start: bool,
     ) -> (bool, bool, Vec<Change>, Option<String>) {
+        let off = || -> bool {
+            let uctx = ctx.without_cancel().with_timeout(UNDO_TIMEOUT);
+            if let Err(e) = self.hv.disconnect(&uctx, &p.vm_id, &p.owner, &p.adapter_id) {
+                self.log(&format!("disconnect failed: {e}"));
+                true // Assume still connected when cleanup fails!
+            } else {
+                false
+            }
+        };
+
         if let Err(e) = self
             .hv
             .connect(ctx, &p.vm_id, &p.switch_id, &p.owner, &p.adapter_id)
         {
             self.log(&format!("connect failed: {e}"));
+            return (off(), false, Vec::new(), None);
+        }
+
+        let live = match self.hv.read_live(ctx, &p.names, &p.vm_id, &p.switch_id) {
+            Err(e) => {
+                self.log(&format!("read live state after connect: {e}"));
+                return (off(), false, Vec::new(), None);
+            }
+            Ok(l) => l,
+        };
+
+        let after = diff(p, &live, dyn_denies);
+        if !after.is_empty() {
+            for c in &after {
+                self.log(&format!(
+                    "MISMATCH after connect {}: want {}, got {}",
+                    c.field, c.want, c.got
+                ));
+            }
+            return (off(), false, after, None);
+        }
+
+        // Verify the adapter actually attached to the planned switch.
+        if live.adapters.len() == 1 && live.adapters[0].switch_id.is_empty() {
+            self.log("the adapter did not attach to the planned switch");
+            let _ = off();
             return (false, false, Vec::new(), None);
         }
-        match self.hv.read_live(ctx, &p.names, &p.vm_id, &p.switch_id) {
-            Err(e) => {
-                self.log(&format!("read after connect: {e}"));
-                let _ = self.hv.disconnect(ctx, &p.vm_id, &p.owner, &p.adapter_id);
-                return (false, false, Vec::new(), None);
-            }
-            Ok(live) => {
-                let after = diff(p, &live, dyn_denies);
-                if !after.is_empty() {
-                    let _ = self.hv.disconnect(ctx, &p.vm_id, &p.owner, &p.adapter_id);
-                    return (false, false, after, None);
-                }
-            }
-        }
-        if do_start {
+
+        self.log("connected: the fence matches the proven one");
+        if do_start && !live.vm_state.eq_ignore_ascii_case("Running") {
             if let Err(e) = self.hv.start(ctx, &p.vm_id, &p.owner) {
-                let _ = self.hv.disconnect(ctx, &p.vm_id, &p.owner, &p.adapter_id);
-                return (false, false, Vec::new(), Some(e));
+                self.log(&format!("start failed: {e}"));
+                return (off(), false, Vec::new(), Some(e));
             }
+            self.log("started the VM");
             return (true, true, Vec::new(), None);
         }
         (true, false, Vec::new(), None)
@@ -829,6 +941,32 @@ impl<H: Guarder> Guard for GuardEngine<H> {
     }
 }
 
+fn short_err(err: &str) -> String {
+    let first = err.trim().lines().next().unwrap_or("");
+    if first.len() > 200 {
+        format!("{}...", &first[..200])
+    } else {
+        first.to_owned()
+    }
+}
+
+fn cut_reason(cs: &[Change]) -> String {
+    let why = decide(
+        Mode::Periodic,
+        &Inputs {
+            changes: cs.to_vec(),
+            ..Inputs::default()
+        },
+    )
+    .reason;
+    let base = if why.is_empty() {
+        "Your VM is cut off from the internet because its protection changed.".to_owned()
+    } else {
+        why
+    };
+    format!("{base} Run Repair to check the protection and restore it.")
+}
+
 fn any_connected(live: &LiveState) -> bool {
     live.adapters.iter().any(|a| !a.switch_id.is_empty())
 }
@@ -861,15 +999,32 @@ fn as_if_written(live: &LiveState, not_added: &[Prefix], not_removed: &[Prefix])
     for &p in not_added {
         copy.acls.push(Acl {
             action: "Deny".into(),
-            direction: "Both".into(),
+            direction: "Inbound".into(),
+            remote: p,
+        });
+        copy.acls.push(Acl {
+            action: "Deny".into(),
+            direction: "Outbound".into(),
             remote: p,
         });
     }
     copy
 }
 
-/// Write a `proof.lock` timestamp into `dir` (`proof.go`).
+/// guard.go:859 `WriteProofLock`: writes JSON `{"takenAt":...}` to `dir\proof.lock`.
 pub fn write_proof_lock(dir: &Path, now: chrono::DateTime<chrono::Utc>) -> Result<(), String> {
-    let text = format!("{}\n", GoTime::at(now.fixed_offset()).format());
-    write_atomic(&dir.join(LOCK_FILE), text.as_bytes(), 0o644)
+    let doc = ProofLockFile {
+        taken_at: GoTime::at(now.fixed_offset()),
+    };
+    let mut text = serde_json::to_string(&doc).map_err(|e| e.to_string())?;
+    text.push('\n');
+    write_journaled_atomic(dir, LOCK_FILE, text.as_bytes(), 0o600)
+}
+
+/// guard.go:869 `ReadProofLock`: strictly decodes Go's `{"takenAt":...}` lock file.
+pub fn read_proof_lock(dir: &Path) -> Result<GoTime, String> {
+    let raw = read_capped(&dir.join(LOCK_FILE), MAX_LOCK_BYTES).map_err(|e| e.to_string())?;
+    let doc: ProofLockFile =
+        decode_strict_json(&raw, MAX_LOCK_BYTES).map_err(|e| format!("proof lock: {e}"))?;
+    Ok(doc.taken_at)
 }

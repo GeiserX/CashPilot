@@ -326,7 +326,7 @@ pub fn diff(p: &Plan, live: &LiveState, d: &Dynamic) -> Vec<Change> {
 }
 
 /// diff.go:290 `foldBoth`.
-fn fold_both(rows: &[Acl]) -> Vec<Acl> {
+pub fn fold_both(rows: &[Acl]) -> Vec<Acl> {
     let mut used = vec![false; rows.len()];
     let mut out = Vec::new();
     for (i, a) in rows.iter().enumerate() {
