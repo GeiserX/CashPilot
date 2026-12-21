@@ -230,6 +230,7 @@ pub struct ServerStore {
     db: Arc<Mutex<Connection>>,
     _lock: Option<Arc<MigrateLock>>,
     db_path: Option<PathBuf>,
+    resolved: Option<Arc<ResolvedKey>>,
     fernet: FernetKey,
     key_source: KeySource,
     ephemeral: bool,
@@ -357,6 +358,15 @@ impl ServerStore {
             db: Arc::new(Mutex::new(db)),
             _lock: Some(Arc::new(lock)),
             db_path: Some(db_path),
+            resolved: Some(Arc::new(ResolvedKey {
+                key: resolved.key.clone(),
+                source: resolved.source,
+                ephemeral,
+                data_key_path: resolved.data_key_path.clone(),
+                external_file_path: resolved.external_file_path.clone(),
+                warnings: Vec::new(),
+                env_key_matches: resolved.env_key_matches,
+            })),
             fernet: resolved.key.clone(),
             key_source,
             ephemeral,
@@ -621,10 +631,17 @@ impl ServerStore {
             db: Arc::new(Mutex::new(db)),
             _lock: None,
             db_path: None,
+            resolved: None,
             fernet,
             key_source,
             ephemeral,
         })
+    }
+
+    /// Runtime key provenance for audited credential-storage operations.
+    /// A borrowed connection has no authority over files in a data directory.
+    pub fn resolved_key(&self) -> Option<&ResolvedKey> {
+        self.resolved.as_deref()
     }
 
     pub fn db_path(&self) -> Option<&Path> {

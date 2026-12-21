@@ -2272,6 +2272,7 @@ dependencies = [
 name = "cashpilot-server"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "cashpilot-account-history",
@@ -2293,6 +2294,7 @@ dependencies = [
  "cashpilot-earnings-api",
  "cashpilot-enrollment-api",
  "cashpilot-fleet",
+ "cashpilot-fleet-summary-api",
  "cashpilot-fleet-tls",
  "cashpilot-health",
  "cashpilot-heartbeat-api",
@@ -2329,12 +2331,14 @@ dependencies = [
  "ipnet",
  "jiff 1.1.1",
  "regex",
+ "reqwest",
  "ring",
  "rusqlite",
  "rustls",
  "rustls-pki-types",
  "serde",
  "serde_json",
+ "serde_norway",
  "sha2 0.10.9",
  "tempfile",
  "tokio",

@@ -1,0 +1,4966 @@
+{
+  "cached": {
+    "answers": [
+      {
+        "at": 1798290855.0,
+        "data": {
+          "abuse_score": null,
+          "abuser": null,
+          "hosting": null,
+          "proxy": null,
+          "risk": 12,
+          "tor": null,
+          "type": "residential",
+          "vpn": null
+        },
+        "fails": 0,
+        "ip": "8.8.8.8",
+        "next_at": 1798377255.0,
+        "ok": 1,
+        "source": "proxycheck"
+      }
+    ],
+    "budget": [
+      {
+        "day": "2026-12-26",
+        "paused_until": 0.0,
+        "source": "proxycheck",
+        "used": 1
+      }
+    ],
+    "seen": [
+      {
+        "at": 1798290855.0,
+        "ip": "9.9.9.9"
+      },
+      {
+        "at": 1798290855.0,
+        "ip": "8.8.8.8"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/encryption-key",
+      "response": {
+        "data_copy": "same",
+        "data_file": "$data/.fernet_key",
+        "env_same": true,
+        "file": null,
+        "file_inside": false,
+        "outside": false,
+        "removable": true,
+        "source": "data"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/encryption-key",
+      "response": {
+        "detail": "Owner access required"
+      },
+      "role": "writer",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/encryption-key",
+      "response": {
+        "detail": "Owner access required"
+      },
+      "role": "viewer",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/encryption-key",
+      "response": {
+        "detail": "Read-only token"
+      },
+      "role": "reader",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/encryption-key",
+      "response": {
+        "data_copy": "same",
+        "data_file": "$data/.fernet_key",
+        "env_same": true,
+        "file": null,
+        "file_inside": false,
+        "outside": false,
+        "removable": true,
+        "source": "data"
+      },
+      "role": "admin",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/encryption-key",
+      "response": {
+        "detail": "Not authenticated"
+      },
+      "role": "anonymous",
+      "status": 401
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/encryption-key",
+      "response": {
+        "detail": "The fleet key only enrolls workers"
+      },
+      "role": "fleet",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/earner-secrets",
+      "response": [
+        {
+          "in_config": null,
+          "in_file": null,
+          "kind": "desktop",
+          "mode": null,
+          "status": "offline",
+          "worker": "Alpha",
+          "worker_id": 2
+        },
+        {
+          "in_config": 0,
+          "in_file": 0,
+          "kind": "android",
+          "mode": null,
+          "status": "online",
+          "worker": "Beta",
+          "worker_id": 3
+        },
+        {
+          "in_config": 0,
+          "in_file": 0,
+          "kind": "docker",
+          "mode": null,
+          "status": "online",
+          "worker": "Gamma",
+          "worker_id": 4
+        },
+        {
+          "in_config": 1,
+          "in_file": 1,
+          "kind": "docker",
+          "mode": "file",
+          "status": "online",
+          "worker": "Zulu",
+          "worker_id": 1
+        }
+      ],
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/earner-secrets",
+      "response": {
+        "detail": "Owner access required"
+      },
+      "role": "writer",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/earner-secrets",
+      "response": {
+        "detail": "Owner access required"
+      },
+      "role": "viewer",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/earner-secrets",
+      "response": {
+        "detail": "Read-only token"
+      },
+      "role": "reader",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/earner-secrets",
+      "response": [
+        {
+          "in_config": null,
+          "in_file": null,
+          "kind": "desktop",
+          "mode": null,
+          "status": "offline",
+          "worker": "Alpha",
+          "worker_id": 2
+        },
+        {
+          "in_config": 0,
+          "in_file": 0,
+          "kind": "android",
+          "mode": null,
+          "status": "online",
+          "worker": "Beta",
+          "worker_id": 3
+        },
+        {
+          "in_config": 0,
+          "in_file": 0,
+          "kind": "docker",
+          "mode": null,
+          "status": "online",
+          "worker": "Gamma",
+          "worker_id": 4
+        },
+        {
+          "in_config": 1,
+          "in_file": 1,
+          "kind": "docker",
+          "mode": "file",
+          "status": "online",
+          "worker": "Zulu",
+          "worker_id": 1
+        }
+      ],
+      "role": "admin",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/earner-secrets",
+      "response": {
+        "detail": "Not authenticated"
+      },
+      "role": "anonymous",
+      "status": 401
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": true,
+      "method": "GET",
+      "path": "/api/settings/earner-secrets",
+      "response": {
+        "detail": "The fleet key only enrolls workers"
+      },
+      "role": "fleet",
+      "status": 403
+    },
+    {
+      "body": {
+        "step_up_password": "$password"
+      },
+      "changes": {},
+      "data_copy": true,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/reveal",
+      "response": {
+        "detail": "Owner access required"
+      },
+      "role": "viewer",
+      "status": 403
+    },
+    {
+      "body": {
+        "step_up_password": ""
+      },
+      "changes": {},
+      "data_copy": true,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/reveal",
+      "response": {
+        "detail": {
+          "error": "step_up_required",
+          "message": "The key decrypts every credential CashPilotClub stores. Enter your password to show it."
+        }
+      },
+      "role": "owner",
+      "status": 403
+    },
+    {
+      "body": {
+        "step_up_password": "$password"
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          }
+        ]
+      },
+      "data_copy": true,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/reveal",
+      "response": {
+        "detail": {
+          "error": "step_up_api_key",
+          "message": "This needs the owner's password, so it cannot be done with an API key. Sign in to the dashboard and do it there."
+        }
+      },
+      "role": "admin",
+      "status": 403
+    },
+    {
+      "body": {
+        "step_up_password": "wrong"
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          }
+        ]
+      },
+      "data_copy": true,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/reveal",
+      "response": {
+        "detail": {
+          "error": "step_up_failed",
+          "message": "The password is not correct."
+        }
+      },
+      "role": "owner",
+      "status": 403
+    },
+    {
+      "body": {
+        "step_up_password": "$password"
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          }
+        ]
+      },
+      "data_copy": true,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/reveal",
+      "response": {
+        "key": "$active"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {
+        "step_up_password": "$password"
+      },
+      "changes": {},
+      "data_copy": true,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/remove-data-copy",
+      "response": {
+        "detail": "Owner access required"
+      },
+      "role": "viewer",
+      "status": 403
+    },
+    {
+      "body": {
+        "step_up_password": ""
+      },
+      "changes": {},
+      "data_copy": true,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/remove-data-copy",
+      "response": {
+        "detail": {
+          "error": "step_up_required",
+          "message": "After this, the data folder alone can no longer decrypt your credentials. Enter your password to delete the copy."
+        }
+      },
+      "role": "owner",
+      "status": 403
+    },
+    {
+      "body": {
+        "step_up_password": "$password"
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          }
+        ]
+      },
+      "data_copy": true,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/remove-data-copy",
+      "response": {
+        "detail": {
+          "error": "step_up_api_key",
+          "message": "This needs the owner's password, so it cannot be done with an API key. Sign in to the dashboard and do it there."
+        }
+      },
+      "role": "admin",
+      "status": 403
+    },
+    {
+      "body": {
+        "step_up_password": "wrong"
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 6,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          }
+        ]
+      },
+      "data_copy": true,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/remove-data-copy",
+      "response": {
+        "detail": {
+          "error": "step_up_failed",
+          "message": "The password is not correct."
+        }
+      },
+      "role": "owner",
+      "status": 403
+    },
+    {
+      "body": {
+        "step_up_password": "$password"
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 6,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 7,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_copy_removed",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 8,
+            "outcome": "deleted",
+            "target": "credential encryption key",
+            "worker_id": null
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/remove-data-copy",
+      "response": {
+        "data_copy": "none",
+        "data_file": "$data/.fernet_key",
+        "env_same": true,
+        "file": null,
+        "file_inside": false,
+        "outside": false,
+        "removable": false,
+        "source": "data"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/settings/encryption-key/remove-data-copy",
+      "response": {
+        "detail": "The key file in the data folder is the only copy of a key CashPilotClub needs, so it was not deleted."
+      },
+      "role": "owner",
+      "status": 409
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/ip-checks",
+      "response": {
+        "custom_host": "",
+        "lists": [
+          {
+            "age_seconds": null,
+            "id": "dc",
+            "present": false,
+            "rows": null,
+            "source": "dc_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "dc_asn",
+            "present": false,
+            "rows": null,
+            "source": "dc_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "vpn",
+            "present": false,
+            "rows": null,
+            "source": "dc_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "vpn_asn",
+            "present": false,
+            "rows": null,
+            "source": "dc_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "tor",
+            "present": false,
+            "rows": null,
+            "source": "tor_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "drop",
+            "present": false,
+            "rows": null,
+            "source": "drop_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "drop_asn",
+            "present": false,
+            "rows": null,
+            "source": "drop_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "ipsum",
+            "present": false,
+            "rows": null,
+            "source": "ipsum"
+          }
+        ],
+        "mode": "local",
+        "mode_from_env": true,
+        "network_table": {
+          "age_seconds": null,
+          "download_enabled": false,
+          "present": false,
+          "rows": null
+        },
+        "sources": [
+          {
+            "daily_cap": 80,
+            "host": "proxycheck.io",
+            "id": "proxycheck",
+            "key_required": false,
+            "key_set": false,
+            "paused_for": 0,
+            "used_today": 0
+          },
+          {
+            "daily_cap": 0,
+            "host": "api.ipapi.is",
+            "id": "ipapi_is",
+            "key_required": true,
+            "key_set": false,
+            "paused_for": 0,
+            "used_today": 0
+          },
+          {
+            "daily_cap": 0,
+            "host": "api.abuseipdb.com",
+            "id": "abuseipdb",
+            "key_required": true,
+            "key_set": false,
+            "paused_for": 0,
+            "used_today": 0
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/ip-scores",
+      "response": {
+        "mode": "local",
+        "scores": {
+          "8.8.8.8": {
+            "asn": null,
+            "checked_at": null,
+            "flags": {
+              "abuse": null,
+              "hosting": null,
+              "proxy": null,
+              "tor": null,
+              "vpn": null
+            },
+            "ip": "8.8.8.8",
+            "ip_type": "unknown",
+            "mode": "local",
+            "reasons": [
+              "no_data"
+            ],
+            "score": null,
+            "sources": [],
+            "state": "local_only",
+            "verdict": "unknown"
+          },
+          "9.9.9.9": {
+            "asn": null,
+            "checked_at": null,
+            "flags": {
+              "abuse": null,
+              "hosting": null,
+              "proxy": null,
+              "tor": null,
+              "vpn": null
+            },
+            "ip": "9.9.9.9",
+            "ip_type": "unknown",
+            "mode": "local",
+            "reasons": [
+              "no_data"
+            ],
+            "score": null,
+            "sources": [],
+            "state": "local_only",
+            "verdict": "unknown"
+          }
+        }
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/proxies",
+      "response": {
+        "box_ips": {
+          "1": "8.8.8.8",
+          "2": "8.8.8.8",
+          "3": "1.1.1.1",
+          "4": null
+        },
+        "exits": [
+          {
+            "clashes": [
+              {
+                "slug": "honeygain",
+                "sources": [
+                  {
+                    "proxy_id": null,
+                    "worker_id": 1,
+                    "worker_name": "Zulu"
+                  },
+                  {
+                    "proxy_id": 1,
+                    "worker_id": 1,
+                    "worker_name": "Zulu"
+                  }
+                ]
+              }
+            ],
+            "exit_ip": "8.8.8.8",
+            "known": true,
+            "lines": [
+              {
+                "worker_id": 2,
+                "worker_name": "Alpha"
+              },
+              {
+                "worker_id": 1,
+                "worker_name": "Zulu"
+              }
+            ],
+            "members": [
+              {
+                "proxy_id": 1,
+                "slug": "honeygain",
+                "worker_id": 1,
+                "worker_name": "Zulu"
+              }
+            ],
+            "shared": false
+          },
+          {
+            "exit_ip": null,
+            "known": false,
+            "members": [
+              {
+                "proxy_id": 2,
+                "slug": "repocket",
+                "worker_id": 1,
+                "worker_name": "Zulu"
+              }
+            ],
+            "rotating": true,
+            "shared": false
+          },
+          {
+            "exit_ip": null,
+            "known": false,
+            "members": [
+              {
+                "proxy_id": 1,
+                "slug": "honeygain",
+                "worker_id": 4,
+                "worker_name": "Gamma"
+              }
+            ],
+            "shared": false
+          }
+        ],
+        "proxies": [
+          {
+            "cap": {
+              "cap_bytes": null,
+              "cap_reason": null,
+              "capped_at": null,
+              "enabled": false,
+              "period_start": null,
+              "reset_day": null,
+              "threshold_pct": 90,
+              "used_bytes": 0
+            },
+            "copies": [
+              {
+                "acknowledged": [],
+                "removing": false,
+                "slug": "honeygain",
+                "stopped_by_cap": false,
+                "worker_id": 1
+              }
+            ],
+            "exit_node": "",
+            "host": "example.org",
+            "id": 1,
+            "ip_quality": {
+              "checked": false,
+              "ip_type": "unknown",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": null,
+              "quality": "caution",
+              "source": "fallback"
+            },
+            "ip_score": {
+              "asn": null,
+              "checked_at": null,
+              "flags": {
+                "abuse": null,
+                "hosting": null,
+                "proxy": null,
+                "tor": null,
+                "vpn": null
+              },
+              "ip": "8.8.8.8",
+              "ip_type": "unknown",
+              "mode": "local",
+              "reasons": [
+                "no_data"
+              ],
+              "score": null,
+              "sources": [],
+              "state": "local_only",
+              "verdict": "unknown"
+            },
+            "kind": "http",
+            "last_checked_at": null,
+            "last_country": null,
+            "last_exit_ip": "8.8.8.8",
+            "last_test": null,
+            "login_server": "",
+            "name": "First",
+            "port": 8080,
+            "rotating": false,
+            "same_as_lines": [
+              {
+                "worker_id": 2,
+                "worker_name": "Alpha"
+              },
+              {
+                "worker_id": 1,
+                "worker_name": "Zulu"
+              }
+            ],
+            "secrets": {
+              "auth_key": false,
+              "password": false,
+              "username": false,
+              "wg_config": false
+            },
+            "wg": null
+          },
+          {
+            "cap": {
+              "cap_bytes": null,
+              "cap_reason": null,
+              "capped_at": null,
+              "enabled": false,
+              "period_start": null,
+              "reset_day": null,
+              "threshold_pct": 90,
+              "used_bytes": 0
+            },
+            "copies": [
+              {
+                "acknowledged": [],
+                "removing": false,
+                "slug": "repocket",
+                "stopped_by_cap": false,
+                "worker_id": 2
+              }
+            ],
+            "exit_node": "",
+            "host": "example.net",
+            "id": 2,
+            "ip_quality": {
+              "checked": false,
+              "ip_type": "unknown",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": null,
+              "quality": "caution",
+              "source": "fallback"
+            },
+            "ip_score": {
+              "asn": null,
+              "checked_at": null,
+              "flags": {
+                "abuse": null,
+                "hosting": null,
+                "proxy": null,
+                "tor": null,
+                "vpn": null
+              },
+              "ip": "9.9.9.9",
+              "ip_type": "unknown",
+              "mode": "local",
+              "reasons": [
+                "no_data"
+              ],
+              "score": null,
+              "sources": [],
+              "state": "local_only",
+              "verdict": "unknown"
+            },
+            "kind": "socks5",
+            "last_checked_at": null,
+            "last_country": null,
+            "last_exit_ip": null,
+            "last_test": null,
+            "login_server": "",
+            "name": "Second",
+            "port": 3128,
+            "rotating": true,
+            "same_as_lines": [],
+            "secrets": {
+              "auth_key": false,
+              "password": false,
+              "username": false,
+              "wg_config": false
+            },
+            "wg": null
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/fleet/egress-groups",
+      "response": {
+        "groups": [
+          {
+            "egress_ip": "8.8.8.8",
+            "ip_quality": {
+              "checked": false,
+              "ip_type": "unknown",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": null,
+              "quality": "caution",
+              "source": "fallback"
+            },
+            "ip_score": {
+              "asn": null,
+              "checked_at": null,
+              "flags": {
+                "abuse": null,
+                "hosting": null,
+                "proxy": null,
+                "tor": null,
+                "vpn": null
+              },
+              "ip": "8.8.8.8",
+              "ip_type": "unknown",
+              "mode": "local",
+              "reasons": [
+                "no_data"
+              ],
+              "score": null,
+              "sources": [],
+              "state": "local_only",
+              "verdict": "unknown"
+            },
+            "known": true,
+            "network_type": "unknown",
+            "shared": true,
+            "worker_count": 2,
+            "workers": [
+              {
+                "client_id": "worker-a",
+                "id": 2,
+                "name": "Alpha"
+              },
+              {
+                "client_id": "worker-z",
+                "id": 1,
+                "name": "Zulu"
+              }
+            ]
+          },
+          {
+            "egress_ip": "1.1.1.1",
+            "ip_quality": {
+              "checked": false,
+              "ip_type": "unknown",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": null,
+              "quality": "caution",
+              "source": "fallback"
+            },
+            "ip_score": null,
+            "known": true,
+            "network_type": "unknown",
+            "shared": false,
+            "worker_count": 1,
+            "workers": [
+              {
+                "client_id": "worker-b",
+                "id": 3,
+                "name": "Beta"
+              }
+            ]
+          },
+          {
+            "egress_ip": null,
+            "ip_quality": {
+              "checked": false,
+              "ip_type": "unknown",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": null,
+              "quality": "caution",
+              "source": "fallback"
+            },
+            "ip_score": null,
+            "known": false,
+            "network_type": "unknown",
+            "shared": false,
+            "worker_count": 1,
+            "workers": [
+              {
+                "client_id": "worker-c",
+                "id": 4,
+                "name": "Gamma"
+              }
+            ]
+          }
+        ],
+        "shared_groups": 1,
+        "undetermined": 1
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/fleet/egress-groups?check_ip_quality=oops",
+      "response": {
+        "detail": [
+          {
+            "input": "oops",
+            "loc": [
+              "query",
+              "check_ip_quality"
+            ],
+            "msg": "Input should be a valid boolean, unable to interpret input",
+            "type": "bool_parsing"
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 422
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/ip-scores",
+      "response": {
+        "mode": "local",
+        "scores": {
+          "8.8.8.8": {
+            "asn": null,
+            "checked_at": null,
+            "flags": {
+              "abuse": null,
+              "hosting": null,
+              "proxy": null,
+              "tor": null,
+              "vpn": null
+            },
+            "ip": "8.8.8.8",
+            "ip_type": "unknown",
+            "mode": "local",
+            "reasons": [
+              "no_data"
+            ],
+            "score": null,
+            "sources": [],
+            "state": "local_only",
+            "verdict": "unknown"
+          }
+        }
+      },
+      "role": "viewer",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/activity/asn/refresh",
+      "response": {
+        "detail": "The download is disabled (CASHPILOT_ACTIVITY_ASN_URL is empty)."
+      },
+      "role": "owner",
+      "status": 409
+    },
+    {
+      "body": {
+        "ip": "10.0.0.1"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/ip-scores/refresh",
+      "response": {
+        "detail": "That address is not an egress of this fleet"
+      },
+      "role": "owner",
+      "status": 404
+    },
+    {
+      "body": {
+        "ip": "9.9.9.9"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/ip-scores/refresh",
+      "response": {
+        "asn": null,
+        "checked_at": null,
+        "flags": {
+          "abuse": null,
+          "hosting": null,
+          "proxy": null,
+          "tor": null,
+          "vpn": null
+        },
+        "ip": "9.9.9.9",
+        "ip_type": "unknown",
+        "mode": "local",
+        "reasons": [
+          "no_data"
+        ],
+        "score": null,
+        "sources": [],
+        "state": "local_only",
+        "verdict": "unknown"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {
+        "ip": "8.8.8.8"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/ip-scores/refresh",
+      "response": {
+        "asn": null,
+        "checked_at": null,
+        "flags": {
+          "abuse": null,
+          "hosting": null,
+          "proxy": null,
+          "tor": null,
+          "vpn": null
+        },
+        "ip": "8.8.8.8",
+        "ip_type": "unknown",
+        "mode": "local",
+        "reasons": [
+          "no_data"
+        ],
+        "score": null,
+        "sources": [],
+        "state": "local_only",
+        "verdict": "unknown"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {},
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/ip-scores/refresh",
+      "response": {
+        "detail": [
+          {
+            "input": {},
+            "loc": [
+              "body",
+              "ip"
+            ],
+            "msg": "Field required",
+            "type": "missing"
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 422
+    },
+    {
+      "body": {
+        "ip": false
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/ip-scores/refresh",
+      "response": {
+        "detail": [
+          {
+            "input": false,
+            "loc": [
+              "body",
+              "ip"
+            ],
+            "msg": "Input should be a valid string",
+            "type": "string_type"
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 422
+    },
+    {
+      "body": {
+        "ip": "8.8.8.8"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/ip-scores/refresh",
+      "response": {
+        "detail": "Owner access required"
+      },
+      "role": "writer",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/services/mysterium/per-node-earnings",
+      "response": {
+        "detail": "Owner access required"
+      },
+      "role": "viewer",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {
+        "obligation_state": [
+          {
+            "anchor_at": "2026-12-26",
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 1,
+            "rule": "cash-out",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": null,
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 1,
+            "rule": "credential:password",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": "2026-11-30",
+            "anchor_censored": 1,
+            "done_at": null,
+            "done_for": null,
+            "muted": 0,
+            "rule": "withdraw-before-24-month-write-off",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": "2026-09-20",
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 0,
+            "rule": "keep-active-6-months",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/obligations",
+      "response": {
+        "evaluated_at": "2026-12-26T13:14:15+00:00",
+        "items": [
+          {
+            "action": "claim",
+            "can_done": true,
+            "can_snooze": false,
+            "censored": false,
+            "checked": "2026-11-24",
+            "closes": null,
+            "days_left": 5,
+            "due": "2026-12-31",
+            "how": "Open the Rewards page and swap your points for MYST.",
+            "kind": "rule",
+            "loss": "Rewards not claimed within 30 days of the monthly distribution are forfeited and go back into the next month's pool.",
+            "name": "MystNodes",
+            "occurrence": "2026-12-01",
+            "rule": "claim-monthly-rewards-pool",
+            "slug": "mysterium",
+            "source": "https://help.mystnodes.com/en/articles/13925332-mystnodes-rewards-system",
+            "stage": "d7",
+            "title": "Claim last month's MystNodes rewards",
+            "url": "https://my.mystnodes.com/rewards"
+          },
+          {
+            "action": "keep-active",
+            "can_done": true,
+            "can_snooze": true,
+            "censored": false,
+            "checked": "2026-11-24",
+            "closes": null,
+            "days_left": 83,
+            "due": "2027-03-19",
+            "how": "Keep a device sharing, or request a payout. In JumpTask mode a flat balance is normal, so mute this reminder.",
+            "kind": "rule",
+            "loss": "If the app is not used for more than 6 months, Honeygain treats the unpaid balance as expired, even under $20.",
+            "name": "Honeygain",
+            "occurrence": "2026-09-20",
+            "rule": "keep-active-6-months",
+            "slug": "honeygain",
+            "source": "https://www.honeygain.com/terms-of-use/",
+            "stage": "d90",
+            "title": "Keep a Honeygain device sharing, or make a payout",
+            "url": "https://dashboard.honeygain.com/payout/request"
+          }
+        ],
+        "muted": [
+          {
+            "name": "Honeygain",
+            "rule": "cash-out",
+            "slug": "honeygain",
+            "title": "Cash-out reminder"
+          }
+        ]
+      },
+      "role": "reader",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/obligations",
+      "response": {
+        "evaluated_at": "2026-12-26T13:14:15+00:00",
+        "items": [
+          {
+            "action": "renew",
+            "can_done": false,
+            "can_snooze": false,
+            "censored": false,
+            "checked": "",
+            "closes": null,
+            "days_left": -1,
+            "due": "2026-12-25",
+            "how": "Paste a fresh value under Settings, Earnings collection.",
+            "kind": "credential",
+            "loss": "CashPilotClub stops reading this balance, so its other reminders go stale.",
+            "name": "Bytelixir",
+            "occurrence": "2026-12-25 21:01:02",
+            "rule": "credential:session_cookie",
+            "slug": "bytelixir",
+            "source": "",
+            "stage": "expired",
+            "title": "Renew the Bytelixir session_cookie in CashPilotClub",
+            "url": ""
+          },
+          {
+            "action": "claim",
+            "can_done": true,
+            "can_snooze": false,
+            "censored": false,
+            "checked": "2026-11-24",
+            "closes": null,
+            "days_left": 5,
+            "due": "2026-12-31",
+            "how": "Open the Rewards page and swap your points for MYST.",
+            "kind": "rule",
+            "loss": "Rewards not claimed within 30 days of the monthly distribution are forfeited and go back into the next month's pool.",
+            "name": "MystNodes",
+            "occurrence": "2026-12-01",
+            "rule": "claim-monthly-rewards-pool",
+            "slug": "mysterium",
+            "source": "https://help.mystnodes.com/en/articles/13925332-mystnodes-rewards-system",
+            "stage": "d7",
+            "title": "Claim last month's MystNodes rewards",
+            "url": "https://my.mystnodes.com/rewards"
+          },
+          {
+            "action": "keep-active",
+            "can_done": true,
+            "can_snooze": true,
+            "censored": false,
+            "checked": "2026-11-24",
+            "closes": null,
+            "days_left": 83,
+            "due": "2027-03-19",
+            "how": "Keep a device sharing, or request a payout. In JumpTask mode a flat balance is normal, so mute this reminder.",
+            "kind": "rule",
+            "loss": "If the app is not used for more than 6 months, Honeygain treats the unpaid balance as expired, even under $20.",
+            "name": "Honeygain",
+            "occurrence": "2026-09-20",
+            "rule": "keep-active-6-months",
+            "slug": "honeygain",
+            "source": "https://www.honeygain.com/terms-of-use/",
+            "stage": "d90",
+            "title": "Keep a Honeygain device sharing, or make a payout",
+            "url": "https://dashboard.honeygain.com/payout/request"
+          }
+        ],
+        "muted": [
+          {
+            "name": "Honeygain",
+            "rule": "cash-out",
+            "slug": "honeygain",
+            "title": "Cash-out reminder"
+          },
+          {
+            "name": "Honeygain",
+            "rule": "credential:password",
+            "slug": "honeygain",
+            "title": "Credential reminder (password)"
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {
+        "action": "unmute"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/obligations/honeygain/credential:password",
+      "response": {
+        "detail": "No such reminder"
+      },
+      "role": "writer",
+      "status": 404
+    },
+    {
+      "body": {
+        "action": "unmute"
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 6,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 7,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_copy_removed",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 8,
+            "outcome": "deleted",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_unmute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 9,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          }
+        ],
+        "obligation_state": [
+          {
+            "anchor_at": "2026-12-26",
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 0,
+            "rule": "cash-out",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": 2
+          },
+          {
+            "anchor_at": null,
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 1,
+            "rule": "credential:password",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": "2026-11-30",
+            "anchor_censored": 1,
+            "done_at": null,
+            "done_for": null,
+            "muted": 0,
+            "rule": "withdraw-before-24-month-write-off",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": "2026-09-20",
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 0,
+            "rule": "keep-active-6-months",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/obligations/honeygain/cash-out",
+      "response": {
+        "action": "unmute",
+        "rule": "cash-out",
+        "slug": "honeygain"
+      },
+      "role": "writer",
+      "status": 200
+    },
+    {
+      "body": {
+        "action": "mute"
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 6,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 7,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_copy_removed",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 8,
+            "outcome": "deleted",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_unmute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 9,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_mute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 10,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          }
+        ],
+        "obligation_state": [
+          {
+            "anchor_at": "2026-12-26",
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 1,
+            "rule": "cash-out",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": 2
+          },
+          {
+            "anchor_at": null,
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 1,
+            "rule": "credential:password",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": "2026-11-30",
+            "anchor_censored": 1,
+            "done_at": null,
+            "done_for": null,
+            "muted": 0,
+            "rule": "withdraw-before-24-month-write-off",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": "2026-09-20",
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 0,
+            "rule": "keep-active-6-months",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/obligations/honeygain/cash-out",
+      "response": {
+        "action": "mute",
+        "rule": "cash-out",
+        "slug": "honeygain"
+      },
+      "role": "writer",
+      "status": 200
+    },
+    {
+      "body": {
+        "action": "done"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/obligations/honeygain/cash-out",
+      "response": {
+        "detail": "This reminder is not due now"
+      },
+      "role": "writer",
+      "status": 404
+    },
+    {
+      "body": {
+        "action": "snooze",
+        "days": 1
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/obligations/mysterium/claim-monthly-rewards-pool",
+      "response": {
+        "detail": "Too close to its deadline to snooze"
+      },
+      "role": "writer",
+      "status": 409
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/claims",
+      "response": {
+        "evaluated_at": "2026-12-26T13:14:15+00:00",
+        "items": [
+          {
+            "amount": null,
+            "auto": {
+              "checked": "2026-12-09",
+              "clause": "access your account using any method not established in this Agreement, Dashboard, or Honeygain\u2019s website",
+              "enabled": false,
+              "next_attempt_at": null,
+              "offered": false,
+              "paused": null,
+              "reason": "forbidden",
+              "source": "https://www.honeygain.com/terms-of-use/",
+              "verdict": "forbidden"
+            },
+            "claim": "dashboard",
+            "currency": null,
+            "due": true,
+            "hours": null,
+            "how": "Open the Honeygain dashboard and press Open Lucky Pot.",
+            "last": {
+              "amount": null,
+              "at": "2026-12-24T00:00:00+00:00",
+              "currency": null,
+              "detail": "",
+              "result": "skipped",
+              "trigger": "user"
+            },
+            "manual": "open",
+            "name": "Honeygain",
+            "next_window_at": null,
+            "opened_at": null,
+            "slug": "honeygain",
+            "state": "due",
+            "url": "https://dashboard.honeygain.com/",
+            "what": "Lucky Pot: a random credit prize once a day, on a day you shared at least 1 MB.",
+            "window": "day"
+          },
+          {
+            "amount": null,
+            "auto": {
+              "checked": "2026-12-09",
+              "clause": null,
+              "enabled": true,
+              "next_attempt_at": null,
+              "offered": true,
+              "paused": "captcha",
+              "reason": "",
+              "source": "https://mystnodes.com/legal/terms-and-conditions",
+              "verdict": "allowed"
+            },
+            "claim": "dashboard",
+            "currency": null,
+            "due": null,
+            "hours": null,
+            "how": "Open the Rewards page and press Claim Rewards within 30 days of the monthly distribution.",
+            "last": null,
+            "manual": "call",
+            "name": "MystNodes",
+            "next_window_at": null,
+            "opened_at": null,
+            "slug": "mysterium",
+            "state": "needs_you",
+            "url": "https://my.mystnodes.com/rewards",
+            "what": "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page.",
+            "window": "month"
+          }
+        ]
+      },
+      "role": "reader",
+      "status": 200
+    },
+    {
+      "body": {
+        "result": "claimed"
+      },
+      "changes": {
+        "claim_log": [
+          {
+            "actor": null,
+            "amount": null,
+            "at": "2026-12-24T00:00:00+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 1,
+            "login_fp": null,
+            "result": "skipped",
+            "slug": "honeygain",
+            "trigger": "user"
+          },
+          {
+            "actor": null,
+            "amount": null,
+            "at": "2028-01-01T00:00:00+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 2,
+            "login_fp": null,
+            "result": "skipped",
+            "slug": "honeygain",
+            "trigger": "user"
+          },
+          {
+            "actor": 2,
+            "amount": null,
+            "at": "2026-12-26T13:14:15+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 3,
+            "login_fp": null,
+            "result": "opened",
+            "slug": "honeygain",
+            "trigger": "manual"
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/claims/honeygain/claim",
+      "response": {
+        "claim": "dashboard",
+        "how": "Open the Honeygain dashboard and press Open Lucky Pot.",
+        "manual": "open",
+        "slug": "honeygain",
+        "url": "https://dashboard.honeygain.com/"
+      },
+      "role": "writer",
+      "status": 200
+    },
+    {
+      "body": {
+        "result": "claimed"
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 6,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 7,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_copy_removed",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 8,
+            "outcome": "deleted",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_unmute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 9,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_mute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 10,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "reward_claimed",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 11,
+            "outcome": "ok",
+            "target": "honeygain",
+            "worker_id": null
+          }
+        ],
+        "claim_log": [
+          {
+            "actor": null,
+            "amount": null,
+            "at": "2026-12-24T00:00:00+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 1,
+            "login_fp": null,
+            "result": "skipped",
+            "slug": "honeygain",
+            "trigger": "user"
+          },
+          {
+            "actor": null,
+            "amount": null,
+            "at": "2028-01-01T00:00:00+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 2,
+            "login_fp": null,
+            "result": "skipped",
+            "slug": "honeygain",
+            "trigger": "user"
+          },
+          {
+            "actor": 2,
+            "amount": null,
+            "at": "2026-12-26T13:14:15+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 3,
+            "login_fp": null,
+            "result": "opened",
+            "slug": "honeygain",
+            "trigger": "manual"
+          },
+          {
+            "actor": 2,
+            "amount": null,
+            "at": "2026-12-26T13:14:15+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 4,
+            "login_fp": null,
+            "result": "claimed",
+            "slug": "honeygain",
+            "trigger": "user"
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/claims/honeygain/mark",
+      "response": {
+        "result": "claimed",
+        "slug": "honeygain"
+      },
+      "role": "writer",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/claims/honeygain/log?limit=1",
+      "response": {
+        "entries": [
+          {
+            "amount": null,
+            "at": "2028-01-01T00:00:00+00:00",
+            "currency": null,
+            "detail": "",
+            "result": "skipped",
+            "trigger": "user"
+          }
+        ],
+        "slug": "honeygain"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/claims/honeygain/log?limit=bad",
+      "response": {
+        "detail": [
+          {
+            "input": "bad",
+            "loc": [
+              "query",
+              "limit"
+            ],
+            "msg": "Input should be a valid integer, unable to parse string as an integer",
+            "type": "int_parsing"
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 422
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/claims/honeygain/log",
+      "response": {
+        "entries": [
+          {
+            "amount": null,
+            "at": "2028-01-01T00:00:00+00:00",
+            "currency": null,
+            "detail": "",
+            "result": "skipped",
+            "trigger": "user"
+          },
+          {
+            "amount": null,
+            "at": "2026-12-26T13:14:15+00:00",
+            "currency": null,
+            "detail": "",
+            "result": "claimed",
+            "trigger": "user"
+          },
+          {
+            "amount": null,
+            "at": "2026-12-26T13:14:15+00:00",
+            "currency": null,
+            "detail": "",
+            "result": "opened",
+            "trigger": "manual"
+          },
+          {
+            "amount": null,
+            "at": "2026-12-24T00:00:00+00:00",
+            "currency": null,
+            "detail": "",
+            "result": "skipped",
+            "trigger": "user"
+          }
+        ],
+        "slug": "honeygain"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {
+        "enabled": true
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "PUT",
+      "path": "/api/claims/honeygain/auto",
+      "response": {
+        "detail": "CashPilotClub does not claim this for you: the terms of Honeygain forbid any access other than their own site or app."
+      },
+      "role": "owner",
+      "status": 409
+    },
+    {
+      "body": {
+        "enabled": "no"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "PUT",
+      "path": "/api/claims/honeygain/auto",
+      "response": {
+        "detail": [
+          {
+            "input": "no",
+            "loc": [
+              "body",
+              "enabled"
+            ],
+            "msg": "Input should be a valid boolean",
+            "type": "bool_type"
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 422
+    },
+    {
+      "body": null,
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 6,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 7,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_copy_removed",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 8,
+            "outcome": "deleted",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_unmute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 9,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_mute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 10,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "reward_claimed",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 11,
+            "outcome": "ok",
+            "target": "honeygain",
+            "worker_id": null
+          },
+          {
+            "action": "reward_auto_resume",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 12,
+            "outcome": "captcha",
+            "target": "mysterium",
+            "worker_id": null
+          }
+        ],
+        "claim_state": [
+          {
+            "auto_enabled": 0,
+            "enabled_at": null,
+            "enabled_by": null,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": null,
+            "next_attempt_at": null,
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": null,
+            "slug": "honeygain",
+            "status_amount": null,
+            "status_at": null,
+            "status_currency": null,
+            "status_due": null,
+            "status_fp": null
+          },
+          {
+            "auto_enabled": 1,
+            "enabled_at": null,
+            "enabled_by": null,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722",
+            "next_attempt_at": "2026-12-26T13:14:15+00:00",
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": "2026-12-01T00:00:00+00:00",
+            "slug": "mysterium",
+            "status_amount": null,
+            "status_at": null,
+            "status_currency": null,
+            "status_due": null,
+            "status_fp": null
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/claims/mysterium/resume",
+      "response": {
+        "amount": null,
+        "auto": {
+          "checked": "2026-12-09",
+          "clause": null,
+          "enabled": true,
+          "next_attempt_at": null,
+          "offered": true,
+          "paused": null,
+          "reason": "",
+          "source": "https://mystnodes.com/legal/terms-and-conditions",
+          "verdict": "allowed"
+        },
+        "claim": "dashboard",
+        "currency": null,
+        "due": null,
+        "hours": null,
+        "how": "Open the Rewards page and press Claim Rewards within 30 days of the monthly distribution.",
+        "last": null,
+        "manual": "call",
+        "name": "MystNodes",
+        "next_window_at": null,
+        "opened_at": null,
+        "slug": "mysterium",
+        "state": "unknown",
+        "url": "https://my.mystnodes.com/rewards",
+        "what": "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page.",
+        "window": "month"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/claims/mysterium/claim",
+      "response": {
+        "detail": "Only the owner can let CashPilotClub claim with the saved login."
+      },
+      "role": "writer",
+      "status": 403
+    },
+    {
+      "body": null,
+      "changes": {
+        "claim_state": [
+          {
+            "auto_enabled": 0,
+            "enabled_at": null,
+            "enabled_by": null,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": null,
+            "next_attempt_at": null,
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": null,
+            "slug": "honeygain",
+            "status_amount": null,
+            "status_at": null,
+            "status_currency": null,
+            "status_due": null,
+            "status_fp": null
+          },
+          {
+            "auto_enabled": 1,
+            "enabled_at": null,
+            "enabled_by": null,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722",
+            "next_attempt_at": "2026-12-26T13:14:15+00:00",
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": "2026-12-01T00:00:00+00:00",
+            "slug": "mysterium",
+            "status_amount": 2.25,
+            "status_at": "2026-12-26T13:14:15+00:00",
+            "status_currency": "MYST",
+            "status_due": 1,
+            "status_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722"
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/claims/mysterium/check",
+      "response": {
+        "amount": 2.25,
+        "auto": {
+          "checked": "2026-12-09",
+          "clause": null,
+          "enabled": true,
+          "next_attempt_at": null,
+          "offered": true,
+          "paused": null,
+          "reason": "",
+          "source": "https://mystnodes.com/legal/terms-and-conditions",
+          "verdict": "allowed"
+        },
+        "claim": "dashboard",
+        "currency": "MYST",
+        "due": true,
+        "hours": null,
+        "how": "Open the Rewards page and press Claim Rewards within 30 days of the monthly distribution.",
+        "last": null,
+        "manual": "call",
+        "name": "MystNodes",
+        "next_window_at": null,
+        "opened_at": null,
+        "slug": "mysterium",
+        "state": "due",
+        "url": "https://my.mystnodes.com/rewards",
+        "what": "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page.",
+        "window": "month"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/claims/mysterium/check",
+      "response": {
+        "amount": 2.25,
+        "auto": {
+          "checked": "2026-12-09",
+          "clause": null,
+          "enabled": true,
+          "next_attempt_at": null,
+          "offered": true,
+          "paused": null,
+          "reason": "",
+          "source": "https://mystnodes.com/legal/terms-and-conditions",
+          "verdict": "allowed"
+        },
+        "claim": "dashboard",
+        "currency": "MYST",
+        "due": true,
+        "hours": null,
+        "how": "Open the Rewards page and press Claim Rewards within 30 days of the monthly distribution.",
+        "last": null,
+        "manual": "call",
+        "name": "MystNodes",
+        "next_window_at": null,
+        "opened_at": null,
+        "slug": "mysterium",
+        "state": "due",
+        "url": "https://my.mystnodes.com/rewards",
+        "what": "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page.",
+        "window": "month"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 6,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 7,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_copy_removed",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 8,
+            "outcome": "deleted",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_unmute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 9,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_mute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 10,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "reward_claimed",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 11,
+            "outcome": "ok",
+            "target": "honeygain",
+            "worker_id": null
+          },
+          {
+            "action": "reward_auto_resume",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 12,
+            "outcome": "captcha",
+            "target": "mysterium",
+            "worker_id": null
+          },
+          {
+            "action": "reward_claim",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 13,
+            "outcome": "claimed",
+            "target": "mysterium",
+            "worker_id": null
+          }
+        ],
+        "claim_log": [
+          {
+            "actor": null,
+            "amount": null,
+            "at": "2026-12-24T00:00:00+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 1,
+            "login_fp": null,
+            "result": "skipped",
+            "slug": "honeygain",
+            "trigger": "user"
+          },
+          {
+            "actor": null,
+            "amount": null,
+            "at": "2028-01-01T00:00:00+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 2,
+            "login_fp": null,
+            "result": "skipped",
+            "slug": "honeygain",
+            "trigger": "user"
+          },
+          {
+            "actor": 2,
+            "amount": null,
+            "at": "2026-12-26T13:14:15+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 3,
+            "login_fp": null,
+            "result": "opened",
+            "slug": "honeygain",
+            "trigger": "manual"
+          },
+          {
+            "actor": 2,
+            "amount": null,
+            "at": "2026-12-26T13:14:15+00:00",
+            "currency": null,
+            "detail": "",
+            "id": 4,
+            "login_fp": null,
+            "result": "claimed",
+            "slug": "honeygain",
+            "trigger": "user"
+          },
+          {
+            "actor": 1,
+            "amount": 2.25,
+            "at": "2026-12-26T13:14:15+00:00",
+            "currency": "MYST",
+            "detail": "",
+            "id": 5,
+            "login_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722",
+            "result": "claimed",
+            "slug": "mysterium",
+            "trigger": "manual"
+          }
+        ],
+        "claim_state": [
+          {
+            "auto_enabled": 0,
+            "enabled_at": null,
+            "enabled_by": null,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": null,
+            "next_attempt_at": null,
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": null,
+            "slug": "honeygain",
+            "status_amount": null,
+            "status_at": null,
+            "status_currency": null,
+            "status_due": null,
+            "status_fp": null
+          },
+          {
+            "auto_enabled": 1,
+            "enabled_at": null,
+            "enabled_by": null,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722",
+            "next_attempt_at": "2026-12-26T13:14:15+00:00",
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": "2026-12-01T00:00:00+00:00",
+            "slug": "mysterium",
+            "status_amount": null,
+            "status_at": "2026-12-26T13:14:15+00:00",
+            "status_currency": null,
+            "status_due": 0,
+            "status_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722"
+          }
+        ],
+        "obligation_state": [
+          {
+            "anchor_at": "2026-12-26",
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 1,
+            "rule": "cash-out",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": 2
+          },
+          {
+            "anchor_at": null,
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 1,
+            "rule": "credential:password",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": "2026-11-30",
+            "anchor_censored": 1,
+            "done_at": null,
+            "done_for": null,
+            "muted": 0,
+            "rule": "withdraw-before-24-month-write-off",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": "2026-09-20",
+            "anchor_censored": 0,
+            "done_at": null,
+            "done_for": null,
+            "muted": 0,
+            "rule": "keep-active-6-months",
+            "slug": "honeygain",
+            "snoozed_until": null,
+            "updated_by": null
+          },
+          {
+            "anchor_at": null,
+            "anchor_censored": 0,
+            "done_at": "2026-12-26",
+            "done_for": "2026-12-01",
+            "muted": 0,
+            "rule": "claim-monthly-rewards-pool",
+            "slug": "mysterium",
+            "snoozed_until": null,
+            "updated_by": 1
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/claims/mysterium/claim",
+      "response": {
+        "amount": 2.25,
+        "currency": "MYST",
+        "manual": "call",
+        "result": "claimed",
+        "slug": "mysterium",
+        "url": "https://my.mystnodes.com/rewards"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/claims/mysterium/claim",
+      "response": {
+        "detail": "Nothing to claim right now."
+      },
+      "role": "owner",
+      "status": 409
+    },
+    {
+      "body": {
+        "enabled": false
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 6,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 7,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_copy_removed",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 8,
+            "outcome": "deleted",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_unmute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 9,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_mute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 10,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "reward_claimed",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 11,
+            "outcome": "ok",
+            "target": "honeygain",
+            "worker_id": null
+          },
+          {
+            "action": "reward_auto_resume",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 12,
+            "outcome": "captcha",
+            "target": "mysterium",
+            "worker_id": null
+          },
+          {
+            "action": "reward_claim",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 13,
+            "outcome": "claimed",
+            "target": "mysterium",
+            "worker_id": null
+          },
+          {
+            "action": "reward_auto_off",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 14,
+            "outcome": "ok",
+            "target": "mysterium",
+            "worker_id": null
+          }
+        ],
+        "claim_state": [
+          {
+            "auto_enabled": 0,
+            "enabled_at": null,
+            "enabled_by": null,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": null,
+            "next_attempt_at": null,
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": null,
+            "slug": "honeygain",
+            "status_amount": null,
+            "status_at": null,
+            "status_currency": null,
+            "status_due": null,
+            "status_fp": null
+          },
+          {
+            "auto_enabled": 0,
+            "enabled_at": null,
+            "enabled_by": null,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722",
+            "next_attempt_at": null,
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": "2026-12-01T00:00:00+00:00",
+            "slug": "mysterium",
+            "status_amount": null,
+            "status_at": "2026-12-26T13:14:15+00:00",
+            "status_currency": null,
+            "status_due": 0,
+            "status_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722"
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "PUT",
+      "path": "/api/claims/mysterium/auto",
+      "response": {
+        "auto": {
+          "enabled": false
+        },
+        "slug": "mysterium"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {
+        "enabled": true
+      },
+      "changes": {
+        "audit_events": [
+          {
+            "action": "reveal-encryption-key",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 1,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 2,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "reveal-encryption-key",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 3,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_reveal",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 4,
+            "outcome": "revealed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "api",
+            "actor_uid": 0,
+            "detail": "an API key cannot confirm with a password",
+            "id": 5,
+            "outcome": "refused",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "wrong password",
+            "id": 6,
+            "outcome": "failed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "remove-key-copy",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 7,
+            "outcome": "confirmed",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "encryption_key_copy_removed",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 8,
+            "outcome": "deleted",
+            "target": "credential encryption key",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_unmute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 9,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "obligation_mute",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 10,
+            "outcome": "ok",
+            "target": "honeygain:cash-out",
+            "worker_id": null
+          },
+          {
+            "action": "reward_claimed",
+            "actor": "writer",
+            "actor_uid": 2,
+            "detail": "",
+            "id": 11,
+            "outcome": "ok",
+            "target": "honeygain",
+            "worker_id": null
+          },
+          {
+            "action": "reward_auto_resume",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 12,
+            "outcome": "captcha",
+            "target": "mysterium",
+            "worker_id": null
+          },
+          {
+            "action": "reward_claim",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 13,
+            "outcome": "claimed",
+            "target": "mysterium",
+            "worker_id": null
+          },
+          {
+            "action": "reward_auto_off",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 14,
+            "outcome": "ok",
+            "target": "mysterium",
+            "worker_id": null
+          },
+          {
+            "action": "reward_auto_on",
+            "actor": "owner",
+            "actor_uid": 1,
+            "detail": "",
+            "id": 15,
+            "outcome": "ok",
+            "target": "mysterium",
+            "worker_id": null
+          }
+        ],
+        "claim_state": [
+          {
+            "auto_enabled": 0,
+            "enabled_at": null,
+            "enabled_by": null,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": null,
+            "next_attempt_at": null,
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": null,
+            "slug": "honeygain",
+            "status_amount": null,
+            "status_at": null,
+            "status_currency": null,
+            "status_due": null,
+            "status_fp": null
+          },
+          {
+            "auto_enabled": 1,
+            "enabled_at": "2026-12-26T13:14:15+00:00",
+            "enabled_by": 1,
+            "failures": 0,
+            "hold_until": null,
+            "login_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722",
+            "next_attempt_at": "2026-12-26T13:14:15+00:00",
+            "notify_pending": null,
+            "paused": null,
+            "posts": 0,
+            "posts_window": null,
+            "slug": "mysterium",
+            "status_amount": null,
+            "status_at": "2026-12-26T13:14:15+00:00",
+            "status_currency": null,
+            "status_due": 0,
+            "status_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722"
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "PUT",
+      "path": "/api/claims/mysterium/auto",
+      "response": {
+        "amount": null,
+        "auto": {
+          "checked": "2026-12-09",
+          "clause": null,
+          "enabled": true,
+          "next_attempt_at": null,
+          "offered": true,
+          "paused": null,
+          "reason": "",
+          "source": "https://mystnodes.com/legal/terms-and-conditions",
+          "verdict": "allowed"
+        },
+        "claim": "dashboard",
+        "currency": null,
+        "due": false,
+        "hours": null,
+        "how": "Open the Rewards page and press Claim Rewards within 30 days of the monthly distribution.",
+        "last": {
+          "amount": 2.25,
+          "at": "2026-12-26T13:14:15+00:00",
+          "currency": "MYST",
+          "detail": "",
+          "result": "claimed",
+          "trigger": "manual"
+        },
+        "manual": "call",
+        "name": "MystNodes",
+        "next_window_at": "2027-01-01T00:00:00+00:00",
+        "opened_at": null,
+        "slug": "mysterium",
+        "state": "done",
+        "url": "https://my.mystnodes.com/rewards",
+        "what": "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page.",
+        "window": "month"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/claims",
+      "response": {
+        "evaluated_at": "2026-12-26T13:14:15+00:00",
+        "items": [
+          {
+            "amount": null,
+            "auto": {
+              "checked": "2026-12-09",
+              "clause": "access your account using any method not established in this Agreement, Dashboard, or Honeygain\u2019s website",
+              "enabled": false,
+              "next_attempt_at": null,
+              "offered": false,
+              "paused": null,
+              "reason": "forbidden",
+              "source": "https://www.honeygain.com/terms-of-use/",
+              "verdict": "forbidden"
+            },
+            "claim": "dashboard",
+            "currency": null,
+            "due": false,
+            "hours": null,
+            "how": "Open the Honeygain dashboard and press Open Lucky Pot.",
+            "last": {
+              "amount": null,
+              "at": "2026-12-26T13:14:15+00:00",
+              "currency": null,
+              "detail": "",
+              "result": "claimed",
+              "trigger": "user"
+            },
+            "manual": "open",
+            "name": "Honeygain",
+            "next_window_at": "2026-12-27T00:00:00+00:00",
+            "opened_at": null,
+            "slug": "honeygain",
+            "state": "done",
+            "url": "https://dashboard.honeygain.com/",
+            "what": "Lucky Pot: a random credit prize once a day, on a day you shared at least 1 MB.",
+            "window": "day"
+          },
+          {
+            "amount": null,
+            "auto": {
+              "checked": "2026-12-09",
+              "clause": null,
+              "enabled": true,
+              "next_attempt_at": null,
+              "offered": true,
+              "paused": null,
+              "reason": "",
+              "source": "https://mystnodes.com/legal/terms-and-conditions",
+              "verdict": "allowed"
+            },
+            "claim": "dashboard",
+            "currency": null,
+            "due": false,
+            "hours": null,
+            "how": "Open the Rewards page and press Claim Rewards within 30 days of the monthly distribution.",
+            "last": {
+              "amount": 2.25,
+              "at": "2026-12-26T13:14:15+00:00",
+              "currency": "MYST",
+              "detail": "",
+              "result": "claimed",
+              "trigger": "manual"
+            },
+            "manual": "call",
+            "name": "MystNodes",
+            "next_window_at": "2027-01-01T00:00:00+00:00",
+            "opened_at": null,
+            "slug": "mysterium",
+            "state": "done",
+            "url": "https://my.mystnodes.com/rewards",
+            "what": "Rewards System: each month your points turn into a share of a MYST pool, which you claim on the Rewards page.",
+            "window": "month"
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/obligations",
+      "response": {
+        "evaluated_at": "2026-12-26T13:14:15+00:00",
+        "items": [
+          {
+            "action": "renew",
+            "can_done": false,
+            "can_snooze": false,
+            "censored": false,
+            "checked": "",
+            "closes": null,
+            "days_left": -1,
+            "due": "2026-12-25",
+            "how": "Paste a fresh value under Settings, Earnings collection.",
+            "kind": "credential",
+            "loss": "CashPilotClub stops reading this balance, so its other reminders go stale.",
+            "name": "Bytelixir",
+            "occurrence": "2026-12-25 21:01:02",
+            "rule": "credential:session_cookie",
+            "slug": "bytelixir",
+            "source": "",
+            "stage": "expired",
+            "title": "Renew the Bytelixir session_cookie in CashPilotClub",
+            "url": ""
+          },
+          {
+            "action": "keep-active",
+            "can_done": true,
+            "can_snooze": true,
+            "censored": false,
+            "checked": "2026-11-24",
+            "closes": null,
+            "days_left": 83,
+            "due": "2027-03-19",
+            "how": "Keep a device sharing, or request a payout. In JumpTask mode a flat balance is normal, so mute this reminder.",
+            "kind": "rule",
+            "loss": "If the app is not used for more than 6 months, Honeygain treats the unpaid balance as expired, even under $20.",
+            "name": "Honeygain",
+            "occurrence": "2026-09-20",
+            "rule": "keep-active-6-months",
+            "slug": "honeygain",
+            "source": "https://www.honeygain.com/terms-of-use/",
+            "stage": "d90",
+            "title": "Keep a Honeygain device sharing, or make a payout",
+            "url": "https://dashboard.honeygain.com/payout/request"
+          }
+        ],
+        "muted": [
+          {
+            "name": "Honeygain",
+            "rule": "cash-out",
+            "slug": "honeygain",
+            "title": "Cash-out reminder"
+          },
+          {
+            "name": "Honeygain",
+            "rule": "credential:password",
+            "slug": "honeygain",
+            "title": "Credential reminder (password)"
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/services/honeygain/per-node-earnings",
+      "response": [],
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/services/mysterium/per-node-earnings",
+      "response": [
+        {
+          "name": "one"
+        },
+        {
+          "name": "two"
+        }
+      ],
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {},
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/import/preview",
+      "response": {
+        "detail": "Add at least one file."
+      },
+      "role": "owner",
+      "status": 400
+    },
+    {
+      "body": {
+        "files": [
+          {
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "name": ".env"
+          }
+        ],
+        "slugs": [
+          "honeygain",
+          "repocket",
+          "honeygain"
+        ],
+        "source": "money4band"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/import/preview",
+      "response": {
+        "not_imported": [],
+        "notices": [
+          "Stop money4band first: choose 'Stop apps stack' in its menu, or run `docker compose down` in its folder."
+        ],
+        "rows": [
+          {
+            "app": "honeygain",
+            "collector": "will_set",
+            "existing": {
+              "deployed": true,
+              "draft": false
+            },
+            "fields": [
+              {
+                "key": "HONEYGAIN_EMAIL",
+                "label": "Email",
+                "pattern": "",
+                "required": true,
+                "secret": false,
+                "state": "imported",
+                "value": "example@example.invalid"
+              },
+              {
+                "key": "HONEYGAIN_PASSWORD",
+                "label": "Password",
+                "pattern": "",
+                "required": true,
+                "secret": true,
+                "state": "imported"
+              }
+            ],
+            "name": "Honeygain",
+            "off_in_source": false,
+            "reason": "",
+            "selected": true,
+            "slug": "honeygain",
+            "state": "ready"
+          },
+          {
+            "app": "repocket",
+            "collector": "none",
+            "existing": {
+              "deployed": false,
+              "draft": true
+            },
+            "fields": [
+              {
+                "key": "RP_API_KEY",
+                "label": "API Key (UUIDv4, not your password)",
+                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
+                "required": true,
+                "secret": true,
+                "state": "invalid"
+              }
+            ],
+            "name": "Repocket",
+            "off_in_source": false,
+            "reason": "A value does not have the format this service needs.",
+            "selected": false,
+            "slug": "repocket",
+            "state": "invalid"
+          }
+        ],
+        "source": "money4band",
+        "source_name": "money4band"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {},
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/import/apply",
+      "response": {
+        "detail": "Choose at least one service."
+      },
+      "role": "owner",
+      "status": 400
+    },
+    {
+      "body": {
+        "files": [
+          {
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "name": ".env"
+          }
+        ],
+        "slugs": [
+          "honeygain",
+          "repocket",
+          "honeygain"
+        ],
+        "source": "money4band"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/import/apply",
+      "response": {
+        "detail": "Repocket cannot be imported yet: A value does not have the format this service needs."
+      },
+      "role": "owner",
+      "status": 400
+    },
+    {
+      "body": {
+        "files": [
+          {
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "name": ".env"
+          }
+        ],
+        "source": "money4band"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/import/preview",
+      "response": {
+        "not_imported": [],
+        "notices": [
+          "Stop money4band first: choose 'Stop apps stack' in its menu, or run `docker compose down` in its folder."
+        ],
+        "rows": [
+          {
+            "app": "honeygain",
+            "collector": "will_set",
+            "existing": {
+              "deployed": true,
+              "draft": false
+            },
+            "fields": [
+              {
+                "key": "HONEYGAIN_EMAIL",
+                "label": "Email",
+                "pattern": "",
+                "required": true,
+                "secret": false,
+                "state": "imported",
+                "value": "example@example.invalid"
+              },
+              {
+                "key": "HONEYGAIN_PASSWORD",
+                "label": "Password",
+                "pattern": "",
+                "required": true,
+                "secret": true,
+                "state": "imported"
+              }
+            ],
+            "name": "Honeygain",
+            "off_in_source": false,
+            "reason": "",
+            "selected": true,
+            "slug": "honeygain",
+            "state": "ready"
+          },
+          {
+            "app": "repocket",
+            "collector": "none",
+            "existing": {
+              "deployed": false,
+              "draft": true
+            },
+            "fields": [
+              {
+                "key": "RP_API_KEY",
+                "label": "API Key (UUIDv4, not your password)",
+                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
+                "required": true,
+                "secret": true,
+                "state": "invalid"
+              }
+            ],
+            "name": "Repocket",
+            "off_in_source": false,
+            "reason": "A value does not have the format this service needs.",
+            "selected": false,
+            "slug": "repocket",
+            "state": "invalid"
+          }
+        ],
+        "source": "money4band",
+        "source_name": "money4band"
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {
+        "files": [
+          {
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "name": ".env"
+          }
+        ],
+        "slugs": [
+          "honeygain",
+          "honeygain"
+        ],
+        "source": "money4band"
+      },
+      "changes": {
+        "config": [
+          {
+            "key": "image_updates",
+            "value": "{\"mode\": \"auto\", \"hour\": 4}"
+          },
+          {
+            "key": "mysterium_email",
+            "value": "example@example.invalid"
+          },
+          {
+            "key": "mysterium_password",
+            "value": "$password"
+          },
+          {
+            "key": "bytelixir_session_cookie",
+            "value": "$password"
+          },
+          {
+            "key": "honeygain_email",
+            "value": "example@example.invalid"
+          },
+          {
+            "key": "honeygain_password",
+            "value": "sample-value"
+          }
+        ],
+        "import_drafts": [
+          {
+            "env_encrypted": {
+              "X": "abc"
+            },
+            "slug": "earnapp",
+            "source": "money4band"
+          },
+          {
+            "env_encrypted": {
+              "X": "abc"
+            },
+            "slug": "repocket",
+            "source": "money4band"
+          },
+          {
+            "env_encrypted": {
+              "HONEYGAIN_EMAIL": "example@example.invalid",
+              "HONEYGAIN_PASSWORD": "sample-value"
+            },
+            "slug": "honeygain",
+            "source": "money4band"
+          }
+        ]
+      },
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/import/apply",
+      "response": {
+        "collectors_set": [
+          "honeygain"
+        ],
+        "saved": [
+          "honeygain"
+        ]
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": {
+        "files": [
+          {
+            "content": "HONEYGAIN_EMAIL=example@example.invalid\nHONEYGAIN_PASSWD=sample-value\nREPOCKET_APIKEY=sample-other",
+            "name": ".env"
+          }
+        ],
+        "source": "money4band"
+      },
+      "changes": {},
+      "data_copy": false,
+      "method": "POST",
+      "path": "/api/import/preview",
+      "response": {
+        "not_imported": [],
+        "notices": [
+          "Stop money4band first: choose 'Stop apps stack' in its menu, or run `docker compose down` in its folder."
+        ],
+        "rows": [
+          {
+            "app": "honeygain",
+            "collector": "already_set",
+            "existing": {
+              "deployed": true,
+              "draft": true
+            },
+            "fields": [
+              {
+                "key": "HONEYGAIN_EMAIL",
+                "label": "Email",
+                "pattern": "",
+                "required": true,
+                "secret": false,
+                "state": "imported",
+                "value": "example@example.invalid"
+              },
+              {
+                "key": "HONEYGAIN_PASSWORD",
+                "label": "Password",
+                "pattern": "",
+                "required": true,
+                "secret": true,
+                "state": "imported"
+              }
+            ],
+            "name": "Honeygain",
+            "off_in_source": false,
+            "reason": "",
+            "selected": true,
+            "slug": "honeygain",
+            "state": "ready"
+          },
+          {
+            "app": "repocket",
+            "collector": "none",
+            "existing": {
+              "deployed": false,
+              "draft": true
+            },
+            "fields": [
+              {
+                "key": "RP_API_KEY",
+                "label": "API Key (UUIDv4, not your password)",
+                "pattern": "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}",
+                "required": true,
+                "secret": true,
+                "state": "invalid"
+              }
+            ],
+            "name": "Repocket",
+            "off_in_source": false,
+            "reason": "A value does not have the format this service needs.",
+            "selected": false,
+            "slug": "repocket",
+            "state": "invalid"
+          }
+        ],
+        "source": "money4band",
+        "source_name": "money4band"
+      },
+      "role": "owner",
+      "status": 200
+    }
+  ],
+  "now": "2026-12-26T13:14:15+00:00",
+  "online": [
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/ip-scores",
+      "response": {
+        "mode": "online",
+        "scores": {
+          "8.8.8.8": {
+            "asn": null,
+            "checked_at": "2026-12-26T13:14:15+00:00",
+            "flags": {
+              "abuse": null,
+              "hosting": null,
+              "proxy": null,
+              "tor": null,
+              "vpn": null
+            },
+            "ip": "8.8.8.8",
+            "ip_type": "residential",
+            "mode": "online",
+            "reasons": [
+              "residential"
+            ],
+            "score": 96,
+            "sources": [
+              {
+                "checked_at": "2026-12-26T13:14:15+00:00",
+                "id": "proxycheck",
+                "ok": true
+              }
+            ],
+            "state": "fresh",
+            "verdict": "good"
+          },
+          "9.9.9.9": {
+            "asn": null,
+            "checked_at": null,
+            "flags": {
+              "abuse": null,
+              "hosting": null,
+              "proxy": null,
+              "tor": null,
+              "vpn": null
+            },
+            "ip": "9.9.9.9",
+            "ip_type": "unknown",
+            "mode": "online",
+            "reasons": [
+              "no_data"
+            ],
+            "score": null,
+            "sources": [],
+            "state": "local_only",
+            "verdict": "unknown"
+          }
+        }
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/fleet/egress-groups",
+      "response": {
+        "groups": [
+          {
+            "egress_ip": "8.8.8.8",
+            "ip_quality": {
+              "checked": true,
+              "ip_type": "residential",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": true,
+              "quality": "good",
+              "source": "https"
+            },
+            "ip_score": {
+              "asn": null,
+              "checked_at": "2026-12-26T13:14:15+00:00",
+              "flags": {
+                "abuse": null,
+                "hosting": null,
+                "proxy": null,
+                "tor": null,
+                "vpn": null
+              },
+              "ip": "8.8.8.8",
+              "ip_type": "residential",
+              "mode": "online",
+              "reasons": [
+                "residential"
+              ],
+              "score": 96,
+              "sources": [
+                {
+                  "checked_at": "2026-12-26T13:14:15+00:00",
+                  "id": "proxycheck",
+                  "ok": true
+                }
+              ],
+              "state": "fresh",
+              "verdict": "good"
+            },
+            "known": true,
+            "network_type": "unknown",
+            "shared": true,
+            "worker_count": 2,
+            "workers": [
+              {
+                "client_id": "worker-a",
+                "id": 2,
+                "name": "Alpha"
+              },
+              {
+                "client_id": "worker-z",
+                "id": 1,
+                "name": "Zulu"
+              }
+            ]
+          },
+          {
+            "egress_ip": "1.1.1.1",
+            "ip_quality": {
+              "checked": false,
+              "ip_type": "unknown",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": null,
+              "quality": "caution",
+              "source": "fallback"
+            },
+            "ip_score": null,
+            "known": true,
+            "network_type": "unknown",
+            "shared": false,
+            "worker_count": 1,
+            "workers": [
+              {
+                "client_id": "worker-b",
+                "id": 3,
+                "name": "Beta"
+              }
+            ]
+          },
+          {
+            "egress_ip": null,
+            "ip_quality": {
+              "checked": false,
+              "ip_type": "unknown",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": null,
+              "quality": "caution",
+              "source": "fallback"
+            },
+            "ip_score": null,
+            "known": false,
+            "network_type": "unknown",
+            "shared": false,
+            "worker_count": 1,
+            "workers": [
+              {
+                "client_id": "worker-c",
+                "id": 4,
+                "name": "Gamma"
+              }
+            ]
+          }
+        ],
+        "shared_groups": 1,
+        "undetermined": 1
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/proxies",
+      "response": {
+        "box_ips": {
+          "1": "8.8.8.8",
+          "2": "8.8.8.8",
+          "3": "1.1.1.1",
+          "4": null
+        },
+        "exits": [
+          {
+            "clashes": [
+              {
+                "slug": "honeygain",
+                "sources": [
+                  {
+                    "proxy_id": null,
+                    "worker_id": 1,
+                    "worker_name": "Zulu"
+                  },
+                  {
+                    "proxy_id": 1,
+                    "worker_id": 1,
+                    "worker_name": "Zulu"
+                  }
+                ]
+              }
+            ],
+            "exit_ip": "8.8.8.8",
+            "known": true,
+            "lines": [
+              {
+                "worker_id": 2,
+                "worker_name": "Alpha"
+              },
+              {
+                "worker_id": 1,
+                "worker_name": "Zulu"
+              }
+            ],
+            "members": [
+              {
+                "proxy_id": 1,
+                "slug": "honeygain",
+                "worker_id": 1,
+                "worker_name": "Zulu"
+              }
+            ],
+            "shared": false
+          },
+          {
+            "exit_ip": null,
+            "known": false,
+            "members": [
+              {
+                "proxy_id": 2,
+                "slug": "repocket",
+                "worker_id": 1,
+                "worker_name": "Zulu"
+              }
+            ],
+            "rotating": true,
+            "shared": false
+          },
+          {
+            "exit_ip": null,
+            "known": false,
+            "members": [
+              {
+                "proxy_id": 1,
+                "slug": "honeygain",
+                "worker_id": 4,
+                "worker_name": "Gamma"
+              }
+            ],
+            "shared": false
+          }
+        ],
+        "proxies": [
+          {
+            "cap": {
+              "cap_bytes": null,
+              "cap_reason": null,
+              "capped_at": null,
+              "enabled": false,
+              "period_start": null,
+              "reset_day": null,
+              "threshold_pct": 90,
+              "used_bytes": 0
+            },
+            "copies": [
+              {
+                "acknowledged": [],
+                "removing": false,
+                "slug": "honeygain",
+                "stopped_by_cap": false,
+                "worker_id": 1
+              }
+            ],
+            "exit_node": "",
+            "host": "example.org",
+            "id": 1,
+            "ip_quality": {
+              "checked": true,
+              "ip_type": "residential",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": true,
+              "quality": "good",
+              "source": "https"
+            },
+            "ip_score": {
+              "asn": null,
+              "checked_at": "2026-12-26T13:14:15+00:00",
+              "flags": {
+                "abuse": null,
+                "hosting": null,
+                "proxy": null,
+                "tor": null,
+                "vpn": null
+              },
+              "ip": "8.8.8.8",
+              "ip_type": "residential",
+              "mode": "online",
+              "reasons": [
+                "residential"
+              ],
+              "score": 96,
+              "sources": [
+                {
+                  "checked_at": "2026-12-26T13:14:15+00:00",
+                  "id": "proxycheck",
+                  "ok": true
+                }
+              ],
+              "state": "fresh",
+              "verdict": "good"
+            },
+            "kind": "http",
+            "last_checked_at": null,
+            "last_country": null,
+            "last_exit_ip": "8.8.8.8",
+            "last_test": null,
+            "login_server": "",
+            "name": "First",
+            "port": 8080,
+            "rotating": false,
+            "same_as_lines": [
+              {
+                "worker_id": 2,
+                "worker_name": "Alpha"
+              },
+              {
+                "worker_id": 1,
+                "worker_name": "Zulu"
+              }
+            ],
+            "secrets": {
+              "auth_key": false,
+              "password": false,
+              "username": false,
+              "wg_config": false
+            },
+            "wg": null
+          },
+          {
+            "cap": {
+              "cap_bytes": null,
+              "cap_reason": null,
+              "capped_at": null,
+              "enabled": false,
+              "period_start": null,
+              "reset_day": null,
+              "threshold_pct": 90,
+              "used_bytes": 0
+            },
+            "copies": [
+              {
+                "acknowledged": [],
+                "removing": false,
+                "slug": "repocket",
+                "stopped_by_cap": false,
+                "worker_id": 2
+              }
+            ],
+            "exit_node": "",
+            "host": "example.net",
+            "id": 2,
+            "ip_quality": {
+              "checked": false,
+              "ip_type": "unknown",
+              "is_hosting": false,
+              "is_proxy": false,
+              "is_residential": null,
+              "quality": "caution",
+              "source": "fallback"
+            },
+            "ip_score": {
+              "asn": null,
+              "checked_at": null,
+              "flags": {
+                "abuse": null,
+                "hosting": null,
+                "proxy": null,
+                "tor": null,
+                "vpn": null
+              },
+              "ip": "9.9.9.9",
+              "ip_type": "unknown",
+              "mode": "online",
+              "reasons": [
+                "no_data"
+              ],
+              "score": null,
+              "sources": [],
+              "state": "local_only",
+              "verdict": "unknown"
+            },
+            "kind": "socks5",
+            "last_checked_at": null,
+            "last_country": null,
+            "last_exit_ip": null,
+            "last_test": null,
+            "login_server": "",
+            "name": "Second",
+            "port": 3128,
+            "rotating": true,
+            "same_as_lines": [],
+            "secrets": {
+              "auth_key": false,
+              "password": false,
+              "username": false,
+              "wg_config": false
+            },
+            "wg": null
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 200
+    },
+    {
+      "body": null,
+      "changes": {},
+      "data_copy": false,
+      "method": "GET",
+      "path": "/api/ip-checks",
+      "response": {
+        "custom_host": "",
+        "lists": [
+          {
+            "age_seconds": null,
+            "id": "dc",
+            "present": false,
+            "rows": null,
+            "source": "dc_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "dc_asn",
+            "present": false,
+            "rows": null,
+            "source": "dc_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "vpn",
+            "present": false,
+            "rows": null,
+            "source": "dc_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "vpn_asn",
+            "present": false,
+            "rows": null,
+            "source": "dc_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "tor",
+            "present": false,
+            "rows": null,
+            "source": "tor_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "drop",
+            "present": false,
+            "rows": null,
+            "source": "drop_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "drop_asn",
+            "present": false,
+            "rows": null,
+            "source": "drop_list"
+          },
+          {
+            "age_seconds": null,
+            "id": "ipsum",
+            "present": false,
+            "rows": null,
+            "source": "ipsum"
+          }
+        ],
+        "mode": "online",
+        "mode_from_env": true,
+        "network_table": {
+          "age_seconds": null,
+          "download_enabled": true,
+          "present": false,
+          "rows": null
+        },
+        "sources": [
+          {
+            "daily_cap": 80,
+            "host": "proxycheck.io",
+            "id": "proxycheck",
+            "key_required": false,
+            "key_set": false,
+            "paused_for": 0,
+            "used_today": 1
+          },
+          {
+            "daily_cap": 0,
+            "host": "api.ipapi.is",
+            "id": "ipapi_is",
+            "key_required": true,
+            "key_set": false,
+            "paused_for": 0,
+            "used_today": 0
+          },
+          {
+            "daily_cap": 0,
+            "host": "api.abuseipdb.com",
+            "id": "abuseipdb",
+            "key_required": true,
+            "key_set": false,
+            "paused_for": 0,
+            "used_today": 0
+          }
+        ]
+      },
+      "role": "owner",
+      "status": 200
+    }
+  ],
+  "seed": {
+    "claim_log": [
+      {
+        "at": "2026-12-24T00:00:00+00:00",
+        "result": "skipped",
+        "slug": "honeygain",
+        "trigger": "user"
+      },
+      {
+        "at": "2028-01-01T00:00:00+00:00",
+        "result": "skipped",
+        "slug": "honeygain",
+        "trigger": "user"
+      }
+    ],
+    "claim_state": [
+      {
+        "slug": "honeygain"
+      },
+      {
+        "auto_enabled": 1,
+        "login_fp": "7161ff4bb7592b6859e18e43ed9a2577983b6c18d0329e0e6cacd4d0f2597722",
+        "paused": "captcha",
+        "slug": "mysterium"
+      }
+    ],
+    "config": [
+      {
+        "key": "mysterium_email",
+        "value": "example@example.invalid"
+      },
+      {
+        "key": "mysterium_password",
+        "value": "$password"
+      },
+      {
+        "key": "bytelixir_session_cookie",
+        "updated_at": "2026-12-25 21:01:02",
+        "value": "$password"
+      }
+    ],
+    "deployments": [
+      {
+        "container_id": "cid-mysterium",
+        "slug": "mysterium"
+      },
+      {
+        "container_id": "cid-honeygain",
+        "slug": "honeygain"
+      },
+      {
+        "container_id": "cid-bytelixir",
+        "slug": "bytelixir"
+      }
+    ],
+    "earnings": [
+      {
+        "balance": 23.75,
+        "currency": "USD",
+        "date": "2026-11-30",
+        "platform": "honeygain"
+      },
+      {
+        "balance": 23.75,
+        "currency": "USD",
+        "date": "2026-12-22",
+        "platform": "honeygain"
+      },
+      {
+        "balance": 1.25,
+        "currency": "MYST",
+        "date": "2026-11-30",
+        "platform": "mysterium"
+      },
+      {
+        "balance": 1.25,
+        "currency": "MYST",
+        "date": "2026-12-22",
+        "platform": "mysterium"
+      }
+    ],
+    "import_drafts": [
+      {
+        "env_encrypted": {
+          "X": "abc"
+        },
+        "slug": "earnapp",
+        "source": "money4band"
+      },
+      {
+        "env_encrypted": {
+          "X": "abc"
+        },
+        "slug": "repocket",
+        "source": "money4band"
+      }
+    ],
+    "obligation_state": [
+      {
+        "muted": 1,
+        "rule": "cash-out",
+        "slug": "honeygain"
+      },
+      {
+        "muted": 1,
+        "rule": "credential:password",
+        "slug": "honeygain"
+      }
+    ],
+    "payouts": [
+      {
+        "amount": 20,
+        "confirmed": 0,
+        "detected_at": "2026-04-20",
+        "platform": "honeygain"
+      },
+      {
+        "amount": 20,
+        "confirmed": 1,
+        "detected_at": "2026-09-20",
+        "platform": "honeygain"
+      }
+    ],
+    "proxied_copies": [
+      {
+        "proxy_id": 1,
+        "slug": "honeygain",
+        "worker_id": 1
+      },
+      {
+        "proxy_id": 2,
+        "slug": "repocket",
+        "worker_id": 2
+      }
+    ],
+    "proxies": [
+      {
+        "definition_encrypted": {
+          "host": "example.org",
+          "kind": "http",
+          "name": "First",
+          "port": 8080
+        },
+        "state": {
+          "last_exit_ip": "8.8.8.8"
+        }
+      },
+      {
+        "definition_encrypted": {
+          "host": "example.net",
+          "kind": "socks5",
+          "name": "Second",
+          "port": 3128,
+          "rotating": true
+        },
+        "state": {
+          "last_test_exit_ip": "9.9.9.9"
+        }
+      }
+    ],
+    "user_preferences": [
+      {
+        "timezone": "UTC",
+        "user_id": 1
+      },
+      {
+        "timezone": "Asia/Tokyo",
+        "user_id": 4
+      }
+    ],
+    "users": [
+      {
+        "id": 1,
+        "password": "$hash",
+        "role": "owner",
+        "username": "owner"
+      },
+      {
+        "id": 2,
+        "password": "$hash",
+        "role": "writer",
+        "username": "writer"
+      },
+      {
+        "id": 3,
+        "password": "$hash",
+        "role": "viewer",
+        "username": "viewer"
+      },
+      {
+        "id": 4,
+        "password": "$hash",
+        "role": "owner",
+        "username": "other"
+      }
+    ],
+    "workers": [
+      {
+        "client_id": "worker-z",
+        "containers": [
+          {
+            "shape": {
+              "secrets_file": true
+            },
+            "slug": "honeygain",
+            "status": "running"
+          },
+          {
+            "service": "honeygain",
+            "shape": {}
+          }
+        ],
+        "name": "Zulu",
+        "status": "online",
+        "system_info": {
+          "docker_available": true,
+          "earner_secrets": "file",
+          "egress_ip": "8.8.8.8",
+          "egress_network_type": "residential",
+          "proxied": [
+            {
+              "exit_ip": "::ffff:8.8.8.8",
+              "proxy_id": 1,
+              "slug": "honeygain",
+              "status": "running"
+            },
+            {
+              "exit_ip": "9.9.9.9",
+              "proxy_id": 2,
+              "slug": "repocket",
+              "status": "running"
+            }
+          ]
+        }
+      },
+      {
+        "client_id": "worker-a",
+        "containers": [
+          {
+            "slug": "repocket"
+          }
+        ],
+        "name": "Alpha",
+        "status": "offline",
+        "system_info": {
+          "device_type": "desktop",
+          "earner_secrets": "unknown",
+          "egress_ip": "8.8.8.8",
+          "egress_network_type": "hosting"
+        }
+      },
+      {
+        "client_id": "worker-b",
+        "containers": [],
+        "name": "Beta",
+        "status": "online",
+        "system_info": {
+          "egress_ip": "1.1.1.1",
+          "os": " Android "
+        }
+      },
+      {
+        "client_id": "worker-c",
+        "containers": [],
+        "name": "Gamma",
+        "status": "online",
+        "system_info": {
+          "egress_ip": "192.168.2.2",
+          "proxied": [
+            {
+              "exit_ip": "10.0.0.1",
+              "proxy_id": 1,
+              "slug": "honeygain",
+              "status": "running"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

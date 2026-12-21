@@ -223,6 +223,21 @@ pub fn build_routers_with_setup_token(
     cfg: ServerRouterConfig,
     arm_setup_token: bool,
 ) -> Result<ServerRouters, String> {
+    build_routers_with_clients(
+        cfg,
+        arm_setup_token,
+        Arc::new(crate::outside::Live),
+        crate::ip_checks::Settings::from_env(),
+    )
+}
+
+/// Override the upstream boundary for deterministic integration tests.
+pub fn build_routers_with_clients(
+    cfg: ServerRouterConfig,
+    arm_setup_token: bool,
+    client: Arc<dyn crate::outside::Client>,
+    settings: crate::outside::Settings,
+) -> Result<ServerRouters, String> {
     let auth = Arc::new(
         AuthState::new(
             cfg.store.clone(),
@@ -390,6 +405,20 @@ pub fn build_routers_with_setup_token(
             fixed_now,
         ))
         .merge(activity_layers_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(crate::credential_routes::routes(auth.clone()))
+        .merge(crate::import_routes::routes(cfg.store.clone()))
+        .merge(crate::reward_routes::routes(
+            cfg.store.clone(),
+            fixed_now,
+            client.clone(),
+            shared_rates.clone(),
+        ))
+        .merge(crate::network_routes::routes(
+            cfg.store.clone(),
+            fixed_now,
+            client,
+            settings,
+        ))
         .merge(earnings_router)
         .merge(payout_router.reset_fallback())
         .merge(reading_health_router)

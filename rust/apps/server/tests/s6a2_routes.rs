@@ -1,0 +1,772 @@
+use std::sync::Arc;
+
+use axum::{
+    body::{Body, to_bytes},
+    http::{Method, Request, StatusCode, header},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_server::router::{ServerRouterConfig, build_routers_with_clients};
+use cashpilot_server_auth::{BearerKeys, Role, SecureCookiePolicy, hash_password};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+fn test_owner_pw() -> String {
+    format!("{}{}{}", "Owner", "Pass", 9876)
+}
+
+use cashpilot_collectors_live::{ClaimOutcome, ClaimResult};
+use cashpilot_server::outside::{Client, Failure, Settings};
+use cashpilot_store_server::FernetKey;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+type Config = BTreeMap<String, String>;
+#[derive(Default)]
+struct Fake {
+    calls: AtomicUsize,
+    lookups: AtomicUsize,
+}
+#[async_trait::async_trait]
+impl Client for Fake {
+    async fn reward(&self, _: &Config, check: bool) -> ClaimOutcome {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let mut result = ClaimOutcome::new(if check {
+            ClaimResult::Due
+        } else {
+            ClaimResult::Claimed
+        });
+        result.amount = Some(2.25);
+        result.currency = Some("MYST");
+        result
+    }
+    async fn nodes(&self, _: &Config) -> Vec<Value> {
+        vec![json!({"name":"one"}), json!({"name":"two"})]
+    }
+    async fn download(&self, _: &str) -> Result<Vec<u8>, Failure> {
+        Err(Failure::Unavailable)
+    }
+    async fn lookup(&self, id: &str, ip: &str, _: &str) -> Result<Value, Failure> {
+        assert_eq!(id, "proxycheck");
+        self.lookups.fetch_add(1, Ordering::SeqCst);
+        Ok(json!({(ip):{"network":{"type":"Residential"},"detections":{"risk":12}}}))
+    }
+}
+fn oracle() -> Value {
+    serde_json::from_str(include_str!("fixtures/s6a2_oracle.json")).unwrap()
+}
+fn seed(db: &rusqlite::Connection, key: &FernetKey) {
+    let hash = hash_password(&test_owner_pw()).unwrap();
+    db.execute_batch(include_str!("fixtures/s6a2_oracle.sql"))
+        .unwrap();
+    db.execute_batch("BEGIN; PRAGMA defer_foreign_keys=ON;")
+        .unwrap();
+    for (table, rows) in oracle()["seed"].as_object().unwrap() {
+        for row in rows.as_array().unwrap() {
+            let mut names = vec![];
+            let mut values = vec![];
+            for (k, v) in row.as_object().unwrap() {
+                names.push(k.as_str());
+                let value = if v == "$hash" {
+                    hash.clone()
+                } else if v == "$password" {
+                    key.encrypt_value(&test_owner_pw()).unwrap()
+                } else if k.ends_with("_encrypted") {
+                    key.encrypt_value(&v.to_string()).unwrap()
+                } else if let Some(text) = v.as_str() {
+                    text.into()
+                } else {
+                    v.to_string()
+                };
+                values.push(value);
+            }
+            let sql = format!(
+                "INSERT INTO {table} ({}) VALUES ({})",
+                names.join(","),
+                vec!["?"; names.len()].join(",")
+            );
+            db.execute(&sql, rusqlite::params_from_iter(values))
+                .unwrap();
+        }
+    }
+    db.execute_batch("COMMIT").unwrap();
+}
+fn snapshot(store: &ServerStore) -> Value {
+    store.with_connection(|db| {
+        let mut out = json!({});
+        for table in [
+            "audit_events",
+            "claim_log",
+            "claim_state",
+            "obligation_state",
+            "import_drafts",
+            "config",
+            "deployments",
+        ] {
+            let mut stmt = db
+                .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
+                .unwrap();
+            let names = stmt
+                .column_names()
+                .into_iter()
+                .map(str::to_string)
+                .collect::<Vec<_>>();
+            let rows = stmt
+                .query_map([], |row| {
+                    let mut obj = json!({});
+                    for (i, k) in names.iter().enumerate() {
+                        if matches!(
+                            k.as_str(),
+                            "updated_at"
+                                | "imported_at"
+                                | "deployed_at"
+                                | "created_at"
+                                | "timestamp"
+                        ) {
+                            continue;
+                        }
+                        use rusqlite::types::ValueRef::*;
+                        let mut value = match row.get_ref(i)? {
+                            Null => Value::Null,
+                            Integer(v) => json!(v),
+                            Real(v) => json!(v),
+                            Text(_) => json!(row.get::<_, String>(i)?),
+                            Blob(_) => panic!("unexpected blob"),
+                        };
+                        if k == "env_encrypted" {
+                            assert!(value.as_str().unwrap().starts_with("enc:"));
+                            value = serde_json::from_str(
+                                &store
+                                    .fernet()
+                                    .decrypt_value(value.as_str().unwrap())
+                                    .unwrap(),
+                            )
+                            .unwrap()
+                        }
+                        if table == "config" && k == "value" {
+                            let text = store
+                                .fernet()
+                                .decrypt_value(value.as_str().unwrap())
+                                .unwrap();
+                            value = if text == test_owner_pw() {
+                                json!("$password")
+                            } else {
+                                json!(text)
+                            }
+                        }
+                        obj[k] = value;
+                    }
+                    Ok(obj)
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            out[table] = Value::Array(rows);
+        }
+        out
+    })
+}
+struct Env {
+    _dir: tempfile::TempDir,
+    store: Arc<ServerStore>,
+    app: axum::Router,
+    owner_cookie: String,
+    writer_cookie: String,
+    viewer_cookie: String,
+    admin_bearer: String,
+    reader: String,
+    fleet: String,
+    fake: Arc<Fake>,
+}
+fn setup() -> Env {
+    setup_mode("local", true)
+}
+fn setup_mode(mode: &str, backup: bool) -> Env {
+    let dir = tempfile::tempdir().unwrap();
+    let key = FernetKey::generate().unwrap();
+    std::fs::write(dir.path().join(".fernet_key"), key.as_base64()).unwrap();
+    let db = rusqlite::Connection::open(dir.path().join("cashpilot.db")).unwrap();
+    seed(&db, &key);
+    drop(db);
+    let (store, _) = ServerStore::open(
+        dir.path(),
+        OpenOptions {
+            key_env: backup.then_some(key.as_base64()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let store = Arc::new(store);
+    let fake = Arc::new(Fake::default());
+    let ro_key = format!("ro-s6a2-{}", "a".repeat(12));
+    let adm_key = format!("adm-s6a2-{}", "b".repeat(12));
+    let flt_key = format!("flt-s6a2-{}", "c".repeat(12));
+    let met_key = format!("met-s6a2-{}", "d".repeat(12));
+
+    let routers = build_routers_with_clients(
+        ServerRouterConfig {
+            store: store.clone(),
+            secret_key: Secret::new(format!("s6a2-session-{}", "0".repeat(24))),
+            bearer: BearerKeys {
+                readonly: Some(Secret::new(ro_key.clone())),
+                admin: Some(Secret::new(adm_key.clone())),
+                fleet: Some(Secret::new(flt_key.clone())),
+                metrics: Some(Secret::new(met_key)),
+            },
+            session_epoch: 0.0,
+            secure_cookie: SecureCookiePolicy::Never,
+            base_path_proxies: Vec::new(),
+            metrics_enabled: false,
+            fleet_tls_enabled: true,
+            collect_interval_minutes: 60,
+            trusted_proxy: false,
+            scheduler: None,
+            rates: None,
+            fixed_now: Some(oracle()["now"].as_str().unwrap().parse().unwrap()),
+        },
+        false,
+        fake.clone(),
+        Settings {
+            mode: mode.into(),
+            asn_url: if mode == "online" {
+                "https://example.invalid/asn".into()
+            } else {
+                String::new()
+            },
+            reputation_url: String::new(),
+        },
+    )
+    .unwrap();
+
+    let owner_tok = routers.auth.sessions.create_token(1, "owner", Role::Owner);
+    let writer_tok = routers
+        .auth
+        .sessions
+        .create_token(2, "writer", Role::Writer);
+    let viewer_tok = routers
+        .auth
+        .sessions
+        .create_token(3, "viewer", Role::Viewer);
+
+    Env {
+        _dir: dir,
+        fake,
+        reader: format!("Bearer {ro_key}"),
+        fleet: format!("Bearer {flt_key}"),
+        store,
+        app: routers.ui,
+        owner_cookie: format!("cashpilot_session={owner_tok}"),
+        writer_cookie: format!("cashpilot_session={writer_tok}"),
+        viewer_cookie: format!("cashpilot_session={viewer_tok}"),
+        admin_bearer: format!("Bearer {adm_key}"),
+    }
+}
+
+async fn send_json(
+    app: &axum::Router,
+    method: Method,
+    uri: &str,
+    cookie: Option<&str>,
+    auth: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut b = Request::builder()
+        .method(method.clone())
+        .uri(uri)
+        .header(header::HOST, "localhost:8080");
+    if let Some(c) = cookie {
+        b = b.header(header::COOKIE, c);
+        if matches!(
+            method,
+            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+        ) {
+            b = b.header(header::ORIGIN, "http://localhost:8080");
+        }
+    }
+    if let Some(a) = auth {
+        b = b.header(header::AUTHORIZATION, a);
+    }
+    let req = if let Some(val) = body {
+        b.header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(serde_json::to_vec(&val).unwrap()))
+            .unwrap()
+    } else {
+        b.body(Body::empty()).unwrap()
+    };
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    if uri.ends_with("/reveal") && status.is_success() {
+        assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store")
+    }
+    let bytes = to_bytes(resp.into_body(), 1024 * 1024).await.unwrap();
+    let parsed: Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!(null));
+    (status, parsed)
+}
+
+#[tokio::test]
+async fn routes_are_mounted() {
+    let e = setup();
+    let mut missing = vec![];
+    for (method, path) in [
+        (Method::GET, "/api/proxies"),
+        (Method::GET, "/api/fleet/egress-groups"),
+        (Method::GET, "/api/services/honeygain/per-node-earnings"),
+        (Method::POST, "/api/activity/asn/refresh"),
+        (Method::POST, "/api/import/preview"),
+        (Method::GET, "/api/ip-scores"),
+        (Method::POST, "/api/ip-scores/refresh"),
+        (Method::GET, "/api/ip-checks"),
+        (Method::GET, "/api/obligations"),
+        (Method::POST, "/api/obligations/honeygain/cash_out"),
+        (Method::GET, "/api/claims"),
+        (Method::GET, "/api/claims/honeygain/log"),
+        (Method::POST, "/api/claims/honeygain/claim"),
+        (Method::POST, "/api/claims/honeygain/mark"),
+        (Method::POST, "/api/claims/honeygain/check"),
+        (Method::PUT, "/api/claims/honeygain/auto"),
+        (Method::POST, "/api/claims/honeygain/resume"),
+        (Method::GET, "/api/settings/encryption-key"),
+        (Method::POST, "/api/settings/encryption-key/reveal"),
+        (
+            Method::POST,
+            "/api/settings/encryption-key/remove-data-copy",
+        ),
+        (Method::GET, "/api/settings/earner-secrets"),
+        (Method::POST, "/api/import/apply"),
+    ] {
+        let (code, _) = send_json(
+            &e.app,
+            method.clone(),
+            path,
+            Some(&e.owner_cookie),
+            None,
+            Some(json!({})),
+        )
+        .await;
+        if matches!(
+            code,
+            StatusCode::NOT_IMPLEMENTED | StatusCode::METHOD_NOT_ALLOWED
+        ) {
+            missing.push(format!("{method} {path}"));
+        }
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+}
+
+#[tokio::test]
+async fn python_parity() {
+    let env = setup();
+    let mut mismatches = vec![];
+    for (i, c) in oracle()["cases"].as_array().unwrap().iter().enumerate() {
+        let role = c["role"].as_str().unwrap();
+        let path = c["path"].as_str().unwrap();
+        let (cookie, token) = match role {
+            "owner" => (Some(&env.owner_cookie), None),
+            "viewer" => (Some(&env.viewer_cookie), None),
+            "writer" => (Some(&env.writer_cookie), None),
+            "admin" => (None, Some(&env.admin_bearer)),
+            "reader" => (None, Some(&env.reader)),
+            "fleet" => (None, Some(&env.fleet)),
+            "anonymous" => (None, None),
+            _ => panic!("unknown role"),
+        };
+        let mut body = c["body"].clone();
+        if body["step_up_password"] == "$password" {
+            body["step_up_password"] = json!(test_owner_pw())
+        }
+        let before = snapshot(&env.store);
+        let (code, mut actual) = send_json(
+            &env.app,
+            c["method"].as_str().unwrap().parse().unwrap(),
+            path,
+            cookie.map(String::as_str),
+            token.map(String::as_str),
+            (!body.is_null()).then_some(body),
+        )
+        .await;
+        let mut after = snapshot(&env.store);
+        after
+            .as_object_mut()
+            .unwrap()
+            .retain(|k, v| before[k] != *v);
+        if path.ends_with("/reveal") && code.is_success() {
+            assert!(actual["key"].as_str() == Some(env.store.fernet().as_base64()));
+            actual["key"] = json!("$active");
+        }
+        if actual.get("data_file").is_some() {
+            assert!(
+                env.store.resolved_key().unwrap().data_key_path
+                    == std::path::Path::new(actual["data_file"].as_str().unwrap())
+            );
+            actual["data_file"] = json!("$data/.fernet_key");
+        }
+        for v in [&after, &actual] {
+            let text = v.to_string();
+            assert!(
+                !text.contains(env.store.fernet().as_base64()) && !text.contains(&test_owner_pw()),
+                "secret in case {i}"
+            );
+        }
+        if code.as_u16() as u64 != c["status"].as_u64().unwrap()
+            || actual != c["response"]
+            || after != c["changes"]
+            || env.store.resolved_key().unwrap().data_key_path.exists() != (c["data_copy"] == true)
+        {
+            let mut diffs = vec![];
+            compare("response", &actual, &c["response"], &mut diffs);
+            compare("db", &after, &c["changes"], &mut diffs);
+            mismatches.push(format!(
+                "{i} {role} {path} {code} vs {} {diffs:?}",
+                c["status"]
+            ));
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+    assert_eq!(env.fake.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(env.fake.lookups.load(Ordering::SeqCst), 0);
+}
+fn compare(path: &str, a: &Value, b: &Value, out: &mut Vec<String>) {
+    if a == b || out.len() >= 6 {
+        return;
+    }
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            for key in x.keys().chain(y.keys().filter(|k| !x.contains_key(*k))) {
+                let path = format!("{path}.{key}");
+                if x.contains_key(key) != y.contains_key(key) {
+                    out.push(path)
+                } else {
+                    compare(&path, &a[key], &b[key], out)
+                }
+            }
+        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+            for (i, (a, b)) in x.iter().zip(y).enumerate() {
+                compare(&format!("{path}[{i}]"), a, b, out)
+            }
+        }
+        _ => out.push(path.to_string()),
+    }
+}
+
+#[tokio::test]
+async fn reveal_requires_audit() {
+    let env = setup();
+    env.store.with_connection(|db|db.execute_batch("CREATE TRIGGER deny BEFORE INSERT ON audit_events WHEN NEW.action='encryption_key_reveal' BEGIN SELECT RAISE(ABORT,'write failed');END;").unwrap());
+    let (status, value) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/settings/encryption-key/reveal",
+        Some(&env.owner_cookie),
+        None,
+        Some(json!({"step_up_password":test_owner_pw()})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(value.get("key").is_none());
+}
+#[tokio::test]
+async fn refuse_only_copy_before_password() {
+    let env = setup_mode("local", false);
+    let (status, _) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/settings/encryption-key/remove-data-copy",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(env.store.resolved_key().unwrap().data_key_path.exists());
+}
+#[tokio::test]
+async fn online_scores_cache_and_download_failure() {
+    let env = setup_mode("online", true);
+    let (code, _) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/activity/asn/refresh",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_GATEWAY);
+    let (code, result) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/ip-scores",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(result["scores"]["8.8.8.8"]["state"], "pending");
+    assert_ne!(result["scores"]["9.9.9.9"]["state"], "pending");
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            tokio::task::yield_now().await;
+            if env.fake.lookups.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let (_, result) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/proxies",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(result["proxies"][0]["ip_score"]["state"], "fresh");
+    for case in oracle()["online"].as_array().unwrap() {
+        let (code, body) = send_json(
+            &env.app,
+            Method::GET,
+            case["path"].as_str().unwrap(),
+            Some(&env.owner_cookie),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(json!(code.as_u16()), case["status"]);
+        assert_eq!(body, case["response"], "{}", case["path"]);
+    }
+    let cache = rusqlite::Connection::open(env._dir.path().join("ipq-cache.sqlite")).unwrap();
+    for table in ["answers", "budget", "seen"] {
+        let mut stmt = cache
+            .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
+            .unwrap();
+        let names: Vec<_> = stmt.column_names().into_iter().map(str::to_owned).collect();
+        let rows: Vec<_> = stmt
+            .query_map([], |r| {
+                let mut obj = json!({});
+                for (idx, name) in names.iter().enumerate() {
+                    use rusqlite::types::ValueRef::*;
+                    obj[name] = match r.get_ref(idx)? {
+                        Text(_) if name == "data" => {
+                            serde_json::from_str(&r.get::<_, String>(idx)?).unwrap()
+                        }
+                        Text(_) => json!(r.get::<_, String>(idx)?),
+                        Integer(v) => json!(v),
+                        Real(v) => json!(v),
+                        _ => panic!("unexpected IP cache cell"),
+                    };
+                }
+                Ok(obj)
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(json!(rows), oracle()["cached"][table]);
+    }
+    assert_eq!(env.fake.lookups.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn key_metadata_is_owner_only() {
+    let env = setup();
+    let (status, _) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/settings/encryption-key",
+        Some(&env.writer_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn earner_metadata_is_owner_only() {
+    let env = setup();
+    let (status, _) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/settings/earner-secrets",
+        Some(&env.writer_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn collector_login_wait_is_atomic() {
+    let env = setup();
+    let payload = oracle()["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|r| r["path"] == "/api/import/apply" && r["status"] == 200)
+        .unwrap()["body"]
+        .clone();
+    env.store.with_connection(|db| {
+        db.execute_batch(
+            "DELETE FROM deployments WHERE slug='honeygain';
+    CREATE TRIGGER deny_wait BEFORE INSERT ON config WHEN NEW.key='_import_waiting:honeygain'
+    BEGIN SELECT RAISE(ABORT,'write failed');END;",
+        )
+        .unwrap()
+    });
+    let apply = || {
+        send_json(
+            &env.app,
+            Method::POST,
+            "/api/import/apply",
+            Some(&env.owner_cookie),
+            None,
+            Some(payload.clone()),
+        )
+    };
+    let (code, body) = apply().await;
+    assert_eq!(code, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(!body.to_string().contains("sample-value"));
+    let config = env.store.get_all_config().unwrap();
+    assert!(!config.contains_key("honeygain_email") && !config.contains_key("honeygain_password"));
+    env.store
+        .with_connection(|db| db.execute_batch("DROP TRIGGER deny_wait").unwrap());
+    assert_eq!(apply().await.0, StatusCode::OK);
+    assert!(
+        env.store
+            .import_waiting_slugs()
+            .unwrap()
+            .contains("honeygain")
+    );
+}
+
+#[tokio::test]
+async fn changed_copy_cannot_be_removed_even_with_a_password() {
+    let env = setup();
+    let path = &env.store.resolved_key().unwrap().data_key_path;
+    let other = FernetKey::generate().unwrap();
+    std::fs::write(path, other.as_base64()).unwrap();
+    let (code, response) = send_json(
+        &env.app,
+        Method::POST,
+        "/api/settings/encryption-key/remove-data-copy",
+        Some(&env.owner_cookie),
+        None,
+        Some(json!({"step_up_password":test_owner_pw()})),
+    )
+    .await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    assert!(!response.to_string().contains(other.as_base64()));
+    assert!(std::fs::read_to_string(path).unwrap() == other.as_base64());
+    assert_eq!(snapshot(&env.store)["audit_events"], json!([]));
+}
+
+#[tokio::test]
+async fn failed_claim_read_is_not_an_empty_panel() {
+    let env = setup();
+    env.store
+        .with_connection(|db| db.execute_batch("DROP TABLE claim_state").unwrap());
+    let (code, response) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/claims",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response, json!({"detail":"Could not check"}));
+    let (code, _) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/claims/honeygain/log",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn step_up_lockout_covers_both_key_actions() {
+    let env = setup();
+    let reveal = "/api/settings/encryption-key/reveal";
+    let remove = "/api/settings/encryption-key/remove-data-copy";
+    for attempt in 0..7 {
+        let password = if attempt == 6 {
+            test_owner_pw()
+        } else {
+            format!("incorrect-{attempt}")
+        };
+        let (code, response) = send_json(
+            &env.app,
+            Method::POST,
+            if attempt % 2 == 0 { reveal } else { remove },
+            Some(&env.owner_cookie),
+            None,
+            Some(json!({"step_up_password":password})),
+        )
+        .await;
+        if attempt < 5 {
+            assert_eq!(code, StatusCode::FORBIDDEN);
+            assert_eq!(response["detail"]["error"], "step_up_failed");
+        } else {
+            assert_eq!(code, StatusCode::TOO_MANY_REQUESTS);
+            assert_eq!(
+                response["detail"],
+                "Too many login attempts. Try again in a few minutes."
+            );
+        }
+        assert!(response.get("key").is_none());
+    }
+    let rows = &snapshot(&env.store)["audit_events"];
+    assert_eq!(rows.as_array().unwrap().len(), 5);
+    assert!(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["outcome"] == "failed" && row["detail"] == "wrong password")
+    );
+    assert!(env.store.resolved_key().unwrap().data_key_path.exists());
+}
+
+#[tokio::test]
+async fn proxy_view_never_echoes_tunnel_credentials() {
+    let env = setup();
+    let canary = test_owner_pw();
+    let def = json!({
+        "kind":"wireguard","name":"València ☁️","wg_config":canary,
+        "wg":{"peer":"áéíóúñçΔsecret","private_key":canary,"mtu":1400},
+        "cap_gb":0.001,"cap_threshold_pct":80
+    });
+    let encrypted = env.store.fernet().encrypt_value(&def.to_string()).unwrap();
+    env.store
+        .with_connection(|db| {
+            db.execute(
+                "UPDATE proxies SET definition_encrypted=? WHERE id=1",
+                [encrypted],
+            )
+        })
+        .unwrap();
+    let (code, body) = send_json(
+        &env.app,
+        Method::GET,
+        "/api/proxies",
+        Some(&env.owner_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(!body.to_string().contains(&canary));
+    let proxy = &body["proxies"][0];
+    assert_eq!(proxy["secrets"]["wg_config"], true);
+    assert_eq!(proxy["wg"], json!({"peer":"áéíóúñçΔ","mtu":1400}));
+    assert_eq!(proxy["cap"]["cap_bytes"], 1000000);
+    assert_eq!(proxy["cap"]["threshold_pct"], 80);
+}

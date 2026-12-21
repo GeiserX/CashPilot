@@ -121,7 +121,7 @@ fn hours_between(later: DateTime<Utc>, earlier: DateTime<Utc>) -> f64 {
     ) / 3600.0
 }
 
-fn jwt_times(value: &str) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
+pub(crate) fn jwt_times(value: &str) -> (Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
     let parts: Vec<&str> = value.trim().split('.').collect();
     if parts.len() != 3 || parts.iter().any(|p| p.is_empty()) {
         return (None, None);

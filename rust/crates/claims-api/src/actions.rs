@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 type Answer = Result<Value, Failure>;
-fn no_reward() -> Failure {
+pub fn no_reward() -> Failure {
     fail(StatusCode::NOT_FOUND, "claims.api.no_reward")
 }
 fn conflict(key: &str) -> Failure {
@@ -203,10 +203,27 @@ impl Desk<'_> {
             .claim_state
             .iter()
             .filter(|(slug, row)| flag(&row["auto_enabled"]) && !listed.contains(slug.as_str()))
-            .map(|(slug, _)| slug.clone())
+            .filter_map(|(slug, row)| {
+                let service = scene.service(slug);
+                let obs = scene.observations.get(slug).unwrap_or(&empty);
+                let reason = match rewards::reward(service) {
+                    None => "not_listed",
+                    Some(_) if matches!(s(&service["status"]), "dead" | "dropped" | "broken") => {
+                        "not_listed"
+                    }
+                    Some(reward) => match rewards::unavailable(reward, obs) {
+                        Some("no_credentials") if !scene.unknown.contains(slug) => "not_listed",
+                        Some(reason) => reason,
+                        None if !scene.unknown.contains(slug) => "not_listed",
+                        None if row["account"].as_u64() != obs.account => "login_changed",
+                        None => return None,
+                    },
+                };
+                Some((slug.clone(), reason.to_owned()))
+            })
             .collect();
-        for slug in removed {
-            self.lapse(&slug, now, "not_listed")
+        for (slug, reason) in removed {
+            self.lapse(&slug, now, &reason)
         }
         items
     }
@@ -225,6 +242,28 @@ impl Desk<'_> {
         let now = self.scene.now()?;
         if matches!(op, Op::Claims) {
             return Ok(json!({"evaluated_at":iso(now),"items":self.items(now)}));
+        }
+        if matches!(op, Op::Auto) && body["enabled"] == false {
+            let enabled = self
+                .memory
+                .claim_state
+                .get(slug)
+                .is_some_and(|row| flag(&row["auto_enabled"]));
+            let service = self.scene.service(slug);
+            if !enabled
+                && (matches!(s(&service["status"]), "dead" | "dropped" | "broken")
+                    || rewards::reward(service).is_none())
+            {
+                return Err(no_reward());
+            }
+            if enabled {
+                let row = self.memory.claim_state.entry(slug.into()).or_default();
+                row["auto_enabled"] = json!(false);
+                row["next_attempt_at"] = Value::Null;
+                row["notify_pending"] = Value::Null;
+                self.audit("reward_auto_off", slug, "ok", "", Some(self.user.uid));
+            }
+            return Ok(json!({"slug":slug,"auto":{"enabled":false}}));
         }
         let item = self.item(slug, now)?;
         let uid = Some(self.user.uid);

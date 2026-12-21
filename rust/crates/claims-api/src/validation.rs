@@ -168,7 +168,7 @@ pub fn json_decode_error(bytes: &[u8], err: serde_json::Error) -> String {
     format!("{message}: line {line} column {column} (char {offset})")
 }
 
-async fn body(request: Request) -> Result<Value, Failure> {
+pub async fn body(request: Request) -> Result<Value, Failure> {
     let is_json = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -215,7 +215,7 @@ async fn body(request: Request) -> Result<Value, Failure> {
     ]))
 }
 
-pub(super) async fn parse(op: Op, request: Request) -> Result<Value, Failure> {
+pub async fn parse(op: Op, request: Request) -> Result<Value, Failure> {
     let mut errors = vec![];
     let field = match op {
         Op::Auto => "enabled",

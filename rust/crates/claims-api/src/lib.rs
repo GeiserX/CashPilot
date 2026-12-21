@@ -1,11 +1,12 @@
 //! Synthetic server surface for reminders and daily rewards. No clock, provider or persistent store.
 #![forbid(unsafe_code)]
 mod actions;
+pub use actions::no_reward;
 pub mod calendar;
 pub mod reminders;
 pub mod rewards;
 pub mod schedule;
-mod validation;
+pub mod validation;
 pub use validation::json_decode_error;
 
 use axum::{
@@ -59,26 +60,27 @@ fn t(key: &str, params: Value) -> String {
     cashpilot_i18n::format_message("en", EN[key].as_str().unwrap_or(key), &params)
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
-struct Memory {
-    claim_state: BTreeMap<String, Value>,
-    claim_log: Vec<rewards::Entry>,
-    obligation_state: reminders::State,
+pub struct Memory {
+    pub claim_state: BTreeMap<String, Value>,
+    pub claim_log: Vec<rewards::Entry>,
+    pub obligation_state: reminders::State,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default)]
-struct Scene {
-    now: Option<DateTime<FixedOffset>>,
-    local_now: Option<DateTime<FixedOffset>>,
-    services: Vec<Value>,
-    in_use: Option<Vec<String>>,
-    observations: BTreeMap<String, rewards::Observation>,
-    facts: BTreeMap<String, calendar::Facts>,
-    busy: bool,
-    unavailable: bool,
-    seed: Memory,
+pub struct Scene {
+    pub now: Option<DateTime<FixedOffset>>,
+    pub local_now: Option<DateTime<FixedOffset>>,
+    pub services: Vec<Value>,
+    pub in_use: Option<Vec<String>>,
+    pub observations: BTreeMap<String, rewards::Observation>,
+    pub facts: BTreeMap<String, calendar::Facts>,
+    pub unknown: std::collections::BTreeSet<String>,
+    pub busy: bool,
+    pub unavailable: bool,
+    pub seed: Memory,
 }
 
 impl Scene {
@@ -91,7 +93,7 @@ impl Scene {
     fn used(&self, slug: &str) -> bool {
         self.facts.contains_key(slug)
     }
-    fn prepare(&mut self) -> Result<(), Failure> {
+    pub fn prepare(&mut self) -> Result<(), Failure> {
         use cashpilot_payouts::{Cashout, Rates, Tier};
         if self
             .seed
@@ -164,7 +166,7 @@ struct Desk<'a> {
     intents: Intents,
 }
 
-struct Failure(StatusCode, Value);
+pub struct Failure(pub StatusCode, pub Value);
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (self.0, Json(json!({"detail":self.1}))).into_response()
@@ -178,7 +180,7 @@ fn unavailable() -> Failure {
 }
 
 #[derive(Clone, Copy)]
-enum Op {
+pub enum Op {
     Reminders,
     Act,
     Claims,
@@ -191,7 +193,7 @@ enum Op {
 }
 
 impl Op {
-    fn method(self) -> Method {
+    pub fn method(self) -> Method {
         match self {
             Self::Claims | Self::Log | Self::Reminders => Method::GET,
             Self::Auto => Method::PUT,
@@ -212,6 +214,32 @@ impl Op {
         };
         Err(fail(StatusCode::FORBIDDEN, key))
     }
+}
+
+/// Execute a validated action against a caller-owned working copy. The live
+/// adapter persists the delta and fulfills any provider intent under its lock.
+pub fn evaluate(
+    scene: &Scene,
+    memory: &mut Memory,
+    user: &Caller,
+    op: Op,
+    slug: &str,
+    rule: &str,
+    body: &Value,
+) -> (Result<Value, Failure>, Intents) {
+    let mut desk = Desk {
+        scene,
+        memory,
+        user,
+        intents: Intents::default(),
+    };
+    let result = match op {
+        Op::Reminders => desk.reminders(),
+        Op::Act => desk.act(slug, rule, body),
+        Op::Log => desk.log(slug, body["limit"].as_i64().unwrap_or(50)),
+        _ => desk.reward(op, slug, body),
+    };
+    (result, desk.intents)
 }
 
 type Shared = Arc<Mutex<Option<Memory>>>;

@@ -22,6 +22,11 @@ demo = [
 test-endpoints = []
 
 [dependencies]
+async-trait = "0.1"
+cashpilot-fleet-summary-api = { path = "../../crates/fleet-summary-api" }
+flate2 = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+serde_norway = "0.9"
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
 base64 = "0.22"
 cashpilot-api-docs-api = { path = "../../crates/api-docs-api" }

@@ -214,6 +214,18 @@ async fn live_node_collectors_and_mysterium_claim_match_python_parity() {
     assert_eq!(out.currency.as_deref(), Some("MYST"));
     assert!(!out.warning);
 
+    let nodes = cashpilot_collectors_live::providers::mysterium::per_node(
+        "a@b.com", "pw", &client, &overrides,
+    )
+    .await;
+    assert_eq!(
+        nodes,
+        vec![
+            json!({"identity":"0xnode1","name":"","local_ip":"","online":true,
+        "country":"","version":"","earnings_myst":0.0,"lifetime_myst":10.5,
+        "lifetime_settled_myst":8.0,"lifetime_unsettled_myst":2.5})
+        ]
+    );
     let claimer = MysteriumClaimAdapter::new("a@b.com", "pw");
     let status = claimer.status(&client, &overrides).await;
     assert_eq!(status.result, ClaimResult::Due);
