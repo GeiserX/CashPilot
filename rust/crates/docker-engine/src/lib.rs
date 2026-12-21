@@ -2247,6 +2247,56 @@ mod tests {
         handle.abort();
     }
 
+    /// An update cancelled while it looks at the made container for the checked build.
+    /// Go makes that look on the deploy's ctx and rolls back before any start
+    /// (runtime.go:684-687): the replacement is never started, the old container runs
+    /// again under its name, and nothing old is deleted.
+    #[tokio::test]
+    async fn cancel_during_the_image_check_never_starts_the_replacement() {
+        let (engine, state, handle, _dir) = update_mock().await;
+        state.lock().unwrap().hold = Some((
+            "GET /v1.45/containers/cid-0001/json".to_owned(),
+            std::time::Duration::from_millis(300),
+        ));
+        let mut spec = update_spec();
+        spec.settle_seconds = 0;
+        spec.expect_image = Some("sha256:new".to_owned());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let cancel = CancellationToken::new();
+        let (res, ()) = tokio::join!(
+            engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+            cancel_when_seen(&state, "GET /v1.45/containers/cid-0001/json", &cancel),
+        );
+        let images_deleted = state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|r| r.starts_with("DELETE") && r.contains("/images/"))
+            .count();
+        assert_eq!(
+            (
+                res.map(|_| ()),
+                requests_with(&state, "POST /v1.45/containers/cid-0001/start"),
+                holder_of_name(&state),
+                deleted_old(&state),
+                images_deleted,
+            ),
+            (
+                Err(ContainerError::Cancelled),
+                0,
+                (
+                    vec!["cashpilot-sia-hostd".to_owned()],
+                    Some((json!("old-1"), json!("running")))
+                ),
+                false,
+                0,
+            )
+        );
+        handle.abort();
+    }
+
     /// Answers that close the connection, with no cancel, do not fail a deploy: Go's
     /// pooled client goes on over a new connection (runtime.go:1486), and the session goes
     /// on over a new checked one. The update goes through and the old container goes.

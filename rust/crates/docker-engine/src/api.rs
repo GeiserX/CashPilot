@@ -1218,10 +1218,10 @@ pub struct DeployContext<'a> {
     pub settling: &'a SettlingMarks,
     pub timing: &'a SettleTiming,
     /// The caller's cancellation. Checked between steps: before the wallet write and the
-    /// set-aside, after the stop, before the create, after the create, after the start,
-    /// and between check-period looks. A request already sent always gets its answer, so
-    /// an undo runs on a live connection. Go cuts the request and cleans up on a new pooled
-    /// connection instead (runtime.go:585-616, :626-646); the result is the same.
+    /// set-aside, after the stop, before the create, after the create, before and after the
+    /// start, and between check-period looks. A request already sent always gets its
+    /// answer, so an undo runs on a live connection. Go cuts the request and cleans up on a
+    /// new pooled connection instead (runtime.go:585-616, :626-646); the result is the same.
     pub cancel: &'a tokio_util::sync::CancellationToken,
 }
 
@@ -2097,6 +2097,20 @@ async fn replace_container(
         return Err(roll_back(
             session,
             ContainerError::Failed(err),
+            Some(&created_id),
+            set_aside.as_ref(),
+            fence_gated,
+            name,
+        )
+        .await);
+    }
+    // Go looks at the made container on the deploy's ctx and rolls back before any start
+    // (runtime.go:684-687): a cancel that came during that look, or the mark write, never
+    // starts the replacement.
+    if ctx.cancel.is_cancelled() {
+        return Err(undo_cancelled(
+            session,
+            ctx.settling,
             Some(&created_id),
             set_aside.as_ref(),
             fence_gated,
