@@ -35,7 +35,7 @@ fn token_quote(table: &[(&str, f64)], code: &str) -> Option<f64> {
         .iter()
         .find(|(unit, _)| unit.eq_ignore_ascii_case(code))
         .map(|&(_, rate)| rate)
-        .filter(|rate| rate.is_finite() && *rate >= 0.0)
+        .filter(|rate| rate.is_finite())
 }
 
 impl Rates<'_> {
@@ -148,7 +148,7 @@ impl Cashout<'_> {
             return Some(minimum);
         }
         let converted = rates.to_usd(minimum, source)? / rates.to_usd(1.0, target)?;
-        (converted.is_finite() && converted >= 0.0).then_some(converted)
+        converted.is_finite().then_some(converted)
     }
 
     fn meets(self, balance: f64, minimum: f64) -> bool {

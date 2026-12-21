@@ -217,7 +217,7 @@ pub(super) async fn show(
     let tokens = rates
         .crypto_usd
         .iter()
-        .filter(|(code, rate)| !is_points(code) && rate.is_finite() && **rate >= 0.0)
+        .filter(|(code, rate)| !is_points(code) && rate.is_finite())
         .map(|(k, v)| (k.as_str(), *v))
         .collect::<Vec<_>>();
     let rates = Rates {
