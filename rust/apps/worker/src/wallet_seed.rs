@@ -119,6 +119,11 @@ pub async fn api_wallet_seed(
     };
     let path = var["seed_file"]["path"].as_str().unwrap_or_default();
     let key = var["seed_file"]["key"].as_str().unwrap_or_default();
+    // Deliberate deviation from 3.x (rust/PLAN.md section 7): `wallet_seed._read_file` reads
+    // the archive with no size limit. The worker keeps the 32 MiB response cap, because an
+    // unbounded read lets a corrupt or hostile file in the container exhaust the worker's
+    // memory, and a real seed file is a few hundred bytes. A file over the cap gets a plain
+    // refusal instead of a bare 500.
     let archive = match state
         .docker
         .get_archive(guards::id_of(&container), path, MAX_RESPONSE_BYTES)
@@ -126,6 +131,16 @@ pub async fn api_wallet_seed(
     {
         Ok(bytes) => Some(bytes),
         Err(DockerError::NotFound(_)) => None,
+        Err(DockerError::ResponseTooLarge { limit }) => {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({"detail": {"error": "wallet_file_too_large", "message": format!(
+                    "The node's wallet file {path} is larger than {} MB, so CashPilotClub did not read it. A seed file is a few hundred bytes: check that file. Nothing was read.",
+                    limit / (1024 * 1024)
+                )}})),
+            )
+                .into_response();
+        }
         Err(_) => return guards::internal_server_error(),
     };
     let found = match phrase(archive.as_deref(), key) {

@@ -109,10 +109,8 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         )
         .await
         .unwrap();
-    // Past auth: not refused, not "key not configured". The answer itself is the route's
-    // own (no Docker here), so it is not asserted as a verdict.
-    assert_ne!(own_resp.status(), StatusCode::UNAUTHORIZED);
-    assert_ne!(own_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // Past auth. With no Docker the route answers 200 with no addresses, as 3.x does.
+    assert_eq!(own_resp.status(), StatusCode::OK);
 
     // 3. Enrolled & pending (key_pending = true): fleet key IS accepted during cutover window.
     let pending = build_worker_router(WorkerAuthConfig {
@@ -133,10 +131,8 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         )
         .await
         .unwrap();
-    // Past auth: not refused, not "key not configured". The answer itself is the route's
-    // own (no Docker here), so it is not asserted as a verdict.
-    assert_ne!(pending_resp.status(), StatusCode::UNAUTHORIZED);
-    assert_ne!(pending_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // Past auth. With no Docker the route answers 200 with no addresses, as 3.x does.
+    assert_eq!(pending_resp.status(), StatusCode::OK);
 
     // 4. Pre-enrollment (worker_key = None, fleet_key = Some): fleet key IS accepted.
     let pre_enroll = build_worker_router(WorkerAuthConfig {
@@ -157,10 +153,8 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         )
         .await
         .unwrap();
-    // Past auth: not refused, not "key not configured". The answer itself is the route's
-    // own (no Docker here), so it is not asserted as a verdict.
-    assert_ne!(pre_resp.status(), StatusCode::UNAUTHORIZED);
-    assert_ne!(pre_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    // Past auth. With no Docker the route answers 200 with no addresses, as 3.x does.
+    assert_eq!(pre_resp.status(), StatusCode::OK);
 }
 
 #[tokio::test]
