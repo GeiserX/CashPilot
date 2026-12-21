@@ -1058,6 +1058,9 @@ async fn tz_utc_env() {
         return;
     }
     check_zone("tz_utc_env", "UTC").await;
+    // ZoneInfo on Linux requires the exact IANA name. A case-insensitive
+    // filesystem must not make the misspelled owner zone beat the TZ fallback.
+    check_zone("tz_utc_env", "europe/madrid").await;
 }
 
 #[tokio::test]
