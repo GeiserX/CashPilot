@@ -870,4 +870,25 @@ async fn login_multipart_edge_cases_match_starlette() {
         post_login_raw(&app, "127.0.1.13", Some(&ct), duplicate_file.into_bytes()).await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(text.contains("string_type"));
+
+    // A declared body above the hard bound is refused before the body stream is
+    // read, so an endless request cannot grow memory without limit.
+    let declared = (2usize * 1024 * 1024 * 1024 + 1).to_string();
+    let mut req = Request::post("/login")
+        .header("host", "localhost")
+        .header("origin", "http://localhost")
+        .header(header::CONTENT_TYPE, &ct)
+        .header(header::CONTENT_LENGTH, declared)
+        .body(Body::from("x"))
+        .unwrap();
+    req.extensions_mut().insert(ConnectInfo(
+        "127.0.1.40:42000".parse::<SocketAddr>().unwrap(),
+    ));
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let bytes = to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap(),
+        json!({"detail": "There was an error parsing the body"})
+    );
 }
