@@ -6,7 +6,7 @@ website: https://www.supportxmr.com
 description: >
   SupportXMR is a Monero mining pool with no account: your miner logs in with
   your Monero address as its username, and the pool pays that address.
-  CashPilot does not run a miner here. It reads the balance SupportXMR holds
+  CashPilotClub does not run a miner here. It reads the balance SupportXMR holds
   for your address, so you see what your CPU miner has earned next to your
   other income. The balance is earned but not received: the pool pays it once
   it passes your payout threshold.
@@ -79,7 +79,7 @@ payout:
   notes: >-
     The balance is earned but not received until SupportXMR pays it to this
     address. Monero balances cannot be read on-chain without a private view
-    key, which CashPilot never asks for, so you confirm each payout yourself.
+    key, which CashPilotClub never asks for, so you confirm each payout yourself.
 
 disclosure:
   sells: compute
@@ -117,7 +117,7 @@ rating:
       for a 0.001 XMR fee).
     account_safety: The pool matches work to a payout address. We found neither written balance-hold terms
       nor a repeated pattern of confiscation.
-    terms_fit: CashPilot tracks the pool balance. You run the miner yourself.
+    terms_fit: CashPilotClub tracks the pool balance. You run the miner yourself.
     traffic_transparency: The pool uses miners’ work to mine Monero and allocates resulting payouts to
       contributors.
     privacy: The operator publishes the dashboard source. We found no policy on logging or retention that

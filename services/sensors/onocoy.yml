@@ -219,7 +219,7 @@ rating:
     source: https://onocoy.com/terms-of-data-provisioning
     checked_on: "2026-11-30"
   pros:
-  - text: The RTKLIB wrapper used by CashPilot publishes its Dockerfile and scripts for forwarding receiver
+  - text: The RTKLIB wrapper used by CashPilotClub publishes its Dockerfile and scripts for forwarding receiver
       data.
     criterion: privacy
     kind: terms

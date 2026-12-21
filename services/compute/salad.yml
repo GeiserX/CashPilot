@@ -63,7 +63,7 @@ collector:
 payout:
   model: internal
   chain: none
-  notes: "PayPal and gift cards only, never crypto. No wallet address exists, so CashPilot has no on-chain balance to show."
+  notes: "PayPal and gift cards only, never crypto. No wallet address exists, so CashPilotClub has no on-chain balance to show."
 
 # Reminders before money is lost (services/_schema.yml obligations:, docs/reminders.md).
 obligations:
@@ -98,7 +98,7 @@ rating:
     payout_record: Late-2026 reviews report quick PayPal cash-outs, one failed
     payout_terms: PayPal is available through Tremendous in supported countries.
     account_safety: Salad blocks redemptions when an account is suspended or terminated.
-    terms_fit: Run Salad’s desktop app separately. CashPilot can collect its earnings.
+    terms_fit: Run Salad’s desktop app separately. CashPilotClub can collect its earnings.
     traffic_transparency: Salad relays video for streaming platforms. Its bandwidth guide does not explain
       how it screens those buyers.
     privacy: Salad collects a persistent device identifier, hardware details, workloads, and performance
