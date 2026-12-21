@@ -14,6 +14,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 
+use cashpilot_server_auth::BodyParseReject;
+
 /// A Python integer. `small` is `None` outside the i64 range, where 3.x
 /// raises `OverflowError` as soon as SQLite sees the value.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -928,10 +930,7 @@ pub fn json_body(headers: &HeaderMap, bytes: &[u8], errs: &mut Errors) -> Body {
             axum::Json(serde_json::json!({"detail": "There was an error parsing the body"})),
         )
             .into_response();
-        response.headers_mut().insert(
-            "x-cashpilot-body-parse-reject",
-            axum::http::HeaderValue::from_static("1"),
-        );
+        response.extensions_mut().insert(BodyParseReject);
         Body::Reject(response)
     };
     let Some(text) = py_decode_json_bytes(bytes) else {

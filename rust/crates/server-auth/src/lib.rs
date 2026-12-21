@@ -605,17 +605,13 @@ pub async fn enforce_server_auth(
             // FastAPI validates the typed parameters before the handler's own guard
             // runs, so malformed input earns its 422 even from a caller the guard
             // refuses. The handler validates, sees `GuardDeferred` and stops before
-            // any side effect; anything but its 422 becomes the guard's refusal.
+            // any side effect. Preserve validation errors and body parse failures
+            // only. Other responses become the guard's refusal.
             request.extensions_mut().insert(GuardDeferred);
-            let mut response = next.run(request).await;
+            let response = next.run(request).await;
             if response.status() == StatusCode::UNPROCESSABLE_ENTITY
-                || response
-                    .headers()
-                    .contains_key("x-cashpilot-body-parse-reject")
+                || response.extensions().get::<BodyParseReject>().is_some()
             {
-                response
-                    .headers_mut()
-                    .remove("x-cashpilot-body-parse-reject");
                 response
             } else {
                 denial
@@ -630,6 +626,11 @@ pub async fn enforce_server_auth(
 /// at once without any side effect when this marker is present.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GuardDeferred;
+
+/// Internal marker for FastAPI-compatible body parse failures. It is carried in
+/// the response extensions so authorized callers never receive an implementation header.
+#[derive(Clone, Copy, Debug)]
+pub struct BodyParseReject;
 
 /// 3.x `deps._require_auth_api` (app/deps.py:161-180) plus a role test.
 fn api_guard(

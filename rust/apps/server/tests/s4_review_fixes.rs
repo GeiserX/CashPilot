@@ -166,6 +166,7 @@ async fn send_full(
         .headers()
         .get(header::RETRY_AFTER)
         .map(|v| v.to_str().unwrap().parse().unwrap());
+    assert!(!resp.headers().contains_key("x-cashpilot-body-parse-reject"));
     let bytes = to_bytes(resp.into_body(), 4 * 1024 * 1024).await.unwrap();
     Reply {
         challenge,
@@ -1537,21 +1538,23 @@ async fn f15_error_texts_match_en_json() {
 async fn r12_deferred_guard_preserves_fastapi_body_parse_400() {
     let e = env();
     let huge = format!(r#"{{"worker_id":1,"x":{}}}"#, "1".repeat(4301));
-    let reply = send_full(
-        &e.app,
-        "POST",
-        "/api/activity/delete",
-        Who::Anon,
-        Some(huge.as_bytes()),
-        Some("application/json"),
-        &[],
-    )
-    .await;
-    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
-    assert_eq!(
-        reply.text,
-        r#"{"detail":"There was an error parsing the body"}"#
-    );
+    for who in [Who::Anon, Who::Cookie(&e.viewer), Who::Cookie(&e.owner)] {
+        let reply = send_full(
+            &e.app,
+            "POST",
+            "/api/activity/delete",
+            who,
+            Some(huge.as_bytes()),
+            Some("application/json"),
+            &[],
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            reply.text,
+            r#"{"detail":"There was an error parsing the body"}"#
+        );
+    }
 }
 
 #[tokio::test]
