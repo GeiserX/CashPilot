@@ -199,6 +199,12 @@ pub fn make_custom_slug(name: &str, taken: &BTreeSet<String>) -> String {
     {
         base = format!("{prefix}{suffix}");
     }
+    // A digits-only base would make `custom-<digits>`, which ends in `-<digits>` itself;
+    // Go keeps it (`custom.go:131-140`), against the same rule. Lead it with `service`,
+    // the name Go already gives an empty base (`custom.go:136-138`).
+    if base.bytes().all(|b| b.is_ascii_digit()) {
+        base = format!("service{base}");
+    }
     let mut slug = format!("{CUSTOM_PREFIX}{base}");
     let mut n = 2u32;
     while taken.contains(&slug) {
@@ -835,6 +841,9 @@ mod tests {
         assert_eq!(make_custom_slug("Foo 2", &taken), "custom-foo2");
         assert_eq!(make_custom_slug("Foo 1 2", &taken), "custom-foo12");
         assert_eq!(make_custom_slug("a 1 2 3", &taken), "custom-a123");
+        assert_eq!(make_custom_slug("123", &taken), "custom-service123");
+        assert_eq!(make_custom_slug("1 2", &taken), "custom-service12");
+        assert_eq!(make_custom_slug("!!", &taken), "custom-service");
         let first = make_custom_slug("My App", &taken);
         assert_eq!(first, "custom-my-app");
         taken.insert(first);
