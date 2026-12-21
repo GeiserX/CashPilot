@@ -233,6 +233,7 @@ pub(crate) async fn inject_verified_callers(mut request: Request, next: Next) ->
         });
         exts.insert(cashpilot_supporter_api::Caller {
             uid: principal.uid,
+            username: principal.username.clone(),
             role: role.clone(),
         });
         exts.insert(cashpilot_updates_api::Caller {
