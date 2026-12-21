@@ -23,8 +23,10 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::{
-    auth_routes, base_path, collector_routes, deployed, fleet_admin_routes, fleet_bridge,
-    live_routes, metadata_routes, net_earnings_routes, store_bridge, ui_routes, users_routes,
+    activity_layers_routes, auth_routes, base_path, collector_routes, custom_services_routes,
+    deployed, fleet_admin_routes, fleet_bridge, fleet_insights_routes, identities_routes,
+    live_routes, metadata_routes, net_earnings_routes, proxy_routes, status_routes, store_bridge,
+    ui_routes, users_routes,
 };
 
 /// Configuration for building the authenticated production server routers.
@@ -374,6 +376,16 @@ pub fn build_routers_with_setup_token(
             |key| std::env::var(key).ok(),
             env_info_labels,
         ))
+        .merge(custom_services_routes::routes(cfg.store.clone()))
+        .merge(status_routes::routes(cfg.store.clone()))
+        .merge(proxy_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(fleet_insights_routes::routes(
+            cfg.store.clone(),
+            shared_rates.clone(),
+            fixed_now,
+        ))
+        .merge(identities_routes::routes(cfg.store.clone(), fixed_now))
+        .merge(activity_layers_routes::routes(cfg.store.clone(), fixed_now))
         .merge(earnings_router)
         .merge(payout_router.reset_fallback())
         .merge(reading_health_router)

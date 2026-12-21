@@ -23,8 +23,10 @@ test-endpoints = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+base64 = "0.22"
 cashpilot-api-docs-api = { path = "../../crates/api-docs-api" }
 cashpilot-assets-api = { path = "../../crates/assets-api" }
+cashpilot-backup = { path = "../../crates/backup" }
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-claims-api = { path = "../../crates/claims-api" }

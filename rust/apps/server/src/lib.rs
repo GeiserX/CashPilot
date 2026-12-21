@@ -2,10 +2,12 @@
 //! and Fleet TLS 1.3 (8443) routers and listeners.
 #![forbid(unsafe_code)]
 
+pub mod activity_layers_routes;
 pub mod auth_routes;
 pub mod base_path;
 pub mod captcha;
 pub mod collector_routes;
+pub mod custom_services_routes;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod deployed;
@@ -13,14 +15,18 @@ pub mod deployment_forget;
 pub mod eligibility;
 pub mod fleet_admin_routes;
 pub mod fleet_bridge;
+pub mod fleet_insights_routes;
+pub mod identities_routes;
 pub mod listener;
 pub mod live_routes;
 pub mod metadata_routes;
 pub mod metrics_bridge;
 pub mod net_earnings_routes;
 pub mod placement;
+pub mod proxy_routes;
 pub mod pycompat;
 pub mod router;
+pub mod status_routes;
 pub mod store_bridge;
 pub mod ui_routes;
 pub mod users_routes;
