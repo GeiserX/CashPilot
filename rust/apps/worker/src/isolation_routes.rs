@@ -37,10 +37,13 @@ pub fn routes() -> Router<Arc<WorkerState>> {
 
 async fn api_isolation(State(state): State<Arc<WorkerState>>, body: Bytes) -> Response {
     // 3.x `app/worker_api.py:4028-4036`: parse body with Python json.loads (lenient_json);
-    // invalid JSON falls back to None and triggers the 400 below.
-    let parsed_val = lenient::parse_body(&body)
-        .ok()
-        .map(|node| lenient::pyjson_to_value_lossy(&node));
+    // invalid JSON falls back to None and triggers the 400 below. A body too deep to parse is
+    // 3.x's `RecursionError`, which `except ValueError` does not catch: its 500.
+    let parsed_val = match lenient::parse_body_checked(&body) {
+        Ok(node) => Some(lenient::pyjson_to_value_lossy(&node)),
+        Err(lenient::BodyError::TooDeep) => return crate::guards::internal_server_error(),
+        Err(lenient::BodyError::Invalid(_)) => None,
+    };
     let enabled = parsed_val
         .as_ref()
         .and_then(|v| v.as_object())

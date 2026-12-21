@@ -254,3 +254,13 @@ fn float_canonicalization_uses_cpython_shortest_digits() {
         );
     }
 }
+
+/// CPython 3.13 and later report a trailing comma at the comma itself (offsets from
+/// `json.loads` on CPython 3.15).
+#[test]
+fn trailing_commas_are_reported_at_the_comma() {
+    for (input, offset) in [("[1,]", 2), (r#"{"a":1 , }"#, 7), ("[1,  ]", 2), ("[[1],\n]", 4)] {
+        let err = parse_python_json(input).expect_err(input);
+        assert_eq!(err.offset, offset, "{input}");
+    }
+}

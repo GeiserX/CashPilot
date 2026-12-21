@@ -2926,3 +2926,126 @@ async fn wfix_changed_extra_copy_is_not_removed_with_its_volumes() {
     assert!(engine.containers.contains_key("renamed") && engine.volumes.contains_key(volume));
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// A body nested deeper than 3.x's parser can go gets 3.x's answer, and never overflows the
+/// stack: 400 "There was an error parsing the body" on the model routes, and a bare 500 on the
+/// two routes that call `json.loads` themselves, where `RecursionError` escapes `except
+/// ValueError` (3.x run on the same bodies).
+#[tokio::test]
+async fn deep_bodies_get_3x_answers_and_never_overflow() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let array = |d: usize| format!("{}{}", "[".repeat(d), "]".repeat(d));
+    let object = |d: usize| format!("{}1{}", r#"{"a":"#.repeat(d), "}".repeat(d));
+    // At the cap the body parses, and the model refuses its shape as 3.x does.
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxy-test",
+        TOK,
+        Some(&array(128)),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["detail"][0]["type"], "model_attributes_type", "{body}");
+    for deep in [array(129), object(129), array(300_000), object(300_000)] {
+        for path in [
+            "/api/proxy-test",
+            "/api/containers/honeygain/deploy",
+            "/api/containers/honeygain/backup/verify",
+        ] {
+            let (st, body) = send(&h.app, Method::POST, path, TOK, Some(&deep)).await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "{path}: {body}");
+            assert_eq!(
+                body,
+                json!({"detail": "There was an error parsing the body"}),
+                "{path}"
+            );
+        }
+        for path in ["/api/isolation", "/api/containers/honeygain/restore"] {
+            let (st, body) = send(&h.app, Method::POST, path, TOK, Some(&deep)).await;
+            assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{path}: {body}");
+            assert_eq!(body, json!("Internal Server Error"), "{path}");
+        }
+    }
+    assert_docker_untouched(&h.fake);
+}
+
+/// Python reports a decode error at a character index (3.x run on the same bodies).
+#[tokio::test]
+async fn body_errors_count_characters() {
+    let h = harness(FakeDockerState::default(), |_| {}).await;
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxy-test",
+        TOK,
+        Some(r#"{"a":"é",}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body,
+        json!({"detail": [{"loc": ["body", 8], "type": "json_invalid", "msg": "JSON decode error"}]})
+    );
+    let (_, body) = send(
+        &h.app,
+        Method::POST,
+        "/api/proxy-test",
+        TOK,
+        Some(r#"{"é" 1}"#),
+    )
+    .await;
+    assert_eq!(body["detail"][0]["loc"], json!(["body", 5]));
+}
+
+/// Python keeps the last value of a repeated key, so only that value is validated (3.x run on
+/// the same bodies).
+#[tokio::test]
+async fn repeated_body_keys_keep_the_last_value() {
+    let mut fake = FakeDockerState {
+        runtimes: vec!["runc".into()],
+        pull_fails: true,
+        ..Default::default()
+    };
+    fake.containers.insert(
+        "cashpilot-honeygain".into(),
+        managed(
+            "honeygain",
+            "cashpilot-honeygain",
+            "id-hg",
+            json!({}),
+            json!({"NetworkMode": "bridge"}),
+        ),
+    );
+    let h = harness(fake, |_| {}).await;
+    let deploy = "/api/containers/honeygain/deploy";
+    let plain = send(
+        &h.app,
+        Method::POST,
+        deploy,
+        TOK,
+        Some(r#"{"image":"honeygain/honeygain:latest","settle_seconds":0}"#),
+    )
+    .await;
+    assert_ne!(plain.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", plain.1);
+    let overwritten = send(
+        &h.app,
+        Method::POST,
+        deploy,
+        TOK,
+        Some(r#"{"image":"honeygain/honeygain:latest","settle_seconds":NaN,"settle_seconds":0}"#),
+    )
+    .await;
+    assert_eq!(overwritten, plain);
+    let (st, body) = send(
+        &h.app,
+        Method::POST,
+        deploy,
+        TOK,
+        Some(r#"{"image":"honeygain/honeygain:latest","settle_seconds":0,"settle_seconds":NaN}"#),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["detail"][0]["type"], "finite_number");
+    assert_eq!(body["detail"][0]["loc"], json!(["body", "settle_seconds"]));
+}

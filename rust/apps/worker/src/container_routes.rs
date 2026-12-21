@@ -374,9 +374,12 @@ async fn api_restore(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let parsed = match lenient::parse_body(&body) {
+    // `api_restore` reads the body with `json.loads` by hand: a body too deep to parse raises
+    // `RecursionError`, which its `except ValueError` does not catch, so 3.x answers 500.
+    let parsed = match lenient::parse_body_checked(&body) {
         Ok(v) => v,
-        Err(err) => return err.into_response(),
+        Err(lenient::BodyError::TooDeep) => return crate::guards::internal_server_error(),
+        Err(lenient::BodyError::Invalid(err)) => return err.into_response(),
     };
     let val = match lenient::pyjson_to_value_strict(&parsed) {
         Ok(v) => v,
