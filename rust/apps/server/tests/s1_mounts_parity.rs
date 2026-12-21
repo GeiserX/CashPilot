@@ -179,22 +179,39 @@ async fn supporter_key_owner_auth_methods_and_store_roundtrip() {
         json!({"supporter": false, "name": null, "issued": null, "stored": false})
     );
 
-    // Invalid PUT payloads return 400 and store nothing (3.x tests/test_supporter_key.py:269-275).
-    for payload in [
-        r#"{"key":"CPC1-NOPE"}"#,
-        r#"{"key":5}"#,
-        r#"{}"#,
-        r#"["x"]"#,
-        r#"not-json"#,
+    // The language picker wins over browser preferences, even on malformed JSON.
+    let en = "This is not a valid supporter key. Paste the whole key you were sent.";
+    let es = "Esta no es una clave de apoyo válida. Pega la clave completa que te enviaron.";
+    for (language, cookie, expected) in [
+        ("en", "", en),
+        ("es", "", es),
+        ("en", "cp-lang=es", es),
+        ("es", "cp-lang=en", en),
     ] {
-        let (st, _, body) =
-            send_json(&app, "PUT", "/api/supporter-key", admin_hdr, &[], payload).await;
-        assert_eq!(st, StatusCode::BAD_REQUEST, "payload={payload}");
-        assert_eq!(
-            body,
-            json!({"detail": "This is not a valid supporter key. Paste the whole key you were sent."})
-        );
-        assert!(store.get_supporter_key().unwrap().is_none());
+        for payload in [
+            r#"{"key":"CPC1-NOPE"}"#,
+            r#"{"key":5}"#,
+            "{}",
+            r#"["x"]"#,
+            "not-json",
+        ] {
+            let (st, _, body) = send_json(
+                &app,
+                "PUT",
+                "/api/supporter-key",
+                admin_hdr,
+                &[("accept-language", language), ("cookie", cookie)],
+                payload,
+            )
+            .await;
+            assert_eq!(st, StatusCode::BAD_REQUEST, "payload={payload}");
+            assert_eq!(
+                body,
+                json!({"detail": expected}),
+                "{language} {cookie} {payload}"
+            );
+            assert!(store.get_supporter_key().unwrap().is_none());
+        }
     }
 
     // Stored key that no longer verifies shows supporter: false, stored: true, and DELETE clears it
@@ -511,6 +528,33 @@ async fn post_login_raw_with_length(
         set_cookie,
         String::from_utf8_lossy(&bytes).into_owned(),
     )
+}
+
+#[tokio::test]
+async fn failed_login_localizes_the_error() {
+    let (app, _store, _auth, _dir) = build_app();
+    for (lang, text) in [
+        ("en", "Invalid username or password"),
+        ("es", "Nombre de usuario o contraseña no válidos"),
+    ] {
+        let req = Request::post("/login")
+            .header("host", "localhost")
+            .header("origin", "http://localhost")
+            .header(header::ACCEPT_LANGUAGE, lang)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from("username=nobody&password=x"))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        let html = String::from_utf8(
+            to_bytes(resp.into_body(), 128 * 1024)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains(text), "{lang}: {text}");
+    }
 }
 
 #[tokio::test]

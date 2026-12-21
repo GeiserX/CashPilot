@@ -19,7 +19,10 @@ use cashpilot_server_auth::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::captcha;
+use crate::{
+    captcha,
+    metadata_routes::{t_detail, tr},
+};
 
 /// Buffered safety cap for login requests. 3.x has no total-body cap, so this
 /// is documented as a deviation while keeping anonymous request memory bounded.
@@ -634,11 +637,12 @@ async fn post_login(
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
     let peer = connect_info.map(|ci| ci.0.0);
     if !is_same_origin(&headers) {
-        return (
+        return t_detail(
+            &headers,
             StatusCode::FORBIDDEN,
-            Json(json!({ "detail": "Cross-site request refused" })),
-        )
-            .into_response();
+            "api.cross_site_request_refused",
+            &json!({}),
+        );
     }
     if !matches!(
         login_media_type(&headers).as_str(),
@@ -667,9 +671,10 @@ async fn post_login(
     {
         crate::metrics_bridge::record_rate_limit();
         let minutes = wait_secs.div_ceil(60).max(1);
-        let msg = format!(
-            "Too many login attempts. Try again in {minutes} minute{}.",
-            if minutes == 1 { "" } else { "s" }
+        let msg = tr(
+            &headers,
+            "auth.error.locked",
+            &json!({ "minutes": minutes }),
         );
         let mut resp = render_login_page(
             &prefix,
@@ -693,13 +698,13 @@ async fn post_login(
         let token = form.captcha_token(&cfg.provider);
         let remote_ip = client_ip(&headers, peer, auth.trusted_proxy);
         let outcome = captcha::verify(&cfg, token, remote_ip.as_deref()).await;
-        if outcome != captcha::Outcome::Ok {
+        if let Some(key) = outcome.error_key() {
             crate::metrics_bridge::record_login(false);
             crate::metrics_bridge::record_captcha_failure(outcome.reason());
             return render_login_page(
                 &prefix,
                 StatusCode::BAD_REQUEST,
-                outcome.message(),
+                &tr(&headers, key, &json!({})),
                 &form.username,
                 next_safe.as_deref(),
             );
@@ -746,7 +751,7 @@ async fn post_login(
         return render_login_page(
             &prefix,
             StatusCode::UNAUTHORIZED,
-            "Invalid username or password",
+            &tr(&headers, "auth.error.login", &json!({})),
             &form.username,
             next_safe.as_deref(),
         );

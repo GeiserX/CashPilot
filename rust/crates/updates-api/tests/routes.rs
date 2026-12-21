@@ -587,3 +587,38 @@ async fn env_info_routes_matches_3x_whitespace_secrets_and_defaults() {
         Some("GET")
     );
 }
+
+#[tokio::test]
+async fn localized_owner_guard_without_server_middleware() {
+    let app = cashpilot_updates_api::env_info_routes(|_| None, |_| Default::default());
+    for (role, detail) in [
+        (None, "No autenticado"),
+        (Some("reader"), "Token de solo lectura"),
+        (
+            Some("fleet"),
+            "La clave de flota solo sirve para dar de alta workers",
+        ),
+        (Some("viewer"), "Se requiere acceso de propietario"),
+    ] {
+        let mut req = Request::get("/api/env-info")
+            .header("accept-language", "en")
+            .header("cookie", "cp-lang=es");
+        if let Some(role) = role {
+            req = req.extension(Caller {
+                uid: 1,
+                role: role.into(),
+            });
+        }
+        let response = app
+            .clone()
+            .oneshot(req.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), if role.is_some() { 403 } else { 401 });
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!({"detail":detail})
+        );
+    }
+}

@@ -13,7 +13,7 @@ use axum::{
     Extension, Json, Router,
     body::to_bytes,
     extract::{Request, State},
-    http::{Method, StatusCode, header},
+    http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::any,
 };
@@ -40,12 +40,25 @@ pub fn routes() -> Router {
         .with_state(Shared::default())
 }
 
+#[derive(Clone, Copy)]
 struct Failure(StatusCode, &'static str);
 
-const INVALID: Failure = Failure(
-    StatusCode::BAD_REQUEST,
-    "This is not a valid supporter key. Paste the whole key you were sent.",
-);
+impl Failure {
+    // These messages take no arguments. The shared catalog also supplies
+    // the English fallback when the requested translation is missing.
+    fn localized(headers: &HeaderMap, status: StatusCode, key: &'static str) -> Self {
+        let messages = cashpilot_server_auth::request_messages(headers);
+        Self(status, messages.lookup(key).unwrap_or(key))
+    }
+
+    fn invalid(headers: &HeaderMap) -> Self {
+        Self::localized(
+            headers,
+            StatusCode::BAD_REQUEST,
+            "api.supporter_key_invalid",
+        )
+    }
+}
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
@@ -53,17 +66,21 @@ impl IntoResponse for Failure {
     }
 }
 
-fn owner(caller: Option<Extension<Caller>>) -> Result<Caller, Failure> {
+fn owner(headers: &HeaderMap, caller: Option<Extension<Caller>>) -> Result<Caller, Failure> {
     let Some(Extension(caller)) = caller else {
-        return Err(Failure(StatusCode::UNAUTHORIZED, "Not authenticated"));
+        return Err(Failure::localized(
+            headers,
+            StatusCode::UNAUTHORIZED,
+            "api.not_authenticated",
+        ));
     };
     let detail = match caller.role.as_str() {
         "owner" => return Ok(caller),
-        "reader" => "Read-only token",
-        "fleet" => "The fleet key only enrolls workers",
-        _ => "Owner access required",
+        "reader" => "api.read_only_token",
+        "fleet" => "api.fleet_key_only_enrolls_workers",
+        _ => "api.owner_access_required",
     };
-    Err(Failure(StatusCode::FORBIDDEN, detail))
+    Err(Failure::localized(headers, StatusCode::FORBIDDEN, detail))
 }
 
 #[derive(Default, Deserialize)]
@@ -74,18 +91,18 @@ struct Replay {
 }
 
 impl Replay {
-    fn decode(fixture: Option<Extension<Fixture>>) -> Result<Self, Failure> {
+    fn decode(fixture: Option<Extension<Fixture>>) -> Option<Self> {
         let Some(Extension(Fixture(value))) = fixture else {
-            return Ok(Self::default());
+            return Some(Self::default());
         };
         // Enforce object syntax even where serde would accept a positional array.
         if !value
             .as_object()
             .is_some_and(|fields| fields.values().all(Value::is_object))
         {
-            return Err(INVALID);
+            return None;
         }
-        serde_json::from_value(value).map_err(|_| INVALID)
+        serde_json::from_value(value).ok()
     }
 }
 
@@ -112,27 +129,28 @@ async fn handle(
         )
             .into_response());
     }
-    owner(caller)?;
-    let replay = Replay::decode(fixture)?;
+    owner(request.headers(), caller)?;
+    let invalid = Failure::invalid(request.headers());
+    let replay = Replay::decode(fixture).ok_or(invalid)?;
     let body = to_bytes(request.into_body(), 1024)
         .await
-        .map_err(|_| INVALID)?;
+        .map_err(|_| invalid)?;
     let replacement = if method == Method::PUT {
         // Serde also accepts positional struct arrays. Require an object explicitly.
         if !body.trim_ascii_start().starts_with(b"{")
             || !serde_json::from_slice::<Save>(&body).is_ok_and(|intent| intent.save)
         {
-            return Err(INVALID);
+            return Err(invalid);
         }
         Some(
             replay
                 .candidate
-                .ok_or(INVALID)?
+                .ok_or(invalid)?
                 .save_view()
-                .map_err(|_| INVALID)?,
+                .map_err(|_| invalid)?,
         )
     } else if !body.is_empty() {
-        return Err(INVALID);
+        return Err(invalid);
     } else if method == Method::DELETE {
         Some(View::default())
     } else {
@@ -143,7 +161,7 @@ async fn handle(
         .initial
         .map(Observation::stored_view)
         .transpose()
-        .map_err(|_| INVALID)?
+        .map_err(|_| invalid)?
         .unwrap_or_default();
     let mut state = shared
         .lock()
@@ -219,7 +237,7 @@ async fn handle_store(
         )
             .into_response());
     }
-    let caller = owner(caller)?;
+    let caller = owner(request.headers(), caller)?;
     let key_refs: BTreeMap<&str, &str> = state
         .keys
         .iter()
@@ -235,15 +253,16 @@ async fn handle_store(
             Ok(Json(verify::view_with_keys(stored.as_deref(), &key_refs)).into_response())
         }
         Method::PUT => {
+            let invalid = Failure::invalid(request.headers());
             let body = to_bytes(request.into_body(), 4096)
                 .await
-                .map_err(|_| INVALID)?;
+                .map_err(|_| invalid)?;
             if !body.trim_ascii_start().starts_with(b"{") {
-                return Err(INVALID);
+                return Err(invalid);
             }
-            let payload: SaveKey = serde_json::from_slice(&body).map_err(|_| INVALID)?;
+            let payload: SaveKey = serde_json::from_slice(&body).map_err(|_| invalid)?;
             if verify::verify_with_keys(&payload.key, &key_refs).is_none() {
-                return Err(INVALID);
+                return Err(invalid);
             }
             let normalized = verify::normalize(&payload.key);
             state
