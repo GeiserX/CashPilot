@@ -2297,6 +2297,46 @@ mod tests {
         handle.abort();
     }
 
+    /// A deploy cancelled while Docker stops or renames the old container, whose answer
+    /// closes the connection, on an engine that takes no new connection from the cancel on.
+    /// The put-back cannot run, so the deploy says what became of the old container: it
+    /// is kept, stopped. A bare `Cancelled` would read as if the old one ran again.
+    #[tokio::test]
+    async fn cancelled_deploy_whose_put_back_fails_says_the_old_container_is_kept_stopped() {
+        let mut got = Vec::new();
+        let mut want = Vec::new();
+        for step in ["/stop", "/rename"] {
+            let (engine, state, handle, _dir) = update_mock().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.hold_after = Some((step.to_owned(), std::time::Duration::from_millis(300)));
+                g.close_once = Some(step.to_owned());
+            }
+            let spec = update_spec();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let cancel = CancellationToken::new();
+            let (res, ()) = tokio::join!(
+                engine.deploy(&held, &spec, &|_| {}, cancel.clone()),
+                async {
+                    cancel_when_seen(&state, step, &cancel).await;
+                    state.lock().unwrap().refuse_connections = true;
+                },
+            );
+            let closed = state.lock().unwrap().close_once.is_none();
+            let outcome = match res.map(|_| ()) {
+                Err(ContainerError::Failed(msg)) if msg.contains("kept, stopped") => {
+                    "Failed: kept, stopped".to_owned()
+                }
+                other => format!("{other:?}"),
+            };
+            got.push((step, closed, outcome, deleted_old(&state)));
+            want.push((step, true, "Failed: kept, stopped".to_owned(), false));
+            handle.abort();
+        }
+        assert_eq!(got, want);
+    }
+
     /// Answers that close the connection, with no cancel, do not fail a deploy: Go's
     /// pooled client goes on over a new connection (runtime.go:1486), and the session goes
     /// on over a new checked one. The update goes through and the old container goes.
