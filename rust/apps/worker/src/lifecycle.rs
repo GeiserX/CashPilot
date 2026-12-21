@@ -1,0 +1,1460 @@
+//! The direct container routes that act on a service's own container, ported with the checks
+//! 3.x runs around each Docker call:
+//!
+//! - `POST /api/containers/{slug}/start|stop|restart`: `orchestrator.start_service`,
+//!   `stop_service`, `restart_service` (`app/orchestrator.py:5569`, `:3221`, `:3264`);
+//! - `DELETE /api/containers/{slug}`: `worker_api.api_remove_container` (`app/worker_api.py:3513`)
+//!   and `orchestrator.remove_service` (`app/orchestrator.py:5154`), the critical-volume guard
+//!   and the restore rules included;
+//! - `DELETE /api/containers/{slug}/instances/{instance}`: `orchestrator.remove_instance`
+//!   (`app/orchestrator.py:5065`);
+//! - `POST /api/containers/{slug}/deploy[-checked]`: `_validate_deploy_spec`
+//!   (`app/worker_api.py:2297`). `deploy_raw` itself is not ported, so a deploy that passes the
+//!   checks refuses before any Docker side effect (CARRIED in `rust/PLAN.md`).
+//!
+//! Every route finds its container with `guards::find_container`, so the worker, the UI, the
+//! socket proxy, an unlabelled `cashpilot-*` container and a proxied copy are never acted on.
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use axum::{
+    body::Bytes,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
+use cashpilot_worker_runtime::{DockerError, MANAGED_LABEL};
+use serde_json::{Map, Value, json};
+
+use crate::{
+    guards::{
+        self, LABEL_PROXY, LABEL_ROLE, LABEL_SERVICE, Lookup, PROXY_VOLUMES, ROLE_TUNNEL,
+        SECRET_DIR, SECRET_VOLUME_PREFIX, Work, claim_removal, claim_slug, detail, docker_failure,
+        find_container, gated_container, label, lookup_failure, name_of, network_mode, not_ported,
+        py_repr, refuse_mid_restore, route_check, route_lock, stop_timeout, stop_wait,
+    },
+    i18n::t,
+    lenient,
+    read_routes::{parse_query_i64, validate_instance},
+    state::{MAX_INSTANCES, WorkerState},
+    step_up,
+};
+
+fn container_id(c: &Value) -> &str {
+    c.get("Id").and_then(Value::as_str).unwrap_or("")
+}
+
+/// `ContainerRuntimeError(..., 409)` for an `OSError` Python formats as
+/// `[Errno N] strerror: 'path'`.
+fn py_oserror(err: &std::io::Error, path: &std::path::Path) -> String {
+    let text = err.to_string();
+    let strerror = text
+        .rsplit_once(" (os error ")
+        .map_or(text.as_str(), |(head, _)| head);
+    match err.raw_os_error() {
+        Some(n) => format!(
+            "[Errno {n}] {strerror}: {}",
+            py_repr(&path.display().to_string())
+        ),
+        None => strerror.to_owned(),
+    }
+}
+
+/// Record an owner's Stop of a fence-gated container, strictly (`_mark_stopped(strict=True)`).
+fn mark_stopped_strict(state: &WorkerState, name: &str) -> Result<(), Response> {
+    guards::mark_stopped(&state.data_dir, name, true).map_err(|err| {
+        let path = state.data_dir.join(".fence_gated_stopped");
+        detail(
+            StatusCode::CONFLICT,
+            t(
+                "err.orchestrator.not_stopped_stop_could_not",
+                json!({"name": name, "exc": py_oserror(&err, &path)}),
+            ),
+        )
+    })
+}
+
+fn instance_param(params: &HashMap<String, String>) -> Result<i64, Response> {
+    let instance = parse_query_i64(params, "instance", 1).map_err(IntoResponse::into_response)?;
+    validate_instance(instance).map_err(IntoResponse::into_response)?;
+    Ok(instance)
+}
+
+// ---------------------------------------------------------------------------
+// Start, stop, restart
+// ---------------------------------------------------------------------------
+
+/// `orchestrator.start_service` under `_holds_slug("start")`.
+pub async fn start(
+    state: Arc<WorkerState>,
+    slug: String,
+    params: HashMap<String, String>,
+) -> Response {
+    let instance = match instance_param(&params) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let _claim = match claim_slug(&state, &slug, Work::Operating, "start") {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = refuse_mid_restore(&state, &slug, "start").await {
+        return resp;
+    }
+    let container = match find_container(&state, &slug, instance).await {
+        Ok(c) => c,
+        Err(err) => return lookup_failure(&state, err),
+    };
+    if let Err(resp) = route_check(&state, &slug, network_mode(&container), false).await {
+        return resp;
+    }
+    if gated_container(&state, &slug, &container) {
+        // `_require_startable` needs the LAN fence read complete; it cannot be read here.
+        return guards::fence_unconfirmed(&slug);
+    }
+    let res = state.docker.start_container(container_id(&container)).await;
+    state.record_docker_result(&res);
+    match res {
+        Ok(()) => axum::Json(json!({"status": "started"})).into_response(),
+        Err(err) => docker_failure(&state, err),
+    }
+}
+
+/// `orchestrator.stop_service`: waits for a deploy holding the route lock, then stops with the
+/// catalog's stop timeout. A fence-gated container's Stop is recorded first, strictly.
+pub async fn stop(
+    state: Arc<WorkerState>,
+    slug: String,
+    params: HashMap<String, String>,
+) -> Response {
+    let instance = match instance_param(&params) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let route = route_lock(&state, &slug);
+    let Ok(_route) = tokio::time::timeout(stop_wait(&state, &slug), route.lock()).await else {
+        return detail(
+            StatusCode::CONFLICT,
+            t(
+                "err.orchestrator.stop_waits_for_deploy",
+                json!({"slug": slug}),
+            ),
+        );
+    };
+    let _gated = if guards::fence_gated(&state, &slug) {
+        Some(state.gated_lock.lock().await)
+    } else {
+        None
+    };
+    let container = match find_container(&state, &slug, instance).await {
+        Ok(c) => c,
+        Err(err) => return lookup_failure(&state, err),
+    };
+    if gated_container(&state, &slug, &container)
+        && let Err(resp) = mark_stopped_strict(&state, &name_of(&container))
+    {
+        return resp;
+    }
+    let res = state
+        .docker
+        .stop_container(container_id(&container), Some(stop_timeout(&state, &slug)))
+        .await;
+    state.record_docker_result(&res);
+    match res {
+        Ok(()) => axum::Json(json!({"status": "stopped"})).into_response(),
+        Err(err) => docker_failure(&state, err),
+    }
+}
+
+/// `orchestrator.restart_service`: the route lock, then `_restart_service` under
+/// `_holds_slug("start")`.
+pub async fn restart(
+    state: Arc<WorkerState>,
+    slug: String,
+    params: HashMap<String, String>,
+) -> Response {
+    let instance = match instance_param(&params) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    let route = route_lock(&state, &slug);
+    let Ok(_route) = tokio::time::timeout(stop_wait(&state, &slug), route.lock()).await else {
+        return detail(
+            StatusCode::CONFLICT,
+            t(
+                "err.orchestrator.restart_waits_for_deploy",
+                json!({"slug": slug}),
+            ),
+        );
+    };
+    let _claim = match claim_slug(&state, &slug, Work::Operating, "start") {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    if let Err(resp) = refuse_mid_restore(&state, &slug, "start").await {
+        return resp;
+    }
+    let container = match find_container(&state, &slug, instance).await {
+        Ok(c) => c,
+        Err(err) => return lookup_failure(&state, err),
+    };
+    if let Err(resp) = route_check(&state, &slug, network_mode(&container), false).await {
+        return resp;
+    }
+    if gated_container(&state, &slug, &container) {
+        return guards::fence_unconfirmed(&slug);
+    }
+    let res = state
+        .docker
+        .restart_container(container_id(&container), Some(stop_timeout(&state, &slug)))
+        .await;
+    state.record_docker_result(&res);
+    match res {
+        Ok(()) => axum::Json(json!({"status": "restarted"})).into_response(),
+        Err(err) => docker_failure(&state, err),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Removal
+// ---------------------------------------------------------------------------
+
+/// `orchestrator.service_instances`: every managed container of `slug`, proxied copies and
+/// tunnels excluded, first copy first.
+pub async fn service_instances(state: &WorkerState, slug: &str) -> Result<Vec<Value>, DockerError> {
+    let filters = json!({
+        "label": [format!("{LABEL_SERVICE}={slug}"), format!("{MANAGED_LABEL}=true")]
+    });
+    let res = state
+        .docker
+        .list_containers_with_filters(true, Some(&filters))
+        .await;
+    state.record_docker_result(&res);
+    let mut found: Vec<Value> = res?
+        .into_iter()
+        .filter(|c| !guards::is_proxied(c))
+        .collect();
+    found.sort_by_key(guards::instance_of);
+    Ok(found)
+}
+
+/// `secret_env.volume_of`: the container's credentials volume, if any.
+fn secret_volume_of(c: &Value) -> Option<String> {
+    c.get("Mounts")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|m| {
+            m.get("Destination").and_then(Value::as_str) == Some(SECRET_DIR)
+                && m.get("Name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|n| n.starts_with(SECRET_VOLUME_PREFIX))
+        })
+        .and_then(|m| m.get("Name").and_then(Value::as_str))
+        .map(ToOwned::to_owned)
+}
+
+/// `secret_env.remove_volume`: a failure only leaves it behind.
+async fn remove_secret_volume(state: &WorkerState, name: Option<String>) {
+    if let Some(name) = name {
+        let _ = state.docker.remove_volume_strict(&name).await;
+    }
+}
+
+fn volume_mounts(c: &Value) -> Vec<(String, String)> {
+    c.get("Mounts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|m| m.get("Type").and_then(Value::as_str) == Some("volume"))
+        .filter_map(|m| {
+            let name = m
+                .get("Name")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty())?;
+            let dest = m.get("Destination").and_then(Value::as_str).unwrap_or("");
+            Some((name.to_owned(), dest.to_owned()))
+        })
+        .collect()
+}
+
+/// `orchestrator._own_copy_volumes`: the named volumes of copy `instance` that are its alone.
+fn own_copy_volumes(state: &WorkerState, slug: &str, c: &Value, instance: i64) -> Vec<String> {
+    if instance <= 1 || !guards::volume_per_copy(state, slug) {
+        return Vec::new();
+    }
+    let own: BTreeSet<String> = guards::catalog_volumes(state, slug)
+        .into_iter()
+        .map(|(source, _)| guards::copy_volume_name(&source, instance))
+        .collect();
+    volume_mounts(c)
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| own.contains(name))
+        .collect()
+}
+
+/// `orchestrator._remove_copy_volume`: a volume already gone counts as deleted.
+async fn remove_copy_volume(
+    state: &WorkerState,
+    name: &str,
+    deleted: &mut Vec<String>,
+    failed: &mut Vec<String>,
+) {
+    match state.docker.remove_volume_strict(name).await {
+        Ok(()) | Err(DockerError::NotFound(_)) => deleted.push(name.to_owned()),
+        Err(_) => failed.push(name.to_owned()),
+    }
+}
+
+/// `orchestrator._norm_mount`: a trailing slash never decides a match.
+fn norm_mount(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() && path.starts_with('/') {
+        "/".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Seconds since the epoch of an RFC 3339 time with an offset, or None when it has none or
+/// does not parse (`datetime.fromisoformat`).
+fn rfc3339_epoch(value: &str) -> Option<Result<i64, ()>> {
+    let bytes = value.as_bytes();
+    if bytes.len() < 19 || bytes[4] != b'-' || bytes[7] != b'-' || !matches!(bytes[10], b'T' | b' ')
+    {
+        return Some(Err(()));
+    }
+    let num = |a: usize, b: usize| value.get(a..b).and_then(|s| s.parse::<i64>().ok());
+    let (Some(y), Some(mo), Some(d), Some(h), Some(mi), Some(s)) = (
+        num(0, 4),
+        num(5, 7),
+        num(8, 10),
+        num(11, 13),
+        num(14, 16),
+        num(17, 19),
+    ) else {
+        return Some(Err(()));
+    };
+    let mut rest = &value[19..];
+    if let Some(frac) = rest.strip_prefix('.') {
+        let digits = frac.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return Some(Err(()));
+        }
+        rest = &frac[digits..];
+    }
+    let offset = match rest {
+        "" => return None,
+        "Z" | "z" => 0,
+        _ => {
+            let sign = match rest.as_bytes()[0] {
+                b'+' => 1,
+                b'-' => -1,
+                _ => return Some(Err(())),
+            };
+            let hm = &rest[1..];
+            let (oh, om) = match hm.len() {
+                5 if hm.as_bytes()[2] == b':' => (hm[0..2].parse::<i64>(), hm[3..5].parse::<i64>()),
+                4 => (hm[0..2].parse::<i64>(), hm[2..4].parse::<i64>()),
+                _ => return Some(Err(())),
+            };
+            let (Ok(oh), Ok(om)) = (oh, om) else {
+                return Some(Err(()));
+            };
+            sign * (oh * 3600 + om * 60)
+        }
+    };
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if mo <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (mo + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(Ok(days * 86_400 + h * 3600 + mi * 60 + s - offset))
+}
+
+/// `orchestrator._volume_created`: when Docker made the volume, `""` when it is gone, None when
+/// not known (an error, no time, or a time under 2 s old).
+async fn volume_created(state: &WorkerState, name: &str) -> Option<String> {
+    let res = state.docker.inspect_volume(name).await;
+    state.record_docker_result(&res);
+    let found = match res {
+        Ok(v) => v,
+        Err(DockerError::NotFound(_)) => return Some(String::new()),
+        Err(_) => return None,
+    };
+    let value = found
+        .get("CreatedAt")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())?
+        .to_owned();
+    if let Some(Ok(made)) = rfc3339_epoch(&value) {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64();
+        if now - (made as f64) < 2.0 {
+            return None;
+        }
+    }
+    Some(value)
+}
+
+/// `orchestrator._critical_entries`.
+async fn critical_entries(
+    state: &WorkerState,
+    blocked: &[Value],
+) -> BTreeMap<String, Option<String>> {
+    let mut out = BTreeMap::new();
+    for entry in blocked {
+        let volume = entry["volume"].as_str().unwrap_or("").to_owned();
+        let created = volume_created(state, &volume).await;
+        out.insert(volume, created);
+    }
+    out
+}
+
+/// `orchestrator._entries_set`.
+fn entries_set(entries: &BTreeMap<String, Option<String>>) -> String {
+    let mut parts: Vec<String> = entries
+        .iter()
+        .map(|(name, created)| format!("{name}@{}", created.as_deref().unwrap_or("?")))
+        .collect();
+    parts.sort();
+    parts.join(",")
+}
+
+enum CriticalKind {
+    Refused,
+    Changed,
+    Unreadable,
+}
+
+/// `CriticalVolumeError` as `api_remove_container` answers it: 409 with the blocked mounts.
+fn critical_volume_error(
+    slug: &str,
+    blocked: &[Value],
+    critical_set: String,
+    kind: CriticalKind,
+) -> Response {
+    let targets: Vec<&str> = blocked
+        .iter()
+        .map(|b| b["target"].as_str().unwrap_or(""))
+        .collect();
+    let targets = if targets.is_empty() {
+        "none now".to_owned()
+    } else {
+        targets.join(", ")
+    };
+    let message = match kind {
+        CriticalKind::Unreadable => format!(
+            "Docker did not say when it made the critical volume(s) of {slug} ({targets}), or made one in \
+             the last 2 seconds, so the worker cannot tell they are the ones you confirmed. Nothing was \
+             removed. Try again."
+        ),
+        CriticalKind::Changed => format!(
+            "The critical data of {slug} changed since you confirmed its delete (critical volume(s) now: \
+             {targets}). Nothing was removed. Review it and confirm again."
+        ),
+        CriticalKind::Refused => {
+            format!("Refusing to delete critical volume(s) for {slug}: {targets}")
+        }
+    };
+    detail(
+        StatusCode::CONFLICT,
+        json!({
+            "error": "critical_volume",
+            "message": message,
+            "blocked": blocked,
+            "critical_set": critical_set,
+            "hint": t("worker.nothing_removed_back_up_listed", json!({})),
+        }),
+    )
+}
+
+/// What `remove_service` did to the service's own container.
+struct Removed {
+    result: Map<String, Value>,
+}
+
+/// `orchestrator._remove_service` for a service with no restore left unfinished.
+async fn remove_primary(
+    state: &Arc<WorkerState>,
+    slug: &str,
+    container: &Value,
+    delete_volumes: bool,
+    allow_delete_critical: bool,
+    approved_critical: Option<&str>,
+) -> Result<Removed, Response> {
+    let name = name_of(container);
+    let mut volume_names: Vec<String> = Vec::new();
+    let mut blocked: Vec<Value> = Vec::new();
+    if delete_volumes {
+        let critical: Option<BTreeMap<String, String>> =
+            guards::critical_volume_targets(state, slug)
+                .map(|m| m.into_iter().map(|(k, v)| (norm_mount(&k), v)).collect());
+        for (volume, dest) in volume_mounts(container) {
+            volume_names.push(volume.clone());
+            let destination = norm_mount(&dest);
+            match &critical {
+                None => blocked.push(json!({
+                    "volume": volume,
+                    "target": destination,
+                    "holds": format!(
+                        "Cannot determine whether this volume is critical: {} is not in the catalog on \
+                         this worker. Refusing to delete something that might be irreplaceable.",
+                        py_repr(slug)
+                    ),
+                })),
+                Some(map) => {
+                    if let Some(holds) = map.get(&destination) {
+                        blocked.push(json!({"volume": volume, "target": destination, "holds": holds}));
+                    }
+                }
+            }
+        }
+        // Checked before the container is touched: refusing after would already destroy something.
+        if !blocked.is_empty() && !allow_delete_critical {
+            let set = entries_set(&critical_entries(state, &blocked).await);
+            return Err(critical_volume_error(
+                slug,
+                &blocked,
+                set,
+                CriticalKind::Refused,
+            ));
+        }
+    }
+    let mut approved: BTreeMap<String, Option<String>> = BTreeMap::new();
+    if allow_delete_critical && delete_volumes {
+        approved = critical_entries(state, &blocked).await;
+        let now = entries_set(&approved);
+        if approved.values().any(Option::is_none) {
+            return Err(critical_volume_error(
+                slug,
+                &blocked,
+                now,
+                CriticalKind::Unreadable,
+            ));
+        }
+        let reviewed = approved_critical.unwrap_or("");
+        if now != reviewed {
+            let kind = if reviewed.is_empty() {
+                CriticalKind::Refused
+            } else {
+                CriticalKind::Changed
+            };
+            return Err(critical_volume_error(slug, &blocked, now, kind));
+        }
+    }
+
+    let secrets_volume = secret_volume_of(container);
+    let id = container_id(container).to_owned();
+    {
+        let _gated = if guards::fence_gated(state, slug) {
+            match tokio::time::timeout(stop_wait(state, slug), state.gated_lock.lock()).await {
+                Ok(guard) => Some(guard),
+                Err(_) => {
+                    return Err(detail(
+                        StatusCode::CONFLICT,
+                        t(
+                            "err.orchestrator.stop_waits_for_deploy",
+                            json!({"slug": slug}),
+                        ),
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+        let mark = gated_container(state, slug, container);
+        if mark {
+            mark_stopped_strict(state, &name)?;
+        }
+        let res = state
+            .docker
+            .stop_container(&id, Some(stop_timeout(state, slug)))
+            .await;
+        state.record_docker_result(&res);
+        res.map_err(|err| docker_failure(state, err))?;
+        let res = state.docker.remove_container(&id, false).await;
+        state.record_docker_result(&res);
+        res.map_err(|err| docker_failure(state, err))?;
+        if mark {
+            let _ = guards::mark_stopped(&state.data_dir, &name, false);
+        }
+    }
+    remove_secret_volume(state, secrets_volume).await;
+
+    let mut deleted: Vec<String> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    let mut replaced: Vec<String> = Vec::new();
+    for volume in volume_names {
+        // Read fresh just before the delete: a volume made again under the name since the
+        // owner's review is not the one they confirmed.
+        let res = state.docker.inspect_volume(&volume).await;
+        state.record_docker_result(&res);
+        let found = match res {
+            Ok(v) => v,
+            Err(DockerError::NotFound(_)) => {
+                deleted.push(volume);
+                continue;
+            }
+            Err(_) => {
+                failed.push(volume);
+                continue;
+            }
+        };
+        let created = found
+            .get("CreatedAt")
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned);
+        if let Some(confirmed) = approved.get(&volume)
+            && created != *confirmed
+        {
+            failed.push(volume.clone());
+            replaced.push(volume);
+            continue;
+        }
+        match state.docker.remove_volume_forced(&volume).await {
+            Ok(()) | Err(DockerError::NotFound(_)) => deleted.push(volume),
+            Err(_) => failed.push(volume),
+        }
+    }
+    let mut result = Map::new();
+    result.insert("container".to_owned(), json!(name));
+    result.insert("deleted_volumes".to_owned(), json!(deleted));
+    result.insert("failed_volumes".to_owned(), json!(failed));
+    result.insert("replaced_volumes".to_owned(), json!(replaced));
+    result.insert("unverified_volumes".to_owned(), json!([]));
+    result.insert("unread_volumes".to_owned(), json!([]));
+    Ok(Removed { result })
+}
+
+/// `orchestrator.remove_extra_instances`: every copy after the first, with its own volumes when
+/// the owner chose to delete the data.
+async fn remove_extra_instances(
+    state: &WorkerState,
+    slug: &str,
+    delete_volumes: bool,
+    result: &mut Map<String, Value>,
+) -> Result<Vec<String>, Response> {
+    let copies = service_instances(state, slug)
+        .await
+        .map_err(|err| docker_failure(state, err))?;
+    let mut removed = Vec::new();
+    for extra in copies {
+        let n = guards::instance_of(&extra);
+        if n <= 1 {
+            continue;
+        }
+        let id = container_id(&extra).to_owned();
+        // The list answer has no mount names of its own copy volumes in every engine: read it.
+        let full = match state.docker.inspect_container(&id).await {
+            Ok(c) => c,
+            Err(DockerError::NotFound(_)) => continue,
+            Err(err) => return Err(docker_failure(state, err)),
+        };
+        let volume = secret_volume_of(&full);
+        let own = if delete_volumes {
+            own_copy_volumes(state, slug, &full, n)
+        } else {
+            Vec::new()
+        };
+        let res = state.docker.remove_container(&id, true).await;
+        state.record_docker_result(&res);
+        res.map_err(|err| docker_failure(state, err))?;
+        remove_secret_volume(state, volume).await;
+        let mut deleted = Vec::new();
+        let mut failed = Vec::new();
+        for name in own {
+            remove_copy_volume(state, &name, &mut deleted, &mut failed).await;
+        }
+        for (key, names) in [("deleted_volumes", deleted), ("failed_volumes", failed)] {
+            if let Some(list) = result
+                .entry(key.to_owned())
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+            {
+                list.extend(names.into_iter().map(Value::String));
+            }
+        }
+        removed.push(name_of(&full));
+    }
+    Ok(removed)
+}
+
+/// `proxy_tunnel._is_earner` over the service's managed containers: a proxied copy exists.
+async fn proxied_copies(state: &WorkerState, slug: &str) -> Result<Vec<String>, DockerError> {
+    let filters = json!({
+        "label": [
+            format!("{LABEL_SERVICE}={slug}"),
+            format!("{MANAGED_LABEL}=true"),
+            LABEL_PROXY,
+        ]
+    });
+    let res = state
+        .docker
+        .list_containers_with_filters(true, Some(&filters))
+        .await;
+    state.record_docker_result(&res);
+    Ok(res?
+        .iter()
+        .filter(|c| {
+            label(c, LABEL_PROXY).is_some()
+                && label(c, LABEL_ROLE) != Some(ROLE_TUNNEL)
+                && label(c, LABEL_SERVICE) == Some(slug)
+        })
+        .map(name_of)
+        .collect())
+}
+
+pub struct RemoveFlags {
+    pub delete_volumes: bool,
+    pub allow_delete_critical: bool,
+    pub only_if_restore_unfinished: bool,
+    pub critical_set: Option<String>,
+}
+
+/// `DELETE /api/containers/{slug}`.
+pub async fn remove_service(
+    state: Arc<WorkerState>,
+    slug: String,
+    flags: RemoveFlags,
+    headers: HeaderMap,
+) -> Response {
+    // `proxy_tunnel.remove_all` is not ported: with a proxied copy of the service here, the
+    // whole removal refuses before anything is removed or any approval is spent.
+    match proxied_copies(&state, &slug).await {
+        Ok(copies) if !copies.is_empty() => {
+            return not_ported(format!(
+                "This worker cannot remove the proxied copies of {slug} ({}) yet, so nothing was \
+                 removed.",
+                copies.join(", ")
+            ));
+        }
+        Ok(_) => {}
+        Err(err) => return docker_failure(&state, err),
+    }
+    let mut approved: Option<String> = None;
+    if flags.delete_volumes && flags.allow_delete_critical {
+        let token = headers
+            .get(step_up::APPROVAL_HEADER)
+            .and_then(|v| v.to_str().ok());
+        let wk = state.auth.worker_key.as_ref().map(|s| s.expose());
+        let target = step_up::delete_target(&slug, &state.client_id, flags.critical_set.as_deref());
+        if let Err(err) = step_up::check(
+            &state.step_up_nonces,
+            wk,
+            token,
+            step_up::ACTION_DELETE_CRITICAL,
+            &target,
+            None,
+        ) {
+            return detail(
+                StatusCode::FORBIDDEN,
+                json!({
+                    "error": "step_up_rejected",
+                    "message": t("worker.nothing_removed", json!({"exc": err.to_string()})),
+                }),
+            );
+        }
+        approved = Some(flags.critical_set.clone().unwrap_or_default());
+    }
+    let claim = match claim_removal(&state, &slug) {
+        Ok(c) => c,
+        Err(resp) => return resp,
+    };
+    let helper = match guards::restore_helper(&state, &slug).await {
+        Ok(h) => h,
+        Err(err) => return docker_failure(&state, err),
+    };
+    let recorded = match guards::restore_marks(&state.data_dir) {
+        Ok(marks) => marks.contains_key(&slug),
+        Err(_) => {
+            return detail(
+                StatusCode::SERVICE_UNAVAILABLE,
+                t(
+                    "err.orchestrator.worker_could_not_read_record_2",
+                    json!({"slug": slug}),
+                ),
+            );
+        }
+    };
+    let unfinished = helper.is_some() || recorded;
+    if flags.only_if_restore_unfinished && !unfinished {
+        return detail(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "restore_cleared",
+                "message": t("err.orchestrator.no_restore_did_not_finish", json!({"slug": slug})),
+            }),
+        );
+    }
+    if !flags.delete_volumes && unfinished {
+        return detail(
+            StatusCode::CONFLICT,
+            json!({
+                "error": "restore_unfinished",
+                "message": t("err.orchestrator.restore_did_not_finish_data_2", json!({"slug": slug})),
+            }),
+        );
+    }
+    if unfinished {
+        // The delete of a half-written restore (its helper, its nonces, its record) is not
+        // ported. CARRIED in rust/PLAN.md.
+        return not_ported(format!(
+            "This worker cannot delete the data a restore of {slug} left unfinished yet, so nothing \
+             was removed."
+        ));
+    }
+    let (mut result, missing_primary) = match find_container(&state, &slug, 1).await {
+        Ok(container) => match remove_primary(
+            &state,
+            &slug,
+            &container,
+            flags.delete_volumes,
+            flags.allow_delete_critical,
+            approved.as_deref(),
+        )
+        .await
+        {
+            Ok(removed) => (removed.result, None),
+            Err(resp) => return resp,
+        },
+        Err(Lookup::Missing(text)) => {
+            if flags.delete_volumes || flags.only_if_restore_unfinished {
+                return detail(StatusCode::NOT_FOUND, text);
+            }
+            // A retry can find the primary already removed while extra copies remain.
+            let mut empty = Map::new();
+            empty.insert("deleted_volumes".to_owned(), json!([]));
+            empty.insert("failed_volumes".to_owned(), json!([]));
+            (empty, Some(text))
+        }
+        Err(Lookup::Docker(err)) => return docker_failure(&state, err),
+    };
+    let extras =
+        match remove_extra_instances(&state, &slug, flags.delete_volumes, &mut result).await {
+            Ok(e) => e,
+            Err(resp) => return resp,
+        };
+    if !extras.is_empty() {
+        result.insert("extra_instances".to_owned(), json!(extras));
+    }
+    drop(claim);
+    if let Some(text) = missing_primary
+        && extras.is_empty()
+    {
+        return detail(StatusCode::NOT_FOUND, text);
+    }
+    state.refresh_outside_earners().await;
+    let mut body = Map::new();
+    body.insert("status".to_owned(), json!("removed"));
+    body.extend(result);
+    axum::Json(Value::Object(body)).into_response()
+}
+
+/// `DELETE /api/containers/{slug}/instances/{instance}`: `orchestrator.remove_instance`.
+pub async fn remove_instance(state: Arc<WorkerState>, slug: String, instance: i64) -> Response {
+    if instance <= 1 {
+        return detail(
+            StatusCode::NOT_FOUND,
+            t(
+                "err.orchestrator.first_instance_removed_service_not",
+                json!({}),
+            ),
+        );
+    }
+    let container = match find_container(&state, &slug, instance).await {
+        Ok(c) => c,
+        Err(Lookup::Missing(text)) => {
+            return detail(
+                StatusCode::NOT_FOUND,
+                json!({"error": "copy_not_found", "message": text}),
+            );
+        }
+        Err(Lookup::Docker(err)) => return docker_failure(&state, err),
+    };
+    let id = container_id(&container).to_owned();
+    let name = name_of(&container);
+    // A stop that fails is logged in 3.x; the removal goes on.
+    let _ = state
+        .docker
+        .stop_container(&id, Some(stop_timeout(&state, &slug)))
+        .await;
+    let own = own_copy_volumes(&state, &slug, &container, instance);
+    let secrets_volume = secret_volume_of(&container);
+    let res = if slug.starts_with("custom-") {
+        state
+            .docker
+            .remove_container_and_anonymous_volumes(&id)
+            .await
+    } else {
+        state.docker.remove_container(&id, true).await
+    };
+    state.record_docker_result(&res);
+    if let Err(err) = res {
+        return docker_failure(&state, err);
+    }
+    remove_secret_volume(&state, secrets_volume).await;
+    let mut deleted = Vec::new();
+    let mut failed = Vec::new();
+    for vol in own {
+        remove_copy_volume(&state, &vol, &mut deleted, &mut failed).await;
+    }
+    let mut body = Map::new();
+    body.insert("status".to_owned(), json!("removed"));
+    body.insert("container".to_owned(), json!(name));
+    if !deleted.is_empty() {
+        body.insert("deleted_volumes".to_owned(), json!(deleted));
+    }
+    if !failed.is_empty() {
+        body.insert("failed_volumes".to_owned(), json!(failed));
+    }
+    axum::Json(Value::Object(body)).into_response()
+}
+
+// ---------------------------------------------------------------------------
+// Deploy
+// ---------------------------------------------------------------------------
+
+const NVIDIA_ENV_PREFIX: &str = "NVIDIA_";
+const MAX_PUBLISHED_PORTS: usize = 1024;
+const ALLOWED_DEVICES: [&str; 1] = ["/dev/net/tun"];
+const BLOCKED_VOLUME_ROOTS: [&str; 23] = [
+    "/",
+    "/etc",
+    "/root",
+    "/proc",
+    "/sys",
+    "/boot",
+    "/dev",
+    "/var",
+    "/usr",
+    "/home",
+    "/lib",
+    "/lib64",
+    "/bin",
+    "/sbin",
+    "/var/run",
+    "/run",
+    "/var/lib/docker",
+    "/mnt",
+    "/media",
+    "/opt",
+    "/srv",
+    "/data",
+    "/tmp",
+];
+const NEVER_ALLOWLISTABLE: [&str; 13] = [
+    "/etc", "/root", "/proc", "/sys", "/dev", "/boot", "/usr", "/bin", "/sbin", "/lib", "/lib64",
+    "/run", "/var",
+];
+
+fn refuse(status: StatusCode, key: &str, params: Value) -> Response {
+    detail(status, t(key, params))
+}
+
+/// Pydantic's `int` coercion for the fields the checks read: an int, an integral float or a
+/// string of digits; anything else is the 422 Pydantic answers.
+fn coerce_int(v: &Value, loc: &str) -> Result<i64, Response> {
+    let parsed = match v {
+        Value::Number(n) => n
+            .as_i64()
+            .or_else(|| n.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)),
+        Value::String(s) => s.trim().parse::<i64>().ok(),
+        Value::Bool(b) => Some(i64::from(*b)),
+        _ => None,
+    };
+    parsed.ok_or_else(|| {
+        lenient::validation_error(
+            json!(["body", loc]),
+            "int_parsing",
+            "Input should be a valid integer, unable to parse string as an integer",
+        )
+        .into_response()
+    })
+}
+
+fn str_list(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(guards::py_str)
+        .collect()
+}
+
+/// `os.path.normpath` for an absolute POSIX path.
+fn normpath(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            p => parts.push(p),
+        }
+    }
+    let lead = if path.starts_with("//") && !path.starts_with("///") {
+        "//"
+    } else {
+        "/"
+    };
+    format!("{lead}{}", parts.join("/"))
+}
+
+/// `os.path.realpath` in this worker's own namespace: the longest existing prefix resolved,
+/// the rest normalised onto it.
+fn realpath(path: &str) -> String {
+    let norm = normpath(path);
+    let mut head = std::path::PathBuf::from(&norm);
+    let mut tail: Vec<String> = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(&head) {
+            let mut out = real.display().to_string();
+            for part in tail.iter().rev() {
+                if !out.ends_with('/') {
+                    out.push('/');
+                }
+                out.push_str(part);
+            }
+            return out;
+        }
+        let Some(name) = head.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            return norm;
+        };
+        tail.push(name);
+        if !head.pop() {
+            return norm;
+        }
+    }
+}
+
+fn under(path: &str, root: &str) -> bool {
+    path == root || path.starts_with(&format!("{}/", root.trim_end_matches('/')))
+}
+
+/// `worker_api._allowlist_refusal`: whether a blocked path could ever be opted in.
+fn allowlist_refusal(entry: &str) -> bool {
+    let real = realpath(entry);
+    let lexical = normpath(entry);
+    if [&real, &lexical]
+        .iter()
+        .any(|c| NEVER_ALLOWLISTABLE.iter().any(|root| under(c, root)))
+    {
+        return true;
+    }
+    if real == "/" || BLOCKED_VOLUME_ROOTS.contains(&real.as_str()) {
+        return true;
+    }
+    for blocked in BLOCKED_VOLUME_ROOTS {
+        if blocked != "/" && real.starts_with(&format!("{blocked}/")) {
+            return real[blocked.len() + 1..].matches('/').count() < 1;
+        }
+    }
+    false
+}
+
+/// `worker_api.validate_device_spec` for the fixed allowlisted devices (serial passthrough is
+/// refused: `serial_devices` services are not deployable here yet).
+fn device_refusal(entry: &str, allowed: &BTreeSet<String>) -> Option<String> {
+    if entry.is_empty() || entry.contains('\0') || entry.chars().any(char::is_whitespace) {
+        return Some(if entry.is_empty() {
+            "<empty>".to_owned()
+        } else {
+            entry.to_owned()
+        });
+    }
+    let parts: Vec<&str> = entry.split(':').collect();
+    if parts.len() > 3 {
+        return Some(entry.to_owned());
+    }
+    let host = parts[0];
+    let container = parts.get(1).copied();
+    if host.split('/').any(|p| p == "..")
+        || container.is_some_and(|c| c.split('/').any(|p| p == ".."))
+    {
+        return Some(host.to_owned());
+    }
+    let normalized = host.trim_end_matches('/');
+    if allowed.contains(normalized) {
+        if let Some(c) = container
+            && !allowed.contains(c.trim_end_matches('/'))
+        {
+            return Some(entry.to_owned());
+        }
+        return None;
+    }
+    Some(if normalized.is_empty() {
+        entry.to_owned()
+    } else {
+        normalized.to_owned()
+    })
+}
+
+fn catalog_list(state: &WorkerState, slug: &str, key: &str) -> Vec<String> {
+    str_list(guards::docker_conf(state, slug).and_then(|d| d.get(key)))
+}
+
+/// `_validate_deploy_spec`, in 3.x's order, for the checks that need nothing this worker lacks.
+async fn validate_deploy_spec(
+    state: &WorkerState,
+    slug: &str,
+    spec: &Map<String, Value>,
+) -> Result<(), Response> {
+    // _validate_runtime: only a runtime this daemon reports.
+    if let Some(runtime) = spec
+        .get("runtime")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        let res = state.docker.info().await;
+        state.record_docker_result(&res);
+        let Ok(info) = res else {
+            return Err(refuse(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "worker.cannot_verify_runtime_docker_daemon",
+                json!({"runtime": py_repr(runtime)}),
+            ));
+        };
+        let available: BTreeSet<String> = info
+            .get("Runtimes")
+            .and_then(Value::as_object)
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default();
+        if !available.contains(runtime) {
+            let listed = if available.is_empty() {
+                t("worker.none_reported", json!({}))
+            } else {
+                format!(
+                    "[{}]",
+                    available
+                        .iter()
+                        .map(|r| py_repr(r))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "worker.host_s_docker_daemon_does",
+                json!({"runtime": py_repr(runtime), "available": listed}),
+            ));
+        }
+    }
+    if let Some(choice) = spec.get("runtime_choice").filter(|v| !v.is_null()) {
+        let choice = guards::py_str(choice);
+        if choice != "runc" && choice != "gvisor" {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "worker.runtime_choice_takes_one",
+                json!({"choice": py_repr(&choice), "choices": "runc, gvisor"}),
+            ));
+        }
+    }
+    let env = spec.get("env").and_then(Value::as_object);
+    let mut blocked_env: Vec<&String> = env
+        .into_iter()
+        .flat_map(|m| m.keys())
+        .filter(|k| k.to_uppercase().starts_with(NVIDIA_ENV_PREFIX))
+        .collect();
+    blocked_env.sort();
+    if !blocked_env.is_empty() {
+        let joined = blocked_env
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(refuse(
+            StatusCode::FORBIDDEN,
+            "worker.cashpilot_sets_variables_itself_refused",
+            json!({"env_prefix": NVIDIA_ENV_PREFIX, "blocked_env": joined}),
+        ));
+    }
+    let instance = match spec.get("instance") {
+        Some(v) => coerce_int(v, "instance")?,
+        None => 1,
+    };
+    if !(1..=MAX_INSTANCES).contains(&instance) {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "worker.instance_must_between_1",
+            json!({"max_instances": MAX_INSTANCES}),
+        ));
+    }
+    let ports = spec
+        .get("ports")
+        .and_then(Value::as_object)
+        .map_or(0, Map::len);
+    if ports > MAX_PUBLISHED_PORTS {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "worker.most_ports_can_published",
+            json!({"max_published_ports": MAX_PUBLISHED_PORTS}),
+        ));
+    }
+    let volumes = spec.get("volumes").and_then(Value::as_object);
+    let has_volumes = volumes.is_some_and(|v| !v.is_empty());
+    if instance > 1
+        && (ports > 0 || (has_volumes && !own_copy_spec(state, slug, volumes, instance)))
+    {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "worker.only_services_without_volumes_published",
+            json!({}),
+        ));
+    }
+    if spec
+        .get("privileged")
+        .is_some_and(|v| v == &Value::Bool(true))
+    {
+        return Err(refuse(
+            StatusCode::FORBIDDEN,
+            "worker.privileged_containers_not_allowed",
+            json!({}),
+        ));
+    }
+    let cap_add = str_list(spec.get("cap_add"));
+    if !cap_add.is_empty() {
+        let allowed: BTreeSet<String> = catalog_list(state, slug, "cap_add")
+            .into_iter()
+            .map(|c| c.to_uppercase())
+            .collect();
+        let blocked: BTreeSet<String> = cap_add
+            .iter()
+            .map(|c| c.to_uppercase())
+            .filter(|c| !allowed.contains(c))
+            .collect();
+        if !blocked.is_empty() {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.blocked_capabilities",
+                json!({"blocked": blocked.into_iter().collect::<Vec<_>>().join(", ")}),
+            ));
+        }
+    }
+    let devices = str_list(spec.get("devices"));
+    if !devices.is_empty() {
+        let allowed: BTreeSet<String> = catalog_list(state, slug, "devices")
+            .into_iter()
+            .map(|d| {
+                d.split(':')
+                    .next()
+                    .unwrap_or("")
+                    .trim_end_matches('/')
+                    .to_owned()
+            })
+            .filter(|d| ALLOWED_DEVICES.contains(&d.as_str()))
+            .collect();
+        let blocked: BTreeSet<String> = devices
+            .iter()
+            .filter_map(|d| device_refusal(d, &allowed))
+            .collect();
+        if !blocked.is_empty() {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.blocked_devices",
+                json!({"blocked_devices": blocked.into_iter().collect::<Vec<_>>().join(", ")}),
+            ));
+        }
+    }
+    let network_mode = spec.get("network_mode").and_then(Value::as_str);
+    if let Some(mode) = network_mode
+        && !matches!(mode, "" | "bridge" | "none" | "host")
+    {
+        return Err(refuse(
+            StatusCode::FORBIDDEN,
+            "worker.network_mode_not_allowed",
+            json!({"network_mode": mode}),
+        ));
+    }
+    if network_mode == Some("host")
+        && guards::docker_conf(state, slug)
+            .and_then(|d| d.get("network_mode"))
+            .and_then(Value::as_str)
+            != Some("host")
+    {
+        return Err(refuse(
+            StatusCode::FORBIDDEN,
+            "worker.network_mode_host_not_allowed",
+            json!({"slug": slug}),
+        ));
+    }
+    if guards::fence_gated(state, slug) {
+        let conf = guards::docker_conf(state, slug)
+            .cloned()
+            .unwrap_or(Value::Null);
+        let mut pinned: BTreeSet<String> = BTreeSet::new();
+        if let Some(img) = conf.get("image").and_then(Value::as_str) {
+            pinned.insert(img.to_owned());
+        }
+        for img in conf
+            .get("image_by_arch")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|m| m.values())
+            .filter_map(Value::as_str)
+        {
+            pinned.insert(img.to_owned());
+        }
+        pinned.remove("");
+        let image = spec.get("image").and_then(Value::as_str).unwrap_or("");
+        if !pinned.contains(image) {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.runs_only_image_worker_s",
+                json!({"slug": slug}),
+            ));
+        }
+        if !matches!(
+            network_mode.filter(|m| !m.is_empty()).unwrap_or("bridge"),
+            "bridge" | "default"
+        ) {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.runs_only_fenced_bridge",
+                json!({"slug": slug}),
+            ));
+        }
+    }
+    for source in volumes.into_iter().flat_map(|m| m.keys()) {
+        if PROXY_VOLUMES.contains(&source.as_str()) {
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                "worker.volume_worker_s_docker_socket",
+                json!({"source": source}),
+            ));
+        }
+        if !source.starts_with('/') {
+            continue;
+        }
+        let real = realpath(source);
+        if BLOCKED_VOLUME_ROOTS.iter().any(|root| under(&real, root)) {
+            let key = if allowlist_refusal(source) {
+                "worker.volume_mount_blocked"
+            } else {
+                "worker.volume_mount_blocked_allow"
+            };
+            return Err(refuse(
+                StatusCode::FORBIDDEN,
+                key,
+                json!({"source": source}),
+            ));
+        }
+    }
+    if let Some(resources) = spec.get("resources").and_then(Value::as_object) {
+        for field in ["mem_limit", "mem_reservation"] {
+            if let Some(value) = resources.get(field).and_then(Value::as_str) {
+                let digits = value.trim_end_matches(['b', 'k', 'm', 'g', 'B', 'K', 'M', 'G']);
+                let unit_len = value.len() - digits.len();
+                if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || unit_len > 1
+                {
+                    return Err(refuse(
+                        StatusCode::BAD_REQUEST,
+                        "worker.invalid_expected_size_like_768m",
+                        json!({"field": field, "value": value}),
+                    ));
+                }
+            }
+        }
+        if let Some(v) = resources.get("oom_score_adj").filter(|v| !v.is_null()) {
+            let oom = coerce_int(v, "oom_score_adj")?;
+            if !(-1000..=1000).contains(&oom) {
+                return Err(refuse(
+                    StatusCode::BAD_REQUEST,
+                    "worker.invalid_oom_score_adj_must",
+                    json!({"oom_score_adj": oom}),
+                ));
+            }
+        }
+        if let Some(v) = resources.get("cpu_shares").filter(|v| !v.is_null()) {
+            let shares = coerce_int(v, "cpu_shares")?;
+            if !(2..=262_144).contains(&shares) {
+                return Err(refuse(
+                    StatusCode::BAD_REQUEST,
+                    "worker.invalid_cpu_shares_must_between",
+                    json!({"cpu_shares": shares}),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `worker_api._own_copy_volumes`: copy N of a `volume_per_copy` service mounts exactly its own.
+fn own_copy_spec(
+    state: &WorkerState,
+    slug: &str,
+    volumes: Option<&Map<String, Value>>,
+    instance: i64,
+) -> bool {
+    if !guards::volume_per_copy(state, slug) {
+        return false;
+    }
+    let want: BTreeMap<String, String> = guards::catalog_volumes(state, slug)
+        .into_iter()
+        .map(|(source, target)| {
+            (
+                guards::copy_volume_name(&source, instance),
+                target.trim_end_matches('/').to_owned(),
+            )
+        })
+        .collect();
+    let got: BTreeMap<String, String> = volumes
+        .into_iter()
+        .flatten()
+        .map(|(src, bind)| {
+            let target = bind
+                .get("bind")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim_end_matches('/')
+                .to_owned();
+            (src.clone(), target)
+        })
+        .collect();
+    got == want
+}
+
+/// `POST /api/containers/{slug}/deploy[-checked]`: the request is checked as 3.x checks it, then
+/// refused, because `deploy_raw` (pull, keep mounts, replace, roll back) is not ported. Nothing
+/// on the box changes.
+pub async fn deploy(state: Arc<WorkerState>, slug: String, body: Bytes) -> Response {
+    if body.is_empty() || body.trim_ascii() == b"null" {
+        return lenient::validation_error(json!(["body"]), "missing", "Field required")
+            .into_response();
+    }
+    let parsed = match lenient::parse_body(&body) {
+        Ok(v) => v,
+        Err(err) => return err.into_response(),
+    };
+    let val = match lenient::pyjson_to_value_strict(&parsed) {
+        Ok(v) => v,
+        Err(err) => return err.into_response(),
+    };
+    let Some(spec) = val.as_object() else {
+        return lenient::validation_error(
+            json!(["body"]),
+            "model_attributes_type",
+            "Input should be a valid dictionary or object to extract fields from",
+        )
+        .into_response();
+    };
+    if !spec.get("image").is_some_and(Value::is_string) {
+        return lenient::validation_error(json!(["body", "image"]), "missing", "Field required")
+            .into_response();
+    }
+    if let Err(resp) = validate_deploy_spec(&state, &slug, spec).await {
+        return resp;
+    }
+    not_ported(format!(
+        "This worker cannot deploy {slug} yet: its deploy (pull, keep the data mounts, replace the \
+         container and roll back on failure) is not ported. Nothing was changed."
+    ))
+}

@@ -1008,3 +1008,27 @@ async fn path_segments_are_percent_encoded_like_docker_py() {
         ]
     );
 }
+
+/// A last frame cut short keeps the frames before it and the bytes it has, never the 8-byte
+/// headers as text (docker-py reads frame by frame).
+#[test]
+fn demux_keeps_good_frames_when_the_last_is_cut_short() {
+    let mut raw = Vec::new();
+    for (stream, payload) in [(1u8, &b"first\n"[..]), (2u8, &b"second\n"[..])] {
+        raw.push(stream);
+        raw.extend_from_slice(&[0, 0, 0]);
+        raw.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+        raw.extend_from_slice(payload);
+    }
+    raw.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 20]);
+    raw.extend_from_slice(b"thi");
+    assert_eq!(
+        cashpilot_worker_runtime::demux_docker_stream(&raw),
+        "first\nsecond\nthi"
+    );
+    // A TTY stream has no frames and passes through as it is.
+    assert_eq!(
+        cashpilot_worker_runtime::demux_docker_stream(b"plain tty output\n"),
+        "plain tty output\n"
+    );
+}
