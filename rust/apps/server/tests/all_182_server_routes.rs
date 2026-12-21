@@ -28,6 +28,18 @@ const BODY_FIRST_S4: &[(&str, &str)] = &[
     ("POST", "/api/activity/delete"),
 ];
 
+/// Valid-input routes whose handler performs the GuardDeferred check after
+/// path/query validation. Refused callers must not mutate storage on any of
+/// them, including read-shaped handlers that can still audit or revoke.
+const GUARD_DEFERRED_S4: &[(&str, &str)] = &[
+    ("GET", "/api/fleet/enrollment-tokens/1"),
+    ("DELETE", "/api/fleet/enrollment-tokens/1"),
+    ("GET", "/api/audit"),
+    ("GET", "/api/earnings/net"),
+    ("DELETE", "/api/deployments/honeygain"),
+    ("DELETE", "/api/users/1"),
+];
+
 fn test_strong_pw() -> String {
     format!("{}{}{}", "Strong", "Pass", 123)
 }
@@ -207,6 +219,8 @@ async fn role_by_route_matrix_from_compat_jsonl() {
             "INSERT INTO workers(name,client_id,url,status,system_info,containers)
              VALUES('B','cid-B','http://localhost','online','{}','[]');
              INSERT INTO activity_samples(worker_id,container,window_end,status) VALUES(1,'c',1,'ok');
+             INSERT INTO deployments(slug,container_id,status) VALUES('honeygain','','running');
+             INSERT INTO enrollment_tokens(token_hash,name,expires_at) VALUES('matrix-token','Matrix token',datetime('now','+1 hour'));
              INSERT INTO users(username,password,role) SELECT 'another',password,'owner' FROM users WHERE id=1;"
         ).unwrap();
     });
@@ -215,7 +229,8 @@ async fn role_by_route_matrix_from_compat_jsonl() {
         conn.query_row(
             "SELECT (SELECT count(*) FROM enrollment_tokens), (SELECT count(*) FROM session_revocations),
                     (SELECT role FROM users WHERE id=1), (SELECT count(*) FROM activity_samples),
-                    (SELECT value FROM config WHERE key='worker_cid-B_activity'), (SELECT count(*) FROM audit_events)",
+                    (SELECT value FROM config WHERE key='worker_cid-B_activity'), (SELECT count(*) FROM audit_events),
+                    (SELECT count(*) FROM deployments), (SELECT count(*) FROM enrollment_tokens)",
             [],
             |r| Ok(json!({
                 "tokens": r.get::<_,i64>(0)?,
@@ -224,6 +239,8 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                 "samples": r.get::<_,i64>(3)?,
                 "enabled": r.get::<_,Option<String>>(4)?,
                 "audits": r.get::<_,i64>(5)?,
+                "deployments": r.get::<_,i64>(6)?,
+                "enrollment_tokens": r.get::<_,i64>(7)?,
             })),
         ).unwrap()
     })
@@ -273,6 +290,35 @@ async fn role_by_route_matrix_from_compat_jsonl() {
                 let resp = env.app.clone().oneshot(request).await.unwrap();
                 let expected = if auth.is_none() && cookie.is_none() {
                     StatusCode::UNAUTHORIZED
+                } else {
+                    StatusCode::FORBIDDEN
+                };
+                assert_eq!(resp.status(), expected, "{method} {path}");
+                assert_eq!(stored(), before, "denied {method} {path} changed storage");
+            }
+            continue;
+        }
+
+        if GUARD_DEFERRED_S4.contains(&(method.as_str(), path.as_str())) {
+            assert!(validates_before_guard(&method, &path), "{method} {path}");
+            let before = stored();
+            for (auth, cookie) in [
+                (None, None),
+                (Some(format!("Bearer {READONLY_KEY}")), None),
+                (Some(format!("Bearer {FLEET_KEY}")), None),
+                (None, Some(env.viewer_cookie.as_str())),
+            ] {
+                let resp = env
+                    .app
+                    .clone()
+                    .oneshot(build_req(&method, &path, auth.as_deref(), cookie))
+                    .await
+                    .unwrap();
+                let net_reader = path == "/api/earnings/net" && cookie.is_some();
+                let expected = if auth.is_none() && cookie.is_none() {
+                    StatusCode::UNAUTHORIZED
+                } else if net_reader {
+                    StatusCode::OK
                 } else {
                     StatusCode::FORBIDDEN
                 };
@@ -449,6 +495,11 @@ async fn role_by_route_matrix_from_compat_jsonl() {
         }
     }
     assert_eq!(tested, BODY_FIRST_S4.len());
+    for route in GUARD_DEFERRED_S4 {
+        assert!(load_server_routes_from_compat().iter().any(|(m, p)| {
+            m.as_str() == route.0 && p == route.1
+        }), "missing route {route:?}");
+    }
 }
 
 /// Blocker 1: Heartbeat with shared fleet key naming a confirmed worker MUST return 401
