@@ -12,6 +12,7 @@ cashpilot-backup = { path = "../../crates/backup" }
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-config = { path = "../../crates/config" }
+cashpilot-enrollment-api = { path = "../../crates/enrollment-api" }
 cashpilot-health = { path = "../../crates/health" }
 cashpilot-i18n = { path = "../../crates/i18n" }
 cashpilot-server-auth = { path = "../../crates/server-auth" }

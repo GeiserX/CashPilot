@@ -2,7 +2,6 @@
 
 use std::{
     collections::{BTreeSet, HashMap},
-    net::IpAddr,
     path::PathBuf,
     sync::{
         Arc, LazyLock, Mutex,
@@ -20,7 +19,6 @@ use cashpilot_worker_runtime::{
     PROXY_POLICY_DIGEST_PATH, PROXY_SOCKET_DIR,
 };
 use serde_json::{Value, json};
-use url::Url;
 
 use crate::{
     WorkerAuthConfig,
@@ -308,7 +306,7 @@ impl WorkerState {
         let tracker = self.health.lock().unwrap_or_else(|e| e.into_inner());
         let heartbeat = if self.ui_url.trim().is_empty() {
             Heartbeat::Unconfigured
-        } else if is_cleartext_public_url(&self.ui_url) {
+        } else if ui_url_refused(&self.ui_url) {
             Heartbeat::Refused
         } else {
             Heartbeat::Configured {
@@ -468,50 +466,11 @@ pub fn classify_outside_earners(
     split_by_state(&outside)
 }
 
-/// Returns true iff `raw` is a plain `http://` URL pointing to a public (non-private) host,
-/// matching `app/cleartext.py` and `app/worker_api.py:_ui_url_refusal`.
-pub fn is_cleartext_public_url(raw: &str) -> bool {
-    let Ok(url) = Url::parse(raw.trim()) else {
-        return false;
-    };
-    if !url.scheme().eq_ignore_ascii_case("http") {
-        return false;
-    }
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
-    if host_lower == "localhost" || !host_lower.contains('.') {
-        return false;
-    }
-    if [".local", ".lan", ".home.arpa", ".internal", ".ts.net"]
-        .iter()
-        .any(|suffix| host_lower.ends_with(suffix))
-    {
-        return false;
-    }
-    let stripped = host_lower
-        .strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
-        .unwrap_or(&host_lower);
-    if let Ok(ip) = stripped.parse::<IpAddr>() {
-        return !is_private_ip(ip);
-    }
-    true
+/// Whether `CASHPILOT_UI_URL` is refused (`app/worker_api.py:_ui_url_refusal`): `true` unless
+/// `app/cleartext.py:bearer_allowed` lets a bearer key travel to it, which is https anywhere and
+/// plain http only to a private host. An IP literal is judged as an address before a
+/// single-label name is let through.
+pub fn ui_url_refused(raw: &str) -> bool {
+    !cashpilot_enrollment_api::cleartext::bearer_allowed(raw)
 }
 
-fn is_private_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let [a, b, _, _] = v4.octets();
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || (a == 100 && (64..=127).contains(&b))
-        }
-        IpAddr::V6(v6) => {
-            let seg0 = v6.segments()[0];
-            v6.is_loopback() || (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80
-        }
-    }
-}

@@ -2494,6 +2494,7 @@ dependencies = [
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-config",
+ "cashpilot-enrollment-api",
  "cashpilot-health",
  "cashpilot-i18n",
  "cashpilot-server-auth",

@@ -3179,3 +3179,50 @@ async fn image_check_pulls_latest_matches_its_repository_and_marks_set_aside_cop
     assert_eq!(copies[1]["digest"], "sha256:old", "{body}");
     assert_eq!(copies[1]["set_aside"], true, "{body}");
 }
+
+/// A probe whose create failed and that the lookup cannot see is still named in `leftovers`:
+/// Docker may register it after the lookup.
+#[tokio::test]
+async fn gvisor_failed_create_the_lookup_cannot_see_is_reported_as_a_leftover() {
+    let mut fake = gvisor_engine();
+    fake.replies.insert(
+        "POST /containers/create".into(),
+        (StatusCode::INTERNAL_SERVER_ERROR, br#"{"message":"lost"}"#.to_vec()),
+    );
+    let (app, engine) = probe_app(fake).await;
+    let (_, body) = send(&app, Method::POST, CHECK, TOK, None).await;
+    assert_eq!(body["state"], "red", "{body}");
+    assert!(
+        body["leftovers"]
+            .as_array()
+            .is_some_and(|l| l.contains(&json!(probe_name()))),
+        "{body}"
+    );
+    assert!(engine.lock().unwrap().started.is_empty());
+}
+
+/// `/api/health` refuses a `CASHPILOT_UI_URL` exactly as `cleartext.bearer_allowed` does: an
+/// IP literal is judged as an address before a single-label name passes, and a scheme other
+/// than http or https is refused.
+#[tokio::test]
+async fn health_refuses_the_ui_urls_3x_refuses() {
+    for (url, refused) in [
+        ("http://[2606:4700:4700::1111]:8080", true),
+        ("http://[fd00::1]:8080", false),
+        ("http://[::ffff:8.8.8.8]", true),
+        ("http://2130706433", true),
+        ("http://cashpilot-ui:8080", false),
+        ("http://192.168.1.5", false),
+        ("ftp://cashpilot-ui", true),
+        ("https://ui.example.com", false),
+        ("http://ui.example.com", true),
+    ] {
+        let h = harness(FakeDockerState::default(), |s| s.ui_url = url.to_owned()).await;
+        let (st, body) = send(&h.app, Method::GET, "/api/health", None, None).await;
+        assert_eq!(
+            st == StatusCode::SERVICE_UNAVAILABLE,
+            refused,
+            "{url}: {body}"
+        );
+    }
+}

@@ -67,6 +67,10 @@ pub fn members(archive: &[u8], ignore_zeros: bool) -> Result<Vec<Member>, TarErr
             if pending.is_some() {
                 return Err(TarError("unexpected end of data".into()));
             }
+            // `TarFile.next`: the last member's padded data must end inside the archive.
+            if offset > archive.len() {
+                return Err(TarError("unexpected end of data".into()));
+            }
             break;
         };
         if block.iter().all(|b| *b == 0) {
@@ -225,6 +229,19 @@ fn number(field: &[u8]) -> Result<u64, String> {
     u64::from_str_radix(text, 8).map_err(|_| "invalid header".to_owned())
 }
 
+/// `tarfile.nti` for a field that may be negative: GNU base-256 with a leading `0xff` is a
+/// two's-complement negative number (`mtime=-1` is twelve `0xff` bytes). Sizes stay unsigned.
+fn signed_number(field: &[u8]) -> Result<i128, String> {
+    if field.first() == Some(&0xff) {
+        let mut n: i128 = 0;
+        for b in &field[1..] {
+            n = n * 256 + i128::from(*b);
+        }
+        return Ok(n - 256i128.pow(field.len() as u32 - 1));
+    }
+    number(field).map(i128::from)
+}
+
 fn parse_header(block: &[u8]) -> Result<Header, String> {
     let stored = number(&block[148..156]).map_err(|_| "invalid header".to_owned())?;
     let unsigned: u64 = block
@@ -269,7 +286,7 @@ fn parse_header(block: &[u8]) -> Result<Header, String> {
         mode: number(&block[100..108])? as u32,
         uid: number(&block[108..116])?,
         gid: number(&block[116..124])?,
-        mtime: number(&block[136..148])? as f64,
+        mtime: signed_number(&block[136..148])? as f64,
     })
 }
 
@@ -381,6 +398,41 @@ mod tests {
         assert_eq!(found[0].kind, Kind::Dir);
         assert_eq!(data(&archive, &found[1]).unwrap(), b"secret-bytes");
         assert_eq!(found[2].linkname, "key");
+    }
+
+    /// Overwrite one numeric field of the first header and fix its checksum.
+    fn with_field(mut archive: Vec<u8>, range: std::ops::Range<usize>, value: &[u8]) -> Vec<u8> {
+        archive[range].copy_from_slice(value);
+        archive[148..156].copy_from_slice(b"        ");
+        let sum: u32 = archive[..BLOCK].iter().map(|b| u32::from(*b)).sum();
+        archive[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+        archive
+    }
+
+    /// `tarfile` on the same bytes: a member whose padded data runs past the end is "unexpected
+    /// end of data", zeros ignored or not; one whose padding is all there reads.
+    #[test]
+    fn a_member_whose_padding_is_cut_off_is_refused() {
+        let archive = write_ustar(&[("f", Kind::File, b"x", "", 0o644)]);
+        for ignore_zeros in [false, true] {
+            assert_eq!(
+                members(&archive[..513], ignore_zeros).unwrap_err(),
+                TarError("unexpected end of data".into())
+            );
+        }
+        assert_eq!(members(&archive[..1024], false).unwrap().len(), 1);
+    }
+
+    /// `tarfile` reads a GNU base-256 `mtime` of twelve `0xff` bytes as -1, and refuses the same
+    /// bytes as a size.
+    #[test]
+    fn a_negative_base_256_mtime_reads_and_a_negative_size_does_not() {
+        let archive = write_ustar(&[("f", Kind::File, b"x", "", 0o644)]);
+        let negative = with_field(archive.clone(), 136..148, &[0xff; 12]);
+        let found = members(&negative, false).unwrap();
+        assert_eq!(found[0].mtime, -1.0);
+        assert_eq!(data(&negative, &found[0]).unwrap(), b"x");
+        assert!(members(&with_field(archive, 124..136, &[0xff; 12]), false).is_err());
     }
 
     #[test]
