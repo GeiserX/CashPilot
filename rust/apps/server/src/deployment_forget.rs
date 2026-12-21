@@ -252,25 +252,43 @@ pub fn forget(
         Txn::Overflow => return Err(Refusal::Overflow),
     }
 
-    // Recompute the missing-deployment bell after the commit. A scoped forget
-    // may leave a healthy copy reported by another box, which clears the stale
-    // alert even though the deployment row remains.
+    // Recompute the missing-deployment bell per remaining placement. A healthy
+    // second box clears one missing placement, but a third missing box keeps the
+    // service alert. Blind or partial inventories are indeterminate and never
+    // clear an existing alert.
     let missing = store
-        .with_connection(|conn| -> rusqlite::Result<bool> {
+        .with_connection(|conn| -> rusqlite::Result<Option<bool>> {
             let workers = placement::list_workers(conn)?;
-            let healthy_copy = placement::runs_on(&workers, slug)
-                .iter()
-                .any(|r| r.online && r.status == "running");
-            let recorded: bool = conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM deployments WHERE slug = ?1) \
-             OR EXISTS(SELECT 1 FROM deployment_specs WHERE slug = ?1)",
-                [slug],
-                |r| r.get(0),
-            )?;
-            Ok(recorded && !healthy_copy)
+            let remaining = placements(conn, slug)?;
+            let fleet = deployment(conn, slug)?;
+            if fleet.is_none() && remaining.is_empty() {
+                return Ok(Some(false));
+            }
+            if !placement::fleet_inventory(&workers).0 {
+                return Ok(None);
+            }
+            let reported = placement::runs_on(&workers, slug);
+            // assess_missing counts any reported container, including stopped
+            // ones. A spec whose worker no longer exists is not a candidate.
+            let mut has_missing = reported.is_empty()
+                && fleet
+                    .as_ref()
+                    .is_some_and(|row| row.2.as_deref() != Some("external"));
+            for (worker_id, _) in &remaining {
+                let Some(worker) = workers.iter().find(|worker| worker.id == *worker_id) else {
+                    continue;
+                };
+                if !worker.online() || !placement::can_see_docker(&worker.info) {
+                    return Ok(None);
+                }
+                if !reported.iter().any(|row| row.worker_id == *worker_id) {
+                    has_missing = true;
+                }
+            }
+            Ok(Some(has_missing))
         })
         .map_err(|_| Refusal::Internal)?;
-    if !missing {
+    if missing == Some(false) {
         store
             .with_connection(|conn| {
                 conn.execute(

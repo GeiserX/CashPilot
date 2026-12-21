@@ -3312,6 +3312,29 @@ fn s7a_forget_observes_shared_deploy_lock() {
     ));
 }
 
+#[test]
+fn s7c_forget_keeps_alert_for_a_second_missing_placement() {
+    let e = env();
+    exec(
+        &e.store,
+        r#"INSERT INTO deployments (slug, container_id, deployed_at, status) VALUES ('three-box', '', '2026-01-01 00:00:00', 'managed'); INSERT INTO deployment_specs (slug, worker_id, spec_encrypted, deployed_at) VALUES ('three-box', 1, '', '2026-01-01 00:00:00'), ('three-box', 2, '', '2026-01-01 00:00:00'), ('three-box', 3, '', '2026-01-01 00:00:00'); INSERT INTO workers (id, name, client_id, status, last_heartbeat, containers, system_info) VALUES (1, 'box-a', 'cid-a', 'online', '2026-12-15 11:59:00', '[]', '{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}'), (2, 'box-b', 'cid-b', 'online', '2026-12-15 11:00:00', '[{"slug":"three-box","status":"running"}]', '{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}'), (3, 'box-c', 'cid-c', 'online', '2026-12-15 11:00:00', '[]', '{"docker_available":true,"containers_listed":true,"proxied":[],"proxied_listed":true,"routes_read":true}'); INSERT INTO alerts (kind, subject, message) VALUES ('missing', 'three-box', 'missing');"#,
+    );
+    let result = cashpilot_server::deployment_forget::forget(
+        &e.store,
+        "three-box",
+        &cashpilot_server::deployment_forget::WorkerArg::One(1),
+        now(),
+    );
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(
+        count(
+            &e.store,
+            "SELECT COUNT(*) FROM alerts WHERE kind = 'missing' AND subject = 'three-box'"
+        ),
+        1
+    );
+}
+
 // Select the host's own LAN address without sending any datagram. A
 // loopback worker URL is refused by 3.x before the HTTP request.
 async fn worker_reply(body: &'static str, status: StatusCode) -> Value {
