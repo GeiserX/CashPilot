@@ -66,9 +66,9 @@ Los dos formatos de Koinly usan la plantilla Universal de Koinly. Koinly lee las
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
-2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilotClub: mysterium payout via crypto,
-2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilotClub: honeygain payout via paypal,
-2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilotClub: ocean payout via wallet,
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
 ```
 
 El ejemplo usa importes inventados.
@@ -81,7 +81,7 @@ El ejemplo usa importes inventados.
 | Fee Amount, Fee Currency | En blanco. CashPilotClub no registra comisiones. |
 | Net Worth Amount, Net Worth Currency | El valor en la moneda que elegiste. Si falta ese tipo de cambio, el valor está en USD. Las dos quedan en blanco cuando la moneda no tenía precio, y entonces Koinly usa su propio precio. Una fila mensual tiene valor solo cuando todas las lecturas que incluye tienen un valor en la misma moneda. |
 | Tag | mining para los servicios de minería, reward para los servicios DePIN y other income para los servicios de ancho de banda, almacenamiento y cómputo. Koinly cuenta los tres como ingresos. |
-| Description | CashPilotClub, el ID del servicio y el método de pago o el mes que cubre la fila, de su primer a su último día. |
+| Description | CashPilot, el ID del servicio y el método de pago o el mes que cubre la fila, de su primer a su último día. |
 | TxHash | En blanco. CashPilotClub no registra hashes de transacción. |
 
 Koinly fija el precio de un informe fiscal según el número de transacciones de un año fiscal: hasta 100, 1000, 3000 o 10 000. [Planes fiscales de Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Las lecturas de ganancias llegan aproximadamente una vez al día por cada servicio, así que con una fila por lectura, 10 servicios suman unas 3650 filas al año. Por eso, el archivo de devengo tiene una fila por cada mes, servicio, moneda y tipo: unas 120 filas al año para 10 servicios. Cada lectura recibe el valor de su propio día antes de que CashPilotClub la sume al mes. Por tanto, cuando todas las lecturas tienen valor, el valor total del mes es el mismo que en el CSV de CashPilotClub. El precio que se paga es la fecha: Koinly ve llegar las monedas el último día del mes. Usa el CSV de CashPilotClub si debes declarar cada cobro en su propio día.

@@ -66,9 +66,9 @@ Ginagamit ng dalawang format ng Koinly ang Universal template ng Koinly. Binabas
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
-2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilotClub: mysterium payout via crypto,
-2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilotClub: honeygain payout via paypal,
-2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilotClub: ocean payout via wallet,
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
 ```
 
 Gawa-gawang halaga ang ginagamit ng halimbawa.
@@ -81,7 +81,7 @@ Gawa-gawang halaga ang ginagamit ng halimbawa.
 | Fee Amount, Fee Currency | Blangko. Hindi nagtatala ng mga fee ang CashPilotClub. |
 | Net Worth Amount, Net Worth Currency | Ang value sa currency na pinili mo. Kung wala ang rate na iyon, nasa USD ang value. Parehong blangko ang mga ito kapag walang presyo ang coin, at gagamitin ng Koinly ang sarili nitong presyo. May value lang ang buwanang row kapag bawat reading dito ay may value sa parehong currency. |
 | Tag | mining para sa mga serbisyong mining, reward para sa mga serbisyong DePIN, at other income para sa mga serbisyong bandwidth, storage at compute. Binibilang ng Koinly ang tatlong ito bilang kita. |
-| Description | CashPilotClub, ang ID ng serbisyo, at ang paraan ng payout o ang buwang sakop ng row, mula sa una hanggang sa huling araw nito. |
+| Description | CashPilot, ang ID ng serbisyo, at ang paraan ng payout o ang buwang sakop ng row, mula sa una hanggang sa huling araw nito. |
 | TxHash | Blangko. Hindi nagtatala ng mga transaction hash ang CashPilotClub. |
 
 Pinepresyuhan ng Koinly ang tax report ayon sa bilang ng mga transaksyon sa isang tax year: hanggang 100, 1,000, 3,000 o 10,000. [Mga tax plan ng Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Dumarating ang mga reading ng kita nang mga isang beses sa isang araw para sa bawat serbisyo, kaya kung isang row bawat reading, aabot sa mga 3,650 row sa isang taon ang 10 serbisyo. Dahil dito, may isang row ang accrual file para sa bawat buwan, serbisyo, coin at kind: mga 120 row sa isang taon para sa 10 serbisyo. Nakukuha ng bawat reading ang value ng sarili nitong araw bago ito idagdag ng CashPilotClub sa buwan. Kapag may value ang bawat reading, pareho kung gayon ang kabuuang value ng buwan sa nasa CashPilotClub CSV. Ang kapalit ay ang petsa: nakikita ng Koinly na dumating ang mga coin sa huling araw ng buwan. Gamitin ang CashPilotClub CSV kung kailangan mong iulat ang bawat natanggap sa sarili nitong araw.

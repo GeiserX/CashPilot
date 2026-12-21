@@ -66,9 +66,9 @@ source_hash: 345ff0f4f61d
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
-2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilotClub: mysterium payout via crypto,
-2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilotClub: honeygain payout via paypal,
-2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilotClub: ocean payout via wallet,
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
 ```
 
 يستخدم المثال مبالغ وهمية.
@@ -81,7 +81,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 | Fee Amount, Fee Currency | فارغان. لا يسجّل CashPilotClub الرسوم. |
 | Net Worth Amount, Net Worth Currency | القيمة بالعملة التي اخترتها. وإذا كان ذلك السعر مفقودًا، فالقيمة بـ USD. ويكون كلاهما فارغًا عندما لم يكن للعملة سعر، وعندها يستخدم Koinly سعره الخاص. ولا تكون لصف شهري قيمة إلا عندما تكون لكل قراءة فيه قيمة بالعملة نفسها. |
 | Tag | mining لخدمات التعدين، وreward لخدمات DePIN، وother income لخدمات عرض النطاق والتخزين والحوسبة. ويحتسب Koinly الثلاثة كلها دخلًا. |
-| Description | CashPilotClub، ومعرّف الخدمة، وطريقة الدفع أو الشهر الذي يغطيه الصف، من أول يوم فيه إلى آخر يوم. |
+| Description | CashPilot، ومعرّف الخدمة، وطريقة الدفع أو الشهر الذي يغطيه الصف، من أول يوم فيه إلى آخر يوم. |
 | TxHash | فارغ. لا يسجّل CashPilotClub تجزئات المعاملات (transaction hashes). |
 
 يسعّر Koinly تقرير الضرائب حسب عدد المعاملات في السنة الضريبية: حتى 100 أو 1,000 أو 3,000 أو 10,000. [خطط Koinly الضريبية](https://support.koinly.io/en/articles/9856841-tax-plans) تصل قراءات الأرباح نحو مرة واحدة يوميًا لكل خدمة، لذلك فإن صفًا واحدًا لكل قراءة يعني نحو 3,650 صفًا في السنة لـ 10 خدمات. ولهذا يحتوي ملف الاستحقاق على صف واحد لكل شهر وخدمة وعملة ونوع: نحو 120 صفًا في السنة لـ 10 خدمات. وتحصل كل قراءة على قيمة يومها قبل أن يضيفها CashPilotClub إلى الشهر. لذلك، عندما تكون لكل قراءة قيمة، تكون القيمة الإجمالية للشهر مطابقة لما في ملف CSV من CashPilotClub. والثمن هو التاريخ: يرى Koinly وصول العملات في اليوم الأخير من الشهر. استخدم ملف CSV من CashPilotClub إذا كان عليك الإبلاغ عن كل مقبوض في يومه.

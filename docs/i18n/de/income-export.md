@@ -66,9 +66,9 @@ Die beiden Koinly-Formate verwenden die Universal-Vorlage von Koinly. Koinly lie
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
-2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilotClub: mysterium payout via crypto,
-2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilotClub: honeygain payout via paypal,
-2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilotClub: ocean payout via wallet,
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
 ```
 
 Das Beispiel verwendet erfundene Beträge.
@@ -81,7 +81,7 @@ Das Beispiel verwendet erfundene Beträge.
 | Fee Amount, Fee Currency | Leer. CashPilotClub zeichnet keine Gebühren auf. |
 | Net Worth Amount, Net Worth Currency | Der Wert in der Währung, die du gewählt hast. Fehlt dieser Kurs, ist der Wert in USD angegeben. Beide sind leer, wenn der Coin keinen Preis hatte, und Koinly verwendet dann seinen eigenen Preis. Eine Monatszeile hat nur dann einen Wert, wenn jeder Messwert darin einen Wert in derselben Währung hat. |
 | Tag | mining für Mining-Dienste, reward für DePIN-Dienste und other income für Dienste der Kategorien Bandbreite, Speicher und Rechenleistung. Koinly zählt alle drei als Einnahmen. |
-| Description | CashPilotClub, die Dienst-ID und die Auszahlungsmethode oder der Monat, den die Zeile abdeckt, von seinem ersten bis zu seinem letzten Tag. |
+| Description | CashPilot, die Dienst-ID und die Auszahlungsmethode oder der Monat, den die Zeile abdeckt, von seinem ersten bis zu seinem letzten Tag. |
 | TxHash | Leer. CashPilotClub zeichnet keine Transaktions-Hashes auf. |
 
 Koinly berechnet den Preis eines Steuerberichts nach der Anzahl der Transaktionen in einem Steuerjahr: bis zu 100, 1.000, 3.000 oder 10.000. [Koinly-Steuertarife](https://support.koinly.io/en/articles/9856841-tax-plans) Einnahmen-Messwerte kommen für jeden Dienst etwa einmal am Tag, daher ergibt eine Zeile pro Messwert bei 10 Diensten etwa 3.650 Zeilen im Jahr. Deshalb hat die Datei nach Periodenabgrenzung eine Zeile für jeden Monat, Dienst, Coin und jede Art: etwa 120 Zeilen im Jahr für 10 Dienste. Jeder Messwert erhält den Wert seines eigenen Tages, bevor CashPilotClub ihn zum Monat addiert. Hat jeder Messwert einen Wert, ist der Gesamtwert des Monats daher derselbe wie in der CashPilotClub-CSV. Der Preis dafür ist das Datum: Koinly sieht die Coins am letzten Tag des Monats eingehen. Verwende die CashPilotClub-CSV, wenn du jeden Zufluss an seinem eigenen Tag melden musst.

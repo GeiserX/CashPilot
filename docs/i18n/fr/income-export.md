@@ -66,9 +66,9 @@ Les deux formats Koinly utilisent le modèle Universal de Koinly. Koinly lit les
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
-2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilotClub: mysterium payout via crypto,
-2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilotClub: honeygain payout via paypal,
-2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilotClub: ocean payout via wallet,
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
 ```
 
 L'exemple utilise des montants inventés.
@@ -81,7 +81,7 @@ L'exemple utilise des montants inventés.
 | Fee Amount, Fee Currency | Vides. CashPilotClub n'enregistre pas les frais. |
 | Net Worth Amount, Net Worth Currency | La valeur dans la devise que vous avez choisie. Si ce taux manque, la valeur est en USD. Les deux sont vides quand le coin n'avait pas de prix, et Koinly utilise alors son propre prix. Une ligne mensuelle n'a une valeur que si chaque relevé qu'elle contient a une valeur dans la même devise. |
 | Tag | mining pour les services de minage, reward pour les services DePIN, et other income pour les services de bande passante, de stockage et de calcul. Koinly compte les trois comme des revenus. |
-| Description | CashPilotClub, l'identifiant du service, et la méthode de paiement ou le mois que couvre la ligne, de son premier à son dernier jour. |
+| Description | CashPilot, l'identifiant du service, et la méthode de paiement ou le mois que couvre la ligne, de son premier à son dernier jour. |
 | TxHash | Vide. CashPilotClub n'enregistre pas les hachages de transaction. |
 
 Koinly fixe le prix d'un rapport fiscal selon le nombre de transactions dans une année fiscale : jusqu'à 100, 1 000, 3 000 ou 10 000. [Formules fiscales de Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Les relevés de gains arrivent environ une fois par jour pour chaque service, donc une ligne par relevé donne environ 3 650 lignes par an pour 10 services. C'est pourquoi le fichier d'engagement contient une ligne par mois, service, coin et type : environ 120 lignes par an pour 10 services. Chaque relevé reçoit la valeur de son propre jour avant que CashPilotClub l'ajoute au mois. Quand chaque relevé a une valeur, la valeur totale du mois est donc la même que dans le CSV CashPilotClub. La contrepartie est la date : Koinly voit les coins arriver le dernier jour du mois. Utilisez le CSV CashPilotClub si vous devez déclarer chaque encaissement à son propre jour.
