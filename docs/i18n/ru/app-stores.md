@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # Магазины приложений { #app-stores }
 
-CashPilot можно установить из магазина приложений нескольких систем для домашних серверов.
+CashPilotClub можно установить из магазина приложений нескольких систем для домашних серверов.
 Пакеты с локальным воркером устанавливают панель (`drumsergio/cashpilot`) и воркер
 (`drumsergio/cashpilot-worker`), который запускает и останавливает контейнеры
 сервисов. Шаблоны Unraid и пакеты CasaOS и Runtipi также
@@ -22,7 +22,7 @@ Docker прямо в воркер.
 
 Для Unraid нужна лицензия. Если у вас её ещё нет, вы можете купить её по нашей [реферальной ссылке](https://unraid.net/pricing?via=b4de8c). Реферальная ссылка: CashPilotClub получает 10% стоимости лицензии, без дополнительных затрат для вас.
 
-Найдите **CashPilot** на вкладке Apps и установите три шаблона:
+Найдите **CashPilotClub** на вкладке Apps и установите три шаблона:
 `cashpilot` (панель), `cashpilot-socket-proxy` и `cashpilot-worker`.
 
 1. Установите `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Это единственный контейнер, который монтирует `/var/run/docker.sock`, только для чтения. У него нет сети, а политика sockguard и её дайджест встроены в образ.
@@ -77,13 +77,13 @@ Community Applications никогда не изменяет установлен
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot есть в train **community** TrueNAS. Откройте Apps, затем Discover Apps,
-и найдите **CashPilot**.
+CashPilotClub есть в train **community** TrueNAS. Откройте Apps, затем Discover Apps,
+и найдите **CashPilotClub**.
 
 Определение приложения поддерживается в
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot и закрепляет
 точный digest образа. Собственные боты TrueNAS переводят его на новые выпуски, поэтому оно может
-отставать от новейшего CashPilot на несколько выпусков.
+отставать от новейшего CashPilotClub на несколько выпусков.
 
 ## Ожидает проверки { #waiting-for-review }
 
@@ -110,7 +110,7 @@ Docker Compose 2.23, который читает политику прокси �
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Пакет CashPilot для Umbrel устанавливает панель через шлюз приложений Umbrel. При первом запуске используйте пароль, показанный Umbrel, как токен настройки CashPilot. Выберите свой пароль владельца CashPilot. Для запуска сервисов подключите на странице парка воркер на отдельном компьютере с Linux или виртуальной машине.
+Пакет CashPilotClub для Umbrel устанавливает панель через шлюз приложений Umbrel. При первом запуске используйте пароль, показанный Umbrel, как токен настройки CashPilotClub. Выберите свой пароль владельца CashPilotClub. Для запуска сервисов подключите на странице парка воркер на отдельном компьютере с Linux или виртуальной машине.
 
 ## Подготовлено, но ещё не отправлено { #prepared-not-yet-submitted }
 
@@ -122,7 +122,7 @@ https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpi
 приложений GeiserX в Runtipi, в разделе **Settings**, **App stores**:
 https://github.com/GeiserX/runtipi-appstore
 
-Его приложение CashPilot устанавливает тот же прокси сокета. Оно сохраняет имена сервисов
+Его приложение CashPilotClub устанавливает тот же прокси сокета. Оно сохраняет имена сервисов
 и папки данных своих старых версий, поэтому обновление заменяет их на месте.
 
 ## Другие системы { #other-systems }

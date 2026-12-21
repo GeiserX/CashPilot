@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # Lojas de apps { #app-stores }
 
-Você pode instalar o CashPilot pela loja de apps de vários sistemas de servidor doméstico.
+Você pode instalar o CashPilotClub pela loja de apps de vários sistemas de servidor doméstico.
 Os pacotes com worker local instalam o painel (`drumsergio/cashpilot`) e o worker
 (`drumsergio/cashpilot-worker`), que inicia e para os contêineres
 dos serviços. Os templates do Unraid e os pacotes de CasaOS e Runtipi também
@@ -22,7 +22,7 @@ o socket, isso equivale a root no host.
 
 O Unraid precisa de uma licença. Se você ainda não tem uma, pode comprá-la pelo nosso [link de indicação](https://unraid.net/pricing?via=b4de8c). Link de indicação: o CashPilotClub recebe 10% do valor da licença, sem custo extra para você.
 
-Pesquise **CashPilot** na aba Apps e instale três templates:
+Pesquise **CashPilotClub** na aba Apps e instale três templates:
 `cashpilot` (o painel), `cashpilot-socket-proxy` e `cashpilot-worker`.
 
 1. Instale `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Ele é o único contêiner que monta `/var/run/docker.sock`, somente leitura, não tem rede e já traz na imagem a política do sockguard e o digest dela.
@@ -77,13 +77,13 @@ Os templates em https://github.com/GeiserX/CashPilot/tree/main/unraid fixam o pa
 
 ### TrueNAS SCALE { #truenas-scale }
 
-O CashPilot está no train **community** do TrueNAS. Abra Apps, depois Discover Apps,
-e pesquise **CashPilot**.
+O CashPilotClub está no train **community** do TrueNAS. Abra Apps, depois Discover Apps,
+e pesquise **CashPilotClub**.
 
 A definição do app é mantida em
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot e fixa
 um digest de imagem exato. Os próprios bots do TrueNAS a atualizam para as novas versões, então ela pode
-estar algumas versões atrás do CashPilot mais recente.
+estar algumas versões atrás do CashPilotClub mais recente.
 
 ## Aguardando revisão { #waiting-for-review }
 
@@ -110,7 +110,7 @@ desatualizada, importe o arquivo de novo.
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-O pacote CashPilot para Umbrel instala o painel pelo gateway de aplicativos do Umbrel. Ao abrir pela primeira vez, use a senha exibida pelo Umbrel como token de configuração do CashPilot. Escolha sua própria senha de proprietário. Para executar serviços, conecte pela página Frota um worker em uma máquina Linux separada ou máquina virtual.
+O pacote CashPilotClub para Umbrel instala o painel pelo gateway de aplicativos do Umbrel. Ao abrir pela primeira vez, use a senha exibida pelo Umbrel como token de configuração do CashPilotClub. Escolha sua própria senha de proprietário. Para executar serviços, conecte pela página Frota um worker em uma máquina Linux separada ou máquina virtual.
 
 ## Preparados, ainda não enviados { #prepared-not-yet-submitted }
 
@@ -122,7 +122,7 @@ mas ainda não está na loja de apps do Runtipi. Para usá-lo agora, adicione a 
 GeiserX no Runtipi, em **Settings**, **App stores**:
 https://github.com/GeiserX/runtipi-appstore
 
-O app CashPilot dessa loja instala o mesmo socket proxy. Ele mantém os nomes de serviço
+O app CashPilotClub dessa loja instala o mesmo socket proxy. Ele mantém os nomes de serviço
 e as pastas de dados das versões anteriores, então uma atualização os substitui no mesmo lugar.
 
 ## Outros sistemas { #other-systems }

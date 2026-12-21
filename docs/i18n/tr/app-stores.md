@@ -3,7 +3,7 @@ source_hash: 66d4fbfd102f
 ---
 # Uygulama mağazaları { #app-stores }
 
-CashPilot'u birçok ev sunucusu sisteminin uygulama mağazasından kurabilirsiniz.
+CashPilotClub'u birçok ev sunucusu sisteminin uygulama mağazasından kurabilirsiniz.
 Yerel worker içeren paketler panoyu (`drumsergio/cashpilot`) ve hizmet konteynerlerini başlatıp
 durduran worker'ı (`drumsergio/cashpilot-worker`) kurar. Unraid şablonları ile
 CasaOS ve Runtipi paketleri `docker-compose.yml` içindeki Docker soket
@@ -21,7 +21,7 @@ kendisinin tuttuğu yerde bu, ana makinede root demektir.
 
 Unraid bir lisans gerektirir. Henüz lisansınız yoksa [referans bağlantımız](https://unraid.net/pricing?via=b4de8c) üzerinden satın alabilirsiniz. Referans bağlantısı: CashPilotClub lisans bedelinin %10'unu kazanır, size ek maliyeti yoktur.
 
-Apps sekmesinde **CashPilot** araması yapın ve üç şablonu kurun:
+Apps sekmesinde **CashPilotClub** araması yapın ve üç şablonu kurun:
 `cashpilot` (pano), `cashpilot-socket-proxy` ve `cashpilot-worker`.
 
 1. `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`) şablonunu kurun. `/var/run/docker.sock` yolunu salt okunur bağlayan tek kapsayıcı budur. Ağı yoktur ve sockguard politikası ile özeti imajın içinde gelir.
@@ -76,13 +76,13 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid adresindeki şablonlar pan
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot, TrueNAS **community** treninde yer alır. Apps'i, ardından Discover Apps'i açın
-ve **CashPilot** araması yapın.
+CashPilotClub, TrueNAS **community** treninde yer alır. Apps'i, ardından Discover Apps'i açın
+ve **CashPilotClub** araması yapın.
 
 Uygulama tanımı
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot adresinde tutulur ve
 tam bir imaj digest'ini sabitler. TrueNAS'ın kendi botları onu yeni sürümlere taşır, bu yüzden
-en yeni CashPilot sürümünün birkaç sürüm gerisinde olabilir.
+en yeni CashPilotClub sürümünün birkaç sürüm gerisinde olabilir.
 
 ## İncelemeyi bekleyenler { #waiting-for-review }
 
@@ -91,7 +91,7 @@ en yeni CashPilot sürümünün birkaç sürüm gerisinde olabilir.
 CasaOS uygulama mağazasına bir çekme isteği açıktır:
 https://github.com/IceWhaleTech/CasaOS-AppStore/pull/1088
 
-İstek birleştirilene kadar CashPilot'u özel uygulama olarak kurun: CasaOS'ta App Store'u,
+İstek birleştirilene kadar CashPilotClub'u özel uygulama olarak kurun: CasaOS'ta App Store'u,
 ardından Custom Install'u, ardından Import'u seçin ve şu dosyanın içeriğini yapıştırın:
 https://github.com/GeiserX/CashPilot/blob/main/contrib/app-stores/casaos/CashPilot/docker-compose.yml
 
@@ -109,7 +109,7 @@ güncel olmadığını söylüyorsa dosyayı yeniden içe aktarın.
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-Umbrel için CashPilot paketi paneli Umbrel’in uygulama ağ geçidi üzerinden kurar. İlk açılışta Umbrel’in gösterdiği parolayı CashPilot kurulum anahtarı olarak kullanın. Kendi CashPilot sahip parolanızı belirleyin. Hizmetleri çalıştırmak için Filo sayfasından ayrı bir Linux makinesindeki veya sanal makinedeki worker’ı bağlayın.
+Umbrel için CashPilotClub paketi paneli Umbrel’in uygulama ağ geçidi üzerinden kurar. İlk açılışta Umbrel’in gösterdiği parolayı CashPilotClub kurulum anahtarı olarak kullanın. Kendi CashPilotClub sahip parolanızı belirleyin. Hizmetleri çalıştırmak için Filo sayfasından ayrı bir Linux makinesindeki veya sanal makinedeki worker’ı bağlayın.
 
 ## Hazır, henüz gönderilmedi { #prepared-not-yet-submitted }
 
@@ -121,7 +121,7 @@ adresinde hazırdır, ancak henüz Runtipi uygulama mağazasında değildir. Şi
 Runtipi'de **Settings**, **App stores** altında GeiserX uygulama mağazasını ekleyin:
 https://github.com/GeiserX/runtipi-appstore
 
-Oradaki CashPilot uygulaması aynı soket proxy'sini kurar. Eski sürümlerinin hizmet adlarını
+Oradaki CashPilotClub uygulaması aynı soket proxy'sini kurar. Eski sürümlerinin hizmet adlarını
 ve veri klasörlerini korur, bu yüzden bir güncelleme onları yerinde değiştirir.
 
 ## Diğer sistemler { #other-systems }

@@ -4,7 +4,7 @@ source_hash: 66d4fbfd102f
 
 # ร้านแอป { #app-stores }
 
-ติดตั้ง CashPilot ได้จากร้านแอปของระบบโฮมเซิร์ฟเวอร์หลายระบบ
+ติดตั้ง CashPilotClub ได้จากร้านแอปของระบบโฮมเซิร์ฟเวอร์หลายระบบ
 แพ็กเกจที่มี worker ในเครื่องจะติดตั้งแดชบอร์ด (`drumsergio/cashpilot`) และเวิร์กเกอร์
 (`drumsergio/cashpilot-worker`) ซึ่งเริ่มและหยุดคอนเทนเนอร์ของบริการ
 เทมเพลต Unraid และแพ็กเกจ CasaOS และ Runtipi ก็ติดตั้ง
@@ -23,7 +23,7 @@ socket เอง นั่นเท่ากับเป็น root บนโฮ
 
 Unraid ต้องใช้ไลเซนส์ หากคุณยังไม่มี สามารถซื้อได้ผ่าน[ลิงก์แนะนำ](https://unraid.net/pricing?via=b4de8c)ของเรา ลิงก์แนะนำ: CashPilotClub ได้รับ 10% ของราคาไลเซนส์ โดยไม่มีค่าใช้จ่ายเพิ่มสำหรับคุณ
 
-ค้นหา **CashPilot** ในแท็บ Apps แล้วติดตั้งสามเทมเพลต:
+ค้นหา **CashPilotClub** ในแท็บ Apps แล้วติดตั้งสามเทมเพลต:
 `cashpilot` (แดชบอร์ด), `cashpilot-socket-proxy` และ `cashpilot-worker`
 
 1. ติดตั้ง `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`) ซึ่งเป็นคอนเทนเนอร์เดียวที่เมานต์ `/var/run/docker.sock` แบบอ่านอย่างเดียว ไม่มีเครือข่าย และมีนโยบาย sockguard พร้อมไดเจสต์ฝังมาในอิมเมจ
@@ -78,13 +78,13 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
 
 ### TrueNAS SCALE { #truenas-scale }
 
-CashPilot อยู่ใน train **community** ของ TrueNAS เปิด Apps แล้วไปที่ Discover Apps
-และค้นหา **CashPilot**
+CashPilotClub อยู่ใน train **community** ของ TrueNAS เปิด Apps แล้วไปที่ Discover Apps
+และค้นหา **CashPilotClub**
 
 นิยามแอปดูแลอยู่ที่
 https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot และปักหมุด
 digest ของอิมเมจที่แน่นอน บอตของ TrueNAS เองจะย้ายไปรุ่นใหม่ จึงอาจ
-ตามหลัง CashPilot รุ่นล่าสุดอยู่สองสามรุ่น
+ตามหลัง CashPilotClub รุ่นล่าสุดอยู่สองสามรุ่น
 
 ## รอการตรวจสอบ { #waiting-for-review }
 
@@ -111,7 +111,7 @@ Docker Compose 2.23 ซึ่งอ่านนโยบายของ socket p
 
 https://github.com/getumbrel/umbrel-apps/pull/6469
 
-แพ็กเกจ CashPilot สำหรับ Umbrel ติดตั้งแดชบอร์ดผ่านเกตเวย์แอปของ Umbrel เมื่อเปิดครั้งแรก ให้ใช้รหัสผ่านที่ Umbrel แสดงเป็นโทเค็นตั้งค่า CashPilot แล้วเลือกรหัสผ่านเจ้าของ CashPilot ของคุณเอง หากต้องการเรียกใช้บริการ ให้เชื่อมต่อ worker บนเครื่อง Linux หรือเครื่องเสมือนแยกต่างหากจากหน้าฟลีต
+แพ็กเกจ CashPilotClub สำหรับ Umbrel ติดตั้งแดชบอร์ดผ่านเกตเวย์แอปของ Umbrel เมื่อเปิดครั้งแรก ให้ใช้รหัสผ่านที่ Umbrel แสดงเป็นโทเค็นตั้งค่า CashPilotClub แล้วเลือกรหัสผ่านเจ้าของ CashPilotClub ของคุณเอง หากต้องการเรียกใช้บริการ ให้เชื่อมต่อ worker บนเครื่อง Linux หรือเครื่องเสมือนแยกต่างหากจากหน้าฟลีต
 
 ## เตรียมไว้แล้ว ยังไม่ได้ส่ง { #prepared-not-yet-submitted }
 
@@ -123,7 +123,7 @@ https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpi
 ใน Runtipi ที่ **Settings**, **App stores**:
 https://github.com/GeiserX/runtipi-appstore
 
-แอป CashPilot ในร้านนั้นติดตั้ง socket proxy ตัวเดียวกัน และคงชื่อ service
+แอป CashPilotClub ในร้านนั้นติดตั้ง socket proxy ตัวเดียวกัน และคงชื่อ service
 และโฟลเดอร์ข้อมูลของเวอร์ชันเก่าไว้ การอัปเดตจึงแทนที่ของเดิมในที่เดิม
 
 ## ระบบอื่น { #other-systems }
