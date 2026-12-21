@@ -429,7 +429,7 @@ fn json_error(text: &[char]) -> Option<usize> {
 
 // pydantic's lax checks of each ProxySpec field, in declaration order. A
 // rejected value is never echoed.
-fn proxy_errors(proxy: &serde_json::Map<String, Value>) -> Vec<Value> {
+pub fn proxy_errors(proxy: &serde_json::Map<String, Value>) -> Vec<Value> {
     let mut errors = vec![];
     let mut fail = |field: &str, kind: &str, message: &str| {
         errors.push(json!({"loc":["body","proxy",field],"type":kind,"msg":message}));

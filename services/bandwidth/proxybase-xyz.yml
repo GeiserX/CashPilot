@@ -83,7 +83,7 @@ cashout:
   currency: USD
   notes: "Sellers have no web account: cash out with the ProxyBase CLI. Lock earnings via <code>proxybase-cli seller payout create</code>, received as USDC on Tempo Chain (Tempo MPP). Pays to any EVM address whose key you hold (Tempo is an EVM chain), with nothing to sign; add the Tempo network to the wallet to see the USDC. A wallet that still does not list it needs the Tempo USDC token added by hand: import it by the contract address Proxybase gives, and check that address before you trust the balance."
 
-platforms: [docker, linux, macos, windows]
+platforms: [docker, linux, macos, windows, android]
 
 collector:
   type: manual

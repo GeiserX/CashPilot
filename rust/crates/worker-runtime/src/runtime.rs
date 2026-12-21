@@ -3,7 +3,7 @@
 //! verifies the socket-proxy policy digest via `cashpilot-socket-policy`, and
 //! communicates with Docker via `DockerClient`.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -13,12 +13,13 @@ use cashpilot_store_worker::{WorkerStore, WorkerStoreError};
 use serde_json::{Map, Value};
 
 use crate::docker::{DockerClient, DockerEndpoint, DockerError};
+pub use crate::owner_migrate::{MANAGED_LABEL, PendingOwnerMigration};
+use crate::owner_migrate::{
+    migration_container, migration_container_filters, pending_from_inventory,
+};
 
 pub const OWNER_LABEL: &str = "cashpilot.deployed-by";
 pub const OWNER: &str = "worker";
-/// Label applied to every CashPilot-managed container, matching `app/orchestrator.py` `LABEL_MANAGED`.
-pub const MANAGED_LABEL: &str = "cashpilot.managed";
-
 /// Returns true iff `labels` marks a CashPilot-deployed container (`worker` or `direct`).
 pub fn is_ours(labels: Option<&Map<String, Value>>) -> bool {
     matches!(
@@ -264,92 +265,42 @@ impl WorkerRuntime {
     }
 }
 
-/// What `migrate-owners` would still do on this Docker host (`app/owner_migrate.py:479-504`,
-/// `_new_plans`), for `cashpilot-worker check`.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PendingOwnerMigration {
-    /// Named volumes mounted by a CashPilot container (`cashpilot.deployed-by` `worker` or
-    /// `direct`) that lack `cashpilot.deployed-by=worker`, sorted.
-    pub volumes: Vec<String>,
-    /// Containers deployed before workers (`cashpilot.deployed-by=direct`): each is recreated
-    /// with the worker label even when it mounts no such volume. Names without the leading
-    /// `/`, sorted.
-    pub direct_containers: Vec<String>,
-}
-
-impl PendingOwnerMigration {
-    pub fn is_empty(&self) -> bool {
-        self.volumes.is_empty() && self.direct_containers.is_empty()
-    }
-}
-
-/// Inspect the containers CashPilot deployed and report what `migrate-owners` would migrate:
-/// the unlabelled volumes they mount and the `direct` containers it recreates.
+/// Inspect the containers CashPilot deployed and report what `migrate-owners` would migrate.
 pub async fn pending_owner_migration(
     docker: &DockerClient,
 ) -> Result<PendingOwnerMigration, DockerError> {
-    let filters = serde_json::json!({
-        "label": [OWNER_LABEL]
-    });
     let containers = docker
-        .list_containers_with_filters(true, Some(&filters))
+        .list_containers_with_filters(true, Some(&migration_container_filters()))
         .await?;
-    let mut candidate_volumes = BTreeSet::new();
-    let mut direct = BTreeSet::new();
-    for c in containers {
-        let labels = c.get("Labels").and_then(Value::as_object);
-        if !is_ours(labels) {
+    let mut volumes = BTreeMap::new();
+    for c in &containers {
+        if !migration_container(c.get("Labels")) {
             continue;
         }
-        if labels
-            .and_then(|m| m.get(OWNER_LABEL))
-            .and_then(Value::as_str)
-            != Some(OWNER)
+        for mount in c
+            .get("Mounts")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
         {
-            let name = c
-                .get("Names")
-                .and_then(Value::as_array)
-                .and_then(|names| names.first())
+            let Some(name) = mount
+                .get("Name")
                 .and_then(Value::as_str)
-                .map(|n| n.trim_start_matches('/'))
-                .filter(|n| !n.is_empty())
-                .or_else(|| c.get("Id").and_then(Value::as_str))
-                .unwrap_or_default();
-            direct.insert(name.to_owned());
-        }
-        if let Some(mounts) = c.get("Mounts").and_then(Value::as_array) {
-            for mount in mounts {
-                if mount.get("Type").and_then(Value::as_str) == Some("volume")
-                    && let Some(name) = mount
-                        .get("Name")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                {
-                    candidate_volumes.insert(name.to_owned());
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            if volumes.contains_key(name) {
+                continue;
+            }
+            match docker.inspect_volume(name).await {
+                Ok(volume) => {
+                    volumes.insert(name.to_owned(), volume);
                 }
+                Err(DockerError::NotFound(_)) => {}
+                Err(err) => return Err(err),
             }
         }
     }
-    let mut volumes = Vec::new();
-    for name in candidate_volumes {
-        match docker.inspect_volume(&name).await {
-            Ok(vol) => {
-                let owned = vol
-                    .get("Labels")
-                    .and_then(Value::as_object)
-                    .and_then(|m| m.get(OWNER_LABEL))
-                    .and_then(Value::as_str)
-                    == Some(OWNER);
-                if !owned {
-                    volumes.push(name);
-                }
-            }
-            Err(DockerError::NotFound(_)) => continue,
-            Err(err) => return Err(err),
-        }
-    }
-    Ok(PendingOwnerMigration {
-        volumes,
-        direct_containers: direct.into_iter().collect(),
-    })
+    Ok(pending_from_inventory(&containers, &volumes))
 }

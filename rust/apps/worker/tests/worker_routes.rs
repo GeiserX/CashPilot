@@ -1,13 +1,47 @@
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use axum::{
+    Router,
     body::{Body, to_bytes},
     http::{Method, Request, StatusCode, header},
 };
 use cashpilot_config::secrets::Secret;
-use cashpilot_worker::{WorkerAuthConfig, build_worker_router};
+use cashpilot_worker::{WorkerAuthConfig, WorkerState, build_worker_router_with_state};
+use cashpilot_worker_runtime::DockerClient;
 use serde_json::Value;
 use tower::ServiceExt;
+
+mod common;
+use common::{FakeDockerState, spawn_fake_docker};
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    docker: Arc<Mutex<FakeDockerState>>,
+    client: DockerClient,
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        let docker = Arc::new(Mutex::new(FakeDockerState::default()));
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+            client: spawn_fake_docker(docker.clone()).await,
+            docker,
+        }
+    }
+
+    fn router(&self, auth: WorkerAuthConfig) -> Router {
+        let mut state = WorkerState::new(auth, self.client.clone());
+        state.data_dir = self.dir.path().to_path_buf();
+        state.raw_socket = self.dir.path().join("docker.sock");
+        state.secure_vm_ask_dir = self.dir.path().join("vm-ask");
+        state.proxy_digest_path = self.dir.path().join("proxy-digest");
+        build_worker_router_with_state(Arc::new(state))
+    }
+}
 
 fn load_worker_routes_from_compat() -> Vec<(Method, String)> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../compat/http/routes.jsonl");
@@ -50,8 +84,11 @@ fn is_public(method: &Method, path: &str) -> bool {
 #[tokio::test]
 async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_503_when_unconfigured()
  {
+    let fixture = Fixture::new().await;
+    let own = uuid::Uuid::new_v4().to_string();
+    let fleet = uuid::Uuid::new_v4().to_string();
     // 1. No key configured -> 503 Service Unavailable (Blocker 5).
-    let unconfigured = build_worker_router(WorkerAuthConfig {
+    let unconfigured = fixture.router(WorkerAuthConfig {
         worker_key: None,
         fleet_key: None,
         key_pending: false,
@@ -72,9 +109,9 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
     assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
 
     // 2. Enrolled & confirmed (worker_key set, key_pending = false): fleet key MUST be 401!
-    let confirmed = build_worker_router(WorkerAuthConfig {
-        worker_key: Some(Secret::new("worker-own-key-8081")),
-        fleet_key: Some(Secret::new("shared-fleet-key-8081")),
+    let confirmed = fixture.router(WorkerAuthConfig {
+        worker_key: Some(Secret::new(own.clone())),
+        fleet_key: Some(Secret::new(fleet.clone())),
         key_pending: false,
         worker_name: "box-confirmed".to_owned(),
         worker_url: "http://127.0.0.1:8081".to_owned(),
@@ -85,7 +122,7 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
             Request::builder()
                 .method(Method::GET)
                 .uri("/api/containers")
-                .header(header::AUTHORIZATION, "Bearer shared-fleet-key-8081")
+                .header(header::AUTHORIZATION, format!("Bearer {fleet}"))
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -97,24 +134,25 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         "confirmed worker must reject shared fleet key"
     );
 
-    // Own key succeeds past auth (returns explicit 501, not 401).
+    // Own key succeeds past auth (does not return 401 or 501).
     let own_resp = confirmed
         .oneshot(
             Request::builder()
                 .method(Method::GET)
-                .uri("/api/containers")
-                .header(header::AUTHORIZATION, "Bearer worker-own-key-8081")
+                .uri("/api/payout-addresses")
+                .header(header::AUTHORIZATION, format!("Bearer {own}"))
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(own_resp.status(), StatusCode::NOT_IMPLEMENTED);
+    // Past auth. With no containers the route answers 200 with no addresses, as 3.x does.
+    assert_eq!(own_resp.status(), StatusCode::OK);
 
     // 3. Enrolled & pending (key_pending = true): fleet key IS accepted during cutover window.
-    let pending = build_worker_router(WorkerAuthConfig {
-        worker_key: Some(Secret::new("worker-own-key-8081")),
-        fleet_key: Some(Secret::new("shared-fleet-key-8081")),
+    let pending = fixture.router(WorkerAuthConfig {
+        worker_key: Some(Secret::new(own.clone())),
+        fleet_key: Some(Secret::new(fleet.clone())),
         key_pending: true,
         worker_name: "box-pending".to_owned(),
         worker_url: "http://127.0.0.1:8081".to_owned(),
@@ -123,19 +161,20 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         .oneshot(
             Request::builder()
                 .method(Method::GET)
-                .uri("/api/containers")
-                .header(header::AUTHORIZATION, "Bearer shared-fleet-key-8081")
+                .uri("/api/payout-addresses")
+                .header(header::AUTHORIZATION, format!("Bearer {fleet}"))
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(pending_resp.status(), StatusCode::NOT_IMPLEMENTED);
+    // Past auth. With no containers the route answers 200 with no addresses, as 3.x does.
+    assert_eq!(pending_resp.status(), StatusCode::OK);
 
     // 4. Pre-enrollment (worker_key = None, fleet_key = Some): fleet key IS accepted.
-    let pre_enroll = build_worker_router(WorkerAuthConfig {
+    let pre_enroll = fixture.router(WorkerAuthConfig {
         worker_key: None,
-        fleet_key: Some(Secret::new("shared-fleet-key-8081")),
+        fleet_key: Some(Secret::new(fleet.clone())),
         key_pending: false,
         worker_name: "box-pre".to_owned(),
         worker_url: "http://127.0.0.1:8081".to_owned(),
@@ -144,22 +183,25 @@ async fn worker_refuses_fleet_key_after_enrollment_unless_pending_and_returns_50
         .oneshot(
             Request::builder()
                 .method(Method::GET)
-                .uri("/api/containers")
-                .header(header::AUTHORIZATION, "Bearer shared-fleet-key-8081")
+                .uri("/api/payout-addresses")
+                .header(header::AUTHORIZATION, format!("Bearer {fleet}"))
                 .body(Body::empty())
                 .unwrap(),
         )
         .await
         .unwrap();
-    assert_eq!(pre_resp.status(), StatusCode::NOT_IMPLEMENTED);
+    // Past auth. With no containers the route answers 200 with no addresses, as 3.x does.
+    assert_eq!(pre_resp.status(), StatusCode::OK);
 }
 
 #[tokio::test]
-async fn all_45_worker_routes_from_compat_enforce_auth_and_never_return_fake_success() {
+async fn all_45_worker_routes_from_compat_enforce_auth_and_are_wired_live() {
+    let fixture = Fixture::new().await;
+    let own = uuid::Uuid::new_v4().to_string();
     let routes = load_worker_routes_from_compat();
-    let app = build_worker_router(WorkerAuthConfig {
-        worker_key: Some(Secret::new("worker-own-key-8081")),
-        fleet_key: Some(Secret::new("shared-fleet-key-8081")),
+    let app = fixture.router(WorkerAuthConfig {
+        worker_key: Some(Secret::new(own.clone())),
+        fleet_key: Some(Secret::new(uuid::Uuid::new_v4().to_string())),
         key_pending: false,
         worker_name: "box-1".to_owned(),
         worker_url: "http://127.0.0.1:8081".to_owned(),
@@ -194,17 +236,23 @@ async fn all_45_worker_routes_from_compat_enforce_auth_and_never_return_fake_suc
                 Some("Bearer")
             );
         } else if method == Method::GET && path == "/api/health" {
-            // Real health route: honest degraded 503 until Docker runtime lands in B17b.
-            assert_eq!(anon_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+            // Freshly started worker with no UI_URL and no sustained Docker outage is 200 ok.
+            assert_eq!(anon_resp.status(), StatusCode::OK);
             let body = to_bytes(anon_resp.into_body(), 16 * 1024).await.unwrap();
             let json: Value = serde_json::from_slice(&body).unwrap();
-            assert_eq!(json["status"], "degraded");
+            assert_eq!(json["status"], "ok");
             assert_eq!(json["worker"], "box-1");
         } else {
-            assert_eq!(anon_resp.status(), StatusCode::NOT_IMPLEMENTED);
+            // Public docs routes (GET + HEAD) return 200 OK.
+            assert_eq!(
+                anon_resp.status(),
+                StatusCode::OK,
+                "public docs route {method} {path} must return 200"
+            );
         }
 
-        // Authenticated with own key: all 44 non-health routes return explicit 501 (never fake 200).
+        // Authenticated with own key: every route is wired. Only the routes whose 3.x work is
+        // not ported yet (rust/PLAN.md, CARRIED) answer 501, and then with the refusal envelope.
         if !(method == Method::GET && path == "/api/health") {
             let auth_resp = app
                 .clone()
@@ -212,19 +260,45 @@ async fn all_45_worker_routes_from_compat_enforce_auth_and_never_return_fake_suc
                     Request::builder()
                         .method(method.clone())
                         .uri(&path)
-                        .header(header::AUTHORIZATION, "Bearer worker-own-key-8081")
+                        .header(header::AUTHORIZATION, format!("Bearer {own}"))
                         .body(Body::empty())
                         .unwrap(),
                 )
                 .await
                 .unwrap();
-            assert_eq!(
-                auth_resp.status(),
-                StatusCode::NOT_IMPLEMENTED,
-                "unimplemented worker route {method} {path} must return 501, not fake success"
+            let status = auth_resp.status();
+            assert_ne!(
+                status,
+                StatusCode::METHOD_NOT_ALLOWED,
+                "wired worker route {method} {path} must be registered for its method"
             );
+            if status == StatusCode::NOT_IMPLEMENTED {
+                let fails_closed = path.starts_with("/api/proxied/")
+                    && !(method == Method::GET
+                        && (path.ends_with("/deploy") || path.ends_with("/logs")));
+                assert!(
+                    fails_closed,
+                    "only the unported proxied copy routes refuse here, not {method} {path}"
+                );
+                let body = to_bytes(auth_resp.into_body(), 16 * 1024).await.unwrap();
+                let json: Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(
+                    json["detail"]["error"], "not_implemented_in_rust_yet",
+                    "{method} {path}"
+                );
+            }
         }
     }
+    assert!(
+        fixture
+            .docker
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|request| request.starts_with("GET /containers/json")),
+        "the authenticated route sweep must reach the disposable Docker Engine"
+    );
 }
 
 /// F10: CASHPILOT_ENROLL_TOKEN suppresses `.fleet_key` fallback when no env key is set,
