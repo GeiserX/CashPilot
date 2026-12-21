@@ -809,6 +809,8 @@ fn check_warns_when_owned_volume_is_labelled_but_tcp_visibility_is_unknown() {
 }
 
 const UNINSPECTED_WARNING: &str = "Docker could not be inspected for volumes and containers from before 3.0, so this report cannot say whether they need migrating; run check again where the worker reaches Docker.";
+/// Only the unix-only owner-proxy test reads it.
+#[cfg(unix)]
 const OWNER_PROXY_WARNING: &str = "The owner-scoped Docker socket hides containers from before 3.0, so this report cannot say whether they need migrating; after a backup, change only `cashpilot-migrate` to the 4.0 worker image and run `docker compose up cashpilot-migrate` with the host's raw socket, then run check again.";
 
 /// An inspection that stops at a volume Docker fails to answer is not a clean host.
