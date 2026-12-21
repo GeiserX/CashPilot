@@ -9,7 +9,7 @@ source_hash: 9ef2e3b24524
 
 Tari RandomX madenciliği için CPU üzerinde XMRig çalıştırın.
 
-CashPilot’ta kataloğu açın, Madencilik’i ve ardından Kryptex Pool (Tari RandomX) seçeneğini seçin. Madencilik kullanıcı adını ve worker adını girin, ardından çalıştırın.
+CashPilotClub’ta kataloğu açın, Madencilik’i ve ardından Kryptex Pool (Tari RandomX) seçeneğini seçin. Madencilik kullanıcı adını ve worker adını girin, ardından çalıştırın.
 
 Madencilik kullanıcı adınız için Kryptex Pool istatistiklerinden kabul edilen payları kontrol edin.
 
