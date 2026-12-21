@@ -35,6 +35,7 @@ async fn check(
     if let Some(role) = role {
         request = request.extension(Caller {
             uid: 1,
+            username: "owner".into(),
             role: role.into(),
         });
     }

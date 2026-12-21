@@ -149,7 +149,10 @@ async fn supporter_key_owner_auth_methods_and_store_roundtrip() {
         )
         .await;
         assert_eq!(st, StatusCode::FORBIDDEN, "{method} fleet");
-        assert_eq!(body, json!({"detail": "Fleet key only enrolls workers"}));
+        assert_eq!(
+            body,
+            json!({"detail": "The fleet key only enrolls workers"})
+        );
 
         for (label, cookie) in [("writer", &writer_cookie), ("viewer", &viewer_cookie)] {
             let (st, _, body) = send_json(
@@ -212,11 +215,42 @@ async fn supporter_key_owner_auth_methods_and_store_roundtrip() {
     );
     assert!(store.get_supporter_key().unwrap().is_none());
 
+    let admin_actor: (String, i64) = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT actor, actor_uid FROM audit_events WHERE action = 'supporter_key_removed' ORDER BY id DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+    });
+    assert_eq!(admin_actor, ("api".to_owned(), 0));
+
+    let owner_cookie = session_cookie(&auth, 1, "owner_user", Role::Owner);
+    let (st, _, _) = send_json(
+        &app,
+        "DELETE",
+        "/api/supporter-key",
+        Some(("cookie", owner_cookie.as_str())),
+        &[("origin", "http://localhost"), ("host", "localhost")],
+        "",
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let owner_actor: (String, i64) = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT actor, actor_uid FROM audit_events WHERE action = 'supporter_key_removed' ORDER BY id DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+    });
+    assert_eq!(owner_actor, ("owner_user".to_owned(), 1));
+
     // Unsupported method returns 405 with Allow header.
     let (st, allow, body) = send_json(&app, "POST", "/api/supporter-key", admin_hdr, &[], "").await;
     assert_eq!(st, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(body, json!({"detail": "Method Not Allowed"}));
-    assert_eq!(allow.as_deref(), Some("GET, PUT, DELETE"));
+    assert_eq!(allow.as_deref(), Some("GET"));
 }
 
 // =========================================================================
@@ -258,7 +292,10 @@ async fn env_info_owner_only_matches_3x_schema_order_and_i18n() {
     )
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    assert_eq!(body, json!({"detail": "Fleet key only enrolls workers"}));
+    assert_eq!(
+        body,
+        json!({"detail": "The fleet key only enrolls workers"})
+    );
 
     let (st, _, body) = send_json(
         &app,
@@ -565,4 +602,148 @@ async fn login_accepts_multipart_and_urlencoded_and_matches_3x_validation() {
             "ct={ct:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn login_multipart_edge_cases_match_starlette() {
+    let (app, _store, _auth, _dir) = build_app();
+    let boundary = "S1Edge";
+    let ct = format!("multipart/form-data; boundary={boundary}");
+
+    for body in [
+        b"username=&password=x".to_vec(),
+        b"username&password=x".to_vec(),
+    ] {
+        let (st, _, _, text) = post_login_raw(
+            &app,
+            "127.0.1.1",
+            Some("application/x-www-form-urlencoded"),
+            body,
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(text.contains("Field required"));
+    }
+
+    let empty_username = multipart_body(boundary, &[("username", ""), ("password", "x")]);
+    let (st, _, _, text) = post_login_raw(&app, "127.0.1.2", Some(&ct), empty_username).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(text.contains("username"));
+    for _ in 0..12 {
+        let (st, _, _, _) = post_login_raw(
+            &app,
+            "127.0.1.20",
+            Some("application/x-www-form-urlencoded"),
+            b"username=&password=x".to_vec(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let (st, _, _, _) = post_login_raw(
+        &app,
+        "127.0.1.20",
+        Some("application/x-www-form-urlencoded"),
+        format!("username=owner_user&password={}", test_password()).into_bytes(),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::SEE_OTHER,
+        "422 validation must precede rate limiting"
+    );
+
+    let cases = [
+        (
+            format!("preamble\r\n--{boundary}\r\n"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            format!("--{boundary}\r\nContent-Type: text/plain\r\n\r\nx\r\n--{boundary}--\r\n"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; filename=note\r\n\r\nx\r\n--{boundary}--\r\n"
+            ),
+            StatusCode::BAD_REQUEST,
+        ),
+        (String::new(), StatusCode::UNPROCESSABLE_ENTITY),
+    ];
+    for (idx, (body, expected)) in cases.into_iter().enumerate() {
+        let (st, _, _, _) = post_login_raw(
+            &app,
+            &format!("127.0.1.{}", idx + 3),
+            Some(&ct),
+            body.into_bytes(),
+        )
+        .await;
+        assert_eq!(st, expected, "multipart edge case {idx}");
+    }
+
+    let truncated = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nowner_user"
+    );
+    let (st, _, _, text) =
+        post_login_raw(&app, "127.0.1.7", Some(&ct), truncated.into_bytes()).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(text.contains("password"));
+
+    let quoted_boundary = "a;b";
+    let quoted_ct = format!("multipart/form-data; boundary=\"{quoted_boundary}\"");
+    let valid = multipart_body(
+        quoted_boundary,
+        &[("username", "owner_user"), ("password", &test_password())],
+    );
+    let (st, _, _, _) = post_login_raw(&app, "127.0.1.8", Some(&quoted_ct), valid).await;
+    assert_eq!(st, StatusCode::SEE_OTHER);
+
+    let mut invalid_utf8 =
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\n")
+            .into_bytes();
+    invalid_utf8.extend_from_slice(&[0xff, 0xfe]);
+    invalid_utf8.extend_from_slice(
+        format!(
+            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nx\r\n--{boundary}--\r\n"
+        )
+        .as_bytes(),
+    );
+    let (st, _, _, _) = post_login_raw(&app, "127.0.1.9", Some(&ct), invalid_utf8).await;
+    assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+    let mut oversized = multipart_body(boundary, &[("username", "owner_user"), ("password", "x")]);
+    let marker = b"x\r\n--S1Edge--";
+    let at = oversized
+        .windows(marker.len())
+        .position(|w| w == marker)
+        .unwrap();
+    oversized.splice(at..at + 1, std::iter::repeat_n(b'x', 1024 * 1024 + 1));
+    let (st, _, _, _) = post_login_raw(&app, "127.0.1.10", Some(&ct), oversized).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let mut many = Vec::new();
+    for i in 0..1001 {
+        many.extend_from_slice(
+            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"f{i}\"\r\n\r\nx\r\n")
+                .as_bytes(),
+        );
+    }
+    many.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    let (st, _, _, _) = post_login_raw(&app, "127.0.1.11", Some(&ct), many).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let file_user = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"; filename=\"f.txt\"\r\nContent-Type: text/plain\r\n\r\nowner_user\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nx\r\n--{boundary}--\r\n"
+    );
+    let (st, _, _, text) =
+        post_login_raw(&app, "127.0.1.12", Some(&ct), file_user.into_bytes()).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(text.contains("string_type"));
+
+    let duplicate_file = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nowner_user\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"username\"; filename=\"f.txt\"\r\n\r\nx\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\nx\r\n--{boundary}--\r\n"
+    );
+    let (st, _, _, text) =
+        post_login_raw(&app, "127.0.1.13", Some(&ct), duplicate_file.into_bytes()).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(text.contains("string_type"));
 }

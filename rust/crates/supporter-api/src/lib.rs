@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 #[derive(Clone, Debug)]
 pub struct Caller {
     pub uid: i64,
+    pub username: String,
     pub role: String,
 }
 
@@ -168,15 +169,21 @@ struct SaveKey {
 fn record_audit_best_effort(store: &ServerStore, action: &str, caller: &Caller) {
     // Best-effort audit log matching `app/routers/supporter.py:21-25`: the key change
     // is already committed and a failed audit write must not turn the response into 500.
-    let actor = if caller.uid == 0 { "api-key" } else { "owner" };
-    let actor_uid = (caller.uid > 0).then_some(caller.uid);
-    let _ = store.with_connection_mut(|conn| {
+    let result = store.with_connection_mut(|conn| {
         conn.execute(
             "INSERT INTO audit_events (action, target, outcome, actor, actor_uid) \
              VALUES (?1, ?2, 'ok', ?3, ?4)",
-            (action, verify::CONFIG_KEY, actor, actor_uid),
+            (
+                action,
+                verify::CONFIG_KEY,
+                caller.username.as_str(),
+                caller.uid,
+            ),
         )
     });
+    if let Err(error) = result {
+        eprintln!("WARNING Could not write supporter key audit event {action} ({error})");
+    }
 }
 
 /// Real `ServerStore`-backed `/api/supporter-key` routes using the production Ed25519 keys.
@@ -207,7 +214,7 @@ async fn handle_store(
     if !matches!(method, Method::GET | Method::PUT | Method::DELETE) {
         return Ok((
             StatusCode::METHOD_NOT_ALLOWED,
-            [(header::ALLOW, "GET, PUT, DELETE")],
+            [(header::ALLOW, "GET")],
             Json(json!({"detail": "Method Not Allowed"})),
         )
             .into_response());

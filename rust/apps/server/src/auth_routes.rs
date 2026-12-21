@@ -17,7 +17,7 @@ use cashpilot_server_auth::{
     hash_password, is_private_or_loopback, is_same_origin, verify_password,
 };
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::captcha;
 
@@ -54,62 +54,93 @@ impl LoginForm {
     }
 }
 
+#[derive(Clone, Debug)]
+enum RawField {
+    Text(String),
+    File,
+}
+
 #[derive(Default)]
 struct RawLoginFields {
-    username: Option<String>,
-    password: Option<String>,
-    next: Option<String>,
-    turnstile_response: Option<String>,
-    hcaptcha_response: Option<String>,
-    recaptcha_response: Option<String>,
+    username: Option<RawField>,
+    password: Option<RawField>,
+    next: Option<RawField>,
+    turnstile_response: Option<RawField>,
+    hcaptcha_response: Option<RawField>,
+    recaptcha_response: Option<RawField>,
 }
 
 impl RawLoginFields {
-    fn set(&mut self, name: &str, value: String) {
-        match name {
-            "username" => self.username = Some(value),
-            "password" => self.password = Some(value),
-            "next" => self.next = Some(value),
-            "cf-turnstile-response" => self.turnstile_response = Some(value),
-            "h-captcha-response" => self.hcaptcha_response = Some(value),
-            "g-recaptcha-response" => self.recaptcha_response = Some(value),
-            _ => {}
-        }
+    fn set_text(&mut self, name: &str, value: String) {
+        let slot = match name {
+            "username" => &mut self.username,
+            "password" => &mut self.password,
+            "next" => &mut self.next,
+            "cf-turnstile-response" => &mut self.turnstile_response,
+            "h-captcha-response" => &mut self.hcaptcha_response,
+            "g-recaptcha-response" => &mut self.recaptcha_response,
+            _ => return,
+        };
+        *slot = Some(RawField::Text(value));
+    }
+
+    fn set_file(&mut self, name: &str) {
+        let slot = match name {
+            "username" => &mut self.username,
+            "password" => &mut self.password,
+            "next" => &mut self.next,
+            "cf-turnstile-response" => &mut self.turnstile_response,
+            "h-captcha-response" => &mut self.hcaptcha_response,
+            "g-recaptcha-response" => &mut self.recaptcha_response,
+            _ => return,
+        };
+        *slot = Some(RawField::File);
     }
 
     #[allow(clippy::result_large_err)]
     fn into_login_form(self) -> Result<LoginForm, Response> {
-        let mut missing = Vec::new();
-        if self.username.is_none() {
-            missing.push(json!({
-                "type": "missing",
-                "loc": ["body", "username"],
-                "msg": "Field required",
-                "input": null,
-            }));
-        }
-        if self.password.is_none() {
-            missing.push(json!({
-                "type": "missing",
-                "loc": ["body", "password"],
-                "msg": "Field required",
-                "input": null,
-            }));
-        }
-        if !missing.is_empty() {
+        let mut errors = Vec::new();
+        let text = |field: Option<RawField>, name: &str, errors: &mut Vec<Value>| match field {
+            Some(RawField::Text(value)) if !value.is_empty() => Some(value),
+            Some(RawField::File) => {
+                errors.push(json!({
+                    "type": "string_type",
+                    "loc": ["body", name],
+                    "msg": "Input should be a valid string",
+                    "input": null,
+                }));
+                None
+            }
+            _ => {
+                errors.push(json!({
+                    "type": "missing",
+                    "loc": ["body", name],
+                    "msg": "Field required",
+                    "input": null,
+                }));
+                None
+            }
+        };
+        let username = text(self.username, "username", &mut errors);
+        let password = text(self.password, "password", &mut errors);
+        if !errors.is_empty() {
             return Err((
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "detail": missing })),
+                Json(json!({ "detail": errors })),
             )
                 .into_response());
         }
+        let optional_text = |field: Option<RawField>| match field {
+            Some(RawField::Text(value)) => Some(value),
+            _ => None,
+        };
         Ok(LoginForm {
-            username: self.username.unwrap_or_default(),
-            password: self.password.unwrap_or_default(),
-            next: self.next.unwrap_or_default(),
-            turnstile_response: self.turnstile_response,
-            hcaptcha_response: self.hcaptcha_response,
-            recaptcha_response: self.recaptcha_response,
+            username: username.unwrap_or_default(),
+            password: password.unwrap_or_default(),
+            next: optional_text(self.next).unwrap_or_default(),
+            turnstile_response: optional_text(self.turnstile_response),
+            hcaptcha_response: optional_text(self.hcaptcha_response),
+            recaptcha_response: optional_text(self.recaptcha_response),
         })
     }
 }
@@ -122,21 +153,60 @@ fn bad_multipart_body() -> Response {
         .into_response()
 }
 
+/// Split a MIME header's semicolon-delimited parameters, retaining semicolons in quotes.
+fn header_parts(value: &str) -> Vec<&str> {
+    let bytes = value.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (i, &byte) in bytes.iter().enumerate() {
+        if escaped {
+            escaped = false;
+        } else if quoted && byte == b'\\' {
+            escaped = true;
+        } else if byte == b'"' {
+            quoted = !quoted;
+        } else if byte == b';' && !quoted {
+            parts.push(&value[start..i]);
+            start = i + 1;
+        }
+    }
+    parts.push(&value[start..]);
+    parts
+}
+
 fn extract_header_param(header_val: &str, target: &str) -> Option<String> {
-    for part in header_val.split(';').skip(1) {
-        let Some((k, v)) = part.trim().split_once('=') else {
+    for part in header_parts(header_val).into_iter().skip(1) {
+        let Some((key, value)) = part.trim().split_once('=') else {
             continue;
         };
-        if !k.trim().eq_ignore_ascii_case(target) {
+        if !key.trim().eq_ignore_ascii_case(target) {
             continue;
         }
-        let v = v.trim();
-        let unquoted = if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
-            &v[1..v.len() - 1]
+        let value = value.trim();
+        let value = if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
+            let inner = &value[1..value.len() - 1];
+            let mut out = String::with_capacity(inner.len());
+            let mut escaped = false;
+            for ch in inner.chars() {
+                if escaped {
+                    out.push(ch);
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else {
+                    out.push(ch);
+                }
+            }
+            if escaped {
+                out.push('\\');
+            }
+            out
         } else {
-            v
+            value.to_owned()
         };
-        return Some(unquoted.to_owned());
+        return Some(value);
     }
     None
 }
@@ -148,118 +218,125 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-fn find_header_end(buf: &[u8]) -> Option<(usize, usize)> {
-    let crlf = find_subslice(buf, b"\r\n\r\n").map(|p| (p, 4));
-    let lf = find_subslice(buf, b"\n\n").map(|p| (p, 2));
-    match (crlf, lf) {
-        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
-    }
+fn find_header_end(buf: &[u8]) -> Option<usize> {
+    find_subslice(buf, b"\r\n\r\n")
 }
 
-fn find_next_boundary(buf: &[u8], delim: &[u8]) -> Option<(usize, usize)> {
-    let mut offset = 0;
-    while let Some(rel) = find_subslice(&buf[offset..], delim) {
-        let pos = offset + rel;
-        let after = pos + delim.len();
-        let valid_after = after == buf.len()
-            || buf[after..].starts_with(b"\r\n")
-            || buf[after..].starts_with(b"\n")
-            || buf[after..].starts_with(b"--");
-        if valid_after {
-            if pos >= 2 && &buf[pos - 2..pos] == b"\r\n" {
-                return Some((pos - 2, after));
-            }
-            if pos >= 1 && buf[pos - 1] == b'\n' {
-                return Some((pos - 1, after));
-            }
-            if pos == 0 {
-                return Some((0, after));
-            }
-        }
-        offset = pos + 1;
+fn latin1(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(value) => value.to_owned(),
+        Err(_) => bytes.iter().map(|&byte| char::from(byte)).collect(),
     }
-    None
 }
 
 #[allow(clippy::result_large_err)]
 fn parse_multipart_login(body: &[u8], boundary: &str) -> Result<RawLoginFields, Response> {
-    let delim = format!("--{boundary}");
-    let delim_bytes = delim.as_bytes();
-    let Some(first) = find_subslice(body, delim_bytes) else {
+    // Starlette accepts an empty/truncated stream as a parsed form and lets FastAPI
+    // report the required-field 422. A non-empty preamble or malformed first boundary is 400.
+    if body.is_empty() {
+        return Ok(RawLoginFields::default());
+    }
+    let delimiter = format!("--{boundary}");
+    let delimiter = delimiter.as_bytes();
+    if !body.starts_with(delimiter) {
         return Err(bad_multipart_body());
-    };
-    let mut rest = &body[first + delim_bytes.len()..];
+    }
+    let mut rest = &body[delimiter.len()..];
     let mut fields = RawLoginFields::default();
+    let mut field_count = 0usize;
 
     loop {
         if rest.starts_with(b"--") {
+            // Closing delimiter, with optional CRLF and arbitrary epilogue.
             return Ok(fields);
         }
-        if let Some(stripped) = rest.strip_prefix(b"\r\n") {
-            rest = stripped;
-        } else if let Some(stripped) = rest.strip_prefix(b"\n") {
-            rest = stripped;
-        } else {
+        let Some(stripped) = rest.strip_prefix(b"\r\n") else {
             return Err(bad_multipart_body());
-        }
+        };
+        rest = stripped;
 
-        let Some((hdr_end, sep_len)) = find_header_end(rest) else {
-            return Err(bad_multipart_body());
+        let Some(hdr_end) = find_header_end(rest) else {
+            // python-multipart emits fields already completed before EOF.
+            return Ok(fields);
         };
         let hdr_bytes = &rest[..hdr_end];
-        let after_hdrs = &rest[hdr_end + sep_len..];
-
-        let Some((val_end, next_after_delim)) = find_next_boundary(after_hdrs, delim_bytes) else {
-            return Err(bad_multipart_body());
-        };
-        let val_bytes = &after_hdrs[..val_end];
-        rest = &after_hdrs[next_after_delim..];
-
+        rest = &rest[hdr_end + 4..];
         let hdr_text = std::str::from_utf8(hdr_bytes).map_err(|_| bad_multipart_body())?;
-        let mut field_name: Option<String> = None;
-        let mut is_file = false;
-        for line in hdr_text.lines() {
-            let line = line.trim_end_matches('\r');
-            if let Some((k, v)) = line.split_once(':')
-                && k.trim().eq_ignore_ascii_case("content-disposition")
-            {
-                field_name = extract_header_param(v, "name");
-                is_file = extract_header_param(v, "filename").is_some();
+        let mut disposition: Option<&str> = None;
+        for line in hdr_text.split("\r\n") {
+            let Some((key, value)) = line.split_once(':') else {
+                return Err(bad_multipart_body());
+            };
+            if key.trim().eq_ignore_ascii_case("content-disposition") {
+                disposition = Some(value);
             }
         }
-        if !is_file && let Some(name) = field_name {
-            let value = std::str::from_utf8(val_bytes)
-                .map_err(|_| bad_multipart_body())?
-                .to_owned();
-            fields.set(&name, value);
+        let Some(disposition) = disposition else {
+            return Err(bad_multipart_body());
+        };
+        let Some(name) = extract_header_param(disposition, "name") else {
+            return Err(bad_multipart_body());
+        };
+        let is_file = extract_header_param(disposition, "filename").is_some()
+            || extract_header_param(disposition, "filename*").is_some();
+
+        let marker = [&b"\r\n"[..], delimiter].concat();
+        let Some(pos) = find_subslice(rest, &marker) else {
+            // An EOF after a complete part is accepted by Starlette. Preserve the
+            // value so FastAPI can produce the same missing-field response.
+            if rest.len() > 1024 * 1024 {
+                return Err(bad_multipart_body());
+            }
+            if is_file {
+                fields.set_file(&name);
+            } else {
+                field_count += 1;
+                if field_count > 1000 {
+                    return Err(bad_multipart_body());
+                }
+                fields.set_text(&name, latin1(rest));
+            }
+            return Ok(fields);
+        };
+        let value = &rest[..pos];
+        if !is_file && value.len() > 1024 * 1024 {
+            return Err(bad_multipart_body());
+        }
+        if is_file {
+            fields.set_file(&name);
+        } else {
+            field_count += 1;
+            if field_count > 1000 {
+                return Err(bad_multipart_body());
+            }
+            fields.set_text(&name, latin1(value));
+        }
+        rest = &rest[pos + marker.len()..];
+        if rest.starts_with(b"--") {
+            return Ok(fields);
+        }
+        if !rest.starts_with(b"\r\n") {
+            return Err(bad_multipart_body());
         }
     }
 }
 
-/// Parse `POST /login` matching FastAPI `Form(...)` (`app/routers/auth.py:126-132`):
-/// accepts `application/x-www-form-urlencoded` and `multipart/form-data`, returns 400
-/// on malformed multipart / missing boundary, and returns 422 on missing required fields
-/// or unsupported content types (never 415).
+/// Parse `POST /login` matching FastAPI `Form(...)` (`app/routers/auth.py:126-132`).
 #[allow(clippy::result_large_err)]
 fn parse_login_form(headers: &HeaderMap, body: &[u8]) -> Result<LoginForm, Response> {
     let ct_raw = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let media_type = ct_raw
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
+    let media_type = header_parts(ct_raw)
+        .first()
+        .map(|part| part.trim().to_ascii_lowercase())
+        .unwrap_or_default();
 
     let mut fields = RawLoginFields::default();
     if media_type == "application/x-www-form-urlencoded" {
         for (k, v) in url::form_urlencoded::parse(body) {
-            fields.set(&k, v.into_owned());
+            fields.set_text(&k, v.into_owned());
         }
     } else if media_type == "multipart/form-data" {
         let Some(boundary) = extract_header_param(ct_raw, "boundary").filter(|b| !b.is_empty())

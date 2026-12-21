@@ -54,6 +54,7 @@ async fn send(app: &axum::Router, method: &str, body: &str, expected: StatusCode
         .unwrap();
     req.extensions_mut().insert(Caller {
         uid: 1,
+        username: "owner".to_owned(),
         role: "owner".to_owned(),
     });
     let resp = app.clone().oneshot(req).await.unwrap();
@@ -147,23 +148,65 @@ async fn supporter_key_round_trips_through_server_store_with_ed25519() {
     )
     .await;
     assert_eq!(saved_extra["supporter"], json!(true));
-    let audit_actions: Vec<String> = store.with_connection(|conn| {
+    let audit_rows: Vec<(String, String, i64)> = store.with_connection(|conn| {
         let mut stmt = conn
-            .prepare("SELECT action FROM audit_events WHERE target = 'supporter_key' ORDER BY id")
+            .prepare("SELECT action, actor, actor_uid FROM audit_events WHERE target = 'supporter_key' ORDER BY id")
             .unwrap();
-        stmt.query_map([], |r| r.get(0))
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
             .unwrap()
     });
     assert_eq!(
-        audit_actions,
+        audit_rows,
         vec![
-            "supporter_key_saved",
-            "supporter_key_removed",
-            "supporter_key_saved",
+            ("supporter_key_saved".to_owned(), "owner".to_owned(), 1),
+            ("supporter_key_removed".to_owned(), "owner".to_owned(), 1),
+            ("supporter_key_saved".to_owned(), "owner".to_owned(), 1),
         ]
     );
+}
+
+#[tokio::test]
+async fn audit_failure_does_not_undo_a_committed_supporter_key_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let (raw_key, keys) = issue_test_key(r#"{"v":1,"kid":"k1","iat":"2026-12-01","name":"Alice"}"#);
+    store
+        .with_connection_mut(|conn| {
+            conn.execute_batch(
+                "CREATE TRIGGER block_supporter_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(FAIL, 'audit blocked'); END;",
+            )
+        })
+        .unwrap();
+    let app = routes_with_store_and_keys(store.clone(), keys);
+    let saved = send(
+        &app,
+        "PUT",
+        &json!({"key": raw_key}).to_string(),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(saved["supporter"], json!(true));
+    assert!(store.get_supporter_key().unwrap().is_some());
+    let count: i64 = store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT COUNT(*) FROM audit_events WHERE target = 'supporter_key'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    });
+    assert_eq!(count, 0);
+}
+
+#[tokio::test]
+async fn delete_body_is_ignored_like_fastapi() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let app = routes_with_store_and_keys(store, BTreeMap::new());
+    let body = send(&app, "DELETE", r#"{"ignored":true}"#, StatusCode::OK).await;
+    assert_eq!(body["stored"], json!(false));
 }
 
 #[test]
