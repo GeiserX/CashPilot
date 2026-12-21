@@ -489,8 +489,8 @@ pub fn build_service_ports(
 ///
 /// - Skips `seed_file` items (wallet seeds live in their file, never in container env; N5).
 /// - Passes only catalog-declared keys (orphaned stored credentials never leak; N5).
-/// - Applies saved and submitted empty values as clears, except `ui_port` / `udp_port_range` / `pattern`
-///   keys keep their default when cleared (m-c).
+/// - Keeps a saved or submitted empty value as an empty `KEY=`, except `ui_port` / `udp_port_range` /
+///   `pattern` keys keep their default when cleared (m-c).
 pub fn build_and_validate_env(
     svc: &ServiceRecord,
     saved: &BTreeMap<String, String>,
@@ -535,23 +535,21 @@ pub fn build_and_validate_env(
         {
             continue;
         }
-        if v.is_empty() {
-            // A saved empty value clears the default as a submitted one does: Go passes
-            // the stored map as is (`app_credentials.go:99-100`) and `buildEnv` applies
-            // every declared override (`runtime.go:1673-1678`).
-            env.remove(k);
+        // A saved empty value replaces the default and stays as `KEY=` with an empty
+        // value: Go passes the stored map as is (`app_credentials.go:99-100`) and
+        // `buildEnv` sets every declared override (`runtime.go:1673-1678`), so a command
+        // placeholder becomes an empty argument (`runtime.go:2132-2139,2236-2246`).
+        // Go expands `{hostname}` in every value, saved ones too (`runtime.go:1679-1685`).
+        let val = if !hostname.is_empty() && v.contains("{hostname}") {
+            v.replace("{hostname}", hostname)
         } else {
-            // Go expands `{hostname}` in every value, saved ones too (`runtime.go:1679-1685`).
-            let val = if !hostname.is_empty() && v.contains("{hostname}") {
-                v.replace("{hostname}", hostname)
-            } else {
-                v.clone()
-            };
-            env.insert(k.clone(), val);
-        }
+            v.clone()
+        };
+        env.insert(k.clone(), val);
     }
 
-    // Apply submitted values (m-c: explicit empty string clears non-protected keys).
+    // Apply submitted values (m-c: an explicit empty string replaces a non-protected default
+    // and stays in the environment as `KEY=`, Go `runtime.go:1673-1678`).
     for (k, v) in submitted {
         if !declared.contains(k.as_str()) {
             continue;
@@ -560,16 +558,12 @@ pub fn build_and_validate_env(
         {
             continue;
         }
-        if v.is_empty() {
-            env.remove(k);
+        let val = if !hostname.is_empty() && v.contains("{hostname}") {
+            v.replace("{hostname}", hostname)
         } else {
-            let val = if !hostname.is_empty() && v.contains("{hostname}") {
-                v.replace("{hostname}", hostname)
-            } else {
-                v.clone()
-            };
-            env.insert(k.clone(), val);
-        }
+            v.clone()
+        };
+        env.insert(k.clone(), val);
     }
 
     // Validate required non-seed settings and patterns (Go manager.go:1520-1545).
@@ -865,10 +859,11 @@ mod tests {
         assert_eq!(env["DEVICE_NAME"], "fixed");
     }
 
-    /// A saved empty value clears a default on a deploy with no new values, as Go's
-    /// `buildEnv` applies it (`runtime.go:1673-1678`); a key with a pattern keeps its default.
+    /// A saved empty value replaces a default and stays as an empty `KEY=` on a deploy with
+    /// no new values, as Go's `buildEnv` sets it (`runtime.go:1673-1678`); a key with a
+    /// pattern keeps its default.
     #[test]
-    fn saved_empty_value_clears_default_except_protected() {
+    fn saved_empty_value_stays_empty_except_protected() {
         let svc = ServiceRecord {
             slug: "example".to_owned(),
             name: "Example".to_owned(),
@@ -901,8 +896,70 @@ mod tests {
             ("HOME".to_owned(), String::new()),
         ]);
         let env = build_and_validate_env(&svc, &saved, &BTreeMap::new(), "node1").unwrap();
-        assert!(!env.contains_key("DEVICE_NAME"), "{env:?}");
+        assert_eq!(
+            env.get("DEVICE_NAME").map(String::as_str),
+            Some(""),
+            "{env:?}"
+        );
         assert_eq!(env["HOME"], "/data");
+    }
+
+    /// The real Honeygain entry, cleared device name: Go keeps `HONEYGAIN_DEVICE_NAME=` in the
+    /// environment and hands `-device` an empty argument (`runtime.go:1673-1678`,
+    /// `runtime.go:2132-2139,2236-2246,2302-2307`), never the literal placeholder. Both the
+    /// submitted clear and the saved clear (`app_credentials.go:99-100`) take that path.
+    #[test]
+    fn cleared_device_name_is_an_empty_argument_and_empty_env_entry() {
+        let services_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+        let catalog = std::sync::Arc::new(cashpilot_catalog::Catalog::load(&services_dir).unwrap());
+        let hg = crate::catalog_ops::DesktopCatalogProvider::new(catalog)
+            .get("honeygain")
+            .expect("real catalog has honeygain");
+        let account = BTreeMap::from([
+            ("HONEYGAIN_EMAIL".to_owned(), "alice@example.com".to_owned()),
+            (
+                "HONEYGAIN_PASSWORD".to_owned(),
+                "not-a-real-value".to_owned(),
+            ),
+        ]);
+        let mut cleared = account.clone();
+        cleared.insert("HONEYGAIN_DEVICE_NAME".to_owned(), String::new());
+        let cases = [
+            ("submitted", BTreeMap::new(), cleared.clone()),
+            ("saved", cleared, BTreeMap::new()),
+        ];
+        for (path, saved, submitted) in cases {
+            let env = build_and_validate_env(&hg, &saved, &submitted, "node1").unwrap();
+            let spec = crate::build_deploy_spec(
+                &hg,
+                &hg.docker.image,
+                &env,
+                1,
+                &crate::DeployOptions::default(),
+                &cashpilot_docker_engine::HostGpus::default(),
+                None,
+                "off",
+                "linux",
+            )
+            .unwrap();
+            let device = spec
+                .command
+                .iter()
+                .position(|a| a == "-device")
+                .expect("honeygain command has -device");
+            assert_eq!(
+                spec.command.get(device + 1).map(String::as_str),
+                Some(""),
+                "{path} clear: argument after -device: {:?}",
+                spec.command
+            );
+            let env_list: Vec<String> = spec.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+            assert!(
+                env_list.iter().any(|e| e == "HONEYGAIN_DEVICE_NAME="),
+                "{path} clear: environment: {env_list:?}"
+            );
+        }
     }
 
     /// Fixed vectors from Go `copyDeviceID` (`internal/runtime/deviceid.go:27-44`), generated
