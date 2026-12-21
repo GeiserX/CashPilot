@@ -9,7 +9,7 @@ source_hash: 9ef2e3b24524
 
 CPU で XMRig を実行して Tari RandomX をマイニングします。
 
-CashPilot のカタログで「マイニング」、「Kryptex Pool (Tari RandomX)」の順に選びます。マイニングユーザー名とワーカー名を入力してデプロイします。
+CashPilotClub のカタログで「マイニング」、「Kryptex Pool (Tari RandomX)」の順に選びます。マイニングユーザー名とワーカー名を入力してデプロイします。
 
 Kryptex Pool の統計で自分のマイニングユーザー名を検索し、受理済みのシェアを確認します。
 

@@ -1,9 +1,9 @@
 ---
 source_hash: 12b11ea838fe
 ---
-# CashPilot 비교 { #how-cashpilot-compares }
+# CashPilotClub 비교 { #how-cashpilot-compares }
 
-이 페이지는 여러 패시브 인컴 앱을 Docker에서 실행하는 다른 오픈 프로젝트들과 CashPilot을 비교합니다. 모든 프로젝트는 2026-11-04에 확인했고, CashPilot은 2026-11-28에 다시 확인했습니다. 다른 프로젝트에 관한 각 셀은 근거가 된 파일을 고정된 커밋 기준으로 링크하므로, 직접 확인할 수 있습니다. 셀이 틀렸거나 오래되었다면 [이슈를 열어](https://github.com/GeiserX/CashPilot/issues) 주십시오.
+이 페이지는 여러 패시브 인컴 앱을 Docker에서 실행하는 다른 오픈 프로젝트들과 CashPilotClub을 비교합니다. 모든 프로젝트는 2026-11-04에 확인했고, CashPilotClub은 2026-11-28에 다시 확인했습니다. 다른 프로젝트에 관한 각 셀은 근거가 된 파일을 고정된 커밋 기준으로 링크하므로, 직접 확인할 수 있습니다. 셀이 틀렸거나 오래되었다면 [이슈를 열어](https://github.com/GeiserX/CashPilot/issues) 주십시오.
 
 ## 비교한 프로젝트 { #projects-compared }
 
@@ -14,7 +14,7 @@ source_hash: 12b11ea838fe
 | [InternetIncome][ii-tree] | `db9338a`의 `main` (2026-11-03) | 257 | LICENSE 파일 없음. [README][ii-license]는 원본 복사를 허용하고 수정본 배포를 금지합니다 |
 | [CashFactory][cf-tree] | `0ff4bd0`의 `main` (2025-04-08) | 410 | [LICENSE][cf-license-file] 파일은 GPL-3.0이지만, [README][cf-license]는 수정본 배포를 금지합니다 |
 | [home-assistant-passive-income][ha-tree] (HA 애드온) | 릴리스 2.0.6, `bf4b9f4` (2026-11-03) | 105 | Unlicense |
-| CashPilot | `main`의 현재 카탈로그: CashPilot 열의 수치는 자동으로 생성되므로, 카탈로그가 바뀔 때마다 함께 바뀝니다 | 77 | GPL-3.0 |
+| CashPilotClub | `main`의 현재 카탈로그: CashPilotClub 열의 수치는 자동으로 생성되므로, 카탈로그가 바뀔 때마다 함께 바뀝니다 | 77 | GPL-3.0 |
 
 money4band에는 확인 당시 코드 계열이 두 개 있었습니다. 기본 브랜치 `main` (`3bfafb1`)에는 4.x 코드가 있었고, 릴리스 5.0.0은 별도의 히스토리에서 빌드되었습니다. 그 뒤 `main`은 5.x로 옮겨 갔습니다. 현재 `main`은 `de001e9` (2026-11-23)에 있으며, 릴리스 5.1.2 이후 커밋 세 개가 더 있습니다. 이 페이지는 릴리스 5.0.0을 비교합니다.
 
@@ -24,18 +24,18 @@ IGM의 웹 UI, 플릿 관리, 설치 바이너리는 비공개 소스이며 저�
 
 ## 요약 { #short-version }
 
-- **InternetIncome, money4band, IGM, 그리고 v1.69.0부터 CashPilot은 프록시를 통해 여러 IP에서 벌 수 있습니다.** 앞의 세 프로젝트는 프록시마다 각 앱을 한 번씩 실행하며, 프록시는 InternetIncome의 주요 기능입니다. CashPilot은 워커에 이미 배포된 서비스의 추가 사본을 실행하며, 각 사본은 SOCKS5, HTTP CONNECT 또는 Tailscale 출구 노드 프록시를 거칩니다([프록시 사본](proxies.md)).
-- **InternetIncome은 23개, IGM은 20개, CashPilot의 워커는 <!-- n:docker -->30<!-- /n -->개의 앱을 시작합니다.** CashPilot은 실행하지 않는 브라우저 확장 프로그램, 데스크톱, GPU 서비스도 추적하므로 전체적으로 더 많은 서비스(<!-- n:live -->60<!-- /n -->)를 추적합니다. v1.64.0부터는 직접 지정한 어떤 이미지든 [사용자 지정 서비스](custom-services.md)로 실행할 수도 있습니다.
-- **money4band와 IGM은 일일 보상을 대신 수령하고, CashPilot은 그렇지 않습니다.** money4band와 IGM은 Docker 소켓을 가진 Watchtower로 앱 이미지를 최신 상태로 유지합니다. v3.2.1부터 CashPilot은 소켓 프록시를 거치는 자체 일일 점검을 갖추고 있습니다. 새 설치는 스스로 업데이트하고, 업그레이드 설치는 점검이 꺼진 상태로 시작합니다. 다이제스트로 고정된 이미지는 건너뜁니다. 새 빌드가 실패하면 이전 컨테이너를 다시 시작하고, 그것마저 실패하면 알려 줍니다.
-- **여기서 제공업체 계정에서 잔액을 읽고 기록을 남기는 것은 CashPilot뿐입니다.** money4band 5.0.0은 사용자 계정이 아니라 자체 카탈로그의 추정치를 보여 줍니다. 나머지는 각 제공업체의 대시보드로 연결합니다.
-- **여기서 여러 서버를 하나의 UI로 다루는 오픈 소스 프로젝트는 CashPilot뿐입니다.** IGM의 README는 플릿 관리를 주장하지만, 그 코드는 비공개 바이너리 안에 있습니다.
-- **v1.70.0부터 여기서 기본적으로 수익 앱 컨테이너를 LAN에서 떼어 두는 것은 CashPilot뿐이며, 제한이 있습니다.** 새 설치와, Docker 기본 브리지에 수익 앱이 없는 업그레이드 설치에서 켜집니다. 수익 앱이 이미 그 브리지에 있는 업그레이드 설치는 격리를 켤 때까지 그대로 두며, `CASHPILOT_CONTAINER_NETWORK`에 지정한 네트워크에는 CashPilot이 차단벽을 치지 않습니다([격리](isolation.md#modes)). 2.0.7부터 Mysterium도 차단벽 뒤에서 실행됩니다. 2.0.6까지 배포된 노드는 재배포할 때까지 차단벽 없이 호스트 네트워크에 남습니다([차단벽 뒤의 Mysterium](mysterium-fence.md)).
+- **InternetIncome, money4band, IGM, 그리고 v1.69.0부터 CashPilotClub은 프록시를 통해 여러 IP에서 벌 수 있습니다.** 앞의 세 프로젝트는 프록시마다 각 앱을 한 번씩 실행하며, 프록시는 InternetIncome의 주요 기능입니다. CashPilotClub은 워커에 이미 배포된 서비스의 추가 사본을 실행하며, 각 사본은 SOCKS5, HTTP CONNECT 또는 Tailscale 출구 노드 프록시를 거칩니다([프록시 사본](proxies.md)).
+- **InternetIncome은 23개, IGM은 20개, CashPilotClub의 워커는 <!-- n:docker -->30<!-- /n -->개의 앱을 시작합니다.** CashPilotClub은 실행하지 않는 브라우저 확장 프로그램, 데스크톱, GPU 서비스도 추적하므로 전체적으로 더 많은 서비스(<!-- n:live -->60<!-- /n -->)를 추적합니다. v1.64.0부터는 직접 지정한 어떤 이미지든 [사용자 지정 서비스](custom-services.md)로 실행할 수도 있습니다.
+- **money4band와 IGM은 일일 보상을 대신 수령하고, CashPilotClub은 그렇지 않습니다.** money4band와 IGM은 Docker 소켓을 가진 Watchtower로 앱 이미지를 최신 상태로 유지합니다. v3.2.1부터 CashPilotClub은 소켓 프록시를 거치는 자체 일일 점검을 갖추고 있습니다. 새 설치는 스스로 업데이트하고, 업그레이드 설치는 점검이 꺼진 상태로 시작합니다. 다이제스트로 고정된 이미지는 건너뜁니다. 새 빌드가 실패하면 이전 컨테이너를 다시 시작하고, 그것마저 실패하면 알려 줍니다.
+- **여기서 제공업체 계정에서 잔액을 읽고 기록을 남기는 것은 CashPilotClub뿐입니다.** money4band 5.0.0은 사용자 계정이 아니라 자체 카탈로그의 추정치를 보여 줍니다. 나머지는 각 제공업체의 대시보드로 연결합니다.
+- **여기서 여러 서버를 하나의 UI로 다루는 오픈 소스 프로젝트는 CashPilotClub뿐입니다.** IGM의 README는 플릿 관리를 주장하지만, 그 코드는 비공개 바이너리 안에 있습니다.
+- **v1.70.0부터 여기서 기본적으로 수익 앱 컨테이너를 LAN에서 떼어 두는 것은 CashPilotClub뿐이며, 제한이 있습니다.** 새 설치와, Docker 기본 브리지에 수익 앱이 없는 업그레이드 설치에서 켜집니다. 수익 앱이 이미 그 브리지에 있는 업그레이드 설치는 격리를 켤 때까지 그대로 두며, `CASHPILOT_CONTAINER_NETWORK`에 지정한 네트워크에는 CashPilotClub이 차단벽을 치지 않습니다([격리](isolation.md#modes)). 2.0.7부터 Mysterium도 차단벽 뒤에서 실행됩니다. 2.0.6까지 배포된 노드는 재배포할 때까지 차단벽 없이 호스트 네트워크에 남습니다([차단벽 뒤의 Mysterium](mysterium-fence.md)).
 
 ## 나란히 비교 { #side-by-side }
 
-CashPilot 열은 릴리스가 아니라 `main`의 현재 카탈로그를 설명합니다. 이 열의 수치는 카탈로그에서 생성되므로, 릴리스와 릴리스 사이에는 아직 릴리스되지 않은 코드를 설명할 수 있습니다. 이 열의 각 셀은 짧으며, 세부 정보와 코드 링크는 [표 아래의 참고 사항](#cashpilot-notes)에 있습니다. 다른 열은 위 표의 커밋을 설명합니다.
+CashPilotClub 열은 릴리스가 아니라 `main`의 현재 카탈로그를 설명합니다. 이 열의 수치는 카탈로그에서 생성되므로, 릴리스와 릴리스 사이에는 아직 릴리스되지 않은 코드를 설명할 수 있습니다. 이 열의 각 셀은 짧으며, 세부 정보와 코드 링크는 [표 아래의 참고 사항](#cashpilot-notes)에 있습니다. 다른 열은 위 표의 커밋을 설명합니다.
 
-| | CashPilot | money4band 5.0.0 | IGM | InternetIncome | CashFactory | HA 애드온 |
+| | CashPilotClub | money4band 5.0.0 | IGM | InternetIncome | CashFactory | HA 애드온 |
 |---|---|---|---|---|---|---|
 | 시작할 수 있는 앱([집계 방법](#how-we-counted) 참고) | 워커가 실행하는 <!-- n:docker -->30<!-- /n -->개와 [사용자 지정 이미지](custom-services.md). 전체 추적 <!-- n:live -->60<!-- /n -->개 | 15개 ([카탈로그][m4b-catalog]). README는 35개라고 하는데, 여기에는 커뮤니티 앱과 제외된 앱이 [포함됩니다][m4b-readme-35] | 20개 ([apps.json][igm-apps]) | 23개 ([스크립트][ii-script]) | 11개 ([compose 파일][cf-compose]) | 10개 ([애드온 폴더][ha-tree]) |
 | 설치 방법 | Docker Compose: UI 하나와 서버마다 워커 하나([플릿](fleet.md)) | compose 파일을 작성하는 Python CLI 또는 미리 빌드된 바이너리([릴리스][m4b-tree]) | 비공개 바이너리를 내려받는 `curl \| sh` 설치 프로그램([README][igm-install]). 같은 릴리스의 SHA256SUMS 파일로만 검증합니다([설치 프로그램][igm-installer-sums]) | `sudo docker run`을 호출하는 1,608줄짜리 bash 스크립트 하나([스크립트][ii-script]) | 정적 compose 파일과 sudo로 실행하는 `setup.sh` ([설정][cf-setup]) | Home Assistant 애드온 저장소. Home Assistant OS 또는 Supervised가 필요합니다 |
@@ -55,31 +55,31 @@ CashPilot 열은 릴리스가 아니라 `main`의 현재 카탈로그를 설명�
 | 최신 릴리스 | v3.2.1, 2026-11-29 | 5.1.2, 2026-11-20. 이 페이지는 5.0.0을 비교합니다 | 3.0.0-beta.9, 2026-09-23 | 버전이 붙은 릴리스 없음 | v1.10, 2024-07-17 | 2.0.6, 2026-11-03 |
 | 앱 외의 외부 호출 | 업데이트 확인, 공인 IP 조회, 환율, 온체인 잔액. CDN에서 불러오는 글꼴과 Chart.js([참고 사항](#cashpilot-notes)) | 업데이트 확인용 GitHub 릴리스([코드][m4b-updater]). 이미지 태그 확인용 Docker Hub와 ghcr.io ([코드][m4b-registry]). IP 점검을 실행하면 공인 IP 확인용 `api.ipify.org`, `ifconfig.me` 또는 `icanhazip.com`, 그리고 IP 점수용으로 일반 HTTP를 쓰는 `ip-api.com` ([코드][m4b-ipscore]) | GitHub 릴리스([코드][igm-version]). 공인 IP 확인용 `api.ipify.org`, `ifconfig.me` 또는 `icanhazip.com` ([코드][igm-ifconfig]). IP 점수용으로 일반 HTTP를 쓰는 `ip-api.com` ([코드][igm-ipscore]). 비공개 바이너리는 확인하지 않았습니다 | 찾지 못함 | 찾지 못함 | 찾지 못함 |
 
-### CashPilot 열에 대한 참고 사항 { #cashpilot-notes }
+### CashPilotClub 열에 대한 참고 사항 { #cashpilot-notes }
 
-- **여러 프록시 또는 IP.** v1.69.0부터 CashPilot은 워커에 이미 배포된 서비스의 추가 사본을 실행하며, 각 사본은 자체 프록시를 거칩니다. SOCKS5와 HTTP CONNECT는 TCP만 전달합니다. 터널은 프록시 포트로 가는 TCP만 내보내므로 SOCKS5 UDP 릴레이는 버려집니다. Tailscale 출구 노드는 UDP도 전달합니다. 수익 앱은 터널 컨테이너의 네트워크 네임스페이스를 공유합니다([코드][cp-proxy-deploy]). 그 네임스페이스는 루프백, 터널, 그리고 터널 자신의 프록시 연결만 내보냅니다. 즉 프록시 주소와 포트로 가는 TCP, 또는 tailscaled가 표시한 패킷입니다([터널 방화벽][cp-tunnel-fw]). v3.2.1부터 `NET_ADMIN`, `NET_RAW` 또는 `/dev/net/tun`을 가진 사본은 내부 네트워크 위에 자체 네임스페이스를 받으며, 그 네임스페이스의 유일한 출구는 게이트입니다. 게이트는 그 규칙을 사본이 닿을 수 없는 게이트 자체의 네임스페이스에서 적용합니다([격리된 터널](proxies.md#copies-that-need-net_admin-or-net_raw)). 따라서 프록시가 죽으면 트래픽이 새지 않고 수익 앱이 멈춥니다([작동 방식](proxies.md#how-it-works)). 호스트 네트워킹, 게시된 포트, GPU, `/dev/net/tun` 외의 호스트 장치, 또는 `SYS_ADMIN`이 필요한 서비스나, 약관이 프록시 또는 컨테이너를 금지하는 서비스는 프록시를 거쳐 실행할 수 없습니다. 또한 사본은 원본과 호스트 폴더를 공유할 수 없습니다. v3.2.1부터 `NET_ADMIN`, `NET_RAW`, `/dev/net/tun`은 소유자가 각각에 체크하면 실행되며, 이전에는 각각 거부되었습니다. 약관에 따라 계정이 정지될 수 있는 서비스(Honeygain)는 이전에는 실행되었지만, 이제는 역시 체크가 필요합니다. 따라서 v3.2.1부터 수익 앱 <!-- n:docker -->30<!-- /n -->개 중 <!-- n:noproxy -->15<!-- /n -->개는 서버 자체 IP로만 수익을 냅니다([실행할 수 없는 경우](proxies.md#what-cannot-run-through-a-proxy)).
+- **여러 프록시 또는 IP.** v1.69.0부터 CashPilotClub은 워커에 이미 배포된 서비스의 추가 사본을 실행하며, 각 사본은 자체 프록시를 거칩니다. SOCKS5와 HTTP CONNECT는 TCP만 전달합니다. 터널은 프록시 포트로 가는 TCP만 내보내므로 SOCKS5 UDP 릴레이는 버려집니다. Tailscale 출구 노드는 UDP도 전달합니다. 수익 앱은 터널 컨테이너의 네트워크 네임스페이스를 공유합니다([코드][cp-proxy-deploy]). 그 네임스페이스는 루프백, 터널, 그리고 터널 자신의 프록시 연결만 내보냅니다. 즉 프록시 주소와 포트로 가는 TCP, 또는 tailscaled가 표시한 패킷입니다([터널 방화벽][cp-tunnel-fw]). v3.2.1부터 `NET_ADMIN`, `NET_RAW` 또는 `/dev/net/tun`을 가진 사본은 내부 네트워크 위에 자체 네임스페이스를 받으며, 그 네임스페이스의 유일한 출구는 게이트입니다. 게이트는 그 규칙을 사본이 닿을 수 없는 게이트 자체의 네임스페이스에서 적용합니다([격리된 터널](proxies.md#copies-that-need-net_admin-or-net_raw)). 따라서 프록시가 죽으면 트래픽이 새지 않고 수익 앱이 멈춥니다([작동 방식](proxies.md#how-it-works)). 호스트 네트워킹, 게시된 포트, GPU, `/dev/net/tun` 외의 호스트 장치, 또는 `SYS_ADMIN`이 필요한 서비스나, 약관이 프록시 또는 컨테이너를 금지하는 서비스는 프록시를 거쳐 실행할 수 없습니다. 또한 사본은 원본과 호스트 폴더를 공유할 수 없습니다. v3.2.1부터 `NET_ADMIN`, `NET_RAW`, `/dev/net/tun`은 소유자가 각각에 체크하면 실행되며, 이전에는 각각 거부되었습니다. 약관에 따라 계정이 정지될 수 있는 서비스(Honeygain)는 이전에는 실행되었지만, 이제는 역시 체크가 필요합니다. 따라서 v3.2.1부터 수익 앱 <!-- n:docker -->30<!-- /n -->개 중 <!-- n:noproxy -->15<!-- /n -->개는 서버 자체 IP로만 수익을 냅니다([실행할 수 없는 경우](proxies.md#what-cannot-run-through-a-proxy)).
 - **수익.** 일부 수집기는 브라우저에서 복사한 쿠키나 토큰이 필요하며, 그중 일부는 만료됩니다. 어느 것이 그런지는 각 서비스의 가이드에 나와 있습니다.
 - **저장된 자격 증명.** 기본적으로 UI는 암호화 키 파일을 데이터베이스와 같은 데이터 볼륨에 둡니다([코드][cp-fernet]). v3.1.0부터 `CASHPILOT_ENCRYPTION_KEY_FILE`로 키를 그 볼륨 밖으로, 예를 들어 Docker secret이나 시크릿 관리자로 옮길 수 있습니다. 이 경우 UI는 저장된 자격 증명을 하나도 복호화하지 못하는 키로는 시작을 거부합니다([가이드](encryption-key.md)). 수익 앱 자격 증명은 컨테이너 환경 변수로 각 워커에 전달되므로, 기본적으로 그 워커의 Docker 설정(`docker inspect`)에 평문으로 남습니다. v3.1.0부터 `CASHPILOT_EARNER_SECRETS=file`을 설정하면, 워커는 대부분의 카탈로그 수익 앱 비밀번호를 그 설정 밖에 둡니다([가이드](earner-secrets.md)).
 - **수익 앱 컨테이너 설정.** 워커는 모든 capability를 제거한 다음, 카탈로그가 그 서비스에 대해 나열한 것을 다시 추가합니다. `no-new-privileges`와 pids 제한을 설정하고, 특권 컨테이너를 거부합니다([코드][cp-hardening], [코드][cp-privileged], [보안 기본값](security-defaults.md)). Mysterium은 차단벽이 쳐진 브리지 위의 자체 네트워크 네임스페이스에서 `NET_ADMIN`, `SETUID`, `SETGID`와 함께, 다이제스트로 고정된 이미지로 실행됩니다([카탈로그][cp-myst]). 선택 사항인 gVisor 런타임은 사용자 공간 커널을 추가할 수 있습니다([런타임](security-defaults.md#container-runtimes-gvisor-where-it-works)).
 - **Docker 소켓.** v1.71.0부터 워커에는 소켓이 없습니다. 소켓은 소켓 프록시가 가집니다. sockguard 3.0.0이며, 다이제스트로 고정되어 있습니다([compose][cp-sock]). 통제 수단은 이 프록시의 필터링입니다. `:ro` 마운트는 통제 수단이 아닙니다. Unix 소켓을 읽기 전용으로 바인드해도 Docker API 전체를 쓸 수 있기 때문입니다. 워커는 특권 컨테이너, `/`나 소켓의 바인드, 카탈로그 밖의 capability나 장치를 거부하는 필터링된 사본을 받습니다([소켓 프록시](security-defaults.md#docker-socket-proxy)). 한 번만 실행되는 `cashpilot-migrate` 컨테이너도 소켓을 마운트합니다. 이 컨테이너는 이전 릴리스가 만든 볼륨과 차단벽 네트워크에 소유자 레이블을 붙이고, 그 위에 해당 컨테이너를 다시 만들어 프록시의 소유자 격리가 이들에도 적용되게 합니다. 이 컨테이너는 프록시가 시작되기 전에 종료합니다([compose][cp-migrate]). 수익 앱은 소켓을 절대 받지 않습니다([코드][cp-mounts]). sockguard 2.4.10부터 프록시는 목록에 있는 호스트 경로를 그 경로 자체로만 바인드하므로, 허용된 폴더에 심은 심볼릭 링크는 아무 데로도 이어지지 않습니다. 그래도 이 프록시가 모든 설정에서 root 경계인 것은 아직 아닙니다. 목록에 있는 경로 하나가 다른 경로 안에 있으면(`CASHPILOT_COMPOSE_DIR`도 목록에 있는 것으로 셉니다. 즉 compose 폴더 안의 경로, 또는 compose 폴더를 담고 있는 경로), 침해된 워커가 바깥 경로를 바인드하는 컨테이너를 통해 안쪽 경로를 심볼릭 링크로 바꾸고, 두 번째 컨테이너로 호스트의 `/`에 닿을 수 있습니다([세부 정보](security-defaults.md#docker-socket-proxy)). TrueNAS 등록판과, 프록시 템플릿 이전에 설치된 Unraid 워커는 여전히 워커에 원시 소켓을 마운트합니다([앱 스토어](app-stores.md)).
-- **LAN 격리.** v1.70.0부터 새 설치와, Docker 기본 브리지에 수익 앱이 없는 업그레이드 설치에서 기본으로 켜집니다. 워커는 수익 앱을 자체 브리지에 두고, 그 브리지용 방화벽 테이블을 작성합니다([코드][cp-fence]). 이 테이블은 사설 대역, tailnet 대역, 클라우드 메타데이터, 호스트에 연결된 서브넷, 호스트 자체를 차단합니다. 공인 IP 감지가 켜져 있으면 집의 공인 IP도 차단합니다([격리](isolation.md#lan-isolation-by-default)). 수익 앱이 이미 기본 브리지에 있는 업그레이드 설치는 **Turn on isolation** (격리 켜기)을 누를 때까지 그대로 있습니다. `CASHPILOT_ISOLATION=off`는 격리를 끕니다. `CASHPILOT_CONTAINER_NETWORK`를 설정하면 CashPilot은 그 네트워크에 차단벽을 작성하지 않으며, 방화벽 규칙은 사용자가 관리합니다. Podman에서는 차단벽이 없으며, 플릿 페이지에 그렇게 표시됩니다([모드](isolation.md#modes), [코드][cp-fence-mode]). 2.0.7부터 Mysterium에도 차단벽이 쳐집니다. 2.0.6까지 배포된 노드는 재배포할 때까지 호스트 네트워크에 남습니다([차단벽 뒤의 Mysterium](mysterium-fence.md)). 점검 도구가 수익 앱이 닿을 수 있는 곳을 보여 줍니다([점검](isolation-check.md)).
-- **외부 호출.** 앱 자체 외에 CashPilot은 다음을 호출합니다.
+- **LAN 격리.** v1.70.0부터 새 설치와, Docker 기본 브리지에 수익 앱이 없는 업그레이드 설치에서 기본으로 켜집니다. 워커는 수익 앱을 자체 브리지에 두고, 그 브리지용 방화벽 테이블을 작성합니다([코드][cp-fence]). 이 테이블은 사설 대역, tailnet 대역, 클라우드 메타데이터, 호스트에 연결된 서브넷, 호스트 자체를 차단합니다. 공인 IP 감지가 켜져 있으면 집의 공인 IP도 차단합니다([격리](isolation.md#lan-isolation-by-default)). 수익 앱이 이미 기본 브리지에 있는 업그레이드 설치는 **Turn on isolation** (격리 켜기)을 누를 때까지 그대로 있습니다. `CASHPILOT_ISOLATION=off`는 격리를 끕니다. `CASHPILOT_CONTAINER_NETWORK`를 설정하면 CashPilotClub은 그 네트워크에 차단벽을 작성하지 않으며, 방화벽 규칙은 사용자가 관리합니다. Podman에서는 차단벽이 없으며, 플릿 페이지에 그렇게 표시됩니다([모드](isolation.md#modes), [코드][cp-fence-mode]). 2.0.7부터 Mysterium에도 차단벽이 쳐집니다. 2.0.6까지 배포된 노드는 재배포할 때까지 호스트 네트워크에 남습니다([차단벽 뒤의 Mysterium](mysterium-fence.md)). 점검 도구가 수익 앱이 닿을 수 있는 곳을 보여 줍니다([점검](isolation-check.md)).
+- **외부 호출.** 앱 자체 외에 CashPilotClub은 다음을 호출합니다.
     - GitHub 릴리스. 하루에 한 번, 업데이트 확인용입니다(`CASHPILOT_UPDATE_CHECK=off`로 중지, [코드][cp-update]).
     - `api.ipify.org`, `ifconfig.me` 또는 `icanhazip.com`. 각 워커가 한 시간에 한 번, 공인 IP 확인용으로 호출합니다(`CASHPILOT_EGRESS_DETECT=off`로 중지, [코드][cp-egress]).
     - CoinGecko와 Frankfurter. 환율용입니다([코드][cp-rates]).
     - mempool.space, api.kaspa.org, 공개 Ethereum, Ethereum Classic, Polygon, Solana RPC 노드. [온체인 잔액](onchain.md)용입니다.
-    - iptoasn.com. CashPilot의 네트워크 이름 테이블용이며, 최대 일주일에 한 번, 그리고 [활동](activity.md#network-names-and-countries)을 켠 워커가 있을 때만 호출합니다([코드][cp-ipgeo]).
+    - iptoasn.com. CashPilotClub의 네트워크 이름 테이블용이며, 최대 일주일에 한 번, 그리고 [활동](activity.md#network-names-and-countries)을 켠 워커가 있을 때만 호출합니다([코드][cp-ipgeo]).
     - 각 제공업체. 수집기용입니다.
 
     브라우저는 Google Fonts ([템플릿][cp-cdn])와 jsDelivr의 Chart.js ([템플릿][cp-chartjs])를 불러옵니다.
 
 우리가 읽은 코드에서 사용 현황 원격 측정을 보내는 프로젝트는 없습니다. IGM의 비공개 바이너리는 읽을 수 없었습니다.
 
-여기 있는 모든 프로젝트는 앱 자격 증명을 환경 변수로 컨테이너에 전달하며, InternetIncome은 일부를 명령 인수로도 전달합니다. 따라서 앱을 실행하는 호스트에서는 자격 증명이 Docker의 컨테이너 설정(`docker inspect`의 `Env`와 `Args`)에 평문으로 남으며, Docker에 접근할 수 있는 누구나 읽을 수 있습니다. v3.1.0부터 CashPilot은 선택적으로 대부분의 카탈로그 수익 앱 비밀번호를 그 설정 밖에 둘 수 있습니다(CashPilot 참고 사항 참고). "저장된 자격 증명" 행은 저장된 사본만 설명합니다.
+여기 있는 모든 프로젝트는 앱 자격 증명을 환경 변수로 컨테이너에 전달하며, InternetIncome은 일부를 명령 인수로도 전달합니다. 따라서 앱을 실행하는 호스트에서는 자격 증명이 Docker의 컨테이너 설정(`docker inspect`의 `Env`와 `Args`)에 평문으로 남으며, Docker에 접근할 수 있는 누구나 읽을 수 있습니다. v3.1.0부터 CashPilotClub은 선택적으로 대부분의 카탈로그 수익 앱 비밀번호를 그 설정 밖에 둘 수 있습니다(CashPilotClub 참고 사항 참고). "저장된 자격 증명" 행은 저장된 사본만 설명합니다.
 
 ## 집계 방법 { #how-we-counted }
 
-- **CashPilot.** 카탈로그에서 상태가 active 또는 beta이고 Docker 이미지가 있는 서비스로, GPU 컴퓨팅과 채굴 풀은 세지 않습니다. 이 페이지의 숫자는 `scripts/generate_readme_tables.py`에서 나오며, 숫자가 어긋나면 CI가 실패합니다.
+- **CashPilotClub.** 카탈로그에서 상태가 active 또는 beta이고 Docker 이미지가 있는 서비스로, GPU 컴퓨팅과 채굴 풀은 세지 않습니다. 이 페이지의 숫자는 `scripts/generate_readme_tables.py`에서 나오며, 숫자가 어긋나면 CI가 실패합니다.
 - **money4band 5.0.0.** `config/catalog/supported/`의 앱별 JSON 파일: 15개. README의 "35 apps"에는 기본적으로 꺼져 있는 커뮤니티 카탈로그([설정][m4b-community]), Docker 이미지가 없는 앱, 제외된 앱도 포함됩니다.
 - **IGM.** `apps.json`의 항목: 20개, 모두 활성화. 프록시 컨테이너, Watchtower, 수령 사이드카는 세지 않습니다.
 - **InternetIncome.** `internetIncome.sh`의 `# Starting ... container` 주석 블록 각각에서 프록시와 Watchtower 블록을 뺀 것: 24개. Ebesucher의 Chrome 블록과 Firefox 블록은 앱 하나이며, 같은 EarnFM 계정을 쓰는 EarnFM과 EarnFM Fleetshare도 앱 하나입니다. Depin extensions 블록은 Grass와 Gradient를 시작하므로([스크립트][ii-depin]) 앱 두 개입니다. 합계 23개. README 표에는 앱 27개가 나열되어 있으며, 일부는 가입 링크만 있습니다.
